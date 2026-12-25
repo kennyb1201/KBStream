@@ -201,17 +201,15 @@ class KitsuPagingContractTest {
     @Test
     fun `the calendar carries the same slices, completed`() {
         assertTrue(
-            "the calendar's caught-up/anime legs read the statuses they filter for, at the" +
-                " completion budget (they run off the Home critical path)",
-            calendar.contains("KitsuSlice.COMPLETED") &&
-                calendar.contains("KitsuSlice.CURRENT") &&
-                calendar.contains("KitsuSlice.ALL") &&
+            "Batch G2: the calendar reads Kitsu once per build with every status, at the" +
+                " completion budget, and both folds filter from that one answer",
+            calendar.contains("KitsuSlice.ALL") &&
                 calendar.contains("KitsuSliceRules.COMPLETE_MAX_PAGES")
         )
         assertTrue(
-            "the tint leg reads every status, since progress is what it needs",
+            "the tint leg reuses the same per-build anime read",
             calendar.contains("animeWatchedPairs") &&
-                calendar.contains("KitsuSlice.ALL")
+                calendar.contains("calendarAnimeReads")
         )
     }
 

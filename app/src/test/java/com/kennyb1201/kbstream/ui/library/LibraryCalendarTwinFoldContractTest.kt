@@ -97,7 +97,7 @@ class LibraryCalendarTwinFoldContractTest {
         assertTrue(
             "every spelling is resolved by the calendar's OWN resolver, whose answers " +
                 "the month build then reads from the same cache",
-            fold.contains("detailFor(id)")
+            fold.contains("detailFor(id, generation)")
         )
         assertFalse(
             "no new resolver and no new endpoint may appear for this",
@@ -137,7 +137,7 @@ class LibraryCalendarTwinFoldContractTest {
         assertTrue(
             "getOrNull collapses a failure and a null detail into the one answer that " +
                 "matters: nothing was proven, so no canonical key is invented",
-            resolve.contains("id to detailFor(id).getOrNull()")
+            resolve.contains("id to detailFor(id, generation).getOrNull()")
         )
         val fold = section(
             source(VIEW_MODEL),

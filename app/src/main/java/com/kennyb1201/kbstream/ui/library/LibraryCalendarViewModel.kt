@@ -167,61 +167,16 @@ class LibraryCalendarViewModel @Inject constructor(
      */
     private suspend fun animeCaughtUpCandidates(
         known: Set<String> = emptySet(),
-        ledger: CalendarLegLedger? = null
+        ledger: CalendarLegLedger? = null,
+        reads: CalendarAnimeReads? = null
     ): List<CaughtUpShowCandidate> {
-        val reads =
-            listOf(
-                "anilist" to suspend {
-                    AnimeTrackerLegs.readAniList(
-                        AnimeAccountResolver.ensureAniListUsername(getApplication()),
-                        getApplication()
-                    )
-                },
-                // The COMPLETED slice, paged to exhaustion within the leg's
-                // completion budget (spec 2026-11-29, audit G14): a 40-row mixed
-                // cut used to decide which anime the calendar carried, while an
-                // AniList-only viewer's whole collection did.
-                "kitsu" to suspend {
-                    AnimeTrackerLegs.readKitsu(
-                        AnimeAccountResolver.ensureKitsuUsername(getApplication()),
-                        KitsuSlice.COMPLETED,
-                        KitsuSliceRules.COMPLETE_MAX_PAGES,
-                        getApplication()
-                    )
-                },
-                // The MAL leg beside the other two (spec 2026-11-13, F2): the
-                // calendar sees the same shows Home's Upcoming rail does, or
-                // neither would agree about an anime's next airdate.
-                "mal" to suspend {
-                    com.kennyb1201.kbstream.data.mal.MalLegs.readMyList(getApplication())
-                }
-            )
-
+        val answers = reads ?: loadCalendarAnimeReads(ledger)
         val out = ArrayList<CaughtUpShowCandidate>()
         val admitted = known.toMutableSet()
 
-        for ((source, read) in reads) {
+        for (source in ANIME_SOURCE_ORDER) {
             val entries =
-                try {
-                    val answer = read()
-                    when (answer) {
-                        is AnimeTrackerRead.Ok -> ledger?.attempted()
-                        is AnimeTrackerRead.Failed -> {
-                            ledger?.attempted()
-                            ledger?.failed()
-                        }
-                        else -> Unit
-                    }
-                    (answer as? AnimeTrackerRead.Ok)?.entries.orEmpty()
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    android.util.Log.w("CALENDAR", "$source read failed: ${e.message}", e)
-                    ledger?.attempted()
-                    ledger?.failed()
-                    emptyList()
-                }
-
+                (answers.bySource[source] as? AnimeTrackerRead.Ok)?.entries.orEmpty()
             val caughtUp =
                 AnimeTrackerRail.caughtUpCandidates(
                     tmdb = tmdbRepository,
@@ -253,53 +208,15 @@ class LibraryCalendarViewModel @Inject constructor(
      * it derives both lists from one set of reads.
      */
     private suspend fun animeInProgressCandidates(
-        ledger: CalendarLegLedger? = null
+        ledger: CalendarLegLedger? = null,
+        reads: CalendarAnimeReads? = null
     ): List<CaughtUpShowCandidate> {
-        val reads =
-            listOf(
-                "anilist" to suspend {
-                    AnimeTrackerLegs.readAniList(
-                        AnimeAccountResolver.ensureAniListUsername(getApplication()),
-                        getApplication()
-                    )
-                },
-                "kitsu" to suspend {
-                    AnimeTrackerLegs.readKitsu(
-                        AnimeAccountResolver.ensureKitsuUsername(getApplication()),
-                        KitsuSlice.CURRENT,
-                        KitsuSliceRules.COMPLETE_MAX_PAGES,
-                        getApplication()
-                    )
-                },
-                "mal" to suspend {
-                    com.kennyb1201.kbstream.data.mal.MalLegs.readMyList(getApplication())
-                }
-            )
-
+        val answers = reads ?: loadCalendarAnimeReads(ledger)
         val out = ArrayList<CaughtUpShowCandidate>()
 
-        for ((source, read) in reads) {
+        for (source in ANIME_SOURCE_ORDER) {
             val entries =
-                try {
-                    val answer = read()
-                    when (answer) {
-                        is AnimeTrackerRead.Ok -> ledger?.attempted()
-                        is AnimeTrackerRead.Failed -> {
-                            ledger?.attempted()
-                            ledger?.failed()
-                        }
-                        else -> Unit
-                    }
-                    (answer as? AnimeTrackerRead.Ok)?.entries.orEmpty()
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    android.util.Log.w("CALENDAR", "$source read failed: ${e.message}", e)
-                    ledger?.attempted()
-                    ledger?.failed()
-                    emptyList()
-                }
-
+                (answers.bySource[source] as? AnimeTrackerRead.Ok)?.entries.orEmpty()
             out +=
                 AnimeTrackerRail.inProgressCandidates(
                     tmdb = tmdbRepository,
@@ -310,6 +227,74 @@ class LibraryCalendarViewModel @Inject constructor(
         }
 
         return out
+    }
+
+    /**
+     * Batch G2: the anime legs' ONE read per build, bounded by the caller's
+     * [calendarLeg] timeout when called from [loadShowIds]. Each source is read
+     * once and its answer kept for both the caught-up and in-progress folds -
+     * and for the watched tint of the same generation.
+     */
+    private suspend fun loadCalendarAnimeReads(
+        ledger: CalendarLegLedger? = null
+    ): CalendarAnimeReads {
+        val reads =
+            listOf(
+                "anilist" to suspend {
+                    AnimeTrackerLegs.readAniList(
+                        AnimeAccountResolver.ensureAniListUsername(getApplication()),
+                        getApplication()
+                    )
+                },
+                // The COMPLETED slice, paged to exhaustion within the leg's
+                // completion budget (spec 2026-11-29, audit G14): a 40-row mixed
+                // cut used to decide which anime the calendar carried, while an
+                // AniList-only viewer's whole collection did.
+                "kitsu" to suspend {
+                    AnimeTrackerLegs.readKitsu(
+                        AnimeAccountResolver.ensureKitsuUsername(getApplication()),
+                        KitsuSlice.ALL,
+                        KitsuSliceRules.COMPLETE_MAX_PAGES,
+                        getApplication()
+                    )
+                },
+                // The MAL leg beside the other two (spec 2026-11-13, F2): the
+                // calendar sees the same shows Home's Upcoming rail does, or
+                // neither would agree about an anime's next airdate.
+                "mal" to suspend {
+                    com.kennyb1201.kbstream.data.mal.MalLegs.readMyList(getApplication())
+                }
+            )
+
+        val answers = java.util.concurrent.ConcurrentHashMap<String, AnimeTrackerRead>()
+        coroutineScope {
+            reads.map { (source, read) ->
+                async {
+                    val answer =
+                        try {
+                            read()
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            android.util.Log.w("CALENDAR", "$source read failed: ${e.message}", e)
+                            ledger?.attempted()
+                            ledger?.failed()
+                            answers[source] = AnimeTrackerRead.Failed(e)
+                            return@async
+                        }
+                    when (answer) {
+                        is AnimeTrackerRead.Ok -> ledger?.attempted()
+                        is AnimeTrackerRead.Failed -> {
+                            ledger?.attempted()
+                            ledger?.failed()
+                        }
+                        else -> Unit
+                    }
+                    answers[source] = answer
+                }
+            }.awaitAll()
+        }
+        return CalendarAnimeReads(answers.toMap())
     }
 
     /**
@@ -345,42 +330,20 @@ class LibraryCalendarViewModel @Inject constructor(
 
     private suspend fun animeWatchedPairs(): Map<String, Set<Pair<Int, Int>>> {
         val heldGeneration = calendarGeneration
-        val reads =
-            listOf(
-                "anilist" to suspend {
-                    AnimeTrackerLegs.readAniList(
-                        AnimeAccountResolver.ensureAniListUsername(getApplication()),
-                        getApplication()
-                    )
-                },
-                // Every status, paged to exhaustion: the tint needs the entries
-                // with progress, whatever their status, so no single slice
-                // describes it (spec 2026-11-29, audit G14 F2's budget).
-                "kitsu" to suspend {
-                    AnimeTrackerLegs.readKitsu(
-                        AnimeAccountResolver.ensureKitsuUsername(getApplication()),
-                        KitsuSlice.ALL,
-                        KitsuSliceRules.COMPLETE_MAX_PAGES,
-                        getApplication()
-                    )
-                },
-                "mal" to suspend {
-                    com.kennyb1201.kbstream.data.mal.MalLegs.readMyList(getApplication())
-                }
-            )
+        // Batch G2: reuse the show-set build's one anime read for this
+        // generation (all statuses are in that read, so tinting keeps every
+        // in-progress entry); only a tint without a current show-set build
+        // falls back to reading here.
+        val answers =
+            calendarAnimeReads
+                ?.takeIf { calendarAnimeGeneration == calendarGeneration }
+                ?.bySource
+                ?: loadCalendarAnimeReads().bySource
 
         val entries = ArrayList<AnimeTrackerEntry>()
 
-        for ((source, read) in reads) {
-            val answer =
-                try {
-                    read()
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w(TAG, "$source watched read failed: ${e.message}", e)
-                    null
-                }
+        for (source in ANIME_SOURCE_ORDER) {
+            val answer = answers[source]
             val ok = answer as? AnimeTrackerRead.Ok
             val legEntries =
                 if (ok != null) {
@@ -513,6 +476,18 @@ class LibraryCalendarViewModel @Inject constructor(
     private var bingecatWatchlistCount = 0
     private var bingecatAdmittedCount = 0
 
+    /** Batch G5: candidate totals for the diagnostics line only. */
+    private var calendarCandidatesCount = 0
+    private var calendarResolvedCount = 0
+    private var calendarCappedCount = 0
+
+    /** Batch G2: the anime legs' one read per show-set build (and its tint). */
+    private data class CalendarAnimeReads(
+        val bySource: Map<String, AnimeTrackerRead>
+    )
+    private var calendarAnimeReads: CalendarAnimeReads? = null
+    private var calendarAnimeGeneration = -1
+
     /**
      * The shows Upcoming can advertise, which [showIds] always carries - see
      * [calendarPriorityIds]. Kept beside [showIds] for the diagnostics line,
@@ -520,8 +495,14 @@ class LibraryCalendarViewModel @Inject constructor(
      */
     private var priorityIds: List<String> = emptyList()
 
-    /** TMDB details, by candidate id, for the session. The repository caches too. */
-    private val details = HashMap<String, TmdbDetail?>()
+    /**
+     * TMDB details, by candidate id, for the session. The repository caches too.
+     *
+     * Batch G1: access-ordered and explicitly bounded, so a long session over
+     * many months cannot grow this map without end. Eviction only drops the
+     * session copy; the repository cache still serves the next lookup.
+     */
+    private val details = LinkedHashMap<String, TmdbDetail?>(64, 0.75f, true)
 
     /** Built months, so paging back to a month the viewer already saw is instant. */
     private val monthCache = LinkedHashMap<YearMonth, CalendarMonth>()
@@ -1034,8 +1015,10 @@ class LibraryCalendarViewModel @Inject constructor(
      */
     override fun cacheStats(): String =
         "calendar: months=${monthCache.size}/$MAX_CACHED_MONTHS" +
-            " details=${details.size}/${MAX_CALENDAR_SHOWS + priorityIds.size}" +
+            " details=${details.size}/$MAX_DETAIL_ENTRIES" +
             " priority=${priorityIds.size}" +
+            " candidates=$calendarCandidatesCount resolved=$calendarResolvedCount" +
+            " capped=$calendarCappedCount" +
             " progress=${progress.size}/$MAX_CACHED_MONTHS" +
             " bingecat watched=$bingecatWatchedCount" +
             " watchlist=$bingecatWatchlistCount admitted=$bingecatAdmittedCount"
@@ -1052,6 +1035,8 @@ class LibraryCalendarViewModel @Inject constructor(
         watchedJob?.cancel()
         watchedJob = null
         animeHeldEntries.clear()
+        calendarAnimeReads = null
+        calendarAnimeGeneration = -1
         calendarProfileId = null
         calendarCeiling = null
         showSetFailed = false
@@ -1064,6 +1049,9 @@ class LibraryCalendarViewModel @Inject constructor(
         bingecatWatchedCount = 0
         bingecatWatchlistCount = 0
         bingecatAdmittedCount = 0
+        calendarCandidatesCount = 0
+        calendarResolvedCount = 0
+        calendarCappedCount = 0
         showsLoadedAt = 0L
         details.clear()
         monthCache.clear()
@@ -1222,7 +1210,16 @@ class LibraryCalendarViewModel @Inject constructor(
                 }
             }
 
-            // All six are already running; awaiting them in this order costs
+            // Batch G2: the anime legs (AniList, Kitsu, MAL) are read ONCE
+            // here, inside the same per-leg timeout and alongside the other
+            // cold-open legs - not three sequential reads outside the block.
+            val anime = async {
+                calendarLeg("anime shows", legs) {
+                    loadCalendarAnimeReads(legs)
+                }
+            }
+
+            // All seven are already running; awaiting them in this order costs
             // nothing and keeps the unpack below untyped-by-position.
             CalendarShowSetReads(
                 history = history.await(),
@@ -1230,7 +1227,8 @@ class LibraryCalendarViewModel @Inject constructor(
                 simklPriority = simklPriority.await(),
                 mdbList = mdbList.await(),
                 trakt = trakt.await(),
-                bingeCat = bingeCat.await()
+                bingeCat = bingeCat.await(),
+                anime = anime.await()
             )
         }
 
@@ -1324,11 +1322,13 @@ class LibraryCalendarViewModel @Inject constructor(
         // spent on an already-admitted show also costs a request. Computed last,
         // placed first in the concatenation below - membership grows, priority
         // order does not change.
+        val animeReads = reads.anime ?: CalendarAnimeReads(emptyMap())
         val animeCaughtUp = animeCaughtUpCandidates(
             known = upNextIdentities(
                 localCaughtUp + mdbListCaughtUp + traktCaughtUp + bingeCatCaughtUp
             ),
-            ledger = legs
+            ledger = legs,
+            reads = animeReads
         )
 
         val caughtUp = caughtUpPriorityShows(
@@ -1341,7 +1341,7 @@ class LibraryCalendarViewModel @Inject constructor(
             // the only way it reaches the month - and priority ids are exempt
             // from MAX_CALENDAR_SHOWS, which is why this belongs here rather
             // than as a sixth source list.
-            animeInProgressCandidates(ledger = legs) +
+            animeInProgressCandidates(ledger = legs, reads = animeReads) +
                 animeCaughtUp +
                 localCaughtUp +
                 mdbListCaughtUp +
@@ -1389,6 +1389,8 @@ class LibraryCalendarViewModel @Inject constructor(
 
         // Held for [mergeWatched], which must not re-page the feed (F8).
         this.bingeCatSnapshot = bingeCatSnapshot
+        this.calendarAnimeReads = reads.anime
+        this.calendarAnimeGeneration = calendarGenerationAtStart
         calendarProfileId = profileIdAtStart
         calendarCeiling = ceilingAtStart
 
@@ -1397,6 +1399,9 @@ class LibraryCalendarViewModel @Inject constructor(
             cap = MAX_CALENDAR_SHOWS,
             priority = priorityIds
         )
+        calendarCandidatesCount = folded.candidateCount
+        calendarResolvedCount = showIds.size
+        calendarCappedCount = (folded.candidateCount - showIds.size).coerceAtLeast(0)
         bingecatWatchedCount = bingeCatSnapshot?.shows?.size ?: 0
         bingecatWatchlistCount = bingeCatWatchlistShowIds(bingeCatLists).size
         bingecatAdmittedCount = folded.sources.last().count { id -> id in showIds }
@@ -1445,11 +1450,33 @@ class LibraryCalendarViewModel @Inject constructor(
                 id.trim().takeIf { it.isNotEmpty() }?.let { wanted += it }
             }
         }
-        if (wanted.isEmpty()) return FoldedCalendarSpellings(sources, priority)
+        if (wanted.isEmpty()) return FoldedCalendarSpellings(sources, priority, 0)
+
+        // Batch G1: cap BEFORE detail lookups. The raw candidate pool is
+        // selected through the same source-fair cap first, so a 2,000-show
+        // library does not resolve its 2,000-show tail through TMDB before the
+        // month ever paints. Priority ids stay exempt (they are added above)
+        // and the selected ids are the only ones this fold resolves and the
+        // only ones the final candidate cap can see.
+        val allWanted = LinkedHashSet<String>()
+        priority.forEach { show ->
+            show.id.trim().takeIf { it.isNotEmpty() }?.let { allWanted += it }
+        }
+        sources.forEach { source ->
+            source.forEach { id ->
+                id.trim().takeIf { it.isNotEmpty() }?.let { allWanted += it }
+            }
+        }
+        val candidateCount = allWanted.size
+        val selected = calendarCandidates(
+            sources = sources.map { source -> source.map { it.trim() } },
+            cap = MAX_CALENDAR_SHOWS,
+            priority = priority.map { show -> show.id.trim() }.filter { it.isNotEmpty() }
+        ).toCollection(LinkedHashSet())
 
         val semaphore = Semaphore(CALENDAR_CONCURRENCY)
-        val canonical = HashMap<String, String>(wanted.size * 2)
-        for ((id, detail) in resolveCalendarTwinKeys(wanted, semaphore, generation)) {
+        val canonical = HashMap<String, String>(selected.size * 2)
+        for ((id, detail) in resolveCalendarTwinKeys(selected, semaphore, generation)) {
             val number = detail?.id?.takeIf { it > 0 }
             if (number != null) canonical[id] = "tmdb:$number"
         }
@@ -1462,8 +1489,11 @@ class LibraryCalendarViewModel @Inject constructor(
             canonical[id]
         }
         return FoldedCalendarSpellings(
-            sources = sources.map { source -> foldCalendarIds(source, representatives) },
-            priority = foldCalendarPriorityShows(priority, representatives)
+            sources = sources.map { source ->
+                foldCalendarIds(source.filter { it.trim() in selected }, representatives)
+            },
+            priority = foldCalendarPriorityShows(priority, representatives),
+            candidateCount = candidateCount
         )
     }
 
@@ -1487,7 +1517,8 @@ class LibraryCalendarViewModel @Inject constructor(
     /** The folded inputs a show-set load hands to the two counting functions. */
     private data class FoldedCalendarSpellings(
         val sources: List<List<String>>,
-        val priority: List<CalendarPriorityShow>
+        val priority: List<CalendarPriorityShow>,
+        val candidateCount: Int = 0
     )
 
     /**
@@ -1504,7 +1535,8 @@ class LibraryCalendarViewModel @Inject constructor(
         val simklPriority: List<CalendarPriorityShow>,
         val mdbList: MdbListWatchedSnapshot?,
         val trakt: TraktWatchedSnapshot?,
-        val bingeCat: BingeCatCalendarRead?
+        val bingeCat: BingeCatCalendarRead?,
+        val anime: CalendarAnimeReads?
     )
 
     /** One bounded BingeCat leg's answer: the watched timeline and the saved lists snapshot. */
@@ -2053,9 +2085,20 @@ class LibraryCalendarViewModel @Inject constructor(
         }
 
         if (generation == calendarGeneration) {
-            resolved.getOrNull()?.let { details[candidateId] = it }
+            resolved.getOrNull()?.let { detail -> cacheDetail(candidateId, detail) }
         }
         return resolved
+    }
+
+    /** Batch G1: bounded session detail cache, least-recently-used evicted first. */
+    private fun cacheDetail(candidateId: String, detail: TmdbDetail?) {
+        details[candidateId] = detail
+        while (details.size > MAX_DETAIL_ENTRIES) {
+            val iterator = details.entries.iterator()
+            if (!iterator.hasNext()) break
+            iterator.next()
+            iterator.remove()
+        }
     }
 
     /**
@@ -2204,6 +2247,9 @@ class LibraryCalendarViewModel @Inject constructor(
     private companion object {
         const val TAG = "KB_CALENDAR"
 
+        /** Batch G2: the anime legs in their fixed admission order. */
+        val ANIME_SOURCE_ORDER = listOf("anilist", "kitsu", "mal")
+
         /** How long the tracked-show set is trusted before it is re-read. */
         const val SHOW_SET_TTL_MS = 30L * 60L * 1000L
 
@@ -2279,6 +2325,9 @@ class LibraryCalendarViewModel @Inject constructor(
          * finished show ever tracked.
          */
         const val MAX_CALENDAR_SHOWS = 300
+
+        /** Batch G1: ceiling on the session detail cache (LRU). */
+        const val MAX_DETAIL_ENTRIES = 1024
 
         /** Quiet gap between two partial month publishes, in milliseconds. */
         const val PARTIAL_PUBLISH_MS = 180L

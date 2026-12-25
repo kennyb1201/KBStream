@@ -464,12 +464,11 @@ class AnimeHubContractTest {
 
         assertTrue(
             "the calendar has its own in-progress read",
-            calendar.contains("private suspend fun animeInProgressCandidates()")
+            calendar.contains("private suspend fun animeInProgressCandidates(")
         )
-        val calendarReadStart = calendar.indexOf("private suspend fun animeInProgressCandidates()")
-        // The window is THIS function: its own next sibling, not the next state
-        // field - a function added after it (the tint's leg, G12) must not be
-        // read as part of this one's reads.
+        // Batch G2: the three anime reads live once in the shared per-build
+        // loader, with the in-progress fold consuming their cached answers.
+        val calendarReadStart = calendar.indexOf("private suspend fun loadCalendarAnimeReads(")
         val calendarReadEnd =
             calendar.indexOf(
                 "private suspend fun ",
@@ -498,7 +497,7 @@ class AnimeHubContractTest {
             calendar.substring(priorityStart, calendar.indexOf("val simklPriority =", priorityStart))
         assertTrue(
             "the priority set carries in-progress anime beside the caught-up half",
-            priority.contains("animeInProgressCandidates() +") &&
+            priority.contains("animeInProgressCandidates(") &&
                 priority.contains("animeCaughtUp +")
         )
     }
@@ -719,7 +718,7 @@ class AnimeHubContractTest {
         )
         assertTrue(
             "and still placed first, so priority order does not move",
-            calendarPriority.indexOf("animeInProgressCandidates() +") in 0 until
+            calendarPriority.indexOf("animeInProgressCandidates(") in 0 until
                 calendarPriority.indexOf("localCaughtUp +")
         )
     }

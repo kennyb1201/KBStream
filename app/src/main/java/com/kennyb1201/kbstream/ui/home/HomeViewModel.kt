@@ -27,6 +27,7 @@ import com.kennyb1201.kbstream.data.anime.AnimeTrackerStatus
 import com.kennyb1201.kbstream.data.anime.KitsuSlice
 import com.kennyb1201.kbstream.data.anime.KitsuSliceRules
 import com.kennyb1201.kbstream.data.bingecat.BingeCatRepository
+import com.kennyb1201.kbstream.data.bingecat.BingeCatWatchedSnapshot
 import com.kennyb1201.kbstream.data.bingecat.BingeCatWriteRules
 import com.kennyb1201.kbstream.data.fanart.FanartArtRepository
 import com.kennyb1201.kbstream.data.fanart.FanartKind
@@ -48,6 +49,7 @@ import com.kennyb1201.kbstream.data.library.isDisliked
 import com.kennyb1201.kbstream.data.iptv.EpgWriteGate
 import com.kennyb1201.kbstream.data.mdblist.MdbListClient
 import com.kennyb1201.kbstream.data.mdblist.MdbListPlaybackItem
+import com.kennyb1201.kbstream.data.mdblist.MdbListWatchedSnapshot
 import com.kennyb1201.kbstream.data.mdblist.mdbListNextEpisodeShowIndex
 import com.kennyb1201.kbstream.data.notifications.NewEpisodeRules
 import com.kennyb1201.kbstream.data.player.rerootedEpisodeStreamId
@@ -70,6 +72,7 @@ import com.kennyb1201.kbstream.data.simkl.UPCOMING_DIAGNOSTICS
 import com.kennyb1201.kbstream.data.trakt.TraktPlaybackSession
 import com.kennyb1201.kbstream.data.trakt.TraktRepository
 import com.kennyb1201.kbstream.data.trakt.TraktShowWatch
+import com.kennyb1201.kbstream.data.trakt.TraktWatchedSnapshot
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.kennyb1201.kbstream.data.tmdb.AvailabilityPassStats
 import com.kennyb1201.kbstream.data.tmdb.HeroArtwork
@@ -1174,6 +1177,10 @@ class HomeViewModel @Inject constructor(
         var earlyCards = -1
         var earlyAtMs = 0L
         var sourceDatesMs = 0L
+        /** Batch G5: candidates seen, resolved rows, and rows cut by the cap. */
+        var candidates = 0
+        var resolved = 0
+        var capped = 0
 
         /** One repaired card: its wall time, and the slowest one keeps its name. */
         fun noteCard(title: String?, elapsedMs: Long) {
@@ -1227,6 +1234,15 @@ class HomeViewModel @Inject constructor(
     private data class UpcomingRepairCacheEntry(
         val key: String,
         val cards: List<UpNextItem>
+    )
+
+    /** Batch G3: one missing episode-title lookup, resolved in parallel. */
+    private data class UpcomingTitleSeed(
+        val key: String,
+        val tmdbId: Int,
+        val season: Int,
+        val episode: Int,
+        val imdbId: String
     )
 
     @Volatile
@@ -1523,7 +1539,9 @@ class HomeViewModel @Inject constructor(
             "build=${stats.buildMs}ms(" +
             "sourceDates=${stats.sourceDatesMs}ms " +
             "titles=${(stats.buildMs - stats.sourceDatesMs).coerceAtLeast(0L)}ms) " +
-            "cards=$cards$early"
+            "cards=$cards" +
+            " candidates=${stats.candidates} resolved=${stats.resolved} " +
+            "capped=${stats.capped}$early"
     }
 
     /**
@@ -6834,14 +6852,11 @@ Log.d(
         if (
             UPCOMING_DIAGNOSTICS
         ) {
-            val capped =
-                candidates.take(
-                    MAX_CAUGHT_UP_UPCOMING_ITEMS
-                )
-
+            // Batch G4: the leg cap is spent later, only on dated cards, so
+            // the diagnostic lists the candidates it will consider.
             val candidatesLine =
                 "caught-up candidates=${candidates.size} " +
-                    capped.joinToString {
+                    candidates.joinToString {
                         "'${it.title}'"
                     }
 
@@ -6852,19 +6867,46 @@ Log.d(
         // Reuse the Continue Watching builder: it is what resolves the TMDB
         // detail (artwork, next episode to air) for a Simkl item, so these
         // cards get the same look and the same cached lookups.
+        //
+        // Batch G3: card builds are bounded by a semaphore. Batch G4: the leg
+        // cap is spent only on candidates that actually resolve to a dated
+        // next episode - ended shows do not push an imminent premiere out.
+        val simklPermits = Semaphore(SIMKL_CAUGHT_UP_CONCURRENCY)
         val built =
             coroutineScope {
-                candidates
-                    .take(MAX_CAUGHT_UP_UPCOMING_ITEMS)
-                    .map { candidate ->
-                        async {
-                            runCatchingCancellable {
-                                buildSimklUpNextItem(candidate)
-                            }.getOrNull()
+                val accepted = ArrayList<UpNextItem>()
+                val today = LocalDate.now(ZoneId.systemDefault())
+                var dated = 0
+                var index = 0
+                while (
+                    index < candidates.size &&
+                    dated < MAX_CAUGHT_UP_UPCOMING_ITEMS
+                ) {
+                    val chunk = candidates.subList(
+                        index,
+                        minOf(index + CAUGHT_UP_CARD_BATCH, candidates.size)
+                    )
+                    index += chunk.size
+                    val cards =
+                        chunk.map { candidate ->
+                            async {
+                                simklPermits.withPermit {
+                                    runCatchingCancellable {
+                                        buildSimklUpNextItem(candidate)
+                                    }.getOrNull()
+                                }
+                            }
+                        }.awaitAll()
+                    for (card in cards) {
+                        if (card == null) continue
+                        accepted += card
+                        if (upcomingCardHasDatedNextEpisode(card, today)) {
+                            dated++
+                            if (dated >= MAX_CAUGHT_UP_UPCOMING_ITEMS) break
                         }
                     }
-                    .awaitAll()
-                    .filterNotNull()
+                }
+                accepted
             }
 
         // The decisive step for a show the user expects to see: Simkl says an
@@ -7037,29 +7079,54 @@ Log.d(
         val semaphore =
             Semaphore(CAUGHT_UP_UPCOMING_CONCURRENCY)
 
+        // Batch G4: each leg's cap is spent only on candidates that resolve to
+        // a dated next episode. Undated/ended shows no longer consume the slots
+        // in local newest-completion or MDBList alphabetical order.
         val built =
             coroutineScope {
-                candidates
-                    .map { candidate ->
-                        async {
-                            semaphore.withPermit {
-                                // F2 (2026-12-11): the local Upcoming leg is the
-                                // 15.5 s leg of the 6880 paste, and it ran flat
-                                // out beside a Home walk and the hero resolves.
-                                // One stand-aside per candidate, inside the
-                                // permit, so all workers wait instead of one
-                                // queueing behind another's wait.
-                                awaitHeroIdle()
-                                yieldToWalk()
-                                runCatchingCancellable {
-                                    buildCaughtUpUpcomingCard(candidate)
-                                }.getOrNull()
+                val accepted = ArrayList<UpNextItem>()
+                val today = LocalDate.now(ZoneId.systemDefault())
+                val datedBySource = HashMap<String, Int>()
+                var index = 0
+                while (index < candidates.size) {
+                    val chunk = candidates.subList(
+                        index,
+                        minOf(index + CAUGHT_UP_CARD_BATCH, candidates.size)
+                    )
+                    index += chunk.size
+                    val pending = chunk.filter { candidate ->
+                        (datedBySource[candidate.source] ?: 0) <
+                            upcomingLegCapForSource(candidate.source)
+                    }
+                    if (pending.isEmpty()) continue
+                    val cards =
+                        pending.map { candidate ->
+                            async {
+                                semaphore.withPermit {
+                                    // F2 (2026-12-11): the local Upcoming leg is the
+                                    // 15.5 s leg of the 6880 paste, and it ran flat
+                                    // out beside a Home walk and the hero resolves.
+                                    // One stand-aside per candidate, inside the
+                                    // permit, so all workers wait instead of one
+                                    // queueing behind another's wait.
+                                    awaitHeroIdle()
+                                    yieldToWalk()
+                                    runCatchingCancellable {
+                                        buildCaughtUpUpcomingCard(candidate)
+                                    }.getOrNull()
+                                }
                             }
+                        }.awaitAll()
+                    for (cardIndex in cards.indices) {
+                        val card = cards[cardIndex] ?: continue
+                        accepted += card
+                        if (upcomingCardHasDatedNextEpisode(card, today)) {
+                            val source = pending[cardIndex].source
+                            datedBySource[source] = (datedBySource[source] ?: 0) + 1
                         }
                     }
-                    .toList()
-                    .awaitAll()
-                    .filterNotNull()
+                }
+                accepted
             }
 
         // ONE row per show: MDBList knows both id forms of a show, so the same
@@ -7157,25 +7224,100 @@ Log.d(
         val failed: Boolean
     )
 
+    /** Batch G3: the cold-open reads, fetched together before any is folded. */
+    private data class LocalUpcomingRawReads(
+        val rows: List<CompletedSeriesRow>,
+        val rowsFailed: Boolean,
+        val mdbList: MdbListWatchedSnapshot?,
+        val mdbFailed: Boolean,
+        val trakt: TraktWatchedSnapshot?,
+        val traktFailed: Boolean,
+        val bingeCat: BingeCatWatchedSnapshot?,
+        val bingeCatFailed: Boolean
+    )
+
     private suspend fun loadLocalCaughtUpCandidates(): LocalCaughtUpLoad {
-        var failed = false
-        val rows =
-            try {
-                historyDao.getCompletedSeriesRows()
-            } catch (e: Exception) {
-                failed = true
-                Log.w(
-                    "HOME_UPNEXT",
-                    "local caught-up rows failed: ${e.message}",
-                    e
-                )
-                emptyList()
+        // Batch G3: history, MDBList, Trakt and BingeCat are independent cold
+        // reads. Launch them together (bounded only by their own transports),
+        // then fold them in the same local -> MDB -> Trakt -> BingeCat order.
+        val raw = coroutineScope {
+            val rowsDeferred = async {
+                try {
+                    historyDao.getCompletedSeriesRows() to false
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("HOME_UPNEXT", "local caught-up rows failed: ${e.message}", e)
+                    emptyList<CompletedSeriesRow>() to true
+                }
             }
+            val mdbDeferred = async {
+                if (!MdbListClient.isConfigured(getApplication())) {
+                    return@async Pair<MdbListWatchedSnapshot?, Boolean>(null, false)
+                }
+                try {
+                    val snapshot = MdbListClient.getWatchedSnapshot(getApplication())
+                    snapshot to (snapshot == null)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("HOME_UPNEXT", "MDBList caught-up read failed: ${e.message}", e)
+                    null to true
+                }
+            }
+            val traktDeferred = async {
+                if (!(traktRepository.isConfigured() && traktRepository.hasToken())) {
+                    return@async Pair<TraktWatchedSnapshot?, Boolean>(null, false)
+                }
+                try {
+                    val snapshot = traktRepository.watchedSnapshot()
+                    snapshot to (snapshot == null)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("HOME_UPNEXT", "Trakt caught-up read failed: ${e.message}", e)
+                    null to true
+                }
+            }
+            val bingecatDeferred = async {
+                if (!bingecatRepository.isReady()) {
+                    return@async Pair<BingeCatWatchedSnapshot?, Boolean>(null, false)
+                }
+                try {
+                    val snapshot = bingecatRepository.watchedHistorySnapshot()
+                    snapshot to (snapshot == null)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("HOME_UPNEXT", "BingeCat caught-up read failed: ${e.message}", e)
+                    null to true
+                }
+            }
+            val rowsRead = rowsDeferred.await()
+            val mdbRead = mdbDeferred.await()
+            val traktRead = traktDeferred.await()
+            val bingeRead = bingecatDeferred.await()
+            LocalUpcomingRawReads(
+                rows = rowsRead.first,
+                rowsFailed = rowsRead.second,
+                mdbList = mdbRead.first,
+                mdbFailed = mdbRead.second,
+                trakt = traktRead.first,
+                traktFailed = traktRead.second,
+                bingeCat = bingeRead.first,
+                bingeCatFailed = bingeRead.second
+            )
+        }
+
+        var failed =
+            raw.rowsFailed || raw.mdbFailed || raw.traktFailed || raw.bingeCatFailed
+        val rows = raw.rows
 
         val local =
             localCaughtUpCandidates(
                 rows = rows,
-                max = MAX_LOCAL_CAUGHT_UP_UPCOMING_ITEMS
+                // Batch G4: the leg caps are spent later, on dated cards only.
+                max = Int.MAX_VALUE
             )
 
         // The snapshot is the same account-wide blob the watched badges read,
@@ -7185,12 +7327,7 @@ Log.d(
             if (
                 MdbListClient.isConfigured(getApplication())
             ) {
-                val snapshot =
-                    runCatchingCancellable {
-                        MdbListClient.getWatchedSnapshot(getApplication())
-                    }.onFailure { failed = true }.getOrNull()
-                if (snapshot == null) failed = true
-                snapshot
+                raw.mdbList
                     ?.let { snapshot ->
                         // The local leg is computed above, so a show it already
                         // proved costs the cap no slot - the slot goes to a
@@ -7203,7 +7340,7 @@ Log.d(
                         mdbListCaughtUpCandidates(
                             startedShowKeys = snapshot.startedShowKeys,
                             episodeKeys = snapshot.episodeKeys,
-                            max = MAX_MDBLIST_CAUGHT_UP_UPCOMING_ITEMS,
+                            max = Int.MAX_VALUE,
                             // The snapshot's own pairing, so a show's two id
                             // forms cost this cap one slot (spec 2026-11-29).
                             aliases = snapshot.showIdAliases,
@@ -7231,12 +7368,7 @@ Log.d(
                 traktRepository.isConfigured() &&
                 traktRepository.hasToken()
             ) {
-                val snapshot =
-                    runCatchingCancellable {
-                        traktRepository.watchedSnapshot()
-                    }.onFailure { failed = true }.getOrNull()
-                if (snapshot == null) failed = true
-                snapshot
+                raw.trakt
                     ?.let { snapshot ->
                         // Local + MDBList are computed above, so a show they
                         // already proved costs this cap no slot - the slot goes
@@ -7244,7 +7376,7 @@ Log.d(
                         val known = upNextIdentities(local + mdbList)
                         traktCaughtUpCandidates(
                             snapshot = snapshot,
-                            max = MAX_TRAKT_CAUGHT_UP_UPCOMING_ITEMS,
+                            max = Int.MAX_VALUE,
                             known = known
                         ) +
                             // Its evidence half (spec 2026-11-29, G2): the shows
@@ -7265,23 +7397,14 @@ Log.d(
         // already exposes (`watchedHistorySnapshot`), gated on its own read
         // scope and failing soft like the other two: no token, no `history:read`,
         // a failed page - an empty half.
-        val bingecatSnapshot =
-            if (bingecatRepository.isReady()) {
-                val snapshot = runCatchingCancellable {
-                    bingecatRepository.watchedHistorySnapshot()
-                }.onFailure { failed = true }.getOrNull()
-                if (snapshot == null) failed = true
-                snapshot
-            } else {
-                null
-            }
+        val bingecatSnapshot = raw.bingeCat
         val bingecat =
             bingecatSnapshot
                 ?.let { snapshot ->
                     val known = upNextIdentities(local + mdbList + trakt)
                     bingeCatCaughtUpCandidates(
                         snapshot = snapshot,
-                        max = MAX_BINGECAT_CAUGHT_UP_UPCOMING_ITEMS,
+                        max = Int.MAX_VALUE,
                         known = known
                     ) +
                         // Its evidence half (spec 2026-11-29, G2): a covered
@@ -11364,16 +11487,12 @@ Log.d(
                     // at all: a fallback row has no TMDB episode to name, and
                     // the TVmaze date carries no title, so the card falls back
                     // to the season-detail lookup or the plain S·E line.
+                    // Batch G3: the fallback season lookup runs in the parallel
+                    // title-backfill phase below, never serially inside this loop.
                     episodeTitle = air?.name
                         ?.takeIf {
                             it.isNotBlank() && episode == air?.episodeNumber
-                        }
-                        ?: fallbackUpcomingEpisodeTitle(
-                            tmdbId = item.tmdbId,
-                            season = season,
-                            episode = episode,
-                            imdbId = parentId
-                        ),
+                        },
                     // Always populated — render sites de-dupe against
                     // [airDateLabel] where both would say the same thing
                     // (hero). The Upcoming card needs the absolute date even
@@ -11388,12 +11507,83 @@ Log.d(
             )
         }
 
+        // Batch G3: backfill every missing episode title concurrently instead
+        // of one season-detail lookup at a time inside the loop above.
+        val titleSeeds = rows.mapNotNull { (item, episode) ->
+            if (!episode.episodeTitle.isNullOrBlank()) return@mapNotNull null
+            val tmdbId = item.tmdbId ?: return@mapNotNull null
+            if (tmdbId <= 0) return@mapNotNull null
+            UpcomingTitleSeed(
+                key = "${item.parentId}|$tmdbId|${episode.season}|${episode.episode}",
+                tmdbId = tmdbId,
+                season = episode.season,
+                episode = episode.episode,
+                imdbId = item.parentId
+            )
+        }.distinctBy { seed -> seed.key }
+        if (titleSeeds.isNotEmpty()) {
+            val titlePermits = Semaphore(TITLE_BACKFILL_CONCURRENCY)
+            val titles = coroutineScope {
+                titleSeeds.map { seed ->
+                    async {
+                        seed.key to titlePermits.withPermit {
+                            fallbackUpcomingEpisodeTitle(
+                                tmdbId = seed.tmdbId,
+                                season = seed.season,
+                                episode = seed.episode,
+                                imdbId = seed.imdbId
+                            )
+                        }
+                    }
+                }.awaitAll().toMap()
+            }
+            for (index in rows.indices) {
+                val (item, episode) = rows[index]
+                if (!episode.episodeTitle.isNullOrBlank()) continue
+                val tmdbId = item.tmdbId ?: continue
+                if (tmdbId <= 0) continue
+                val key = "${item.parentId}|$tmdbId|${episode.season}|${episode.episode}"
+                val title = titles[key] ?: continue
+                rows[index] = item to episode.copy(episodeTitle = title)
+            }
+        }
+
         // ONE row per show: a show has exactly one next unaired episode, so a
         // second row for it is the duplicate the rail was showing.
         // Batch G2: the merged Upcoming rail is capped at 50 total, nearest airing first.
-        return selectUpcomingPerShow(rows)
+        val perShow = selectUpcomingPerShow(rows)
             .sortedBy { it.airDateEpochMs }
-            .take(MAX_UPCOMING_TOTAL_ITEMS)
+        val limited = perShow.take(MAX_UPCOMING_TOTAL_ITEMS)
+        if (diag) {
+            upcomingBuildStats?.let { stats ->
+                stats.candidates = items.size
+                stats.resolved = perShow.size
+                stats.capped = (perShow.size - limited.size).coerceAtLeast(0)
+            }
+        }
+        return limited
+    }
+
+    /** Batch G4: the per-source cap spent only on dated cards. */
+    private fun upcomingLegCapForSource(source: String): Int = when (source) {
+        "local" -> MAX_LOCAL_CAUGHT_UP_UPCOMING_ITEMS
+        "mdblist" -> MAX_MDBLIST_CAUGHT_UP_UPCOMING_ITEMS
+        "trakt" -> MAX_TRAKT_CAUGHT_UP_UPCOMING_ITEMS
+        "bingecat" -> MAX_BINGECAT_CAUGHT_UP_UPCOMING_ITEMS
+        "anilist", "kitsu", "mal" ->
+            MAX_ANIME_CAUGHT_UP_CANDIDATES + MAX_ANIME_IN_PROGRESS_CANDIDATES
+        else -> Int.MAX_VALUE
+    }
+
+    /** Batch G4: true when the card carries a future-or-today dated next episode. */
+    private fun upcomingCardHasDatedNextEpisode(
+        item: UpNextItem,
+        today: LocalDate = LocalDate.now(ZoneId.systemDefault())
+    ): Boolean {
+        val airDate = item.nextEpisodeAir?.airDate?.trim().orEmpty()
+        if (airDate.isEmpty()) return false
+        val date = AirDateCorrection.parse(airDate) ?: return false
+        return !date.isBefore(today)
     }
 
     /**
@@ -15477,17 +15667,27 @@ Log.d(
         // read first (AniList, Kitsu, MAL - the list above).
         val admitted = known.toMutableSet()
 
-        for ((source, read) in reads) {
-            val answered =
-                try {
-                    read()
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w("HOME_UPNEXT", "$source caught-up read failed: ${e.message}", e)
-                    continue
+        // Batch G3: the three anime services are independent cold reads; launch
+        // them together and fold their answers in the original AniList -> Kitsu
+        // -> MAL order.
+        val answers = coroutineScope {
+            reads.map { (source, read) ->
+                async {
+                    val answered =
+                        try {
+                            read()
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.w("HOME_UPNEXT", "$source caught-up read failed: ${e.message}", e)
+                            null
+                        }
+                    source to answered
                 }
+            }.awaitAll()
+        }
 
+        for ((source, answered) in answers) {
             val read = answered as? AnimeTrackerRead.Ok ?: continue
             val entries = read.entries
 
@@ -23416,6 +23616,15 @@ private suspend fun calculateEpisodesRemaining(
          */
         /** Batch G2: how many upcoming episodes the merged rail may hold. */
         private const val MAX_UPCOMING_TOTAL_ITEMS = 50
+
+        /** Batch G3: episode-title backfill lookups run in parallel. */
+        private const val TITLE_BACKFILL_CONCURRENCY = 8
+
+        /** Batch G3: candidate cards resolved per batch by the caught-up legs. */
+        private const val CAUGHT_UP_CARD_BATCH = 8
+
+        /** Batch G3: the Simkl caught-up leg bounds card builds to this. */
+        private const val SIMKL_CAUGHT_UP_CONCURRENCY = 4
 
         private const val PERIODIC_SIMKL_REFRESH_MS =
             15 * 60 * 1000L

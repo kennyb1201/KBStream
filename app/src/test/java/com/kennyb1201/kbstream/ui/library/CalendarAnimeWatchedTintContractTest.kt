@@ -78,7 +78,7 @@ class CalendarAnimeWatchedTintContractTest {
     private val anime: String by lazy {
         region(
             calendar,
-            "private suspend fun animeWatchedPairs(",
+            "private suspend fun loadCalendarAnimeReads(",
             "private val _uiState"
         )
     }

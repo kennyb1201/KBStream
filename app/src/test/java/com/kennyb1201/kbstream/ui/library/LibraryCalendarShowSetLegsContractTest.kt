@@ -38,7 +38,7 @@ class LibraryCalendarShowSetLegsContractTest {
     // ── the children ────────────────────────────────────────────────────────
 
     @Test
-    fun `all six reads are launched before any of them is awaited`() {
+    fun `all seven reads are launched before any of them is awaited`() {
         val block = reads()
 
         val firstAwait = block.indexOf(".await()")
@@ -52,15 +52,15 @@ class LibraryCalendarShowSetLegsContractTest {
             lastLaunch < firstAwait
         )
         assertEquals(
-            "six children, one per network/Disk answer: history, the Simkl library " +
-                "walk, the Simkl priority list, MDBList, Trakt, BingeCat",
-            6,
+            "seven children, one per network/Disk answer: history, the Simkl library " +
+                "walk, the Simkl priority list, MDBList, Trakt, BingeCat, anime",
+            7,
             block.count("async {")
         )
     }
 
     @Test
-    fun `each of the six legs runs inside the bounded per-leg helper`() {
+    fun `each of the seven legs runs inside the bounded per-leg helper`() {
         val block = reads()
 
         LEGS.forEach { leg ->
@@ -72,8 +72,8 @@ class LibraryCalendarShowSetLegsContractTest {
             )
         }
         assertEquals(
-            "and nothing in the block reads a leg outside one: six legs, six wrappers",
-            6,
+            "and nothing in the block reads a leg outside one: seven legs, seven wrappers",
+            7,
             block.count("calendarLeg(")
         )
     }
@@ -232,9 +232,11 @@ class LibraryCalendarShowSetLegsContractTest {
                 !load.contains("while (")
         )
         assertTrue(
-            "the anime priority legs stay sequential in this spec - they run after " +
-                "the concurrent block, not inside it",
-            load.indexOf("animeCaughtUpCandidates(") > load.indexOf("val historyRows = reads.history")
+            "Batch G2: the anime legs now run once inside the concurrent bounded " +
+                "block, not three sequential reads after it",
+            load.indexOf("loadCalendarAnimeReads(") < load.indexOf("val historyRows = reads.history") &&
+                load.indexOf("calendarLeg(\"anime shows\"") in
+                0 until load.indexOf("val historyRows = reads.history")
         )
 
         val caughtUp = source(CAUGHT_UP)
@@ -299,14 +301,15 @@ class LibraryCalendarShowSetLegsContractTest {
             "com/kennyb1201/kbstream/ui/library/LibraryCalendarViewModel.kt"
         const val CAUGHT_UP = "com/kennyb1201/kbstream/ui/home/UpcomingCaughtUp.kt"
 
-        /** The six children, by the name each reports on timeout. */
+        /** The seven children, by the name each reports on timeout. */
         val LEGS: List<String> = listOf(
             "\"local history shows\"",
             "\"simkl shows\"",
             "\"simkl priority shows\"",
             "\"mdblist shows\"",
             "\"trakt shows\"",
-            "\"bingecat shows\""
+            "\"bingecat shows\"",
+            "\"anime shows\""
         )
 
         /** The four Simkl library calls, sequential inside one child. */
