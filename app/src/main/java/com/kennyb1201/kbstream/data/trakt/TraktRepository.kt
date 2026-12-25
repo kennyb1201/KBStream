@@ -648,6 +648,7 @@ class TraktRepository private constructor(private val context: Context?) {
         if (revocable != null && TraktConfig.isConfigured && guard.tryAcquire()) {
             // Best-effort by design: an unreachable Trakt must not stop the
             // local sign-out, it only means the grant outlives it.
+            // Retrofit does not throw on HTTP errors: check the response status.
             revoked = runCatchingCancellable {
                 api.revokeToken(
                     authorization = "Bearer $revocable",
@@ -655,8 +656,8 @@ class TraktRepository private constructor(private val context: Context?) {
                         token = revocable,
                         clientId = TraktConfig.clientId
                     )
-                )
-            }.isSuccess
+                ).isSuccessful
+            }.getOrDefault(false)
         }
         // Tombstone, not a bare clear: a deliberate disconnect is the only
         // thing that may end the session on another device, and a blank blob

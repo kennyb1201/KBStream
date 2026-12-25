@@ -871,6 +871,11 @@ class SimklRepository(
         return clientId.isNotBlank()
     }
 
+    /** True when the grant was refused and only a reconnect will fix it. */
+    fun needsReconnect(): Boolean =
+        prefs?.getBoolean(SimklAuthV2Rules.PREFS_NEEDS_RECONNECT_KEY, false) == true &&
+            getSavedAccessToken()?.isNotBlank() == true
+
     fun hasToken(): Boolean {
         // NOTE: deliberately no logging here - this getter is polled on the
         // UI/main thread several times a second, and logging on every call
@@ -1081,6 +1086,7 @@ class SimklRepository(
             ?.remove(
                 KEY_ACCOUNT_NAME
             )
+            ?.remove(SimklAuthV2Rules.PREFS_NEEDS_RECONNECT_KEY)
             ?.remove(
                 KEY_LAST_WATCHED_ACTIVITY_ALL
             )
@@ -5675,6 +5681,9 @@ class SimklRepository(
      */
     fun hasWriteScope(): Boolean = session()?.hasWriteScope ?: true
 
+    /** True only when the grant is usable for writes (read-only grants say so). */
+    fun canWrite(): Boolean = hasToken() && !needsReconnect() && hasWriteScope()
+
     /** Saves a session, and publishes it only when it is a legacy one (F3). */
     internal fun saveSession(session: SimklSession) {
         writeSession(session)
@@ -5688,6 +5697,7 @@ class SimklRepository(
 
     private fun writeSession(session: SimklSession) {
         prefs?.edit()
+            ?.remove(SimklAuthV2Rules.PREFS_NEEDS_RECONNECT_KEY)
             ?.putString(KEY_ACCESS_TOKEN, session.accessToken)
             ?.putString(KEY_REFRESH_TOKEN, session.refreshToken.orEmpty())
             ?.putLong(KEY_EXPIRES_AT_MS, session.expiresAtEpochMillis)
@@ -5755,9 +5765,19 @@ class SimklRepository(
             v2Id = clientIdV2,
             isV2Session = current.isV2
         )
+        lastRefreshRefused = false
         val granted = executeTokenRequest(
             body = SimklRefreshRequest(refreshToken = refresh, clientId = id)
-        ) ?: return null
+        ) ?: run {
+            if (lastRefreshRefused) {
+                // A refused refresh is a dead grant: persist needs-reconnect so
+                // the row stops claiming Connected without a manual disconnect.
+                prefs?.edit()?.putBoolean(
+                    SimklAuthV2Rules.PREFS_NEEDS_RECONNECT_KEY, true
+                )?.apply()
+            }
+            return null
+        }
         // F1.2: the refresh travels on its own client (no budget interceptor), so
         // it is counted here - one request per refresh, and auth is never
         // refused.
@@ -5830,6 +5850,9 @@ class SimklRepository(
     }
 
     /** One synchronous call to `oauth2/token`, off the interceptor's own client. */
+    @Volatile
+    private var lastRefreshRefused: Boolean = false
+
     private fun executeTokenRequest(body: SimklRefreshRequest): SimklTokenResponse? {
         val payload = runCatching {
             moshi.adapter(SimklRefreshRequest::class.java).toJson(body)
@@ -5841,6 +5864,9 @@ class SimklRepository(
         return runCatching {
             refreshClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
+                    if (response.code == 400 || response.code == 401 || response.code == 403) {
+                        lastRefreshRefused = true
+                    }
                     Log.w(TAG, "Simkl token refresh failed: HTTP ${response.code}")
                     return null
                 }

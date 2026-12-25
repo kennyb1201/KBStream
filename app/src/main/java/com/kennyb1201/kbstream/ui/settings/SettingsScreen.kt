@@ -1702,6 +1702,15 @@ fun SettingsScreen(
                         com.kennyb1201.kbstream.data.simkl.SimklRepository
                             .getInstance(context).hasToken()
                     }
+                    val simklNeedsReconnect = remember(profileRowKey, syncedRevision) {
+                        com.kennyb1201.kbstream.data.simkl.SimklRepository
+                            .getInstance(context).needsReconnect()
+                    }
+                    val simklReadOnly = remember(profileRowKey, syncedRevision) {
+                        val repo = com.kennyb1201.kbstream.data.simkl.SimklRepository
+                            .getInstance(context)
+                        repo.hasToken() && !repo.needsReconnect() && !repo.hasWriteScope()
+                    }
                     val simklAccount = rememberSimklAccountName(simklConnected, profileRowKey)
                     // The reconnect row (spec 2026-11-16, F4): a session minted
                     // before the V2 migration keeps working, and this row is where
@@ -1727,6 +1736,8 @@ fun SettingsScreen(
                     NavigationRow(
                         label = when {
                             !simklConnected -> stringResource(R.string.settings_simkl)
+                            simklNeedsReconnect -> needsReconnectLabel(stringResource(R.string.settings_simkl))
+                            simklReadOnly -> readOnlyLabel(stringResource(R.string.settings_simkl), simklAccount)
                             simklLegacy -> stringResource(R.string.settings_simkl_connected_legacy)
                             else -> connectedAsLabel(stringResource(R.string.settings_simkl), simklAccount)
                         },
@@ -1747,12 +1758,16 @@ fun SettingsScreen(
                         com.kennyb1201.kbstream.data.trakt.TraktRepository
                             .getInstance(context).hasToken()
                     }
+                    val traktRefused = remember(profileRowKey, syncedRevision) {
+                        com.kennyb1201.kbstream.data.trakt.TraktRepository
+                            .getInstance(context).needsReconnect()
+                    }
                     val traktAccount = rememberTraktAccountName(traktConnected, profileRowKey)
                     NavigationRow(
-                        label = if (traktConnected) {
-                            connectedAsLabel(stringResource(R.string.settings_trakt), traktAccount)
-                        } else {
-                            stringResource(R.string.settings_trakt)
+                        label = when {
+                            traktRefused -> needsReconnectLabel(stringResource(R.string.settings_trakt))
+                            traktConnected -> connectedAsLabel(stringResource(R.string.settings_trakt), traktAccount)
+                            else -> stringResource(R.string.settings_trakt)
                         },
                         description = stringResource(R.string.settings_connect_your_trakt_account_to_sync_what),
                         onClick = onOpenTrakt
@@ -1775,7 +1790,7 @@ fun SettingsScreen(
                         chip = { text, isSelected -> PillChip(text, isSelected) },
                         connected = buildSet {
                             if (simklConnected) add(com.kennyb1201.kbstream.data.settings.ResumeAuthority.SIMKL)
-                            if (traktConnected) add(com.kennyb1201.kbstream.data.settings.ResumeAuthority.TRAKT)
+                            if (traktConnected && !traktRefused) add(com.kennyb1201.kbstream.data.settings.ResumeAuthority.TRAKT)
                             if (mdblistConnected) add(com.kennyb1201.kbstream.data.settings.ResumeAuthority.MDBLIST)
                         },
                         onPick = { authority ->

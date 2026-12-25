@@ -105,6 +105,9 @@ internal object SimklAuthV2Rules {
      */
     const val PREFS_ACCOUNT_NAME_KEY = "account_name"
 
+    /** Persisted marker: refresh was refused, so the row says needs-reconnect. */
+    const val PREFS_NEEDS_RECONNECT_KEY = "needs_reconnect"
+
     /** V2's access-token lifetime, as a fallback when a response omits it. */
     const val ACCESS_TOKEN_TTL_SECONDS = 604_800L
 

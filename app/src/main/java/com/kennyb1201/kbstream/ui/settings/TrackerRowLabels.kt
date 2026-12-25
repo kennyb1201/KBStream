@@ -19,3 +19,14 @@ internal fun connectedAsLabel(service: String, name: String?): String {
     val account = name?.trim().orEmpty()
     return if (account.isEmpty()) "$service — connected" else "$service — connected as $account"
 }
+
+internal fun needsReconnectLabel(service: String): String = "$service — needs reconnect"
+
+internal fun readOnlyLabel(service: String, name: String?): String {
+    val account = name?.trim().orEmpty()
+    return if (account.isEmpty()) {
+        "$service — connected (read-only; reconnect for writes)"
+    } else {
+        "$service — connected as $account (read-only; reconnect for writes)"
+    }
+}

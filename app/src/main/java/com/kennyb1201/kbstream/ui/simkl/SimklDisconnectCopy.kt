@@ -48,8 +48,8 @@ internal object SimklDisconnectCopy {
      * the session locally and the grant can outlive it.
      */
     private const val CURRENT = KEEPS_LOCAL +
-        "The app also ends its own access at Simkl, so it does not stay in your " +
-        "connected apps there."
+        "The app asks Simkl to end its own access on the way out; if that request " +
+        "fails, remove the app at simkl.com. This device is signed out either way."
 
     /** V1: no revoke ever existed, so the removal really is the viewer's job. */
     private const val LEGACY = KEEPS_LOCAL +
