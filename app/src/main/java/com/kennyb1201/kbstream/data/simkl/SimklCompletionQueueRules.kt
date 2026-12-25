@@ -83,7 +83,9 @@ data class SimklCompletionEntry(
      * not one: the hold says when the leg may ask, not that the write is bad.
      * A default of 0 keeps every older blob readable.
      */
-    val holdUntil: Long = 0L
+    val holdUntil: Long = 0L,
+    /** Stable account identity that enqueued this write; replay is fenced to it. */
+    val accountKey: String = ""
 ) {
 
     /** The kind this entry names, or null when the blob outlived a rename. */

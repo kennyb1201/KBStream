@@ -33,24 +33,20 @@ class MdbListBudgetBucketContractTest {
     // ── behaviour: one bucket per profile, never a bare key ───────────────
 
     @Test
-    fun `two profiles never share a bucket for one key`() {
+    fun `the same MDBList key shares one ceiling across profiles`() {
         val a = MdbListBudgetTag.tag("profile/1", "abc123")
         val b = MdbListBudgetTag.tag("profile/2", "abc123")
-        assertNotEquals("a household key used by two profiles is still two buckets", a, b)
-        assertEquals("profile/1", MdbListBudgetTag.profileOf(a))
-        assertEquals("abc123", a.substringAfter('|'))
+        assertEquals("one key is one quota, one ceiling", a, b)
+        assertEquals("abc123", a)
+        assertEquals("abc123", MdbListBudgetTag.profileOf(a))
     }
 
     @Test
-    fun `a device with no profile counts under its own scope`() {
+    fun `a blank key falls back to the device scope`() {
+        assertEquals("device", MdbListBudgetTag.tag(null, ""))
         assertEquals(
-            "device|abc123",
-            MdbListBudgetTag.tag(null, "abc123")
-        )
-        assertEquals(
-            "a blank profile is not a bucket called an empty string",
-            MdbListBudgetTag.tag("  ".trim().takeIf { it.isNotBlank() }, "abc123"),
-            MdbListBudgetTag.tag(null, "abc123")
+            MdbListBudgetTag.tag(null, "*".trim().takeIf { it.isNotBlank() }),
+            MdbListBudgetTag.tag(null, "")
         )
     }
 

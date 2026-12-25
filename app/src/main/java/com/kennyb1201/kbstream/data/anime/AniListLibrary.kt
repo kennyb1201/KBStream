@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.data.anime
 
 import android.content.Context
 import android.util.Log
+import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONObject
 
@@ -34,8 +35,11 @@ internal object AniListLibrary {
 
     private const val TAG = "AniListLibrary"
 
-    /** mediaId → list-entry id. The write that normally follows is an update. */
-    private val entryIds = ConcurrentHashMap<Int, Int>()
+    /** profile|account|mediaId → list-entry id, so reconnect never reuses old ids. */
+    private val entryIds = ConcurrentHashMap<String, Int>()
+
+    private fun entryKey(context: Context, mediaId: Int, token: String): String =
+        "${ProfileStorage.activeProfileId(context).orEmpty()}|${token.hashCode()}|$mediaId"
 
     /** Test hook: forgets every cached entry id. */
     internal fun resetForTest() {
@@ -139,7 +143,8 @@ internal object AniListLibrary {
     suspend fun remove(context: Context, mediaId: Int): AniListWriteOutcome {
         val token = AniListAuth.accessToken(context) ?: return AniListWriteOutcome.NeedsReconnect
 
-        val entryId = entryIds[mediaId] ?: when (val lookup = lookupEntryId(context, mediaId, token)) {
+        val key = entryKey(context, mediaId, token)
+        val entryId = entryIds[key] ?: when (val lookup = lookupEntryId(context, mediaId, token)) {
             is Lookup.Found -> lookup.id
             is Lookup.Absent -> return AniListWriteOutcome.Success
             is Lookup.Unauthorized -> return AniListWriteOutcome.NeedsReconnect
@@ -163,7 +168,7 @@ internal object AniListLibrary {
 
         when (outcome) {
             is AniListWriteOutcome.Success,
-            is AniListWriteOutcome.EntryGone -> entryIds.remove(mediaId)
+            is AniListWriteOutcome.EntryGone -> entryIds.remove(key)
             else -> Unit
         }
         if (outcome is AniListWriteOutcome.NeedsReconnect) {
@@ -191,10 +196,11 @@ internal object AniListLibrary {
 
         val token = AniListAuth.accessToken(context) ?: return AniListWriteOutcome.NeedsReconnect
 
+        val key = entryKey(context, mediaId, token)
         var creating = false
-        if (entryIds[mediaId] == null) {
+        if (entryIds[key] == null) {
             when (val lookup = lookupEntryId(context, mediaId, token)) {
-                is Lookup.Found -> entryIds[mediaId] = lookup.id
+                is Lookup.Found -> entryIds[key] = lookup.id
                 is Lookup.Absent -> creating = true
                 is Lookup.Unauthorized -> return AniListWriteOutcome.NeedsReconnect
                 is Lookup.Parked -> return AniListWriteOutcome.RateLimited(lookup.untilMs)
@@ -225,7 +231,7 @@ internal object AniListLibrary {
                     ?.optJSONObject("SaveMediaListEntry")
                     ?.optInt("id", 0)
                     ?.takeIf { it > 0 }
-                    ?.let { entryIds[mediaId] = it }
+                    ?.let { entryIds[key] = it }
                 AniListWriteOutcome.Success
             }
             is AniListAnswer.Unauthorized -> {
@@ -243,7 +249,8 @@ internal object AniListLibrary {
         mediaId: Int,
         token: String
     ): Lookup {
-        entryIds[mediaId]?.let { return Lookup.Found(it) }
+        val key = entryKey(context, mediaId, token)
+        entryIds[key]?.let { return Lookup.Found(it) }
 
         val variables = JSONObject().put("mediaId", mediaId)
         return when (
@@ -264,7 +271,7 @@ internal object AniListLibrary {
                     if (id == null) {
                         Lookup.Absent
                     } else {
-                        entryIds[mediaId] = id
+                        entryIds[key] = id
                         Lookup.Found(id)
                     }
                 }

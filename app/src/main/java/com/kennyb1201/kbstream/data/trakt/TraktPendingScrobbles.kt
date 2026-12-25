@@ -56,7 +56,9 @@ internal class TraktPendingScrobbles(private val context: Context?) {
                                 .takeIf { it != Int.MIN_VALUE },
                             progress = obj.optInt("progress", 0),
                             tmdbId = obj.optInt("tmdbId", 0).takeIf { it > 0 },
-                            attemptedAtMs = obj.optLong("attemptedAtMs", 0L)
+                            attemptedAtMs = obj.optLong("attemptedAtMs", 0L),
+                            profileId = obj.optString("profileId"),
+                            accountKey = obj.optString("accountKey")
                         )
                     )
                 }
@@ -74,12 +76,31 @@ internal class TraktPendingScrobbles(private val context: Context?) {
      */
     @Synchronized
     fun record(entry: PendingScrobble) {
-        val current = read().filterNot { it.playKey == entry.playKey }.toMutableList()
-        current += entry
+        val owned = if (entry.accountKey.isNotBlank()) entry else entry.copy(
+            profileId = entry.profileId.ifBlank {
+                com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value?.id.orEmpty()
+            },
+            accountKey = com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext
+                ?.let { TraktTokenStore(it).accountSlug() }.orEmpty()
+        )
+        val current = read().filterNot { it.playKey == owned.playKey }.toMutableList()
+        current += owned
         while (current.size > TraktScrobbleQueueRules.MAX_ENTRIES) {
             current.removeAt(0)
         }
         write(current)
+    }
+
+    /** Drops every queued stop owned by [accountKey]; returns the count only. */
+    @Synchronized
+    fun dropForAccount(accountKey: String): Int {
+        if (accountKey.isBlank()) return 0
+        val current = read()
+        val kept = current.filterNot { it.accountKey == accountKey }
+        val dropped = current.size - kept.size
+        if (dropped > 0) write(kept)
+        Log.i(TAG, "queue_dropped=$dropped")
+        return dropped
     }
 
     /** Drops the entry for one play (delivered, or retired by the cap). */
@@ -99,6 +120,8 @@ internal class TraktPendingScrobbles(private val context: Context?) {
                 .put("parentType", entry.parentType)
                 .put("progress", entry.progress)
                 .put("attemptedAtMs", entry.attemptedAtMs)
+                .put("profileId", entry.profileId)
+                .put("accountKey", entry.accountKey)
             entry.season?.let { obj.put("season", it) }
             entry.episode?.let { obj.put("episode", it) }
             entry.tmdbId?.let { obj.put("tmdbId", it) }

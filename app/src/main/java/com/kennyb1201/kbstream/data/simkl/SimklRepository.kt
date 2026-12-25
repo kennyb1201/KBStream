@@ -977,6 +977,7 @@ class SimklRepository(
         // Read BEFORE anything is removed: the revoke needs the token, and the
         // publish rule below needs to know which registration issued it.
         val signedOutSession = session()
+        val accountKeyToDrop = context?.let { simklBudgetAccountKey(it) }.orEmpty()
 
         cachedContinueWatching =
             null
@@ -1087,6 +1088,11 @@ class SimklRepository(
                 KEY_LAST_WATCHED_ACTIVITY_STAMPS
             )
 
+        // Queued writes belong to the account that just left. Drop them (count
+        // only in diagnostics) so a reconnect as another account never lands them.
+        context?.let { ctx ->
+            runCatching { SimklCompletionQueue.dropForAccount(ctx, accountKeyToDrop) }
+        }
         // F3: a V2 sign-out is DEVICE-LOCAL and writes no tombstone. V2 tokens
         // belong to one device, so there is no shared session to end - and a
         // tombstone would sign out a sibling the viewer never touched. A V1
@@ -4009,11 +4015,17 @@ class SimklRepository(
      */
     private val pendingPlaybackDeletes = LinkedHashSet<PendingPlaybackDelete>()
 
+    /** Stable account identity for fences on queued playback deletes. */
+    internal fun playbackAccountKeyForQueue(): String =
+        context?.let { simklBudgetAccountKey(it) }.orEmpty()
+
     /** Records a delete the parked read leg could not act on. */
     @Synchronized
     internal fun notePendingPlaybackDelete(delete: PendingPlaybackDelete) {
         restoreReadParkOnce()
-        if (!pendingPlaybackDeletes.add(delete)) return
+        val owned = if (delete.accountKey.isNotBlank()) delete else
+            delete.copy(accountKey = playbackAccountKeyForQueue())
+        if (!pendingPlaybackDeletes.add(owned)) return
         while (pendingPlaybackDeletes.size > MAX_PENDING_PLAYBACK_DELETES) {
             pendingPlaybackDeletes.remove(pendingPlaybackDeletes.first())
         }

@@ -24,12 +24,10 @@ internal object MdbListBudgetTag {
     /** The scope a device with no resolved profile counts under. */
     const val DEVICE = "device"
 
-    /** `profile|keyTag`. A blank or null profile is the device's own scope. */
-    fun tag(profileId: String?, keyTag: String): String {
-        val scope = profileId?.takeIf { it.isNotBlank() } ?: DEVICE
-        return scope + "|" + keyTag
-    }
+    /** The key hash is the ceiling identity; same key on two profiles shares it. */
+    fun tag(profileId: String?, keyTag: String): String =
+        keyTag.trim().ifBlank { DEVICE }
 
-    /** The profile a bucket belongs to, for the shared-spend lookups. */
-    fun profileOf(tag: String): String = tag.substringBefore('|')
+    /** The owner scope a bucket belongs to (the key hash itself). */
+    fun profileOf(tag: String): String = tag.substringAfterLast('|').ifBlank { DEVICE }
 }

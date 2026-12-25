@@ -14,6 +14,7 @@ import com.kennyb1201.kbstream.data.publiclists.PublicListsAnswer
 import com.kennyb1201.kbstream.data.reporting.NetworkTraceInterceptor
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.sync.ProfileManager
+import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.Dispatchers
@@ -252,9 +253,15 @@ class TraktRepository private constructor(private val context: Context?) {
         }
     }
 
-    internal val store = TraktTokenStore(context)
+    internal val store: TraktTokenStore get() = TraktTokenStore(context)
 
-    internal val guard = TraktRateGuard()
+    internal val guard = TraktRateGuard(
+        accountKey = {
+            runCatching { store.accountSlug() }.getOrNull()
+                ?: context?.let { ProfileStorage.activeProfileId(it) }
+                ?: ""
+        }
+    )
 
     private val snapshotMutex = Mutex()
 
@@ -634,7 +641,8 @@ class TraktRepository private constructor(private val context: Context?) {
      * caller must NOT report a disconnect (see [TraktDisconnectOutcome]).
      */
     suspend fun revokeAndClear(): TraktDisconnectOutcome {
-        val token = store.read()
+        val pinnedStore = store
+        val token = pinnedStore.read()
         val revocable = token?.accessToken ?: token?.refreshToken
         var revoked = false
         if (revocable != null && TraktConfig.isConfigured && guard.tryAcquire()) {
@@ -655,11 +663,18 @@ class TraktRepository private constructor(private val context: Context?) {
         // is indistinguishable from "this profile never connected Trakt"
         // (see TraktAuthRules).
         //
+        // The account leaving owns the queued writes; drop them before the
+        // session is gone so a reconnect as another account never inherits them.
+        val accountKeyToDrop = runCatching { pinnedStore.accountSlug() }.getOrNull().orEmpty()
         // Nothing is published when this does not take: a tombstone for a
         // session that survived would sign the account out on every OTHER
         // device while this one stayed connected.
-        val cleared = runCatchingCancellable { store.markSignedOut() }.getOrDefault(false)
+        val cleared = runCatchingCancellable { pinnedStore.markSignedOut() }.getOrDefault(false)
         if (!cleared) return TraktDisconnectOutcome.NOT_CLEARED
+        context?.let { ctx ->
+            runCatching { TraktCompletionQueue.dropForAccount(ctx, accountKeyToDrop) }
+            runCatching { TraktPendingScrobbles.dropForAccount(accountKeyToDrop) }
+        }
         invalidateWatchedSnapshot()
         publishAuthToSync()
         return if (revoked) {

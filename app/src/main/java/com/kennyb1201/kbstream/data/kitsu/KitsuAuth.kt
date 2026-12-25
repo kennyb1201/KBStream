@@ -79,6 +79,8 @@ internal object KitsuAuth {
         if (user.isEmpty() || password.isEmpty()) {
             return ConnectResult.Failed("Enter your Kitsu email and password")
         }
+        // Capture the destination profile before the network round-trip.
+        val store = KitsuTokenStore(context)
 
         val token = when (
             val exchange = exchange(
@@ -94,7 +96,6 @@ internal object KitsuAuth {
                 return ConnectResult.Failed("Kitsu did not accept that email and password")
         }
 
-        val store = KitsuTokenStore(context)
         store.save(token)
 
         // Best effort, and after the save: a failed identity read costs the
@@ -142,7 +143,7 @@ internal object KitsuAuth {
             // so adopting theirs is the only correct answer (spec 2026-12-11,
             // F6: the adopted pair is traced, and an expired one is never
             // taken).
-            val fresh = KitsuTokenStore(context).read()
+            val fresh = store.read()
             if (
                 fresh != null &&
                 fresh.accessToken != current.accessToken &&
@@ -191,7 +192,7 @@ internal object KitsuAuth {
                     localGeneration = fresh?.generation ?: 0L,
                     accountGeneration = 0L
                 )
-            KitsuTokenStore(context).save(
+            store.save(
                 refreshed.copy(
                     viewerId = refreshed.viewerId ?: fresh?.viewerId ?: store.viewerId(),
                     viewerName = refreshed.viewerName ?: fresh?.viewerName,

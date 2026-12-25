@@ -44,16 +44,23 @@ internal const val SIMKL_BUDGET_PREFS = "kbstream_simkl_daily_budget"
  * shared); two profiles with different accounts do not. `default` only before
  * the first connect, when there is no spend to attribute anyway.
  */
-private fun simklBudgetAccountKey(context: Context): String = runCatching {
+internal fun simklBudgetAccountKey(context: Context): String = runCatching {
     val auth = SecureTokenStore.prefs(
         context,
         ProfileStorage.prefsName(context, "simkl_auth"),
         legacyPlaintext = true
     )
-    auth.getString(SimklAuthV2Rules.PREFS_ACCOUNT_NAME_KEY, null)
-        ?.takeIf { it.isNotBlank() }
-        ?: ProfileStorage.activeProfileId(context)
-        ?: "default"
+    // Budget by stable credential/account identity, never the display name:
+    // two accounts with one name must not share, and a rename must not split.
+    val token = auth.getString("access_token", null)?.takeIf { it.isNotBlank() }
+    if (token != null) {
+        java.security.MessageDigest.getInstance("SHA-256")
+            .digest(token.toByteArray())
+            .take(8)
+            .joinToString("") { byte -> "%02x".format(byte) }
+    } else {
+        ProfileStorage.activeProfileId(context) ?: "default"
+    }
 }.getOrDefault("default")
 
 /** [SimklBudgetStore] over one prefs file, one row per account. */

@@ -119,11 +119,32 @@ internal object TvdbApiClient {
     private var memoryToken: String? = null
 
     @Volatile
+    private var memoryTokenOwner: String? = null
+
+    @Volatile
     private var parkedUntilMs = 0L
+
+    private val parkedByOwner = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /** Until when a failed transport login suppresses another attempt. */
     @Volatile
     private var loginFailedUntilMs = 0L
+
+    private val loginFailedByOwner = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    private fun ownerKey(context: Context): String {
+        val profile = runCatching {
+            com.kennyb1201.kbstream.data.sync.ProfileStorage.activeProfileId(context) ?: "default"
+        }.getOrDefault("default")
+        val cred = runCatching { TvdbConfig.credentials(context).fingerprint }.getOrDefault("")
+        return "$profile|$cred"
+    }
+
+    private fun parkFor(owner: String): Long =
+        maxOf(parkedUntilMs, parkedByOwner[owner] ?: 0L)
+
+    private fun loginFailureFor(owner: String): Long =
+        maxOf(loginFailedUntilMs, loginFailedByOwner[owner] ?: 0L)
 
     /** Failure class of the last transport login failure, reported while parked. */
     @Volatile
@@ -143,11 +164,17 @@ internal object TvdbApiClient {
     internal fun isParked(nowMs: Long = System.currentTimeMillis()): Boolean =
         parkedUntilMs > nowMs
 
+    private fun isParked(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean =
+        parkFor(ownerKey(context)) > nowMs
+
     /** Test hook: forgets the in-memory token and the park windows. */
     internal fun resetForTest() {
         memoryToken = null
+        memoryTokenOwner = null
         parkedUntilMs = 0L
+        parkedByOwner.clear()
         loginFailedUntilMs = 0L
+        loginFailedByOwner.clear()
         loginFailureClass = TVDB_ERR_NONE
         fallbackFingerprint = null
         searchCache.clear()
@@ -167,8 +194,11 @@ internal object TvdbApiClient {
      */
     fun forgetSession(context: Context) {
         memoryToken = null
+        memoryTokenOwner = null
         parkedUntilMs = 0L
+        parkedByOwner.clear()
         loginFailedUntilMs = 0L
+        loginFailedByOwner.clear()
         loginFailureClass = TVDB_ERR_NONE
         fallbackFingerprint = null
         searchCache.clear()
@@ -201,10 +231,14 @@ internal object TvdbApiClient {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return TvdbSearchRead.Failed
         if (!TvdbConfig.isConfigured(context)) return TvdbSearchRead.NotConfigured
-        searchCache.get(trimmed)?.let { hits ->
+        val profileScope = runCatching {
+            com.kennyb1201.kbstream.data.sync.ProfileStorage.activeProfileId(context) ?: "default"
+        }.getOrDefault("default")
+        val cacheKey = "$profileScope|$trimmed"
+        searchCache.get(cacheKey)?.let { hits ->
             return TvdbSearchRead.Ok(hits).also { it.cached = true }
         }
-        if (isParked()) return TvdbSearchRead.Parked
+        if (isParked(context)) return TvdbSearchRead.Parked
         val encoded = runCatching { URLEncoder.encode(trimmed, "UTF-8") }.getOrNull()
             ?: return TvdbSearchRead.Failed
         val safeLimit = limit.coerceIn(1, 20)
@@ -220,7 +254,7 @@ internal object TvdbApiClient {
                 for (index in 0 until data.length()) {
                     parseSearchHit(data.optJSONObject(index))?.let { hits += it }
                 }
-                searchCache.put(trimmed, hits)
+                searchCache.put(cacheKey, hits)
                 TvdbSearchRead.Ok(hits)
             }
             Get.Parked -> TvdbSearchRead.Parked
@@ -616,7 +650,8 @@ internal object TvdbApiClient {
                     response.code == 401 -> Get.Unauthorized
                     response.code == 429 -> {
                         val parkMs = retryAfterMs(response.header("Retry-After"))
-                        parkedUntilMs = System.currentTimeMillis() + parkMs
+                        parkedByOwner[ownerKey(context)] =
+                            System.currentTimeMillis() + parkMs
                         Log.w(TAG, "TVDB parked for ${parkMs}ms (429)")
                         if (allowPark) Get.Parked else Get.Http(429)
                     }
@@ -812,14 +847,17 @@ internal object TvdbApiClient {
         val background = inBackgroundCall()
         if (background && TvdbForegroundGate.busy()) return@withLock LoginOutcome.Failed(0)
         val store = TvdbTokenStore(context)
+        val owner = ownerKey(context)
         // A forced login is the 401 retry or a credential change: the token in
         // hand is the one TVDB just refused, so neither cache may answer. The
         // stored copy is cleared as well, or the next process start would read
         // the refused token back and the feature would be dead again (F0).
         val stored = if (forceLogin) null else store.token()
-        when (val step = tvdbTokenStep(forceLogin, memoryToken, stored)) {
+        val memoryUsable = memoryToken?.takeIf { memoryTokenOwner == owner }
+        when (val step = tvdbTokenStep(forceLogin, memoryUsable, stored)) {
             is TvdbTokenStep.Use -> {
                 memoryToken = step.token
+                memoryTokenOwner = owner
                 // A cached token answers without an HTTP call; no login line.
                 return@withLock LoginOutcome.Token(step.token, 200)
             }
@@ -827,6 +865,7 @@ internal object TvdbApiClient {
         }
         if (forceLogin) {
             memoryToken = null
+            memoryTokenOwner = null
             runCatching { store.clear() }
         }
         // A transport failure parks the login briefly (spec 2026-12-15, F2):
@@ -834,11 +873,13 @@ internal object TvdbApiClient {
         // each posting `/login` again. A forced login (401 retry or credential
         // change) bypasses the park.
         val nowMs = System.currentTimeMillis()
-        if (!forceLogin && loginFailedUntilMs > nowMs) {
+        val ownLoginFailure = loginFailureFor(owner)
+        if (!forceLogin && ownLoginFailure > nowMs) {
             return@withLock LoginOutcome.Failed(0, loginFailureClass)
         }
-        if (loginFailedUntilMs != 0L && loginFailedUntilMs <= nowMs) {
-            loginFailedUntilMs = 0L
+        if (ownLoginFailure != 0L && ownLoginFailure <= nowMs) {
+            loginFailedByOwner.remove(owner)
+            if (loginFailedUntilMs <= nowMs) loginFailedUntilMs = 0L
             loginFailureClass = TVDB_ERR_NONE
         }
 
@@ -906,9 +947,9 @@ internal object TvdbApiClient {
                 if (usedLeg == TvdbKeyLeg.BUILTIN) builtIn.fingerprint else creds.fingerprint
             AppPreferences.markTvdbUnreachable(context, failedFingerprint, failed.errorClass)
             loginFailureClass = failed.errorClass
-            loginFailedUntilMs = System.currentTimeMillis() + LOGIN_FAILURE_PARK_MS
+            loginFailedByOwner[owner] = System.currentTimeMillis() + LOGIN_FAILURE_PARK_MS
         } else if (outcome !is LoginOutcome.Failed || outcome.code != 0) {
-            loginFailedUntilMs = 0L
+            loginFailedByOwner.remove(owner)
             loginFailureClass = TVDB_ERR_NONE
         }
 
@@ -930,6 +971,7 @@ internal object TvdbApiClient {
         if (token.isNullOrEmpty()) return@withLock outcome
 
         memoryToken = token
+        memoryTokenOwner = owner
         store.save(
             token = token,
             expiresAtMs = System.currentTimeMillis() + TvdbTokenStore.TOKEN_LIFETIME_MS

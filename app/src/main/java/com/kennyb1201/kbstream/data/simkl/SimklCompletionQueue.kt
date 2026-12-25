@@ -106,7 +106,11 @@ object SimklCompletionQueue {
             return false
         }
         val current = readOrNull(app) ?: return false
-        val updated = SimklCompletionQueueRules.coalesce(current.pending, entry)
+        // Capture the account identity at enqueue time, never at replay time.
+        val owned = if (entry.accountKey.isNotBlank()) entry else entry.copy(
+            accountKey = simklBudgetAccountKey(app)
+        )
+        val updated = SimklCompletionQueueRules.coalesce(current.pending, owned)
         write(app, current.copy(pending = updated))
         Log.i(
             TAG,
@@ -125,6 +129,21 @@ object SimklCompletionQueue {
         if (kept.size == current.pending.size) return false
         write(app, current.copy(pending = kept))
         return true
+    }
+
+    /** Drops every queued write owned by [accountKey]; returns the count only. */
+    @Synchronized
+    fun dropForAccount(context: Context, accountKey: String): Int {
+        if (accountKey.isBlank()) return 0
+        val app = context.applicationContext
+        val current = readOrNull(app) ?: return 0
+        val (kept, dropped) = com.kennyb1201.kbstream.data.trackers.TrackerQueueAccountRules.dropAccount(
+            current.pending,
+            accountKey
+        ) { it.accountKey }
+        if (dropped > 0) write(app, current.copy(pending = kept))
+        Log.i(TAG, com.kennyb1201.kbstream.data.trackers.TrackerQueueAccountRules.diagnostics("simkl", dropped))
+        return dropped
     }
 
     /**

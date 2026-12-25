@@ -28,13 +28,25 @@ internal class TraktRateGuard(
     private val maxRequestsInWindow: Int = 900,
     private val windowMs: Long = 5L * 60L * 1_000L,
     private val clock: () -> Long = System::currentTimeMillis,
-    private var parkStore: ParkUntilStore = NoParkUntilStore
+    private var parkStore: ParkUntilStore = NoParkUntilStore,
+    /** Account identity that pays for a request; parks are kept per account. */
+    private val accountKey: () -> String = { "" }
 ) {
 
     private val stamps = ArrayDeque<Long>()
 
+    private val parksByAccount = HashMap<String, Long>()
+
     @Volatile
     private var blockedUntilMs: Long = parkStore.readParkUntilMs()
+
+    private fun parkFor(key: String): Long =
+        maxOf(blockedUntilMs, parksByAccount[key] ?: 0L)
+
+    private fun setPark(key: String, until: Long) {
+        parksByAccount[key] = until
+        if (key.isBlank()) blockedUntilMs = until
+    }
 
     private var loadedFromStore = false
 
@@ -64,7 +76,8 @@ internal class TraktRateGuard(
     fun tryAcquire(): Boolean {
         ensureLoaded()
         val now = clock()
-        if (now < blockedUntilMs) return false
+        val key = accountKey().trim()
+        if (now < parkFor(key)) return false
         while (stamps.isNotEmpty() && now - stamps.first() >= windowMs) {
             stamps.removeFirst()
         }
@@ -83,7 +96,7 @@ internal class TraktRateGuard(
     @Synchronized
     fun parkRemainingMs(): Long {
         ensureLoaded()
-        return (blockedUntilMs - clock()).coerceAtLeast(0L)
+        return (parkFor(accountKey().trim()) - clock()).coerceAtLeast(0L)
     }
 
     /** Honor a 429's `Retry-After`, in seconds. */
@@ -91,8 +104,10 @@ internal class TraktRateGuard(
     fun noteRetryAfter(seconds: Long) {
         ensureLoaded()
         val waitMs = seconds.coerceAtLeast(1L) * 1_000L
-        blockedUntilMs = maxOf(blockedUntilMs, clock() + waitMs)
-        parkStore.writeParkUntilMs(blockedUntilMs)
+        val key = accountKey().trim()
+        val until = maxOf(parkFor(key), clock() + waitMs)
+        setPark(key, until)
+        if (key.isBlank()) parkStore.writeParkUntilMs(until)
     }
 
     /** Test hook: forgets the window and any park. */
@@ -100,6 +115,7 @@ internal class TraktRateGuard(
     fun resetForTest() {
         stamps.clear()
         blockedUntilMs = 0L
+        parksByAccount.clear()
         loadedFromStore = false
         parkStore = NoParkUntilStore
     }
@@ -108,14 +124,14 @@ internal class TraktRateGuard(
     @Synchronized
     fun isBlocked(): Boolean {
         ensureLoaded()
-        return clock() < blockedUntilMs
+        return clock() < parkFor(accountKey().trim())
     }
 
     /** How long the current pause has left, in milliseconds. */
     @Synchronized
     fun blockedForMs(): Long {
         ensureLoaded()
-        return (blockedUntilMs - clock()).coerceAtLeast(0L)
+        return (parkFor(accountKey().trim()) - clock()).coerceAtLeast(0L)
     }
 
     /** How many calls are currently inside the window (diagnostics/tests). */

@@ -177,7 +177,8 @@ class BingeCatPendingHistoryContractTest {
         )
         assertTrue(
             "another profile's plays are dropped, not deferred",
-            store.contains("if (usable.size != all.size) write(usable)")
+            store.contains("BingeCatPendingHistoryRules.usable(read(), mappedProfileId, nowMs)") &&
+                !store.contains("write(usable)")
         )
         assertTrue(
             "and nothing here throws at its caller",

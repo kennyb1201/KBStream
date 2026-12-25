@@ -338,6 +338,7 @@ object MdbListClient {
     private const val KEY_PROFILE_DAY = "profile_day"
     private const val KEY_PROFILE_COUNT = "profile_count"
     private const val KEY_REQUEST_COUNT = "count"
+    private const val KEY_PARK_UNTIL = "park_until"
 
     /**
      * Refetchable reads stop here, keeping the rest of the day for writes.
@@ -648,6 +649,7 @@ object MdbListClient {
 
     private fun budgetDayKey(tag: String) = "$KEY_REQUEST_DAY:$tag"
     private fun budgetCountKey(tag: String) = "$KEY_REQUEST_COUNT:$tag"
+    private fun parkUntilKey(tag: String) = "$KEY_PARK_UNTIL:$tag"
 
     private fun utcDay(nowMs: Long): String =
         java.time.Instant.ofEpochMilli(nowMs)
@@ -689,6 +691,9 @@ object MdbListClient {
         budget.day = today
         budget.own.set(stored)
         budget.count.set(effective)
+        if (context != null && budget.limitedUntilMs <= 0L) {
+            budget.limitedUntilMs = budgetPrefs(context).getLong(parkUntilKey(tag), 0L)
+        }
         // A new UTC day is a new allowance: yesterday's reset no longer
         // applies.
         if (budget.limitedUntilMs < now) budget.limitedUntilMs = 0L
@@ -745,7 +750,7 @@ object MdbListClient {
     }
 
     /** 429 → stop calling THIS key until the allowance actually returns. */
-    private fun noteRateLimited(budget: KeyBudget, response: Response) {
+    private fun noteRateLimited(budget: KeyBudget, response: Response, tag: String? = null) {
         val body = runCatching { response.peekBody(200).string() }.getOrDefault("")
         val daily = body.contains("Daily API limit", ignoreCase = true)
         val now = System.currentTimeMillis()
@@ -763,6 +768,11 @@ object MdbListClient {
         }
         if (until <= budget.limitedUntilMs) return
         budget.limitedUntilMs = until
+        tag?.let { key ->
+            com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext?.let { ctx ->
+                budgetPrefs(ctx).edit().putLong(parkUntilKey(key), until).apply()
+            }
+        }
         // F1 (2026-12-13): a 429 is the moment a sibling most needs the figure -
         // it is about to spend the allowance this device just lost.
         com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext
@@ -791,7 +801,7 @@ object MdbListClient {
             // the old count-before-proceed did (see LS-P2-19). A thrown error
             // propagates and is handled by the caller exactly as before.
             countRequest(budget, budgetTag)
-            if (response.code == 429) noteRateLimited(budget, response)
+            if (response.code == 429) noteRateLimited(budget, response, tag)
             response
         } else {
             val limited = budget.limitedUntilMs > System.currentTimeMillis()

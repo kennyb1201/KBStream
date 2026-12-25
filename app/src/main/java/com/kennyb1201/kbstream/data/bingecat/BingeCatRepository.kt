@@ -308,7 +308,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
             }
     }
 
-    internal val store = BingeCatTokenStore(context)
+    internal val store: BingeCatTokenStore get() = BingeCatTokenStore(context)
 
     internal val mapping = BingeCatProfileMap(context)
 

@@ -79,10 +79,9 @@ internal class BingeCatPendingHistory(
         nowMs: Long = System.currentTimeMillis()
     ): List<BingeCatPendingPlay> = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val all = read()
-            val usable = BingeCatPendingHistoryRules.usable(all, mappedProfileId, nowMs)
-            if (usable.size != all.size) write(usable)
-            usable
+            // Never write here: entries belonging to another profile are that
+            // profile's queued work, not ours to delete when this profile opens.
+            BingeCatPendingHistoryRules.usable(read(), mappedProfileId, nowMs)
         }
     }
 

@@ -105,11 +105,16 @@ object SimklCompletionSubmission {
             return
         }
 
+        val accountNow = simklBudgetAccountKey(app)
         for (entry in entries) {
             // Departing profile: the entries belong to the profile that queued
             // them, and Simkl auth is per profile.
             if (activeProfileId() != profileAtStart) return
             if (entry.profileId.isNotEmpty() && entry.profileId != profileAtStart) continue
+            if (!com.kennyb1201.kbstream.data.trackers.TrackerQueueAccountRules.fenceAllows(
+                    entry.accountKey, accountNow
+                )
+            ) continue
 
             val now = System.currentTimeMillis()
             if (entry.kindOrNull == null) continue

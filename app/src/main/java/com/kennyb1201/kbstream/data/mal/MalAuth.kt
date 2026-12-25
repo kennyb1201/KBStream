@@ -145,7 +145,7 @@ internal object MalAuth {
 
         return refreshMutex.withLock {
             // Another waiter may have refreshed while this one queued.
-            val fresh = MalTokenStore(context).read()
+            val fresh = store.read()
             if (
                 fresh != null &&
                 fresh.accessToken != current.accessToken &&
@@ -198,7 +198,7 @@ internal object MalAuth {
                     localGeneration = fresh?.generation ?: 0L,
                     accountGeneration = 0L
                 )
-            MalTokenStore(context).save(refreshed.copy(generation = nextGeneration))
+            store.save(refreshed.copy(generation = nextGeneration))
             com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.record(
                 context = context.applicationContext,
                 tracker = com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.MAL,

@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.data.kitsu
 import android.content.Context
 import android.util.Log
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
+import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -86,8 +87,15 @@ internal object KitsuLibrary {
         parkedUntilMs = maxOf(parkedUntilMs, parkStore.readParkUntilMs())
     }
 
-    /** animeId → library-entry id. The write that normally follows is a PATCH. */
+    /** profile|account|animeId → library-entry id, so reconnect never reuses old ids. */
     private val entryIds = ConcurrentHashMap<String, String>()
+
+    private fun entryKey(
+        context: Context,
+        token: String,
+        userId: String,
+        kitsuAnimeId: String
+    ): String = "${ProfileStorage.activeProfileId(context).orEmpty()}|$userId|${token.hashCode()}|$kitsuAnimeId"
 
     /** True when the leg is parked, i.e. when a write would be a wasted request. */
     fun parked(nowMs: Long = System.currentTimeMillis()): Boolean {
@@ -197,7 +205,9 @@ internal object KitsuLibrary {
             url = "${KitsuConfig.API_BASE}/library-entries/$entryId",
             body = KitsuWriteRules.clearRatingBody(entryId)
         )
-        if (outcome is KitsuWriteOutcome.EntryGone) entryIds.remove(kitsuAnimeId)
+        if (outcome is KitsuWriteOutcome.EntryGone) {
+            entryIds.remove(entryKey(context, token, userId, kitsuAnimeId))
+        }
         return outcome
     }
 
@@ -219,8 +229,9 @@ internal object KitsuLibrary {
             url = "${KitsuConfig.API_BASE}/library-entries/$entryId",
             body = null
         ).also { outcome ->
-            if (outcome is KitsuWriteOutcome.Success) entryIds.remove(kitsuAnimeId)
-            if (outcome is KitsuWriteOutcome.EntryGone) entryIds.remove(kitsuAnimeId)
+            val key = entryKey(context, token, userId, kitsuAnimeId)
+            if (outcome is KitsuWriteOutcome.Success) entryIds.remove(key)
+            if (outcome is KitsuWriteOutcome.EntryGone) entryIds.remove(key)
         }
     }
 
@@ -245,7 +256,8 @@ internal object KitsuLibrary {
         val userId = KitsuAuth.viewerId(context) ?: return KitsuWriteOutcome.NeedsReconnect
         val token = KitsuAuth.accessToken(context) ?: return KitsuWriteOutcome.NeedsReconnect
 
-        val cached = entryIds[kitsuAnimeId]
+        val key = entryKey(context, token, userId, kitsuAnimeId)
+        val cached = entryIds[key]
         if (cached != null) {
             val patched = request(
                 context = context,
@@ -257,7 +269,7 @@ internal object KitsuLibrary {
             when (patched) {
                 is KitsuWriteOutcome.Success -> return patched
                 is KitsuWriteOutcome.EntryGone -> {
-                    entryIds.remove(kitsuAnimeId)
+                    entryIds.remove(key)
                     Log.i(TAG, "cached library entry for $kitsuAnimeId is gone; re-creating")
                     return create(context, token, userId, kitsuAnimeId, status, progress, ratingTwenty)
                 }
@@ -279,7 +291,7 @@ internal object KitsuLibrary {
             body = KitsuWriteRules.patchBody(resolved, status, progress, ratingTwenty)
         )
         if (outcome is KitsuWriteOutcome.EntryGone) {
-            entryIds.remove(kitsuAnimeId)
+            entryIds.remove(entryKey(context, token, userId, kitsuAnimeId))
         }
         return outcome
     }
@@ -316,7 +328,8 @@ internal object KitsuLibrary {
         userId: String,
         kitsuAnimeId: String
     ): String? {
-        entryIds[kitsuAnimeId]?.let { return it }
+        val key = entryKey(context, token, userId, kitsuAnimeId)
+        entryIds[key]?.let { return it }
 
         val body = requestBody(
             context = context,
@@ -329,7 +342,7 @@ internal object KitsuLibrary {
         val json = runCatching { JSONObject(body) }.getOrNull() ?: return null
         val entry = json.optJSONArray("data")?.optJSONObject(0) ?: return null
         val id = entry.optString("id").takeIf { it.isNotBlank() } ?: return null
-        entryIds[kitsuAnimeId] = id
+        entryIds[key] = id
         return id
     }
 

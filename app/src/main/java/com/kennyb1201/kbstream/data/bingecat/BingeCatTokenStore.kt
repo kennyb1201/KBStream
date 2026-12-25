@@ -105,8 +105,13 @@ internal class BingeCatTokenStore(
     /** The account's session, shared by every profile on this device. */
     private val account = BingeCatAccountStore(context)
 
+    /** Captured at construction: a mid-flight profile switch never retargets this store. */
+    private val pinnedProfileId: String? = profileId ?: context?.applicationContext?.let {
+        ProfileStorage.activeProfileId(it)
+    }
+
     private fun storeName(appContext: Context): String =
-        profileId?.let { ProfileStorage.prefsName(it, PREFS_NAME) }
+        pinnedProfileId?.let { ProfileStorage.prefsName(it, PREFS_NAME) }
             ?: ProfileStorage.prefsName(appContext, PREFS_NAME)
 
     /**

@@ -85,7 +85,10 @@ object MdbListCompletionQueue {
         if (!entry.hasId) return false
         if (entry.kindOrNull == null) return false
         val current = readOrNull(app) ?: return false
-        val updated = MdbListCompletionQueueRules.coalesce(current.pending, entry)
+        val owned = if (entry.accountKey.isNotBlank()) entry else entry.copy(
+            accountKey = MdbListClient.keyTag(MdbListClient.apiKey(app))
+        )
+        val updated = MdbListCompletionQueueRules.coalesce(current.pending, owned)
         write(app, current.copy(pending = updated))
         Log.i(
             TAG,
@@ -104,6 +107,21 @@ object MdbListCompletionQueue {
         if (kept.size == current.pending.size) return false
         write(app, current.copy(pending = kept))
         return true
+    }
+
+    /** Drops every queued write owned by [accountKey]; returns the count only. */
+    @Synchronized
+    fun dropForAccount(context: Context, accountKey: String): Int {
+        if (accountKey.isBlank()) return 0
+        val app = context.applicationContext
+        val current = readOrNull(app) ?: return 0
+        val (kept, dropped) = com.kennyb1201.kbstream.data.trackers.TrackerQueueAccountRules.dropAccount(
+            current.pending,
+            accountKey
+        ) { it.accountKey }
+        if (dropped > 0) write(app, current.copy(pending = kept))
+        Log.i(TAG, com.kennyb1201.kbstream.data.trackers.TrackerQueueAccountRules.diagnostics("mdblist", dropped))
+        return dropped
     }
 
     /**
@@ -224,9 +242,14 @@ object MdbListCompletionQueue {
             return
         }
 
+        val accountNow = MdbListClient.keyTag(MdbListClient.apiKey(app))
         for (entry in queued) {
             if (activeProfileId() != profileAtStart) return
             if (entry.profileId.isNotEmpty() && entry.profileId != profileAtStart) continue
+            if (!com.kennyb1201.kbstream.data.trackers.TrackerQueueAccountRules.fenceAllows(
+                    entry.accountKey, accountNow
+                )
+            ) continue
             if (entry.kindOrNull == null || !entry.hasId) continue
 
             val now = System.currentTimeMillis()

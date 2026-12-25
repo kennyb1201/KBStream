@@ -77,7 +77,9 @@ data class MdbListCompletionEntry(
     val enqueuedAt: Long = 0L,
     val attempts: Int = 0,
     val lastAttemptAt: Long = 0L,
-    val lastError: String? = null
+    val lastError: String? = null,
+    /** Key/account identity that enqueued this write; replay is fenced to it. */
+    val accountKey: String = ""
 ) {
 
     /** The kind this entry names, or null when the blob outlived a rename. */

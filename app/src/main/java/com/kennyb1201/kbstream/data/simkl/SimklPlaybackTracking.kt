@@ -125,7 +125,8 @@ internal data class PendingPlaybackDelete(
     val episode: Int? = null,
     val episodes: List<Int>? = null,
     val minProgress: Float = 95f,
-    val kind: Kind = Kind.WATCHED
+    val kind: Kind = Kind.WATCHED,
+    val accountKey: String = ""
 ) {
     enum class Kind { PARENT, WATCHED }
 
@@ -189,6 +190,7 @@ internal fun encodePendingPlaybackDeletes(deletes: Collection<PendingPlaybackDel
         delete.episodes?.let { row.put("episodes", org.json.JSONArray(it)) }
         row.put("minProgress", delete.minProgress.toDouble())
         row.put("kind", delete.kind.name)
+        row.put("accountKey", delete.accountKey)
         array.put(row)
     }
     return array.toString()
@@ -247,7 +249,8 @@ internal fun decodePendingPlaybackDeletes(raw: String?): List<PendingPlaybackDel
                     PendingPlaybackDelete.Kind.PARENT
                 } else {
                     PendingPlaybackDelete.Kind.WATCHED
-                }
+                },
+            accountKey = row.optString("accountKey")
         )
     }
 
@@ -280,7 +283,15 @@ internal suspend fun SimklRepository.replayPendingPlaybackDeletes(
     val removed = LinkedHashSet<Int>()
     val applied = ArrayList<PendingPlaybackDelete>(pending.size)
 
+    val currentAccount = playbackAccountKeyForQueue()
     for (delete in pending) {
+        if (!com.kennyb1201.kbstream.data.trackers.TrackerQueueAccountRules.fenceAllows(
+                delete.accountKey, currentAccount
+            )
+        ) {
+            // Another account's delete stays parked, untouched.
+            continue
+        }
         val ref = parsePlaybackIds(delete.parentId, delete.tmdbId)
         if (ref == null) {
             applied += delete

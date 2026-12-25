@@ -55,8 +55,13 @@ internal class KitsuTokenStore(
         const val KEY_NEEDS_RECONNECT = "needs_reconnect"
     }
 
+    /** Captured at construction: a mid-flight profile switch never retargets this store. */
+    private val pinnedProfileId: String? = profileId ?: context?.applicationContext?.let {
+        ProfileStorage.activeProfileId(it)
+    }
+
     private fun storeName(appContext: Context): String =
-        profileId?.let { ProfileStorage.prefsName(it, PREFS_NAME) }
+        pinnedProfileId?.let { ProfileStorage.prefsName(it, PREFS_NAME) }
             ?: ProfileStorage.prefsName(appContext, PREFS_NAME)
 
     /** One rebuild allowed when the ciphertext outlives its KeyStore entry. */

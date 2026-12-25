@@ -24,7 +24,10 @@ internal data class PendingScrobble(
     /** The whole percent the player reported, already through the rules. */
     val progress: Int,
     val tmdbId: Int? = null,
-    val attemptedAtMs: Long
+    val attemptedAtMs: Long,
+    val profileId: String = "",
+    /** Account identity that enqueued this stop; replay is fenced to it. */
+    val accountKey: String = ""
 ) {
 
     /**

@@ -150,8 +150,8 @@ class ProfileStateSharingContractTest {
                 "private fun profileScopedTag(keyTag: String): String = " +
                     "MdbListBudgetTag.tag(activeProfileId(), keyTag)"
             ) &&
-                budgetTag.contains("val scope = profileId?.takeIf { it.isNotBlank() } ?: DEVICE") &&
-                budgetTag.contains("return scope + \"|\" + keyTag")
+                budgetTag.contains("fun tag(profileId: String?, keyTag: String): String =") &&
+                budgetTag.contains("keyTag.trim().ifBlank { DEVICE }")
         )
         assertTrue(
             "F1 (2026-12-13): a rollover starts from this device's count PLUS every " +
