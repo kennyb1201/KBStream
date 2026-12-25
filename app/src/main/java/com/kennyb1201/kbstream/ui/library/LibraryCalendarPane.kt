@@ -85,7 +85,8 @@ import com.kennyb1201.kbstream.ui.components.rememberLongPressModifier
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnFocus
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnTarget
 import com.kennyb1201.kbstream.ui.browse.landFocusOn
-import com.kennyb1201.kbstream.ui.home.formatAirDateLabel
+import com.kennyb1201.kbstream.ui.home.airDateLabel
+import com.kennyb1201.kbstream.ui.home.airDateLabelText
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.KBFocusRowInset
@@ -1144,7 +1145,10 @@ private fun CalendarDayList(
     }
 
     if (state.loading || (state.monthIsEmpty && !state.resolved)) {
-        CalendarNotice("Loading this month…", modifier = modifier)
+        CalendarNotice(
+            text = stringResource(R.string.calendar_loading_month),
+            modifier = modifier
+        )
         return
     }
 
@@ -1158,7 +1162,10 @@ private fun CalendarDayList(
                 modifier = modifier
             )
         } else {
-            CalendarNotice("Nothing scheduled this month.", modifier = modifier)
+            CalendarNotice(
+                text = stringResource(R.string.calendar_nothing_scheduled),
+                modifier = modifier
+            )
         }
         return
     }
@@ -1545,7 +1552,7 @@ private fun CalendarEpisodeMenu(episode: CalendarEpisode, onDismiss: () -> Unit)
                 },
                 selected = reminderOn,
                 description = if (reminderOn) {
-                    "You'll be alerted on the day a new episode airs"
+                    stringResource(R.string.app_youll_be_alerted_on_the_day_a)
                 } else {
                     stringResource(R.string.app_get_a_notification_on_the_day_a)
                 }
@@ -1700,8 +1707,12 @@ private fun RowScope.CalendarEpisodeContent(episode: CalendarEpisode, watched: B
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                if (episode.isPremiere) CalendarBadge("PREMIERE")
-                if (episode.isFinale) CalendarBadge("FINALE")
+                if (episode.isPremiere) {
+                    CalendarBadge(stringResource(R.string.calendar_badge_premiere))
+                }
+                if (episode.isFinale) {
+                    CalendarBadge(stringResource(R.string.calendar_badge_finale))
+                }
                 if (watched) {
                     Text(
                         text = stringResource(R.string.library_watched),
@@ -1713,7 +1724,7 @@ private fun RowScope.CalendarEpisodeContent(episode: CalendarEpisode, watched: B
             }
         }
         Text(
-            text = formatAirDateLabel(episode.airDate.toString()),
+            text = airDateLabelText(airDateLabel(episode.airDate.toString())),
             color = KBTextLo,
             style = MaterialTheme.typography.labelMedium,
             maxLines = 1,
@@ -1728,15 +1739,6 @@ private fun RowScope.CalendarEpisodeContent(episode: CalendarEpisode, watched: B
 private fun CalendarBadge(label: String) {
     KBBadgePill(text = label, dotColor = KBAccent)
 }
-
-/** "Friday, 24 October" - the heading over the day's list. */
-private fun calendarDayLabel(day: LocalDate): String =
-    day.format(
-        java.time.format.DateTimeFormatter.ofPattern(
-            "EEEE, d MMMM",
-            java.util.Locale.getDefault()
-        )
-    )
 
 /** A day cell's height: the day number plus the episode count, both legible. */
 private val CALENDAR_CELL_HEIGHT = 48.dp

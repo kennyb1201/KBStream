@@ -67,6 +67,7 @@ class RailShowIdentityTest {
         episode = item.episode ?: 1,
         airDateEpochMs = airDateEpochMs,
         airDateLabel = "Today",
+        airDateKind = AirDateLabelKind.TODAY,
         episodeTitle = episodeTitle
     )
 

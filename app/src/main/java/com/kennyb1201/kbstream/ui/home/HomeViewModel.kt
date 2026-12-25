@@ -11324,6 +11324,7 @@ Log.d(
             if (epochMs < startOfToday) continue
 
             val airLabel = formatAirDateLabel(airDateText)
+            val airDescriptor = airDateLabel(airDateText)
             val airFull = AirDateCorrection.parse(airDateText)
                 ?.format(DateFormats.AIR_DATE)
                 ?: ""
@@ -11340,6 +11341,8 @@ Log.d(
                     episode = episode,
                     airDateEpochMs = epochMs,
                     airDateLabel = airLabel,
+                    airDateKind = airDescriptor.kind,
+                    airDateIso = airDescriptor.date?.toString() ?: airDateText.trim(),
                     // TMDB's next_episode_to_air summary sometimes ships
                     // without a title even when the season detail HAS one;
                     // backfill from the cached season episodes before

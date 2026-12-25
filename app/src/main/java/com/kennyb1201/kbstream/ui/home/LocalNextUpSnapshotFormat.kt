@@ -43,7 +43,7 @@ internal object LocalNextUpSnapshotFormat {
     const val MAX_AGE_MS = 7L * 24 * 60 * 60 * 1_000L
 
     /** Columns one card row carries (see `columnsOf` in [LocalNextUpSnapshot]). */
-    const val COLUMNS = 39
+    const val COLUMNS = 41
 
     private const val HEADER = "N"
     private const val CARD = "C"

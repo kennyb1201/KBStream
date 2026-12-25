@@ -217,6 +217,10 @@ data class UpNextItem(
     // hero can say "Airs Tomorrow" with the real date underneath.
     val airDateLabel: String? = null,
     val airDateFull: String? = null,
+    /** Batch D: semantic label kind; logic branches on this, never the text. */
+    val airDateKind: AirDateLabelKind? = null,
+    /** Batch D: ISO air date for enum+date snapshot/repair keys and migration. */
+    val airDateIso: String? = null,
 
     val subtitle: String? = null,
     val progressPercent: Float? = null,
@@ -2994,6 +2998,10 @@ data class UpcomingEpisode(
     val episode: Int,
     val airDateEpochMs: Long,
     val airDateLabel: String,
+    /** Batch D: semantic air-date kind for locale-independent logic. */
+    val airDateKind: AirDateLabelKind = AirDateLabelKind.DATE,
+    /** Batch D: ISO local air date (yyyy-MM-dd). */
+    val airDateIso: String = "",
     /** Episode title from TMDB, when available for the unaired episode. */
     val episodeTitle: String? = null,
     /** Absolute calendar date ("Mon, Sep 15") for the hero's date line. */

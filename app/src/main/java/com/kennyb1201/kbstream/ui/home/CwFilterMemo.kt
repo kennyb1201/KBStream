@@ -74,7 +74,7 @@ internal class CwFilterMemo(private val max: Int = 512) {
          */
         fun keyOf(card: UpNextItem): String {
             val keys = upNextGroupingKeys(card).sorted().joinToString("|")
-            return "$keys#${card.season}:${card.episode}#${card.airDateLabel}#${card.title}"
+            return "$keys#${card.season}:${card.episode}#${card.airDateKind?.name.orEmpty()}:${card.airDateIso.orEmpty()}#${card.title}"
         }
     }
 }

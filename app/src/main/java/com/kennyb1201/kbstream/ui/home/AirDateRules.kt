@@ -1,6 +1,8 @@
 package com.kennyb1201.kbstream.ui.home
 
-import com.kennyb1201.kbstream.data.format.DateFormats
+import android.content.Context
+import com.kennyb1201.kbstream.R
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -216,21 +218,106 @@ internal fun parseTmdbAirDate(raw: String?): Long? {
     }
 }
 
-internal fun formatAirDateLabel(raw: String?): String {
-    val value = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return "Date TBA"
+/**
+ * Batch D: the air-date label's semantic kind. Logic branches on this enum,
+ * never on a rendered display string; a translated label can therefore never
+ * change whether a premiere shows TODAY or whether the hero repeats its date.
+ */
+internal enum class AirDateLabelKind {
+    TODAY,
+    TOMORROW,
+    IN_DAYS,
+    DATE,
+    TBA
+}
+
+/** One air-date label: its kind, the resolved date, and the relative day count. */
+internal data class AirDateDescriptor(
+    val kind: AirDateLabelKind,
+    val date: LocalDate? = null,
+    val days: Int = 0
+)
+
+internal fun isRelativeAirDate(kind: AirDateLabelKind?): Boolean =
+    kind == AirDateLabelKind.TODAY ||
+        kind == AirDateLabelKind.TOMORROW ||
+        kind == AirDateLabelKind.IN_DAYS
+
+/**
+ * The pure air-date classification, with an injectable clock so callers and
+ * tests can pin the day boundary without a device clock.
+ */
+internal fun airDateLabel(
+    raw: String?,
+    today: LocalDate = LocalDate.now(ZoneId.systemDefault())
+): AirDateDescriptor {
+    val value = raw?.trim()?.takeIf { it.isNotEmpty() }
+        ?: return AirDateDescriptor(AirDateLabelKind.TBA)
     return try {
         val date = LocalDate.parse(value)
-        val today = LocalDate.now(ZoneId.systemDefault())
-        val days = ChronoUnit.DAYS.between(today, date)
+        val days = ChronoUnit.DAYS.between(today, date).toInt()
         when {
-            days == 0L -> "Today"
-            days == 1L -> "Tomorrow"
-            days in 2..6 -> "In $days days"
-            else -> date.format(DateFormats.AIR_DATE)
+            days == 0 -> AirDateDescriptor(AirDateLabelKind.TODAY, date, days)
+            days == 1 -> AirDateDescriptor(AirDateLabelKind.TOMORROW, date, days)
+            days in 2..6 -> AirDateDescriptor(AirDateLabelKind.IN_DAYS, date, days)
+            else -> AirDateDescriptor(AirDateLabelKind.DATE, date, days)
         }
     } catch (_: Exception) {
-        "Date TBA"
+        AirDateDescriptor(AirDateLabelKind.TBA)
     }
+}
+
+/**
+ * Renders [descriptor] through string resources in the active App Language.
+ *
+ * English fallbacks keep the pure JVM helpers usable without a configured
+ * Android context (the app always supplies one at runtime).
+ */
+internal fun formatAirDateLabel(
+    descriptor: AirDateDescriptor,
+    context: Context? = AppLanguage.configuredContext()
+): String {
+    val kind = descriptor.kind
+    val localized = context?.let { base ->
+        runCatching { AppLanguage.localizedContext(base) }.getOrNull() ?: base
+    }
+    return when (kind) {
+        AirDateLabelKind.TODAY ->
+            localized?.getString(R.string.air_date_today) ?: AirDateEnglish.TODAY
+        AirDateLabelKind.TOMORROW ->
+            localized?.getString(R.string.air_date_tomorrow) ?: AirDateEnglish.TOMORROW
+        AirDateLabelKind.IN_DAYS ->
+            localized?.resources?.getQuantityString(
+                R.plurals.air_date_in_days,
+                descriptor.days,
+                descriptor.days
+            ) ?: AirDateEnglish.inDays(descriptor.days)
+        AirDateLabelKind.DATE -> {
+            val date = descriptor.date
+            if (date == null) {
+                localized?.getString(R.string.air_date_tba) ?: AirDateEnglish.TBA
+            } else {
+                val locale = localized?.let { AppLanguage.displayLocale(it) }
+                    ?: AppLanguage.currentDisplayLocale()
+                date.format(
+                    java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d", locale)
+                )
+            }
+        }
+        AirDateLabelKind.TBA ->
+            localized?.getString(R.string.air_date_tba) ?: AirDateEnglish.TBA
+    }
+}
+
+/** Legacy one-argument form: classifies against today, then renders. */
+internal fun formatAirDateLabel(raw: String?): String =
+    formatAirDateLabel(airDateLabel(raw))
+
+private object AirDateEnglish {
+    const val TODAY = "Today"
+    const val TOMORROW = "Tomorrow"
+    const val TBA = "Date TBA"
+    fun inDays(days: Int): String = if (days == 1) "In 1 day" else "In $days days"
 }
 
 /**

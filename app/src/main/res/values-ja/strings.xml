@@ -3026,4 +3026,16 @@
     <string name="rating_caption_rated">評価済み</string>
     <string name="settings_export_cancelled_passphrase_lost">エクスポートをキャンセルしました：パスフレーズが失われたため、ファイルは書き込まれていません。</string>
     <string name="settings_no_file_picker_import_hint">この端末にはファイル選択画面がありません。スマートフォン／タブレットでバックアップをインポートするか、ファイルをクラウド URL に移動してください</string>
+    <string name="air_date_tba">日付未定</string>
+    <string name="air_date_today">今日</string>
+    <string name="air_date_tomorrow">明日</string>
+    <string name="air_date_airs">%1$s 放送</string>
+    <plurals name="air_date_in_days">
+        <item quantity="one">%1$d日後</item>
+        <item quantity="other">%1$d日後</item>
+    </plurals>
+    <string name="calendar_loading_month">今月を読み込み中…</string>
+    <string name="calendar_nothing_scheduled">今月の予定はありません。</string>
+    <string name="calendar_badge_premiere">プレミア</string>
+    <string name="calendar_badge_finale">フィナーレ</string>
 </resources>

@@ -63,8 +63,8 @@ class CalendarUpcomingBatchCContractTest {
     @Test
     fun `row geometry and Upcoming focus return`() {
         assertTrue(
-            pane.contains("CalendarBadge(\"PREMIERE\")") &&
-                pane.contains("CalendarBadge(\"FINALE\")") &&
+            pane.contains("CalendarBadge(stringResource(R.string.calendar_badge_premiere))") &&
+                pane.contains("CalendarBadge(stringResource(R.string.calendar_badge_finale))") &&
                 pane.contains("R.string.library_watched") &&
                 pane.contains("R.string.poster_no_image") &&
                 !pane.contains("text = \"No image\"") &&

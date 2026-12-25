@@ -3050,4 +3050,16 @@
     <string name="rating_caption_rated">Bewertet</string>
     <string name="settings_export_cancelled_passphrase_lost">Export abgebrochen: Die Passphrase war verloren. Es wurde keine Datei geschrieben.</string>
     <string name="settings_no_file_picker_import_hint">Kein Dateiauswähler auf diesem Gerät – importiere deine Sicherung auf einem Handy/Tablet oder verschiebe die Datei auf eine Cloud-URL</string>
+    <string name="air_date_tba">Datum ausstehend</string>
+    <string name="air_date_today">Heute</string>
+    <string name="air_date_tomorrow">Morgen</string>
+    <string name="air_date_airs">Startet %1$s</string>
+    <plurals name="air_date_in_days">
+        <item quantity="one">In %1$d Tag</item>
+        <item quantity="other">In %1$d Tagen</item>
+    </plurals>
+    <string name="calendar_loading_month">Diesen Monat wird geladen…</string>
+    <string name="calendar_nothing_scheduled">Diesen Monat ist nichts geplant.</string>
+    <string name="calendar_badge_premiere">PREMIERE</string>
+    <string name="calendar_badge_finale">FINALE</string>
 </resources>

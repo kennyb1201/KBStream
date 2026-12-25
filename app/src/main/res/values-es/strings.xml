@@ -3050,4 +3050,16 @@
     <string name="rating_caption_rated">Valorado</string>
     <string name="settings_export_cancelled_passphrase_lost">Exportación cancelada: se perdió la frase de contraseña. No se escribió ningún archivo.</string>
     <string name="settings_no_file_picker_import_hint">No hay selector de archivos en este dispositivo: importa tu copia en un teléfono/tableta o mueve el archivo a una URL de la nube</string>
+    <string name="air_date_tba">Fecha por confirmar</string>
+    <string name="air_date_today">Hoy</string>
+    <string name="air_date_tomorrow">Mañana</string>
+    <string name="air_date_airs">Se estrena %1$s</string>
+    <plurals name="air_date_in_days">
+        <item quantity="one">En %1$d día</item>
+        <item quantity="other">En %1$d días</item>
+    </plurals>
+    <string name="calendar_loading_month">Cargando este mes…</string>
+    <string name="calendar_nothing_scheduled">No hay nada programado este mes.</string>
+    <string name="calendar_badge_premiere">ESTRENO</string>
+    <string name="calendar_badge_finale">FINAL</string>
 </resources>

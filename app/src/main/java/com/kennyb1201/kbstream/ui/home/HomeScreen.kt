@@ -2612,11 +2612,17 @@ private fun HomeHero(
         
     val continueEpisodeLabel =
         continueWatchingItem?.let { item ->
+            val airLabelText = airDateLabelText(
+                item.airDateKind,
+                item.airDateIso,
+                item.airDateLabel.orEmpty()
+            )
             val prefix = stringResource(
                 when {
                     item.isSeriesFinale -> R.string.hero_series_finale
                     item.isSeasonFinale -> R.string.hero_season_finale
-                    item.airDateLabel != null -> R.string.hero_airs
+                    item.airDateKind != null || item.airDateLabel != null ->
+                        R.string.air_date_airs
                     else -> when (item.badge) {
                         UpNextBadge.CONTINUE_WATCHING -> R.string.hero_resume
                         UpNextBadge.NEXT_UP -> R.string.hero_next_up
@@ -2624,7 +2630,7 @@ private fun HomeHero(
                         UpNextBadge.NEW_SEASON -> R.string.hero_new_season
                     }
                 },
-                item.airDateLabel.orEmpty()
+                airLabelText
             )
 
             // The pair is spelled by the same rule the card uses, so the
@@ -3294,8 +3300,8 @@ private fun HomeHero(
             // "Today") keep the date line — there it adds real info.
             continueWatchingItem?.airDateFull
                 ?.takeIf { it.isNotBlank() }
-                ?.takeIf { fullDate ->
-                    continueWatchingItem.airDateLabel != fullDate
+                ?.takeIf {
+                    isRelativeAirDate(continueWatchingItem.airDateKind)
                 }
                 ?.let { fullDate ->
                     Text(
@@ -3545,7 +3551,15 @@ private fun UpcomingEpisodeCard(
             // on premiere day "TODAY" is the urgent part (the date below
             // already says which day) — MobLand S2 landing today read as
             // "NEW SEASON / Thu, Sep 18" instead of "TODAY".
-            if (upcoming.isSeasonPremiere && upcoming.airDateLabel != "Today") {
+            val airLabelText = airDateLabelText(
+                upcoming.airDateKind,
+                upcoming.airDateIso.takeIf { it.isNotBlank() },
+                upcoming.airDateLabel
+            )
+            if (
+                upcoming.isSeasonPremiere &&
+                upcoming.airDateKind != AirDateLabelKind.TODAY
+            ) {
                 Text(
                     text = stringResource(R.string.home_new_season),
                     color = KBTextHi,
@@ -3567,7 +3581,7 @@ private fun UpcomingEpisodeCard(
                 )
             } else {
                 Text(
-                    text = upcoming.airDateLabel.uppercase(),
+                    text = airLabelText.uppercase(),
                     color = Color.Black,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
@@ -5344,6 +5358,8 @@ private fun BuiltinUpcomingRail(
                 parentType = head.parentType,
                 airDateLabel = head.airDateLabel,
                 airDateFull = head.airDateFull,
+                airDateKind = head.airDateKind,
+                airDateIso = head.airDateIso.takeIf { it.isNotBlank() },
                 season = head.season,
                 episode = head.episode,
                 episodeTitle = head.episodeTitle
@@ -5423,6 +5439,8 @@ private fun BuiltinUpcomingRail(
                         // Hero renders "Airs <label>" + the calendar date.
                         airDateLabel = upcoming.airDateLabel,
                         airDateFull = upcoming.airDateFull,
+                        airDateKind = upcoming.airDateKind,
+                        airDateIso = upcoming.airDateIso.takeIf { it.isNotBlank() },
                         season = upcoming.season,
                         episode = upcoming.episode,
                         episodeTitle = upcoming.episodeTitle
@@ -9590,6 +9608,8 @@ fun HomeScreen(
                 parentType = episode.parentType,
                 airDateLabel = episode.airDateLabel,
                 airDateFull = episode.airDateFull,
+                airDateKind = episode.airDateKind,
+                airDateIso = episode.airDateIso.takeIf { it.isNotBlank() },
                 season = episode.season,
                 episode = episode.episode,
                 episodeTitle = episode.episodeTitle

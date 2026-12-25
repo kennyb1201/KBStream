@@ -314,7 +314,8 @@ class UpcomingCaughtUpGateTest {
             season = 2,
             episode = 1,
             airDateEpochMs = 9_000L,
-            airDateLabel = "Today"
+            airDateLabel = "Today",
+            airDateKind = AirDateLabelKind.TODAY
         )
 
     @Test

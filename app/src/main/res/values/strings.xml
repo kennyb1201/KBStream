@@ -3255,4 +3255,16 @@
     <string name="rating_caption_rated">Rated</string>
     <string name="settings_export_cancelled_passphrase_lost">Export cancelled: the passphrase was lost. No file was written.</string>
     <string name="settings_no_file_picker_import_hint">No file picker on this device — import your backup on a phone/tablet, or move the file to a cloud URL</string>
+    <string name="air_date_tba">Date TBA</string>
+    <string name="air_date_today">Today</string>
+    <string name="air_date_tomorrow">Tomorrow</string>
+    <string name="air_date_airs">Airs %1$s</string>
+    <plurals name="air_date_in_days">
+        <item quantity="one">In %1$d day</item>
+        <item quantity="other">In %1$d days</item>
+    </plurals>
+    <string name="calendar_loading_month">Loading this month…</string>
+    <string name="calendar_nothing_scheduled">Nothing scheduled this month.</string>
+    <string name="calendar_badge_premiere">PREMIERE</string>
+    <string name="calendar_badge_finale">FINALE</string>
 </resources>

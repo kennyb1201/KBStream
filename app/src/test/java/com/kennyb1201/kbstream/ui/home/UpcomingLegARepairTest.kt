@@ -404,7 +404,8 @@ class UpcomingLegARepairTest {
             season = item.season ?: 1,
             episode = item.episode ?: 1,
             airDateEpochMs = airDateEpochMs,
-            airDateLabel = "In a few days"
+            airDateLabel = "In a few days",
+            airDateKind = AirDateLabelKind.IN_DAYS
         )
 
     private fun epoch(year: Int, month: Int, day: Int): Long =

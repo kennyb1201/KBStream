@@ -145,6 +145,10 @@ internal object CwCardSnapshotStore {
                 .put("clearLogo", item.clearLogo ?: "")
                 .put("airDateLabel", item.airDateLabel ?: "")
                 .put("airDateFull", item.airDateFull ?: "")
+                // Batch D: enum + ISO date; old files still decode via the
+                // legacy airDateLabel/airDateFull fields above.
+                .put("airDateLabelKind", item.airDateKind?.name ?: "")
+                .put("airDateIso", item.airDateIso ?: "")
                 .put("subtitle", item.subtitle ?: "")
                 .put("progressPercent", item.progressPercent ?: -1.0)
                 .put("parentId", item.parentId ?: "")
@@ -215,6 +219,9 @@ internal object CwCardSnapshotStore {
             clearLogo = node.optString("clearLogo").trim().takeIf { it.isNotEmpty() },
             airDateLabel = node.optString("airDateLabel").trim().takeIf { it.isNotEmpty() },
             airDateFull = node.optString("airDateFull").trim().takeIf { it.isNotEmpty() },
+            airDateKind = node.optString("airDateLabelKind").trim().takeIf { it.isNotEmpty() }
+                ?.let { raw -> AirDateLabelKind.entries.firstOrNull { it.name == raw } },
+            airDateIso = node.optString("airDateIso").trim().takeIf { it.isNotEmpty() },
             subtitle = node.optString("subtitle").trim().takeIf { it.isNotEmpty() },
             progressPercent = progress,
             parentId = node.optString("parentId").trim().takeIf { it.isNotEmpty() },

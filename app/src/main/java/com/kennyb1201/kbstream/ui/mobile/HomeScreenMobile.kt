@@ -220,6 +220,8 @@ import com.kennyb1201.kbstream.ui.home.HomeContinueWatchingRequest
 import com.kennyb1201.kbstream.ui.home.UpNextBadge
 import com.kennyb1201.kbstream.ui.home.UpNextItem
 import com.kennyb1201.kbstream.ui.home.UpcomingEpisode
+import com.kennyb1201.kbstream.ui.home.AirDateLabelKind
+import com.kennyb1201.kbstream.ui.home.airDateLabelText
 import com.kennyb1201.kbstream.ui.home.UpNextWatchedTarget
 import com.kennyb1201.kbstream.ui.home.upNextWatchedTarget
 import com.kennyb1201.kbstream.ui.home.formatTimeLeft
@@ -5221,7 +5223,15 @@ private fun UpcomingCard(
                 .background(episodeScrimBrush)
         )
 
-        if (episode.isSeasonPremiere && episode.airDateLabel != "Today") {
+        val airLabelText = airDateLabelText(
+            episode.airDateKind,
+            episode.airDateIso.takeIf { it.isNotBlank() },
+            episode.airDateLabel
+        )
+        if (
+            episode.isSeasonPremiere &&
+            episode.airDateKind != AirDateLabelKind.TODAY
+        ) {
             Text(
                 text = stringResource(R.string.home_new_season),
                 color = KBTextHi,
@@ -5236,7 +5246,7 @@ private fun UpcomingCard(
             )
         } else {
             Text(
-                text = episode.airDateLabel.uppercase(),
+                text = airLabelText.uppercase(),
                 color = Color.Black,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,

@@ -135,7 +135,10 @@ internal object LocalNextUpSnapshot {
             card.nextEpisodeAir?.episodeNumber?.toString().orEmpty(),
             card.nextEpisodeAir?.airDate.orEmpty(),
             card.nextEpisodeAir?.name.orEmpty(),
-            card.tmdbId?.toString().orEmpty()
+            card.tmdbId?.toString().orEmpty(),
+            // Batch D: append enum + ISO date; older blobs pad blank.
+            card.airDateKind?.name.orEmpty(),
+            card.airDateIso.orEmpty()
         )
 
     /** One stored row as the card it was, or null when it cannot be one. */
@@ -149,6 +152,11 @@ internal object LocalNextUpSnapshot {
         val nextEpisode = parts[35].toIntOrNull()
         val nextAirDate = parts[36].ifBlank { null }
         val nextName = parts[37].ifBlank { null }
+        val airKind = parts.getOrNull(39)
+            .orEmpty()
+            .ifBlank { null }
+            ?.let { raw -> AirDateLabelKind.entries.firstOrNull { it.name == raw } }
+        val airIso = parts.getOrNull(40).orEmpty().ifBlank { null }
         return UpNextItem(
             id = id,
             title = parts[1],
@@ -169,6 +177,8 @@ internal object LocalNextUpSnapshot {
             clearLogo = parts[16].ifBlank { null },
             airDateLabel = parts[17].ifBlank { null },
             airDateFull = parts[18].ifBlank { null },
+            airDateKind = airKind,
+            airDateIso = airIso,
             subtitle = parts[19].ifBlank { null },
             progressPercent = parts[20].toFloatOrNull(),
             streamUrl = parts[21].ifBlank { null },

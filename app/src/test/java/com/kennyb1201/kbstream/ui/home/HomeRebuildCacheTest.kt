@@ -31,7 +31,15 @@ class HomeRebuildCacheTest {
         watched: Int? = 2,
         parentId: String? = "tmdb:$id",
         poster: String? = "https://img/$id.jpg",
-        airLabel: String? = null
+        airLabel: String? = null,
+        airKind: AirDateLabelKind? = airLabel?.let { label ->
+            when (label) {
+                "Today" -> AirDateLabelKind.TODAY
+                "Tomorrow" -> AirDateLabelKind.TOMORROW
+                else -> AirDateLabelKind.IN_DAYS
+            }
+        },
+        airIso: String? = airLabel?.let { label -> "2026-12-25-$label" }
     ) = UpNextItem(
         id = id,
         title = title,
@@ -44,7 +52,9 @@ class HomeRebuildCacheTest {
         parentId = parentId,
         parentType = "series",
         recencyTimestamp = recency,
-        airDateLabel = airLabel
+        airDateLabel = airLabel,
+        airDateKind = airKind,
+        airDateIso = airIso
     )
 
     // ── F2: the identical publish ──────────────────────────────────────────

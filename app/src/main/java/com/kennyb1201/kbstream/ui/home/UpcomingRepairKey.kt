@@ -22,7 +22,9 @@ internal object UpcomingRepairKey {
             append(item.parentId.orEmpty()).append(':')
             append(item.season ?: -1).append(':')
             append(item.episode ?: -1).append(':')
-            append(item.airDateLabel.orEmpty()).append(':')
+            // Batch D: keyed by the enum + date, not a localized display text.
+            append(item.airDateKind?.name.orEmpty()).append(':')
+            append(item.airDateIso.orEmpty()).append(':')
             append(item.airDateFull.orEmpty()).append('|')
         }
     }

@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.ui.library
 
 import com.kennyb1201.kbstream.data.airdates.AirDateCorrection
 import com.kennyb1201.kbstream.data.runCatchingCancellable
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.simkl.SimklContinueWatchingItem
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
 import com.kennyb1201.kbstream.data.tmdb.TmdbSeasonSummary
@@ -10,6 +11,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+import java.time.temporal.WeekFields
 import java.util.Locale
 
 /**
@@ -464,11 +466,46 @@ internal fun calendarCandidates(
     return out.toList()
 }
 
-/** "October 2026" - the month header's label. */
-internal fun calendarMonthLabel(month: YearMonth): String =
+/**
+ * Batch D: month and weekday headings follow App Language, not device locale.
+ * Auto/English resolve to Locale.US (its English patterns stay byte-identical).
+ */
+internal fun calendarMonthLabel(
+    month: YearMonth,
+    locale: Locale = AppLanguage.currentDisplayLocale()
+): String =
     month.atDay(1).format(
-        DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())
+        DateTimeFormatter.ofPattern("MMMM yyyy", locale)
     )
+
+/** "Friday, 24 October" - the heading over the day's list, in App Language. */
+internal fun calendarDayLabel(
+    day: LocalDate,
+    locale: Locale = AppLanguage.currentDisplayLocale()
+): String =
+    day.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", locale))
+
+/**
+ * Batch D: week start follows the app locale, while Auto/English keep the
+ * shipped Monday start byte-identical.
+ */
+internal fun calendarWeekStart(
+    locale: Locale = AppLanguage.currentDisplayLocale()
+): DayOfWeek {
+    if (locale.language == "en" && (locale.country == "US" || locale.country.isEmpty())) {
+        return DayOfWeek.MONDAY
+    }
+    // AppLanguage's explicit codes are language-only ("es", "de", "ja");
+    // WeekFields needs the likely region to pick the right first day.
+    val regionLocale = when (locale.language.lowercase(Locale.ROOT)) {
+        "es" -> if (locale.country.isEmpty()) Locale.forLanguageTag("es-ES") else locale
+        "de" -> if (locale.country.isEmpty()) Locale.GERMANY else locale
+        "ja" -> if (locale.country.isEmpty()) Locale.JAPAN else locale
+        "fr" -> if (locale.country.isEmpty()) Locale.FRANCE else locale
+        else -> locale
+    }
+    return WeekFields.of(regionLocale).firstDayOfWeek
+}
 
 /**
  * The grid's cells: one entry per day of [month], preceded by `null` for the
@@ -485,7 +522,7 @@ internal fun calendarMonthLabel(month: YearMonth): String =
  */
 internal fun calendarCells(
     month: YearMonth,
-    weekStart: DayOfWeek = DayOfWeek.MONDAY
+    weekStart: DayOfWeek = calendarWeekStart()
 ): List<LocalDate?> {
     val first = month.atDay(1)
     val leading = (first.dayOfWeek.value - weekStart.value + 7) % 7
@@ -501,10 +538,11 @@ internal fun calendarCells(
 
 /** The weekday headings that sit above [calendarCells]' columns. */
 internal fun calendarWeekdayLabels(
-    weekStart: DayOfWeek = DayOfWeek.MONDAY
+    weekStart: DayOfWeek = calendarWeekStart(),
+    locale: Locale = AppLanguage.currentDisplayLocale()
 ): List<String> = (0..6).map { offset ->
     DayOfWeek.of(((weekStart.value - 1 + offset) % 7) + 1)
-        .getDisplayName(java.time.format.TextStyle.NARROW, Locale.getDefault())
+        .getDisplayName(java.time.format.TextStyle.NARROW, locale)
 }
 
 /**
