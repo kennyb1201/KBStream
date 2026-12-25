@@ -4,12 +4,20 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
-import java.net.InetAddress
-import java.net.ServerSocket
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
-import kotlin.concurrent.thread
 import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import okio.BufferedSource
+import okio.Source
+import okio.Timeout
+import okio.buffer
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -114,54 +122,85 @@ class GuideSizeFixContractTest {
         chunk: ByteArray,
         gzip: Boolean
     ): Long {
-        val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
-        val serverThread = thread(isDaemon = true, name = "large-guide-server") {
-            server.accept().use { socket ->
-                val output = socket.getOutputStream()
-                output.write(
-                    ("HTTP/1.1 200 OK\r\n" +
-                        "Content-Type: application/xml\r\n" +
-                        "Connection: close\r\n\r\n").toByteArray()
-                )
-                output.flush()
-                if (gzip) {
-                    GZIPOutputStream(output, 64 * 1024).use { gz ->
-                        var written = 0L
-                        while (written < totalBytes) {
-                            gz.write(chunk)
-                            written += chunk.size
-                        }
-                    }
-                } else {
-                    var written = 0L
-                    while (written < totalBytes) {
-                        output.write(chunk)
-                        written += chunk.size
-                    }
-                    output.flush()
+        // The wire is synthetic: a real loopback socket carrying 150 MiB timed
+        // out on CI before the first byte arrived. The interceptor still hands
+        // streamXmltvWithRetry a real ResponseBody, so the no-ceiling path and
+        // the raw-gzip magic sniff run unchanged.
+        val client = syntheticGuideClient(totalBytes, chunk, gzip)
+        var read = 0L
+        val result = IptvHttpClient.streamXmltvWithRetry(
+            client,
+            "http://127.0.0.1/guide.xml"
+        ) { stream, _ ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = stream.read(buffer)
+                if (count < 0) break
+                read += count
+            }
+            read
+        }
+        return (result as IptvHttpClient.XmltvFetch.Streamed<Long>).value
+    }
+
+    private fun syntheticGuideClient(
+        totalBytes: Long,
+        chunk: ByteArray,
+        gzip: Boolean
+    ): OkHttpClient {
+        val body: ResponseBody = if (gzip) {
+            val compressed = ByteArrayOutputStream()
+            GZIPOutputStream(compressed, 64 * 1024).use { gz ->
+                var written = 0L
+                while (written <= totalBytes) {
+                    gz.write(chunk)
+                    written += chunk.size
                 }
             }
-        }
-        val client = IptvHttpClient.create()
-        try {
-            var read = 0L
-            val result = IptvHttpClient.streamXmltvWithRetry(
-                client,
-                "http://127.0.0.1:${server.localPort}/guide.xml"
-            ) { stream, _ ->
-                val buffer = ByteArray(64 * 1024)
-                while (true) {
-                    val count = stream.read(buffer)
-                    if (count < 0) break
-                    read += count
-                }
-                read
+            compressed.toByteArray().toResponseBody("application/xml".toMediaType())
+        } else {
+            val bodyBytes = totalBytes + chunk.size
+            object : ResponseBody() {
+                override fun contentType() = "application/xml".toMediaType()
+
+                override fun contentLength(): Long = -1L
+
+                override fun source(): BufferedSource = object : Source {
+                    private var remaining = bodyBytes
+                    private var offset = 0
+
+                    override fun read(sink: Buffer, byteCount: Long): Long {
+                        if (remaining <= 0L) return -1L
+                        val count = minOf(
+                            byteCount,
+                            remaining,
+                            (chunk.size - offset).toLong()
+                        ).toInt()
+                        if (count <= 0) return 0L
+                        sink.write(chunk, offset, count)
+                        offset += count
+                        remaining -= count
+                        if (offset == chunk.size) offset = 0
+                        return count.toLong()
+                    }
+
+                    override fun timeout(): Timeout = Timeout.NONE
+
+                    override fun close() = Unit
+                }.buffer()
             }
-            return (result as IptvHttpClient.XmltvFetch.Streamed<Long>).value
-        } finally {
-            server.close()
-            serverThread.join(2_000)
         }
+        return IptvHttpClient.create().newBuilder()
+            .addInterceptor { chain ->
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(body)
+                    .build()
+            }
+            .build()
     }
 
     private fun generatedStream(

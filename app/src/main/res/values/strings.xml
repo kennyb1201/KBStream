@@ -1165,7 +1165,7 @@
     <string name="settings_prefer_descriptive_audio">Descriptive Audio</string>
     <string name="settings_prefer_descriptive_audio_desc">Prefer a descriptive-audio track when the file has one, after the audio language.</string>
     <string name="settings_youtube_po_token">YouTube PO Token</string>
-    <string name="settings_youtube_po_token_desc">ON lets the YouTube trailer resolver request a PO token. OFF stops PO-token use everywhere.</string>
+    <string name="settings_youtube_po_token_desc">Lets YouTube trailers request a PO token and stops PO-token use when off.</string>
     <string name="settings_play_anime_in_mpv">Play Anime in MPV</string>
     <string name="settings_play_billboard_trailers_without_sound">Play billboard trailers without sound.</string>
     <string name="settings_play_files_exactly_as_provided_device_must">Play files exactly as provided (device must handle DV)</string>
