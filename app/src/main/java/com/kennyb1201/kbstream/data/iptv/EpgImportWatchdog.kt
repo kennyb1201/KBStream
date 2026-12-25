@@ -172,6 +172,30 @@ class EpgImportWatchdog(
                     lastAdvanceAtMs = elapsedMs
                     continue
                 }
+                // B2: the importer's own raw heartbeat moves on every read /
+                // every parsed row and exists even for a worker import that
+                // opens no ViewModel pass. Fall back to the shared progress
+                // state only when no live importer exists (unit fixtures).
+                val live = waitingFor?.let { XmltvImporter.liveCut(it) }
+                if (live != null) {
+                    if (live.phase == GuideImportPhase.SAVING) {
+                        lastAdvanceAtMs = elapsedMs
+                        continue
+                    }
+                    val advanced = live.bytesRead != lastBytes || live.rowsParsed != lastRows
+                    lastBytes = live.bytesRead
+                    lastRows = live.rowsParsed
+                    if (advanced) {
+                        lastAdvanceAtMs = elapsedMs
+                        continue
+                    }
+                    if (elapsedMs - lastAdvanceAtMs >= stallTimeoutMs) {
+                        aborted.set(true)
+                        work.cancel()
+                        return@launch
+                    }
+                    continue
+                }
                 val state = progress.value
                 if (state == null || state.phase == GuideImportPhase.SAVING) {
                     // No pass open (a joined worker import publishes nothing),

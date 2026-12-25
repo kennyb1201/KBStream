@@ -14,6 +14,7 @@ import java.nio.charset.Charset
 import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.GZIPInputStream
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
@@ -40,6 +41,27 @@ class GuideStorageException(
     message: String,
     cause: Throwable? = null
 ) : Exception(message, cause)
+
+/** The importer's own raw live counters, independent of any screen's pass state. */
+internal data class GuideImportLiveCut(
+    val phase: GuideImportPhase,
+    val rowsParsed: Int,
+    val bytesRead: Long
+)
+
+private class LiveCounters {
+    @Volatile var phase: GuideImportPhase = GuideImportPhase.READING
+    @Volatile var rowsParsed: Int = 0
+    @Volatile var bytesRead: Long = 0L
+
+    fun reset() {
+        phase = GuideImportPhase.READING
+        rowsParsed = 0
+        bytesRead = 0L
+    }
+
+    fun cut(): GuideImportLiveCut = GuideImportLiveCut(phase, rowsParsed, bytesRead)
+}
 
 /**
  * XMLTV import that resolves its DAO per batch instead of pinning one.
@@ -194,6 +216,10 @@ class XmltvImporter(
         dateParseFailureLogsRemaining = MAX_DATE_PARSE_FAILURE_LOGS
 
         val startedAt = System.currentTimeMillis()
+        val live = liveCountersFor(sourceUrl)
+        live.reset()
+        val cancellationJob = currentCoroutineContext()[Job]
+        val ensureParseActive: () -> Unit = { cancellationJob?.ensureActive() }
         // Guide URLs are redacted like playlist URLs: an Xtream-style provider
         // puts the account username and password in the query string.
         Log.i(TAG, "IMPORT START source=${Redaction.url(sourceUrl)}")
@@ -244,7 +270,7 @@ class XmltvImporter(
         // filtered, staged and promoted. A legitimate guide routinely exceeds
         // 150 MiB decompressed (see GuideImportProgress); protection is on
         // single fields, stored rows/storage, time and stall instead.
-        val byteCounter = CountingInputStream(decodedInput)
+        val byteCounter = CountingInputStream(decodedInput) { total -> live.bytesRead = total }
         counting = byteCounter
         xmlInput = byteCounter
 
@@ -348,6 +374,10 @@ class XmltvImporter(
         suspend fun flushProgramBatch() {
             if (programBatch.isNotEmpty()) checkStorageGuard("program-flush")
             flushedPrograms += flushPrograms(programBatch)
+            // B1: rows move on every batch flush, not only every 10,000 parse
+            // hits, so progress never looks frozen between log intervals.
+            GuideImportProgress.rows(parsedPrograms)
+            live.rowsParsed = parsedPrograms
             recordCheckpoint()
         }
 
@@ -358,7 +388,12 @@ class XmltvImporter(
             if (eventType == XmlPullParser.START_TAG) {
                 when (parser.name) {
                     "channel" -> {
-                        readChannel(parser, stagingSourceId, onTruncatedField)?.let { channel ->
+                        readChannel(
+                            parser,
+                            stagingSourceId,
+                            onTruncatedField,
+                            ensureParseActive
+                        )?.let { channel ->
                             parsedChannels++
                             // Decided once per channel, from the ids and alias
                             // keys this file spells it with - the same two
@@ -395,6 +430,7 @@ class XmltvImporter(
 
                     "programme" -> {
                         parsedPrograms++
+                        live.rowsParsed = parsedPrograms
 
                         // A whole block for a channel the playlist can never
                         // reach is skipped before title/description/category
@@ -404,14 +440,15 @@ class XmltvImporter(
                         // may only ever drop rows it is sure about.
                         if (shouldSkipProgram(parser, channelMatchability, onTruncatedField)) {
                             skippedPrograms++
-                            skip(parser)
+                            skip(parser, ensureParseActive)
                         } else {
                             readProgram(
                                 parser = parser,
                                 sourceId = stagingSourceId,
                                 windowStartMs = windowStartMs,
                                 windowEndMs = windowEndMs,
-                                onTruncatedField = onTruncatedField
+                                onTruncatedField = onTruncatedField,
+                                ensureActive = ensureParseActive
                             )?.let { program ->
                                 // Counted whether or not it is re-inserted: it is
                                 // part of what this import ends up holding, and
@@ -470,6 +507,7 @@ class XmltvImporter(
         // well as at the batch flushes, because this write is the one that is
         // destructive rather than additive.
         currentCoroutineContext().ensureActive()
+        ensureParseActive()
         checkStorageGuard("promotion")
 
         // ── the empty-feed guard ──────────────────────────────────────────
@@ -561,6 +599,7 @@ class XmltvImporter(
         // The one write nothing can report from inside: it is a single
         // transaction, so on a large guide the screen would otherwise sit on
         // the last parse count for a minute or more.
+        live.phase = GuideImportPhase.SAVING
         GuideImportProgress.phase(GuideImportPhase.SAVING)
         // Kept outside the try so the failure can be rethrown WITH the cause
         // (see the !swapped branch below).
@@ -729,7 +768,8 @@ private suspend fun flushPrograms(batch: MutableList<EpgProgramEntity>): Int {
      * parsing it is reporting on.
      */
     private class CountingInputStream(
-        private val delegate: InputStream
+        private val delegate: InputStream,
+        private val onRawBytes: (Long) -> Unit
     ) : InputStream() {
 
         private var total = 0L
@@ -752,6 +792,10 @@ private suspend fun flushPrograms(batch: MutableList<EpgProgramEntity>): Int {
 
         private fun count(delta: Int) {
             total += delta
+            // B2: the raw heartbeat moves on every read, while the displayed
+            // progress publishes at BYTE_REPORT_INTERVAL (128 KiB). A slow but
+            // moving parse therefore never looks stalled.
+            onRawBytes(total)
             if (total - reported >= BYTE_REPORT_INTERVAL) {
                 reported = total
                 GuideImportProgress.bytes(total)
@@ -762,20 +806,23 @@ private suspend fun flushPrograms(batch: MutableList<EpgProgramEntity>): Int {
     private fun readChannel(
         parser: XmlPullParser,
         sourceId: Long,
-        onTruncatedField: () -> Unit
+        onTruncatedField: () -> Unit,
+        ensureActive: () -> Unit
     ): EpgChannelEntity? {
         parser.require(XmlPullParser.START_TAG, null, "channel")
 
         val id = clippedAttribute(parser, "id", MAX_ID_CHARS, onTruncatedField).orEmpty()
         if (id.isBlank()) {
-            skip(parser)
+            skip(parser, ensureActive)
             return null
         }
 
         val displayNames = ArrayList<String>(2)
         var iconUrl: String? = null
+        var checks = 0
 
         while (true) {
+            if ((checks++ and 0x3F) == 0) ensureActive()
             val nextType = parser.next()
             // A guide truncated mid-<channel> must end this read, not spin:
             // readProgram/skip both handle END_DOCUMENT, and without the same
@@ -789,14 +836,19 @@ private suspend fun flushPrograms(batch: MutableList<EpgProgramEntity>): Int {
 
             when (parser.name) {
                 "display-name" -> {
-                    val text = boundedNextText(parser, MAX_DISPLAY_NAME_CHARS, onTruncatedField).trim()
+                    val text = boundedNextText(
+                        parser,
+                        MAX_DISPLAY_NAME_CHARS,
+                        onTruncatedField,
+                        ensureActive
+                    ).trim()
                     if (text.isNotBlank()) displayNames.add(text)
                 }
                 "icon" -> {
                     iconUrl = clippedAttribute(parser, "src", MAX_ICON_URL_CHARS, onTruncatedField)
-                    skip(parser)
+                    skip(parser, ensureActive)
                 }
-                else -> skip(parser)
+                else -> skip(parser, ensureActive)
             }
         }
 
@@ -815,7 +867,8 @@ private suspend fun flushPrograms(batch: MutableList<EpgProgramEntity>): Int {
         sourceId: Long,
         windowStartMs: Long,
         windowEndMs: Long,
-        onTruncatedField: () -> Unit
+        onTruncatedField: () -> Unit,
+        ensureActive: () -> Unit
     ): EpgProgramEntity? {
         parser.require(XmlPullParser.START_TAG, null, "programme")
 
@@ -829,15 +882,17 @@ private suspend fun flushPrograms(batch: MutableList<EpgProgramEntity>): Int {
             end <= windowStartMs ||
             start >= windowEndMs
         ) {
-            skip(parser)
+            skip(parser, ensureActive)
             return null
         }
 
         var title = ""
         var description: String? = null
         var category: String? = null
+        var checks = 0
 
         while (true) {
+            if ((checks++ and 0x3F) == 0) ensureActive()
             when (parser.next()) {
                 XmlPullParser.END_TAG -> if (parser.name == "programme") break
                 XmlPullParser.END_DOCUMENT -> return null
@@ -845,20 +900,27 @@ private suspend fun flushPrograms(batch: MutableList<EpgProgramEntity>): Int {
                     "title" -> title = boundedNextText(
                         parser,
                         MAX_TITLE_CHARS,
-                        onTruncatedField
+                        onTruncatedField,
+                        ensureActive
                     ).trim()
                     // Read bounded (8,192 chars) before the existing 400-char
                     // storage clip: a hostile synopsis is consumed but never
                     // materialized past what the guide can use.
                     "desc" -> description = epgDescriptionForStorage(
-                        boundedNextText(parser, MAX_DESCRIPTION_READ_CHARS, onTruncatedField)
+                        boundedNextText(
+                            parser,
+                            MAX_DESCRIPTION_READ_CHARS,
+                            onTruncatedField,
+                            ensureActive
+                        )
                     )
                     "category" -> category = boundedNextText(
                         parser,
                         MAX_CATEGORY_CHARS,
-                        onTruncatedField
+                        onTruncatedField,
+                        ensureActive
                     ).trim().ifBlank { null }
-                    else -> skip(parser)
+                    else -> skip(parser, ensureActive)
                 }
             }
         }
@@ -882,12 +944,14 @@ private suspend fun flushPrograms(batch: MutableList<EpgProgramEntity>): Int {
     private fun boundedNextText(
         parser: XmlPullParser,
         maxChars: Int,
-        onTruncatedField: () -> Unit
+        onTruncatedField: () -> Unit,
+        ensureActive: () -> Unit
     ): String {
         if (parser.eventType != XmlPullParser.START_TAG) return ""
         val limit = maxChars.coerceAtLeast(1)
         val result = StringBuilder(minOf(limit, 1024))
         var truncated = false
+        var checks = 0
         fun appendText(text: String?) {
             if (text.isNullOrEmpty()) return
             val remaining = limit - result.length
@@ -905,6 +969,7 @@ private suspend fun flushPrograms(batch: MutableList<EpgProgramEntity>): Int {
         }
         var depth = 1
         while (true) {
+            if ((checks++ and 0xFF) == 0) ensureActive()
             val nextType = runCatching { parser.nextToken() }.getOrNull()
                 ?: return result.toString()
             when (nextType) {
@@ -996,11 +1061,13 @@ private suspend fun flushPrograms(batch: MutableList<EpgProgramEntity>): Int {
         return channelMatchability[channelKey] == false
     }
 
-    private fun skip(parser: XmlPullParser) {
+    private fun skip(parser: XmlPullParser, ensureActive: () -> Unit) {
         if (parser.eventType != XmlPullParser.START_TAG) return
 
         var depth = 1
+        var checks = 0
         while (depth != 0) {
+            if ((checks++ and 0xFF) == 0) ensureActive()
             when (parser.next()) {
                 XmlPullParser.START_TAG -> depth++
                 XmlPullParser.END_TAG -> depth--
@@ -1040,7 +1107,7 @@ private suspend fun flushPrograms(batch: MutableList<EpgProgramEntity>): Int {
         return Charsets.UTF_8 to 0
     }
 
-    private companion object {
+    internal companion object {
         const val TAG = "XmltvImporter"
         const val SHRINK_GUARD_DENOMINATOR = 10
         const val CHANNEL_BATCH_SIZE = 500
@@ -1065,8 +1132,23 @@ private suspend fun flushPrograms(batch: MutableList<EpgProgramEntity>): Int {
         )
         const val GZIP_MAGIC_2 = 0x8b
 
-        /** How much of the guide may pass before the count is republished. */
-        const val BYTE_REPORT_INTERVAL = 1_048_576L
+        /** How much of the guide may pass before the count is republished (128 KiB). */
+        const val BYTE_REPORT_INTERVAL = 131_072L
+
+        private val LIVE_COUNTERS = ConcurrentHashMap<String, LiveCounters>()
+
+        internal fun resetLiveCut(sourceUrl: String) {
+            LIVE_COUNTERS.remove(sourceUrl.trim())
+        }
+
+        internal fun liveCut(sourceUrl: String?): GuideImportLiveCut? {
+            val key = sourceUrl?.trim()
+            if (!key.isNullOrEmpty()) return LIVE_COUNTERS[key]?.cut()
+            return LIVE_COUNTERS.values.maxByOrNull { it.bytesRead + it.rowsParsed }?.cut()
+        }
+
+        private fun liveCountersFor(sourceUrl: String): LiveCounters =
+            LIVE_COUNTERS.computeIfAbsent(sourceUrl.trim()) { LiveCounters() }
 
         /**
          * How much of the schedule a default import keeps, on both sides of

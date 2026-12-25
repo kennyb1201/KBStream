@@ -71,6 +71,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
@@ -2935,12 +2936,39 @@ class IptvViewModel @Inject constructor(
      */
     private fun launchGuideImport(forceFresh: Boolean = false) {
         val previous = guideImportJob
+        val replacingStuck = previous?.isActive == true
         previous?.cancel()
+        val urls = allEpgUrls()
+        val epgUrl = urls.firstOrNull().orEmpty()
+        if (epgUrl.isBlank()) return
+        // A2/A3: open the replacement pass BEFORE any join wait, so the press
+        // is visible, its status says it is replacing a stuck import, and the
+        // join is bounded instead of waiting behind a wedged attempt whose
+        // watchdog has not started. The repository displacement plus the
+        // importer's pre-swap ensureActive() contain the carcass after that.
+        val passId = GuideImportProgress.begin(sourceCount = urls.size)
+        guideImportPassId = passId
+        _isImportingGuide.value = GuideImportProgress.isRunning
+        if (replacingStuck) {
+            GuideImportProgress.replacingStuckImport()
+            Log.i(TAG, "GUIDE IMPORT REPLACING previous pass source=${Redaction.url(epgUrl)}")
+        }
         guideImportJob = viewModelScope.launch {
-            previous?.join()
+            if (previous != null) {
+                epgImportWatchdog.runWithStallRetry(epgUrl) {
+                    val joined = withTimeoutOrNull(GUIDE_PREVIOUS_JOIN_TIMEOUT_MS) {
+                        previous?.join()
+                    }
+                    if (joined == null && previous?.isActive == true) {
+                        Log.w(TAG, "GUIDE IMPORT JOIN TIMEOUT previous pass still unwinding")
+                    }
+                }
+            }
             importGuideInternal(
-                epgUrl = allEpgUrls().firstOrNull().orEmpty(),
-                forceFresh = forceFresh
+                epgUrl = epgUrl,
+                forceFresh = forceFresh,
+                displaceActive = forceFresh,
+                existingPassId = passId
             )
         }
     }
@@ -2968,7 +2996,8 @@ class IptvViewModel @Inject constructor(
     private suspend fun importGuideSource(
         url: String,
         freshConnection: Boolean = false,
-        forceFresh: Boolean = false
+        forceFresh: Boolean = false,
+        displaceActive: Boolean = false
     ): GuideImportOutcome {
         return withDatabaseSwapRetry(
             attempts = DB_SWAP_RETRY_LONG_ATTEMPTS,
@@ -2986,8 +3015,9 @@ class IptvViewModel @Inject constructor(
             // the attempt it replaces is the one it just aborted.
             repository.importGuide(
                 epgUrl = url,
-                joinActiveImport = !freshConnection,
-                forceFresh = forceFresh
+                joinActiveImport = !freshConnection && !displaceActive,
+                forceFresh = forceFresh,
+                displaceActive = displaceActive
             )
         }
     }
@@ -3203,7 +3233,9 @@ class IptvViewModel @Inject constructor(
 
     private suspend fun importGuideInternal(
         epgUrl: String,
-        forceFresh: Boolean = false
+        forceFresh: Boolean = false,
+        displaceActive: Boolean = false,
+        existingPassId: Long = 0L
     ) {
         if (epgUrl.isBlank()) return
         _guideError.value = null
@@ -3215,8 +3247,14 @@ class IptvViewModel @Inject constructor(
         markUpdated(KEY_EPG_ATTEMPT_AT)
         // The pass opens FIRST and the flag mirrors it, so "an import is running"
         // and "here is how far it has got" are one fact rather than two that can
-        // drift (see the field note on [isImportingGuide]).
-        val passId = GuideImportProgress.begin(sourceCount = urls.size)
+        // drift (see the field note on [isImportingGuide]). The launcher already
+        // opened this pass before its bounded join wait; direct callers still
+        // get the unchanged begin path here.
+        val passId = if (existingPassId != 0L) {
+            existingPassId
+        } else {
+            GuideImportProgress.begin(sourceCount = urls.size)
+        }
         guideImportPassId = passId
         _isImportingGuide.value = GuideImportProgress.isRunning
         // What this pass will say when it ends (see GuideImportProgress.finish):
@@ -3257,7 +3295,8 @@ class IptvViewModel @Inject constructor(
                                     freshConnection = attempt > 0,
                                     // The button's whole point survives the watchdog's
                                     // retry: a retried recovery press is still a press.
-                                    forceFresh = forceFresh
+                                    forceFresh = forceFresh,
+                                    displaceActive = displaceActive
                                 )
                             }
                             outcomes += sourceOutcome
@@ -3784,6 +3823,9 @@ class IptvViewModel @Inject constructor(
 
     private companion object {
         const val TAG = "IptvViewModel"
+
+        /** Bound on waiting for a cancelled pass before the replacement starts. */
+        const val GUIDE_PREVIOUS_JOIN_TIMEOUT_MS = 5_000L
 
         /**
          * What the catch-up dialog says when the read FAILED, as opposed to

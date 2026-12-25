@@ -586,7 +586,8 @@ class IptvRepository(
     suspend fun importGuide(
         epgUrl: String,
         joinActiveImport: Boolean = true,
-        forceFresh: Boolean = false
+        forceFresh: Boolean = false,
+        displaceActive: Boolean = false
     ): GuideImportOutcome = withContext(Dispatchers.IO) {
         val normalizedUrl = epgUrl.trim()
         require(normalizedUrl.isNotBlank()) { "EPG URL is required" }
@@ -601,8 +602,17 @@ class IptvRepository(
 
         val activeImport = importRequestMutex.withLock {
             val running = if (joinActiveImport) {
-                activeGuideImports[requestKey]?.also {
-                    Log.w(TAG, "GUIDE IMPORT JOIN source=${Redaction.url(normalizedUrl)}")
+                if (displaceActive) {
+                    // A recovery press displaces the owner even though ordinary
+                    // callers still join: take its Job, cancel it below, and
+                    // replace the map entry so a fresh download starts now.
+                    displaced = activeImportJobs.remove(requestKey)
+                    activeGuideImports.remove(requestKey)
+                    null
+                } else {
+                    activeGuideImports[requestKey]?.also {
+                        Log.w(TAG, "GUIDE IMPORT JOIN source=${Redaction.url(normalizedUrl)}")
+                    }
                 }
             } else {
                 // The retry is displacing an attempt, not merely ignoring it.
@@ -627,8 +637,36 @@ class IptvRepository(
         }
         displaced?.cancel()
 
+        val disposition = when {
+            activeImport !== waiter -> "joined"
+            displaced != null -> "displaced-wedged"
+            else -> "fresh"
+        }
+        Log.d(
+            TAG,
+            "GUIDE IMPORT DISPOSITION source=${Redaction.url(normalizedUrl)} " +
+                "disposition=$disposition displaced=${displaced != null}"
+        )
+
         if (activeImport !== waiter) {
-            return@withContext activeImport.await().getOrThrow()
+            val joined = activeImport.await()
+            val existingRun = GuideImportLastRunStore.get(appContext, normalizedUrl)
+            val joinedBase = when (val joinedOutcome = joined.getOrNull()) {
+                is GuideImportOutcome.Imported -> "promoted"
+                is GuideImportOutcome.Unchanged -> "unchanged"
+                is GuideImportOutcome.EmptyFeedKeptLive -> "refused"
+                is GuideImportOutcome.Failed -> "failed"
+                is GuideImportOutcome.Cancelled -> "cancelled"
+                null -> existingRun?.outcome?.substringAfter(':') ?: "failed"
+            }
+            if (joined.isSuccess || existingRun != null) {
+                GuideImportLastRunStore.put(
+                    appContext,
+                    normalizedUrl,
+                    (existingRun ?: GuideImportLastRun()).copy(outcome = "joined:$joinedBase")
+                )
+            }
+            return@withContext joined.getOrThrow()
         }
 
         try {
@@ -650,6 +688,14 @@ class IptvRepository(
             // verdicts) intact; only a material change rotates it.
             val previousChannelIds = dao.getChannelIdsForSource(normalizedUrl).toSet()
             val hadDurableStamp = GuideImportStamp.hasRecorded(appContext, normalizedUrl)
+            fun recordOutcomeOnly(base: String) {
+                val prior = GuideImportLastRunStore.get(appContext, normalizedUrl)
+                GuideImportLastRunStore.put(
+                    appContext,
+                    normalizedUrl,
+                    (prior ?: GuideImportLastRun()).copy(outcome = "$disposition:$base")
+                )
+            }
             // Plain runCatching, deliberately: `waiter.complete(result)` on the
             // next line is what releases every other caller that joined this
             // import (see the activeGuideImports handshake above), so the block
@@ -753,7 +799,11 @@ class IptvRepository(
                                 parsedPrograms = fetch.value.parsedPrograms,
                                 keptPrograms = fetch.value.keptPrograms,
                                 truncatedFields = fetch.value.truncatedFields,
-                                outcome = if (fetch.value.keptLiveByGuard) "refused" else "promoted"
+                                outcome = if (fetch.value.keptLiveByGuard) {
+                                    "$disposition:refused"
+                                } else {
+                                    "$disposition:promoted"
+                                }
                             )
                         )
                         val streamed = streamedOutcome(fetch.value)
@@ -797,6 +847,7 @@ class IptvRepository(
                                 "GUIDE NOT MODIFIED source=${Redaction.url(normalizedUrl)} " +
                                     "channels=$channels programsInWindow=$programsInWindow"
                             )
+                            recordOutcomeOnly("unchanged")
                             GuideImportOutcome.Unchanged(channels, programsInWindow)
                         } else {
                             // A 304 the database cannot satisfy: no channels at
@@ -842,7 +893,11 @@ class IptvRepository(
                                         parsedPrograms = fresh.value.parsedPrograms,
                                         keptPrograms = fresh.value.keptPrograms,
                                         truncatedFields = fresh.value.truncatedFields,
-                                        outcome = if (fresh.value.keptLiveByGuard) "refused" else "promoted"
+                                        outcome = if (fresh.value.keptLiveByGuard) {
+                                            "$disposition:refused"
+                                        } else {
+                                            "$disposition:promoted"
+                                        }
                                     )
                                 )
                                 val refetched = streamedOutcome(fresh.value)
@@ -853,6 +908,7 @@ class IptvRepository(
                                 // request leaves us exactly where we started.
                                 // Said out loud rather than thrown: nothing
                                 // failed, and the counts are what was just read.
+                                recordOutcomeOnly("unchanged")
                                 GuideImportOutcome.Unchanged(channels, programsInWindow)
                             }
                         }
@@ -861,10 +917,14 @@ class IptvRepository(
             }
 
             val failed = result.exceptionOrNull()
-            if (failed is GuideStorageException) {
-                // B3: the importer swept this source's staged rows because the
-                // volume was below reserve; its checkpoint must not outlive
-                // them. Validators/freshness were not written on this failure.
+            if (
+                failed != null &&
+                failed !is kotlinx.coroutines.CancellationException &&
+                (failed is GuideStorageException || IptvHttpClient.isPermanentGuideFailure(failed))
+            ) {
+                // A deterministic failure (low storage, malformed XML, an HTTP
+                // 4xx) will reproduce on the same bytes: its staged rows and
+                // checkpoint must not outlive the one honest failure.
                 GuideImportCheckpointStore.clear(appContext, normalizedUrl)
             }
             if (failed != null && failed !is kotlinx.coroutines.CancellationException) {
@@ -873,9 +933,9 @@ class IptvRepository(
                     normalizedUrl,
                     GuideImportLastRun(
                         outcome = if (failed is GuideStorageException) {
-                            "failed-storage"
+                            "$disposition:failed-storage"
                         } else {
-                            "failed-${failed.javaClass.simpleName}"
+                            "$disposition:failed-${failed.javaClass.simpleName}"
                         }
                     )
                 )

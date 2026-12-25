@@ -145,7 +145,13 @@ data class GuideImportState(
      * nothing landed. Null when the guide has never held a program (nothing to
      * say) and while a pass is running.
      */
-    val guideEndsAtMs: Long? = null
+    val guideEndsAtMs: Long? = null,
+    /**
+     * True while a replacement press is waiting (bounded) for the cancelled
+     * previous pass to unwind. The status line names this instead of sitting
+     * at "0.0 MB · 0 programs" looking wedged itself.
+     */
+    val replacingStuckImport: Boolean = false
 )
 
 /**
@@ -256,9 +262,15 @@ object GuideImportProgress {
                 sourceIndex = sourceIndex.coerceAtLeast(1),
                 bytesRead = 0L,
                 rowsParsed = 0,
-                phase = GuideImportPhase.READING
+                phase = GuideImportPhase.READING,
+                replacingStuckImport = false
             )
         }
+    }
+
+    /** Marks the open pass as replacing a cancelled stuck pass during its bounded join. */
+    fun replacingStuckImport() {
+        update { state -> state.copy(replacingStuckImport = true) }
     }
 
     fun bytes(total: Long) {
@@ -336,6 +348,9 @@ object GuideImportProgress {
     ): String {
         if (state == null) return ""
         val text = state.outcome?.let { outcomeLabel(it) } ?: buildList {
+            if (state.replacingStuckImport) {
+                add("replacing stuck import")
+            }
             if (state.sourceCount > 1) {
                 add("source ${state.sourceIndex}/${state.sourceCount}")
             }

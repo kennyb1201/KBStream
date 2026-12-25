@@ -133,7 +133,11 @@ class EpgRefreshWorker(
         // [enqueueStopRetryIfBounded] uses exactly this to tell a long import
         // from a wedged one.
         stoppedWithProgress = inFlightUrl?.let { url ->
-            stagedProgress(inFlightCheckpoint, checkpointFor(url))
+            val staged = stagedProgress(inFlightCheckpoint, checkpointFor(url))
+            val live = XmltvImporter.liveCut(url)?.let {
+                it.rowsParsed > 0 || it.bytesRead > 0L
+            } == true
+            staged || live
         } == true
         // The source that was mid-import when the job died, named with where its
         // cut landed (`reading,41200 rows,63MB`) - the detail a TIMEOUT already
@@ -691,7 +695,7 @@ class EpgRefreshWorker(
         Log.w(
             TAG,
             "GUIDE REFRESH ABANDONED source=${Redaction.url(url)} after " +
-                "${budgetMs / 60_000}min (${guideCutDetail() ?: "no progress"})"
+                "${budgetMs / 60_000}min (${guideCutDetail(url) ?: "no progress"})"
         )
         null
     }
@@ -704,14 +708,21 @@ class EpgRefreshWorker(
      * and answers the only question a timeout leaves: did the time go into the
      * download and parse, or into the one re-key that promotes what was parsed.
      */
-    private fun guideCutDetail(): String? {
-        val state = com.kennyb1201.kbstream.data.iptv.GuideImportProgress.state.value
-            ?: return null
-        val phase = when (state.phase) {
-            com.kennyb1201.kbstream.data.iptv.GuideImportPhase.SAVING -> "saving"
-            com.kennyb1201.kbstream.data.iptv.GuideImportPhase.READING -> "reading"
+    private fun guideCutDetail(sourceUrl: String? = inFlightUrl): String? {
+        // C2: the importer's own raw counters, independent of whether a
+        // ViewModel pass happens to be open; fall back to the durable
+        // checkpoint only when the importer never started for this source.
+        val live = XmltvImporter.liveCut(sourceUrl)
+        if (live != null) {
+            val phase = when (live.phase) {
+                com.kennyb1201.kbstream.data.iptv.GuideImportPhase.SAVING -> "saving"
+                com.kennyb1201.kbstream.data.iptv.GuideImportPhase.READING -> "reading"
+            }
+            return "$phase,${live.rowsParsed} rows,${live.bytesRead / (1024 * 1024)}MB"
         }
-        return "$phase,${state.rowsParsed} rows,${state.bytesRead / (1024 * 1024)}MB"
+        val checkpoint = sourceUrl?.let(::checkpointFor) ?: return null
+        return "checkpoint,${checkpoint.stagedRows} rows," +
+            "${checkpoint.bytesRead / (1024 * 1024)}MB"
     }
 
     /**

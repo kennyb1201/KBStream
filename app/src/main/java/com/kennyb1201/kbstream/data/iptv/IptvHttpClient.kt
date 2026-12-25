@@ -19,6 +19,7 @@ import okhttp3.Protocol
 import okhttp3.Request
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.xmlpull.v1.XmlPullParserException
 
 object IptvHttpClient {
 
@@ -350,6 +351,30 @@ internal class ByteCountingInputStream(
 
     internal class PermanentHttpException(message: String) : Exception(message)
 
+    /**
+     * Whether [error] is a deterministic guide failure that the same bytes will
+     * reproduce: storage below reserve / disk full, a malformed XML body, a
+     * corrupt gzip document, or a permanent HTTP status. Re-downloading the
+     * whole guide for any of these only repeats the same failure.
+     */
+    internal fun isPermanentGuideFailure(error: Throwable): Boolean {
+        var current: Throwable? = error
+        var depth = 0
+        while (current != null && depth < 8) {
+            if (
+                current is PermanentHttpException ||
+                current is GuideStorageException ||
+                current is XmlPullParserException ||
+                current is java.util.zip.ZipException
+            ) {
+                return true
+            }
+            current = current.cause
+            depth++
+        }
+        return false
+    }
+
     private fun readCapped(input: InputStream, maxBytes: Int): ByteArray {
         val out = ByteArrayOutputStream()
         val buffer = ByteArray(64 * 1024)
@@ -383,8 +408,9 @@ internal class ByteCountingInputStream(
                 // the coroutine for another backoff window. Rethrow it so the
                 // cancel propagates like any other suspend call.
                 if (t is CancellationException) throw t
-                // I4: permanent HTTP errors must not burn retries.
-                if (t is PermanentHttpException) throw t
+                // I4/C1: permanent HTTP errors and deterministic guide
+                // failures must not burn whole-download retries.
+                if (isPermanentGuideFailure(t)) throw t
                 lastError = t
                 val isLastAttempt = attempt == maxAttempts - 1
                 if (isLastAttempt) throw t
