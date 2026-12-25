@@ -38,6 +38,7 @@ object PinnedRailTrace {
     /** Why a rail could not be drawn, when that has its own word. */
     const val REASON_NULL_ROWS = "nullRows"
     const val REASON_EMPTY = "empty"
+    const val REASON_NO_IDS = "noIds"
     const val REASON_KIDS = "kids"
     const val REASON_DIGITAL = "digital"
     const val REASON_NOT_READY = "notReady"

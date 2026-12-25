@@ -152,6 +152,7 @@ import com.kennyb1201.kbstream.ui.home.LibraryHomeRailUi
 import com.kennyb1201.kbstream.ui.home.failedAddonsMessage
 import com.kennyb1201.kbstream.ui.home.rememberBingeCatReconnectNotice
 import com.kennyb1201.kbstream.ui.home.rememberBingeCatRingLocked
+import com.kennyb1201.kbstream.ui.home.heldWarningNames
 import com.kennyb1201.kbstream.ui.home.libraryRailUnreadableLineLocalized
 import com.kennyb1201.kbstream.ui.home.rememberLibraryHomeRailsState
 import com.kennyb1201.kbstream.ui.components.BrandMarkImage
@@ -1733,7 +1734,10 @@ fun HomeScreenMobile(
                 }
 
                 // Batch B5: a held rail is not a fresh answer; say so.
-                if (pinnedLibraryRailsState.rails.any { it.held }) {
+                // Only a settled load with a failed, stale hold may warn
+                // (pinned-rail held warning fix, A1-A3).
+                val pinnedRailHeldNames = heldWarningNames(pinnedLibraryRailsState)
+                if (pinnedRailHeldNames.isNotEmpty()) {
                     item(key = "library_rail_held", contentType = "status") {
                         Text(
                             text = stringResource(R.string.library_rail_held_note),

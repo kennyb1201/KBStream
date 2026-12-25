@@ -72,7 +72,13 @@ internal data class LibraryHomeRailsState(
     /** Pins the arrangement hides (they were not loaded at all). */
     val hidden: List<LibraryHomeRailPin> = emptyList(),
     /** One outcome per pin key, for the diagnostics block. */
-    val outcomes: Map<String, PinnedRailTrace.PinOutcome> = emptyMap()
+    val outcomes: Map<String, PinnedRailTrace.PinOutcome> = emptyMap(),
+    /**
+     * True only after this load has settled: every visible pin answered or
+     * failed. Held-first paint and in-flight reloads stay false, so Home never
+     * warns while lists are still loading (Batch A1).
+     */
+    val settled: Boolean = false
 )
 
 /** How many pinned lists may be read at once. */
@@ -270,7 +276,8 @@ private suspend fun loadPinnedRails(
             rails = drawn,
             unreadable = unreadable.toList(),
             hidden = hiddenPins,
-            outcomes = outcomes
+            outcomes = outcomes,
+            settled = settled
         )
     }
 
@@ -376,7 +383,7 @@ private suspend fun loadOne(
     }
     val metas = rows.mapNotNull { it.homeRailMeta() }
     if (metas.isEmpty()) {
-        return heldOrNothing(context, pin, mappedId, nowMs, "noIds", scope)
+        return heldOrNothing(context, pin, mappedId, nowMs, PinnedRailTrace.REASON_NO_IDS, scope)
     }
     // The same two passes the held paint runs (see [filtered]): one ceiling, one
     // digital verdict, so rows drawn fresh and rows drawn from a hold can never

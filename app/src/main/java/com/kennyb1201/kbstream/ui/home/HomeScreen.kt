@@ -8552,7 +8552,10 @@ fun HomeScreen(
 
                             // Batch B5: a held rail is a real rail, but it is not
                             // a fresh answer; say so rather than passing it off as one.
-                            if (pinnedLibraryRailsState.rails.any { it.held }) {
+                            // Only a settled load with a failed, stale hold may warn
+                            // (pinned-rail held warning fix, A1-A3).
+                            val pinnedRailHeldNames = heldWarningNames(pinnedLibraryRailsState)
+                            if (pinnedRailHeldNames.isNotEmpty()) {
                                 item(key = "library_rail_held", contentType = "status") {
                                     KBStatusMessage(
                                         message = stringResource(
