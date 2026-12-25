@@ -85,8 +85,8 @@ class CalendarUpcomingBatchFContractTest {
         val center = source(NOTIFICATION_CENTER)
         assertTrue(center.contains("profileId: String? = null"))
         assertTrue(center.contains("profileName: String? = null"))
-        assertTrue(center.contains("\"$it · $showTitle\""))
-        assertTrue(center.contains("\"$it|$showId\""))
+        assertTrue(center.contains("\"\$it · \$showTitle\""))
+        assertTrue(center.contains("\"\$it|\$showId\""))
     }
 
     @Test

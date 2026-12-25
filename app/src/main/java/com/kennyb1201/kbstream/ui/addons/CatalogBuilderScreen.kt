@@ -554,6 +554,7 @@ private fun CatalogEditor(
     onAddCustomIds: (CatalogIdField, List<Int>) -> Unit
 ) {
     val context = LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val region = com.kennyb1201.kbstream.data.settings.AppRegion.selected(context)
     val filters = catalog.filters
     var keywordQuery by remember(catalog.id) { mutableStateOf("") }
@@ -603,8 +604,8 @@ private fun CatalogEditor(
                 options = CATALOG_RUNTIME_MIN_OPTIONS,
                 selected = filters.withRuntimeGte ?: 0,
                 labelOf = {
-                    if (it == 0) context.getString(R.string.addons_any_length)
-                    else context.getString(R.string.addons_minutes_plus, it)
+                    if (it == 0) resources.getString(R.string.addons_any_length)
+                    else resources.getString(R.string.addons_minutes_plus, it)
                 },
                 onSelect = onRuntimeMin
             )
@@ -613,8 +614,8 @@ private fun CatalogEditor(
                 options = CATALOG_RUNTIME_MAX_OPTIONS,
                 selected = filters.withRuntimeLte ?: 0,
                 labelOf = {
-                    if (it == 0) context.getString(R.string.addons_any_length)
-                    else context.getString(R.string.addons_up_to_minutes, it)
+                    if (it == 0) resources.getString(R.string.addons_any_length)
+                    else resources.getString(R.string.addons_up_to_minutes, it)
                 },
                 onSelect = onRuntimeMax
             )
@@ -798,7 +799,7 @@ private fun CatalogEditor(
                 includeIds = splitIds(filters.withKeywords),
                 excludeIds = splitIds(filters.withoutKeywords),
                 labelOf = { id ->
-                    keywordNames[id] ?: context.getString(R.string.addons_keyword_fallback, id)
+                    keywordNames[id] ?: resources.getString(R.string.addons_keyword_fallback, id)
                 },
                 onRemove = onRemoveKeyword
             )
@@ -839,7 +840,7 @@ private fun CatalogEditor(
                     includeIds = splitIds(filters.withCast),
                     excludeIds = emptyList(),
                     labelOf = { id ->
-                        castNames[id] ?: context.getString(R.string.addons_person_fallback, id)
+                        castNames[id] ?: resources.getString(R.string.addons_person_fallback, id)
                     },
                     emptyText = stringResource(R.string.addons_no_cast_picked_yet),
                     onRemove = { id, _ -> onRemovePerson(id) }
@@ -867,8 +868,8 @@ private fun CatalogEditor(
                 options = CATALOG_YEAR_BOUND_OPTIONS,
                 selected = afterYear ?: 0,
                 labelOf = {
-                    if (it == 0) context.getString(R.string.addons_any)
-                    else context.getString(R.string.addons_number_plus, it)
+                    if (it == 0) resources.getString(R.string.addons_any)
+                    else resources.getString(R.string.addons_number_plus, it)
                 },
                 onSelect = { onReleasedAfter(if (it == 0) null else it) }
             )
@@ -882,8 +883,8 @@ private fun CatalogEditor(
                 options = CATALOG_YEAR_BOUND_OPTIONS,
                 selected = beforeYear ?: 0,
                 labelOf = {
-                    if (it == 0) context.getString(R.string.addons_any)
-                    else context.getString(R.string.addons_before_year, it)
+                    if (it == 0) resources.getString(R.string.addons_any)
+                    else resources.getString(R.string.addons_before_year, it)
                 },
                 onSelect = { onReleasedBefore(if (it == 0) null else it) }
             )
@@ -958,8 +959,8 @@ private fun CatalogEditor(
                 options = CATALOG_MIN_RATING_OPTIONS,
                 selected = filters.voteAverageGte ?: 0,
                 labelOf = {
-                    if (it == 0) context.getString(R.string.addons_any)
-                    else context.getString(R.string.addons_number_plus, it)
+                    if (it == 0) resources.getString(R.string.addons_any)
+                    else resources.getString(R.string.addons_number_plus, it)
                 },
                 onSelect = onMinRating
             )
@@ -970,8 +971,8 @@ private fun CatalogEditor(
                 options = CATALOG_MAX_RATING_OPTIONS,
                 selected = filters.voteAverageLte ?: 0,
                 labelOf = {
-                    if (it == 0) context.getString(R.string.addons_any)
-                    else context.getString(R.string.addons_up_to, it)
+                    if (it == 0) resources.getString(R.string.addons_any)
+                    else resources.getString(R.string.addons_up_to, it)
                 },
                 onSelect = onMaxRating
             )
@@ -985,8 +986,8 @@ private fun CatalogEditor(
                 ),
                 selected = filters.voteCountGte ?: 0,
                 labelOf = {
-                    if (it == 0) context.getString(R.string.addons_any)
-                    else context.getString(R.string.addons_number_plus, it)
+                    if (it == 0) resources.getString(R.string.addons_any)
+                    else resources.getString(R.string.addons_number_plus, it)
                 },
                 onSelect = onMinVotes,
                 customLabel = "+ " + stringResource(R.string.addons_custom),
@@ -1526,20 +1527,20 @@ private fun CatalogIconButton(
  * The examples are read from the row's own chip list rather than written down
  * here, so a hint can never quote an id this build does not actually use.
  */
-private fun customIdHint(context: android.content.Context, field: CatalogIdField): String = when (field) {
+private fun customIdHint(resources: android.content.res.Resources, field: CatalogIdField): String = when (field) {
     CatalogIdField.SERVICES, CatalogIdField.EXCLUDE_SERVICES -> {
         val examples = CATALOG_SERVICE_OPTIONS.take(2)
             .joinToString(", ") { option -> "${option.label} ${option.id}" }
-        context.getString(R.string.addons_provider_ids_hint, examples)
+        resources.getString(R.string.addons_provider_ids_hint, examples)
     }
 
     CatalogIdField.NETWORKS, CatalogIdField.EXCLUDE_NETWORKS -> {
         val examples = CATALOG_NETWORK_OPTIONS.take(2)
             .joinToString(", ") { option -> "${option.label} ${option.id}" }
-        context.getString(R.string.addons_network_ids_hint, examples)
+        resources.getString(R.string.addons_network_ids_hint, examples)
     }
 
-    else -> context.getString(R.string.addons_tmdb_ids_hint)
+    else -> resources.getString(R.string.addons_tmdb_ids_hint)
 }
 
 /**
@@ -1559,7 +1560,7 @@ private fun CustomIdDialog(
     onDismiss: () -> Unit
 ) {
     BackHandler(onBack = onDismiss)
-    val context = LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     var text by remember { mutableStateOf("") }
     val ids = parseCustomIds(text)
     val focusRequester = remember { FocusRequester() }
@@ -1586,7 +1587,7 @@ private fun CustomIdDialog(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = customIdHint(context, field),
+                text = customIdHint(resources, field),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall
             )

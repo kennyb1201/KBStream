@@ -515,6 +515,7 @@ private fun OnboardingAccountPanelMobile(
     onSignedOut: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val authState by SupabaseSync.authState.collectAsStateWithLifecycle()
     val syncError by SupabaseSync.syncError.collectAsStateWithLifecycle()
     val syncPhase by SupabaseSync.signedInSyncPhase.collectAsStateWithLifecycle()
@@ -728,7 +729,7 @@ private fun OnboardingAccountPanelMobile(
                     modifier = Modifier.weight(1f)
                 ) {
                     when {
-                        !credentialsValid -> blockedNote = context.getString(
+                        !credentialsValid -> blockedNote = resources.getString(
                             when {
                                 !emailValid -> R.string.onboarding_email_invalid_note
                                 else -> R.string.onboarding_password_invalid_note
@@ -743,7 +744,7 @@ private fun OnboardingAccountPanelMobile(
                     modifier = Modifier.weight(1f)
                 ) {
                     when {
-                        !credentialsValid -> blockedNote = context.getString(
+                        !credentialsValid -> blockedNote = resources.getString(
                             when {
                                 !emailValid -> R.string.onboarding_email_invalid_note
                                 else -> R.string.onboarding_password_invalid_note
@@ -751,12 +752,12 @@ private fun OnboardingAccountPanelMobile(
                         )
                         !createMode -> {
                             createMode = true
-                            blockedNote = context.getString(
+                            blockedNote = resources.getString(
                                 R.string.onboarding_confirm_password_note
                             )
                         }
                         !OnboardingCredentialRules.passwordsMatch(password, confirmPassword) -> {
-                            blockedNote = context.getString(
+                            blockedNote = resources.getString(
                                 R.string.onboarding_password_mismatch_note
                             )
                         }

@@ -43,10 +43,7 @@ class MdbListBudgetBucketContractTest {
     @Test
     fun `a blank key falls back to the device scope`() {
         assertEquals("device", MdbListBudgetTag.tag(null, ""))
-        assertEquals(
-            MdbListBudgetTag.tag(null, "*".trim().takeIf { it.isNotBlank() }),
-            MdbListBudgetTag.tag(null, "")
-        )
+        assertEquals("device", MdbListBudgetTag.tag(null, "   "))
     }
 
     @Test

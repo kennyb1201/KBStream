@@ -3142,8 +3142,8 @@
     <string name="addons_adds_ids">Fügt hinzu: %1$s</string>
     <string name="addons_create_label">ERSTELLEN</string>
     <string name="addons_catalogs_count">%1$d Kataloge</string>
-    <string name="addons_provider_ids_hint">Anbieter-IDs von themoviedb.org/watch/providers, durch Kommas getrennt (z. B. 8, 337).</string>
-    <string name="addons_network_ids_hint">Sender-IDs von der themoviedb.org-Seite des Senders, durch Kommas getrennt (z. B. 213, 1024).</string>
+    <string name="addons_provider_ids_hint">Anbieter-IDs von themoviedb.org/watch/providers, durch Kommas getrennt (z. B. %1$s).</string>
+    <string name="addons_network_ids_hint">Sender-IDs von der themoviedb.org-Seite des Senders, durch Kommas getrennt (z. B. %1$s).</string>
     <string name="addons_tmdb_ids_hint">TMDB-IDs, durch Kommas getrennt. Öffne den Titel auf themoviedb.org und lies die id in der URL.</string>
     <string name="addons_rail_browse">Entdecken · %1$d gespeichert</string>
     <string name="addons_rail_builtin">Eingebaut · %1$s</string>

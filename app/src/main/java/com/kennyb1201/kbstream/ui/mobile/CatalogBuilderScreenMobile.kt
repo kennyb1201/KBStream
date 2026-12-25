@@ -551,6 +551,7 @@ private fun CatalogEditorMobile(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
     val region = com.kennyb1201.kbstream.data.settings.AppRegion.selected(context)
     val filters = catalog.filters
     val keywordSuggestions by viewModel.keywordSuggestions.collectAsStateWithLifecycle()
@@ -599,8 +600,8 @@ private fun CatalogEditorMobile(
                 options = CATALOG_RUNTIME_MIN_OPTIONS,
                 selected = filters.withRuntimeGte ?: 0,
                 labelOf = {
-                    if (it == 0) context.getString(R.string.addons_any_length)
-                    else context.getString(R.string.addons_minutes_plus, it)
+                    if (it == 0) resources.getString(R.string.addons_any_length)
+                    else resources.getString(R.string.addons_minutes_plus, it)
                 },
                 onSelect = viewModel::setRuntimeMin
             )
@@ -609,8 +610,8 @@ private fun CatalogEditorMobile(
                 options = CATALOG_RUNTIME_MAX_OPTIONS,
                 selected = filters.withRuntimeLte ?: 0,
                 labelOf = {
-                    if (it == 0) context.getString(R.string.addons_any_length)
-                    else context.getString(R.string.addons_up_to_minutes, it)
+                    if (it == 0) resources.getString(R.string.addons_any_length)
+                    else resources.getString(R.string.addons_up_to_minutes, it)
                 },
                 onSelect = viewModel::setRuntimeMax
             )
@@ -779,7 +780,7 @@ private fun CatalogEditorMobile(
                 includeIds = splitIds(filters.withKeywords),
                 excludeIds = splitIds(filters.withoutKeywords),
                 labelOf = { id ->
-                    keywordNames[id] ?: context.getString(R.string.addons_keyword_fallback, id)
+                    keywordNames[id] ?: resources.getString(R.string.addons_keyword_fallback, id)
                 },
                 onRemove = viewModel::removeKeyword
             )
@@ -817,7 +818,7 @@ private fun CatalogEditorMobile(
                     includeIds = splitIds(filters.withCast),
                     excludeIds = emptyList(),
                     labelOf = { id ->
-                        castNames[id] ?: context.getString(R.string.addons_person_fallback, id)
+                        castNames[id] ?: resources.getString(R.string.addons_person_fallback, id)
                     },
                     emptyText = stringResource(R.string.addons_no_cast_picked_yet),
                     onRemove = { id, _ -> viewModel.removePerson(id) }
@@ -848,8 +849,8 @@ private fun CatalogEditorMobile(
                 options = CATALOG_YEAR_BOUND_OPTIONS,
                 selected = afterYear ?: 0,
                 labelOf = {
-                    if (it == 0) context.getString(R.string.addons_any)
-                    else context.getString(R.string.addons_number_plus, it)
+                    if (it == 0) resources.getString(R.string.addons_any)
+                    else resources.getString(R.string.addons_number_plus, it)
                 },
                 onSelect = { viewModel.setReleasedAfter(if (it == 0) null else it) }
             )
@@ -863,8 +864,8 @@ private fun CatalogEditorMobile(
                 options = CATALOG_YEAR_BOUND_OPTIONS,
                 selected = beforeYear ?: 0,
                 labelOf = {
-                    if (it == 0) context.getString(R.string.addons_any)
-                    else context.getString(R.string.addons_before_year, it)
+                    if (it == 0) resources.getString(R.string.addons_any)
+                    else resources.getString(R.string.addons_before_year, it)
                 },
                 onSelect = { viewModel.setReleasedBefore(if (it == 0) null else it) }
             )
@@ -929,8 +930,8 @@ private fun CatalogEditorMobile(
                 options = CATALOG_MIN_RATING_OPTIONS,
                 selected = filters.voteAverageGte ?: 0,
                 labelOf = {
-                    if (it == 0) context.getString(R.string.addons_any)
-                    else context.getString(R.string.addons_number_plus, it)
+                    if (it == 0) resources.getString(R.string.addons_any)
+                    else resources.getString(R.string.addons_number_plus, it)
                 },
                 onSelect = viewModel::setMinRating
             )
@@ -941,8 +942,8 @@ private fun CatalogEditorMobile(
                 options = CATALOG_MAX_RATING_OPTIONS,
                 selected = filters.voteAverageLte ?: 0,
                 labelOf = {
-                    if (it == 0) context.getString(R.string.addons_any)
-                    else context.getString(R.string.addons_up_to, it)
+                    if (it == 0) resources.getString(R.string.addons_any)
+                    else resources.getString(R.string.addons_up_to, it)
                 },
                 onSelect = viewModel::setMaxRating
             )
@@ -956,8 +957,8 @@ private fun CatalogEditorMobile(
                 ),
                 selected = filters.voteCountGte ?: 0,
                 labelOf = {
-                    if (it == 0) context.getString(R.string.addons_any)
-                    else context.getString(R.string.addons_number_plus, it)
+                    if (it == 0) resources.getString(R.string.addons_any)
+                    else resources.getString(R.string.addons_number_plus, it)
                 },
                 onSelect = viewModel::setMinVotes,
                 onCustom = { customVotes = true }

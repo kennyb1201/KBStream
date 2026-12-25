@@ -3118,8 +3118,8 @@
     <string name="addons_adds_ids">追加: %1$s</string>
     <string name="addons_create_label">作成</string>
     <string name="addons_catalogs_count">%1$d件のカタログ</string>
-    <string name="addons_provider_ids_hint">themoviedb.org/watch/providers のプロバイダーIDをカンマ区切りで（例: 8, 337）。</string>
-    <string name="addons_network_ids_hint">ネットワークの themoviedb.org ページにあるネットワークIDをカンマ区切りで（例: 213, 1024）。</string>
+    <string name="addons_provider_ids_hint">themoviedb.org/watch/providers のプロバイダーIDをカンマ区切りで（例: %1$s）。</string>
+    <string name="addons_network_ids_hint">ネットワークの themoviedb.org ページにあるネットワークIDをカンマ区切りで（例: %1$s）。</string>
     <string name="addons_tmdb_ids_hint">TMDB IDをカンマ区切りで。themoviedb.org でタイトルを開き、URL の id を読み取ってください。</string>
     <string name="addons_rail_browse">ブラウズ · %1$d件保存</string>
     <string name="addons_rail_builtin">組み込み · %1$s</string>
