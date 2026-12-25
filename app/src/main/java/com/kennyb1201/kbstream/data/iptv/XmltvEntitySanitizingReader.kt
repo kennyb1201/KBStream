@@ -130,7 +130,9 @@ internal class XmltvEntitySanitizingReader(
     private fun drainPending(cbuf: CharArray, off: Int, len: Int): Int {
         val available = pending.length - pendingPos
         val count = minOf(len, available)
-        pending.getChars(pendingPos, pendingPos + count, cbuf, off)
+        for (i in 0 until count) {
+            cbuf[off + i] = pending[pendingPos + i]
+        }
         pendingPos += count
         if (pendingPos >= pending.length) {
             pending.setLength(0)

@@ -44,12 +44,16 @@ class GuideImportWedgeRuntimeTest {
         val now = System.currentTimeMillis()
         val windowStart = now - 15 * 60_000L
         val windowEnd = now + 45 * 60_000L
-        val start = XMLTV_UTC.format(Instant.ofEpochMilli(windowStart))
-        val end = XMLTV_UTC.format(Instant.ofEpochMilli(windowEnd))
         val xml = buildString {
             append("<?xml version=\"1.0\" encoding=\"UTF-8\"?><tv>")
             append("<channel id=\"ch0\"><display-name>Channel 0</display-name></channel>")
             repeat(1_500) { index ->
+                // Distinct channel/start pairs so the importer's dedupe keeps
+                // every row, and every programme stays inside the window.
+                val progStart = windowStart + index * 2_000L
+                val progEnd = progStart + 2_000L
+                val start = XMLTV_UTC.format(Instant.ofEpochMilli(progStart))
+                val end = XMLTV_UTC.format(Instant.ofEpochMilli(progEnd))
                 append("<programme channel=\"ch0\" start=\"$start\" stop=\"$end\">")
                 append("<title>Programme $index</title></programme>")
             }
