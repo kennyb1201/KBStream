@@ -698,18 +698,19 @@ object AppPreferences {
      * applier writes with putLong. SharedPreferences type-checks the cast, so
      * the mismatch is a ClassCastException rather than a wrong default.
      */
-    private fun readIntPref(context: Context, key: String, fallback: Int): Int {
-        val p = prefs(context)
-        return try {
-            p.getInt(key, fallback)
+    private fun readIntPref(context: Context, key: String, fallback: Int): Int =
+        readIntPref(prefs(context), key, fallback)
+
+    private fun readIntPref(prefs: SharedPreferences, key: String, fallback: Int): Int =
+        try {
+            prefs.getInt(key, fallback)
         } catch (e: ClassCastException) {
             try {
-                p.getLong(key, fallback.toLong()).toInt()
+                prefs.getLong(key, fallback.toLong()).toInt()
             } catch (_: Exception) {
                 fallback
             }
         }
-    }
 
     // ── Auto-play next episode
     fun getAutoPlayNext(context: Context): Boolean =
@@ -3819,7 +3820,7 @@ object AppPreferences {
         prefs(context, profileId).getString(KEY_SPORTS_PLACE_VIEW, "").orEmpty()
 
     fun getSportsPlaceDayForProfile(context: Context, profileId: String): Int =
-        prefs(context, profileId).getInt(KEY_SPORTS_PLACE_DAY, 0)
+        readIntPref(prefs(context, profileId), KEY_SPORTS_PLACE_DAY, 0)
 
     fun getSportsPlaceDayStampForProfile(context: Context, profileId: String): String =
         prefs(context, profileId).getString(KEY_SPORTS_PLACE_DAY_STAMP, "").orEmpty()
@@ -3832,7 +3833,7 @@ object AppPreferences {
         prefs(context).getString(KEY_SPORTS_PLACE_VIEW, "").orEmpty()
 
     fun getSportsPlaceDay(context: Context): Int =
-        prefs(context).getInt(KEY_SPORTS_PLACE_DAY, 0)
+        readIntPref(context, KEY_SPORTS_PLACE_DAY, 0)
 
     fun getSportsPlaceDayStamp(context: Context): String =
         prefs(context).getString(KEY_SPORTS_PLACE_DAY_STAMP, "").orEmpty()

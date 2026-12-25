@@ -3404,6 +3404,10 @@ object PrefsPayloadApplier {
                         // back as a Long it would throw on the next read.
                         if (key == "home_billboard_trailer_mode") {
                             editor.putInt(key, it.toInt())
+                        } else if (key == "sports_hub_place_day") {
+                            // Sports Hub day is read as an Int; storing it as a Long
+                            // crashes getSportsPlaceDay on open.
+                            editor.putInt(key, it.toInt())
                         } else {
                             editor.putLong(key, it)
                         }
