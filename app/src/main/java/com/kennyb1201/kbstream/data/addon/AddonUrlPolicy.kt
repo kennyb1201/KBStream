@@ -63,11 +63,15 @@ class AddonDowngradeRedirectException(
 object AddonStreamDeclaration {
     fun shouldQuery(addon: InstalledAddon, type: String, id: String): Boolean {
         if ("stream" !in addon.resources) return false
+        val declaration = addon.resourceDeclarations.firstOrNull { resource ->
+            resource.name.trim().equals("stream", ignoreCase = true)
+        }
+        val declaredTypes = declaration?.types?.takeIf { it.isNotEmpty() } ?: addon.types
         val normalizedType = normalizeType(type)
-        if (addon.types.isNotEmpty() &&
-            addon.types.none { normalizeType(it) == normalizedType }
+        if (declaredTypes.isNotEmpty() &&
+            declaredTypes.none { normalizeType(it) == normalizedType }
         ) return false
-        val prefixes = addon.idPrefixes
+        val prefixes = declaration?.idPrefixes ?: addon.idPrefixes
         if (prefixes.isNullOrEmpty()) return true
         val idLower = id.trim().lowercase()
         return prefixes.any { prefix -> idLower.startsWith(prefix.trim().lowercase()) }

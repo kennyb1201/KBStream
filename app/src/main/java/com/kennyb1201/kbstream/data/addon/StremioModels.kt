@@ -396,7 +396,29 @@ data class AddonManifest(
      */
     @Json(name = "idPrefixes")
     val idPrefixes: List<String>? = null
+) {
+    /** Full resource entries from object-form manifests, with names only for
+     * legacy string-form entries. */
+    val resourceDetails: List<ManifestResource>
+        get() = (resources as? ManifestResourceList)?.details
+            ?: resources.map { ManifestResource(name = it) }
+}
+
+/** One Stremio manifest resource declaration. */
+data class ManifestResource(
+    val name: String,
+    val types: List<String> = emptyList(),
+    @Json(name = "idPrefixes")
+    val idPrefixes: List<String>? = null
 )
+
+/** A List<String> that keeps the per-resource declaration beside each name. */
+internal class ManifestResourceList(
+    val details: List<ManifestResource>
+) : AbstractList<String>() {
+    override val size: Int get() = details.size
+    override fun get(index: Int): String = details[index].name
+}
 
 /**
  * Marks a list whose entries may be Stremio resource strings or resource
@@ -431,13 +453,24 @@ class ManifestResourcesAdapter : JsonAdapter<List<String>>() {
             return reader.nextNull()
         }
         val raw = reader.readJsonValue() as? List<*> ?: return emptyList()
-        return raw.mapNotNull { entry ->
+        val details = raw.mapNotNull { entry ->
             when (entry) {
-                is String -> entry
-                is Map<*, *> -> entry["name"] as? String
+                is String -> ManifestResource(name = entry)
+                is Map<*, *> -> {
+                    val name = entry["name"] as? String ?: return@mapNotNull null
+                    ManifestResource(
+                        name = name,
+                        types = (entry["types"] as? List<*>)
+                            .orEmpty()
+                            .filterIsInstance<String>(),
+                        idPrefixes = (entry["idPrefixes"] as? List<*>)
+                            ?.filterIsInstance<String>()
+                    )
+                }
                 else -> null
             }
         }
+        return ManifestResourceList(details)
     }
 
     override fun toJson(writer: JsonWriter, value: List<String>?) {
@@ -567,7 +600,11 @@ data class InstalledAddon(
      * probes, search, subtitles — skips it. Defaults to true so JSON saved
      * by older builds (no enabled field) loads as enabled.
      */
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+
+    /** Per-resource declarations from object-form manifests; empty for legacy
+     * string-form manifests, which fall back to manifest-level types/prefixes. */
+    val resourceDeclarations: List<ManifestResource> = emptyList()
 ) {
     val displayName: String
         get() = customName

@@ -674,7 +674,7 @@ private fun CatalogEditor(
 
         EditorSection(title = stringResource(R.string.addons_watch_region)) {
             CodeChipRow(
-                options = CATALOG_REGION_OPTIONS,
+                options = localizedCountryOptions(context, CATALOG_REGION_OPTIONS),
                 isSelected = { it == (filters.watchRegion ?: "") },
                 onToggle = onRegion
             )
@@ -910,7 +910,7 @@ private fun CatalogEditor(
 
         EditorSection(title = stringResource(R.string.addons_original_language)) {
             CodeChipRow(
-                options = CATALOG_LANGUAGE_OPTIONS,
+                options = localizedLanguageOptions(context, CATALOG_LANGUAGE_OPTIONS),
                 isSelected = { splitCodes(filters.withOriginalLanguage).contains(it) },
                 onToggle = onLanguage
             )
@@ -918,7 +918,7 @@ private fun CatalogEditor(
 
         EditorSection(title = stringResource(R.string.addons_origin_country)) {
             CodeChipRow(
-                options = CATALOG_COUNTRY_OPTIONS,
+                options = localizedCountryOptions(context, CATALOG_COUNTRY_OPTIONS),
                 isSelected = { splitCodes(filters.withOriginCountry).contains(it) },
                 onToggle = onCountry
             )
@@ -928,7 +928,7 @@ private fun CatalogEditor(
             // Scale first, then the value read against it: TMDB resolves
             // `certification` per country, so the two chips are one rule.
             CodeChipRow(
-                options = catalogCertificationCountryOptions(region),
+                options = localizedCountryOptions(context, catalogCertificationCountryOptions(region)),
                 isSelected = {
                     it == (filters.certificationCountry ?: region)
                 },

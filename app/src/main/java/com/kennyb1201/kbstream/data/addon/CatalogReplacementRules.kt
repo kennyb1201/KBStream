@@ -245,6 +245,13 @@ internal fun manifestChangesInstalledAddon(
         return true
     }
     if (manifest.resources.toSet() != installed.resources.toSet()) return true
+    val declared = manifest.resourceDetails.filter {
+        it.types.isNotEmpty() || it.idPrefixes != null
+    }
+    val stored = installed.resourceDeclarations.filter {
+        it.types.isNotEmpty() || it.idPrefixes != null
+    }
+    if (declared != stored) return true
 
     return catalogSignatures(manifest.catalogs) != catalogSignatures(installed.catalogs)
 }

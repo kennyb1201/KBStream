@@ -75,6 +75,8 @@ import com.kennyb1201.kbstream.ui.addons.CatalogFilterOption
 import com.kennyb1201.kbstream.ui.addons.CatalogIdField
 import com.kennyb1201.kbstream.ui.addons.catalogCertificationCountryOptions
 import com.kennyb1201.kbstream.ui.addons.catalogCertificationOptions
+import com.kennyb1201.kbstream.ui.addons.localizedCountryOptions
+import com.kennyb1201.kbstream.ui.addons.localizedLanguageOptions
 import com.kennyb1201.kbstream.ui.addons.catalogGenreOptions
 import com.kennyb1201.kbstream.ui.addons.catalogGenreSummary
 import com.kennyb1201.kbstream.ui.addons.catalogOptionsWithCustom
@@ -664,7 +666,7 @@ private fun CatalogEditorMobile(
 
         BuilderSectionMobile(stringResource(R.string.addons_watch_region)) {
             BuilderCodesMobile(
-                options = CATALOG_REGION_OPTIONS,
+                options = localizedCountryOptions(context, CATALOG_REGION_OPTIONS),
                 selected = filters.watchRegion ?: "",
                 onSelect = viewModel::setRegion
             )
@@ -886,7 +888,7 @@ private fun CatalogEditorMobile(
 
         BuilderSectionMobile(stringResource(R.string.addons_original_language)) {
             BuilderCodesMobile(
-                options = CATALOG_LANGUAGE_OPTIONS,
+                options = localizedLanguageOptions(context, CATALOG_LANGUAGE_OPTIONS),
                 selectedCodes = splitCodes(filters.withOriginalLanguage).toSet(),
                 onSelect = viewModel::toggleLanguage
             )
@@ -894,7 +896,7 @@ private fun CatalogEditorMobile(
 
         BuilderSectionMobile(stringResource(R.string.addons_origin_country)) {
             BuilderCodesMobile(
-                options = CATALOG_COUNTRY_OPTIONS,
+                options = localizedCountryOptions(context, CATALOG_COUNTRY_OPTIONS),
                 selectedCodes = splitCodes(filters.withOriginCountry).toSet(),
                 onSelect = viewModel::toggleCountry
             )
@@ -902,7 +904,7 @@ private fun CatalogEditorMobile(
 
         BuilderSectionMobile(stringResource(R.string.addons_age_rating)) {
             BuilderCodesMobile(
-                options = catalogCertificationCountryOptions(region),
+                options = localizedCountryOptions(context, catalogCertificationCountryOptions(region)),
                 selected = filters.certificationCountry ?: region,
                 onSelect = viewModel::setCertificationCountry
             )

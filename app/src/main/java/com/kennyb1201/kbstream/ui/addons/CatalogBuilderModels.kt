@@ -1,10 +1,12 @@
 package com.kennyb1201.kbstream.ui.addons
 
+import android.content.Context
 import com.kennyb1201.kbstream.data.catalogs.CATALOG_MEDIA_MOVIE
 import com.kennyb1201.kbstream.data.catalogs.CATALOG_MEDIA_TV
 import com.kennyb1201.kbstream.data.catalogs.CatalogSort
 import com.kennyb1201.kbstream.data.catalogs.CustomCatalog
 import com.kennyb1201.kbstream.data.kb.KBFilters
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.AppRegion
 import com.kennyb1201.kbstream.ui.search.BROWSE_DECADES
 import com.kennyb1201.kbstream.ui.search.BROWSE_GENRES
@@ -26,6 +28,37 @@ internal data class CatalogFilterOption(val id: Int, val label: String)
 
 /** One selectable two-letter code (language, country, watch region). */
 internal data class CatalogCodeOption(val code: String, val label: String)
+
+private fun builderDisplayLocale(context: Context): java.util.Locale {
+    val tag = AppLanguage.uiLanguageTag(context)
+    return if (tag.isBlank()) java.util.Locale.US else java.util.Locale.forLanguageTag(tag)
+}
+
+internal fun localizedLanguageOptions(
+    context: Context,
+    options: List<CatalogCodeOption>
+): List<CatalogCodeOption> {
+    val locale = builderDisplayLocale(context)
+    return options.map { option ->
+        val label = runCatching {
+            java.util.Locale.forLanguageTag(option.code).getDisplayLanguage(locale)
+        }.getOrNull()?.takeIf { it.isNotBlank() && it != option.code } ?: option.label
+        option.copy(label = label.replaceFirstChar { it.titlecase(locale) })
+    }
+}
+
+internal fun localizedCountryOptions(
+    context: Context,
+    options: List<CatalogCodeOption>
+): List<CatalogCodeOption> {
+    val locale = builderDisplayLocale(context)
+    return options.map { option ->
+        val label = runCatching {
+            java.util.Locale.Builder().setRegion(option.code).build().getDisplayCountry(locale)
+        }.getOrNull()?.takeIf { it.isNotBlank() && it != option.code } ?: option.label
+        option.copy(label = label.replaceFirstChar { it.titlecase(locale) })
+    }
+}
 
 /**
  * TMDB's movie genre ids (/genre/movie/list). "Action" (28) and "Sci-Fi"

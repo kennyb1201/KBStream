@@ -1165,6 +1165,9 @@ val catalogOrderVersion: StateFlow<Int> = _catalogOrderVersion.asStateFlow()
                 idPrefixes =
                     manifest.idPrefixes,
 
+                resourceDeclarations =
+                    manifest.resourceDetails,
+
                 logo =
                     manifest.logo
                         ?: manifest.icon,

@@ -830,6 +830,7 @@ class AddonsViewModel @Inject constructor(
                         description = manifest.description,
                         types = manifest.types,
                         idPrefixes = manifest.idPrefixes,
+                        resourceDeclarations = manifest.resourceDetails,
                         logo = manifest.logo ?: manifest.icon,
                         enabled = true
                     )

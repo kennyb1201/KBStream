@@ -95,6 +95,19 @@ class AddonsImprovementsContractTest {
         assertFalse(AddonStreamDeclaration.shouldQuery(addon, "movie", "tvdb:123"))
         val legacy = addon.copy(types = emptyList(), idPrefixes = null)
         assertTrue(AddonStreamDeclaration.shouldQuery(legacy, "series", "tvdb:123"))
+        val perResource = addon.copy(
+            types = listOf("movie"),
+            idPrefixes = listOf("tt"),
+            resourceDeclarations = listOf(
+                ManifestResource(
+                    name = "stream",
+                    types = listOf("series"),
+                    idPrefixes = listOf("tvdb")
+                )
+            )
+        )
+        assertTrue(AddonStreamDeclaration.shouldQuery(perResource, "series", "tvdb:123"))
+        assertFalse(AddonStreamDeclaration.shouldQuery(perResource, "movie", "tt123"))
     }
 
     @Test
