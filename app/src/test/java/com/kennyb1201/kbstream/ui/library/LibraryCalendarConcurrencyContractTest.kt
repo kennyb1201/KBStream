@@ -113,8 +113,8 @@ class LibraryCalendarConcurrencyContractTest {
         // one payload per covering season, then the TVmaze correction. Eight
         // permits run that same sequence eight times; they do not add a step.
         val sequence = listOf(
-            "detailFor(candidateId)" to "the one TMDB detail lookup",
-            "tmdbRepository.resolveImdbId(detail.id, \"series\")" to
+            "detailFor(candidateId, generation)" to "the one TMDB detail lookup",
+            "tmdbRepository.resolveImdbId(detail.id, mediaType)" to
                 "the optional IMDb resolve",
             "tmdbRepository.getSeasonEpisodes(detail.id, season, imdbId ?: candidateId)" to
                 "one payload per covering season",

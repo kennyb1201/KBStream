@@ -46,11 +46,11 @@ class AirDateCorrectionTest {
     }
 
     @Test
-    fun `an already-aired date from the second source never overrides TMDB's own aired date`() {
-        // Both are in the past and they disagree (a rerun/shift). TMDB is the
-        // primary catalog: no correction.
+    fun `Batch H is bidirectional - the second source also corrects an aired TMDB date`() {
+        // Both are in the past and they disagree (a rerun/shift). TVmaze wins
+        // in both directions now.
         assertEquals(
-            "2026-09-24",
+            "2026-09-18",
             AirDateCorrection.correctAirDate(
                 primary = "2026-09-24",
                 secondary = "2026-09-18",
@@ -60,11 +60,9 @@ class AirDateCorrectionTest {
     }
 
     @Test
-    fun `a premiere pushed further out is left alone`() {
-        // TMDB knows about its own schedule changes; a LATER second-source date
-        // must not pull a not-yet-released season forward into "available".
+    fun `Batch H is bidirectional - a later second-source date also wins`() {
         assertEquals(
-            "2026-10-08",
+            "2026-10-15",
             AirDateCorrection.correctAirDate(
                 primary = "2026-10-08",
                 secondary = "2026-10-15",
@@ -134,13 +132,13 @@ class AirDateCorrectionTest {
     }
 
     @Test
-    fun `a genuinely upcoming season keeps its future premiere`() {
+    fun `a future premiere also takes the second source's later date`() {
         val corrected = AirDateCorrection.correctPremieres(
             primary = mapOf(4 to LocalDate.of(2026, 11, 6)),
             secondary = mapOf(4 to LocalDate.of(2026, 11, 13)),
             today = today
         )
-        assertEquals(LocalDate.of(2026, 11, 6), corrected[4])
+        assertEquals(LocalDate.of(2026, 11, 13), corrected[4])
     }
 
     @Test

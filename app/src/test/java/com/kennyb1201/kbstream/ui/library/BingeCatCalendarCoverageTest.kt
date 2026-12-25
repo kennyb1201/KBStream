@@ -228,7 +228,7 @@ class BingeCatCalendarCoverageTest {
         )
         assertTrue(
             "watchlist shows join the same source list as watched shows, not priority",
-            vm.contains("sources = listOf(local, simkl, mdbList, trakt, bingecat)") &&
+            vm.contains("sources = listOf(local, simkl, mdbList, trakt, bingecat, watchlistMovies)") &&
                 !vm.contains("bingecatWatchlistCandidates")
         )
     }
@@ -259,9 +259,9 @@ class BingeCatCalendarCoverageTest {
 
         assertTrue(
             "the ceiling check sits on the single calendar row assembly path",
-            show.contains("val kidsCeiling = tmdbRepository.kidsMaxAge()") &&
+            show.contains("kidsCeiling: Int? = calendarCeiling") &&
                 show.replace(Regex("\\s+"), " ").contains(
-                    "!KidsMode.allowed( kidsCeiling, detail.certificationUsOnly(isMovie = false, region = AppRegion.selected(appContext)) )"
+                    "!KidsMode.allowed( kidsCeiling, detail.certificationUsOnly( isMovie = isMovieCandidate, region = AppRegion.selected(appContext) ) )"
                 ) &&
                 show.contains("return Result.success(null)")
         )

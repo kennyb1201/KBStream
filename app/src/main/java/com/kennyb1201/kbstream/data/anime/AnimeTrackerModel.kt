@@ -33,7 +33,9 @@ internal data class AnimeTrackerEntry(
     val episodes: Int?,
     val status: AnimeTrackerStatus,
     /** The next airing episode's epoch seconds, when the service has one. */
-    val nextAiringAtSeconds: Long? = null
+    val nextAiringAtSeconds: Long? = null,
+    /** The next airing episode number AniList names (absolute), when present. */
+    val nextAiringEpisode: Int? = null
 )
 
 /** What one leg's read produced. */

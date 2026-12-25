@@ -3061,6 +3061,7 @@
     <string name="calendar_loading_month">Cargando este mes…</string>
     <string name="calendar_nothing_scheduled">No hay nada programado este mes.</string>
     <string name="calendar_badge_premiere">ESTRENO</string>
+    <string name="calendar_badge_digital_release">ESTRENO DIGITAL</string>
     <string name="calendar_badge_finale">FINAL</string>
     <string name="calendar_day_selected">Seleccionado</string>
 </resources>

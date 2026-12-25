@@ -142,11 +142,13 @@ class UpcomingTvmazeFallbackContractTest {
             "F1: and then the tail is untouched: the gate, the label, one row per item",
             builder.contains("if (epochMs < startOfToday) continue") &&
                 builder.contains("val airLabel = formatAirDateLabel(airDateText)") &&
-                builder.count("rows.add(") == 1
+                // Batch H adds the movie digital-release row shape beside the
+                // episode row, so the builder now has two rows.add sites.
+                builder.count("rows.add(") == 2
         )
         assertTrue(
             "no new dedup rule or row type: the same one-per-show selection sorts and caps the rail",
-            builder.contains("return selectUpcomingPerShow(rows)") &&
+            builder.contains("val perShow = selectUpcomingPerShow(rows)") &&
                 builder.contains(".sortedBy { it.airDateEpochMs }") &&
                 builder.contains(".take(MAX_UPCOMING_TOTAL_ITEMS)")
         )
@@ -256,7 +258,7 @@ class UpcomingTvmazeFallbackContractTest {
         )
         assertTrue(
             "F3: written before the row is built, so a paste reads the rescue then the rail",
-            builder.indexOf("fallbackLine") in 0 until builder.indexOf("rows.add(")
+            builder.indexOf("fallbackLine") in 0 until builder.lastIndexOf("rows.add(")
         )
     }
 

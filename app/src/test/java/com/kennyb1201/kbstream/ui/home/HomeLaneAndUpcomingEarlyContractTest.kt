@@ -95,7 +95,7 @@ class HomeLaneAndUpcomingEarlyContractTest {
         val earlyPublish = home.indexOf("_upcomingSchedule.value = early")
         val localLeg = home.indexOf("val localDeferred = async {")
         val localLoad = home.indexOf("loadLocalCaughtUpUpcomingItems()", localLeg)
-        val late = home.indexOf("val builtSchedule = buildUpcomingSchedule(repaired + simkl + local)")
+        val late = home.indexOf("val builtSchedule = buildUpcomingSchedule(repaired + simkl + local + movies)")
         assertTrue("the early list is built first", early >= 0 && localLeg > 0)
         assertTrue(
             "the rail is published BEFORE the 15.5 s local leg, which is the " +

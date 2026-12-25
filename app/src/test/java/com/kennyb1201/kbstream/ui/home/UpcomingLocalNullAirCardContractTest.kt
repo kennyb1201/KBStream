@@ -220,7 +220,7 @@ class UpcomingLocalNullAirCardContractTest {
         assertTrue(
             "F3: one row per show still collapses a null-air local card with a null-air " +
                 "tracker card - the same selection as for two dated ones",
-            schedule.contains("return selectUpcomingPerShow(rows)") &&
+            schedule.contains("val perShow = selectUpcomingPerShow(rows)") &&
                 schedule.contains(".sortedBy { it.airDateEpochMs }")
         )
     }

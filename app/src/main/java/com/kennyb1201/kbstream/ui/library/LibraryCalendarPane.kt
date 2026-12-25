@@ -1363,7 +1363,7 @@ private fun CalendarDayList(
                         )
                         onOpenDetails(episode.openId)
                     },
-                    onLongPress = { onEpisodeMenu(episode) },
+                    onLongPress = { if (!episode.isDigitalRelease) onEpisodeMenu(episode) },
                     semanticsActions = episodeActions,
                     // Every row has its own requester so a Detail return can land
                     // on the exact row; index 0 keeps the entry requester.
@@ -1466,7 +1466,11 @@ internal fun CalendarEpisodeRow(
         watched = false,
         started = false
     )
-    val seText = "S%02d · E%02d".format(episode.season, episode.episode)
+    val seText = if (episode.isDigitalRelease) {
+        stringResource(R.string.calendar_badge_digital_release)
+    } else {
+        "S%02d · E%02d".format(episode.season, episode.episode)
+    }
     val airText = airDateLabelText(airDateLabel(episode.airDate.toString()))
     val premiereText = if (episode.isPremiere) {
         stringResource(R.string.calendar_badge_premiere)
@@ -1796,10 +1800,14 @@ private fun RowScope.CalendarEpisodeContent(
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            text = listOfNotNull(
-                "S%02d · E%02d".format(episode.season, episode.episode),
-                episode.episodeTitle.takeUnless { hideEpisodeTitle }
-            ).joinToString("  "),
+            text = if (episode.isDigitalRelease) {
+                stringResource(R.string.calendar_badge_digital_release)
+            } else {
+                listOfNotNull(
+                    "S%02d · E%02d".format(episode.season, episode.episode),
+                    episode.episodeTitle.takeUnless { hideEpisodeTitle }
+                ).joinToString("  ")
+            },
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall,
             maxLines = 1,

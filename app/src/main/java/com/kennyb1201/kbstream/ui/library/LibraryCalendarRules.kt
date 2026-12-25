@@ -52,7 +52,11 @@ data class CalendarEpisode(
     val episodeTitle: String?,
     val airDate: LocalDate,
     val isPremiere: Boolean,
-    val isFinale: Boolean
+    val isFinale: Boolean,
+    /** Batch H: "movie" for a watchlist movie's digital-release event. */
+    val mediaType: String = "series",
+    /** Batch H: true when this row is a movie digital release, not an episode. */
+    val isDigitalRelease: Boolean = false
 )
 
 /**
@@ -100,7 +104,11 @@ internal data class CalendarShow(
      * A season missing here means TMDB declares no count, which is the old
      * behavior rather than a veto.
      */
-    val declaredEpisodeCounts: Map<Int, Int> = emptyMap()
+    val declaredEpisodeCounts: Map<Int, Int> = emptyMap(),
+    /** Batch H: true when this show is a watchlist movie with a digital date. */
+    val isMovie: Boolean = false,
+    /** Batch H: the movie's US digital release date. */
+    val digitalReleaseDate: LocalDate? = null
 )
 
 /**
@@ -701,6 +709,31 @@ internal fun calendarEpisodesFor(
     today: LocalDate
 ): Map<LocalDate, List<CalendarEpisode>> {
     val days = HashMap<LocalDate, MutableList<CalendarEpisode>>()
+
+    // Batch H: a watchlist movie has no episodes - its one calendar event is
+    // the US digital release day, labeled as a digital release, never as S1E1.
+    if (show.isMovie) {
+        val releaseDate = show.digitalReleaseDate ?: return emptyMap()
+        if (YearMonth.from(releaseDate) != month) return emptyMap()
+        days[releaseDate] = mutableListOf(
+            CalendarEpisode(
+                showId = show.showId,
+                openId = show.openId,
+                showTitle = show.title,
+                poster = show.poster,
+                backdrop = show.backdrop,
+                season = 0,
+                episode = 0,
+                episodeTitle = null,
+                airDate = releaseDate,
+                isPremiere = false,
+                isFinale = false,
+                mediaType = "movie",
+                isDigitalRelease = true
+            )
+        )
+        return days
+    }
 
     // Every (season, episode) a payload actually DATES. NOT "listed": a season
     // TMDB has created but not scheduled yet carries all ten episodes with no

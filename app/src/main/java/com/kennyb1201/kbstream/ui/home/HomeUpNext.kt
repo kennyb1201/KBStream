@@ -277,6 +277,16 @@ data class UpNextItem(
      */
     val nextEpisodeAir: TmdbEpisodeAirInfo? = null,
 
+    /**
+     * Batch H: a watchlist movie's upcoming digital release date (ISO).
+     * Upcoming builds a digital-release card from this and never an episode.
+     */
+    val digitalReleaseDate: String? = null,
+
+    /** Batch H: AniList's exact next-airing instant and absolute episode. */
+    val nextAiringAtSeconds: Long? = null,
+    val nextAiringEpisodeNumber: Int? = null,
+
     /** TMDB show id when enrichment resolved one, for episode-title fallback. */
     val tmdbId: Int? = null,
 
@@ -364,15 +374,30 @@ internal fun upNextIdentifier(rawId: String?): String? {
     val trimmed =
         rawId.trim().lowercase()
 
-    return when {
-        trimmed.startsWith("tt") -> trimmed
-        trimmed.startsWith("tmdb:") -> trimmed.removePrefix("tmdb:")
-        trimmed.startsWith("simkl:") -> trimmed.removePrefix("simkl:")
-        trimmed.startsWith("tvdb:") -> trimmed.removePrefix("tvdb:")
-        trimmed.startsWith("trakt:") -> trimmed.removePrefix("trakt:")
-        else -> trimmed
+    if (trimmed.startsWith("tt")) return trimmed
+    // Batch H: strip any namespace chain ("movie:tmdb:123", "parent:movie:123",
+    // "imdb:tt123") down to the bare id so twins cannot fail to meet because
+    // one leg kept a prefix another leg dropped.
+    var value = trimmed
+    while (true) {
+        val prefix = IDENTIFIER_PREFIXES.firstOrNull { value.startsWith(it) } ?: break
+        value = value.removePrefix(prefix)
+        if (value.startsWith("tt")) return value
     }
+    return value
 }
+
+private val IDENTIFIER_PREFIXES = listOf(
+    "parent:",
+    "movie:",
+    "series:",
+    "show:",
+    "imdb:",
+    "tmdb:",
+    "simkl:",
+    "tvdb:",
+    "trakt:"
+)
 
 /**
  * A card's title key, built from a raw name rather than from an item - the form
@@ -2701,8 +2726,14 @@ internal fun selectUpcomingPerShow(
             group
                 .minWith(
                     compareBy<Pair<UpNextItem, UpcomingEpisode>> { (_, episode) ->
-                        episode.airDateEpochMs
+                        // Batch H: an undated row must never beat a dated one,
+                        // even when its epoch default is zero.
+                        episode.airDateEpochMs <= 0L
                     }
+                        .thenBy { (_, episode) -> episode.airDateEpochMs }
+                        .thenBy { (_, episode) ->
+                            if (episode.season > 0 && episode.episode > 0 || episode.isDigitalRelease) 0 else 1
+                        }
                         .thenByDescending { (_, episode) ->
                             episode.episodeTitle != null
                         }
@@ -3017,7 +3048,9 @@ data class UpcomingEpisode(
     /** Batch E3: the same markers and finale flag as the other rails. */
     val isWatched: Boolean = false,
     val isPartiallyWatched: Boolean = false,
-    val isFinale: Boolean = false
+    val isFinale: Boolean = false,
+    /** Batch H: a watchlist movie's upcoming digital release, not an episode. */
+    val isDigitalRelease: Boolean = false
 )
 
 internal data class ResolvedHomeSeriesTarget(

@@ -54,7 +54,7 @@ class LibraryCalendarTwinFoldContractTest {
         assertTrue(
             "the priority input and all five tier-2 lists go in together - one map, " +
                 "or a twin from two different sources stays two shows",
-            call.contains("sources = listOf(local, simkl, mdbList, trakt, bingecat)") &&
+            call.contains("sources = listOf(local, simkl, mdbList, trakt, bingecat, watchlistMovies)") &&
                 call.contains("priority = simklPriority + caughtUp")
         )
     }
@@ -147,7 +147,8 @@ class LibraryCalendarTwinFoldContractTest {
         assertTrue(
             "and only a real TMDB number becomes a canonical key",
             fold.contains("val number = detail?.id?.takeIf { it > 0 }") &&
-                fold.contains("canonical[id] = \"tmdb:\$number\"")
+                fold.contains("canonical[id] =") &&
+                fold.contains("\"tmdb:\$number\"")
         )
     }
 

@@ -3558,7 +3558,23 @@ private fun UpcomingEpisodeCard(
                 upcoming.airDateIso.takeIf { it.isNotBlank() },
                 upcoming.airDateLabel
             )
-            if (
+            if (upcoming.isDigitalRelease) {
+                Text(
+                    text = stringResource(R.string.calendar_badge_digital_release),
+                    color = KBTextHi,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .background(
+                            color = KBPlum,
+                            shape = KBShapeChip
+                        )
+                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                )
+            } else if (
                 upcoming.isSeasonPremiere &&
                 upcoming.airDateKind != AirDateLabelKind.TODAY
             ) {
@@ -3648,10 +3664,14 @@ private fun UpcomingEpisodeCard(
                 // both rails and both form factors (see [upNextEpisodeLabel]).
                 // An Upcoming row always names a real pair, so the rule cannot
                 // answer null here.
-                val seLabel = upNextEpisodeLabel(
-                    upcoming.season,
-                    upcoming.episode
-                ).orEmpty()
+                val seLabel = if (upcoming.isDigitalRelease) {
+                    stringResource(R.string.calendar_badge_digital_release)
+                } else {
+                    upNextEpisodeLabel(
+                        upcoming.season,
+                        upcoming.episode
+                    ).orEmpty()
+                }
                 // Show title -> S·E line -> episode title line.
                 Text(
                     text = seLabel,

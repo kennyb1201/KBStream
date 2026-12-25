@@ -260,8 +260,8 @@ class LibraryCalendarParityContractTest {
             detail.contains("details[candidateId] = resolved")
         )
         assertTrue(
-            "only a detail that came back is stored",
-            detail.contains("resolved.getOrNull()?.let { details[candidateId] = it }")
+            "only a detail that came back is stored, through the bounded cache",
+            detail.contains("resolved.getOrNull()?.let { detail -> cacheDetail(candidateId, detail) }")
         )
         assertTrue(
             "and the result is returned WITH its failure, so the caller can " +

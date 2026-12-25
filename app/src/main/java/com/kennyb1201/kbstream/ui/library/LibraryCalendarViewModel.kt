@@ -28,6 +28,7 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.settings.AppRegion
 import com.kennyb1201.kbstream.data.tmdb.certificationUsOnly
 import com.kennyb1201.kbstream.data.tmdb.episodeCountForSeason
+import com.kennyb1201.kbstream.data.tmdb.nextDigitalReleaseDate
 import com.kennyb1201.kbstream.data.trakt.TraktIdKeys
 import com.kennyb1201.kbstream.data.trakt.TraktRepository
 import com.kennyb1201.kbstream.data.trakt.TraktWatchedSnapshot
@@ -1083,6 +1084,75 @@ class LibraryCalendarViewModel @Inject constructor(
      * placement paths would have dated it Dec 1, and it was simply never handed
      * to the month builder because it sat past the round-robin cut.
      */
+    /** Batch H: Simkl plan-to-watch, MDBList and Trakt watchlists, plus BingeCat movies. */
+    private suspend fun loadCalendarWatchlistReads(): CalendarWatchlistReads {
+        val app = getApplication<Application>()
+        val appContext = app.applicationContext
+        val simklReady = simklRepository.isConfigured() && simklRepository.hasToken()
+        val traktReady = traktRepository.isConfigured() && traktRepository.hasToken()
+        return coroutineScope {
+            val simkl = async {
+                if (!simklReady) return@async emptyList<String>()
+                runCatchingCancellable {
+                    simklRepository.getWatchlistRead().items.mapNotNull { item ->
+                        val imdb = item.imdbId?.trim()?.takeIf { it.isNotEmpty() }
+                        val tmdb = item.tmdbId?.takeIf { it > 0 }
+                        val id = imdb ?: tmdb?.let { "tmdb:$it" } ?: return@mapNotNull null
+                        if (item.mediaType.lowercase().contains("movie")) "$MOVIE_PREFIX$id" else id
+                    }
+                }.getOrElse { error ->
+                    Log.w(TAG, "simkl watchlist unavailable: ${error.message}")
+                    emptyList()
+                }
+            }
+            val mdbList = async {
+                if (!MdbListClient.isConfigured(appContext)) return@async emptyList<String>()
+                runCatchingCancellable { MdbListClient.getWatchlist(appContext) }
+                    .getOrNull()
+                    .orEmpty()
+                    .mapNotNull { entry ->
+                        val imdb = entry.imdbId?.trim()?.takeIf { it.isNotEmpty() }
+                        val tmdb = entry.tmdbId?.takeIf { it > 0 }
+                        val id = imdb ?: tmdb?.let { "tmdb:$it" } ?: return@mapNotNull null
+                        if (entry.mediaType.lowercase().contains("movie")) "$MOVIE_PREFIX$id" else id
+                    }
+            }
+            val trakt = async {
+                if (!traktReady) return@async emptyList<String>()
+                runCatchingCancellable { traktRepository.watchlist() }
+                    .getOrNull()
+                    .orEmpty()
+                    .mapNotNull { entry ->
+                        val ids = entry.media.ids
+                        val imdb = ids?.imdb?.trim()?.takeIf { it.isNotEmpty() }
+                        val tmdb = ids?.tmdb?.takeIf { it > 0 }
+                        val id = imdb ?: tmdb?.let { "tmdb:$it" } ?: return@mapNotNull null
+                        if (entry.isMovie) "$MOVIE_PREFIX$id" else id
+                    }
+            }
+            val bingeCatMovies = async {
+                if (!bingeCatRepository.isReady()) return@async emptyList<String>()
+                runCatchingCancellable { bingeCatRepository.snapshot() }
+                    .getOrNull()
+                    ?.let { snapshot -> snapshot.watchlist + snapshot.saved }
+                    .orEmpty()
+                    .mapNotNull { row ->
+                        if (!row.isMovie) return@mapNotNull null
+                        val imdb = row.imdbId?.trim()?.takeIf { it.isNotEmpty() }
+                        val tmdb = row.tmdbId?.takeIf { it > 0 }
+                        val id = imdb ?: tmdb?.let { "tmdb:$it" } ?: return@mapNotNull null
+                        "$MOVIE_PREFIX$id"
+                    }
+            }
+            CalendarWatchlistReads(
+                simkl = simkl.await().distinct(),
+                mdbList = mdbList.await().distinct(),
+                trakt = trakt.await().distinct(),
+                bingeCatMovies = bingeCatMovies.await().distinct()
+            )
+        }
+    }
+
     private suspend fun loadShowIds(): Int {
         val generation = showSetGeneration + 1
         showSetGeneration = generation
@@ -1219,7 +1289,17 @@ class LibraryCalendarViewModel @Inject constructor(
                 }
             }
 
-            // All seven are already running; awaiting them in this order costs
+            // Batch H: watchlist/plan-to-watch reads join the same bounded,
+            // concurrent block. BingeCat's cover is already folded into its own
+            // leg; the other three bring both show premieres and movie digital
+            // release dates.
+            val watchlists = async {
+                calendarLeg("watchlist shows", legs) {
+                    loadCalendarWatchlistReads()
+                }
+            }
+
+            // All eight are already running; awaiting them in this order costs
             // nothing and keeps the unpack below untyped-by-position.
             CalendarShowSetReads(
                 history = history.await(),
@@ -1228,7 +1308,8 @@ class LibraryCalendarViewModel @Inject constructor(
                 mdbList = mdbList.await(),
                 trakt = trakt.await(),
                 bingeCat = bingeCat.await(),
-                anime = anime.await()
+                anime = anime.await(),
+                watchlists = watchlists.await()
             )
         }
 
@@ -1244,21 +1325,31 @@ class LibraryCalendarViewModel @Inject constructor(
                         .map { it.parentId }
             ).filter { parent -> parent.isNotBlank() }
 
-        val simkl = reads.simkl
+        val watchlistReads = reads.watchlists
+        fun showsOnly(ids: List<String>): List<String> =
+            ids.filterNot { id -> id.startsWith(MOVIE_PREFIX) }
+        val watchlistMovies = buildList {
+            addAll(watchlistReads?.simkl.orEmpty().filter { it.startsWith(MOVIE_PREFIX) })
+            addAll(watchlistReads?.mdbList.orEmpty().filter { it.startsWith(MOVIE_PREFIX) })
+            addAll(watchlistReads?.trakt.orEmpty().filter { it.startsWith(MOVIE_PREFIX) })
+            addAll(watchlistReads?.bingeCatMovies.orEmpty())
+        }.distinct()
+
+        val simkl = reads.simkl + showsOnly(watchlistReads?.simkl.orEmpty())
 
         val mdbListSnapshot = reads.mdbList
 
         val mdbList = mdbListSnapshot
             ?.startedShowKeys
             ?.toList()
-            .orEmpty()
+            .orEmpty() + showsOnly(watchlistReads?.mdbList.orEmpty())
 
         val traktSnapshot = reads.trakt
 
         val trakt = traktSnapshot
             ?.shows
             ?.mapNotNull { row -> preferredId(row.idKeys) }
-            .orEmpty()
+            .orEmpty() + showsOnly(watchlistReads?.trakt.orEmpty())
 
         val bingeCatSnapshot = reads.bingeCat?.watched
         val bingeCatLists = reads.bingeCat?.lists
@@ -1370,7 +1461,7 @@ class LibraryCalendarViewModel @Inject constructor(
         // `calendarCandidates` below both take the folded lists, so the priority
         // set and the tail agree on one spelling per show.
         val folded = foldCalendarSpellings(
-            sources = listOf(local, simkl, mdbList, trakt, bingecat),
+            sources = listOf(local, simkl, mdbList, trakt, bingecat, watchlistMovies),
             priority = simklPriority + caughtUp,
             generation = calendarGenerationAtStart
         )
@@ -1404,7 +1495,7 @@ class LibraryCalendarViewModel @Inject constructor(
         calendarCappedCount = (folded.candidateCount - showIds.size).coerceAtLeast(0)
         bingecatWatchedCount = bingeCatSnapshot?.shows?.size ?: 0
         bingecatWatchlistCount = bingeCatWatchlistShowIds(bingeCatLists).size
-        bingecatAdmittedCount = folded.sources.last().count { id -> id in showIds }
+        bingecatAdmittedCount = folded.sources.getOrNull(4)?.count { id -> id in showIds } ?: 0
         // Empty AND unanswered: the pane says it could not load the shows rather
         // than asking a connected viewer to connect a tracker. The local leg
         // counts like any other, so a profile whose own history read failed is
@@ -1478,7 +1569,16 @@ class LibraryCalendarViewModel @Inject constructor(
         val canonical = HashMap<String, String>(selected.size * 2)
         for ((id, detail) in resolveCalendarTwinKeys(selected, semaphore, generation)) {
             val number = detail?.id?.takeIf { it > 0 }
-            if (number != null) canonical[id] = "tmdb:$number"
+            if (number != null) {
+                // Batch H: movies live in their own TMDB namespace, so a movie
+                // and a series sharing a numeric id can never fold together.
+                canonical[id] =
+                    if (id.startsWith(MOVIE_PREFIX, ignoreCase = true)) {
+                        "${MOVIE_PREFIX}tmdb:$number"
+                    } else {
+                        "tmdb:$number"
+                    }
+            }
         }
 
         // ONE map for the whole set: a twin usually arrives from two different
@@ -1536,7 +1636,21 @@ class LibraryCalendarViewModel @Inject constructor(
         val mdbList: MdbListWatchedSnapshot?,
         val trakt: TraktWatchedSnapshot?,
         val bingeCat: BingeCatCalendarRead?,
-        val anime: CalendarAnimeReads?
+        val anime: CalendarAnimeReads?,
+        val watchlists: CalendarWatchlistReads?
+    )
+
+    /**
+     * Batch H: the watchlist/plan-to-watch reads of Simkl, MDBList, Trakt and
+     * BingeCat's saved movie rows. Shows enter the calendar as shows; movies are
+     * prefixed `movie:` so their TMDB detail is read on the movie namespace and
+     * their one event is the digital release day.
+     */
+    private data class CalendarWatchlistReads(
+        val simkl: List<String> = emptyList(),
+        val mdbList: List<String> = emptyList(),
+        val trakt: List<String> = emptyList(),
+        val bingeCatMovies: List<String> = emptyList()
     )
 
     /** One bounded BingeCat leg's answer: the watched timeline and the saved lists snapshot. */
@@ -1876,21 +1990,28 @@ class LibraryCalendarViewModel @Inject constructor(
         // show never reaches the calendar through a kids profile's BingeCat
         // watchlist or any other source. Stamped for the build (Batch A1/A3).
         if (generation != calendarGeneration) return Result.failure(IllegalStateException("stale calendar generation"))
+        val isMovieCandidate = candidateId.startsWith(MOVIE_PREFIX, ignoreCase = true)
+        val mediaType = if (isMovieCandidate) "movie" else "series"
+        val rawCandidateId =
+            if (isMovieCandidate) candidateId.substring(MOVIE_PREFIX.length) else candidateId
         if (
             kidsCeiling != null &&
             !KidsMode.allowed(
                 kidsCeiling,
-                detail.certificationUsOnly(isMovie = false, region = AppRegion.selected(appContext))
+                detail.certificationUsOnly(
+                    isMovie = isMovieCandidate,
+                    region = AppRegion.selected(appContext)
+                )
             )
         ) {
             return Result.success(null)
         }
 
-        val imdbId = candidateId
+        val imdbId = rawCandidateId
             .takeIf { it.startsWith("tt", ignoreCase = true) }
             ?.lowercase()
             ?: runCatchingCancellable {
-                tmdbRepository.resolveImdbId(detail.id, "series")
+                tmdbRepository.resolveImdbId(detail.id, mediaType)
             }.getOrNull()
 
         val title = detail.name?.takeIf { it.isNotBlank() }
@@ -1912,15 +2033,48 @@ class LibraryCalendarViewModel @Inject constructor(
         if (
             HiddenTitles.hides(
                 hiddenKeys,
-                "series",
+                mediaType,
                 title,
-                detail.firstAirDate?.take(4)?.toIntOrNull(),
-                candidateId,
+                (if (isMovieCandidate) detail.releaseDate else detail.firstAirDate)
+                    ?.take(4)
+                    ?.toIntOrNull(),
+                rawCandidateId,
                 "tmdb:${detail.id}",
                 imdbId
             )
         ) {
             return Result.success(null)
+        }
+
+        // Batch H: a watchlist movie's one calendar event is its US digital
+        // release day. Hide Unreleased keeps future ones off the calendar, and
+        // the event is never playable before that day (tap opens Detail only).
+        if (isMovieCandidate) {
+            val today = LocalDate.now()
+            val digitalDate = detail.nextDigitalReleaseDate(today)
+                ?: return Result.success(null)
+            if (
+                com.kennyb1201.kbstream.data.settings.AppPreferences
+                    .getHomeRailHideUpcoming(appContext) &&
+                digitalDate.isAfter(today)
+            ) {
+                return Result.success(null)
+            }
+            return Result.success(
+                CalendarShow(
+                    showId = "${MOVIE_PREFIX}tmdb:${detail.id}",
+                    openId = "$MOVIE_PREFIX${imdbId ?: detail.id}",
+                    title = title,
+                    poster = detail.posterPath
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { TmdbRepository.POSTER_BASE + it },
+                    backdrop = detail.backdropPath
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { TmdbRepository.BACKDROP_BASE + it },
+                    isMovie = true,
+                    digitalReleaseDate = digitalDate
+                )
+            )
         }
 
         val seasonNumbers = seasonsCoveringMonth(detail.seasons, month)
@@ -2067,18 +2221,22 @@ class LibraryCalendarViewModel @Inject constructor(
         }
         details[candidateId]?.let { return Result.success(it) }
 
+        val isMovie = candidateId.startsWith(MOVIE_PREFIX, ignoreCase = true)
+        val rawId =
+            if (isMovie) candidateId.substring(MOVIE_PREFIX.length) else candidateId
+        val detailType = if (isMovie) "movie" else "series"
         val resolved = runCatchingCancellable {
             when {
-                candidateId.startsWith("tmdb:", ignoreCase = true) ->
-                    candidateId.substringAfter(':')
+                rawId.startsWith("tmdb:", ignoreCase = true) ->
+                    rawId.substringAfter(':')
                         .toIntOrNull()
-                        ?.let { tmdbRepository.getDetailByTmdbId(it, "series") }
+                        ?.let { tmdbRepository.getDetailByTmdbId(it, detailType) }
 
-                candidateId.startsWith("tt", ignoreCase = true) ->
-                    tmdbRepository.fetchEnrichedMetaCached(candidateId, "series")
+                rawId.startsWith("tt", ignoreCase = true) ->
+                    tmdbRepository.fetchEnrichedMetaCached(rawId, detailType)
 
-                candidateId.toIntOrNull() != null ->
-                    tmdbRepository.getDetailByTmdbId(candidateId.toInt(), "series")
+                rawId.toIntOrNull() != null ->
+                    tmdbRepository.getDetailByTmdbId(rawId.toInt(), detailType)
 
                 else -> null
             }
@@ -2328,6 +2486,7 @@ class LibraryCalendarViewModel @Inject constructor(
 
         /** Batch G1: ceiling on the session detail cache (LRU). */
         const val MAX_DETAIL_ENTRIES = 1024
+        const val MOVIE_PREFIX = "movie:"
 
         /** Quiet gap between two partial month publishes, in milliseconds. */
         const val PARTIAL_PUBLISH_MS = 180L

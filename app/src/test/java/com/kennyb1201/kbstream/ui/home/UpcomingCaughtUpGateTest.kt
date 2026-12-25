@@ -183,7 +183,7 @@ class UpcomingCaughtUpGateTest {
             union.contains("repairCaughtUpAirDates(caughtUp)") &&
                 union.contains("loadCaughtUpUpcomingItems()") &&
                 union.contains("loadLocalCaughtUpUpcomingItems()") &&
-                union.contains("buildUpcomingSchedule(repaired + simkl + local)")
+                union.contains("buildUpcomingSchedule(repaired + simkl + local + movies)")
         )
         assertFalse(
             "F3a: the local leg does not consult Simkl at all - which is why a stale " +

@@ -38,7 +38,7 @@ class LibraryCalendarShowSetLegsContractTest {
     // ── the children ────────────────────────────────────────────────────────
 
     @Test
-    fun `all seven reads are launched before any of them is awaited`() {
+    fun `all eight reads are launched before any of them is awaited`() {
         val block = reads()
 
         val firstAwait = block.indexOf(".await()")
@@ -52,15 +52,15 @@ class LibraryCalendarShowSetLegsContractTest {
             lastLaunch < firstAwait
         )
         assertEquals(
-            "seven children, one per network/Disk answer: history, the Simkl library " +
-                "walk, the Simkl priority list, MDBList, Trakt, BingeCat, anime",
-            7,
+            "eight children, one per network/Disk answer: history, the Simkl library " +
+                "walk, the Simkl priority list, MDBList, Trakt, BingeCat, anime, watchlists",
+            8,
             block.count("async {")
         )
     }
 
     @Test
-    fun `each of the seven legs runs inside the bounded per-leg helper`() {
+    fun `each of the eight legs runs inside the bounded per-leg helper`() {
         val block = reads()
 
         LEGS.forEach { leg ->
@@ -72,8 +72,8 @@ class LibraryCalendarShowSetLegsContractTest {
             )
         }
         assertEquals(
-            "and nothing in the block reads a leg outside one: seven legs, seven wrappers",
-            7,
+            "and nothing in the block reads a leg outside one: eight legs, eight wrappers",
+            8,
             block.count("calendarLeg(")
         )
     }
@@ -301,7 +301,7 @@ class LibraryCalendarShowSetLegsContractTest {
             "com/kennyb1201/kbstream/ui/library/LibraryCalendarViewModel.kt"
         const val CAUGHT_UP = "com/kennyb1201/kbstream/ui/home/UpcomingCaughtUp.kt"
 
-        /** The seven children, by the name each reports on timeout. */
+        /** The eight children, by the name each reports on timeout. */
         val LEGS: List<String> = listOf(
             "\"local history shows\"",
             "\"simkl shows\"",
@@ -309,7 +309,8 @@ class LibraryCalendarShowSetLegsContractTest {
             "\"mdblist shows\"",
             "\"trakt shows\"",
             "\"bingecat shows\"",
-            "\"anime shows\""
+            "\"anime shows\"",
+            "\"watchlist shows\""
         )
 
         /** The four Simkl library calls, sequential inside one child. */

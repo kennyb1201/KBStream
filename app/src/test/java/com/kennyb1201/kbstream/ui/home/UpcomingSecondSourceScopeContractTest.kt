@@ -34,51 +34,30 @@ class UpcomingSecondSourceScopeContractTest {
     }
 
     @Test
-    fun `the pass asks only for the shows it can still change`() {
+    fun `the pass asks every show because Batch H removed the narrow window`() {
         assertTrue(
-            "the guard sits inside the target loop, before the per-show fetch is " +
-                "resolved",
-            sources.contains("if (!sourceCanStillChange(item, today)) continue") &&
-                sources.indexOf("sourceCanStillChange(item, today)") <
+            "Batch H: no 14-day sourceCanStillChange guard skips any rail item",
+            !sources.contains("sourceCanStillChange(") &&
+                !viewModel.contains("SECOND_SOURCE_WINDOW_DAYS")
+        )
+        assertTrue(
+            "the per-show fetch still runs once per parent id",
+            sources.contains("if (targets.containsKey(parentId)) continue") &&
+                sources.indexOf("targets.containsKey(parentId)") <
                 sources.indexOf("airDateRepository.episodeAirDates(imdbId)")
         )
         assertTrue(
-            "and `today` is read once for the whole pass, not per item",
-            sources.contains("val today = LocalDate.now(ZoneId.systemDefault())") &&
-                sources.count("LocalDate.now(") == 1
-        )
-        assertTrue(
-            "the null-air items are STILL targets - the F2 rule that made the " +
-                "fallback reachable is not undone by the narrowing",
-            !sources.contains("if (item.nextEpisodeAir == null) continue") &&
-                sources.contains("val air = item.nextEpisodeAir ?: return true")
+            "null-air items remain targets for the fallback",
+            !sources.contains("if (item.nextEpisodeAir == null) continue")
         )
     }
 
     @Test
-    fun `the rule is silence, staleness, or a date close enough to be wrong`() {
-        // Sliced from the FILE, not from [sources]: that slice ends at the
-        // marker this one needs as its own end.
-        val rule = viewModel.slice(
-            "private fun sourceCanStillChange(",
-            "private suspend fun publishInstantUpNextSnapshot("
-        )
+    fun `the second source corrects both directions`() {
+        val correction = source("com/kennyb1201/kbstream/data/airdates/AirDateCorrection.kt")
         assertTrue(
-            "no next-episode air, a missing season/episode pair, or an " +
-                "unparseable date all mean the source is the only supply",
-            rule.contains("val air = item.nextEpisodeAir ?: return true") &&
-                rule.contains("if (air.seasonNumber == null || air.episodeNumber == null) return true") &&
-                rule.contains("val date = AirDateCorrection.parse(air.airDate) ?: return true")
-        )
-        assertTrue(
-            "everything up to the window is in scope - past (the stale-date " +
-                "correction) and near-future (the wrong-future one) alike",
-            rule.contains("return !date.isAfter(today.plusDays(SECOND_SOURCE_WINDOW_DAYS))")
-        )
-        assertTrue(
-            "the window is a fortnight: the reported slip was one week, and a " +
-                "rail date a month out is not a candidate for 'already aired'",
-            viewModel.contains("private const val SECOND_SOURCE_WINDOW_DAYS = 14L")
+            "Batch H: any differing usable second-source date wins over TMDB's",
+            correction.contains("if (secondaryDate != primaryDate) secondaryText else primary")
         )
     }
 

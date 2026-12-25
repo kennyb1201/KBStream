@@ -296,7 +296,11 @@ internal object AnimeTrackerLegs {
             nextAiringAtSeconds =
                 media.optJSONObject("nextAiringEpisode")
                     ?.optLong("airingAt", 0L)
-                    ?.takeIf { it > 0L }
+                    ?.takeIf { it > 0L },
+            nextAiringEpisode =
+                media.optJSONObject("nextAiringEpisode")
+                    ?.optInt("episode", 0)
+                    ?.takeIf { it > 0 }
         )
     }
 

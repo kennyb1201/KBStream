@@ -1015,6 +1015,29 @@ private fun TmdbDetail.scopedReleaseDates(): List<MovieReleaseDateRef> {
  */
 private const val RELEASE_TYPE_TV = 6
 
+/**
+ * Batch H: the public digital-release helpers over the one US-first scoped
+ * date list. Type 4 is TMDB's digital release; foreign dates and type 6
+ * television airings never qualify.
+ */
+fun TmdbDetail.digitalReleaseDates(): List<LocalDate> =
+    scopedReleaseDates()
+        .filter { it.type == 4 }
+        .map { it.date }
+        .sorted()
+
+/** Earliest digital release on or after [today], or null when none is known. */
+fun TmdbDetail.nextDigitalReleaseDate(
+    today: LocalDate = LocalDate.now()
+): LocalDate? =
+    digitalReleaseDates().firstOrNull { !it.isBefore(today) }
+
+/** Most recent digital release on or before [today], or null. */
+fun TmdbDetail.latestDigitalReleaseDate(
+    today: LocalDate = LocalDate.now()
+): LocalDate? =
+    digitalReleaseDates().lastOrNull { !it.isAfter(today) }
+
 // How long a wide run still counts as "In Theaters" after the theatrical
 // release date (wide runs typically span 4-8 weeks before PVOD/VOOD).
 private const val MOVIE_THEATRICAL_WINDOW_DAYS =

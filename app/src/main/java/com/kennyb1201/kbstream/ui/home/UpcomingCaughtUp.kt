@@ -150,7 +150,11 @@ internal data class CaughtUpShowCandidate(
      * The card builder's only use is to skip the caught-up gate; nothing else
      * branches on it, and every existing constructor leaves it at the default.
      */
-    val inProgress: Boolean = false
+    val inProgress: Boolean = false,
+    /** Batch H: AniList's exact next-airing instant (epoch seconds). */
+    val nextAiringAtSeconds: Long? = null,
+    /** Batch H: AniList's absolute next-airing episode number. */
+    val nextAiringEpisodeNumber: Int? = null
 )
 
 /**

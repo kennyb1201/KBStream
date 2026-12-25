@@ -170,7 +170,9 @@ internal object AnimeTrackerRail {
                                 watchedEpisodes = watched,
                                 title = entry.titles.firstOrNull(),
                                 source = source,
-                                fromTracker = true
+                                fromTracker = true,
+                                nextAiringAtSeconds = entry.nextAiringAtSeconds,
+                                nextAiringEpisodeNumber = entry.nextAiringEpisode
                             )
                     }
                 }
@@ -193,7 +195,9 @@ internal object AnimeTrackerRail {
                     watchedEpisodes = watched,
                     title = entry.titles.firstOrNull(),
                     source = source,
-                    fromTracker = true
+                    fromTracker = true,
+                    nextAiringAtSeconds = entry.nextAiringAtSeconds,
+                    nextAiringEpisodeNumber = entry.nextAiringEpisode
                 )
         }
 
@@ -276,7 +280,9 @@ internal object AnimeTrackerRail {
                     title = entry.titles.firstOrNull(),
                     source = source,
                     fromTracker = true,
-                    inProgress = true
+                    inProgress = true,
+                    nextAiringAtSeconds = entry.nextAiringAtSeconds,
+                    nextAiringEpisodeNumber = entry.nextAiringEpisode
                 )
         }
 

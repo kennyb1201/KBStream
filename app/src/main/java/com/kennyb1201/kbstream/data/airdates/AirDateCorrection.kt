@@ -35,13 +35,13 @@ data class AirDateCorrections(
  * episode list is replaced by "airs soon", and each episode that does render
  * is badged UNAVAILABLE - all for a season the user can already watch.
  *
- * The rule is deliberately one-directional and conservative: the second source
- * only overrides TMDB when TMDB still claims a date **hasn't arrived yet** and
- * the other source says it already has. That is the only case where TMDB is
- * provably stale about something the user can see. A date that differs in the
- * future (a premiere pushed back, a schedule shift) is left to TMDB, which is
- * the primary catalog and knows about its own changes - so a genuinely
- * unreleased season such as Silo S4 keeps its "coming soon" state.
+ * Batch H: the correction is BIDIRECTIONAL. The second source is authoritative
+ * for an episode it dates: when it carries a usable date that differs from
+ * TMDB's - earlier or later, past or future - its date wins. That covers a
+ * premiere moved forward, a date pushed back, a stale future row, and an
+ * aired TMDB row the second source still schedules ahead. Blank or malformed
+ * input still falls back to whichever source has a usable date, and no usable
+ * date anywhere keeps TMDB's value unchanged.
  *
  * Everything here is pure so the rule can be tested without a repository.
  */
@@ -75,11 +75,9 @@ object AirDateCorrection {
 
         val primaryDate = parse(primaryText) ?: return secondaryText
 
-        return if (primaryDate.isAfter(today) && !secondaryDate.isAfter(today)) {
-            secondaryText
-        } else {
-            primary
-        }
+        // Batch H: bidirectional - any usable second-source date wins over a
+        // differing TMDB date, earlier or later, past or future.
+        return if (secondaryDate != primaryDate) secondaryText else primary
     }
 
     /**
@@ -102,7 +100,7 @@ object AirDateCorrection {
         var changed = false
         for ((season, secondaryDate) in secondary) {
             val primaryDate = primary[season] ?: continue
-            if (!primaryDate.isAfter(today) || secondaryDate.isAfter(today)) continue
+            if (primaryDate == secondaryDate) continue
             merged[season] = secondaryDate
             changed = true
         }

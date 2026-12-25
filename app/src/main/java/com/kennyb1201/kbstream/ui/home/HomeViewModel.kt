@@ -81,6 +81,8 @@ import com.kennyb1201.kbstream.data.tmdb.KidsPinnedPage
 import com.kennyb1201.kbstream.data.tmdb.KIDS_PINNED_PAGE_TIMEOUT_MS
 import com.kennyb1201.kbstream.data.tmdb.TmdbDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbDetailLookup
+import com.kennyb1201.kbstream.data.tmdb.certificationUsOnly
+import com.kennyb1201.kbstream.data.tmdb.nextDigitalReleaseDate
 import com.kennyb1201.kbstream.data.tmdb.tmdbReadParkRemainingMs
 import com.kennyb1201.kbstream.data.tmdb.tmdbReadParked
 import com.kennyb1201.kbstream.data.tmdb.namesNoTitle
@@ -1406,10 +1408,16 @@ class HomeViewModel @Inject constructor(
                                     stats.localMs = SystemClock.elapsedRealtime() - startedAtMs
                                     result
                                 }
+                                // Batch H: watchlist movies whose digital release is
+                                // ahead join the same 50-card, 90-day rail.
+                                val moviesDeferred = async {
+                                    loadWatchlistMovieDigitalReleases()
+                                }
                                 val repaired = repairedDeferred.await()
                                 stats.repairMs = SystemClock.elapsedRealtime() - repairStartedAtMs
                                 val simkl = simklDeferred.await()
                                 val local = localDeferred.await()
+                                val movies = moviesDeferred.await()
                                 if (
                                     upcomingProfileId.isNotBlank() &&
                                     !localUpcomingLegFailed &&
@@ -1429,7 +1437,7 @@ class HomeViewModel @Inject constructor(
                                     }
                                 }
                                 val buildStartedAt = SystemClock.elapsedRealtime()
-                                val builtSchedule = buildUpcomingSchedule(repaired + simkl + local)
+                                val builtSchedule = buildUpcomingSchedule(repaired + simkl + local + movies)
                                 stats.buildMs = SystemClock.elapsedRealtime() - buildStartedAt
                                 builtSchedule
                             }
@@ -6797,6 +6805,182 @@ Log.d(
      * for the shows this leg is the only evidence for (a Simkl-only show), where
      * a stale tally is the only thing there is to go on.
      */
+    /** Batch H: one watchlist movie candidate, before its TMDB detail lookup. */
+    private data class WatchlistMovieCandidate(
+        val parentId: String,
+        val imdbId: String?,
+        val tmdbId: Int?,
+        val title: String?
+    )
+
+    /**
+     * Batch H: watchlist movies whose US digital release (TMDB type 4) is on or
+     * after today. Simkl plan-to-watch, MDBList watchlist, Trakt watchlist and
+     * BingeCat's saved/watchlist movie rows all feed it; each leg fails soft.
+     *
+     * These become Upcoming cards labeled as digital releases and are never
+     * offered as playable episodes before their release date.
+     */
+    private suspend fun loadWatchlistMovieDigitalReleases(): List<UpNextItem> {
+        val app = getApplication<Application>()
+        val appContext = app.applicationContext
+        val simklReady = simklRepository.isConfigured() && simklRepository.hasToken()
+        val traktReady = traktRepository.isConfigured() && traktRepository.hasToken()
+
+        val candidates =
+            coroutineScope {
+                val simkl = async {
+                    if (!simklReady) return@async emptyList<WatchlistMovieCandidate>()
+                    runCatchingCancellable {
+                        simklRepository.getWatchlistRead().items.mapNotNull { item ->
+                            if (!item.mediaType.lowercase().contains("movie")) return@mapNotNull null
+                            val imdb = item.imdbId?.trim()?.takeIf { it.isNotEmpty() }
+                            val tmdb = item.tmdbId?.takeIf { it > 0 }
+                            val parentId = imdb ?: tmdb?.let { "tmdb:$it" }
+                                ?: return@mapNotNull null
+                            WatchlistMovieCandidate(parentId, imdb, tmdb, item.title)
+                        }
+                    }.getOrElse { error ->
+                        Log.w("HOME_UPNEXT", "Simkl movie watchlist failed: ${error.message}", error)
+                        emptyList()
+                    }
+                }
+                val mdbList = async {
+                    if (!MdbListClient.isConfigured(appContext)) {
+                        return@async emptyList<WatchlistMovieCandidate>()
+                    }
+                    runCatchingCancellable { MdbListClient.getWatchlist(appContext) }
+                        .getOrNull()
+                        .orEmpty()
+                        .mapNotNull { entry ->
+                            if (!entry.mediaType.lowercase().contains("movie")) return@mapNotNull null
+                            val imdb = entry.imdbId?.trim()?.takeIf { it.isNotEmpty() }
+                            val tmdb = entry.tmdbId?.takeIf { it > 0 }
+                            val parentId = imdb ?: tmdb?.let { "tmdb:$it" }
+                                ?: return@mapNotNull null
+                            WatchlistMovieCandidate(parentId, imdb, tmdb, entry.title)
+                        }
+                }
+                val trakt = async {
+                    if (!traktReady) return@async emptyList<WatchlistMovieCandidate>()
+                    runCatchingCancellable { traktRepository.watchlist() }
+                        .getOrNull()
+                        .orEmpty()
+                        .mapNotNull { entry ->
+                            if (!entry.isMovie) return@mapNotNull null
+                            val ids = entry.media.ids
+                            val imdb = ids?.imdb?.trim()?.takeIf { it.isNotEmpty() }
+                            val tmdb = ids?.tmdb?.takeIf { it > 0 }
+                            val parentId = imdb ?: tmdb?.let { "tmdb:$it" }
+                                ?: return@mapNotNull null
+                            WatchlistMovieCandidate(parentId, imdb, tmdb, entry.media.title)
+                        }
+                }
+                val bingeCat = async {
+                    if (!bingecatRepository.isReady()) {
+                        return@async emptyList<WatchlistMovieCandidate>()
+                    }
+                    runCatchingCancellable { bingecatRepository.snapshot() }
+                        .getOrNull()
+                        ?.let { snapshot -> snapshot.watchlist + snapshot.saved }
+                        .orEmpty()
+                        .mapNotNull { row ->
+                            if (!row.isMovie) return@mapNotNull null
+                            val imdb = row.imdbId?.trim()?.takeIf { it.isNotEmpty() }
+                            val tmdb = row.tmdbId?.takeIf { it > 0 }
+                            val parentId = imdb ?: tmdb?.let { "tmdb:$it" }
+                                ?: return@mapNotNull null
+                            WatchlistMovieCandidate(parentId, imdb, tmdb, row.title)
+                        }
+                }
+                (simkl.await() + mdbList.await() + trakt.await() + bingeCat.await())
+                    .distinctBy { candidate -> candidate.parentId.lowercase() }
+            }
+
+        if (candidates.isEmpty()) return emptyList()
+
+        val today = LocalDate.now(ZoneId.systemDefault())
+        val horizonEnd = today.plusDays(MAX_UPCOMING_HORIZON_DAYS)
+        val hiddenKeys =
+            com.kennyb1201.kbstream.data.library.HiddenTitles.keys(app)
+        val ceiling = tmdbRepository.kidsMaxAge()
+        val permits = Semaphore(TITLE_BACKFILL_CONCURRENCY)
+
+        return coroutineScope {
+            candidates.map { candidate ->
+                async {
+                    permits.withPermit {
+                        val tmdbId = candidate.tmdbId?.takeIf { it > 0 }
+                        val imdbId = candidate.imdbId
+                        val detail =
+                            runCatchingCancellable {
+                                when {
+                                    tmdbId != null ->
+                                        tmdbRepository.getDetailByTmdbId(tmdbId, "movie")
+                                    imdbId != null ->
+                                        tmdbRepository.fetchEnrichedMetaCached(imdbId, "movie")
+                                    else -> null
+                                }
+                            }.getOrNull() ?: return@withPermit null
+
+                        if (
+                            ceiling != null &&
+                            !com.kennyb1201.kbstream.data.sync.KidsMode.allowed(
+                                ceiling,
+                                detail.certificationUsOnly(
+                                    isMovie = true,
+                                    region = com.kennyb1201.kbstream.data.settings.AppRegion.selected(app)
+                                )
+                            )
+                        ) {
+                            return@withPermit null
+                        }
+
+                        val title =
+                            detail.title?.takeIf { it.isNotBlank() }
+                                ?: candidate.title?.takeIf { it.isNotBlank() }
+                                ?: return@withPermit null
+                        val releaseYear =
+                            detail.releaseDate?.take(4)?.toIntOrNull()
+                        if (
+                            com.kennyb1201.kbstream.data.library.HiddenTitles.hides(
+                                hiddenKeys,
+                                "movie",
+                                title,
+                                releaseYear,
+                                candidate.parentId,
+                                "tmdb:${detail.id}",
+                                candidate.imdbId
+                            )
+                        ) {
+                            return@withPermit null
+                        }
+
+                        val digitalDate = detail.nextDigitalReleaseDate(today)
+                            ?: return@withPermit null
+                        if (digitalDate.isAfter(horizonEnd)) return@withPermit null
+
+                        UpNextItem(
+                            id = "movie:digital:${candidate.parentId}",
+                            title = title,
+                            poster = detail.posterPath
+                                ?.takeIf { it.isNotBlank() }
+                                ?.let { TmdbRepository.POSTER_BASE + it },
+                            badge = UpNextBadge.NEW_SEASON,
+                            parentId = candidate.parentId,
+                            parentType = "movie",
+                            backdrop = detail.backdropPath
+                                ?.takeIf { it.isNotBlank() }
+                                ?.let { "https://image.tmdb.org/t/p/w780$it" },
+                            digitalReleaseDate = digitalDate.toString(),
+                            tmdbId = detail.id
+                        )
+                    }
+                }
+            }.awaitAll().filterNotNull()
+        }
+    }
+
     private suspend fun loadCaughtUpUpcomingItems(): List<UpNextItem> {
 
         if (
@@ -7614,6 +7798,8 @@ Log.d(
             backdrop = backdrop,
             clearLogo = candidate.clearLogo,
             nextEpisodeAir = air,
+            nextAiringAtSeconds = candidate.nextAiringAtSeconds,
+            nextAiringEpisodeNumber = candidate.nextAiringEpisodeNumber,
             tmdbId = detail.id
         )
     }
@@ -11346,10 +11532,49 @@ Log.d(
                 SystemClock.elapsedRealtime() - sourceDatesStartedAtMs
             }
 
+        val zone = ZoneId.systemDefault()
+        val hideUnreleased = AppPreferences.getHomeRailHideUpcoming(getApplication())
         for (item in items) {
             val air = item.nextEpisodeAir
             val parentId = item.parentId?.takeIf { it.isNotBlank() } ?: continue
             val parentType = item.parentType?.takeIf { it.isNotBlank() } ?: continue
+
+            // Batch H: a watchlist movie's digital release is a calendar event,
+            // never a playable episode. It is shown only from its digital date
+            // onward, and Hide Unreleased keeps future ones off the rail.
+            if (parentType.equals("movie", ignoreCase = true) || !item.digitalReleaseDate.isNullOrBlank()) {
+                val movieDateText = item.digitalReleaseDate?.trim().orEmpty()
+                val movieDate = AirDateCorrection.parse(movieDateText) ?: continue
+                if (movieDate.isBefore(today)) continue
+                if (hideUnreleased && movieDate.isAfter(today)) continue
+                val movieEpoch = movieDate.atStartOfDay(zone).toInstant().toEpochMilli()
+                val movieDescriptor = airDateLabel(movieDateText)
+                val movieFull = movieDate.format(DateFormats.AIR_DATE)
+                rows.add(
+                    item to UpcomingEpisode(
+                        id = "upcoming:movie:$parentId",
+                        parentId = parentId.removePrefix("movie:"),
+                        parentType = "movie",
+                        title = item.title,
+                        poster = item.poster,
+                        backdrop = item.backdrop,
+                        season = 0,
+                        episode = 0,
+                        airDateEpochMs = movieEpoch,
+                        airDateLabel = formatAirDateLabel(movieDateText),
+                        airDateKind = movieDescriptor.kind,
+                        airDateIso = movieDescriptor.date?.toString() ?: movieDateText,
+                        episodeTitle = null,
+                        airDateFull = movieFull,
+                        isSeasonPremiere = false,
+                        isWatched = false,
+                        isPartiallyWatched = false,
+                        isFinale = false,
+                        isDigitalRelease = true
+                    )
+                )
+                continue
+            }
 
             val sourceDates = sourceDatesForItems[parentId].orEmpty()
             // F1: TVmaze may SUPPLY the next episode when TMDB has none to
@@ -11368,8 +11593,28 @@ Log.d(
             // repairCaughtUpAirDates: that leg derives from TMDB's detail and
             // season list (both stale for this show) and its contract is that
             // it never invents an episode.
+            // Batch H: AniList's nextAiringEpisode.airingAt is an exact epoch
+            // instant; convert it in the device zone to the airing day so an
+            // anime is placed on the right local date instead of dropping to
+            // TMDB's date-only value.
+            val animeExactDate =
+                item.nextAiringAtSeconds?.let { seconds ->
+                    java.time.Instant.ofEpochSecond(seconds).atZone(zone).toLocalDate()
+                }
             val fallback = if (air == null) {
-                AirDateCorrection.nextAiring(sourceDates, today)
+                AirDateCorrection.nextAiring(sourceDates, today) ?: animeExactDate?.let { date ->
+                    val episodeNumber = item.nextAiringEpisodeNumber?.takeIf { it > 0 }
+                    val hintedSeason = item.season
+                    if (hintedSeason != null && episodeNumber != null) {
+                        AirDateCorrection.Airing(
+                            season = hintedSeason,
+                            episode = episodeNumber,
+                            airDate = date.toString()
+                        )
+                    } else {
+                        null
+                    }
+                }
             } else {
                 null
             }
@@ -11418,13 +11663,17 @@ Log.d(
             // correctAirDate already answers with the secondary unchanged. The
             // secondary is the source's date for the episode in hand, which for
             // a fallback is the very entry nextAiring picked.
-            var airDateText = AirDateCorrection.correctAirDate(
-                primary = air?.airDate,
-                secondary = sourceDates[
-                    AirDateCorrection.episodeKey(season, episode)
-                ],
-                today = today
-            )
+            var airDateText = if (animeExactDate != null && air != null) {
+                animeExactDate.toString()
+            } else {
+                AirDateCorrection.correctAirDate(
+                    primary = air?.airDate,
+                    secondary = sourceDates[
+                        AirDateCorrection.episodeKey(season, episode)
+                    ],
+                    today = today
+                )
+            }
             var epochMs = parseTmdbAirDate(airDateText) ?: continue
 
             if (epochMs < startOfToday && sourceDates.isNotEmpty()) {
@@ -11553,7 +11802,16 @@ Log.d(
         // Batch G2: the merged Upcoming rail is capped at 50 total, nearest airing first.
         val perShow = selectUpcomingPerShow(rows)
             .sortedBy { it.airDateEpochMs }
-        val limited = perShow.take(MAX_UPCOMING_TOTAL_ITEMS)
+        // Batch H: the Upcoming rail is a 90-day horizon (Calendar months are
+        // uncapped by it). Today+90 is inclusive through the end of that day.
+        val horizonEndMs =
+            today.plusDays(MAX_UPCOMING_HORIZON_DAYS)
+                .plusDays(1)
+                .atStartOfDay(zone)
+                .toInstant()
+                .toEpochMilli()
+        val withinHorizon = perShow.filter { row -> row.airDateEpochMs < horizonEndMs }
+        val limited = withinHorizon.take(MAX_UPCOMING_TOTAL_ITEMS)
         if (diag) {
             upcomingBuildStats?.let { stats ->
                 stats.candidates = items.size
@@ -11626,7 +11884,6 @@ Log.d(
         items: List<UpNextItem>
     ): Map<String, Map<String, String>> {
         val targets = LinkedHashMap<String, String>()
-        val today = LocalDate.now(ZoneId.systemDefault())
 
         for (item in items) {
             // F2: a null-air item is a TARGET, not a skip. It cannot be
@@ -11637,16 +11894,9 @@ Log.d(
             // the set it ran on never included the items that needed it.
             val parentId =
                 item.parentId?.takeIf { it.isNotBlank() } ?: continue
-            // F4 (2026-12-03): only the shows whose row this source can still
-            // change. The pass used to ask for EVERY item on the rail - 373 of
-            // them in the 16:39 paste - and the source answers at most about
-            // twenty requests per ten seconds, so a full pass was mostly 429s:
-            // `sourceDates=16005ms` on the home build, `tvmaze=754` calls, and
-            // the failures are not written to disk, so the next session paid
-            // the same sixteen seconds again. The rail only needs a date when
-            // TMDB is silent (the fallback) or when TMDB's date could already
-            // be stale (the correction) - see [sourceCanStillChange].
-            if (!sourceCanStillChange(item, today)) continue
+            // Batch H: the 14-day narrowing is gone. The second source is
+            // authoritative across the whole rail: a stale TMDB date a month
+            // out must still be correctable, in either direction across today.
             if (targets.containsKey(parentId)) continue
 
             // The source is looked up by IMDB id; a "tmdb:<n>" parent has to
@@ -11694,39 +11944,6 @@ Log.d(
     }
 
 
-
-    /**
-     * Whether [item]'s row can still be changed by the second source.
-     *
-     * The rail uses those dates in exactly two places, and this is both of
-     * them: the builder asks for a date when TMDB names no next episode
-     * ([AirDateCorrection.nextAiring]), and it overrides TMDB's date when the
-     * source says that episode has already aired ([AirDateCorrection.
-     * correctAirDate] - a date TMDB calls future that is really past). So:
-     *
-     *  - no next-episode air at all, or no season/episode number, or no
-     *    parseable date: the source is the only thing that could supply one.
-     *  - a date at or before today: the stale-date correction is live.
-     *  - a date inside [SECOND_SOURCE_WINDOW_DAYS]: the wrong-future correction
-     *    is live. The reported slip (American Horror Story's premiere listed a
-     *    week late) is what this window exists for, and a date that far out is
-     *    simply not a candidate for "it already aired" - which is why the far
-     *    tail of the rail is skipped rather than asked about.
-     *  - anything further out: TMDB's own answer stands, unchanged.
-     *
-     * Skipping costs nothing the rail can see: a show with no entry in the map
-     * is passed to [AirDateCorrection.correctAirDate] with a null secondary,
-     * and that returns TMDB's date unchanged.
-     */
-    private fun sourceCanStillChange(
-        item: UpNextItem,
-        today: LocalDate
-    ): Boolean {
-        val air = item.nextEpisodeAir ?: return true
-        if (air.seasonNumber == null || air.episodeNumber == null) return true
-        val date = AirDateCorrection.parse(air.airDate) ?: return true
-        return !date.isAfter(today.plusDays(SECOND_SOURCE_WINDOW_DAYS))
-    }
 
     /**
      * Instant Continue Watching seed: publish a lightweight snapshot built
@@ -23090,7 +23307,6 @@ private suspend fun calculateEpisodesRemaining(
          * reported premiere was listed seven days late), so a rail date beyond
          * a fortnight is not a candidate for "this already aired".
          */
-        private const val SECOND_SOURCE_WINDOW_DAYS = 14L
 
         /**
          * Ceiling on the per-build artwork memo (see landscapeLookupMemo),
@@ -23616,6 +23832,9 @@ private suspend fun calculateEpisodesRemaining(
          */
         /** Batch G2: how many upcoming episodes the merged rail may hold. */
         private const val MAX_UPCOMING_TOTAL_ITEMS = 50
+
+        /** Batch H: Upcoming shows nothing beyond today + 90 days. */
+        private const val MAX_UPCOMING_HORIZON_DAYS = 90L
 
         /** Batch G3: episode-title backfill lookups run in parallel. */
         private const val TITLE_BACKFILL_CONCURRENCY = 8

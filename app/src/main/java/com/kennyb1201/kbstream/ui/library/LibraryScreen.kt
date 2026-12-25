@@ -1265,7 +1265,13 @@ internal fun LibraryScreenContent(
                 } else {
                     LibraryCalendarPane(
                         onOpenDetails = { navigationId ->
-                            onItemClick("series", navigationId)
+                            // Batch H: movie digital-release rows carry the movie
+                            // namespace prefix; episode rows stay series.
+                            if (navigationId.startsWith("movie:")) {
+                                onItemClick("movie", navigationId.removePrefix("movie:"))
+                            } else {
+                                onItemClick("series", navigationId)
+                            }
                         },
                         takeInitialFocus = slot.takeInitialFocus,
                         focusRequestSignal = slot.focusRequestSignal,
