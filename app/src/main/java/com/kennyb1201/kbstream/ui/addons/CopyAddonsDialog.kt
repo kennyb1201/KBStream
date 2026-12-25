@@ -22,6 +22,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
@@ -51,7 +53,7 @@ import com.kennyb1201.kbstream.ui.theme.KBTextLo
 @Composable
 internal fun CopyAddonsDialog(
     profiles: List<ProfileManager.Profile>,
-    loadAddons: (String) -> List<InstalledAddon>,
+    loadAddons: (String, String?) -> List<InstalledAddon>,
     onImport: (List<InstalledAddon>) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -65,18 +67,24 @@ internal fun CopyAddonsDialog(
     val maxDialogHeight = LocalConfiguration.current.screenHeightDp.dp - 40.dp
 
     var sourceId by remember { mutableStateOf(profiles.firstOrNull()?.id) }
-    // distinctAddonRows, like the add-ons list itself: a profile can hold one
-    // manifestUrl twice (a hand-edited prefs blob, a profile merge), and this
-    // list is keyed by manifestUrl - a duplicate key is a hard crash. This is
-    // the surface that reads ANOTHER profile's installs, i.e. a blob this
-    // screen's own add flow did not write, so it is the likeliest place to meet
-    // one.
-    val sourceAddons = remember(sourceId) {
-        sourceId?.let(loadAddons).orEmpty().let(::distinctAddonRows)
+    var sourcePin by remember { mutableStateOf("") }
+    var sourceUnlocked by remember(sourceId) {
+        mutableStateOf(
+            profiles.firstOrNull { it.id == sourceId }?.let {
+                !com.kennyb1201.kbstream.data.addon.AddonCopyGate.requiresPin(it)
+            } ?: true
+        )
     }
-    var selected by remember(sourceId) {
+    // Batch A: a PIN-protected source is not read before verification.
+    val sourceAddons = remember(sourceId, sourceUnlocked, sourcePin) {
+        if (!sourceUnlocked) emptyList() else
+            sourceId?.let { id -> loadAddons(id, sourcePin) }.orEmpty()
+                .let(::distinctAddonRows)
+    }
+    var selected by remember(sourceId, sourceUnlocked, sourcePin) {
         mutableStateOf<Set<String>>(sourceAddons.map { it.manifestUrl }.toSet())
     }
+    var pinError by remember(sourceId) { mutableStateOf(false) }
 
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -115,7 +123,13 @@ internal fun CopyAddonsDialog(
                 ) {
                     profiles.forEach { profile ->
                         val isSelected = profile.id == sourceId
-                        KBCard(onClick = { sourceId = profile.id }) {
+                        KBCard(onClick = {
+                            sourceId = profile.id
+                            sourcePin = ""
+                            pinError = false
+                            sourceUnlocked = !com.kennyb1201.kbstream.data.addon.AddonCopyGate
+                                .requiresPin(profile)
+                        }) {
                             Text(
                                 text = profile.name,
                                 color = if (isSelected) KBAccent else KBTextHi,
@@ -128,6 +142,48 @@ internal fun CopyAddonsDialog(
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
+
+                val selectedProfile = profiles.firstOrNull { it.id == sourceId }
+                if (!sourceUnlocked && selectedProfile != null) {
+                    Text(
+                        text = stringResource(R.string.profile_picker_enter_pin_title),
+                        color = KBTextHi,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    com.kennyb1201.kbstream.ui.components.KBTextField(
+                        value = sourcePin,
+                        onValueChange = {
+                            sourcePin = it.filter(Char::isDigit).take(4)
+                            pinError = false
+                        },
+                        placeholder = stringResource(R.string.trakt_pin_placeholder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
+                        visualTransformation =
+                            androidx.compose.ui.text.input.PasswordVisualTransformation()
+                    )
+                    if (pinError) {
+                        Text(
+                            text = stringResource(R.string.profile_pin_incorrect),
+                            color = com.kennyb1201.kbstream.ui.theme.KBDanger,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    com.kennyb1201.kbstream.ui.addons.ActionButton(
+                        label = stringResource(R.string.settings_show),
+                        onClick = {
+                            if (com.kennyb1201.kbstream.data.addon.AddonCopyGate
+                                    .verify(selectedProfile, sourcePin)
+                            ) {
+                                sourceUnlocked = true
+                            } else {
+                                pinError = true
+                            }
+                        }
+                    )
+                }
 
                 if (sourceAddons.isEmpty()) {
                     Text(
@@ -147,6 +203,9 @@ internal fun CopyAddonsDialog(
                         items(sourceAddons, key = { it.manifestUrl }) { addon ->
                             val checked = addon.manifestUrl in selected
                             KBCard(
+                                modifier = Modifier.semantics {
+                                    this.selected = checked
+                                },
                                 onClick = {
                                     selected = if (checked) {
                                         selected - addon.manifestUrl

@@ -155,8 +155,8 @@ class AddonsDeepDiveContractTest {
         val all = functionBody(vm, "fun refreshAllManifests()")
         assertTrue(
             "REFRESH ALL records what its own fetches answered",
-            all.contains("health[old.id] = AddonHealth(healthy = true, checkedAt = healthCheckedAt)") &&
-                all.contains("health[old.id] = AddonHealth(") &&
+            all.contains("health[old.manifestUrl] = AddonHealth(healthy = true, checkedAt = healthCheckedAt)") &&
+                all.contains("health[old.manifestUrl] = AddonHealth(") &&
                 all.contains("_health.value = health")
         )
         assertTrue(
@@ -170,7 +170,7 @@ class AddonsDeepDiveContractTest {
             all.contains("val health = _health.value.toMutableMap()")
         )
 
-        val one = functionBody(vm, "fun refreshManifest(id: String)")
+        val one = functionBody(vm, "fun refreshManifestByUrl(manifestUrl: String)")
         assertTrue(
             "the single-add-on refresh does the same",
             one.contains("_health.value = _health.value + (") &&

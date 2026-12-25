@@ -3064,4 +3064,15 @@
     <string name="calendar_badge_digital_release">DIGITALE VERÖFFENTLICHUNG</string>
     <string name="calendar_badge_finale">FINALE</string>
     <string name="calendar_day_selected">Ausgewählt</string>
+    <string name="addons_view_only_banner">Nur Ansicht — zum Bearbeiten von Add-ons ist die Eltern-PIN nötig.</string>
+    <string name="addons_url_warning_title">Diese Add-on-URL installieren?</string>
+    <string name="addons_url_warning_body">Diese Adresse nutzt eine unsichere oder private Verbindung. Fahre nur fort, wenn du ihr vertraust.</string>
+    <string name="addons_refresh_failed">Add-on konnte nicht aktualisiert werden.</string>
+    <string name="addons_timeout_error">Das Add-on hat zu lange für eine Antwort gebraucht.</string>
+    <string name="addons_down_error">Das Add-on hat nicht geantwortet.</string>
+    <string name="addons_stale_age">Zuletzt vor %1$s geprüft</string>
+    <string name="addons_ring_locked">Sync ist gesperrt — Änderungen werden nach dem Entsperren veröffentlicht.</string>
+    <string name="addons_copy_pin_error">Die PIN ist falsch.</string>
+    <string name="addons_health_checked">Vor %1$s geprüft</string>
+    <string name="addons_add_failed">Add-on konnte nicht hinzugefügt werden.</string>
 </resources>

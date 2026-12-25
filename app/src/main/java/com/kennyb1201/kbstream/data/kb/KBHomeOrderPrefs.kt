@@ -963,9 +963,56 @@ object KBHomeOrderPrefs {
         return idKey
     }
 
-    /** Stable key for one addon catalog rail on Home (must match HomeScreen's rail fields). */
+    /**
+     * Stable key for one addon catalog rail on Home. The manifest base URL can
+     * embed a credential, so the key embeds its stable SHA-256 hash instead
+     * (Addons Batch A); dual configs still key distinctly.
+     */
     fun addonKey(baseUrl: String?, type: String, catalogId: String?): String =
-        "addon:${baseUrl.orEmpty()}:$type:${catalogId.orEmpty()}"
+        "addon:${com.kennyb1201.kbstream.data.addon.AddonIdentity.keyOf(baseUrl)}:${type.trim()}:${catalogId.orEmpty()}"
+
+    /** Rewrites a legacy URL-bearing addon rail key to the hashed form. */
+    internal fun migrateAddonRailKey(key: String): String {
+        if (!key.startsWith("addon:")) return key
+        val rest = key.removePrefix("addon:")
+        if (!rest.startsWith("http://", ignoreCase = true) &&
+            !rest.startsWith("https://", ignoreCase = true)
+        ) {
+            return key
+        }
+        val last = rest.lastIndexOf(':')
+        if (last <= 0) return key
+        val secondLast = rest.lastIndexOf(':', last - 1)
+        if (secondLast <= 0) return key
+        val base = rest.substring(0, secondLast)
+        val tail = rest.substring(secondLast + 1)
+        return "addon:${com.kennyb1201.kbstream.data.addon.AddonIdentity.keyOf(base)}:$tail"
+    }
+
+    internal fun migrateLegacyAddonKeys(value: KBHomeOrder): KBHomeOrder {
+        fun swap(key: String): String = migrateAddonRailKey(key)
+        val order = value.order.map(::swap).distinct()
+        val pinned = value.pinned.map(::swap).distinct()
+        val hidden = value.hidden.map(::swap).distinct()
+        val renames = value.renames.entries.associate { (key, name) -> swap(key) to name }
+        val editedAt = value.editedAt.entries.associate { (key, at) ->
+            swap(key) to maxOf(value.editedAt[swap(key)] ?: 0L, at)
+        }
+        return value.copy(
+            order = order,
+            pinned = pinned,
+            hidden = hidden,
+            renames = renames,
+            editedAt = editedAt
+        )
+    }
+
+    /** The blob in publishable form: legacy URL-bearing addon keys are hashed. */
+    fun migrateBlobForPublish(raw: String): String {
+        if (raw.isBlank()) return raw
+        val parsed = runCatching { adapter.fromJson(raw) }.getOrNull() ?: return raw
+        return encodeBlob(migrateLegacyAddonKeys(parsed))
+    }
 
     /**
      * The exact addon rail key Home renders, derived from the manifest URL
@@ -1008,7 +1055,9 @@ object KBHomeOrderPrefs {
         // Repairs the catalogs an older build pinned, on every read path
         // (manager dialog, Home's merged order, the cloud blob): they come
         // back out of pinned and take the top of the order block instead.
-        return normalizeHomeOrder(parsed)
+        // It also migrates legacy URL-bearing addon keys to their stable hashes
+        // on read; the next save or publish writes the migrated form.
+        return normalizeHomeOrder(migrateLegacyAddonKeys(parsed))
     }
 
     /**

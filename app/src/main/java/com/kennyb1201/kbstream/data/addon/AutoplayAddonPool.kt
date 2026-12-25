@@ -61,16 +61,16 @@ object AutoplayAddonPool {
     /** All add-ons, the default. */
     val ALL = Selection(MODE_ALL)
 
-    /** The install key this selection stores for a row: its manifest URL. */
-    fun keyOf(manifestUrl: String?): String = manifestUrl.orEmpty().trim()
+    /** The install key stored for a row: the stable hash of its manifest URL. */
+    fun keyOf(manifestUrl: String?): String = AddonIdentity.keyOf(manifestUrl)
 
-    /** Reads the stored mode and key string ([KEY_SEPARATOR]-joined). */
+    /** Reads the stored mode and key string ([KEY_SEPARATOR]-joined), migrating legacy URLs. */
     fun read(mode: String?, storedKeys: String?): Selection =
         read(
             mode = mode,
             keys = storedKeys
                 ?.split(KEY_SEPARATOR)
-                ?.map { it.trim() }
+                ?.map { AddonIdentity.migrateStoredKey(it) }
                 ?.filter { it.isNotEmpty() }
                 .orEmpty()
         )
@@ -79,7 +79,7 @@ object AutoplayAddonPool {
     fun read(mode: String?, keys: Collection<String>): Selection =
         Selection(
             mode = if (mode?.trim() == MODE_CUSTOM) MODE_CUSTOM else MODE_ALL,
-            keys = keys.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+            keys = keys.map { AddonIdentity.migrateStoredKey(it) }.filter { it.isNotEmpty() }.toSet()
         ).normalised()
 
     /** The stored form of [selection]'s keys, sorted so the blob value is stable. */

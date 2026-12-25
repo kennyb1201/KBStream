@@ -3269,4 +3269,15 @@
     <string name="calendar_badge_digital_release">DIGITAL RELEASE</string>
     <string name="calendar_badge_finale">FINALE</string>
     <string name="calendar_day_selected">Selected</string>
+    <string name="addons_view_only_banner">View only — a parent PIN is needed to edit add-ons.</string>
+    <string name="addons_url_warning_title">Install this add-on URL?</string>
+    <string name="addons_url_warning_body">This address uses an insecure or private connection. Continue only if you trust it.</string>
+    <string name="addons_refresh_failed">Could not refresh the add-on.</string>
+    <string name="addons_timeout_error">The add-on took too long to answer.</string>
+    <string name="addons_down_error">The add-on did not answer.</string>
+    <string name="addons_stale_age">Last checked %1$s ago</string>
+    <string name="addons_ring_locked">Sync is locked — changes publish after you unlock it.</string>
+    <string name="addons_copy_pin_error">PIN is incorrect.</string>
+    <string name="addons_health_checked">Checked %1$s ago</string>
+    <string name="addons_add_failed">Could not add the add-on.</string>
 </resources>

@@ -286,6 +286,17 @@ data class SubtitlesResponse(
  *
  * They are NOT sent back to the addon.
  */
+/**
+ * One Stremio catalog `extra` declaration. Batch D item 3 keeps it through
+ * parsing so search probing can ask only catalogs that declare a search extra.
+ */
+@JsonClass(generateAdapter = true)
+data class ManifestCatalogExtra(
+    val name: String,
+    val isRequired: Boolean = false,
+    val options: List<String> = emptyList()
+)
+
 @JsonClass(generateAdapter = true)
 data class ManifestCatalog(
     val type: String,
@@ -318,8 +329,15 @@ data class ManifestCatalog(
      * so they must never become Home rails by default.
      */
     @Json(name = "isSearch")
-    val isSearchCatalog: Boolean? = null
+    val isSearchCatalog: Boolean? = null,
+
+    /** Batch D3: declaration kept so probing follows the manifest, not a guess. */
+    val extra: List<ManifestCatalogExtra>? = null
 ) {
+    /** True only when the manifest declares a search extra for this catalog. */
+    val hasSearchExtra: Boolean
+        get() = extra?.any { it.name.equals("search", ignoreCase = true) } == true
+
     val displayName: String
         get() = customName ?: name
 

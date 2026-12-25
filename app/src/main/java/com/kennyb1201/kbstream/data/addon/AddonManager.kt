@@ -581,6 +581,8 @@ val catalogOrderVersion: StateFlow<Int> = _catalogOrderVersion.asStateFlow()
         updateInstalled { current ->
             val have = current.mapTo(mutableSetOf()) { it.manifestUrl }
             val fresh = incoming.filterNot { it.manifestUrl in have }
+            // A deliberate copy/reinstall clears a removal tombstone for that URL.
+            fresh.forEach { clearRemovedTombstone(it.manifestUrl) }
             added = fresh.size
             if (fresh.isEmpty()) null else current + fresh
         }
@@ -712,11 +714,77 @@ val catalogOrderVersion: StateFlow<Int> = _catalogOrderVersion.asStateFlow()
      */
     fun removeAddonAtManifest(manifestUrl: String) {
         mutate {
+            noteRemovedTombstone(manifestUrl)
             saveInstalledAddons(
                 getInstalledAddons().filterNot { it.manifestUrl == manifestUrl }
             )
         }
     }
+
+    /** Batch B: enable/disable exactly one config by URL. */
+    fun setAddonEnabledAtManifest(manifestUrl: String, enabled: Boolean) {
+        mutate {
+            val current = getInstalledAddons()
+            val target = current.firstOrNull { it.manifestUrl == manifestUrl } ?: return
+            if (target.enabled == enabled) return
+            saveInstalledAddons(
+                current.map {
+                    if (it.manifestUrl == manifestUrl) it.copy(enabled = enabled) else it
+                }
+            )
+        }
+    }
+
+    /** Batch B: rename exactly one config by URL. */
+    fun renameAddonAtManifest(manifestUrl: String, newName: String?) {
+        mutate {
+            val cleaned = newName?.trim().orEmpty()
+            val updated = getInstalledAddons().map { addon ->
+                if (addon.manifestUrl == manifestUrl) {
+                    addon.copy(customName = cleaned.takeIf { it.isNotBlank() })
+                } else {
+                    addon
+                }
+            }
+            saveInstalledAddons(updated)
+        }
+    }
+
+    /** Batch B: reorder exactly one config by URL. */
+    fun moveAddonAtManifest(manifestUrl: String, direction: Int) {
+        mutate {
+            val current = getInstalledAddons().toMutableList()
+            val index = current.indexOfFirst { it.manifestUrl == manifestUrl }
+            if (index < 0) return
+            val target = index + direction
+            if (target !in current.indices) return
+            val item = current.removeAt(index)
+            current.add(target, item)
+            saveInstalledAddons(current)
+        }
+    }
+
+    private fun tombstonesPrefs() = addonPrefs(loadedProfileId)
+
+    private fun noteRemovedTombstone(manifestUrl: String) {
+        val key = AddonIdentity.canonicalUrl(manifestUrl)
+        if (key.isEmpty()) return
+        val current = tombstonesPrefs().getStringSet(KEY_REMOVED_TOMBSTONES, emptySet()).orEmpty()
+        tombstonesPrefs().edit().putStringSet(KEY_REMOVED_TOMBSTONES, current + key).apply()
+    }
+
+    private fun clearRemovedTombstone(manifestUrl: String) {
+        val key = AddonIdentity.canonicalUrl(manifestUrl)
+        val current = tombstonesPrefs().getStringSet(KEY_REMOVED_TOMBSTONES, emptySet()).orEmpty()
+        if (key in current) {
+            tombstonesPrefs().edit()
+                .putStringSet(KEY_REMOVED_TOMBSTONES, current - key)
+                .apply()
+        }
+    }
+
+    private fun removedTombstones(): Set<String> =
+        tombstonesPrefs().getStringSet(KEY_REMOVED_TOMBSTONES, emptySet()).orEmpty()
 
     /**
      * Soft-disable toggle: a disabled addon stays installed (kept on disk,
@@ -985,6 +1053,31 @@ val catalogOrderVersion: StateFlow<Int> = _catalogOrderVersion.asStateFlow()
         }
     }
 
+    /** Batch B3: rename one catalog on exactly the config at this manifest URL. */
+    fun setCatalogCustomNameAtManifest(
+        manifestUrl: String,
+        catalogType: String,
+        catalogId: String,
+        name: String?
+    ) {
+        mutate {
+            val updated = getInstalledAddons().map { addon ->
+                if (addon.manifestUrl != manifestUrl) return@map addon
+                addon.copy(
+                    catalogs = addon.catalogs.map { catalog ->
+                        if (catalog.type == catalogType && catalog.id == catalogId) {
+                            catalog.copy(customName = name?.trim()?.takeIf { it.isNotBlank() })
+                        } else {
+                            catalog
+                        }
+                    }
+                )
+            }
+            saveInstalledAddons(updated)
+            refreshAddons()
+        }
+    }
+
     /**
      * Replace an addon manifest while preserving
      * KBStream-specific catalog settings.
@@ -1094,12 +1187,11 @@ val catalogOrderVersion: StateFlow<Int> = _catalogOrderVersion.asStateFlow()
                         ?: true
             )
 
-        // Same order as `existing` above, so the row that supplied the
-        // carried-over settings is the row that gets replaced.
-        val index =
-            current.indexOfFirst { it.manifestUrl == manifestUrl }
-                .takeIf { it >= 0 }
-                ?: current.indexOfFirst { it.id == updatedAddon.id }
+        // Batch B/D1: act on exactly the config whose manifest URL this is.
+        // Never fall back to the manifest id: dual configs share that id, and
+        // a stale refresh must not resurrect a removed or twin config.
+        if (manifestUrl in removedTombstones()) return
+        val index = current.indexOfFirst { it.manifestUrl == manifestUrl }
 
         if (index < 0) {
 
@@ -1240,11 +1332,16 @@ val catalogOrderVersion: StateFlow<Int> = _catalogOrderVersion.asStateFlow()
 
         return getCatalogConfigurations()
             .filter {
-                // Search placeholders return nothing on a plain browse, so a
-                // rail built from one is always empty. Excluding them here
-                // means such a rail is never even attempted, whatever an older
-                // build stored for its showOnHome.
-                it.catalog.showOnHome && !it.catalog.isSearchPlaceholder
+                // Batch C item 1: a disabled config builds/warms no Home rail,
+                // matching streams, search and subtitles.
+                getInstalledAddons().firstOrNull { addon ->
+                    addon.manifestUrl == it.addonManifestUrl
+                }?.enabled == true &&
+                    // Search placeholders return nothing on a plain browse, so a
+                    // rail built from one is always empty. Excluding them here
+                    // means such a rail is never even attempted, whatever an older
+                    // build stored for its showOnHome.
+                    it.catalog.showOnHome && !it.catalog.isSearchPlaceholder
             }
     }
 
@@ -1490,6 +1587,12 @@ val catalogOrderVersion: StateFlow<Int> = _catalogOrderVersion.asStateFlow()
                 return PassOutcome.FAILED
             }
 
+        // Batch D6: unusable/empty capability data keeps the last-good manifest.
+        if (manifest.resources.isEmpty() && manifest.catalogs.isEmpty()) {
+            Log.w(TAG_AUTO_UPDATE, "unusable manifest kept last-good for ${addon.id}")
+            return PassOutcome.FAILED
+        }
+
         // Change detection: skip saving when nothing the apply would write
         // actually changed. The comparison has to cover EVERY field the apply
         // writes and nothing the user owns, or a real manifest update is
@@ -1577,14 +1680,24 @@ val catalogOrderVersion: StateFlow<Int> = _catalogOrderVersion.asStateFlow()
                 return@withLock
             }
 
-            store.edit().putString(KEY, addonsJson).apply()
+            // Batch D1: a removal tombstone on this device beats a stale
+            // refresh/account blob, so a removed config cannot be resurrected.
+            val tombstones = removedTombstones()
+            val incoming = runCatching { adapter.fromJson(addonsJson) }.getOrNull()
+            val filtered = incoming?.filterNot { it.manifestUrl in tombstones }
+            val effectiveJson = if (incoming != null && filtered != null && filtered.size != incoming.size) {
+                adapter.toJson(filtered)
+            } else {
+                addonsJson
+            }
+            store.edit().putString(KEY, effectiveJson).apply()
 
             // Adopt: mirror the fingerprint and demote this device's edit
             // stamp to the remote one, so the just-adopted configuration is
             // not treated as a local edit and echoed straight back. The cloud
             // stamp itself was already folded in by
             // [observeAddonsCloudEditedAt] before this ran.
-            val adopted = runCatching { adapter.fromJson(addonsJson) }.getOrNull()
+            val adopted = runCatching { adapter.fromJson(effectiveJson) }.getOrNull()
             val adoption =
                 store.edit()
                     .putLong(KEY_CONFIG_EDITED_AT, remoteEditedAt)
@@ -1596,6 +1709,23 @@ val catalogOrderVersion: StateFlow<Int> = _catalogOrderVersion.asStateFlow()
                 )
             }
             adoption.apply()
+
+            // Batch D1: when a sibling's blob carried a tombstoned removal,
+            // publish the filtered form so the removal beats the stale copy
+            // on the other siblings too.
+            if (incoming != null && filtered != null && filtered.size != incoming.size) {
+                AppContextHolder.appContext?.let { appContext ->
+                    com.kennyb1201.kbstream.data.sync.SupabaseSync.enqueuePrefs(
+                        appContext,
+                        com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder.KEY_ADDONS,
+                        com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder.buildAddons(
+                            effectiveJson,
+                            remoteEditedAt
+                        ),
+                        profileId
+                    )
+                }
+            }
 
             // Reloading the in-memory list is for the profile ON SCREEN: a
             // sibling profile's blob lives in its own store, and that profile's
@@ -1729,6 +1859,7 @@ val catalogOrderVersion: StateFlow<Int> = _catalogOrderVersion.asStateFlow()
         addons.map { addon ->
             com.kennyb1201.kbstream.data.sync.AddonsConfigRules.Addon(
                 id = addon.id,
+                manifestUrl = addon.manifestUrl,
                 enabled = addon.enabled,
                 // The addon's own rename counts too (see
                 // [AddonsConfigRules.Addon.customName]).
@@ -1780,6 +1911,41 @@ val catalogOrderVersion: StateFlow<Int> = _catalogOrderVersion.asStateFlow()
             editor.putLong(KEY_CONFIG_EDITED_AT, System.currentTimeMillis())
         }
         editor.apply()
+    }
+
+    /**
+     * Batch D4: a backup's `addons` section validated, written, stamped and
+     * published. An empty array is deliberate and must not seed defaults.
+     */
+    fun restoreAddonsFromBackup(addonsJson: String): Boolean {
+        val parsed = runCatching { adapter.fromJson(addonsJson) }.getOrNull() ?: return false
+        synchronized(stateLock) {
+            val profileId = loadedProfileId
+            val store = addonPrefs(profileId)
+            // A deliberate restore clears removal tombstones for restored URLs.
+            val restoredUrls = parsed.map { it.manifestUrl }.toSet()
+            val tombstones = removedTombstones() - restoredUrls
+            store.edit()
+                .putStringSet(KEY_REMOVED_TOMBSTONES, tombstones)
+                .putString(KEY, addonsJson)
+                .apply()
+            parsedLoads[profileId] = ParsedAddonLoad(addonsJson, AddonLoad(parsed))
+            recordConfigWrite(parsed, profileId, userEdit = true)
+            _installedAddons.value = parsed
+            _catalogOrderVersion.value += 1
+            AppContextHolder.appContext?.let { appContext ->
+                com.kennyb1201.kbstream.data.sync.SupabaseSync.enqueuePrefs(
+                    appContext,
+                    com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder.KEY_ADDONS,
+                    com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder.buildAddons(
+                        addonsJson,
+                        store.getLong(KEY_CONFIG_EDITED_AT, 0L)
+                    ),
+                    profileId
+                )
+            }
+            return true
+        }
     }
 
     /**
@@ -1859,6 +2025,10 @@ val catalogOrderVersion: StateFlow<Int> = _catalogOrderVersion.asStateFlow()
 
         private const val KEY =
             "installed_addons_json"
+
+        /** Batch D1: removed manifest URLs that a stale refresh/sync may not resurrect. */
+        private const val KEY_REMOVED_TOMBSTONES =
+            "removed_addon_urls"
 
         // Shadow keys holding the sync bookkeeping for the catalog
         // configuration in [KEY]. Never user data, never published:

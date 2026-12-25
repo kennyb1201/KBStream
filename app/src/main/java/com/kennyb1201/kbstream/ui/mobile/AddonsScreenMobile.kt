@@ -44,6 +44,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -167,10 +169,42 @@ fun AddonsScreenMobile(
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
     val status by viewModel.status.collectAsStateWithLifecycle()
+    val urlWarning by viewModel.urlWarning.collectAsStateWithLifecycle()
     val health by viewModel.health.collectAsStateWithLifecycle()
     val checkingHealth by viewModel.checkingHealth.collectAsStateWithLifecycle()
     val profiles by ProfileManager.profiles.collectAsStateWithLifecycle()
     val activeProfile by ProfileManager.activeProfile.collectAsStateWithLifecycle()
+    val profileLocked = com.kennyb1201.kbstream.data.addon.AddonsGuard.hidden(activeProfile)
+    val readOnly = com.kennyb1201.kbstream.data.addon.AddonsGuard.viewOnly(activeProfile)
+
+    if (profileLocked) {
+        MobileTheme {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(KBVoid)
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                MobileBackButton(onBack = onBack)
+                Text(
+                    text = stringResource(R.string.addons_title),
+                    color = KBAccent,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 12.dp)
+                )
+                Text(
+                    text = stringResource(R.string.profile_edit_parent_pin_needed),
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
+        }
+        return
+    }
 
     var filterQuery by remember { mutableStateOf("") }
     var selectedUrl by remember { mutableStateOf<String?>(null) }
@@ -305,15 +339,17 @@ fun AddonsScreenMobile(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                KBButton(
-                    label = if (refreshing) {
-                        stringResource(R.string.addons_refreshing_upper)
-                    } else {
-                        stringResource(R.string.addons_refresh_all)
-                    },
-                    enabled = !refreshing && !isLoading,
-                    onClick = viewModel::refreshAllManifests
-                )
+                if (!readOnly) {
+                    KBButton(
+                        label = if (refreshing) {
+                            stringResource(R.string.addons_refreshing_upper)
+                        } else {
+                            stringResource(R.string.addons_refresh_all)
+                        },
+                        enabled = true,
+                        onClick = { if (!refreshing && !isLoading) viewModel.refreshAllManifests() }
+                    )
+                }
                 KBButton(
                     label = if (checkingHealth) {
                         stringResource(R.string.addons_checking_upper)
@@ -323,15 +359,17 @@ fun AddonsScreenMobile(
                     enabled = !checkingHealth && !refreshing && !isLoading,
                     onClick = viewModel::checkHealth
                 )
-                KBButton(
-                    label = stringResource(R.string.addons_add),
-                    onClick = { showAddDialog = true }
-                )
-                KBButton(
-                    label = stringResource(R.string.addons_copy_from_profile),
-                    enabled = profiles.any { it.id != activeProfile?.id },
-                    onClick = { showCopyDialog = true }
-                )
+                if (!readOnly) {
+                    KBButton(
+                        label = stringResource(R.string.addons_add),
+                        onClick = { showAddDialog = true }
+                    )
+                    KBButton(
+                        label = stringResource(R.string.addons_copy_from_profile),
+                        enabled = profiles.any { it.id != activeProfile?.id },
+                        onClick = { showCopyDialog = true }
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -343,6 +381,14 @@ fun AddonsScreenMobile(
             )
             Spacer(modifier = Modifier.height(12.dp))
 
+            if (readOnly) {
+                Text(
+                    text = stringResource(R.string.addons_view_only_banner),
+                    color = KBAccent,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+            }
             error?.let { text ->
                 MobileAddonBanner(
                     text = text,
@@ -413,7 +459,7 @@ fun AddonsScreenMobile(
                             Box(modifier = Modifier.then(kbAnimateItem())) {
                                 AddonRowMobile(
                                     addon = addon,
-                                    health = health[addon.id],
+                                    health = health[addon.manifestUrl],
                                     onClick = { selectedUrl = addon.manifestUrl }
                                 )
                             }
@@ -434,10 +480,11 @@ fun AddonsScreenMobile(
                 ) {
                     addonSheetItems(
                         addon = addon,
-                        health = health[addon.id],
+                        health = health[addon.manifestUrl],
                         refreshing = refreshing,
-                        onMoveUp = { viewModel.moveAddonUp(addon.id) },
-                        onMoveDown = { viewModel.moveAddonDown(addon.id) },
+                        readOnly = readOnly,
+                        onMoveUp = { viewModel.moveAddonAtManifest(addon.manifestUrl, -1) },
+                        onMoveDown = { viewModel.moveAddonAtManifest(addon.manifestUrl, 1) },
                         onRename = {
                             renameText = addon.customName ?: addon.name
                             renameTarget = addon
@@ -449,15 +496,42 @@ fun AddonsScreenMobile(
                         onConfigure = AddonConfigureUrl
                             .forManifest(addon.manifestUrl)
                             ?.let { url -> { openManifest(context, url) } },
-                        onRefresh = { viewModel.refreshManifest(addon.id) },
+                        onRefresh = { viewModel.refreshManifestByUrl(addon.manifestUrl) },
                         onToggleEnabled = { enabled ->
-                            viewModel.setAddonEnabled(addon.id, enabled)
+                            viewModel.setAddonEnabledAtManifest(addon.manifestUrl, enabled)
                         },
                         onRemove = {
                             removeTarget = addon
                             selectedUrl = null
                         }
                     )
+                }
+            }
+        }
+
+        if (urlWarning != null) {
+            TouchDialogHost(onDismissRequest = viewModel::dismissPendingUrl) {
+                KBDialogPanel(title = stringResource(R.string.addons_url_warning_title)) {
+                    Text(
+                        text = stringResource(R.string.addons_url_warning_body),
+                        color = KBTextLo,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(top = 12.dp)
+                    ) {
+                        KBButton(
+                            label = stringResource(R.string.action_cancel),
+                            modifier = Modifier.weight(1f),
+                            onClick = viewModel::dismissPendingUrl
+                        )
+                        KBButton(
+                            label = stringResource(R.string.addons_add),
+                            modifier = Modifier.weight(1f),
+                            onClick = viewModel::confirmPendingUrl
+                        )
+                    }
                 }
             }
         }
@@ -505,7 +579,7 @@ fun AddonsScreenMobile(
                 onNameChange = { renameText = it },
                 onDismiss = { renameTarget = null },
                 onSave = {
-                    viewModel.renameAddon(addon.id, renameText)
+                    viewModel.renameAddonAtManifest(addon.manifestUrl, renameText)
                     renameTarget = null
                 }
             )
@@ -526,9 +600,7 @@ fun AddonsScreenMobile(
         if (showCopyDialog) {
             CopyAddonsDialogMobile(
                 profiles = profiles.filter { it.id != activeProfile?.id },
-                loadAddons = { profileId ->
-                    AddonManager.getInstance(context).installedAddonsFor(profileId)
-                },
+                loadAddons = { profileId, pin -> viewModel.copySourceAddons(profileId, pin) },
                 onImport = { picked ->
                     AddonManager.getInstance(context).importAddons(picked)
                     // The list on screen is this profile's; re-read it so the
@@ -565,8 +637,8 @@ fun AddonsScreenMobile(
                 // The manager confirms the removal itself before calling this.
                 onRemoveCollectionProfile = viewModel::removeCollectionProfileUrl,
                 onToggle = { config, show ->
-                    viewModel.setCatalogShowOnHome(
-                        config.addonId,
+                    viewModel.setCatalogShowOnHomeAtManifest(
+                        config.addonManifestUrl,
                         config.catalog.type,
                         config.catalog.id,
                         show
@@ -668,8 +740,8 @@ fun AddonsScreenMobile(
                 onDismiss = { renameCatalogTarget = null },
                 onSave = {
                     if (renameCatalogDraft.trim().isNotEmpty()) {
-                        viewModel.renameCatalog(
-                            target.addonId,
+                        viewModel.renameCatalogAtManifest(
+                            target.addonManifestUrl,
                             target.catalog.type,
                             target.catalog.id,
                             renameCatalogDraft
@@ -678,8 +750,8 @@ fun AddonsScreenMobile(
                     renameCatalogTarget = null
                 },
                 onReset = {
-                    viewModel.clearCatalogName(
-                        target.addonId,
+                    viewModel.clearCatalogNameAtManifest(
+                        target.addonManifestUrl,
                         target.catalog.type,
                         target.catalog.id
                     )
@@ -789,7 +861,8 @@ private fun LazyListScope.addonSheetItems(
     onConfigure: (() -> Unit)? = null,
     onRefresh: () -> Unit,
     onToggleEnabled: (Boolean) -> Unit,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
+    readOnly: Boolean = false
 ) {
     item(key = "header") {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -880,25 +953,27 @@ private fun LazyListScope.addonSheetItems(
         com.kennyb1201.kbstream.ui.addons.ManifestUrlBlock(url = addon.manifestUrl)
     }
 
-    item(key = "move") {
-        SheetActionRow(
-            firstLabel = stringResource(R.string.addons_move_up),
-            onFirst = onMoveUp,
-            secondLabel = stringResource(R.string.addons_move_down),
-            onSecond = onMoveDown
-        )
-    }
-    item(key = "rename") {
-        SheetActionRow(
-            firstLabel = stringResource(R.string.addons_rename),
-            onFirst = onRename,
-            secondLabel = stringResource(R.string.addons_detail_manifest),
-            onSecond = onOpenManifest
-        )
+    if (!readOnly) {
+        item(key = "move") {
+            SheetActionRow(
+                firstLabel = stringResource(R.string.addons_move_up),
+                onFirst = onMoveUp,
+                secondLabel = stringResource(R.string.addons_move_down),
+                onSecond = onMoveDown
+            )
+        }
+        item(key = "rename") {
+            SheetActionRow(
+                firstLabel = stringResource(R.string.addons_rename),
+                onFirst = onRename,
+                secondLabel = stringResource(R.string.addons_detail_manifest),
+                onSecond = onOpenManifest
+            )
+        }
     }
     // Copied to a local so the smart cast is on one name.
     val configure = onConfigure
-    if (configure != null) {
+    if (configure != null && !readOnly) {
         item(key = "configure") {
             KBButton(
                 label = stringResource(R.string.addons_configure_addon),
@@ -907,6 +982,7 @@ private fun LazyListScope.addonSheetItems(
             )
         }
     }
+    if (!readOnly) {
     item(key = "enabled") {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -950,6 +1026,7 @@ private fun LazyListScope.addonSheetItems(
             modifier = Modifier.fillMaxWidth(),
             onClick = onRemove
         )
+    }
     }
 }
 
@@ -1051,7 +1128,12 @@ private fun MobileAddonBanner(
     isError: Boolean,
     onDismiss: () -> Unit
 ) {
-    KBCard(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
+    KBCard(
+        onClick = onDismiss,
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }
+    ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
@@ -1100,6 +1182,7 @@ private fun AddAddonDialogMobile(
     onAdd: () -> Unit,
     onAddPreset: (String) -> Unit
 ) {
+    var addUrlRevealed by remember { mutableStateOf(false) }
     TouchDialogHost(onDismissRequest = onDismiss) {
         KBDialogPanel(
             title = stringResource(R.string.addons_add_dialog_title),
@@ -1120,7 +1203,20 @@ private fun AddAddonDialogMobile(
                                 placeholder = stringResource(
                                     R.string.addons_manifest_url_placeholder
                                 ),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
+                                visualTransformation = if (addUrlRevealed) {
+                                    androidx.compose.ui.text.input.VisualTransformation.None
+                                } else {
+                                    androidx.compose.ui.text.input.PasswordVisualTransformation()
+                                }
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            MobileFilterChip(
+                                label = stringResource(
+                                    if (addUrlRevealed) R.string.guide_hide else R.string.settings_show
+                                ),
+                                selected = false,
+                                onClick = { addUrlRevealed = !addUrlRevealed }
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             KBPasteChip(onPaste = onUrlChange)
@@ -1203,7 +1299,7 @@ private fun RenameAddonDialogMobile(
             ) {
                 KBButton(
                     label = stringResource(R.string.action_save),
-                    enabled = currentName.trim().isNotEmpty(),
+                    enabled = true,
                     modifier = Modifier.weight(1f),
                     onClick = onSave
                 )
@@ -1264,20 +1360,32 @@ private fun ConfirmRemoveAddonDialogMobile(
 @Composable
 private fun CopyAddonsDialogMobile(
     profiles: List<ProfileManager.Profile>,
-    loadAddons: (String) -> List<InstalledAddon>,
+    loadAddons: (String, String?) -> List<InstalledAddon>,
     onImport: (List<InstalledAddon>) -> Unit,
     onDismiss: () -> Unit
 ) {
     var sourceId by remember { mutableStateOf(profiles.firstOrNull()?.id) }
+    var sourcePin by remember { mutableStateOf("") }
+    var sourceUnlocked by remember(sourceId) {
+        mutableStateOf(
+            profiles.firstOrNull { it.id == sourceId }?.let {
+                !com.kennyb1201.kbstream.data.addon.AddonCopyGate.requiresPin(it)
+            } ?: true
+        )
+    }
+    var pinError by remember(sourceId) { mutableStateOf(false) }
     // distinctAddonRows, like the main list: a profile CAN hold the same
     // manifestUrl twice (a hand-edited prefs blob, a profile merge), and this
     // list is keyed by manifestUrl - a duplicate key is a hard crash, and this
     // is the one surface that reads ANOTHER profile's installs, where the blob
     // was not written by this screen's own flow.
-    val sourceAddons = remember(sourceId) {
-        sourceId?.let(loadAddons).orEmpty().let(::distinctAddonRows)
+    // Batch A: PIN-protected source is never read before verification.
+    val sourceAddons = remember(sourceId, sourceUnlocked, sourcePin) {
+        if (!sourceUnlocked) emptyList() else
+            sourceId?.let { id -> loadAddons(id, sourcePin) }.orEmpty()
+                .let(::distinctAddonRows)
     }
-    var selected by remember(sourceId) {
+    var selected by remember(sourceId, sourceUnlocked, sourcePin) {
         mutableStateOf(sourceAddons.map { it.manifestUrl }.toSet())
     }
 
@@ -1312,12 +1420,60 @@ private fun CopyAddonsDialogMobile(
                                 MobileFilterChip(
                                     label = profile.name,
                                     selected = profile.id == sourceId,
-                                    onClick = { sourceId = profile.id }
+                                    onClick = {
+                                        sourceId = profile.id
+                                        sourcePin = ""
+                                        pinError = false
+                                        sourceUnlocked = !com.kennyb1201.kbstream.data.addon
+                                            .AddonCopyGate.requiresPin(profile)
+                                    }
                                 )
                             }
                         }
                     }
-                    if (sourceAddons.isEmpty()) {
+                    val selectedProfile = profiles.firstOrNull { it.id == sourceId }
+                    if (!sourceUnlocked && selectedProfile != null) {
+                        item(key = "copy-pin") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = stringResource(R.string.profile_picker_enter_pin_title),
+                                    color = KBTextHi,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                KBTextField(
+                                    value = sourcePin,
+                                    onValueChange = {
+                                        sourcePin = it.filter(Char::isDigit).take(4)
+                                        pinError = false
+                                    },
+                                    placeholder = stringResource(R.string.trakt_pin_placeholder),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    visualTransformation =
+                                        androidx.compose.ui.text.input.PasswordVisualTransformation()
+                                )
+                                if (pinError) {
+                                    Text(
+                                        text = stringResource(R.string.profile_pin_incorrect),
+                                        color = KBDanger,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                                KBButton(
+                                    label = stringResource(R.string.settings_show),
+                                    onClick = {
+                                        if (com.kennyb1201.kbstream.data.addon.AddonCopyGate
+                                                .verify(selectedProfile, sourcePin)
+                                        ) {
+                                            sourceUnlocked = true
+                                        } else {
+                                            pinError = true
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    if (sourceUnlocked && sourceAddons.isEmpty()) {
                         item(key = "empty") {
                             Text(
                                 text = stringResource(R.string.addons_copy_no_addons),
@@ -1373,6 +1529,7 @@ private fun CopyAddonsDialogMobile(
 
 /** Opens the manifest in a browser; no browser means nothing to do. */
 private fun openManifest(context: android.content.Context, url: String) {
+    if (!com.kennyb1201.kbstream.data.addon.AddonUrlPolicy.isOpenableExternal(url)) return
     try {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     } catch (_: ActivityNotFoundException) {

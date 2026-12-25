@@ -130,11 +130,10 @@ class AddonsScreenMobileContractTest {
             "checkHealth",
             "addAddon(",
             "removeAddonAtManifest(",
-            "renameAddon(",
-            "setAddonEnabled(",
-            "moveAddonUp(",
-            "moveAddonDown(",
-            "refreshManifest(",
+            "renameAddonAtManifest(",
+            "setAddonEnabledAtManifest(",
+            "moveAddonAtManifest(",
+            "refreshManifestByUrl(",
             "clearError",
             "clearStatus"
         ).forEach { call ->
@@ -146,8 +145,8 @@ class AddonsScreenMobileContractTest {
                 mobile.contains("viewModel.refresh()")
         )
         assertTrue(
-            "the add-on id is the health key, exactly as on TV",
-            mobile.contains("health[addon.id]")
+            "the manifest URL is the health key, exactly as on TV (Addons B)",
+            mobile.contains("health[addon.manifestUrl]")
         )
     }
 

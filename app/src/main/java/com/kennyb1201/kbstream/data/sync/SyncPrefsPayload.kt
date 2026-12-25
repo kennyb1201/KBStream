@@ -1145,7 +1145,8 @@ object PrefsPayloadBuilder {
             )
             put(
                 "home_order_json",
-                prefs.getString("home_order_json", null).orEmpty()
+                com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs
+                    .migrateBlobForPublish(prefs.getString("home_order_json", null).orEmpty())
             )
         }
     }
@@ -1406,7 +1407,20 @@ object PrefsPayloadBuilder {
                     is Int -> put(key, value)
                     is Long -> put(key, value)
                     is Float -> put(key, value.toDouble())
-                    is String -> put(key, value)
+                    is String -> {
+                        if (key == "autoplay_addon_keys") {
+                            val mode = stored("autoplay_addon_mode") as? String
+                            val selection = com.kennyb1201.kbstream.data.addon.AutoplayAddonPool
+                                .read(mode, value)
+                            put(
+                                key,
+                                com.kennyb1201.kbstream.data.addon.AutoplayAddonPool
+                                    .encode(selection)
+                            )
+                        } else {
+                            put(key, value)
+                        }
+                    }
                 }
             }
             putJsonObject(DisplayPrefsRules.TIMESTAMPS_FIELD) {

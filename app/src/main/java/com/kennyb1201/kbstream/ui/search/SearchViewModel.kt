@@ -3027,7 +3027,10 @@ class SearchViewModel @Inject constructor(
             // exempt from the cross-rail dedup below — overlapping
             // titles is expected there, and an emptied rail is exactly
             // the "my AI search rail disappeared" bug.
+            // Batch C2: probe only catalogs whose manifest declares a search
+            // extra. A catalog with no declaration receives zero search calls.
             val candidates = addon.catalogs
+                .filter { it.hasSearchExtra }
                 .partition { it.isSearchStyleCatalog() }
                 .let { (searchStyle, regular) ->
                     // /search answered: only the search-style catalogs are

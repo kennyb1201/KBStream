@@ -3064,4 +3064,15 @@
     <string name="calendar_badge_digital_release">ESTRENO DIGITAL</string>
     <string name="calendar_badge_finale">FINAL</string>
     <string name="calendar_day_selected">Seleccionado</string>
+    <string name="addons_view_only_banner">Solo lectura — se necesita el PIN parental para editar complementos.</string>
+    <string name="addons_url_warning_title">¿Instalar esta URL de complemento?</string>
+    <string name="addons_url_warning_body">Esta dirección usa una conexión insegura o privada. Continúa solo si confías en ella.</string>
+    <string name="addons_refresh_failed">No se pudo actualizar el complemento.</string>
+    <string name="addons_timeout_error">El complemento tardó demasiado en responder.</string>
+    <string name="addons_down_error">El complemento no respondió.</string>
+    <string name="addons_stale_age">Comprobado hace %1$s</string>
+    <string name="addons_ring_locked">La sincronización está bloqueada — los cambios se publicarán al desbloquearla.</string>
+    <string name="addons_copy_pin_error">El PIN es incorrecto.</string>
+    <string name="addons_health_checked">Comprobado hace %1$s</string>
+    <string name="addons_add_failed">No se pudo añadir el complemento.</string>
 </resources>

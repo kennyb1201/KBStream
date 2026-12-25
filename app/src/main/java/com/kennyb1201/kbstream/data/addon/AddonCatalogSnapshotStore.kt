@@ -139,4 +139,11 @@ internal object AddonCatalogSnapshotStore {
             saveTo(dir, cacheKey, metas, cachedAtMs)
         }
     }
+
+    /** Batch C item 4: clears a snapshot after repeated definitive empties. */
+    fun delete(cacheKey: String) {
+        cacheDir()?.let { dir ->
+            runCatching { fileIn(dir, cacheKey).delete() }
+        }
+    }
 }

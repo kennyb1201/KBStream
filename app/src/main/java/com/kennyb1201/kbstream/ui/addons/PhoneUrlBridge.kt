@@ -81,6 +81,12 @@ class PhoneUrlServer(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var serverSocket: ServerSocket? = null
 
+    /** Batch G item 3: one-time pairing code required on every request. */
+    val pairingCode: String = java.security.SecureRandom()
+        .let { random ->
+            (1..8).map { "0123456789abcdef"[random.nextInt(16)] }.joinToString("")
+        }
+
     /** Local port the pairing page is served on (0 until [start]). */
     val port: Int
         get() = serverSocket?.localPort ?: 0
@@ -148,6 +154,7 @@ class PhoneUrlServer(
         val path = parts.getOrNull(1).orEmpty()
 
         var url: String? = null
+        var authorized = queryParam(path, "code") == pairingCode
 
         if (method == "GET" && path.startsWith("/send")) {
             url = queryParam(path, "url")
@@ -169,11 +176,19 @@ class PhoneUrlServer(
                     if (count < 0) break
                     read += count
                 }
-                // The form body is key=value&key=value with NO '?' prefix —
-                // queryParam() (which is for URL query strings) silently
-                // rejects it, so parse form fields directly.
-                url = formField(String(body, 0, read), "url")
+                val bodyText = String(body, 0, read)
+                if (formField(bodyText, "code") == pairingCode) authorized = true
+                url = formField(bodyText, "url")
             }
+        }
+
+        if (!authorized) {
+            val denied = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            client.getOutputStream().run {
+                write(denied.toByteArray())
+                flush()
+            }
+            return
         }
 
         val pageHtml: String
@@ -185,7 +200,7 @@ class PhoneUrlServer(
             onReceived()
             pageHtml = SUCCESS_PAGE
         } else {
-            pageHtml = FORM_PAGE
+            pageHtml = FORM_PAGE.replace("__CODE__", pairingCode)
         }
 
         val responseBody = pageHtml.toByteArray()
@@ -248,7 +263,7 @@ class PhoneUrlServer(
     private companion object {
         const val MAX_BODY_BYTES = 8192
 
-        const val FORM_PAGE = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KBStream</title><style>body{background:#0e131a;color:#eaeef5;font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px;box-sizing:border-box}div{width:100%;max-width:420px}h1{font-size:20px;margin:0}p{color:#9aa7b5;font-size:14px;margin:6px 0 18px}input{width:100%;padding:14px;font-size:16px;border-radius:10px;border:1px solid #2a3442;background:#161d27;color:#fff;box-sizing:border-box;margin-bottom:12px}button{width:100%;padding:14px;font-size:16px;font-weight:700;border:none;border-radius:10px;background:#e8a33d;color:#101318;cursor:pointer}</style></head><body><div><h1>KBStream</h1><p>Paste the add-on manifest URL and send it to your TV.</p><form method="post" action="/"><input name="url" type="text" inputmode="url" placeholder="https://example.com/manifest.json" autocomplete="off" autofocus><button type="submit">Send to TV</button></form></div></body></html>"""
+        const val FORM_PAGE = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KBStream</title><style>body{background:#0e131a;color:#eaeef5;font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px;box-sizing:border-box}div{width:100%;max-width:420px}h1{font-size:20px;margin:0}p{color:#9aa7b5;font-size:14px;margin:6px 0 18px}input{width:100%;padding:14px;font-size:16px;border-radius:10px;border:1px solid #2a3442;background:#161d27;color:#fff;box-sizing:border-box;margin-bottom:12px}button{width:100%;padding:14px;font-size:16px;font-weight:700;border:none;border-radius:10px;background:#e8a33d;color:#101318;cursor:pointer}</style></head><body><div><h1>KBStream</h1><p>Paste the add-on manifest URL and send it to your TV.</p><form method="post" action="/send?code=__CODE__"><input name="code" type="hidden" value="__CODE__"><input name="url" type="text" inputmode="url" placeholder="https://example.com/manifest.json" autocomplete="off" autofocus><button type="submit">Send to TV</button></form></div></body></html>"""
 
         const val SUCCESS_PAGE = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sent</title><style>body{background:#0e131a;color:#eaeef5;font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;text-align:center;padding:16px}div{max-width:400px}h1{margin:0}</style></head><body><div><h1>Sent &check;</h1><p>The manifest URL was sent to your TV. You can close this page.</p></div></body></html>"""
     }

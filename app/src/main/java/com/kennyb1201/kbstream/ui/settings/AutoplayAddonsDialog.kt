@@ -34,6 +34,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kennyb1201.kbstream.FormFactor
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.addon.AddonManager
@@ -51,6 +52,7 @@ import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
+import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 
 /**
  * The Autoplay add-ons checklist (spec 2026-12-14, F1).
@@ -82,6 +84,44 @@ import com.kennyb1201.kbstream.ui.theme.KBTextLo
 internal fun AutoplayAddonsDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val tv = FormFactor.isTv
+    val activeProfile = com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile
+        .collectAsStateWithLifecycle().value
+    if (com.kennyb1201.kbstream.data.addon.AddonsGuard.viewOnly(activeProfile)) {
+        Dialog(onDismissRequest = onDismiss) {
+            Column(
+                modifier = Modifier
+                    .width(420.dp)
+                    .kbDialogPlate()
+                    .padding(20.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.autoplay_addons_title),
+                    color = KBAccent,
+                    style = MaterialTheme.typography.headlineSmall
+                )
+                Text(
+                    text = stringResource(R.string.addons_view_only_banner),
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+                if (tv) {
+                    TvKBButton(
+                        label = stringResource(R.string.action_cancel),
+                        modifier = Modifier.padding(top = 14.dp),
+                        onClick = onDismiss
+                    )
+                } else {
+                    TouchKBButton(
+                        label = stringResource(R.string.action_cancel),
+                        modifier = Modifier.padding(top = 14.dp),
+                        onClick = onDismiss
+                    )
+                }
+            }
+        }
+        return
+    }
     val manager = remember { AddonManager.getInstance(context) }
     // Read once, so the list cannot change under a press (an add-on's manifest
     // refresh during the dialog would otherwise move a row mid-tap).

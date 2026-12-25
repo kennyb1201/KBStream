@@ -3040,4 +3040,15 @@
     <string name="calendar_badge_digital_release">デジタル配信</string>
     <string name="calendar_badge_finale">フィナーレ</string>
     <string name="calendar_day_selected">選択中</string>
+    <string name="addons_view_only_banner">閲覧のみ — アドオンの編集には保護者PINが必要です。</string>
+    <string name="addons_url_warning_title">このアドオンURLをインストールしますか?</string>
+    <string name="addons_url_warning_body">このアドレスは安全でない、またはプライベートな接続を使用しています。信頼できる場合のみ続行してください。</string>
+    <string name="addons_refresh_failed">アドオンを更新できませんでした。</string>
+    <string name="addons_timeout_error">アドオンの応答に時間がかかりすぎました。</string>
+    <string name="addons_down_error">アドオンから応答がありませんでした。</string>
+    <string name="addons_stale_age">%1$s 前に確認</string>
+    <string name="addons_ring_locked">同期はロックされています — ロック解除後に変更が公開されます。</string>
+    <string name="addons_copy_pin_error">PINが正しくありません。</string>
+    <string name="addons_health_checked">%1$s 前に確認</string>
+    <string name="addons_add_failed">アドオンを追加できませんでした。</string>
 </resources>

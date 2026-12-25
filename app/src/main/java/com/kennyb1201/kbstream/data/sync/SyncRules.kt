@@ -1857,7 +1857,9 @@ internal object AddonsConfigRules {
         val id: String,
         val enabled: Boolean,
         val catalogs: List<Catalog>,
-        val customName: String? = null
+        val customName: String? = null,
+        /** Batch D2: URL rotation changes the signature so the account copy loses to it. */
+        val manifestUrl: String = ""
     )
 
     /**
@@ -1886,7 +1888,7 @@ internal object AddonsConfigRules {
                     "$type:${catalog.id}:${catalog.order}:" +
                         "${catalog.customName.orEmpty()}:${catalog.userHidden}"
                 }
-            "${addon.id}:${addon.enabled}:${addon.customName.orEmpty()}:$catalogs"
+            "${addon.id}:${addon.manifestUrl}:${addon.enabled}:${addon.customName.orEmpty()}:$catalogs"
         }
 
     /**

@@ -15,6 +15,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import okhttp3.OkHttpClient
 import okhttp3.Dispatcher
 import okhttp3.logging.HttpLoggingInterceptor
@@ -169,6 +170,35 @@ private val sharedAddonClient: OkHttpClient by lazy {
             TimeUnit.SECONDS
         )
         addInterceptor(sharedAddonLogging)
+        // Batch G item 2: bounded response size (streaming peek up to cap+1).
+        addInterceptor { chain ->
+            val response = chain.proceed(chain.request())
+            val body = response.body
+            if (body != null) {
+                val peeked = runCatching { response.peekBody(MAX_ADDON_RESPONSE_BYTES + 1) }.getOrNull()
+                if (peeked != null && peeked.contentLength() > MAX_ADDON_RESPONSE_BYTES) {
+                    runCatching { response.close() }
+                    throw java.io.IOException("add-on response exceeds size cap")
+                }
+            }
+            response
+        }
+        // Batch H item 1: profile App Language reaches add-ons as Accept-Language.
+        // Auto adds nothing, keeping today's bytes identical.
+        addInterceptor { chain ->
+            val context = AppContextHolder.appContext
+            val language = context?.let {
+                com.kennyb1201.kbstream.data.settings.AppPreferences.getAppLanguage(it)
+            }.orEmpty()
+            val request = if (language.isBlank()) {
+                chain.request()
+            } else {
+                chain.request().newBuilder()
+                    .header("Accept-Language", language)
+                    .build()
+            }
+            chain.proceed(request)
+        }
         // Per-service request timing for the diagnostics perf block. Read-only
         // (it only inspects the host), so it cannot change behavior.
         //
@@ -325,6 +355,22 @@ class AddonRepository private constructor() : MemoryPressure.Releasable {
             .build()
     }
 
+    /** Batch H: caches are per profile + App Language, so neither crosses over. */
+    private fun cacheNamespace(): String {
+        val context = AppContextHolder.appContext ?: return "default|auto"
+        val profile = com.kennyb1201.kbstream.data.sync.ProfileStorage
+            .activeProfileId(context) ?: "default"
+        val language = com.kennyb1201.kbstream.data.settings.AppPreferences
+            .getAppLanguage(context)
+            .ifBlank { "auto" }
+        return "$profile|$language"
+    }
+
+    private val searchCatalogCache =
+        mutableMapOf<String, Pair<Long, List<MetaPreview>>>()
+
+    private val searchProbeSemaphore = kotlinx.coroutines.sync.Semaphore(6)
+
     private val searchApi: StremioApiService by lazy {
         Retrofit.Builder()
             .baseUrl("https://example.com/")
@@ -338,6 +384,12 @@ class AddonRepository private constructor() : MemoryPressure.Releasable {
 
     private val catalogCache =
         mutableMapOf<String, CachedCatalog>()
+
+    /** Batch C item 4: consecutive definitive empty answers per catalog page. */
+    private val emptyCatalogAnswers =
+        mutableMapOf<String, Int>()
+
+    private var lastCatalogCleanupMs = 0L
 
     private val pendingCatalogRequests =
         mutableMapOf<String, CompletableDeferred<List<MetaPreview>>>()
@@ -469,7 +521,7 @@ class AddonRepository private constructor() : MemoryPressure.Releasable {
             skip.coerceAtLeast(0)
 
         val cacheKey =
-            "$base|$type|$catalogId|skip=$normalizedSkip"
+            "$base|$type|$catalogId|skip=$normalizedSkip|ns=${cacheNamespace()}"
 
         // A cold process has nothing in memory; paint from the previous
         // launch's snapshot rather than waiting on the add-on. Best effort - an
@@ -597,14 +649,21 @@ class AddonRepository private constructor() : MemoryPressure.Releasable {
                 requestToPerform
             )
 
-        return performCatalogRequest(
-            cacheKey = cacheKey,
-            base = base,
-            type = type,
-            catalogId = catalogId,
-            skip = normalizedSkip,
-            request = request
-        )
+        // Batch C item 3: the shared fetch runs in a background job, so
+        // cancelling ONE waiter does not kill the request for the others.
+        BackgroundWork.launch {
+            runCatchingCancellable {
+                performCatalogRequest(
+                    cacheKey = cacheKey,
+                    base = base,
+                    type = type,
+                    catalogId = catalogId,
+                    skip = normalizedSkip,
+                    request = request
+                )
+            }
+        }
+        return request.await()
     }
 
     /**
@@ -714,30 +773,57 @@ class AddonRepository private constructor() : MemoryPressure.Releasable {
             } else {
                 null
             }
+            val emptyStreak = if (metas.isEmpty()) {
+                (emptyCatalogAnswers[cacheKey] ?: 0) + 1
+            } else {
+                0
+            }
+            if (metas.isEmpty()) {
+                emptyCatalogAnswers[cacheKey] = emptyStreak
+            } else {
+                emptyCatalogAnswers.remove(cacheKey)
+            }
+            // One transient empty keeps the last good rail; repeated definitive
+            // empties eventually clear it honestly (Batch C item 4).
+            val definitiveEmpty = metas.isEmpty() && emptyStreak >= 2
             val worthFiling = metas.isNotEmpty() || (previous == null && snapshot == null)
-            val filed = if (metas.isNotEmpty()) metas else (previous ?: snapshot ?: metas)
+            val filed = when {
+                metas.isNotEmpty() -> metas
+                definitiveEmpty -> emptyList()
+                else -> previous ?: snapshot ?: metas
+            }
 
             catalogMutex.withLock {
-                catalogCache[cacheKey] =
-                    CachedCatalog(
-                        metas = filed,
-                        cachedAtMs = stampedAt
-                    )
+                if (definitiveEmpty) {
+                    catalogCache.remove(cacheKey)
+                } else {
+                    catalogCache[cacheKey] =
+                        CachedCatalog(
+                            metas = filed,
+                            cachedAtMs = stampedAt
+                        )
+                }
 
                 pendingCatalogRequests.remove(
                     cacheKey
                 )
 
-                cleanupExpiredCatalogCacheLocked(
-                    stampedAt
-                )
+                // Batch H3: throttled so a cache insert is not O(n) per get.
+                if (stampedAt - lastCatalogCleanupMs >= CATALOG_CLEANUP_INTERVAL_MS) {
+                    lastCatalogCleanupMs = stampedAt
+                    cleanupExpiredCatalogCacheLocked(stampedAt)
+                }
             }
 
             request.complete(
                 filed
             )
 
-            if (worthFiling) {
+            if (definitiveEmpty) {
+                withContext(Dispatchers.IO) {
+                    AddonCatalogSnapshotStore.delete(cacheKey)
+                }
+            } else if (worthFiling) {
                 withContext(Dispatchers.IO) {
                     AddonCatalogSnapshotStore.save(
                         cacheKey = cacheKey,
@@ -818,14 +904,32 @@ class AddonRepository private constructor() : MemoryPressure.Releasable {
                 "UTF-8"
             )
 
+        // Batch C: results cached per query + profile + language, with one
+        // global semaphore across all add-ons so one heavy add-on cannot
+        // starve the rest.
+        val cacheKey = "$base|$type|$catalogId|$query|ns=${cacheNamespace()}"
+        val now = System.currentTimeMillis()
+        searchCatalogCache[cacheKey]?.let { (at, cached) ->
+            if (now - at < CATALOG_CACHE_TTL_MS) return cached
+        }
         // Search-catalog probes get their own client with a generous
         // call timeout: some catalogs are backed by an LLM (AIOMetadata's
         // "AI Search" / gemini.search routinely takes 10-30s to answer)
         // and the shared 25s client was silently killing those requests
         // before they could return their rail.
-        return searchApi.getCatalog(
-            "$base/catalog/$type/$catalogId/search=$encoded.json"
-        ).metas
+        val metas = searchProbeSemaphore.withPermit {
+            searchApi.getCatalog(
+                "$base/catalog/$type/$catalogId/search=$encoded.json"
+            ).metas
+        }
+        if (metas.isNotEmpty()) {
+            searchCatalogCache[cacheKey] = System.currentTimeMillis() to metas
+            if (searchCatalogCache.size > MAX_CATALOG_CACHE_ENTRIES) {
+                searchCatalogCache.keys.take(searchCatalogCache.size - MAX_CATALOG_CACHE_ENTRIES)
+                    .forEach { searchCatalogCache.remove(it) }
+            }
+        }
+        return metas
     }
 
     suspend fun search(
@@ -860,7 +964,7 @@ class AddonRepository private constructor() : MemoryPressure.Releasable {
             )
 
         val cacheKey =
-            "$base|$type|$id"
+            "$base|$type|$id|ns=${cacheNamespace()}"
 
         val now =
             System.currentTimeMillis()
@@ -988,7 +1092,7 @@ class AddonRepository private constructor() : MemoryPressure.Releasable {
             )
 
         val cacheKey =
-            "$base|$type|$queryId"
+            "$base|$type|$queryId|ns=${cacheNamespace()}"
 
         val now =
             System.currentTimeMillis()
@@ -1060,13 +1164,17 @@ class AddonRepository private constructor() : MemoryPressure.Releasable {
                 // result unconditionally - so a slow pre-refresh fetch finishing
                 // last overwrote the fresh answer for the whole cache TTL.
                 if (pendingStreamsRequests[cacheKey] === request) {
-                    streamsCache[cacheKey] =
-                        CachedStreams(
-                            streams = streams,
-                            cachedAtMs =
-                                System.currentTimeMillis(),
-                            ttlMs = cacheTtlMs
-                        )
+                    // Batch C item 4: an empty stream answer is not cached into
+                    // the prewarm handoff.
+                    if (streams.isNotEmpty() || cacheTtlMs != PREWARM_TTL_MS) {
+                        streamsCache[cacheKey] =
+                            CachedStreams(
+                                streams = streams,
+                                cachedAtMs =
+                                    System.currentTimeMillis(),
+                                ttlMs = cacheTtlMs
+                            )
+                    }
 
                     pendingStreamsRequests.remove(
                         cacheKey
@@ -1152,7 +1260,7 @@ class AddonRepository private constructor() : MemoryPressure.Releasable {
         id: String
     ) {
         val cacheKey =
-            "${normalizeBaseUrl(baseUrl)}|$type|${orderTranslatedId(id)}"
+            "${normalizeBaseUrl(baseUrl)}|$type|${orderTranslatedId(id)}|ns=${cacheNamespace()}"
         streamsMutex.withLock {
             streamsCache.remove(cacheKey)
         }
@@ -1174,6 +1282,9 @@ class AddonRepository private constructor() : MemoryPressure.Releasable {
                 return streamsApi.getStreams(
                     url
                 ).streams
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // Cancellation is never a retryable failure (Batch C item 3).
+                throw e
             } catch (e: HttpException) {
                 if (e.code() in 400..499) {
                     throw e
@@ -1458,5 +1569,10 @@ class AddonRepository private constructor() : MemoryPressure.Releasable {
         private const val STREAMS_MAX_ATTEMPTS = 3
 
         private const val STREAMS_RETRY_BACKOFF_MS = 500L
+
+        /** Batch G item 2: no manifest/catalog/stream response may exceed this. */
+        const val MAX_ADDON_RESPONSE_BYTES = 16L * 1024 * 1024
+
+        private const val CATALOG_CLEANUP_INTERVAL_MS = 60_000L
     }
 }

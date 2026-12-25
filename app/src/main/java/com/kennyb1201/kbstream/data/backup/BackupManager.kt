@@ -701,14 +701,17 @@ object BackupManager {
         // Null is "this backup has nothing to say about the add-ons", not
         // "install none".
         if (addonsJson == null) return
-        // M11 (audit): a kids profile does not take add-ons from a file. An
-        // add-on is an unfiltered catalog source, and the profile's own list is
-        // left exactly as it is; everything else still restores.
-        if (ProfileManager.activeProfile.value?.kidsMaxAge != null) return
-        scopedPrefs(context, ADDON_PREFS)
-            .edit()
-            .putString("installed_addons_json", addonsJson)
-            .apply()
+        // Batch A: a kids destination never takes add-ons from a backup,
+        // hidden or view-only alike.
+        if (com.kennyb1201.kbstream.data.addon.AddonsGuard.isKids(
+                ProfileManager.activeProfile.value
+            )
+        ) return
+        // Batch D4: validate, reload the store, stamp and enqueue sync. An
+        // empty array is a deliberate empty list, not a cue for defaults.
+        val manager = com.kennyb1201.kbstream.data.addon.AddonManager.getInstance(context)
+        // A malformed section is refused; never write it raw as a fallback.
+        manager.restoreAddonsFromBackup(addonsJson.trim().ifEmpty { "[]" })
     }
 
     private fun restoreWatchedOverrides(context: Context, overrides: List<String>) {

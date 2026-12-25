@@ -52,6 +52,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -108,6 +113,16 @@ internal fun AddonListCard(
     var cardFocused by remember { mutableStateOf(false) }
     Surface(
         onClick = onClick,
+        modifier = Modifier.semantics(mergeDescendants = true) {
+            contentDescription = buildString {
+                append(addon.displayName)
+                append(if (addon.enabled) ", enabled" else ", disabled")
+                if (health != null) {
+                    append(if (health.healthy) ", online" else ", offline")
+                }
+            }
+            this.selected = selected
+        },
         shape = ClickableSurfaceDefaults.shape(shape = KBShapeCard),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (selected) KBSurfaceRaised else KBSurfaceRaised.copy(alpha = 0.72f),
@@ -295,7 +310,9 @@ internal fun AddonDetails(
     onRefresh: () -> Unit,
     onRemove: () -> Unit,
     onToggleEnabled: (Boolean) -> Unit,
-    firstActionFocusRequester: FocusRequester? = null
+    firstActionFocusRequester: FocusRequester? = null,
+    /** Addons Batch A: kids view-only hides every mutating control. */
+    readOnly: Boolean = false
 ) {
     val catalogScrollState = rememberScrollState()
 
@@ -409,6 +426,7 @@ internal fun AddonDetails(
 
         // Action buttons stay pinned above the catalog list so they're always
         // reachable even with dozens of catalogs.
+        if (!readOnly) {
         Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = stringResource(R.string.addons_addon_actions),
@@ -526,6 +544,7 @@ internal fun AddonDetails(
                 horizontalPadding = 14.dp
             )
             Spacer(modifier = Modifier.weight(1f))
+        }
         }
 
         if (addon.catalogs.isEmpty()) {
@@ -836,7 +855,9 @@ internal fun StatusBanner(
     KBCard(
         onClick = onDismiss,
         shape = com.kennyb1201.kbstream.ui.theme.KBShapePill,
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite }
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

@@ -42,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -123,6 +124,7 @@ fun AddonsScreen(
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
     val status by viewModel.status.collectAsStateWithLifecycle()
+    val urlWarning by viewModel.urlWarning.collectAsStateWithLifecycle()
     val health by viewModel.health.collectAsStateWithLifecycle()
     val checkingHealth by viewModel.checkingHealth.collectAsStateWithLifecycle()
     val catalogConfigurations by viewModel.catalogConfigurations.collectAsStateWithLifecycle()
@@ -133,6 +135,13 @@ fun AddonsScreen(
     val activeProfile by com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile
         .collectAsStateWithLifecycle()
 
+    val activeProfileId = activeProfile?.id
+    val profileLocked = com.kennyb1201.kbstream.data.addon.AddonsGuard.hidden(activeProfile)
+    val profileViewOnly = com.kennyb1201.kbstream.data.addon.AddonsGuard.viewOnly(activeProfile)
+    var parentUnlocked by remember(activeProfileId) { mutableStateOf(false) }
+    val readOnly = profileViewOnly && !parentUnlocked
+    var matchingPin by remember(activeProfileId) { mutableStateOf("") }
+    var matchingPinError by remember(activeProfileId) { mutableStateOf(false) }
     var urlInput by remember { mutableStateOf("") }
     // B6: selection is by manifest URL, the add-on's stable identity; two
     // add-ons that happen to share a vendor id stay separate rows.
@@ -208,6 +217,75 @@ fun AddonsScreen(
     val firstActionFocusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
 
+    // Addons Batch A: the lock checks the destination, not only the doors.
+    // A restored route, a profile switch while open, or a crafted backup all
+    // land here locked; a view-only kids profile shows the list read-only.
+    if (profileLocked) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(KBVoid)
+                .padding(30.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .width(520.dp)
+                    .kbDialogPlate()
+                    .padding(24.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.addons_title),
+                    color = KBAccent,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = stringResource(R.string.profile_edit_parent_pin_needed),
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+                UrlField(
+                    value = matchingPin,
+                    onValueChange = { matchingPin = it.filter(Char::isDigit).take(4) },
+                    placeholder = stringResource(R.string.remote_pin_placeholder),
+                    modifier = Modifier.padding(top = 14.dp),
+                    masked = true
+                )
+                if (matchingPinError) {
+                    Text(
+                        text = stringResource(R.string.profile_pin_incorrect),
+                        color = com.kennyb1201.kbstream.ui.theme.KBDanger,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(top = 14.dp)
+                ) {
+                    ActionButton(
+                        label = stringResource(R.string.settings_show),
+                        onClick = {
+                            if (com.kennyb1201.kbstream.data.addon.AddonsGuard
+                                    .verifyUnlock(activeProfile, matchingPin)
+                            ) {
+                                parentUnlocked = true
+                                matchingPin = ""
+                                matchingPinError = false
+                            } else {
+                                matchingPinError = true
+                            }
+                        }
+                    )
+                }
+            }
+        }
+        return
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -254,16 +332,18 @@ fun AddonsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    ActionButton(
-                        label = if (refreshing) {
-                        stringResource(R.string.addons_refreshing_upper)
-                    } else {
-                        stringResource(R.string.addons_refresh_all)
-                    },
-                        icon = Icons.Filled.Refresh,
-                        enabled = !refreshing && !isLoading,
-                        onClick = viewModel::refreshAllManifests
-                    )
+                    if (!readOnly) {
+                        ActionButton(
+                            label = if (refreshing) {
+                            stringResource(R.string.addons_refreshing_upper)
+                        } else {
+                            stringResource(R.string.addons_refresh_all)
+                        },
+                            icon = Icons.Filled.Refresh,
+                            enabled = true,
+                            onClick = { if (!refreshing && !isLoading) viewModel.refreshAllManifests() }
+                        )
+                    }
                     ActionButton(
                         label = if (checkingHealth) {
                         stringResource(R.string.addons_checking_upper)
@@ -271,20 +351,22 @@ fun AddonsScreen(
                         stringResource(R.string.addons_check_health)
                     },
                         icon = Icons.Filled.CheckCircle,
-                        enabled = !checkingHealth && !refreshing && !isLoading,
-                        onClick = viewModel::checkHealth
+                        enabled = true,
+                        onClick = { if (!checkingHealth && !refreshing && !isLoading) viewModel.checkHealth() }
                     )
-                    ActionButton(
-                        label = stringResource(R.string.addons_add),
-                        icon = Icons.Filled.Add,
-                        onClick = { showAddPanel = true }
-                    )
-                    ActionButton(
-                        label = stringResource(R.string.addons_copy_from_profile),
-                        icon = Icons.AutoMirrored.Filled.List,
-                        enabled = profiles.any { it.id != activeProfile?.id },
-                        onClick = { showCopyDialog = true }
-                    )
+                    if (!readOnly) {
+                        ActionButton(
+                            label = stringResource(R.string.addons_add),
+                            icon = Icons.Filled.Add,
+                            onClick = { showAddPanel = true }
+                        )
+                        ActionButton(
+                            label = stringResource(R.string.addons_copy_from_profile),
+                            icon = Icons.AutoMirrored.Filled.List,
+                            enabled = profiles.any { it.id != activeProfile?.id },
+                            onClick = { showCopyDialog = true }
+                        )
+                    }
                 }
             }
 
@@ -314,6 +396,15 @@ fun AddonsScreen(
             }
 
             Spacer(modifier = Modifier.height(12.dp))
+
+            if (readOnly) {
+                Text(
+                    text = stringResource(R.string.addons_view_only_banner),
+                    color = KBAccent,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+            }
 
             if (addons.isEmpty()) {
                 EmptyAddons(
@@ -366,7 +457,7 @@ fun AddonsScreen(
                                 ) { addon ->
                                     AddonListCard(
                                         addon = addon,
-                                        health = health[addon.id],
+                                        health = health[addon.manifestUrl],
                                         selected = addon.manifestUrl == selectedUrl,
                                         onRight = {
                                             // Deterministic Right: straight to the
@@ -403,10 +494,11 @@ fun AddonsScreen(
                         } else {
                             AddonDetails(
                                 addon = selectedAddon,
-                                health = health[selectedAddon.id],
+                                health = health[selectedAddon.manifestUrl],
                                 refreshing = refreshing,
-                                onMoveUp = { viewModel.moveAddonUp(selectedAddon.id) },
-                                onMoveDown = { viewModel.moveAddonDown(selectedAddon.id) },
+                                readOnly = readOnly,
+                                onMoveUp = { viewModel.moveAddonAtManifest(selectedAddon.manifestUrl, -1) },
+                                onMoveDown = { viewModel.moveAddonAtManifest(selectedAddon.manifestUrl, 1) },
                                 onRename = {
                                     renameText = selectedAddon.customName ?: selectedAddon.name
                                     showRenamePanel = true
@@ -429,15 +521,52 @@ fun AddonsScreen(
                                             }
                                         }
                                     },
-                                onRefresh = { viewModel.refreshManifest(selectedAddon.id) },
+                                onRefresh = { viewModel.refreshManifestAtManifest(selectedAddon.manifestUrl) },
                                 onRemove = { showRemoveConfirm = true },
                                 onToggleEnabled = { enabled ->
-                                    viewModel.setAddonEnabled(selectedAddon.id, enabled)
+                                    viewModel.setAddonEnabledAtManifest(selectedAddon.manifestUrl, enabled)
                                 },
                                 firstActionFocusRequester = firstActionFocusRequester
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+
+    if (urlWarning != null) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = viewModel::dismissPendingUrl) {
+            Column(
+                modifier = Modifier
+                    .width(560.dp)
+                    .kbDialogPlate()
+                    .padding(22.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.addons_url_warning_title),
+                    color = KBAccent,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = stringResource(R.string.addons_url_warning_body),
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(top = 16.dp)
+                ) {
+                    ActionButton(
+                        label = stringResource(R.string.action_cancel),
+                        onClick = viewModel::dismissPendingUrl
+                    )
+                    ActionButton(
+                        label = stringResource(R.string.addons_add),
+                        onClick = viewModel::confirmPendingUrl
+                    )
                 }
             }
         }
@@ -507,7 +636,7 @@ fun AddonsScreen(
             onNameChange = { renameText = it },
             onDismiss = { showRenamePanel = false },
             onSave = {
-                viewModel.renameAddon(selectedAddon.id, renameText)
+                viewModel.renameAddonAtManifest(selectedAddon.manifestUrl, renameText)
                 showRenamePanel = false
             }
         )
@@ -616,8 +745,8 @@ fun AddonsScreen(
                 pendingCollectionRemoveUrl = url
             },
             onToggle = { config, show ->
-                viewModel.setCatalogShowOnHome(
-                    config.addonId,
+                viewModel.setCatalogShowOnHomeAtManifest(
+                    config.addonManifestUrl,
                     config.catalog.type,
                     config.catalog.id,
                     show
@@ -709,11 +838,7 @@ fun AddonsScreen(
     if (showCopyDialog) {
         CopyAddonsDialog(
             profiles = profiles.filter { it.id != activeProfile?.id },
-            loadAddons = { profileId ->
-                com.kennyb1201.kbstream.data.addon.AddonManager
-                    .getInstance(context)
-                    .installedAddonsFor(profileId)
-            },
+            loadAddons = { profileId, pin -> viewModel.copySourceAddons(profileId, pin) },
             onImport = { picked ->
                 com.kennyb1201.kbstream.data.addon.AddonManager
                     .getInstance(context)
@@ -757,8 +882,8 @@ fun AddonsScreen(
             onDismiss = { renameCatalogTarget = null },
             onSave = {
                 if (renameCatalogDraft.trim().isNotEmpty()) {
-                    viewModel.renameCatalog(
-                        target.addonId,
+                    viewModel.renameCatalogAtManifest(
+                        target.addonManifestUrl,
                         target.catalog.type,
                         target.catalog.id,
                         renameCatalogDraft
@@ -767,8 +892,8 @@ fun AddonsScreen(
                 renameCatalogTarget = null
             },
             onReset = {
-                viewModel.clearCatalogName(
-                    target.addonId,
+                viewModel.clearCatalogNameAtManifest(
+                    target.addonManifestUrl,
                     target.catalog.type,
                     target.catalog.id
                 )
@@ -788,6 +913,8 @@ private fun AddAddonDialog(
     onAddPreset: (String) -> Unit
 ) {
     var phoneReceived by remember { mutableStateOf(false) }
+    // Batch A item 6: the URL field masks like a secret until explicit reveal/edit.
+    var urlRevealed by remember { mutableStateOf(false) }
     val pairPort = remember { mutableStateOf(0) }
 
     // LAN pairing server: lets a phone browser send the manifest URL to the
@@ -811,7 +938,7 @@ private fun AddAddonDialog(
     val tvIp = remember { localIpv4Address() }
     val pairUrl =
         if (tvIp != null && pairPort.value > 0) {
-            "http://$tvIp:${pairPort.value}"
+            "http://$tvIp:${pairPort.value}/?code=${phoneServer.pairingCode}"
         } else {
             null
         }
@@ -865,7 +992,15 @@ private fun AddAddonDialog(
                     onValueChange = onUrlChange,
                     placeholder = stringResource(R.string.addons_manifest_url_placeholder),
                     modifier = Modifier.weight(1f),
-                    focusRequester = urlFocusRequester
+                    focusRequester = urlFocusRequester,
+                    masked = !urlRevealed
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                ActionButton(
+                    label = stringResource(
+                        if (urlRevealed) R.string.guide_hide else R.string.settings_show
+                    ),
+                    onClick = { urlRevealed = !urlRevealed }
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 KBPasteChip(onPaste = { pasted ->
@@ -1021,7 +1156,8 @@ private fun RenameAddonDialog(
             ) {
                 ActionButton(
                     label = stringResource(R.string.action_save),
-                    enabled = currentName.trim().isNotEmpty(),
+                    // Batch F: an empty name saves and restores the manifest name.
+                    enabled = true,
                     onClick = onSave
                 )
                 ActionButton(
@@ -1058,17 +1194,22 @@ private fun ConfirmRemoveDialog(
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 8.dp)
             )
+            val cancelFocus = remember { FocusRequester() }
+            LaunchedEffect(Unit) {
+                runCatching { cancelFocus.requestFocus() }
+            }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(top = 18.dp)
             ) {
                 ActionButton(
-                    label = stringResource(R.string.addons_remove),
-                    onClick = onConfirm
+                    label = stringResource(R.string.action_cancel),
+                    onClick = onDismiss,
+                    modifier = Modifier.focusRequester(cancelFocus)
                 )
                 ActionButton(
-                    label = stringResource(R.string.action_cancel),
-                    onClick = onDismiss
+                    label = stringResource(R.string.addons_remove),
+                    onClick = onConfirm
                 )
             }
         }
@@ -1081,7 +1222,11 @@ internal fun UrlField(
     onValueChange: (String) -> Unit,
     placeholder: String,
     modifier: Modifier = Modifier.fillMaxWidth(),
-    focusRequester: FocusRequester? = null
+    focusRequester: FocusRequester? = null,
+    /** Addons Batch A/G: credential-bearing URLs are masked until explicitly revealed. */
+    masked: Boolean = false,
+    visualTransformation: androidx.compose.ui.text.input.VisualTransformation =
+        androidx.compose.ui.text.input.VisualTransformation.None
 ) {
     // One shared field everywhere: identical styling, IME behavior, TV
     // D-pad escape, and Enter handling (see KBTextField).
@@ -1090,7 +1235,12 @@ internal fun UrlField(
         onValueChange = onValueChange,
         placeholder = placeholder,
         modifier = modifier,
-        focusRequester = focusRequester
+        focusRequester = focusRequester,
+        visualTransformation = if (masked) {
+            androidx.compose.ui.text.input.PasswordVisualTransformation()
+        } else {
+            visualTransformation
+        }
     )
 }
 
@@ -1099,6 +1249,11 @@ private fun openManifest(
     url: String,
     onFailure: () -> Unit
 ) {
+    // Batch G item 4: external browser opens only HTTP(S).
+    if (!com.kennyb1201.kbstream.data.addon.AddonUrlPolicy.isOpenableExternal(url)) {
+        onFailure()
+        return
+    }
     try {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     } catch (_: ActivityNotFoundException) {

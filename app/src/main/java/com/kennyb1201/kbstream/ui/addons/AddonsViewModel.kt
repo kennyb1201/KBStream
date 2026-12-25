@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.ui.addons
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.addon.AddonManager
 import com.kennyb1201.kbstream.data.addon.AddonManifest
 import com.kennyb1201.kbstream.data.addon.AddonRepository
@@ -130,6 +131,11 @@ class AddonsViewModel @Inject constructor(
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
+    /** Batch G: a warn-and-allow URL waiting for explicit confirmation. */
+    private val _urlWarning = MutableStateFlow<String?>(null)
+    val urlWarning: StateFlow<String?> = _urlWarning.asStateFlow()
+    private var pendingWarningUrl: String? = null
+
     private val _status = MutableStateFlow<String?>(null)
     val status: StateFlow<String?> = _status.asStateFlow()
 
@@ -228,7 +234,7 @@ class AddonsViewModel @Inject constructor(
                                 val manifest = repository.fetchManifest(addon.manifestUrl)
                                 manifest.resources.isNotEmpty() || manifest.catalogs.isNotEmpty()
                             }.getOrDefault(false)
-                            addon.id to AddonHealth(healthy = healthy, checkedAt = now)
+                            addon.manifestUrl to AddonHealth(healthy = healthy, checkedAt = now)
                         }
                     }.awaitAll().toMap()
                 }
@@ -589,7 +595,6 @@ class AddonsViewModel @Inject constructor(
         val customKeys = _collections.value.customCatalogs.map { catalog ->
             KBHomeOrderPrefs.customCatalogKey(catalog.id)
         }
-        val urls = manifestUrlByAddonId
         val addonKeys = _catalogConfigurations.value
             .filter { it.catalog.showOnHome }
             // An APP-BUILT row - a Top Today row, a kids row, a guest row - is
@@ -601,8 +606,9 @@ class AddonsViewModel @Inject constructor(
             // row; the wider rule is the one the merge itself uses.
             .filterNot { KBHomeOrderPrefs.builtinKeyForCatalogId(it.catalog.id) != null }
             .map {
+                // Batch B3: key each config's rails by its own manifest URL.
                 KBHomeOrderPrefs.addonKeyFromManifest(
-                    urls[it.addonId],
+                    it.addonManifestUrl,
                     it.catalog.type,
                     it.catalog.id
                 )
@@ -675,11 +681,32 @@ class AddonsViewModel @Inject constructor(
         _status.value = null
     }
 
-    fun addAddon(manifestUrl: String) {
+    fun confirmPendingUrl() {
+        val url = pendingWarningUrl ?: return
+        pendingWarningUrl = null
+        _urlWarning.value = null
+        addAddon(url, confirmed = true)
+    }
+
+    fun dismissPendingUrl() {
+        pendingWarningUrl = null
+        _urlWarning.value = null
+    }
+
+    fun addAddon(manifestUrl: String, confirmed: Boolean = false) {
         val cleanUrl = manifestUrl.trim()
 
         if (cleanUrl.isEmpty()) {
             _error.value = "Enter a manifest URL."
+            return
+        }
+        // Batch G: clear/private/localhost warn and require confirmation.
+        if (!confirmed && com.kennyb1201.kbstream.data.addon.AddonUrlPolicy
+                .requiresWarning(cleanUrl)
+        ) {
+            pendingWarningUrl = cleanUrl
+            _urlWarning.value = com.kennyb1201.kbstream.data.addon.AddonUrlPolicy
+                .riskOf(cleanUrl).name
             return
         }
 
@@ -709,11 +736,11 @@ class AddonsViewModel @Inject constructor(
                 // 0 - so re-adding a churning add-on (BingeCat) put its rails
                 // back at the top of Home and shuffled every rail under them,
                 // while the arrangement kept naming the old ids.
+                // Batch B: identity is the exact manifest URL. A second config
+                // of an installed add-on id is a valid, separate install.
                 val installed =
                     addonManager.getInstalledAddons()
                         .firstOrNull { it.manifestUrl == cleanUrl }
-                        ?: addonManager.getInstalledAddons()
-                            .firstOrNull { it.id == manifest.id }
 
                 if (installed != null) {
                     addonManager.updateAddonFromManifest(installed.manifestUrl, manifest)
@@ -764,8 +791,8 @@ class AddonsViewModel @Inject constructor(
                 // clobbered here.
                 var added = false
                 addonManager.updateInstalled { current ->
-                    // Lost a race to a sync pull that installed it meanwhile.
-                    if (current.any { it.manifestUrl == cleanUrl || it.id == manifest.id }) {
+                    // Lost a race to a sync pull that installed the exact URL meanwhile.
+                    if (current.any { it.manifestUrl == cleanUrl }) {
                         return@updateInstalled null
                     }
 
@@ -814,8 +841,14 @@ class AddonsViewModel @Inject constructor(
                 // a refresh failure for a scope that was simply canceled.
                 throw e
             } catch (e: Exception) {
-                _error.value =
-                    "Failed to add add-on: ${e.message ?: "Unknown error"}"
+                // Batch E: raw exception text goes to diagnostics only.
+                android.util.Log.w("AddonsViewModel", "add add-on failed: ${e.message}")
+                val messageRes = when (e) {
+                    is java.net.SocketTimeoutException -> R.string.addons_timeout_error
+                    is java.io.IOException -> R.string.addons_down_error
+                    else -> R.string.addons_add_failed
+                }
+                _error.value = getApplication<Application>().getString(messageRes)
             } finally {
                 _isLoading.value = false
             }
@@ -842,6 +875,10 @@ class AddonsViewModel @Inject constructor(
         _status.value = "Name saved"
     }
 
+    fun refreshManifestAtManifest(manifestUrl: String) {
+        refreshManifestByUrl(manifestUrl)
+    }
+
     /** Soft on/off: keeps the addon installed but drops it from runtime use. */
     fun setAddonEnabled(id: String, enabled: Boolean) {
         addonManager.setAddonEnabled(id, enabled)
@@ -850,14 +887,42 @@ class AddonsViewModel @Inject constructor(
         checkHealth()
     }
 
-    fun moveAddonUp(id: String) {
-        addonManager.moveAddon(id, -1)
+    fun renameAddonAtManifest(manifestUrl: String, newName: String) {
+        addonManager.renameAddonAtManifest(manifestUrl, newName)
+        refresh()
+        _status.value = "Name saved"
+    }
+
+    fun setAddonEnabledAtManifest(manifestUrl: String, enabled: Boolean) {
+        addonManager.setAddonEnabledAtManifest(manifestUrl, enabled)
+        refresh()
+        _status.value = if (enabled) "Add-on enabled" else "Add-on disabled"
+        checkHealth()
+    }
+
+    fun moveAddonAtManifest(manifestUrl: String, direction: Int) {
+        addonManager.moveAddonAtManifest(manifestUrl, direction)
         refresh()
     }
 
-    fun moveAddonDown(id: String) {
-        addonManager.moveAddon(id, 1)
-        refresh()
+    fun moveAddonUp(id: String) = moveAddonAtManifest(
+        _addons.value.firstOrNull { it.id == id }?.manifestUrl.orEmpty(), -1
+    )
+
+    fun moveAddonDown(id: String) = moveAddonAtManifest(
+        _addons.value.firstOrNull { it.id == id }?.manifestUrl.orEmpty(), 1
+    )
+
+    /** Batch A: reads a copy source only after that profile's PIN is verified. */
+    fun copySourceAddons(profileId: String, pin: String?): List<InstalledAddon> {
+        val source = com.kennyb1201.kbstream.data.sync.ProfileManager.profiles.value
+            .firstOrNull { it.id == profileId } ?: return emptyList()
+        if (!com.kennyb1201.kbstream.data.addon.AddonCopyGate.verify(source, pin)) {
+            _error.value = getApplication<Application>()
+                .getString(R.string.addons_copy_pin_error)
+            return emptyList()
+        }
+        return addonManager.installedAddonsFor(profileId)
     }
 
     /**
@@ -877,12 +942,31 @@ class AddonsViewModel @Inject constructor(
      */
     fun setAllCatalogsShowOnHome(showOnHome: Boolean) {
         _addons.value.forEach { addon ->
-            updateAddonCatalogs(addon.id) { catalogs ->
+            updateAddonCatalogsAtManifest(addon.manifestUrl) { catalogs ->
                 setAllCatalogsVisible(catalogs, showOnHome)
             }
         }
         refresh()
         _status.value = if (showOnHome) "All catalogs shown" else "All catalogs hidden"
+    }
+
+    /** Batch B3: toggle one rail on exactly the config at this manifest URL. */
+    fun setCatalogShowOnHomeAtManifest(
+        manifestUrl: String,
+        catalogType: String,
+        catalogId: String,
+        showOnHome: Boolean
+    ) {
+        updateAddonCatalogsAtManifest(manifestUrl) { catalogs ->
+            catalogs.map {
+                if (it.type == catalogType && it.id == catalogId) {
+                    it.copy(showOnHome = showOnHome)
+                } else {
+                    it
+                }
+            }
+        }
+        refresh()
     }
 
     fun setCatalogShowOnHome(
@@ -959,6 +1043,27 @@ class AddonsViewModel @Inject constructor(
         _status.value = "Catalog renamed"
     }
 
+    fun renameCatalogAtManifest(
+        manifestUrl: String,
+        catalogType: String,
+        catalogId: String,
+        name: String
+    ) {
+        addonManager.setCatalogCustomNameAtManifest(manifestUrl, catalogType, catalogId, name)
+        refresh()
+        _status.value = "Catalog renamed"
+    }
+
+    fun clearCatalogNameAtManifest(
+        manifestUrl: String,
+        catalogType: String,
+        catalogId: String
+    ) {
+        addonManager.setCatalogCustomNameAtManifest(manifestUrl, catalogType, catalogId, null)
+        refresh()
+        _status.value = "Manifest name restored"
+    }
+
     /**
      * Drop a catalog's custom name and fall back to the manifest name.
      */
@@ -1026,6 +1131,45 @@ class AddonsViewModel @Inject constructor(
             addonId = addonId,
             catalogs = updatedCatalogs
         )
+    }
+
+    private fun updateAddonCatalogsAtManifest(
+        manifestUrl: String,
+        transform: (List<ManifestCatalog>) -> List<ManifestCatalog>
+    ) {
+        val addon = _addons.value.firstOrNull { it.manifestUrl == manifestUrl } ?: return
+        saveCatalogsAtManifest(manifestUrl, transform(addon.catalogs))
+    }
+
+    private fun saveCatalogsAtManifest(
+        manifestUrl: String,
+        catalogs: List<ManifestCatalog>
+    ) {
+        var updated: List<InstalledAddon>? = null
+        addonManager.updateInstalled { current ->
+            val currentAddon = current.firstOrNull { it.manifestUrl == manifestUrl }
+            val previousGlobalOrders = currentAddon
+                ?.catalogs
+                ?.map { "${it.type.trim().lowercase()}::${it.id.trim().lowercase()}" to it.order }
+                ?.toMap()
+                .orEmpty()
+            val previousMax = previousGlobalOrders.values.maxOrNull() ?: -1
+            updated = current.map { addon ->
+                if (addon.manifestUrl == manifestUrl) {
+                    addon.copy(
+                        catalogs = catalogs.sortedBy { it.order }.mapIndexed { index, catalog ->
+                            val key = "${catalog.type.trim().lowercase()}::${catalog.id.trim().lowercase()}"
+                            val previous = previousGlobalOrders[key]
+                            catalog.copy(order = previous ?: (previousMax + 1 + index))
+                        }
+                    )
+                } else {
+                    addon
+                }
+            }
+            updated
+        }
+        updated?.let { _addons.value = it }
     }
 
     private fun saveCatalogs(
@@ -1159,7 +1303,7 @@ class AddonsViewModel @Inject constructor(
                     // rather than wiping resources/catalogs.
                     val manifest = result.getOrNull()
                     if (manifest == null || !manifest.isUsableAddonManifest()) {
-                        health[old.id] = AddonHealth(
+                        health[old.manifestUrl] = AddonHealth(
                             healthy = false,
                             checkedAt = healthCheckedAt
                         )
@@ -1167,7 +1311,7 @@ class AddonsViewModel @Inject constructor(
                         return@forEach
                     }
 
-                    health[old.id] = AddonHealth(healthy = true, checkedAt = healthCheckedAt)
+                    health[old.manifestUrl] = AddonHealth(healthy = true, checkedAt = healthCheckedAt)
                     successCount++
 
                     newCatalogTotal += manifest.catalogs.count { catalog ->
@@ -1204,8 +1348,8 @@ class AddonsViewModel @Inject constructor(
                 // a refresh failure for a scope that was simply canceled.
                 throw e
             } catch (e: Exception) {
-                _error.value =
-                    "Refresh failed: ${e.message ?: "Unknown error"}"
+                _error.value = getApplication<Application>()
+                    .getString(R.string.addons_refresh_failed)
             } finally {
                 _refreshing.value = false
             }
@@ -1218,6 +1362,15 @@ class AddonsViewModel @Inject constructor(
         val addon = addonManager
             .getInstalledAddons()
             .firstOrNull { it.id == id }
+            ?: return
+        refreshManifestByUrl(addon.manifestUrl)
+    }
+
+    fun refreshManifestByUrl(manifestUrl: String) {
+        if (_refreshing.value) return
+        val addon = addonManager
+            .getInstalledAddons()
+            .firstOrNull { it.manifestUrl == manifestUrl }
             ?: return
 
         viewModelScope.launch {
@@ -1233,7 +1386,7 @@ class AddonsViewModel @Inject constructor(
                     // failure, not a stale OK (see the same rule in
                     // refreshAllManifests).
                     _health.value = _health.value + (
-                        addon.id to AddonHealth(
+                        addon.manifestUrl to AddonHealth(
                             healthy = false,
                             checkedAt = System.currentTimeMillis()
                         )
@@ -1261,7 +1414,7 @@ class AddonsViewModel @Inject constructor(
                 // This add-on just answered with a usable manifest: its badge
                 // follows the same rule as REFRESH ALL's.
                 _health.value = _health.value + (
-                    addon.id to AddonHealth(
+                    addon.manifestUrl to AddonHealth(
                         healthy = true,
                         checkedAt = System.currentTimeMillis()
                     )
@@ -1282,8 +1435,8 @@ class AddonsViewModel @Inject constructor(
                 // a refresh failure for a scope that was simply canceled.
                 throw e
             } catch (e: Exception) {
-                _error.value =
-                    "Refresh failed: ${e.message ?: "Unknown error"}"
+                _error.value = getApplication<Application>()
+                    .getString(R.string.addons_refresh_failed)
             } finally {
                 _refreshing.value = false
             }
