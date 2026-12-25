@@ -223,7 +223,7 @@ internal fun parseTmdbAirDate(raw: String?): Long? {
  * never on a rendered display string; a translated label can therefore never
  * change whether a premiere shows TODAY or whether the hero repeats its date.
  */
-internal enum class AirDateLabelKind {
+enum class AirDateLabelKind {
     TODAY,
     TOMORROW,
     IN_DAYS,

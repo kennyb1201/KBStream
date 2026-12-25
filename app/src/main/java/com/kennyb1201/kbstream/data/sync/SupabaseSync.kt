@@ -248,7 +248,7 @@ object SupabaseSync {
     private val _signedInSyncPhase = MutableStateFlow<SyncAuthRules.SignedInStripState?>(
         null
     )
-    val signedInSyncPhase: StateFlow<SyncAuthRules.SignedInStripState?> =
+    internal val signedInSyncPhase: StateFlow<SyncAuthRules.SignedInStripState?> =
         _signedInSyncPhase.asStateFlow()
 
     private suspend fun runInitialPull(context: Context): Boolean {
@@ -6043,7 +6043,6 @@ object SupabaseSync {
 
     // ── Helpers ─────────────────────────────────────────────────────
 
-    @Volatile
     /** Waits for the background-built client; configured builds must never show the developer message. */
     private suspend fun awaitClient(): SupabaseClient? {
         if (!isSyncConfigured()) return null

@@ -152,7 +152,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
@@ -11767,7 +11766,7 @@ Log.d(
                     airDateEpochMs = epochMs,
                     airDateLabel = airLabel,
                     airDateKind = airDescriptor.kind,
-                    airDateIso = airDescriptor.date?.toString() ?: airDateText.trim(),
+                    airDateIso = airDescriptor.date?.toString() ?: airDateText?.trim().orEmpty(),
                     // TMDB's next_episode_to_air summary sometimes ships
                     // without a title even when the season detail HAS one;
                     // backfill from the cached season episodes before
@@ -11806,12 +11805,13 @@ Log.d(
             if (!episode.episodeTitle.isNullOrBlank()) return@mapNotNull null
             val tmdbId = item.tmdbId ?: return@mapNotNull null
             if (tmdbId <= 0) return@mapNotNull null
+            val parentId = item.parentId ?: return@mapNotNull null
             UpcomingTitleSeed(
-                key = "${item.parentId}|$tmdbId|${episode.season}|${episode.episode}",
+                key = "$parentId|$tmdbId|${episode.season}|${episode.episode}",
                 tmdbId = tmdbId,
                 season = episode.season,
                 episode = episode.episode,
-                imdbId = item.parentId
+                imdbId = parentId
             )
         }.distinctBy { seed -> seed.key }
         if (titleSeeds.isNotEmpty()) {

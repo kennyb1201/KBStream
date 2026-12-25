@@ -179,8 +179,9 @@ private val sharedAddonClient: OkHttpClient by lazy {
             val response = chain.proceed(chain.request())
             val body = response.body
             if (body != null) {
-                val peeked = runCatching { response.peekBody(MAX_ADDON_RESPONSE_BYTES + 1) }.getOrNull()
-                if (peeked != null && peeked.contentLength() > MAX_ADDON_RESPONSE_BYTES) {
+                val cap = AddonRepository.MAX_ADDON_RESPONSE_BYTES
+                val peeked = runCatching { response.peekBody(cap + 1) }.getOrNull()
+                if (peeked != null && peeked.contentLength() > cap) {
                     runCatching { response.close() }
                     throw java.io.IOException("add-on response exceeds size cap")
                 }

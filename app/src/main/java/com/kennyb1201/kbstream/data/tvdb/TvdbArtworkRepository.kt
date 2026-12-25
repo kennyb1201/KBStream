@@ -2,7 +2,6 @@ package com.kennyb1201.kbstream.data.tvdb
 
 import android.content.Context
 import android.util.Log
-import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 
 /**

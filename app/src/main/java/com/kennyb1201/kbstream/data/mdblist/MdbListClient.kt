@@ -801,7 +801,7 @@ object MdbListClient {
             // the old count-before-proceed did (see LS-P2-19). A thrown error
             // propagates and is handled by the caller exactly as before.
             countRequest(budget, budgetTag)
-            if (response.code == 429) noteRateLimited(budget, response, tag)
+            if (response.code == 429) noteRateLimited(budget, response, budgetTag)
             response
         } else {
             val limited = budget.limitedUntilMs > System.currentTimeMillis()

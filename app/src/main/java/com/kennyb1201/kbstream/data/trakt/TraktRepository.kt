@@ -674,7 +674,7 @@ class TraktRepository private constructor(private val context: Context?) {
         if (!cleared) return TraktDisconnectOutcome.NOT_CLEARED
         context?.let { ctx ->
             runCatching { TraktCompletionQueue.dropForAccount(ctx, accountKeyToDrop) }
-            runCatching { TraktPendingScrobbles.dropForAccount(accountKeyToDrop) }
+            runCatching { pendingScrobbles.dropForAccount(accountKeyToDrop) }
         }
         invalidateWatchedSnapshot()
         publishAuthToSync()

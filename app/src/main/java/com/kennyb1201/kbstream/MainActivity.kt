@@ -5344,7 +5344,7 @@ fun AppRoot(
         }
 
         is Screen.Guide -> {
-            val currentGuide = screen
+            val currentGuide = current as Screen.Guide
             // Batch E: warm the hub's local data after the guide has painted.
             LaunchedEffect(Unit) {
                 delay(1_200L)

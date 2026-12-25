@@ -123,6 +123,8 @@ import com.kennyb1201.kbstream.data.download.formatDownloadBytes
 import com.kennyb1201.kbstream.ui.components.KBSecretField
 import com.kennyb1201.kbstream.ui.settings.AnimeTrackerRows
 import com.kennyb1201.kbstream.ui.settings.connectedAsLabel
+import com.kennyb1201.kbstream.ui.settings.needsReconnectLabel
+import com.kennyb1201.kbstream.ui.settings.readOnlyLabel
 import com.kennyb1201.kbstream.ui.settings.rememberBingeCatProfileName
 import com.kennyb1201.kbstream.ui.settings.rememberSimklAccountName
 import com.kennyb1201.kbstream.ui.settings.rememberTraktAccountName

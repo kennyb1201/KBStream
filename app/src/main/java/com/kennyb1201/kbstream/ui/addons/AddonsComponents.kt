@@ -137,10 +137,6 @@ internal fun AddonListCard(
     }
     Surface(
         onClick = onClick,
-        modifier = modifier.then(Modifier.semantics(mergeDescendants = true) {
-            contentDescription = cardDescription
-            this.selected = selected
-        }),
         shape = ClickableSurfaceDefaults.shape(shape = KBShapeCard),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (selected) KBSurfaceRaised else KBSurfaceRaised.copy(alpha = 0.72f),
@@ -173,7 +169,11 @@ internal fun AddonListCard(
                 elevation = KBFocusGlowSmall
             )
         ),
-        modifier = Modifier
+        modifier = modifier
+            .then(Modifier.semantics(mergeDescendants = true) {
+                contentDescription = cardDescription
+                this.selected = selected
+            })
             .fillMaxWidth()
             .onFocusChanged { cardFocused = it.isFocused || it.hasFocus }
             .then(

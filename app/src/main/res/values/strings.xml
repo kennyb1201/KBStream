@@ -3348,7 +3348,7 @@
     <string name="addons_create_label">CREATE</string>
     <string name="addons_catalogs_count">%1$d catalogs</string>
     <string name="addons_provider_ids_hint">Watch-provider ids from themoviedb.org/watch/providers, comma separated (e.g. 8, 337).</string>
-    <string name="addons_network_ids_hint">Network ids from a network's themoviedb.org page, comma separated (e.g. 213, 1024).</string>
+    <string name="addons_network_ids_hint">Network ids from the themoviedb.org page for the network, comma separated (e.g. 213, 1024).</string>
     <string name="addons_tmdb_ids_hint">TMDB ids, comma separated. Open the thing on themoviedb.org and read the id in its URL.</string>
     <string name="addons_rail_browse">Browse · %1$d saved</string>
     <string name="addons_rail_builtin">Built-in · %1$s</string>

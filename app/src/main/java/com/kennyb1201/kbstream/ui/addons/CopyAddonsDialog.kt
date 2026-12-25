@@ -203,9 +203,6 @@ internal fun CopyAddonsDialog(
                         items(sourceAddons, key = { it.manifestUrl }) { addon ->
                             val checked = addon.manifestUrl in selected
                             KBCard(
-                                modifier = Modifier.semantics {
-                                    this.selected = checked
-                                },
                                 onClick = {
                                     selected = if (checked) {
                                         selected - addon.manifestUrl
@@ -214,6 +211,9 @@ internal fun CopyAddonsDialog(
                                     }
                                 },
                                 modifier = Modifier
+                                    .semantics {
+                                        this.selected = checked
+                                    }
                                     .fillMaxWidth()
                                     .padding(vertical = 4.dp)
                             ) {

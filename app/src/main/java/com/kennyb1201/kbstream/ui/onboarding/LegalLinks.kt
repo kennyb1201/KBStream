@@ -3,8 +3,6 @@ package com.kennyb1201.kbstream.ui.onboarding
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import com.kennyb1201.kbstream.ui.onboarding.LegalLinks.PRIVACY_URL
-import com.kennyb1201.kbstream.ui.onboarding.LegalLinks.TERMS_URL
 
 /** The real public pages linked at account creation. */
 object LegalLinks {

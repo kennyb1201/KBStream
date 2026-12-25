@@ -223,6 +223,7 @@ fun AddonsScreen(
     // action button (UP), never the top-bar REFRESH ALL: with a tall detail
     // panel the spatial search used to find the top bar as "nearest right".
     val firstActionFocusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
 
     // Batch F: entry focus lands on the first row, and Right from any row moves
     // to that row's own actions after selection updates.
@@ -242,7 +243,6 @@ fun AddonsScreen(
             pendingRightFocusUrl = null
         }
     }
-    val focusManager = LocalFocusManager.current
 
     // Addons Batch A: the lock checks the destination, not only the doors.
     // A restored route, a profile switch while open, or a crafted backup all
