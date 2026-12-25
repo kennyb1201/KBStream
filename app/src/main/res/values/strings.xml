@@ -3280,4 +3280,42 @@
     <string name="addons_copy_pin_error">PIN is incorrect.</string>
     <string name="addons_health_checked">Checked %1$s ago</string>
     <string name="addons_add_failed">Could not add the add-on.</string>
+    <string name="addons_enter_manifest_url">Enter a manifest URL.</string>
+    <string name="addons_invalid_manifest_url">That URL does not look like a Stremio add-on manifest (no resources or catalogs found).</string>
+    <string name="addons_updated">Updated %1$s</string>
+    <string name="addons_added">Added %1$s</string>
+    <string name="addons_already_installed">Already installed</string>
+    <string name="addons_removed">Add-on removed</string>
+    <string name="addons_name_saved">Name saved</string>
+    <string name="addons_enabled_status">Add-on enabled</string>
+    <string name="addons_disabled_status">Add-on disabled</string>
+    <string name="addons_all_catalogs_shown">All catalogs shown</string>
+    <string name="addons_all_catalogs_hidden">All catalogs hidden</string>
+    <string name="addons_catalog_saved">Catalog setting saved</string>
+    <string name="addons_catalog_renamed">Catalog renamed</string>
+    <string name="addons_manifest_name_restored">Manifest name restored</string>
+    <string name="addons_refresh_none">Could not refresh any add-ons</string>
+    <string name="addons_refresh_invalid">Manifest does not look like a Stremio add-on (no resources or catalogs) — kept the saved config.</string>
+    <string name="addons_refreshed_one_catalog">%1$s · %2$d new catalog</string>
+    <string name="addons_refreshed_many_catalogs">%1$s · %2$d new catalogs</string>
+    <string name="addons_refreshed_no_changes">%1$s · no catalog changes</string>
+    <string name="addons_refreshed_partial">Refreshed %1$d; %2$d failed</string>
+    <string name="addons_status_timeout">Timed out</string>
+    <plurals name="addons_refreshed_all"><item quantity="one">Refreshed %d add-on</item><item quantity="other">Refreshed %d add-ons</item></plurals>
+    <plurals name="addons_refreshed_new_catalogs"><item quantity="one">+%d new catalog</item><item quantity="other">+%d new catalogs</item></plurals>
+    <string name="addons_builder_name_first">Give the catalog a name first</string>
+    <string name="addons_builder_unreadable">Not saved — your built catalogs could not be read on this device</string>
+    <string name="addons_builder_limit">Not saved — %1$d is the catalog limit</string>
+    <string name="addons_builder_added">"%1$s" added to Home</string>
+    <string name="addons_builder_updated">"%1$s" updated</string>
+    <string name="addons_builder_removed">Removed "%1$s"</string>
+    <string name="addons_builder_preview_unavailable">Preview unavailable right now</string>
+    <string name="addons_builder_no_matches">No titles match these rules</string>
+    <string name="addons_builder_english_only">No English titles match these rules. Settings\' English-only browse filter is on, and Home drops this rail\'s non-English titles the same way - turn it off to see them.</string>
+    <string name="addons_health_age_label">Last checked</string>
+    <string name="addons_a11y_enabled">enabled</string>
+    <string name="addons_a11y_disabled">disabled</string>
+    <string name="addons_a11y_online">online</string>
+    <string name="addons_a11y_offline">offline</string>
+    <string name="addons_a11y_timeout">timed out</string>
 </resources>

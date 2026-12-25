@@ -31,10 +31,12 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -108,21 +110,37 @@ internal fun AddonListCard(
     selected: Boolean,
     onClick: () -> Unit,
     health: AddonsViewModel.AddonHealth? = null,
-    onRight: (() -> Unit)? = null
+    onRight: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
 ) {
     var cardFocused by remember { mutableStateOf(false) }
+    val stateLabel = stringResource(
+        if (addon.enabled) R.string.addons_a11y_enabled else R.string.addons_a11y_disabled
+    )
+    val healthLabel = health?.let {
+        stringResource(
+            when {
+                it.healthy -> R.string.addons_a11y_online
+                it.timedOut -> R.string.addons_a11y_timeout
+                else -> R.string.addons_a11y_offline
+            }
+        )
+    }
+    val cardDescription = buildString {
+        append(addon.displayName)
+        append(", ")
+        append(stateLabel)
+        if (healthLabel != null) {
+            append(", ")
+            append(healthLabel)
+        }
+    }
     Surface(
         onClick = onClick,
-        modifier = Modifier.semantics(mergeDescendants = true) {
-            contentDescription = buildString {
-                append(addon.displayName)
-                append(if (addon.enabled) ", enabled" else ", disabled")
-                if (health != null) {
-                    append(if (health.healthy) ", online" else ", offline")
-                }
-            }
+        modifier = modifier.then(Modifier.semantics(mergeDescendants = true) {
+            contentDescription = cardDescription
             this.selected = selected
-        },
+        }),
         shape = ClickableSurfaceDefaults.shape(shape = KBShapeCard),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (selected) KBSurfaceRaised else KBSurfaceRaised.copy(alpha = 0.72f),
@@ -420,9 +438,16 @@ internal fun AddonDetails(
                 !addon.enabled -> stringResource(R.string.addons_status_disabled)
                 health == null -> stringResource(R.string.addons_status_unknown)
                 health.healthy -> stringResource(R.string.addons_status_online)
+                health.timedOut -> stringResource(R.string.addons_status_timeout)
                 else -> stringResource(R.string.addons_status_offline)
             }
         )
+        health?.let { checked ->
+            DetailLine(
+                stringResource(R.string.addons_health_age_label),
+                stringResource(R.string.addons_health_checked, addonHealthAgeLabel(checked.checkedAt))
+            )
+        }
 
         // Action buttons stay pinned above the catalog list so they're always
         // reachable even with dozens of catalogs.
@@ -525,8 +550,9 @@ internal fun AddonDetails(
                     stringResource(R.string.addons_refresh)
                 },
                 icon = Icons.Filled.Refresh,
-                enabled = !refreshing,
-                onClick = onRefresh,
+                // Batch F: stay focusable while busy instead of evicting focus.
+                enabled = true,
+                onClick = { if (!refreshing) onRefresh() },
                 modifier = Modifier.weight(1f)
             )
         }
@@ -575,6 +601,16 @@ internal fun AddonDetails(
  * B6: a manifest URL can embed credentials, so it is masked until the viewer
  * explicitly reveals it.
  */
+internal fun addonHealthAgeLabel(checkedAt: Long, now: Long = System.currentTimeMillis()): String {
+    val age = (now - checkedAt).coerceAtLeast(0L) / 1000L
+    return when {
+        age < 60L -> "${age}s"
+        age < 3600L -> "${age / 60L}m"
+        age < 86_400L -> "${age / 3600L}h"
+        else -> "${age / 86_400L}d"
+    }
+}
+
 internal fun maskManifestUrl(url: String): String {
     val scheme = url.substringBefore("://", "")
     return if (scheme.isNotEmpty()) "$scheme://••••••••" else "••••••••"
@@ -799,6 +835,11 @@ internal fun FilterAddonsDialog(
     onClear: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val filterFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        runCatching { filterFocus.requestFocus() }
+    }
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -821,7 +862,8 @@ internal fun FilterAddonsDialog(
             UrlField(
                 query,
                 onQueryChange,
-                stringResource(R.string.addons_filter_field_placeholder)
+                stringResource(R.string.addons_filter_field_placeholder),
+                focusRequester = filterFocus
             )
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),

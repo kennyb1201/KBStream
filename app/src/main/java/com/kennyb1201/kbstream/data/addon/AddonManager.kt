@@ -658,16 +658,8 @@ val catalogOrderVersion: StateFlow<Int> = _catalogOrderVersion.asStateFlow()
         // Cross-device sync: push the full addon set (small JSON blob) under
         // the SAME profile it was just written for, stamped with the
         // configuration's edit time.
-        com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext?.let { appContext ->
-            com.kennyb1201.kbstream.data.sync.SupabaseSync.enqueuePrefs(
-                appContext,
-                com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder.KEY_ADDONS,
-                com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder.buildAddons(
-                    json,
-                    store.getLong(KEY_CONFIG_EDITED_AT, 0L)
-                ),
-                profileId
-            )
+        AppContextHolder.appContext?.let { appContext ->
+            enqueueAddonsConfigPublish(context, appContext, profileId, json, store.getLong(KEY_CONFIG_EDITED_AT, 0L))
         }
         }
     }
@@ -1583,12 +1575,14 @@ val catalogOrderVersion: StateFlow<Int> = _catalogOrderVersion.asStateFlow()
             runCatchingCancellable {
                 repository.fetchManifest(addon.manifestUrl)
             }.getOrElse { error ->
+                AddonRefreshDiagnostics.recordFailure(error)
                 Log.w(TAG_AUTO_UPDATE, "refresh failed for ${addon.id}: ${error.message}")
                 return PassOutcome.FAILED
             }
 
         // Batch D6: unusable/empty capability data keeps the last-good manifest.
         if (manifest.resources.isEmpty() && manifest.catalogs.isEmpty()) {
+            AddonRefreshDiagnostics.record("invalid")
             Log.w(TAG_AUTO_UPDATE, "unusable manifest kept last-good for ${addon.id}")
             return PassOutcome.FAILED
         }
@@ -1715,14 +1709,12 @@ val catalogOrderVersion: StateFlow<Int> = _catalogOrderVersion.asStateFlow()
             // on the other siblings too.
             if (incoming != null && filtered != null && filtered.size != incoming.size) {
                 AppContextHolder.appContext?.let { appContext ->
-                    com.kennyb1201.kbstream.data.sync.SupabaseSync.enqueuePrefs(
+                    enqueueAddonsConfigPublish(
+                        context,
                         appContext,
-                        com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder.KEY_ADDONS,
-                        com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder.buildAddons(
-                            effectiveJson,
-                            remoteEditedAt
-                        ),
-                        profileId
+                        profileId,
+                        effectiveJson,
+                        remoteEditedAt
                     )
                 }
             }
@@ -1934,14 +1926,12 @@ val catalogOrderVersion: StateFlow<Int> = _catalogOrderVersion.asStateFlow()
             _installedAddons.value = parsed
             _catalogOrderVersion.value += 1
             AppContextHolder.appContext?.let { appContext ->
-                com.kennyb1201.kbstream.data.sync.SupabaseSync.enqueuePrefs(
+                enqueueAddonsConfigPublish(
+                    context,
                     appContext,
-                    com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder.KEY_ADDONS,
-                    com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder.buildAddons(
-                        addonsJson,
-                        store.getLong(KEY_CONFIG_EDITED_AT, 0L)
-                    ),
-                    profileId
+                    profileId,
+                    addonsJson,
+                    store.getLong(KEY_CONFIG_EDITED_AT, 0L)
                 )
             }
             return true
@@ -1949,11 +1939,81 @@ val catalogOrderVersion: StateFlow<Int> = _catalogOrderVersion.asStateFlow()
     }
 
     /**
+     * Batch D5: an add-on edit made while the secret ring is locked is not
+     * stranded. The secret row itself is never queued while locked (F1); only
+     * the profile id is remembered, and [flushPendingAddonsPublish] re-enqueues
+     * the current sealed payload once the ring unlocks.
+     */
+    private fun enqueueAddonsConfigPublish(
+        context: Context,
+        appContext: Context,
+        profileId: String?,
+        json: String,
+        editedAt: Long
+    ) {
+        val sync = com.kennyb1201.kbstream.data.sync.SupabaseSync
+        if (!sync.isSignedIn()) return
+        if (!com.kennyb1201.kbstream.data.sync.secret.SyncSecretBlobs.canPublishSecret()) {
+            pendingAddonsPrefs(context).edit()
+                .putStringSet(
+                    KEY_PENDING_ADDONS_PROFILES,
+                    pendingAddonsPrefs(context)
+                        .getStringSet(KEY_PENDING_ADDONS_PROFILES, emptySet()).orEmpty() +
+                        (profileId ?: "default")
+                )
+                .apply()
+            return
+        }
+        sync.enqueuePrefs(
+            appContext,
+            com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder.KEY_ADDONS,
+            com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder.buildAddons(json, editedAt),
+            profileId
+        )
+    }
+
+    /** Called by sync after an unlock; queues every add-on profile held back. */
+    fun flushPendingAddonsPublish(context: Context) {
+        val sync = com.kennyb1201.kbstream.data.sync.SupabaseSync
+        if (!sync.isSignedIn() ||
+            !com.kennyb1201.kbstream.data.sync.secret.SyncSecretBlobs.canPublishSecret()
+        ) return
+        val prefs = pendingAddonsPrefs(context)
+        val pending = prefs.getStringSet(KEY_PENDING_ADDONS_PROFILES, emptySet()).orEmpty().toSet()
+        if (pending.isEmpty()) return
+        pending.forEach { profileKey ->
+            val profileId = profileKey.takeIf { it != "default" }
+            val store = addonPrefs(profileId)
+            val json = store.getString(KEY, null) ?: return@forEach
+            sync.enqueuePrefs(
+                context.applicationContext,
+                com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder.KEY_ADDONS,
+                com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder.buildAddons(
+                    json,
+                    store.getLong(KEY_CONFIG_EDITED_AT, 0L)
+                ),
+                profileId
+            )
+        }
+        prefs.edit().putStringSet(KEY_PENDING_ADDONS_PROFILES, emptySet()).apply()
+    }
+
+    private fun pendingAddonsPrefs(context: Context) =
+        context.applicationContext.getSharedPreferences(
+            PENDING_ADDONS_PREFS,
+            Context.MODE_PRIVATE
+        )
+
+    /**
      * The active profile's catalog-configuration edit stamp, or 0 when this
      * device has no deliberate configuration to share.
      */
     fun addonsConfigEditedAt(): Long =
         addonPrefs(activeStoreProfileId()).getLong(KEY_CONFIG_EDITED_AT, 0L)
+
+    /** Batch H5: age source for diagnostics; 0 when no pass has reached a host. */
+    fun lastAutoRefreshAt(): Long =
+        addonPrefs(activeStoreProfileId()).getLong(LAST_AUTO_REFRESH_KEY, 0L)
 
     /** Edit stamp of the account copy this device last adopted (0 if never). */
     fun addonsConfigCloudAt(): Long =
@@ -2029,6 +2089,9 @@ val catalogOrderVersion: StateFlow<Int> = _catalogOrderVersion.asStateFlow()
         /** Batch D1: removed manifest URLs that a stale refresh/sync may not resurrect. */
         private const val KEY_REMOVED_TOMBSTONES =
             "removed_addon_urls"
+
+        private const val PENDING_ADDONS_PREFS = "sync_pending_addons_publish"
+        private const val KEY_PENDING_ADDONS_PROFILES = "profiles"
 
         // Shadow keys holding the sync bookkeeping for the catalog
         // configuration in [KEY]. Never user data, never published:

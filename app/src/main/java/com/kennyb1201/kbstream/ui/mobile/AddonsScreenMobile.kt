@@ -149,12 +149,16 @@ internal fun mobileAddonRows(
 /** The STATUS line in the sheet, worded exactly as the TV panel words it. */
 internal fun mobileAddonStatusLine(
     addon: InstalledAddon,
-    health: AddonsViewModel.AddonHealth?
+    health: AddonsViewModel.AddonHealth?,
+    context: android.content.Context? = null
 ): String = when {
-    !addon.enabled -> "DISABLED — kept installed, not used anywhere"
-    health == null -> "Unknown — CHECK HEALTH to verify"
-    health.healthy -> "Online"
-    else -> "Offline"
+    !addon.enabled -> context?.getString(R.string.addons_status_disabled)
+        ?: "DISABLED — kept installed, not used anywhere"
+    health == null -> context?.getString(R.string.addons_status_unknown)
+        ?: "Unknown — CHECK HEALTH to verify"
+    health.healthy -> context?.getString(R.string.addons_status_online) ?: "Online"
+    health.timedOut -> context?.getString(R.string.addons_status_timeout) ?: "Offline"
+    else -> context?.getString(R.string.addons_status_offline) ?: "Offline"
 }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -176,6 +180,10 @@ fun AddonsScreenMobile(
     val activeProfile by ProfileManager.activeProfile.collectAsStateWithLifecycle()
     val profileLocked = com.kennyb1201.kbstream.data.addon.AddonsGuard.hidden(activeProfile)
     val readOnly = com.kennyb1201.kbstream.data.addon.AddonsGuard.viewOnly(activeProfile)
+    val keyRingState by com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing.stateFlow
+        .collectAsStateWithLifecycle()
+    val ringLocked = com.kennyb1201.kbstream.data.sync.SupabaseSync.isSignedIn() &&
+        keyRingState != com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing.State.UNLOCKED
 
     if (profileLocked) {
         MobileTheme {
@@ -385,6 +393,14 @@ fun AddonsScreenMobile(
                 Text(
                     text = stringResource(R.string.addons_view_only_banner),
                     color = KBAccent,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+            }
+            if (ringLocked) {
+                Text(
+                    text = stringResource(R.string.addons_ring_locked),
+                    color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(bottom = 8.dp)
                 )
@@ -936,8 +952,19 @@ private fun LazyListScope.addonSheetItems(
     item(key = "detail-status") {
         AddonDetailLine(
             label = stringResource(R.string.addons_detail_status),
-            value = mobileAddonStatusLine(addon, health)
+            value = mobileAddonStatusLine(addon, health, LocalContext.current)
         )
+    }
+    health?.let { checked ->
+        item(key = "detail-health-age") {
+            AddonDetailLine(
+                label = stringResource(R.string.addons_health_age_label),
+                value = stringResource(
+                    R.string.addons_health_checked,
+                    com.kennyb1201.kbstream.ui.addons.addonHealthAgeLabel(checked.checkedAt)
+                )
+            )
+        }
     }
 
     item(key = "manifest-label") {

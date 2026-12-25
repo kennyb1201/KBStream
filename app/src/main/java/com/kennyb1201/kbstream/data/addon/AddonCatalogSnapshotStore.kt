@@ -31,6 +31,9 @@ internal object AddonCatalogSnapshotStore {
 
     private const val TAG = "ADDON_CATALOG_SNAPSHOT"
 
+    /** Batch H3: cache entries are byte-bounded as well as count-bounded. */
+    private const val MAX_SNAPSHOT_BYTES = 2 * 1024 * 1024
+
     /** One catalog page as it was served, with the stamp it was cached at. */
     @JsonClass(generateAdapter = true)
     internal data class CatalogSnapshot(
@@ -61,7 +64,7 @@ internal object AddonCatalogSnapshotStore {
         val file =
             fileIn(dir, cacheKey)
 
-        if (!file.isFile) {
+        if (!file.isFile || file.length() > MAX_SNAPSHOT_BYTES) {
             return null
         }
 
@@ -101,14 +104,17 @@ internal object AddonCatalogSnapshotStore {
             File(dir, "${target.name}.tmp")
 
         runCatching {
-            temp.writeText(
-                adapter.toJson(
-                    CatalogSnapshot(
-                        cachedAtMs = cachedAtMs,
-                        metas = metas
-                    )
+            val text = adapter.toJson(
+                CatalogSnapshot(
+                    cachedAtMs = cachedAtMs,
+                    metas = metas
                 )
             )
+            if (text.toByteArray(Charsets.UTF_8).size > MAX_SNAPSHOT_BYTES) {
+                Log.w(TAG, "snapshot over byte cap, not saved: $cacheKey")
+                return@runCatching
+            }
+            temp.writeText(text)
 
             if (!temp.renameTo(target)) {
                 temp.delete()

@@ -226,15 +226,15 @@ class AddonsDeepDiveContractTest {
         assertTrue(
             "the message is derived from what was STORED, not from the press",
             draft.contains("if (stored.none { it.id == saved.id })") &&
-                draft.contains("is the catalog limit")
+                draft.contains("addons_builder_limit")
         )
         assertTrue(
             "and the draft is kept, so the rules just set are not lost",
-            draft.indexOf("is the catalog limit") < draft.indexOf("_draft.value = null")
+            draft.indexOf("addons_builder_limit") < draft.indexOf("_draft.value = null")
         )
         assertTrue(
             "the success line is still there for the case that actually stored it",
-            draft.contains("added to Home")
+            draft.contains("addons_builder_added")
         )
     }
 

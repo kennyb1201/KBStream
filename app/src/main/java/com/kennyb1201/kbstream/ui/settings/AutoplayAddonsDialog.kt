@@ -86,7 +86,10 @@ internal fun AutoplayAddonsDialog(onDismiss: () -> Unit) {
     val tv = FormFactor.isTv
     val activeProfile = com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile
         .collectAsStateWithLifecycle().value
-    if (com.kennyb1201.kbstream.data.addon.AddonsGuard.viewOnly(activeProfile)) {
+    val addonsHidden = com.kennyb1201.kbstream.data.addon.AddonsGuard.hidden(activeProfile)
+    if (addonsHidden ||
+        com.kennyb1201.kbstream.data.addon.AddonsGuard.viewOnly(activeProfile)
+    ) {
         Dialog(onDismissRequest = onDismiss) {
             Column(
                 modifier = Modifier
@@ -100,7 +103,10 @@ internal fun AutoplayAddonsDialog(onDismiss: () -> Unit) {
                     style = MaterialTheme.typography.headlineSmall
                 )
                 Text(
-                    text = stringResource(R.string.addons_view_only_banner),
+                    text = stringResource(
+                        if (addonsHidden) R.string.profile_edit_parent_pin_needed
+                        else R.string.addons_view_only_banner
+                    ),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(top = 8.dp)

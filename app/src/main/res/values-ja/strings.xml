@@ -3051,4 +3051,42 @@
     <string name="addons_copy_pin_error">PINが正しくありません。</string>
     <string name="addons_health_checked">%1$s 前に確認</string>
     <string name="addons_add_failed">アドオンを追加できませんでした。</string>
+    <string name="addons_enter_manifest_url">マニフェストURLを入力してください。</string>
+    <string name="addons_invalid_manifest_url">このURLはStremioアドオンのマニフェストではありません（リソースまたはカタログが見つかりません）。</string>
+    <string name="addons_updated">更新しました: %1$s</string>
+    <string name="addons_added">追加しました: %1$s</string>
+    <string name="addons_already_installed">インストール済み</string>
+    <string name="addons_removed">アドオンを削除しました</string>
+    <string name="addons_name_saved">名前を保存しました</string>
+    <string name="addons_enabled_status">アドオンを有効にしました</string>
+    <string name="addons_disabled_status">アドオンを無効にしました</string>
+    <string name="addons_all_catalogs_shown">すべてのカタログを表示</string>
+    <string name="addons_all_catalogs_hidden">すべてのカタログを非表示</string>
+    <string name="addons_catalog_saved">カタログ設定を保存しました</string>
+    <string name="addons_catalog_renamed">カタログ名を変更しました</string>
+    <string name="addons_manifest_name_restored">マニフェスト名を復元しました</string>
+    <string name="addons_refresh_none">アドオンを更新できませんでした</string>
+    <string name="addons_refresh_invalid">マニフェストはStremioアドオンのようではありません（リソースまたはカタログがありません）。保存済みの設定を保持しました。</string>
+    <string name="addons_refreshed_one_catalog">%1$s · 新しいカタログ %2$d件</string>
+    <string name="addons_refreshed_many_catalogs">%1$s · 新しいカタログ %2$d件</string>
+    <string name="addons_refreshed_no_changes">%1$s · カタログの変更なし</string>
+    <string name="addons_refreshed_partial">%1$d件更新、%2$d件失敗</string>
+    <string name="addons_status_timeout">タイムアウト</string>
+    <plurals name="addons_refreshed_all"><item quantity="other">%d件のアドオンを更新しました</item></plurals>
+    <plurals name="addons_refreshed_new_catalogs"><item quantity="other">新しいカタログ +%d件</item></plurals>
+    <string name="addons_builder_name_first">先にカタログの名前を入力してください</string>
+    <string name="addons_builder_unreadable">保存できませんでした — このデバイスで作成済みカタログを読み込めませんでした</string>
+    <string name="addons_builder_limit">保存できませんでした — カタログの上限は %1$d 件です</string>
+    <string name="addons_builder_added">"%1$s" をホームに追加しました</string>
+    <string name="addons_builder_updated">"%1$s" を更新しました</string>
+    <string name="addons_builder_removed">"%1$s" を削除しました</string>
+    <string name="addons_builder_preview_unavailable">現在プレビューを利用できません</string>
+    <string name="addons_builder_no_matches">このルールに一致するタイトルはありません</string>
+    <string name="addons_builder_english_only">このルールに一致する英語タイトルはありません。設定の英語のみのブラウズフィルターが有効で、ホームもこの列の英語以外のタイトルを同じように除外します。表示するにはフィルターをオフにしてください。</string>
+    <string name="addons_health_age_label">最終確認</string>
+    <string name="addons_a11y_enabled">有効</string>
+    <string name="addons_a11y_disabled">無効</string>
+    <string name="addons_a11y_online">オンライン</string>
+    <string name="addons_a11y_offline">オフライン</string>
+    <string name="addons_a11y_timeout">タイムアウト</string>
 </resources>

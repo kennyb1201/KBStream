@@ -79,6 +79,9 @@ class CatalogBuilderViewModel @Inject constructor(
         val message: String? = null
     )
 
+    private fun str(resId: Int, vararg args: Any): String =
+        getApplication<Application>().getString(resId, *args)
+
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
 
@@ -222,7 +225,7 @@ class CatalogBuilderViewModel @Inject constructor(
     fun saveDraft() {
         val catalog = _draft.value ?: return
         if (!isSaveableCatalog(catalog)) {
-            _message.value = "Give the catalog a name first"
+            _message.value = str(com.kennyb1201.kbstream.R.string.addons_builder_name_first)
             return
         }
         val context = getApplication<Application>()
@@ -231,8 +234,7 @@ class CatalogBuilderViewModel @Inject constructor(
         // that to the account - so the builder says what happened instead (the
         // store refuses the write for the same reason; see CustomCatalogStore).
         if (CustomCatalogStore.isBlobUnreadable(context)) {
-            _message.value =
-                "Not saved — your built catalogs could not be read on this device"
+            _message.value = str(com.kennyb1201.kbstream.R.string.addons_builder_unreadable)
             return
         }
         val saved = catalog.copy(name = catalog.name.trim())
@@ -242,7 +244,7 @@ class CatalogBuilderViewModel @Inject constructor(
         // one dropped - while the line below used to report "added to Home".
         // The stored list is the answer, so the message is derived from it.
         if (stored.none { it.id == saved.id }) {
-            _message.value = "Not saved — $MAX_CUSTOM_CATALOGS is the catalog limit"
+            _message.value = str(com.kennyb1201.kbstream.R.string.addons_builder_limit, MAX_CUSTOM_CATALOGS)
             // The draft stays open: the name and every rule just set are still
             // there to keep once one of the others is deleted.
             return
@@ -252,11 +254,11 @@ class CatalogBuilderViewModel @Inject constructor(
         resetPreview()
         resetKeywords()
         resetPeople()
-        _message.value = if (_isNewDraft.value) {
-            "\"${saved.name}\" added to Home"
-        } else {
-            "\"${saved.name}\" updated"
-        }
+        _message.value = str(
+            if (_isNewDraft.value) com.kennyb1201.kbstream.R.string.addons_builder_added
+            else com.kennyb1201.kbstream.R.string.addons_builder_updated,
+            saved.name
+        )
         _isNewDraft.value = false
     }
 
@@ -268,7 +270,7 @@ class CatalogBuilderViewModel @Inject constructor(
             resetPreview()
         }
         refresh()
-        _message.value = "Removed \"$name\""
+        _message.value = str(com.kennyb1201.kbstream.R.string.addons_builder_removed, name)
     }
 
     fun move(id: String, delta: Int) {
@@ -366,14 +368,15 @@ class CatalogBuilderViewModel @Inject constructor(
             }
 
             _preview.value = when {
-                items == null -> PreviewState(message = "Preview unavailable right now")
+                items == null -> PreviewState(
+                    message = str(com.kennyb1201.kbstream.R.string.addons_builder_preview_unavailable)
+                )
                 metas.isNotEmpty() -> PreviewState(items = metas)
-                items.isEmpty() -> PreviewState(message = "No titles match these rules")
+                items.isEmpty() -> PreviewState(
+                    message = str(com.kennyb1201.kbstream.R.string.addons_builder_no_matches)
+                )
                 else -> PreviewState(
-                    message = "No English titles match these rules. Settings' " +
-                        "English-only browse filter is on, and Home drops " +
-                        "this rail's non-English titles the same way - turn " +
-                        "it off to see them."
+                    message = str(com.kennyb1201.kbstream.R.string.addons_builder_english_only)
                 )
             }
         }

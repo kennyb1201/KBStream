@@ -627,8 +627,8 @@ class CatalogBuilderContractTest {
         )
         assertTrue(
             "with something said about empty and failed results",
-            screen.contains("\"No titles match these rules\"") ||
-                vm.contains("\"No titles match these rules\"")
+            screen.contains("addons_builder_no_matches") ||
+                vm.contains("addons_builder_no_matches")
         )
     }
 
@@ -775,7 +775,7 @@ class CatalogBuilderContractTest {
         )
         assertTrue(
             "a row emptied BY that pass has to say so, not read as no results",
-            vm.contains("No English titles match these rules")
+            vm.contains("addons_builder_english_only")
         )
     }
 }

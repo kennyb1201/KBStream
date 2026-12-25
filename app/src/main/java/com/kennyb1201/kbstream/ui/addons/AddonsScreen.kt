@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -138,6 +139,10 @@ fun AddonsScreen(
     val activeProfileId = activeProfile?.id
     val profileLocked = com.kennyb1201.kbstream.data.addon.AddonsGuard.hidden(activeProfile)
     val profileViewOnly = com.kennyb1201.kbstream.data.addon.AddonsGuard.viewOnly(activeProfile)
+    val keyRingState by com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing.stateFlow
+        .collectAsStateWithLifecycle()
+    val ringLocked = com.kennyb1201.kbstream.data.sync.SupabaseSync.isSignedIn() &&
+        keyRingState != com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing.State.UNLOCKED
     var parentUnlocked by remember(activeProfileId) { mutableStateOf(false) }
     val readOnly = profileViewOnly && !parentUnlocked
     var matchingPin by remember(activeProfileId) { mutableStateOf("") }
@@ -192,6 +197,9 @@ fun AddonsScreen(
     var renameBuiltinHasOverride by remember { mutableStateOf(false) }
 
     val selectedAddon = addons.firstOrNull { it.manifestUrl == selectedUrl }
+    val firstRowFocusRequester = remember { FocusRequester() }
+    var initialRowFocusDone by remember { mutableStateOf(false) }
+    var pendingRightFocusUrl by remember { mutableStateOf<String?>(null) }
 
     val filteredAddons = remember(addons, filterQuery) {
         val q = filterQuery.trim().lowercase()
@@ -215,6 +223,25 @@ fun AddonsScreen(
     // action button (UP), never the top-bar REFRESH ALL: with a tall detail
     // panel the spatial search used to find the top bar as "nearest right".
     val firstActionFocusRequester = remember { FocusRequester() }
+
+    // Batch F: entry focus lands on the first row, and Right from any row moves
+    // to that row's own actions after selection updates.
+    LaunchedEffect(addons, filteredAddons) {
+        if (!initialRowFocusDone && filteredAddons.isNotEmpty()) {
+            withFrameNanos { }
+            runCatching { firstRowFocusRequester.requestFocus() }
+            initialRowFocusDone = true
+        }
+    }
+    LaunchedEffect(pendingRightFocusUrl, selectedAddon?.manifestUrl) {
+        val target = pendingRightFocusUrl
+        if (target != null && selectedAddon?.manifestUrl == target) {
+            withFrameNanos { }
+            runCatching { firstActionFocusRequester.requestFocus() }
+                .onFailure { focusManager.moveFocus(FocusDirection.Right) }
+            pendingRightFocusUrl = null
+        }
+    }
     val focusManager = LocalFocusManager.current
 
     // Addons Batch A: the lock checks the destination, not only the doors.
@@ -405,6 +432,14 @@ fun AddonsScreen(
                     modifier = Modifier.padding(bottom = 8.dp)
                 )
             }
+            if (ringLocked) {
+                Text(
+                    text = stringResource(R.string.addons_ring_locked),
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+            }
 
             if (addons.isEmpty()) {
                 EmptyAddons(
@@ -459,17 +494,19 @@ fun AddonsScreen(
                                         addon = addon,
                                         health = health[addon.manifestUrl],
                                         selected = addon.manifestUrl == selectedUrl,
+                                        modifier = if (
+                                            addon.manifestUrl == filteredAddons.firstOrNull()?.manifestUrl
+                                        ) {
+                                            Modifier.focusRequester(firstRowFocusRequester)
+                                        } else {
+                                            Modifier
+                                        },
                                         onRight = {
-                                            // Deterministic Right: straight to the
-                                            // detail panel's first action button.
-                                            runCatching {
-                                                firstActionFocusRequester.requestFocus()
-                                            }.onFailure {
-                                                // Panel not composed (shouldn't happen
-                                                // with a selected addon) — fall back to
-                                                // normal spatial navigation.
-                                                focusManager.moveFocus(FocusDirection.Right)
-                                            }
+                                            // Batch F: select THIS row, then focus its own
+                                            // first action (never a previous addon's).
+                                            selectedUrl = addon.manifestUrl
+                                            renameText = addon.customName ?: addon.name
+                                            pendingRightFocusUrl = addon.manifestUrl
                                         },
                                         onClick = {
                                             selectedUrl = addon.manifestUrl
@@ -1196,6 +1233,7 @@ private fun ConfirmRemoveDialog(
             )
             val cancelFocus = remember { FocusRequester() }
             LaunchedEffect(Unit) {
+                withFrameNanos { }
                 runCatching { cancelFocus.requestFocus() }
             }
             Row(

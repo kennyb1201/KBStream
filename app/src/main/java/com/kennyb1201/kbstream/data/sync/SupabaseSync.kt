@@ -3063,6 +3063,15 @@ object SupabaseSync {
     }
 
     private suspend fun pushAllNow(context: Context) {
+        // Batch D5: add-on edits made while the ring was locked publish now.
+        if (isSignedIn() &&
+            com.kennyb1201.kbstream.data.sync.secret.SyncSecretBlobs.canPublishSecret()
+        ) {
+            runCatching {
+                com.kennyb1201.kbstream.data.addon.AddonManager.getInstance(context)
+                    .flushPendingAddonsPublish(context)
+            }
+        }
         // The pushes answer whether they RAN, exactly like the four pulls above.
         // Stamping unconditionally made "Sync now" (and a full resync) report a
         // fresh sync after a run in which the client was gone and every push

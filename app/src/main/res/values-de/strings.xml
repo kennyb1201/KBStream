@@ -3075,4 +3075,42 @@
     <string name="addons_copy_pin_error">Die PIN ist falsch.</string>
     <string name="addons_health_checked">Vor %1$s geprüft</string>
     <string name="addons_add_failed">Add-on konnte nicht hinzugefügt werden.</string>
+    <string name="addons_enter_manifest_url">Gib eine Manifest-URL ein.</string>
+    <string name="addons_invalid_manifest_url">Diese URL sieht nicht wie ein Stremio-Add-on-Manifest aus (keine Ressourcen oder Kataloge gefunden).</string>
+    <string name="addons_updated">Aktualisiert: %1$s</string>
+    <string name="addons_added">Hinzugefügt: %1$s</string>
+    <string name="addons_already_installed">Bereits installiert</string>
+    <string name="addons_removed">Add-on entfernt</string>
+    <string name="addons_name_saved">Name gespeichert</string>
+    <string name="addons_enabled_status">Add-on aktiviert</string>
+    <string name="addons_disabled_status">Add-on deaktiviert</string>
+    <string name="addons_all_catalogs_shown">Alle Kataloge sichtbar</string>
+    <string name="addons_all_catalogs_hidden">Alle Kataloge ausgeblendet</string>
+    <string name="addons_catalog_saved">Katalogeinstellung gespeichert</string>
+    <string name="addons_catalog_renamed">Katalog umbenannt</string>
+    <string name="addons_manifest_name_restored">Manifestname wiederhergestellt</string>
+    <string name="addons_refresh_none">Kein Add-on konnte aktualisiert werden</string>
+    <string name="addons_refresh_invalid">Das Manifest sieht nicht wie ein Stremio-Add-on aus (keine Ressourcen oder Kataloge) — die gespeicherte Konfiguration blieb erhalten.</string>
+    <string name="addons_refreshed_one_catalog">%1$s · %2$d neuer Katalog</string>
+    <string name="addons_refreshed_many_catalogs">%1$s · %2$d neue Kataloge</string>
+    <string name="addons_refreshed_no_changes">%1$s · keine Katalogänderungen</string>
+    <string name="addons_refreshed_partial">%1$d aktualisiert; %2$d fehlgeschlagen</string>
+    <string name="addons_status_timeout">Zeitüberschreitung</string>
+    <plurals name="addons_refreshed_all"><item quantity="one">%d Add-on aktualisiert</item><item quantity="other">%d Add-ons aktualisiert</item></plurals>
+    <plurals name="addons_refreshed_new_catalogs"><item quantity="one">+%d neuer Katalog</item><item quantity="other">+%d neue Kataloge</item></plurals>
+    <string name="addons_builder_name_first">Gib dem Katalog zuerst einen Namen</string>
+    <string name="addons_builder_unreadable">Nicht gespeichert — deine erstellten Kataloge konnten auf diesem Gerät nicht gelesen werden</string>
+    <string name="addons_builder_limit">Nicht gespeichert — %1$d ist die Katalog-Grenze</string>
+    <string name="addons_builder_added">"%1$s" wurde zu Start hinzugefügt</string>
+    <string name="addons_builder_updated">"%1$s" aktualisiert</string>
+    <string name="addons_builder_removed">"%1$s" entfernt</string>
+    <string name="addons_builder_preview_unavailable">Vorschau gerade nicht verfügbar</string>
+    <string name="addons_builder_no_matches">Keine Titel passen zu diesen Regeln</string>
+    <string name="addons_builder_english_only">Keine englischen Titel passen zu diesen Regeln. Der Englisch-Filter in den Einstellungen ist aktiv und Start blendet nicht-englische Titel dieser Zeile genauso aus; schalte ihn aus, um sie zu sehen.</string>
+    <string name="addons_health_age_label">Zuletzt geprüft</string>
+    <string name="addons_a11y_enabled">aktiviert</string>
+    <string name="addons_a11y_disabled">deaktiviert</string>
+    <string name="addons_a11y_online">online</string>
+    <string name="addons_a11y_offline">offline</string>
+    <string name="addons_a11y_timeout">Zeitüberschreitung</string>
 </resources>

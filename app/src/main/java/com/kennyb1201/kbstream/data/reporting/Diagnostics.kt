@@ -2121,9 +2121,21 @@ object Diagnostics {
     }.getOrDefault(false)
 
     private fun addonLine(context: Context): String {
-        val count = runCatching { AddonManager(context).getInstalledAddons().size }
-            .getOrElse { -1 }
-        return "addons: $count installed"
+        val manager = runCatching { AddonManager(context) }.getOrNull()
+        val addons = runCatching { manager?.getInstalledAddons().orEmpty() }.getOrDefault(emptyList())
+        val enabled = addons.count { it.enabled }
+        val disabled = addons.size - enabled
+        val lastMs = runCatching { manager?.lastAutoRefreshAt() ?: 0L }.getOrDefault(0L)
+        val age = if (lastMs > 0L) {
+            "${((System.currentTimeMillis() - lastMs) / 60_000L).coerceAtLeast(0L)}m"
+        } else {
+            "never"
+        }
+        // Batch H5: counts by state, refresh age, failure classes — names and
+        // counts only, never manifest URLs.
+        return "addons: ${addons.size} installed enabled=$enabled disabled=$disabled " +
+            "lastRefreshAge=$age " +
+            com.kennyb1201.kbstream.data.addon.AddonRefreshDiagnostics.line()
     }
 
     private fun appendRecentErrors(report: DiagnosticsSections) {

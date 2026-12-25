@@ -142,8 +142,13 @@ class AddonsViewModel @Inject constructor(
     /** Health of every installed add-on (manifest reachable + usable). */
     data class AddonHealth(
         val healthy: Boolean,
-        val checkedAt: Long
+        val checkedAt: Long,
+        /** Batch E: distinguish a timeout from an unreachable add-on. */
+        val timedOut: Boolean = false
     )
+
+    private fun str(resId: Int, vararg args: Any): String =
+        getApplication<Application>().getString(resId, *args)
 
     private val _health = MutableStateFlow<Map<String, AddonHealth>>(emptyMap())
     val health: StateFlow<Map<String, AddonHealth>> = _health.asStateFlow()
@@ -230,11 +235,18 @@ class AddonsViewModel @Inject constructor(
                 coroutineScope {
                     addons.map { addon ->
                         async(Dispatchers.IO) {
-                            val healthy = runCatchingCancellable {
+                            val result = runCatchingCancellable {
                                 val manifest = repository.fetchManifest(addon.manifestUrl)
                                 manifest.resources.isNotEmpty() || manifest.catalogs.isNotEmpty()
-                            }.getOrDefault(false)
-                            addon.manifestUrl to AddonHealth(healthy = healthy, checkedAt = now)
+                            }
+                            val healthy = result.getOrDefault(false)
+                            val timedOut = !healthy &&
+                                result.exceptionOrNull() is java.net.SocketTimeoutException
+                            addon.manifestUrl to AddonHealth(
+                                healthy = healthy,
+                                checkedAt = now,
+                                timedOut = timedOut
+                            )
                         }
                     }.awaitAll().toMap()
                 }
@@ -697,7 +709,7 @@ class AddonsViewModel @Inject constructor(
         val cleanUrl = manifestUrl.trim()
 
         if (cleanUrl.isEmpty()) {
-            _error.value = "Enter a manifest URL."
+            _error.value = str(R.string.addons_enter_manifest_url)
             return
         }
         // Batch G: clear/private/localhost warn and require confirmation.
@@ -721,9 +733,7 @@ class AddonsViewModel @Inject constructor(
                 // Reject pages that aren't really Stremio add-ons (e.g. a
                 // website's PWA manifest) instead of storing an empty add-on.
                 if (!manifest.isUsableAddonManifest()) {
-                    _error.value =
-                        "That URL doesn't look like a Stremio add-on manifest " +
-                            "(no resources or catalogs found)."
+                    _error.value = str(R.string.addons_invalid_manifest_url)
                     return@launch
                 }
 
@@ -780,7 +790,7 @@ class AddonsViewModel @Inject constructor(
                     }
 
                     refresh()
-                    _status.value = "Updated ${installed.displayName}"
+                    _status.value = str(R.string.addons_updated, installed.displayName)
                     checkHealth()
                     return@launch
                 }
@@ -829,11 +839,11 @@ class AddonsViewModel @Inject constructor(
                 refresh()
 
                 _status.value = if (added) {
-                    "Added ${manifest.name}"
+                    str(R.string.addons_added, manifest.name)
                 } else {
                     // The race above: it is installed, so what the viewer
                     // wanted has happened either way.
-                    "Already installed"
+                    str(R.string.addons_already_installed)
                 }
                 checkHealth()
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -858,21 +868,21 @@ class AddonsViewModel @Inject constructor(
     fun removeAddon(id: String) {
         addonManager.removeAddon(id)
         refresh()
-        _status.value = "Add-on removed"
+        _status.value = str(R.string.addons_removed)
         checkHealth()
     }
 
     fun removeAddonAtManifest(manifestUrl: String) {
         addonManager.removeAddonAtManifest(manifestUrl)
         refresh()
-        _status.value = "Add-on removed"
+        _status.value = str(R.string.addons_removed)
         checkHealth()
     }
 
     fun renameAddon(id: String, newName: String) {
         addonManager.renameAddon(id, newName)
         refresh()
-        _status.value = "Name saved"
+        _status.value = str(R.string.addons_name_saved)
     }
 
     fun refreshManifestAtManifest(manifestUrl: String) {
@@ -883,20 +893,24 @@ class AddonsViewModel @Inject constructor(
     fun setAddonEnabled(id: String, enabled: Boolean) {
         addonManager.setAddonEnabled(id, enabled)
         refresh()
-        _status.value = if (enabled) "Add-on enabled" else "Add-on disabled"
+        _status.value = str(
+            if (enabled) R.string.addons_enabled_status else R.string.addons_disabled_status
+        )
         checkHealth()
     }
 
     fun renameAddonAtManifest(manifestUrl: String, newName: String) {
         addonManager.renameAddonAtManifest(manifestUrl, newName)
         refresh()
-        _status.value = "Name saved"
+        _status.value = str(R.string.addons_name_saved)
     }
 
     fun setAddonEnabledAtManifest(manifestUrl: String, enabled: Boolean) {
         addonManager.setAddonEnabledAtManifest(manifestUrl, enabled)
         refresh()
-        _status.value = if (enabled) "Add-on enabled" else "Add-on disabled"
+        _status.value = str(
+            if (enabled) R.string.addons_enabled_status else R.string.addons_disabled_status
+        )
         checkHealth()
     }
 
@@ -947,7 +961,9 @@ class AddonsViewModel @Inject constructor(
             }
         }
         refresh()
-        _status.value = if (showOnHome) "All catalogs shown" else "All catalogs hidden"
+        _status.value = str(
+            if (showOnHome) R.string.addons_all_catalogs_shown else R.string.addons_all_catalogs_hidden
+        )
     }
 
     /** Batch B3: toggle one rail on exactly the config at this manifest URL. */
@@ -1021,7 +1037,7 @@ class AddonsViewModel @Inject constructor(
                 )
             }
 
-        _status.value = "Catalog setting saved"
+        _status.value = str(R.string.addons_catalog_saved)
     }
 
     /**
@@ -1040,7 +1056,7 @@ class AddonsViewModel @Inject constructor(
             name
         )
         refresh()
-        _status.value = "Catalog renamed"
+        _status.value = str(R.string.addons_catalog_renamed)
     }
 
     fun renameCatalogAtManifest(
@@ -1051,7 +1067,7 @@ class AddonsViewModel @Inject constructor(
     ) {
         addonManager.setCatalogCustomNameAtManifest(manifestUrl, catalogType, catalogId, name)
         refresh()
-        _status.value = "Catalog renamed"
+        _status.value = str(R.string.addons_catalog_renamed)
     }
 
     fun clearCatalogNameAtManifest(
@@ -1061,7 +1077,7 @@ class AddonsViewModel @Inject constructor(
     ) {
         addonManager.setCatalogCustomNameAtManifest(manifestUrl, catalogType, catalogId, null)
         refresh()
-        _status.value = "Manifest name restored"
+        _status.value = str(R.string.addons_manifest_name_restored)
     }
 
     /**
@@ -1079,7 +1095,7 @@ class AddonsViewModel @Inject constructor(
             null
         )
         refresh()
-        _status.value = "Manifest name restored"
+        _status.value = str(R.string.addons_manifest_name_restored)
     }
 
     private fun moveCatalog(
@@ -1305,7 +1321,8 @@ class AddonsViewModel @Inject constructor(
                     if (manifest == null || !manifest.isUsableAddonManifest()) {
                         health[old.manifestUrl] = AddonHealth(
                             healthy = false,
-                            checkedAt = healthCheckedAt
+                            checkedAt = healthCheckedAt,
+                            timedOut = result.exceptionOrNull() is java.net.SocketTimeoutException
                         )
                         failureCount++
                         return@forEach
@@ -1328,20 +1345,26 @@ class AddonsViewModel @Inject constructor(
 
                 _status.value = when {
                     failureCount == 0 -> {
-                        val base =
-                            "Refreshed $successCount add-on${if (successCount == 1) "" else "s"}"
+                        val resources = getApplication<Application>().resources
+                        val base = resources.getQuantityString(
+                            R.plurals.addons_refreshed_all,
+                            successCount,
+                            successCount
+                        )
                         if (newCatalogTotal > 0) {
-                            "$base · +$newCatalogTotal new catalog${if (newCatalogTotal == 1) "" else "s"}"
+                            base + " · " + resources.getQuantityString(
+                                R.plurals.addons_refreshed_new_catalogs,
+                                newCatalogTotal,
+                                newCatalogTotal
+                            )
                         } else {
                             base
                         }
                     }
 
-                    successCount == 0 ->
-                        "Could not refresh any add-ons"
+                    successCount == 0 -> str(R.string.addons_refresh_none)
 
-                    else ->
-                        "Refreshed $successCount; $failureCount failed"
+                    else -> str(R.string.addons_refreshed_partial, successCount, failureCount)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 // Cancellation is not a failure: rethrow rather than reporting
@@ -1391,9 +1414,7 @@ class AddonsViewModel @Inject constructor(
                             checkedAt = System.currentTimeMillis()
                         )
                         )
-                    _error.value =
-                        "Manifest doesn't look like a Stremio add-on " +
-                            "(no resources or catalogs) — kept the saved config."
+                    _error.value = str(R.string.addons_refresh_invalid)
                     return@launch
                 }
 
@@ -1423,18 +1444,28 @@ class AddonsViewModel @Inject constructor(
                 refresh()
 
                 _status.value = when {
-                    newCatalogCount > 0 ->
-                        "Refreshed ${addon.displayName} · " +
-                            "$newCatalogCount new catalog${if (newCatalogCount == 1) "" else "s"}"
+                    newCatalogCount > 0 -> str(
+                        if (newCatalogCount == 1) R.string.addons_refreshed_one_catalog
+                        else R.string.addons_refreshed_many_catalogs,
+                        addon.displayName,
+                        newCatalogCount
+                    )
 
-                    else ->
-                        "Refreshed ${addon.displayName} · no catalog changes"
+                    else -> str(R.string.addons_refreshed_no_changes, addon.displayName)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 // Cancellation is not a failure: rethrow rather than reporting
                 // a refresh failure for a scope that was simply canceled.
                 throw e
             } catch (e: Exception) {
+                // Batch E/C: keep the failure class on the row (timeout vs down).
+                _health.value = _health.value + (
+                    addon.manifestUrl to AddonHealth(
+                        healthy = false,
+                        checkedAt = System.currentTimeMillis(),
+                        timedOut = e is java.net.SocketTimeoutException
+                    )
+                    )
                 _error.value = getApplication<Application>()
                     .getString(R.string.addons_refresh_failed)
             } finally {

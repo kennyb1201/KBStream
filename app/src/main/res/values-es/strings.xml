@@ -3075,4 +3075,42 @@
     <string name="addons_copy_pin_error">El PIN es incorrecto.</string>
     <string name="addons_health_checked">Comprobado hace %1$s</string>
     <string name="addons_add_failed">No se pudo añadir el complemento.</string>
+    <string name="addons_enter_manifest_url">Introduce una URL de manifiesto.</string>
+    <string name="addons_invalid_manifest_url">Esa URL no parece un manifiesto de complemento de Stremio (no se encontraron recursos ni catálogos).</string>
+    <string name="addons_updated">Actualizado: %1$s</string>
+    <string name="addons_added">Añadido: %1$s</string>
+    <string name="addons_already_installed">Ya instalado</string>
+    <string name="addons_removed">Complemento eliminado</string>
+    <string name="addons_name_saved">Nombre guardado</string>
+    <string name="addons_enabled_status">Complemento activado</string>
+    <string name="addons_disabled_status">Complemento desactivado</string>
+    <string name="addons_all_catalogs_shown">Todos los catálogos visibles</string>
+    <string name="addons_all_catalogs_hidden">Todos los catálogos ocultos</string>
+    <string name="addons_catalog_saved">Ajuste de catálogo guardado</string>
+    <string name="addons_catalog_renamed">Catálogo renombrado</string>
+    <string name="addons_manifest_name_restored">Nombre del manifiesto restaurado</string>
+    <string name="addons_refresh_none">No se pudo actualizar ningún complemento</string>
+    <string name="addons_refresh_invalid">El manifiesto no parece un complemento de Stremio (sin recursos ni catálogos); se conservó la configuración guardada.</string>
+    <string name="addons_refreshed_one_catalog">%1$s · %2$d catálogo nuevo</string>
+    <string name="addons_refreshed_many_catalogs">%1$s · %2$d catálogos nuevos</string>
+    <string name="addons_refreshed_no_changes">%1$s · sin cambios en catálogos</string>
+    <string name="addons_refreshed_partial">Actualizados %1$d; %2$d fallaron</string>
+    <string name="addons_status_timeout">Tiempo agotado</string>
+    <plurals name="addons_refreshed_all"><item quantity="one">%d complemento actualizado</item><item quantity="other">%d complementos actualizados</item></plurals>
+    <plurals name="addons_refreshed_new_catalogs"><item quantity="one">+%d catálogo nuevo</item><item quantity="other">+%d catálogos nuevos</item></plurals>
+    <string name="addons_builder_name_first">Primero ponle un nombre al catálogo</string>
+    <string name="addons_builder_unreadable">No guardado — no se pudieron leer tus catálogos creados en este dispositivo</string>
+    <string name="addons_builder_limit">No guardado — %1$d es el límite de catálogos</string>
+    <string name="addons_builder_added">"%1$s" añadido a Inicio</string>
+    <string name="addons_builder_updated">"%1$s" actualizado</string>
+    <string name="addons_builder_removed">Eliminado "%1$s"</string>
+    <string name="addons_builder_preview_unavailable">Vista previa no disponible ahora</string>
+    <string name="addons_builder_no_matches">Ningún título coincide con estas reglas</string>
+    <string name="addons_builder_english_only">Ningún título en inglés coincide con estas reglas. El filtro de exploración solo en inglés de Ajustes está activo y Inicio quita las demás películas y series de esta fila; desactívalo para verlos.</string>
+    <string name="addons_health_age_label">Última comprobación</string>
+    <string name="addons_a11y_enabled">activado</string>
+    <string name="addons_a11y_disabled">desactivado</string>
+    <string name="addons_a11y_online">en línea</string>
+    <string name="addons_a11y_offline">sin conexión</string>
+    <string name="addons_a11y_timeout">tiempo agotado</string>
 </resources>
