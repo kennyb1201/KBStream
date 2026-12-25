@@ -3759,7 +3759,10 @@ Log.d(
         val profile = com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value
         val forProfile =
             "${profile?.id}:${profile?.kidsMaxAge}:" +
-                AppLanguage.preferredContentLanguage(getApplication())
+                AppLanguage.preferredContentLanguage(getApplication()) + ":" +
+                // The language filter changes the pool, so toggling it must not
+                // reuse a feed loaded under the other setting (2026-12-25).
+                tmdbRepository.browseLanguage().orEmpty()
         if (!force &&
             _billboardTrendingDay.value.isNotEmpty() &&
             billboardTrendingFor == forProfile

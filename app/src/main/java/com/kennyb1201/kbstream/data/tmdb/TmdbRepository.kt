@@ -211,6 +211,21 @@ data class TmdbTitlePage(
  * and as a testable function it can be asserted directly instead of through a
  * repository that needs a Context to build.
  */
+/**
+ * The client-side browse-language predicate (2026-12-25).
+ *
+ * Off (null language) passes everything. On, a title whose original language is
+ * known to differ is dropped; a null (unknown) original is kept fail-open. This
+ * is the rule the guest rails use and the one trending-day now applies too.
+ */
+internal fun browseLanguageAllowsOriginal(
+    originalLanguage: String?,
+    browseLanguage: String?
+): Boolean =
+    browseLanguage == null ||
+        originalLanguage == null ||
+        originalLanguage.equals(browseLanguage, ignoreCase = true)
+
 internal fun TmdbDetail.railProjection(): TmdbDetail = copy(
     credits = null,
     videos = null,
@@ -3700,17 +3715,42 @@ class TmdbRepository private constructor(context: Context) :
             if (isTv) api.getTrendingTvDayDiscover(apiKey, page).results
             else api.getTrendingMoviesDayDiscover(apiKey, page).results
         }.getOrNull() ?: return null
-        val kept =
-            if (kidsMaxAge() == null) {
+        // 2026-12-25: trending has no with_original_language parameter, so the
+        // same client-side rule the guest rails use applies here: drop a title
+        // that positively names a different original language, keep null
+        // (unknown) originals fail-open. Off (null) returns the raw rows.
+        val language = browseLanguage()
+        val languageRows =
+            if (language == null) {
                 rows
             } else {
-                kidsFilter(rows) { row -> row.id to if (isTv) "tv" else "movie" }
+                rows.filter { row ->
+                    browseLanguageAllowsOriginal(row.originalLanguage, language)
+                }
             }
-        return TrendingDayPage(fetched = rows.size, kept = kept)
+        val droppedForeign = rows.size - languageRows.size
+        val kept =
+            if (kidsMaxAge() == null) {
+                languageRows
+            } else {
+                kidsFilter(languageRows) { row -> row.id to if (isTv) "tv" else "movie" }
+            }
+        return TrendingDayPage(
+            fetched = rows.size,
+            kept = kept,
+            droppedForeign = droppedForeign
+        )
     }
 
-    /** One trending-day page: what TMDB returned, and what survived the ceiling. */
-    data class TrendingDayPage(val fetched: Int, val kept: List<TmdbDiscoverItem>)
+    /**
+     * One trending-day page: what TMDB returned, what survived the ceiling and
+     * language filter, and how many rows the language filter dropped alone.
+     */
+    data class TrendingDayPage(
+        val fetched: Int,
+        val kept: List<TmdbDiscoverItem>,
+        val droppedForeign: Int = 0
+    )
 
     /**
      * TMDB "LIST" source: items of a hosted TMDB list id. Kids Mode note:
