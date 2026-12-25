@@ -9097,7 +9097,7 @@ private fun isFlashingSetting(entry: SettingSearchEntry?): Boolean {
  * The requester lives on the index entry rather than the row so it survives
  * the pane being closed, which is exactly the case a search jump is in.
  */
-private fun Modifier.searchAnchor(entry: SettingSearchEntry?): Modifier =
+internal fun Modifier.searchAnchor(entry: SettingSearchEntry?): Modifier =
     if (entry == null) this else this.bringIntoViewRequester(entry.anchor)
 
 /**

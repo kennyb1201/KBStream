@@ -295,7 +295,7 @@ class SettingsSearchContractTest {
         )
         // Identity, not equality: two entries could share a label's text, and
         // only the picked one may light up.
-        val helper = between(text, "private fun isFlashingSetting(", "private fun Modifier.searchAnchor(")
+        val helper = between(text, "private fun isFlashingSetting(", "internal fun Modifier.searchAnchor(")
         assertTrue("the flash test must be by identity", helper.contains("=== entry"))
         assertTrue(
             "rows draw the accent wash while flashing",
