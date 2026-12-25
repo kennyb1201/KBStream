@@ -142,7 +142,7 @@ internal class BoundedXmltvFieldReader(
 
             val raw = nextRaw()
             if (raw < 0) break
-            if (accept(raw.toChar())) {
+            if (accept(raw)) {
                 cbuf[off + out] = raw.toChar()
                 out++
             }
