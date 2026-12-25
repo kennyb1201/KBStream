@@ -70,7 +70,7 @@ internal object AnimeProgressReader {
         if (malId != null && MalWrites.connected(context)) {
             configured = true
             val read = runCatching { MalApiClient.myAnimeList(context) }.getOrNull()
-            if (read is MalListRead.Ok) {
+            if (read is MalListRead.Ok && read.complete) {
                 answered = true
                 val progress = read.entries.firstOrNull { row ->
                     row.optJSONObject("node")?.optInt("id", 0) == malId

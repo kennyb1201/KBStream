@@ -141,6 +141,10 @@ internal object AniListLibrary {
      * wanted it on the list. A title with no entry has nothing to remove.
      */
     suspend fun remove(context: Context, mediaId: Int): AniListWriteOutcome {
+        // Parked answers RateLimited immediately, never blocks on the gate mutex.
+        AniListClient.parkedUntil()?.takeIf { it > 0L }?.let {
+            return AniListWriteOutcome.RateLimited(it)
+        }
         val token = AniListAuth.accessToken(context) ?: return AniListWriteOutcome.NeedsReconnect
 
         val key = entryKey(context, mediaId, token)
@@ -192,7 +196,10 @@ internal object AniListLibrary {
         scoreRaw: Int?
     ): AniListWriteOutcome {
         if (mediaId <= 0) return AniListWriteOutcome.Success
-        if (parked()) return AniListWriteOutcome.Success
+        AniListClient.parkedUntil()?.takeIf { it > 0L }?.let {
+            // Parked is not landed: retain in queue and keep high-water unmoved.
+            return AniListWriteOutcome.RateLimited(it)
+        }
 
         val token = AniListAuth.accessToken(context) ?: return AniListWriteOutcome.NeedsReconnect
 

@@ -88,7 +88,11 @@ internal object AnimeLists {
 
     /** What one service's list read produced. */
     internal sealed interface AnimeGroupsRead {
-        data class Ok(val groups: List<AnimeListGroup>) : AnimeGroupsRead
+        data class Ok(
+            val groups: List<AnimeListGroup>,
+            /** False when a paged walk hit its cap or failed mid-way. */
+            val complete: Boolean = true
+        ) : AnimeGroupsRead
 
         /** A username is set but nothing readable: no such user, private, unparseable. */
         data class Unreadable(val reason: String) : AnimeGroupsRead
@@ -143,6 +147,10 @@ internal object AnimeLists {
         fun collect(source: LibrarySource, read: AnimeGroupsRead?) {
             when (read) {
                 is AnimeGroupsRead.Ok -> {
+                    if (!read.complete) {
+                        logSkipped(source.name, AnimeGroupsRead.Unreadable("incomplete list"))
+                        return
+                    }
                     answered += source
                     read.groups.forEach { group ->
                         lists += OwnList(
@@ -420,6 +428,7 @@ internal object AnimeLists {
         // adds later - a filtered read would lose the unknown one and cost five
         // spaced requests for the same rows. The status filter still rides every
         // leg read that only wants one status (see `AnimeTrackerLegs.readKitsu`).
+        var allComplete = false
         for (page in 0 until KitsuSliceRules.COMPLETE_MAX_PAGES) {
             val offset = KitsuSliceRules.pageOffset(page, KitsuClient.PAGE_LIMIT)
             val body = runCatching {
@@ -461,6 +470,7 @@ internal object AnimeLists {
                         ?.optInt("count", -1)
                         ?.takeIf { it >= 0 }
                 )
+            allComplete = complete
             if (complete) break
         }
 
@@ -482,7 +492,7 @@ internal object AnimeLists {
             )
         }
 
-        return AnimeGroupsRead.Ok(groups)
+        return AnimeGroupsRead.Ok(groups, complete = allComplete)
     }
 
     /**
@@ -504,7 +514,14 @@ internal object AnimeLists {
         }
 
         val entries = when (read) {
-            is MalListRead.Ok -> read.entries
+            is MalListRead.Ok -> {
+                if (!read.complete) {
+                    return AnimeGroupsRead.Failed(
+                        IllegalStateException("MAL list read incomplete")
+                    )
+                }
+                read.entries
+            }
             MalListRead.NotConfigured, MalListRead.NotConnected -> return AnimeGroupsRead.NotConfigured
             MalListRead.NeedsReconnect -> return AnimeGroupsRead.Unreadable("MAL needs reconnecting")
             MalListRead.Failed -> return AnimeGroupsRead.Failed(

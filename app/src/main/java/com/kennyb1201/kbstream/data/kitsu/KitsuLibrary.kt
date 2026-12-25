@@ -251,7 +251,11 @@ internal object KitsuLibrary {
         ratingTwenty: Int?
     ): KitsuWriteOutcome {
         if (kitsuAnimeId.isBlank()) return KitsuWriteOutcome.Success
-        if (parked()) return KitsuWriteOutcome.Success
+        ensureLoaded()
+        if (parkedUntilMs > System.currentTimeMillis()) {
+            // Parked is not landed: the queue must retain it and high-water must not move.
+            return KitsuWriteOutcome.RateLimited(parkedUntilMs)
+        }
 
         val userId = KitsuAuth.viewerId(context) ?: return KitsuWriteOutcome.NeedsReconnect
         val token = KitsuAuth.accessToken(context) ?: return KitsuWriteOutcome.NeedsReconnect

@@ -1103,21 +1103,32 @@ object MdbListClient {
      * otherwise. Returns the username, or null when the key is rejected
      * (or the network fails — the error string distinguishes).
      */
-    suspend     fun verifyKey(context: Context): Pair<String?, String?> {
+        /** Distinct verify outcomes: local budget refusal is not a server 429. */
+    enum class VerifyState(
+        val account: String?,
+        val message: String?
+    ) {
+        VERIFIED(null, null),
+        NO_KEY(null, "No key pasted yet"),
+        SHARED_BUILT_IN(null, "Shared built-in key (not your account)"),
+        BUDGET_REFUSED(null, "Local MDBList budget spent (not a server 429)"),
+        SERVER_RATE_LIMITED(null, "MDBList server rate limit (HTTP 429)"),
+        REJECTED(null, "Key rejected — check it on mdblist.com/settings"),
+        HTTP_ERROR(null, "MDBList error"),
+        NETWORK_ERROR(null, "Network error reaching mdblist.com")
+    }
+
+    suspend fun verifyKeyState(context: Context): Pair<VerifyState, String?> {
         val key = apiKey(context)
-        if (key.isBlank()) return null to "No key pasted yet"
-        if (keyMode(context) == KeyMode.BUILT_IN) {
-            // Never verify or label the shared fallback as the viewer's account.
-            return null to "Shared built-in key (not your account)"
-        }
+        if (key.isBlank()) return VerifyState.NO_KEY to null
+        if (keyMode(context) == KeyMode.BUILT_IN) return VerifyState.SHARED_BUILT_IN to null
+        if (isLocalBudgetSpent(context)) return VerifyState.BUDGET_REFUSED to null
         return withContext(Dispatchers.IO) {
             runCatching {
                 client.newCall(
                     Request.Builder()
                         .url("$BASE/user?apikey=$key")
                         .get()
-                        // Settings' connection check is user-initiated: it
-                        // answers even when the day's reads are spent.
                         .tag(WRITE_TAG)
                         .build()
                 ).execute().use { response ->
@@ -1126,16 +1137,27 @@ object MdbListClient {
                             val root = JSONObject(response.body?.string().orEmpty())
                             val name = root.optString("username", "")
                                 .ifBlank { root.optString("name", "MDBList account") }
-                            name to null
+                            VerifyState.VERIFIED to name
                         }
                         response.code == 401 || response.code == 403 ->
-                            null to "Key rejected — check it on mdblist.com/settings"
-                        else -> null to "MDBList error HTTP ${response.code}"
+                            VerifyState.REJECTED to null
+                        response.code == 429 ->
+                            VerifyState.SERVER_RATE_LIMITED to null
+                        else -> VerifyState.HTTP_ERROR to "HTTP ${response.code}"
                     }
                 }
             }.getOrElse { e ->
-                null to (e.message ?: "Network error reaching mdblist.com")
+                VerifyState.NETWORK_ERROR to (e.message ?: "Network error reaching mdblist.com")
             }
+        }
+    }
+
+    suspend fun verifyKey(context: Context): Pair<String?, String?> {
+        val (state, detail) = verifyKeyState(context)
+        return when (state) {
+            VerifyState.VERIFIED -> detail to null
+            VerifyState.HTTP_ERROR -> null to "MDBList error $detail"
+            else -> null to state.message
         }
     }
 

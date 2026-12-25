@@ -246,6 +246,11 @@ internal object AniListClient {
     ): AniListAnswer =
         withContext(Dispatchers.IO) {
             if (accessToken.isBlank()) return@withContext AniListAnswer.Unauthorized
+            ensureLoaded()
+            // Parked answers promptly instead of waiting inside the gate mutex.
+            parkedUntilMs.takeIf { it > System.currentTimeMillis() }?.let {
+                return@withContext AniListAnswer.Parked(it)
+            }
             awaitSlot()
 
             val body = JSONObject()
@@ -295,6 +300,12 @@ internal object AniListClient {
     fun parked(nowMs: Long = System.currentTimeMillis()): Boolean {
         ensureLoaded()
         return parkedUntilMs > nowMs
+    }
+
+    /** Park end timestamp, for PAUSED/RateLimited outcomes. */
+    fun parkedUntil(nowMs: Long = System.currentTimeMillis()): Long {
+        ensureLoaded()
+        return parkedUntilMs.takeIf { it > nowMs } ?: 0L
     }
 
     /**

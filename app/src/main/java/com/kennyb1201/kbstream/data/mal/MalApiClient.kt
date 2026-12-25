@@ -162,6 +162,7 @@ internal object MalApiClient {
         val entries = ArrayList<JSONObject>()
         var offset = 0
         var page = 0
+        var complete = true
 
         while (page < MAX_LIST_PAGES) {
             val body = getJson(
@@ -173,10 +174,15 @@ internal object MalApiClient {
             ) ?: return if (entries.isEmpty()) {
                 MalListRead.Failed
             } else {
-                MalListRead.Ok(entries)
+                // Mid-walk failure: return the partial rows, explicitly incomplete.
+                MalListRead.Ok(entries, complete = false)
             }
 
-            val data = body.optJSONArray("data") ?: break
+            val data = body.optJSONArray("data")
+            if (data == null) {
+                complete = false
+                break
+            }
             for (index in 0 until data.length()) {
                 data.optJSONObject(index)?.let { entries += it }
             }
@@ -185,9 +191,10 @@ internal object MalApiClient {
             if (next.isEmpty() || data.length() < LIST_PAGE_LIMIT) break
             offset += data.length()
             page++
+            if (page >= MAX_LIST_PAGES) complete = false
         }
 
-        return MalListRead.Ok(entries)
+        return MalListRead.Ok(entries, complete = complete)
     }
 
     /**
@@ -453,7 +460,11 @@ internal data class MalTitle(
 
 /** What one list read produced. */
 internal sealed interface MalListRead {
-    data class Ok(val entries: List<JSONObject>) : MalListRead
+    data class Ok(
+        val entries: List<JSONObject>,
+        /** False when a mid-walk failure or the page cap stopped the walk early. */
+        val complete: Boolean = true
+    ) : MalListRead
 
     /** No app client id in this build. */
     data object NotConfigured : MalListRead
