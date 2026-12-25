@@ -3109,7 +3109,6 @@
     <string name="addons_up_to">%1$dまで</string>
     <string name="addons_keyword_fallback">キーワード #%1$d</string>
     <string name="addons_person_fallback">人物 #%1$d</string>
-    <string name="addons_untitled_catalog">無題のカタログ</string>
     <string name="addons_hidden_label">非表示</string>
     <string name="addons_on_home_label">ホームに表示</string>
     <string name="addons_no_keywords_picked">キーワードはまだ選ばれていません。</string>

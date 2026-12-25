@@ -3338,7 +3338,6 @@
     <string name="addons_up_to">up to %1$d</string>
     <string name="addons_keyword_fallback">Keyword #%1$d</string>
     <string name="addons_person_fallback">Person #%1$d</string>
-    <string name="addons_untitled_catalog">Untitled catalog</string>
     <string name="addons_hidden_label">HIDDEN</string>
     <string name="addons_on_home_label">ON HOME</string>
     <string name="addons_no_keywords_picked">No keywords picked yet.</string>
