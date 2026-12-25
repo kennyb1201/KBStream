@@ -71,6 +71,39 @@ class CwRound3Test {
             encode.contains("episodesWatched") && encode.contains("tmdbId"))
     }
 
+    /**
+     * Profile-switch leak (2026-12-25): previous profile's CW cards on the
+     * profile switched to. A pass outliving a switch wrote the NEW profile's
+     * rail into the OLD profile's snapshot file, so the next switch served the
+     * previous profile's shows until the fresh pass landed; the switch also
+     * trusted the persisted snapshot even when that file was already poisoned.
+     */
+    @Test
+    fun `profile switch ignores persisted snapshots and stale passes never write them`() {
+        val switch = vm.substring(
+            vm.indexOf("private fun observeProfileSwitches("),
+            vm.indexOf("private fun onKidsCeilingChanged(")
+        )
+        assertTrue(
+            switch.contains("publishInstantUpNextSnapshot(allowPersistedSnapshot = false)")
+        )
+
+        val persistAt = vm.indexOf("persistCwCardSnapshot(passProfileId, _upNext.value)")
+        assertTrue("the settled pass still persists its own profile's snapshot", persistAt > 0)
+        val persistGate = vm.substring((persistAt - 700).coerceAtLeast(0), persistAt)
+        assertTrue(persistGate.contains("passProfileId == activeCwProfileId()"))
+        assertTrue(persistGate.contains("isLatestUpNextRequest(requestVersion)"))
+
+        val seedFn = vm.substring(
+            vm.indexOf("private suspend fun publishInstantUpNextSnapshot("),
+            vm.indexOf("private suspend fun seedUpNextFromHistory(")
+        )
+        assertTrue(seedFn.contains("allowPersistedSnapshot: Boolean = true"))
+        assertTrue(seedFn.contains("allowPersistedSnapshot && snapshotProfile != null"))
+        assertTrue(seedFn.contains("activeCwProfileId() == snapshotProfile"))
+        assertTrue(seedFn.contains("if (activeCwProfileId() != snapshotProfile) return"))
+    }
+
     @Test
     fun `snapshot stale-serves, revalidates and is invalidated by own writes`() {
         assertTrue(vm.contains("CwCardSnapshotStore.read("))

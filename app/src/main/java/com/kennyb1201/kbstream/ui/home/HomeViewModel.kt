@@ -660,6 +660,7 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             runCatchingCancellable {
                 cwSnapshotWriteMutex.withLock {
+                    if (activeCwProfileId() != pid) return@withLock
                     CwCardSnapshotStore.write(getApplication(), pid, items)
                 }
             }
@@ -5303,11 +5304,18 @@ Log.d(
                     // profile's cards stayed on screen until the new
                     // profile's enriched pass finished (collectLatest cancels
                     // the stale pass, but cancellation alone doesn't repaint
-                    // an already-published list). The snapshot seed below
+                    // an already-published list). The historical seed below
                     // refills it from the NEW profile's raw rows instantly;
                     // the enriched pipeline replaces it when it lands.
+                    //
+                    // Deliberately NOT the persisted CW snapshot: a snapshot
+                    // file written by the old build (or before this guard) can
+                    // hold the profile being left's cards, and the switch is
+                    // exactly when that leak was visible for the minute or two
+                    // the fresh pass takes. Seed from the new profile's own
+                    // history instead; the settled pass rewrites its snapshot.
                     _upNext.value = emptyList()
-                    publishInstantUpNextSnapshot()
+                    publishInstantUpNextSnapshot(allowPersistedSnapshot = false)
 
                     // Upcoming is BUILT from upNext but published through its
                     // own flow, so emptying upNext does not empty it: every rail
@@ -11995,22 +12003,30 @@ Log.d(
      * round-trip) so the rail renders the moment Home composes. The full
      * observeUpNext pipeline later replaces this with enriched cards.
      */
-    private suspend fun publishInstantUpNextSnapshot() {
+    private suspend fun publishInstantUpNextSnapshot(
+        allowPersistedSnapshot: Boolean = true
+    ) {
         // The init seed is a load of its own for the trace: on a device that
         // never gets as far as the enriched pass, this line is the whole story.
         beginCwBuild()
         // F2.3 (spec 2026-12-17): paint the last fresh card list immediately
         // (under 1 s on a cold launch), marked provisional where the existing
         // advance-card evidence gate applies. The revalidation behind replaces
-        // the slot wholesale as today.
+        // the slot wholesale as today. A profile switch passes false: the
+        // incoming profile's history is painted instead, so no snapshot from
+        // another profile can appear on the new profile.
         val snapshotProfile = activeCwProfileId()
-        if (snapshotProfile != null && _upNext.value.isEmpty()) {
+        if (allowPersistedSnapshot && snapshotProfile != null && _upNext.value.isEmpty()) {
             val snapshot = runCatchingCancellable {
                 withContext(Dispatchers.IO) {
                     CwCardSnapshotStore.read(getApplication(), snapshotProfile)
                 }
             }.getOrNull()
-            if (snapshot != null && snapshot.items.isNotEmpty()) {
+            if (
+                snapshot != null &&
+                snapshot.items.isNotEmpty() &&
+                activeCwProfileId() == snapshotProfile
+            ) {
                 val cards = snapshot.items.map { card ->
                     if (isLocalAdvanceCard(card)) card.copy(advanceProvisional = true) else card
                 }
@@ -12037,6 +12053,9 @@ Log.d(
             Log.w("HOME_UPNEXT", "Instant up-next snapshot failed", e)
             return
         }
+        // The read suspends; a switch in that window must not paint the
+        // departed profile's rows under the incoming one.
+        if (activeCwProfileId() != snapshotProfile) return
         seedUpNextFromHistory(history, source = "instant")
     }
 
@@ -14489,7 +14508,17 @@ Log.d(
 
                         // Every leg has answered or parked: persist the settled
                         // list per profile for the next cold start's stale-serve.
-                        persistCwCardSnapshot(passProfileId, _upNext.value)
+                        // Only a pass that still belongs to the active profile may
+                        // write: a pass outliving a profile switch used to file the
+                        // NEW profile's rail into the profile being left's snapshot,
+                        // so the next switch served the previous profile's shows
+                        // until the fresh pass landed (minutes on a cold merge).
+                        if (
+                            passProfileId == activeCwProfileId() &&
+                            isLatestUpNextRequest(requestVersion)
+                        ) {
+                            persistCwCardSnapshot(passProfileId, _upNext.value)
+                        }
 
                     } catch (e: kotlinx.coroutines.CancellationException) {
 
