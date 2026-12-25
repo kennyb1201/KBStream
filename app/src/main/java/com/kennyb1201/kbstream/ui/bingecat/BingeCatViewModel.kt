@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.bingecat.BingeCatCodeResult
 import com.kennyb1201.kbstream.data.bingecat.BingeCatDeviceCode
 import com.kennyb1201.kbstream.data.bingecat.BingeCatDeviceFlowRules
@@ -109,23 +110,19 @@ class BingeCatViewModel @Inject constructor(
                         com.kennyb1201.kbstream.R.string.library_bingecat_needs_sync_unlocked_to_recover
                     )
                 needsReconnect ->
-                    "BingeCat needs reconnecting: this device no longer has a " +
-                        "working session, so nothing can be read. Your profile choice " +
-                        "and pinned rails are kept."
+                    appContext.getString(R.string.bingecat_status_needs_reconnect)
                 connected && mappedId != null && repository.needsReapproval() ->
                     // Not "tracking is off": a step-2 grant records plays and
                     // cannot save (and a step-1 grant can do neither), so the
                     // line names the thing both gates share.
-                    "BingeCat writing is off: this grant was approved before a " +
-                        "write scope KBStream needs now."
+                    appContext.getString(R.string.bingecat_status_writes_off)
                 // A session can arrive from the account with no mapping beside
                 // it (the first sync after F1, or an id that a profile fetch
                 // just cleared), and that state serves nothing: it must not read
                 // as a finished connection (spec F2).
                 connected && mappedId == null ->
-                    "Connected to BingeCat, but no BingeCat profile is selected yet " +
-                        "- nothing is read until you pick one."
-                connected -> "Connected to BingeCat."
+                    appContext.getString(R.string.bingecat_status_unmapped)
+                connected -> appContext.getString(R.string.bingecat_status_connected)
                 else -> null
             }
         )
@@ -365,10 +362,9 @@ class BingeCatViewModel @Inject constructor(
                             },
                             statusMessage = result.saveError
                                 ?: if (stillMapped != null) {
-                                    "Approved. BingeCat tracking is on for this profile."
+                                    appContext.getString(R.string.bingecat_status_approved_mapped)
                                 } else {
-                                    "Approved. Pick the BingeCat profile this KBStream " +
-                                        "profile reads."
+                                    appContext.getString(R.string.bingecat_status_approved_pick)
                                 },
                             errorMessage = result.saveError
                         )
@@ -395,7 +391,7 @@ class BingeCatViewModel @Inject constructor(
                             verificationUrl = null,
                             secondsLeft = 0,
                             errorMessage = result.message
-                                ?: "BingeCat did not approve the code."
+                                ?: appContext.getString(R.string.bingecat_error_not_approved)
                         )
                         return@launch
                     }
@@ -452,7 +448,7 @@ class BingeCatViewModel @Inject constructor(
                 mappedProfileName = if (mappedNow != null) repository.mappedProfileName() else null,
                 profiles = profiles.orEmpty(),
                 profilesError = if (profiles == null) {
-                    "Could not read your BingeCat profiles. Check the connection and try again."
+                    appContext.getString(R.string.bingecat_error_profiles)
                 } else {
                     null
                 }
@@ -468,7 +464,10 @@ class BingeCatViewModel @Inject constructor(
             isMapped = true,
             mappedProfileId = profile.id,
             mappedProfileName = profile.name,
-            statusMessage = "BingeCat profile ${profile.name ?: profile.id} mapped.",
+            statusMessage = appContext.getString(
+                R.string.bingecat_status_profile_mapped,
+                profile.name ?: profile.id
+            ),
             errorMessage = null
         )
     }
@@ -476,7 +475,7 @@ class BingeCatViewModel @Inject constructor(
     /** "Not now": the grant stays, the mapping does not, and no read happens. */
     fun skipMapping() {
         _uiState.value = _uiState.value.copy(
-            statusMessage = "No BingeCat profile mapped. Nothing is read until you pick one."
+            statusMessage = appContext.getString(R.string.bingecat_status_none_mapped)
         )
     }
 
@@ -497,13 +496,12 @@ class BingeCatViewModel @Inject constructor(
             _uiState.value = initialState().copy(
                 isDisconnecting = false,
                 statusMessage = if (revoked) {
-                    "Disconnected. The grant was revoked."
+                    appContext.getString(R.string.bingecat_status_disconnected_revoked)
                 } else {
                     // Two honest reasons for no revoke: another profile still maps
                     // this BingeCat account (the grant is theirs to keep, spec F4),
                     // or the server could not be reached.
-                    "Disconnected on this device. The grant was not revoked - " +
-                        "other profiles still use it, or BingeCat could not be reached."
+                    appContext.getString(R.string.bingecat_status_disconnected_local)
                 }
             )
         }

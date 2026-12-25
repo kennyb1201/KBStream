@@ -6264,11 +6264,21 @@ private fun KeyCardMobile(
     var revealPrompt by remember { mutableStateOf(false) }
     var revealPin by remember { mutableStateOf("") }
     var revealError by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
+    val revealProfile by ProfileManager.activeProfile.collectAsStateWithLifecycle()
+    val hasParentPin = com.kennyb1201.kbstream.data.sync.KidsTimeGuard.hasParentPin()
+    val hasProfilePin = revealProfile?.let { profile ->
+        !profile.guest && !profile.pinHash.isNullOrBlank()
+    } == true
+    fun verifyRevealPin(entered: String): Boolean =
+        com.kennyb1201.kbstream.data.sync.KidsTimeGuard.verifyParentPin(entered) ||
+            (hasProfilePin && revealProfile != null && ProfileManager.verifyPin(revealProfile!!, entered))
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         revealed = false
         revealPrompt = false
         revealPin = ""
         revealError = false
+        confirmClear = false
     }
     // A profile switch or key sync changes loadedValue; never carry an
     // unlocked reveal across it.
@@ -6277,13 +6287,14 @@ private fun KeyCardMobile(
         revealPrompt = false
         revealPin = ""
         revealError = false
+        confirmClear = false
     }
     fun toggleReveal() {
         if (revealed) {
             revealed = false
             return
         }
-        if (!com.kennyb1201.kbstream.data.sync.KidsTimeGuard.hasParentPin()) return
+        if (!hasParentPin && !hasProfilePin) return
         revealPin = ""
         revealError = false
         revealPrompt = true
@@ -6330,6 +6341,8 @@ private fun KeyCardMobile(
         stored = ""
         saved = false
         verifyResult = null
+        revealed = false
+        confirmClear = false
     }
 
     Column(modifier = Modifier.padding(bottom = 14.dp)) {
@@ -6391,9 +6404,7 @@ private fun KeyCardMobile(
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth(),
                     onDone = {
-                        if (com.kennyb1201.kbstream.data.sync.KidsTimeGuard
-                                .verifyParentPin(revealPin.trim())
-                        ) {
+                        if (verifyRevealPin(revealPin.trim())) {
                             revealed = true
                             revealPrompt = false
                             revealPin = ""
@@ -6413,9 +6424,7 @@ private fun KeyCardMobile(
                     KBButton(
                         label = stringResource(R.string.simkl_unlock),
                         onClick = {
-                            if (com.kennyb1201.kbstream.data.sync.KidsTimeGuard
-                                    .verifyParentPin(revealPin.trim())
-                            ) {
+                            if (verifyRevealPin(revealPin.trim())) {
                                 revealed = true
                                 revealPrompt = false
                                 revealPin = ""
@@ -6448,9 +6457,9 @@ private fun KeyCardMobile(
             KBButton(
                 label = stringResource(R.string.addons_clear),
                 enabled = saved || value.isNotBlank(),
-                onClick = { clear(); revealed = false }
+                onClick = { confirmClear = true }
             )
-            if (stored.isNotBlank() || value.isNotBlank()) {
+            if ((stored.isNotBlank() || value.isNotBlank()) && (hasParentPin || hasProfilePin)) {
                 KBButton(
                     label = stringResource(R.string.settings_show),
                     onClick = { toggleReveal() }
@@ -6463,6 +6472,29 @@ private fun KeyCardMobile(
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold
                 )
+            }
+        }
+        if (confirmClear) {
+            Column(modifier = Modifier.padding(top = 6.dp)) {
+                Text(
+                    text = stringResource(R.string.settings_clear_key_confirm_body),
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.labelSmall
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(top = 4.dp)
+                ) {
+                    KBButton(
+                        label = stringResource(R.string.addons_clear),
+                        danger = true,
+                        onClick = { clear() }
+                    )
+                    KBButton(
+                        label = stringResource(R.string.action_cancel),
+                        onClick = { confirmClear = false }
+                    )
+                }
             }
         }
         val refusedText = refused

@@ -75,6 +75,8 @@ internal fun KitsuConnectDialog(
     var username by remember { mutableStateOf(currentUsername.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var confirmDisconnect by remember { mutableStateOf(false) }
+    val kidsGate = rememberSettingsKidsGate()
 
     val context = LocalContext.current
     val kbResources = androidx.compose.ui.platform.LocalResources.current
@@ -87,6 +89,21 @@ internal fun KitsuConnectDialog(
         if (!phone && state == KitsuConnectionState.Disconnected) {
             runCatching { connectFocusRequester.requestFocus() }
         }
+    }
+
+    SettingsKidsGateHost(kidsGate)
+    if (confirmDisconnect) {
+        TrackerDisconnectConfirmDialog(
+            phone = phone,
+            trackerName = "Kitsu",
+            onDismiss = { confirmDisconnect = false },
+            onConfirm = {
+                keyboard?.hide()
+                onDisconnect()
+                onDismiss()
+            }
+        )
+        return
     }
 
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
@@ -155,8 +172,7 @@ internal fun KitsuConnectDialog(
                         phone = phone,
                         onClick = {
                             keyboard?.hide()
-                            onDisconnect()
-                            onDismiss()
+                            kidsGate.gate("trackers.disconnect") { confirmDisconnect = true }
                         }
                     ) {
                         Text(

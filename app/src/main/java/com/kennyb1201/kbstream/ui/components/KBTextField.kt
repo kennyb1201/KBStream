@@ -58,12 +58,18 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.kennyb1201.kbstream.FormFactor
 import com.kennyb1201.kbstream.R
+import com.kennyb1201.kbstream.ui.browse.landFocusOn
+import com.kennyb1201.kbstream.ui.components.touch.KBButton as TouchKBButton
+import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel as TouchKBDialogPanel
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
@@ -764,6 +770,10 @@ fun KBSecretField(
      */
     revealable: Boolean = true,
     /**
+     * The tracker/key name read by TalkBack for the masked field (Trackers G4).
+     */
+    semanticsLabel: String? = null,
+    /**
      * The Clear chip's action (follow-up 4, 2026-12-15), drawn beside the eye
      * whenever the field holds something. Null leaves the chip out (a field
      * that is not a stored key). The caller clears and commits its own value;
@@ -774,10 +784,17 @@ fun KBSecretField(
     var revealed by remember(revealable) { mutableStateOf(false) }
     var fieldFocused by remember { mutableStateOf(false) }
     var chipFocused by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
+    val clearCancelFocus = remember { FocusRequester() }
 
     LaunchedEffect(fieldFocused, chipFocused) {
         if (shouldRemaskKey(fieldFocused, chipFocused)) revealed = false
     }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        revealed = false
+        confirmClear = false
+    }
+    LaunchedEffect(value) { if (value.isEmpty()) confirmClear = false }
 
     Row(
         modifier = modifier,
@@ -789,6 +806,7 @@ fun KBSecretField(
             placeholder = placeholder,
             modifier = Modifier.weight(1f),
             focusRequester = focusRequester,
+            semanticsLabel = semanticsLabel,
             visualTransformation = secretFieldTransformation(revealed),
             onDone = onDone,
             keepFocusOnDone = keepFocusOnDone,
@@ -812,9 +830,69 @@ fun KBSecretField(
         if (onClear != null && value.isNotEmpty()) {
             Spacer(modifier = Modifier.width(8.dp))
             KBClearChip(
-                onClear = onClear,
+                onClear = { confirmClear = true },
                 backToField = focusRequester
             )
+        }
+    }
+    val clearAction = onClear
+    if (confirmClear && clearAction != null) {
+        val phone = !FormFactor.isTv
+        LaunchedEffect(Unit) {
+            if (!phone) landFocusOn(clearCancelFocus)
+        }
+        androidx.compose.ui.window.Dialog(onDismissRequest = { confirmClear = false }) {
+            val body: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
+                Text(
+                    text = stringResource(R.string.settings_clear_key_confirm_body),
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Row(
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(top = 10.dp)
+                ) {
+                    if (phone) {
+                        TouchKBButton(
+                            label = stringResource(R.string.action_cancel),
+                            onClick = { confirmClear = false }
+                        )
+                        TouchKBButton(
+                            label = stringResource(R.string.addons_clear),
+                            danger = true,
+                            onClick = {
+                                confirmClear = false
+                                clearAction()
+                            }
+                        )
+                    } else {
+                        KBButton(
+                            label = stringResource(R.string.action_cancel),
+                            modifier = Modifier.focusRequester(clearCancelFocus),
+                            onClick = { confirmClear = false }
+                        )
+                        KBButton(
+                            label = stringResource(R.string.addons_clear),
+                            danger = true,
+                            onClick = {
+                                confirmClear = false
+                                clearAction()
+                            }
+                        )
+                    }
+                }
+            }
+            if (phone) {
+                TouchKBDialogPanel(
+                    title = stringResource(R.string.settings_clear_key_confirm_title),
+                    content = body
+                )
+            } else {
+                KBDialogPanel(
+                    title = stringResource(R.string.settings_clear_key_confirm_title),
+                    content = body
+                )
+            }
         }
     }
 }

@@ -2048,6 +2048,7 @@ fun SettingsScreen(
                             // kidsKeysHidden.
                             KBSecretField(
                                 value = if (mdbListBuiltIn) "" else mdbListKeyInput,
+                                semanticsLabel = stringResource(R.string.settings_mdblist_api_key),
                                 openKeyboardOnFocus = false,
                                 revealable = !kidsKeysHidden && !mdbListBuiltIn,
                                 onValueChange = {
@@ -2221,6 +2222,7 @@ fun SettingsScreen(
                             // kidsKeysHidden for the chip's kids-profile rule.
                             KBSecretField(
                                 value = omdbKeyInput,
+                                semanticsLabel = stringResource(R.string.settings_omdb_api_key),
                                 openKeyboardOnFocus = false,
                                 revealable = !kidsKeysHidden,
                                 onValueChange = {
@@ -2334,6 +2336,7 @@ fun SettingsScreen(
                             // registration and is treated like the rest.
                             KBSecretField(
                                 value = animeSkipKeyInput,
+                                semanticsLabel = stringResource(R.string.settings_anime_skip_client_id),
                                 openKeyboardOnFocus = false,
                                 revealable = !kidsKeysHidden,
                                 onValueChange = {
@@ -2449,6 +2452,7 @@ fun SettingsScreen(
                         ) {
                             KBSecretField(
                                 value = theSportsDbKeyInput,
+                                semanticsLabel = stringResource(R.string.settings_thesportsdb_key),
                                 openKeyboardOnFocus = false,
                                 revealable = !kidsKeysHidden,
                                 onValueChange = {
@@ -2561,6 +2565,7 @@ fun SettingsScreen(
                             // chip on a kids profile.
                             KBSecretField(
                                 value = subsKeyInput,
+                                semanticsLabel = stringResource(R.string.settings_opensubtitles_api_key),
                                 openKeyboardOnFocus = false,
                                 revealable = !kidsKeysHidden,
                                 onValueChange = {
@@ -2681,6 +2686,7 @@ fun SettingsScreen(
                         ) {
                             KBSecretField(
                                 value = fanartKeyInput,
+                                semanticsLabel = stringResource(R.string.settings_fanart_tv_personal_key),
                                 openKeyboardOnFocus = false,
                                 revealable = !kidsKeysHidden,
                                 onValueChange = {
@@ -2958,6 +2964,7 @@ fun SettingsScreen(
                             // kids profile.
                             KBSecretField(
                                 value = torboxKeyInput,
+                                semanticsLabel = stringResource(R.string.settings_torbox_api_key),
                                 openKeyboardOnFocus = false,
                                 revealable = !kidsKeysHidden,
                                 onValueChange = {
@@ -9312,6 +9319,7 @@ internal fun TvdbKeyFieldCard(
             ) {
                 KBSecretField(
                     value = input,
+                    semanticsLabel = title,
                     openKeyboardOnFocus = false,
                     revealable = revealable,
                     onValueChange = onInput,

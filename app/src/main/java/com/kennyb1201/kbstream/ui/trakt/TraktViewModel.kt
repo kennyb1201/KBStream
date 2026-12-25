@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.library.TasteRatingSubmission
 import com.kennyb1201.kbstream.data.library.TasteRatingTracker
@@ -68,8 +69,8 @@ class TraktViewModel @Inject constructor(
             needsReconnect = repository.needsReconnect(),
             accountSlug = repository.accountSlug(),
             statusMessage = when {
-                repository.needsReconnect() -> TRAKT_NEEDS_RECONNECT_MESSAGE
-                repository.hasToken() -> "Connected to Trakt."
+                repository.needsReconnect() -> appContext.getString(R.string.trakt_needs_reconnect)
+                repository.hasToken() -> appContext.getString(R.string.trakt_status_connected)
                 else -> null
             }
         )
@@ -116,7 +117,7 @@ class TraktViewModel @Inject constructor(
                     isConfigured = repository.isConfigured(),
                     isConnected = connected,
                     accountSlug = repository.accountSlug(),
-                    statusMessage = if (connected) "Connected to Trakt." else null
+                    statusMessage = if (connected) appContext.getString(R.string.trakt_status_connected) else null
                 )
                 if (connected) {
                     refreshAccount()
@@ -156,8 +157,8 @@ class TraktViewModel @Inject constructor(
             needsReconnect = needsReconnect,
             accountSlug = if (connected) repository.accountSlug() else null,
             statusMessage = when {
-                needsReconnect -> TRAKT_NEEDS_RECONNECT_MESSAGE
-                connected -> "Connected to Trakt."
+                needsReconnect -> appContext.getString(R.string.trakt_needs_reconnect)
+                connected -> appContext.getString(R.string.trakt_status_connected)
                 else -> null
             }
         )
@@ -200,7 +201,7 @@ class TraktViewModel @Inject constructor(
         if (live.userCode != null && (live.isPolling || live.isLoading)) return
         if (!repository.isConfigured()) {
             _uiState.value = _uiState.value.copy(
-                errorMessage = "This build has no Trakt client id, so it cannot connect."
+                errorMessage = appContext.getString(R.string.trakt_error_not_configured)
             )
             return
         }
@@ -308,13 +309,13 @@ class TraktViewModel @Inject constructor(
                 verificationUrl = null,
                 expiresInSeconds = null,
                 errorMessage = null,
-                statusMessage = "Requesting a Trakt code…"
+                statusMessage = appContext.getString(R.string.trakt_status_requesting_code)
             )
             val code = runCatchingCancellable { repository.requestDeviceCode() }.getOrElse { error ->
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
                     statusMessage = null,
-                    errorMessage = error.message ?: "Could not reach Trakt."
+                    errorMessage = error.message ?: appContext.getString(R.string.trakt_error_unreachable)
                 )
                 return@launch
             }
@@ -331,7 +332,7 @@ class TraktViewModel @Inject constructor(
                 userCode = code.userCode,
                 verificationUrl = code.verificationUrl ?: TraktConfig.ACTIVATE_URL,
                 expiresInSeconds = code.expiresInSeconds,
-                statusMessage = "Waiting for approval…"
+                statusMessage = appContext.getString(R.string.trakt_status_waiting)
             )
             countdownJob?.cancel()
             countdownJob = viewModelScope.launch {
@@ -386,7 +387,7 @@ class TraktViewModel @Inject constructor(
                     evidence.recordThrow()
                     consecutiveFailures++
                     if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
-                        fail("Could not reach Trakt. Try again.")
+                        fail(appContext.getString(R.string.trakt_error_unreachable_retry))
                         return@launch
                     }
                     continue
@@ -404,9 +405,8 @@ class TraktViewModel @Inject constructor(
                                 userCode = null,
                                 verificationUrl = null,
                                 expiresInSeconds = null,
-                                statusMessage = "Trakt approved this device.",
-                                errorMessage = "Trakt approved, but the token couldn't " +
-                                    "be saved on this device. Try connecting again."
+                                statusMessage = appContext.getString(R.string.trakt_status_approved),
+                                errorMessage = appContext.getString(R.string.trakt_error_save_failed)
                             )
                             return@launch
                         }
@@ -419,7 +419,7 @@ class TraktViewModel @Inject constructor(
                             verificationUrl = null,
                             expiresInSeconds = null,
                             accountSlug = slug,
-                            statusMessage = "Connected to Trakt.",
+                            statusMessage = appContext.getString(R.string.trakt_status_connected),
                             errorMessage = null
                         )
                         // A connect is one of the three drain triggers for the
@@ -450,18 +450,15 @@ class TraktViewModel @Inject constructor(
                         // spent by that very request, and a 404 here is this
                         // app failing to read Trakt's reply.
                         if (evidence.expiredOutcome() == TraktDeviceFlowRules.Poll.FAILED) {
-                            fail(
-                                "Something went wrong reading Trakt's reply. " +
-                                    "Try connecting again."
-                            )
+                            fail(appContext.getString(R.string.trakt_error_bad_reply))
                         } else {
-                            fail("That code expired. Start again for a fresh one.")
+                            fail(appContext.getString(R.string.trakt_error_expired))
                         }
                         return@launch
                     }
 
                     TraktDeviceFlowRules.Poll.DENIED -> {
-                        fail("Trakt access was denied.")
+                        fail(appContext.getString(R.string.trakt_error_denied))
                         return@launch
                     }
 
@@ -469,18 +466,14 @@ class TraktViewModel @Inject constructor(
                         // Retrying cannot fix a rejected client: say so once and
                         // stop, instead of polling into an expiry that reads as
                         // the viewer's fault.
-                        fail(
-                            "Trakt rejected this build's client id. A client secret " +
-                                "cannot be shipped in the app, so this needs a server-" +
-                                "side exchange."
-                        )
+                        fail(appContext.getString(R.string.trakt_error_misconfigured))
                         return@launch
                     }
 
                     TraktDeviceFlowRules.Poll.FAILED -> {
                         consecutiveFailures++
                         if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
-                            fail("Could not reach Trakt. Try again.")
+                            fail(appContext.getString(R.string.trakt_error_unreachable_retry))
                             return@launch
                         }
                         result.retryAfterSeconds?.let { wait ->
@@ -560,8 +553,7 @@ class TraktViewModel @Inject constructor(
                     isConnected = true,
                     needsReconnect = repository.needsReconnect(),
                     accountSlug = runCatching { repository.accountSlug() }.getOrNull(),
-                    errorMessage = "Could not sign out on this device — Trakt is " +
-                        "still connected here. Try again."
+                    errorMessage = appContext.getString(R.string.trakt_error_signout_failed)
                 )
                 return@launch
             }
@@ -581,11 +573,9 @@ class TraktViewModel @Inject constructor(
                 isConnected = false,
                 statusMessage = when (outcome) {
                     TraktDisconnectOutcome.REVOKED ->
-                        "Disconnected from Trakt. Your watch history is untouched."
+                        appContext.getString(R.string.trakt_status_disconnected)
                     else ->
-                        "Signed out on this device — your watch history is untouched. " +
-                            "Trakt still lists this app; remove it at trakt.tv/settings " +
-                            "to revoke it there."
+                        appContext.getString(R.string.trakt_status_signed_out_only)
                 }
             )
         }
@@ -611,16 +601,16 @@ class TraktViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(
                 isLoadingCounts = true,
                 errorMessage = null,
-                statusMessage = "Refreshing Trakt totals…"
+                statusMessage = appContext.getString(R.string.trakt_status_refreshing_counts)
             )
             val counts = runCatchingCancellable { repository.watchedCounts() }.getOrNull()
             val previous = _uiState.value.watchedCounts
             _uiState.value = _uiState.value.copy(
                 isLoadingCounts = false,
                 watchedCounts = counts ?: previous,
-                statusMessage = if (counts != null) "Trakt totals refreshed." else null,
+                statusMessage = if (counts != null) appContext.getString(R.string.trakt_status_counts_refreshed) else null,
                 errorMessage = if (counts == null) {
-                    "Could not read your Trakt totals. Try again."
+                    appContext.getString(R.string.trakt_error_counts_failed)
                 } else {
                     null
                 }
@@ -677,8 +667,5 @@ class TraktViewModel @Inject constructor(
          * What a refused session says (Onboarding M2). Words the two facts that
          * matter: the link is dead server-side, and nothing local was lost.
          */
-        const val TRAKT_NEEDS_RECONNECT_MESSAGE =
-            "Trakt needs reconnecting: this device's session was refused, so nothing " +
-                "can be read or tracked. Your history, lists and watch data are kept."
     }
 }

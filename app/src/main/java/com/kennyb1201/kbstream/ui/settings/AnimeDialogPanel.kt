@@ -1,12 +1,18 @@
 package com.kennyb1201.kbstream.ui.settings
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.components.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.KBTextField
@@ -45,10 +51,24 @@ internal fun AnimeDialogPanel(
     title: String,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    // Trackers E: a 540dp TV or a short phone panel cannot grow past the shared
+    // panel cap. Keep the body in its own scroll region so the primary action
+    // and the disclosure text stay reachable instead of being clipped.
+    val scrollBody: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            content()
+        }
+    }
     if (phone) {
-        TouchKBDialogPanel(title = title, content = content)
+        TouchKBDialogPanel(title = title, content = scrollBody)
     } else {
-        KBDialogPanel(title = title, content = content)
+        KBDialogPanel(title = title, content = scrollBody)
     }
 }
 

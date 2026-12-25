@@ -71,7 +71,7 @@ class TraktConnectOutcomeContractTest {
                 "or the next entry reads the store and shows Connected again",
             viewModel.contains("outcome == TraktDisconnectOutcome.NOT_CLEARED") &&
                 viewModel.contains("isConnected = true") &&
-                viewModel.contains("Could not sign out on this device")
+                viewModel.contains("R.string.trakt_error_signout_failed")
         )
         assertTrue(
             "and the screen has to publish from that outcome rather than from a " +
@@ -87,13 +87,12 @@ class TraktConnectOutcomeContractTest {
         assertTrue(
             "the revoked case keeps the old wording",
             viewModel.contains("TraktDisconnectOutcome.REVOKED ->") &&
-                viewModel.contains("Disconnected from Trakt. Your watch history is untouched.")
+                viewModel.contains("R.string.trakt_status_disconnected")
         )
         assertTrue(
             "and the other case says what actually happened - the grant outlives " +
                 "the sign-out - instead of claiming the same thing (trackers C5)",
-            viewModel.contains("Signed out on this device") &&
-                viewModel.contains("trakt.tv/settings")
+            viewModel.contains("R.string.trakt_status_signed_out_only")
         )
         assertTrue(
             "the revoke stays best-effort, and reports rather than swallowing",
@@ -124,7 +123,7 @@ class TraktConnectOutcomeContractTest {
             "a manual refresh that fails must keep the totals already on screen - " +
                 "a tracker failure is not \"nothing watched\"",
             viewModel.contains("watchedCounts = counts ?: previous") &&
-                viewModel.contains("Could not read your Trakt totals. Try again.")
+                viewModel.contains("R.string.trakt_error_counts_failed")
         )
     }
 

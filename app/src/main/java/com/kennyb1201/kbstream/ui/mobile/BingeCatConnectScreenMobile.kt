@@ -44,6 +44,8 @@ import com.kennyb1201.kbstream.ui.components.KBQrCode
 import com.kennyb1201.kbstream.ui.components.KBReadoutPill
 import com.kennyb1201.kbstream.ui.components.touch.KBButton
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel
+import com.kennyb1201.kbstream.ui.settings.SettingsKidsGateHost
+import com.kennyb1201.kbstream.ui.settings.rememberSettingsKidsGate
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.kbPillPanel
@@ -89,6 +91,7 @@ fun BingeCatConnectScreenMobile(
     // for it, and never replaces a working mapping silently.
     var showPicker by remember { mutableStateOf(false) }
     var showDisconnectConfirm by remember { mutableStateOf(false) }
+    val kidsGate = rememberSettingsKidsGate()
 
     // The store is the truth on entry, as on the TV page: a session saved by an
     // earlier attempt shows as connected rather than as that attempt's failure.
@@ -233,7 +236,11 @@ fun BingeCatConnectScreenMobile(
                                     enabled = !uiState.isDisconnecting,
                                     danger = true,
                                     modifier = Modifier.fillMaxWidth(),
-                                    onClick = { showDisconnectConfirm = true }
+                                    onClick = {
+                                        kidsGate.gate("trackers.disconnect") {
+                                            showDisconnectConfirm = true
+                                        }
+                                    }
                                 )
                             }
                             if (showPicker) {
@@ -288,7 +295,11 @@ fun BingeCatConnectScreenMobile(
                                     enabled = !uiState.isDisconnecting,
                                     danger = true,
                                     modifier = Modifier.fillMaxWidth(),
-                                    onClick = { showDisconnectConfirm = true }
+                                    onClick = {
+                                        kidsGate.gate("trackers.disconnect") {
+                                            showDisconnectConfirm = true
+                                        }
+                                    }
                                 )
                             }
                         }
@@ -329,6 +340,7 @@ fun BingeCatConnectScreenMobile(
             }
         }
 
+        SettingsKidsGateHost(kidsGate)
         if (showDisconnectConfirm) {
             androidx.compose.ui.window.Dialog(
                 onDismissRequest = { showDisconnectConfirm = false }

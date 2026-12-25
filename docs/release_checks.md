@@ -42,8 +42,10 @@ yes/no.
 ## F3 — AniList secret, terms and rotation
 
 Decided option: **backend exchange via a Supabase Edge Function holding the
-client secret** (Kenny, 2026-12-11). The app sends the auth code + PKCE verifier
-and receives tokens from the function.
+client secret** (Kenny, 2026-12-11). The app sends the auth code and receives
+tokens from the function. AniList's code grant accepts no PKCE challenge, so
+the app sends no verifier; the function validates a verifier only if a caller
+supplies one.
 
 1. Deploy `supabase/functions/anilist-exchange` (see its README: phone-only
    steps, dashboard, no CLI) with `ANILIST_CLIENT_ID` and

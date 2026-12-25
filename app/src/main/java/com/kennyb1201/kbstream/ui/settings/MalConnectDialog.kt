@@ -65,6 +65,30 @@ internal fun MalConnectDialog(
     // A phone with nothing to open https (rare, but possible on a stripped
     // build) falls back to the QR rather than a button that does nothing.
     var browserUnavailable by remember { mutableStateOf(false) }
+    var confirmDisconnect by remember { mutableStateOf(false) }
+    val kidsGate = rememberSettingsKidsGate()
+
+    SettingsKidsGateHost(kidsGate)
+    if (confirmDisconnect) {
+        TrackerDisconnectConfirmDialog(
+            phone = phone,
+            trackerName = "MyAnimeList",
+            onDismiss = { confirmDisconnect = false },
+            onConfirm = {
+                MalAuth.disconnect(context)
+                // A queued MAL write must not fire into whatever grant a
+                // later re-link produces (spec 2026-11-29, F4); the other
+                // legs' entries are untouched.
+                TasteRatingSubmission.onTrackerDisconnected(
+                    context,
+                    TasteRatingTracker.MAL
+                )
+                onDisconnect()
+                onDismiss()
+            }
+        )
+        return
+    }
 
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         SettingsModalHold()
@@ -153,16 +177,7 @@ internal fun MalConnectDialog(
                     AnimeDialogButton(
                         phone = phone,
                         onClick = {
-                            MalAuth.disconnect(context)
-                            // A queued MAL write must not fire into whatever
-                            // grant a later re-link produces (spec 2026-11-29,
-                            // F4); the other legs' entries are untouched.
-                            TasteRatingSubmission.onTrackerDisconnected(
-                                context,
-                                TasteRatingTracker.MAL
-                            )
-                            onDisconnect()
-                            onDismiss()
+                            kidsGate.gate("trackers.disconnect") { confirmDisconnect = true }
                         }
                     ) {
                         Text(

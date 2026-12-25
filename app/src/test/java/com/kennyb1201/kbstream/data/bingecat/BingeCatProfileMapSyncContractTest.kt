@@ -482,7 +482,7 @@ class BingeCatProfileMapSyncContractTest {
         )
         assertContains(
             viewModel,
-            "\"Connected to BingeCat, but no BingeCat profile is selected yet \"",
+            "R.string.bingecat_status_unmapped",
             "the connect screen's status line must not read as fully connected"
         )
 

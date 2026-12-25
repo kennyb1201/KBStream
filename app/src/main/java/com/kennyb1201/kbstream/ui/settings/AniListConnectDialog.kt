@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -90,6 +91,8 @@ internal fun AniListConnectDialog(
     // [error] because it is news, not a failure.
     var checking by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
+    var confirmDisconnect by remember { mutableStateOf(false) }
+    val kidsGate = rememberSettingsKidsGate()
 
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
@@ -100,6 +103,21 @@ internal fun AniListConnectDialog(
     // A phone with nothing that handles https (rare, but possible on a stripped
     // build) falls back to the link and QR rather than a button that does nothing.
     var browserUnavailable by remember { mutableStateOf(false) }
+
+    SettingsKidsGateHost(kidsGate)
+    if (confirmDisconnect) {
+        TrackerDisconnectConfirmDialog(
+            phone = phone,
+            trackerName = "AniList",
+            onDismiss = { confirmDisconnect = false },
+            onConfirm = {
+                keyboard?.hide()
+                onDisconnect()
+                onDismiss()
+            }
+        )
+        return
+    }
 
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         SettingsModalHold()
@@ -238,6 +256,7 @@ internal fun AniListConnectDialog(
                             value = token,
                             onValueChange = { entered -> token = entered },
                             placeholder = stringResource(R.string.anilist_code_placeholder),
+                            visualTransformation = PasswordVisualTransformation(),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -265,8 +284,7 @@ internal fun AniListConnectDialog(
                         phone = phone,
                         onClick = {
                             keyboard?.hide()
-                            onDisconnect()
-                            onDismiss()
+                            kidsGate.gate("trackers.disconnect") { confirmDisconnect = true }
                         }
                     ) {
                         Text(

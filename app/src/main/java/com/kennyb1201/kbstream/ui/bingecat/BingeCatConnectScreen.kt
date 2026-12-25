@@ -25,6 +25,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -37,7 +39,9 @@ import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.bingecat.BingeCatConfig
 import com.kennyb1201.kbstream.data.bingecat.bingecatActivationUrlForQr
 import com.kennyb1201.kbstream.ui.components.KBBadgePill
+import com.kennyb1201.kbstream.ui.browse.landFocusOn
 import com.kennyb1201.kbstream.ui.components.KBButton
+import com.kennyb1201.kbstream.ui.components.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.KBPageTitle
 import com.kennyb1201.kbstream.ui.components.KBQrCode
 import com.kennyb1201.kbstream.ui.components.KBReadoutPill
@@ -47,6 +51,8 @@ import com.kennyb1201.kbstream.ui.theme.kbPillPanel
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
+import com.kennyb1201.kbstream.ui.settings.SettingsKidsGateHost
+import com.kennyb1201.kbstream.ui.settings.rememberSettingsKidsGate
 import com.kennyb1201.kbstream.ui.theme.KBVoid
 
 /**
@@ -110,6 +116,8 @@ fun BingeCatConnectScreen(
     // deliberate action, so it never replaces a working mapping silently: the
     // picker only appears once CHANGE PROFILE asks for it.
     var showPicker by remember { mutableStateOf(false) }
+    var showDisconnectConfirm by remember { mutableStateOf(false) }
+    val kidsGate = rememberSettingsKidsGate()
 
     // The store is the truth on entry: a session saved by an earlier attempt
     // (even one that died right after saving) shows as connected.
@@ -258,7 +266,11 @@ fun BingeCatConnectScreen(
                                 },
                                 enabled = !uiState.isDisconnecting,
                                 danger = true
-                            ) { vm.disconnect() }
+                            ) {
+                                kidsGate.gate("trackers.disconnect") {
+                                    showDisconnectConfirm = true
+                                }
+                            }
                             KBButton(label = stringResource(R.string.action_back), onClick = onBack)
                         }
                         if (showPicker) {
@@ -304,7 +316,11 @@ fun BingeCatConnectScreen(
                                 },
                                 enabled = !uiState.isDisconnecting,
                                 danger = true
-                            ) { vm.disconnect() }
+                            ) {
+                                kidsGate.gate("trackers.disconnect") {
+                                    showDisconnectConfirm = true
+                                }
+                            }
                             KBButton(label = stringResource(R.string.action_back), onClick = onBack)
                         }
                     }
@@ -341,6 +357,41 @@ fun BingeCatConnectScreen(
                             KBButton(label = stringResource(R.string.action_back), onClick = onBack)
                         }
                     }
+                }
+            }
+        }
+    }
+
+    SettingsKidsGateHost(kidsGate)
+    if (showDisconnectConfirm) {
+        val cancelFocusRequester = remember { FocusRequester() }
+        LaunchedEffect(Unit) { landFocusOn(cancelFocusRequester) }
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showDisconnectConfirm = false }
+        ) {
+            KBDialogPanel(title = stringResource(R.string.bingecat_disconnect_title)) {
+                Text(
+                    text = stringResource(R.string.bingecat_disconnect_body_tv),
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(top = 8.dp)
+                ) {
+                    KBButton(
+                        label = stringResource(R.string.action_cancel),
+                        modifier = Modifier.focusRequester(cancelFocusRequester),
+                        onClick = { showDisconnectConfirm = false }
+                    )
+                    KBButton(
+                        label = stringResource(R.string.action_disconnect),
+                        danger = true,
+                        onClick = {
+                            showDisconnectConfirm = false
+                            vm.disconnect()
+                        }
+                    )
                 }
             }
         }

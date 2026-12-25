@@ -205,11 +205,11 @@ class TraktWiringContractTest {
         )
         assertTrue(
             "and the honest outcome says the reply could not be read",
-            vm.contains("Something went wrong reading Trakt's reply.")
+            vm.contains("R.string.trakt_error_bad_reply")
         )
         assertTrue(
             "a 404 with no throw in the flow still means the code expired",
-            vm.contains("fail(\"That code expired. Start again for a fresh one.\")")
+            vm.contains("fail(appContext.getString(R.string.trakt_error_expired))")
         )
     }
 

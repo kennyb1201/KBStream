@@ -32,7 +32,7 @@ class TraktApprovedButUnsavedContractTest {
         )
         assertTrue(
             "the viewer is told what happened",
-            approved.contains("Trakt approved, but the token couldn't")
+            approved.contains("R.string.trakt_error_save_failed")
         )
         assertTrue(
             "a spent code is never polled again",
