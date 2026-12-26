@@ -717,6 +717,69 @@ internal fun TmdbPersonCredit.canonicalActorCrewJobs(): List<String> {
 internal fun TmdbPersonCredit.isDirectingOrWritingCrew(): Boolean =
     canonicalActorCrewJobs().isNotEmpty()
 
+/**
+ * The in-page filmography sort (Actor Batch F5). DEFAULT is the existing
+ * popularity order, byte-identical to the page before sort existed. YEAR and
+ * TITLE are applied AFTER the existing collapse/merge, so the chosen card per
+ * title and its caption, markers and filters do not change under a sort.
+ */
+internal enum class ActorFilmographySort {
+    DEFAULT,
+    YEAR,
+    TITLE
+}
+
+/**
+ * Session-scoped per profile: an in-memory choice for this process only, keyed
+ * by the active profile so one profile's sort never flips another's page. It
+ * is deliberately not persisted (a new session starts at DEFAULT).
+ */
+internal object ActorFilmographySortSession {
+    private val byProfile = mutableMapOf<String, ActorFilmographySort>()
+
+    @Synchronized
+    fun sortFor(profileId: String?): ActorFilmographySort =
+        byProfile[profileId ?: "guest"] ?: ActorFilmographySort.DEFAULT
+
+    @Synchronized
+    fun remember(profileId: String?, sort: ActorFilmographySort) {
+        byProfile[profileId ?: "guest"] = sort
+    }
+}
+
+/** Year first (newest first), then title; a missing year sorts last. */
+internal fun actorFilmographyYearComparator(): Comparator<TmdbPersonCredit> =
+    compareByDescending<TmdbPersonCredit> {
+        it.filmographyDate().trim().take(4).toIntOrNull() ?: Int.MIN_VALUE
+    }
+        .thenBy { it.filmographyTitle().lowercase() }
+        .thenByDescending { it.filmographyDate() }
+        .thenBy { it.id }
+        .thenBy { actorCreditItemId(it) }
+
+/** Title first (case-insensitive), then newest year. */
+internal fun actorFilmographyTitleComparator(): Comparator<TmdbPersonCredit> =
+    compareBy<TmdbPersonCredit> { it.filmographyTitle().lowercase() }
+        .thenByDescending {
+            it.filmographyDate().trim().take(4).toIntOrNull() ?: Int.MIN_VALUE
+        }
+        .thenBy { it.filmographyDate() }
+        .thenBy { it.id }
+        .thenBy { actorCreditItemId(it) }
+
+/**
+ * Applies the session sort to an already-collapsed/merged filmography. DEFAULT
+ * returns the same list untouched (Auto/English byte-identical to today).
+ */
+internal fun actorSortedFilmography(
+    credits: List<TmdbPersonCredit>,
+    sort: ActorFilmographySort
+): List<TmdbPersonCredit> = when (sort) {
+    ActorFilmographySort.DEFAULT -> credits
+    ActorFilmographySort.YEAR -> credits.sortedWith(actorFilmographyYearComparator())
+    ActorFilmographySort.TITLE -> credits.sortedWith(actorFilmographyTitleComparator())
+}
+
 /** The shared filmography sort: popularity order, talk/variety demoted. */
 internal fun filmographyRanking(): Comparator<TmdbPersonCredit> =
     compareByDescending<TmdbPersonCredit> { it.filmographyRankScore() }

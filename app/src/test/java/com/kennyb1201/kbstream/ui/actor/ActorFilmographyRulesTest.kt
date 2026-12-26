@@ -580,6 +580,107 @@ class ActorFilmographyRulesTest {
             personCreditKeptByCeiling(unknownType, setOf("movie:550"), keepUnknown = false))
     }
 
+    // ── Batch F5: in-page filmography sort ───────────────────────────────
+
+    @Test
+    fun `default sort keeps today's popularity order byte-identical`() {
+        val cast = listOf(
+            credit(id = 1, title = "Quiet Film", mediaType = "movie", releaseDate = "1999-01-01"),
+            credit(id = 2, title = "Huge Film", mediaType = "movie", releaseDate = "2020-01-01").copy(popularity = 900.0, voteCount = 900)
+        )
+        val ranked = sortedCastFilmography(cast)
+
+        assertEquals(
+            "DEFAULT must return the existing order untouched",
+            ranked,
+            actorSortedFilmography(ranked, ActorFilmographySort.DEFAULT)
+        )
+        assertEquals("the popularity winner stays first", 2, ranked.first().id)
+    }
+
+    @Test
+    fun `year sort orders newest first and title breaks a year tie`() {
+        val cast = listOf(
+            credit(id = 1, title = "Older", mediaType = "movie", releaseDate = "1994-06-01"),
+            credit(id = 2, title = "Zulu", mediaType = "movie", releaseDate = "2020-05-01"),
+            credit(id = 3, title = "Alpha", mediaType = "movie", releaseDate = "2020-02-01"),
+            credit(id = 4, title = "Unknown Year", mediaType = "movie")
+        )
+        val sorted = actorSortedFilmography(sortedCastFilmography(cast), ActorFilmographySort.YEAR)
+
+        assertEquals(
+            "newest year first, then title, with a missing year last",
+            listOf(3, 2, 1, 4),
+            sorted.map { it.id }
+        )
+    }
+
+    @Test
+    fun `title sort is case-insensitive and breaks ties by newest year`() {
+        val cast = listOf(
+            credit(id = 1, title = "zebra", mediaType = "movie", releaseDate = "1990-01-01"),
+            credit(id = 2, title = "Alpha", mediaType = "movie", releaseDate = "2000-01-01"),
+            credit(id = 3, title = "alpha", mediaType = "movie", releaseDate = "2021-01-01")
+        )
+        val sorted = actorSortedFilmography(sortedCastFilmography(cast), ActorFilmographySort.TITLE)
+
+        assertEquals(
+            "same title text keeps the newer credit first",
+            listOf(3, 2, 1),
+            sorted.map { it.id }
+        )
+    }
+
+    @Test
+    fun `sorting keeps the collapsed cast card and merged crew card intact`() {
+        val cast = listOf(
+            credit(id = 121, title = "The Lion King", mediaType = "movie", character = "Simba", releaseDate = "1994-06-15"),
+            credit(id = 121, title = "The Lion King", mediaType = "movie", character = "Young Simba", releaseDate = "1994-06-15"),
+            credit(id = 278, title = "Zulu Dawn", mediaType = "movie", character = "Extra", releaseDate = "2024-01-01")
+        )
+        val crew = listOf(
+            credit(id = 1, title = "Zulu", mediaType = "movie", job = "Director", releaseDate = "2010-01-01"),
+            credit(id = 1, title = "Zulu", mediaType = "movie", job = "Writer", releaseDate = "2010-01-01")
+        )
+        val yearCast = actorSortedFilmography(sortedCastFilmography(cast), ActorFilmographySort.YEAR)
+        val titleCrew = actorSortedFilmography(sortedCrewFilmography(crew), ActorFilmographySort.TITLE)
+
+        assertEquals("one card per title survives every sort", 2, yearCast.size)
+        assertEquals(
+            "the surviving cast role is unchanged by the sort",
+            "Simba",
+            yearCast.single { it.id == 121 }.character
+        )
+        assertEquals("one merged crew card survives every sort", 1, titleCrew.size)
+        assertEquals("the merged crew caption is unchanged by the sort", "Director · Writer", titleCrew.single().job)
+        assertEquals(
+            "the same set of title identities is painted under every sort",
+            sortedCastFilmography(cast).map { actorCreditItemId(it) }.toSet(),
+            yearCast.map { actorCreditItemId(it) }.toSet()
+        )
+    }
+
+    @Test
+    fun `sort choice is session-scoped per profile`() {
+        ActorFilmographySortSession.remember("profile-f-alpha", ActorFilmographySort.TITLE)
+
+        assertEquals(
+            "a profile's chosen sort is remembered for the session",
+            ActorFilmographySort.TITLE,
+            ActorFilmographySortSession.sortFor("profile-f-alpha")
+        )
+        assertEquals(
+            "another profile starts at DEFAULT",
+            ActorFilmographySort.DEFAULT,
+            ActorFilmographySortSession.sortFor("profile-f-beta")
+        )
+        assertEquals(
+            "a fresh key is DEFAULT",
+            ActorFilmographySort.DEFAULT,
+            ActorFilmographySortSession.sortFor("profile-f-fresh-${System.nanoTime()}")
+        )
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────
 
     private fun person(
@@ -601,13 +702,17 @@ class ActorFilmographyRulesTest {
         mediaType: String? = null,
         character: String? = null,
         department: String? = null,
-        job: String? = null
+        job: String? = null,
+        releaseDate: String? = null,
+        firstAirDate: String? = null
     ): TmdbPersonCredit = TmdbPersonCredit(
         id = id,
         title = title,
         mediaType = mediaType,
         character = character,
         department = department,
-        job = job
+        job = job,
+        releaseDate = releaseDate,
+        firstAirDate = firstAirDate
     )
 }

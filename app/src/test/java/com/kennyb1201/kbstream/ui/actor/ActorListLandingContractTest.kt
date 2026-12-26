@@ -294,7 +294,8 @@ class ActorListLandingContractTest {
             "built from the app's focus-row inset PLUS the caption row under a" +
                 " poster: a landing that clears only the poster leaves the date," +
                 " title and rating off the bottom edge (the field report)",
-            page.contains("insetPx = with(density) { (KBFocusRowInset + ActorCaptionRoom).toPx() }")
+            page.contains("insetPx = with(density) { (KBFocusRowInset + actorCaptionRoom(density.fontScale)).toPx() }") &&
+                page.contains("ActorCaptionRoom * fontScale.coerceAtLeast(1f)")
         )
         assertTrue("the list must be inside that provider", list > install)
         // The exact shape of the bug: the rail's line installed over the whole

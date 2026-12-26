@@ -178,7 +178,8 @@ class ActorTalkBackTruthContractTest {
         assertTrue(
             "TV header merges its name, meta and Known-for into one headed stop",
             tv.contains("val headerAnnouncement = listOfNotNull(") &&
-                tv.contains("modifier = Modifier.clearAndSetSemantics { contentDescription = headerAnnouncement heading() }")
+                tv.contains("clearAndSetSemantics { contentDescription = headerAnnouncement heading() }") &&
+                tv.contains(".focusable()")
         )
         assertTrue(
             "TV header art is decorative so the person is not read repeatedly",

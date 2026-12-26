@@ -1,8 +1,11 @@
 package com.kennyb1201.kbstream.ui.mobile
 
+import android.content.res.Configuration
 import com.kennyb1201.kbstream.ui.components.kbAnimateItem
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,10 +14,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -26,13 +31,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -60,6 +71,8 @@ import com.kennyb1201.kbstream.ui.actor.ACTOR_CREW_RAIL
 import com.kennyb1201.kbstream.ui.actor.ACTOR_MOVIES_RAIL
 import com.kennyb1201.kbstream.ui.actor.ACTOR_TV_RAIL
 import com.kennyb1201.kbstream.ui.actor.ActorEntryRole
+import com.kennyb1201.kbstream.ui.actor.ActorFilmographySort
+import com.kennyb1201.kbstream.ui.actor.ActorFilmographySortSession
 import com.kennyb1201.kbstream.ui.actor.ActorViewModel
 import com.kennyb1201.kbstream.ui.actor.actorBrowseScreenKey
 import com.kennyb1201.kbstream.ui.actor.actorCreditAllowedByOnlyShowLanguage
@@ -69,6 +82,7 @@ import com.kennyb1201.kbstream.ui.actor.actorCreditEntryKeyMatches
 import com.kennyb1201.kbstream.ui.actor.actorCreditMediaType
 import com.kennyb1201.kbstream.ui.actor.actorCreditMenuTitle
 import com.kennyb1201.kbstream.ui.actor.actorKnownForTitle
+import com.kennyb1201.kbstream.ui.actor.actorSortedFilmography
 import com.kennyb1201.kbstream.ui.actor.actorTitleEntryKey
 import com.kennyb1201.kbstream.ui.actor.actorVisibleTopWorkCredit
 import com.kennyb1201.kbstream.ui.actor.rememberActorOnlyShowLanguage
@@ -90,6 +104,7 @@ import com.kennyb1201.kbstream.ui.components.touch.KBButton
 import com.kennyb1201.kbstream.ui.components.touch.MobileLoading
 import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.MobileStatus
+import com.kennyb1201.kbstream.ui.components.touch.TouchChoiceChip
 import com.kennyb1201.kbstream.ui.components.touch.TouchGlobalPosterTile
 import com.kennyb1201.kbstream.ui.components.touch.TouchPosterCaptions
 import com.kennyb1201.kbstream.ui.components.touch.rememberTouchPosterSize
@@ -104,6 +119,8 @@ import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
 import com.kennyb1201.kbstream.ui.theme.MobileTheme
+import kotlin.math.abs
+import kotlinx.coroutines.launch
 
 /**
  * An actor's page, for a finger.
@@ -201,6 +218,35 @@ fun ActorScreenMobile(
         landingAnnouncement = text
     }
 
+    var filmographySort by remember(actorId, activeProfile?.id) {
+        mutableStateOf(ActorFilmographySortSession.sortFor(activeProfile?.id))
+    }
+    fun applyFilmographySort(next: ActorFilmographySort) {
+        if (next == filmographySort) return
+        filmographySort = next
+        ActorFilmographySortSession.remember(activeProfile?.id, next)
+    }
+
+    // F1: biography state is per person and per bio text, never shared across
+    // pages. Returning to a previously opened person starts collapsed by this
+    // named rule; another person's expanded/overflow latch can never leak in.
+    var bioExpanded by remember(
+        actorId,
+        person?.id,
+        person?.biography,
+        expectedLoadIdentity
+    ) {
+        mutableStateOf(false)
+    }
+    var bioOverflows by remember(
+        actorId,
+        person?.id,
+        person?.biography,
+        expectedLoadIdentity
+    ) {
+        mutableStateOf(false)
+    }
+
     fun creditHidden(credit: TmdbPersonCredit, normalizedType: String): Boolean =
         HiddenTitles.hides(
             hiddenTitleKeys,
@@ -211,16 +257,16 @@ fun ActorScreenMobile(
             resolvedCreditIds[viewModel.creditLookupKey(credit.id, normalizedType)]
         )
 
-    val movies = remember(person, resolvedCreditIds, hiddenTitleKeys, onlyShowLanguage) {
-        val sorted = viewModel.sortedCredits(person)
+    val movies = remember(person, filmographySort, resolvedCreditIds, hiddenTitleKeys, onlyShowLanguage) {
+        val sorted = actorSortedFilmography(viewModel.sortedCredits(person), filmographySort)
         sorted.filter {
             it.mediaType == "movie" &&
                 actorCreditAllowedByOnlyShowLanguage(it, onlyShowLanguage) &&
                 !creditHidden(it, "movie")
         }
     }
-    val tvShows = remember(person, resolvedCreditIds, hiddenTitleKeys, onlyShowLanguage) {
-        val sorted = viewModel.sortedCredits(person)
+    val tvShows = remember(person, filmographySort, resolvedCreditIds, hiddenTitleKeys, onlyShowLanguage) {
+        val sorted = actorSortedFilmography(viewModel.sortedCredits(person), filmographySort)
         sorted.filter {
             it.mediaType == "tv" &&
                 actorCreditAllowedByOnlyShowLanguage(it, onlyShowLanguage) &&
@@ -230,13 +276,14 @@ fun ActorScreenMobile(
     // The directing/writing work, filtered like the cast rails. A director or
     // writer tapped from Detail's people rail used to land on a cast-only page;
     // this is the section that shows the work they were tapped for.
-    val crewCredits = remember(person, resolvedCreditIds, hiddenTitleKeys, onlyShowLanguage) {
-        viewModel.sortedCrewCredits(person).filter { credit ->
+    val crewCredits = remember(person, filmographySort, resolvedCreditIds, hiddenTitleKeys, onlyShowLanguage) {
+        actorSortedFilmography(viewModel.sortedCrewCredits(person), filmographySort).filter { credit ->
             val normalizedType = if (credit.mediaType == "tv") "series" else "movie"
             actorCreditAllowedByOnlyShowLanguage(credit, onlyShowLanguage) &&
                 !creditHidden(credit, normalizedType)
         }
     }
+    val sortRowPresent = movies.isNotEmpty() || tvShows.isNotEmpty() || crewCredits.isNotEmpty()
     // Known-for and backdrop obey the same filtered set as the rails (C2).
     val visibleTopWorkCredit = remember(movies, tvShows, crewCredits) {
         actorVisibleTopWorkCredit(movies + tvShows, crewCredits)
@@ -286,7 +333,9 @@ fun ActorScreenMobile(
         // for a crew card), so each card keeps its own position and the return
         // lands on the card that was tapped.
         val positions = LinkedHashMap<Pair<String, String>, Int>()
-        var next = 1 + (if (person?.biography.orEmpty().isNotBlank()) 1 else 0)
+        var next = 1 +
+            (if (person?.biography.orEmpty().isNotBlank()) 1 else 0) +
+            (if (sortRowPresent) 1 else 0)
         if (movies.isNotEmpty()) {
             next += 1
             movies.forEachIndexed { index, credit ->
@@ -454,9 +503,26 @@ fun ActorScreenMobile(
 
                     person != null -> {
                         val biography = person?.biography.orEmpty()
+                        if (sortRowPresent) {
+                            item(key = "sortrow", span = { GridItemSpan(maxLineSpan) }) {
+                                MobileActorSortRow(
+                                    sort = filmographySort,
+                                    onSelect = { applyFilmographySort(it) }
+                                )
+                            }
+                        }
+
                         if (biography.isNotBlank()) {
                             item(key = "biography", span = { GridItemSpan(maxLineSpan) }) {
-                                BiographyBlock(biography, onAnnounce = { announce(it) })
+                                BiographyBlock(
+                                    biography = biography,
+                                    expanded = bioExpanded,
+                                    overflows = bioOverflows,
+                                    gridState = gridState,
+                                    onExpandedChange = { bioExpanded = it },
+                                    onOverflowChange = { bioOverflows = it },
+                                    onAnnounce = { announce(it) }
+                                )
                             }
                         }
 
@@ -902,7 +968,15 @@ fun ActorScreenMobile(
     }
 }
 
-/** The actor header: still, portrait (or initials), name, facts, known-for. */
+/**
+ * The actor header: still, portrait (or initials), name, facts, known-for.
+ *
+ * F2/F3: the plate and backdrop shrink in landscape/large-font, but the header
+ * stays in normal grid flow and grows with its text ([heightIn], never a fixed
+ * height) so large fonts cannot clip the header or paint over the rails. The
+ * merged semantics carries the full name/meta/Known-for regardless of paint
+ * (F4), and the row is a focusable read stop.
+ */
 @Composable
 private fun ActorHeader(
     name: String,
@@ -911,18 +985,26 @@ private fun ActorHeader(
     portraitUrl: String?,
     backdropUrl: String?
 ) {
+    val configuration = LocalConfiguration.current
+    val fontScale = LocalDensity.current.fontScale
+    val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val compact = landscape || fontScale > 1.15f
+    val portraitWidth = if (compact) 64.dp else 80.dp
+    val portraitHeight = if (compact) 96.dp else 120.dp
+    val headerMinHeight = if (compact) 120.dp else 160.dp
     val headerAnnouncement = listOfNotNull(
         name.takeIf { it.isNotBlank() },
         meta.takeIf { it.isNotBlank() },
         knownFor?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.actor_known_for, it) }
     ).joinToString(" · ")
     Box(
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = headerMinHeight)
     ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(190.dp)
+                .matchParentSize()
                 .clip(KBShapeCard)
                 .background(KBSurface)
         ) {
@@ -951,14 +1033,20 @@ private fun ActorHeader(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
+                .focusable()
                 .clearAndSetSemantics {
                     contentDescription = headerAnnouncement
                     heading()
-                },
+                }
+                .padding(if (compact) 12.dp else 16.dp),
             verticalAlignment = Alignment.Bottom
         ) {
-            Portrait(portraitUrl = portraitUrl, name = name)
+            Portrait(
+                portraitUrl = portraitUrl,
+                name = name,
+                width = portraitWidth,
+                height = portraitHeight
+            )
             Column(
                 modifier = Modifier
                     .padding(start = 14.dp)
@@ -999,11 +1087,16 @@ private fun ActorHeader(
 
 /** The 2:3 portrait plate, or the person's initials when TMDB has no image. */
 @Composable
-private fun Portrait(portraitUrl: String?, name: String) {
+private fun Portrait(
+    portraitUrl: String?,
+    name: String,
+    width: androidx.compose.ui.unit.Dp = 96.dp,
+    height: androidx.compose.ui.unit.Dp = 144.dp
+) {
     Box(
         modifier = Modifier
-            .width(96.dp)
-            .height(144.dp)
+            .width(width)
+            .height(height)
             .clip(KBShapeCard)
             .background(KBSurfaceRaised),
         contentAlignment = Alignment.Center
@@ -1032,11 +1125,19 @@ private fun Portrait(portraitUrl: String?, name: String) {
 
 /** The biography, four lines until expanded - the TV page's toggle, as a tap. */
 @Composable
-private fun BiographyBlock(biography: String, onAnnounce: (String) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    var overflows by remember { mutableStateOf(false) }
+private fun BiographyBlock(
+    biography: String,
+    expanded: Boolean,
+    overflows: Boolean,
+    gridState: LazyGridState,
+    onExpandedChange: (Boolean) -> Unit,
+    onOverflowChange: (Boolean) -> Unit,
+    onAnnounce: (String) -> Unit
+) {
     val lessLabel = stringResource(R.string.actor_view_less)
     val moreLabel = stringResource(R.string.actor_view_more)
+    val scope = rememberCoroutineScope()
+    var pillTopInRoot by remember { mutableStateOf<Float?>(null) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1049,7 +1150,9 @@ private fun BiographyBlock(biography: String, onAnnounce: (String) -> Unit) {
             maxLines = if (expanded) Int.MAX_VALUE else 4,
             overflow = TextOverflow.Ellipsis,
             onTextLayout = { result ->
-                if (!expanded && result.hasVisualOverflow) overflows = true
+                if (!expanded && result.hasVisualOverflow != overflows) {
+                    onOverflowChange(result.hasVisualOverflow)
+                }
             }
         )
         if (overflows) {
@@ -1057,13 +1160,69 @@ private fun BiographyBlock(biography: String, onAnnounce: (String) -> Unit) {
                 label = if (expanded) lessLabel else moreLabel,
                 modifier = Modifier
                     .padding(top = 8.dp)
+                    .onGloballyPositioned { coordinates ->
+                        pillTopInRoot = coordinates.positionInRoot().y
+                    }
                     .semantics {
                         stateDescription = if (expanded) lessLabel else moreLabel
                     }
             ) {
-                expanded = !expanded
+                val collapsing = expanded
+                val anchorTop = pillTopInRoot
+                onExpandedChange(!expanded)
                 onAnnounce(if (expanded) lessLabel else moreLabel)
+                // F1: collapsing shortens the grid item above the pill. Feed
+                // the height change back into the grid scroll each animation
+                // frame so the pill stays where the finger left it.
+                if (collapsing && anchorTop != null) {
+                    scope.launch {
+                        var tries = 0
+                        var stableFrames = 0
+                        var sawChange = false
+                        while (tries < 40) {
+                            withFrameNanos { }
+                            val currentTop = pillTopInRoot ?: break
+                            val delta = currentTop - anchorTop
+                            if (abs(delta) > 0.5f) {
+                                sawChange = true
+                                stableFrames = 0
+                                gridState.scrollBy(delta)
+                            } else if (sawChange) {
+                                stableFrames++
+                                if (stableFrames >= 2) break
+                            }
+                            tries++
+                        }
+                    }
+                }
             }
+        }
+    }
+}
+
+/** F5 in-page filmography sort, touch twin of the TV chip row. */
+@Composable
+private fun MobileActorSortRow(
+    sort: ActorFilmographySort,
+    onSelect: (ActorFilmographySort) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ActorFilmographySort.entries.forEach { option ->
+            TouchChoiceChip(
+                label = stringResource(
+                    when (option) {
+                        ActorFilmographySort.DEFAULT -> R.string.player_default
+                        ActorFilmographySort.YEAR -> R.string.collection_sort_release
+                        ActorFilmographySort.TITLE -> R.string.collection_sort_title
+                    }
+                ),
+                selected = sort == option,
+                onClick = { onSelect(option) }
+            )
         }
     }
 }

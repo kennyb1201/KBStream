@@ -179,7 +179,8 @@ class ActorPillRingContractTest {
         )
         assertTrue(
             "the 60dp inset the rail rows were sized for does not change (F2c)",
-            page.contains("insetPx = with(density) { (KBFocusRowInset + ActorCaptionRoom).toPx() }")
+            page.contains("insetPx = with(density) { (KBFocusRowInset + actorCaptionRoom(density.fontScale)).toPx() }") &&
+                page.contains("ActorCaptionRoom * fontScale.coerceAtLeast(1f)")
         )
     }
 

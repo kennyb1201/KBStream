@@ -216,11 +216,19 @@ class ActorReturnFocusContractTest {
     }
 
     @Test
-    fun `a fresh open lands focus on the first card, not nothing`() {
+    fun `a fresh open lands focus on the bio pill with first-card fallback`() {
         assertTrue(
-            "the page waits for the credits to land, then places focus",
+            "the page waits for the credits to land, then places focus on the bio " +
+                "pill per Decision 2 (Batch F2)",
             source.contains("LaunchedEffect(movies, tvShows, crewCredits, isLoading)") &&
-                source.contains("focusFirstCard()")
+                source.contains("focusBioEntry()")
+        )
+        assertTrue(
+            "the bio landing waits for the overflow measurement, then retries the " +
+                "pill requester; a short bio falls back to the first card",
+            source.contains("if (bioOverflows) {") &&
+                source.contains("runCatching { bioPillFocusRequester.requestFocus() }.getOrDefault(false)") &&
+                source.contains("return focusFirstCard()")
         )
         assertTrue(
             "the landing is retried, because the rail may not have composed its " +
@@ -231,7 +239,8 @@ class ActorReturnFocusContractTest {
             "and the entry focus is marked placed off the landing's OWN answer, " +
                 "so a miss is retried when the next rail arrives rather than " +
                 "leaving the page with nothing focused",
-            source.contains("focusPlaced = focusFirstCard()") &&
+            source.contains("focusPlaced = focusBioEntry()") &&
+                source.contains("suspend fun focusBioEntry(): Boolean") &&
                 source.contains("suspend fun focusFirstCard(): Boolean")
         )
         assertTrue(

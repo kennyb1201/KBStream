@@ -5,8 +5,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -58,6 +60,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.layout.ContentScale
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import com.kennyb1201.kbstream.data.addon.MetaPreview
 import com.kennyb1201.kbstream.ui.home.HomeScreensaver
@@ -108,6 +111,9 @@ import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.ui.components.GlobalLandscapeArtCache
 import com.kennyb1201.kbstream.ui.components.GlobalPosterCard
 import com.kennyb1201.kbstream.ui.components.LandscapeArtRequest
+import com.kennyb1201.kbstream.ui.components.landscapeTileHeight
+import com.kennyb1201.kbstream.ui.components.rememberGlobalLandscape
+import com.kennyb1201.kbstream.ui.library.LibraryFilterChip
 import com.kennyb1201.kbstream.ui.components.imageOverrideBackdropUrl
 import com.kennyb1201.kbstream.ui.components.rememberImageOverridePaths
 import com.kennyb1201.kbstream.ui.components.rememberPosterSize
@@ -207,6 +213,13 @@ internal fun actorBrowseScreenKey(actorId: Int): String = "actor:$actorId"
  * line plus the year/rating line, with the 5dp gap the card draws).
  */
 private val ActorCaptionRoom = 44.dp
+
+/**
+ * The caption room at the current font scale: title and meta lines grow with
+ * system font scale, so a fixed 44dp sliver half-clips the second line at 1.3.
+ */
+internal fun actorCaptionRoom(fontScale: Float): Dp =
+    ActorCaptionRoom * fontScale.coerceAtLeast(1f)
 
 /**
  * The gap the biography's "View more" pill keeps under the paragraph.
@@ -454,6 +467,16 @@ fun ActorScreen(
     val overridePaths = rememberImageOverridePaths()
 
     val posterSize = rememberPosterSize()
+    val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
+    val compactHeader =
+        configuration.screenHeightDp <= 600 || density.fontScale > 1.15f
+    val skeletonTileWidth = rememberPosterTileWidth(posterSize.width)
+    val skeletonTileHeight = if (rememberGlobalLandscape()) {
+        landscapeTileHeight(posterSize.width)
+    } else {
+        posterSize.height
+    }
 
     // Where this page's Detail page was opened from, read once when the credits
     // land: the card the viewer pressed, its rail and its position, so backing
@@ -605,8 +628,8 @@ fun ActorScreen(
         // Only before the first person copy arrives: kids certification emits
         // progressive persons while isLoading is still true (Batch C1).
         isLoading && loadedPerson == null -> KBSkeletonRailStack(
-            posterWidth = posterSize.width,
-            posterHeight = posterSize.height,
+            posterWidth = skeletonTileWidth,
+            posterHeight = skeletonTileHeight,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = 36.dp),
@@ -632,7 +655,25 @@ fun ActorScreen(
             val actorEmptyMessage = stringResource(R.string.actor_no_credits)
             val bioLessLabel = stringResource(R.string.actor_view_less)
             val bioMoreLabel = stringResource(R.string.actor_view_more)
-            val sortedCredits = remember(p) { viewModel.sortedCredits(p) }
+            var filmographySort by remember(actorId, activeProfile?.id) {
+                mutableStateOf(ActorFilmographySortSession.sortFor(activeProfile?.id))
+            }
+            var lastFocusedCreditId by remember(actorId) {
+                mutableStateOf<String?>(null)
+            }
+            var sortFocusReturn by remember(actorId) {
+                mutableStateOf<String?>(null)
+            }
+            fun applyFilmographySort(next: ActorFilmographySort) {
+                if (next == filmographySort) return
+                val returnId = lastFocusedCreditId
+                filmographySort = next
+                ActorFilmographySortSession.remember(activeProfile?.id, next)
+                if (returnId != null) sortFocusReturn = returnId
+            }
+            val sortedCredits = remember(p, filmographySort) {
+                actorSortedFilmography(viewModel.sortedCredits(p), filmographySort)
+            }
             val headerPortraitUrl = remember(p) {
                 p.profilePath?.let { TmdbRepository.PROFILE_BASE + it }
             }
@@ -665,11 +706,16 @@ fun ActorScreen(
                 }
             }
             // The directing/writing work, filtered exactly like the cast rails:
-            // hidden, kids ceiling and only-show all apply here too.
+            // hidden, kids ceiling and only-show all apply here too. The sort
+            // runs on the already-merged crew list, so jobs, captions and
+            // markers are unchanged under a sort.
+            val sortedCrewCredits = remember(p, filmographySort) {
+                actorSortedFilmography(viewModel.sortedCrewCredits(p), filmographySort)
+            }
             val crewCredits = remember(
-                p, hiddenTitleKeys, resolvedCreditIds, onlyShowLanguage
+                sortedCrewCredits, hiddenTitleKeys, resolvedCreditIds, onlyShowLanguage
             ) {
-                viewModel.sortedCrewCredits(p).filter { credit ->
+                sortedCrewCredits.filter { credit ->
                     val normalizedType =
                         if (credit.mediaType == "tv") "series" else "movie"
                     actorCreditAllowedByOnlyShowLanguage(credit, onlyShowLanguage) &&
@@ -723,6 +769,9 @@ fun ActorScreen(
             var bioOverflows by remember(p.id, p.biography, expectedLoadIdentity) {
                 mutableStateOf(false)
             }
+            var bioMeasured by remember(p.id, p.biography, expectedLoadIdentity) {
+                mutableStateOf(false)
+            }
 
             // Hide hands focus to the next surviving card in the same rail
             // (previous if last, then the pill/empty recovery), and names what
@@ -759,11 +808,21 @@ fun ActorScreen(
             }
 
             // The outer item indices of the three rail rows, which is what
-            // [revealBrowseReturnRail] scrolls to: the biography, when the
-            // person has one, is the item before the first header.
-            val moviesRowIndex = if (p.biography.orEmpty().isNotBlank()) 2 else 1
-            val tvRowIndex = moviesRowIndex + 2
-            val crewRowIndex = tvRowIndex + 2
+            // [revealBrowseReturnRail] scrolls to. They are computed from the
+            // items actually painted below: optional biography, optional sort
+            // row, then each surviving header + rail.
+            val hasBiography = p.biography.orEmpty().isNotBlank()
+            val sortRowPresent =
+                movies.isNotEmpty() || tvShows.isNotEmpty() || crewCredits.isNotEmpty()
+            val moviesRowIndex = (if (hasBiography) 1 else 0) +
+                (if (sortRowPresent) 1 else 0) + 1
+            val tvRowIndex = (if (hasBiography) 1 else 0) +
+                (if (sortRowPresent) 1 else 0) +
+                (if (movies.isNotEmpty()) 2 else 0) + 1
+            val crewRowIndex = (if (hasBiography) 1 else 0) +
+                (if (sortRowPresent) 1 else 0) +
+                (if (movies.isNotEmpty()) 2 else 0) +
+                (if (tvShows.isNotEmpty()) 2 else 0) + 1
 
             // The rails this page paints, in the key space its return records
             // use. A record naming a rail that is not in here yet is WAITED for
@@ -908,6 +967,40 @@ fun ActorScreen(
             }
 
             /**
+             * Decision 2 (Actor F2): an ordinary cast/default entry lands on
+             * the bio pill when the bio overflows, with the list at the top so
+             * the first lines, the whole focused ring and the first rail
+             * header are painted. A short bio has no pill, so the first credit
+             * is the nearest surviving focus target. The wait is bounded and
+             * does not consume a return landing attempt.
+             */
+            suspend fun focusBioEntry(): Boolean {
+                val biography = p.biography.orEmpty()
+                if (biography.isNotBlank()) {
+                    runCatching { browseListState.scrollToItem(0) }
+                }
+                var attempts = 0
+                while (attempts < BROWSE_RETURN_FOCUS_STEPS) {
+                    if (biography.isNotBlank() && !bioMeasured) {
+                        delay(BROWSE_RETURN_FOCUS_DELAY_MS)
+                        attempts++
+                        continue
+                    }
+                    if (bioOverflows) {
+                        delay(BROWSE_RETURN_FOCUS_DELAY_MS)
+                        if (runCatching { bioPillFocusRequester.requestFocus() }.getOrDefault(false)) {
+                            announce(if (bioExpanded) bioLessLabel else bioMoreLabel)
+                            return true
+                        }
+                    } else {
+                        return focusFirstCard()
+                    }
+                    attempts++
+                }
+                return focusNearestSurviving()
+            }
+
+            /**
              * Director/writer entry lands on the crew rail (Actor B4): reveal
              * the outer rail item first so its LazyRow composes, then focus the
              * pressed title's crew card when known, else the first crew card.
@@ -1045,7 +1138,7 @@ fun ActorScreen(
                             // ordinary first open with nothing focused and the
                             // D-pad dead.
                             if (entryRole != ActorEntryRole.CREW) {
-                                focusPlaced = focusFirstCard()
+                                focusPlaced = focusBioEntry()
                             } else if (crewCredits.isNotEmpty()) {
                                 focusPlaced = focusCrewEntry()
                             } else {
@@ -1056,9 +1149,15 @@ fun ActorScreen(
                     }
                 } else if (!focusPlaced) {
                     // Every credit filtered away: the page still needs one
-                    // focusable target (bio pill or the empty recovery button).
+                    // focusable target. A cast/default entry still lands the
+                    // bio pill first when it exists; otherwise the nearest
+                    // surviving element (empty recovery) takes focus.
                     returnTarget = null
-                    focusPlaced = focusNearestSurviving()
+                    focusPlaced = if (entryRole != ActorEntryRole.CREW) {
+                        focusBioEntry()
+                    } else {
+                        focusNearestSurviving()
+                    }
                 }
             }
 
@@ -1070,13 +1169,16 @@ fun ActorScreen(
             // and the rows under it - is no longer dragged to that line every
             // time focus moves. Supplying the rail's line here is what scrolled
             // the biography off the top on open.
-            val density = LocalDensity.current
             val listBringIntoViewSpec = remember(density) {
                 ActorListBringIntoViewSpec(
                     // The poster's own clearance plus the caption row that sits
                     // under it: a landing that clears only the poster leaves the
-                    // date, title and rating off the bottom edge.
-                    insetPx = with(density) { (KBFocusRowInset + ActorCaptionRoom).toPx() },
+                    // date, title and rating off the bottom edge. The caption
+                    // room follows the system font scale so 1.3 never clips the
+                    // second line.
+                    insetPx = with(density) {
+                        (KBFocusRowInset + actorCaptionRoom(density.fontScale)).toPx()
+                    },
                     // The biography's pill draws its 8dp glow and its 1.06x chip
                     // growth OUTSIDE its layout rect, so the landing is measured
                     // from the drawn rect: the layout one cleared the inset while
@@ -1172,15 +1274,35 @@ fun ActorScreen(
                                 false
                             }
                     ) {
-                        Spacer(modifier = Modifier.height(36.dp))
+                        Spacer(
+                            modifier = Modifier.height(if (compactHeader) 12.dp else 36.dp)
+                        )
 
                         Column(modifier = Modifier.padding(horizontal = 24.dp)) {
+                            var headerFocused by remember { mutableStateOf(false) }
                             Row(
                                 verticalAlignment = Alignment.Bottom,
-                                modifier = Modifier.clearAndSetSemantics {
-                                    contentDescription = headerAnnouncement
-                                    heading()
-                                }
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onFocusChanged { headerFocused = it.hasFocus }
+                                    // F4: the header is a focusable read stop so
+                                    // a D-pad viewer can reach the full un-ellipsized
+                                    // name, meta and Known-for line. TalkBack reads
+                                    // headerAnnouncement whether or not it has focus.
+                                    .focusable()
+                                    .background(
+                                        if (headerFocused) {
+                                            KBSurfaceRaised.copy(alpha = 0.45f)
+                                        } else {
+                                            Color.Transparent
+                                        },
+                                        KBShapeCard
+                                    )
+                                    .clearAndSetSemantics {
+                                        contentDescription = headerAnnouncement
+                                        heading()
+                                    }
+                                    .padding(if (compactHeader) 4.dp else 0.dp)
                             ) {
                                 val initials = remember(p.name) {
                                     p.name.trim().split(" ")
@@ -1190,8 +1312,8 @@ fun ActorScreen(
                                 }
                                 Box(
                                     modifier = Modifier
-                                        .width(96.dp)
-                                        .height(144.dp)
+                                        .width(if (compactHeader) 72.dp else 96.dp)
+                                        .height(if (compactHeader) 108.dp else 144.dp)
                                         .clip(KBShapeCard)
                                         .background(KBSurfaceRaised)
                                 ) {
@@ -1224,7 +1346,12 @@ fun ActorScreen(
                                     }
                                 }
 
-                                Column(modifier = Modifier.padding(start = 16.dp, bottom = 8.dp)) {
+                                Column(
+                                    modifier = Modifier.padding(
+                                        start = 16.dp,
+                                        bottom = if (compactHeader) 4.dp else 8.dp
+                                    )
+                                ) {
                                     Text(
                                         p.name,
                                         style = MaterialTheme.typography.headlineLarge,
@@ -1303,6 +1430,14 @@ fun ActorScreen(
                             contentPadding = PaddingValues(top = 16.dp, bottom = 48.dp)
                         ) {
                             val biography = p.biography.orEmpty()
+                            if (sortRowPresent) {
+                                item(key = "sortrow") {
+                                    ActorSortRow(
+                                        sort = filmographySort,
+                                        onSelect = { applyFilmographySort(it) }
+                                    )
+                                }
+                            }
                             if (biography.isNotBlank()) {
                                 item(key = "biography") {
                                     // animateContentSize so View more/less slides
@@ -1343,8 +1478,13 @@ fun ActorScreen(
                                             maxLines = if (bioExpanded) Int.MAX_VALUE else 4,
                                             overflow = TextOverflow.Ellipsis,
                                             onTextLayout = { textLayoutResult ->
-                                                if (!bioExpanded && textLayoutResult.hasVisualOverflow) {
-                                                    bioOverflows = true
+                                                if (!bioExpanded) {
+                                                    // F1: recompute the overflow
+                                                    // latch for this person/bio
+                                                    // rather than only ever
+                                                    // latching true.
+                                                    bioOverflows = textLayoutResult.hasVisualOverflow
+                                                    bioMeasured = true
                                                 }
                                             }
                                         )
@@ -1624,6 +1764,9 @@ fun ActorScreen(
                                         },
                                         onArmCreditHide = { target -> armCreditHide(target) },
                                         onFinishCreditHide = { finishCreditHide() },
+                                        pendingSortFocusItemId = sortFocusReturn,
+                                        onSortFocusLanded = { sortFocusReturn = null },
+                                        onCreditFocused = { lastFocusedCreditId = it },
                                         onAnnounce = { announce(it) }
                                     )
                                 }
@@ -1680,6 +1823,9 @@ fun ActorScreen(
                                         },
                                         onArmCreditHide = { target -> armCreditHide(target) },
                                         onFinishCreditHide = { finishCreditHide() },
+                                        pendingSortFocusItemId = sortFocusReturn,
+                                        onSortFocusLanded = { sortFocusReturn = null },
+                                        onCreditFocused = { lastFocusedCreditId = it },
                                         onAnnounce = { announce(it) }
                                     )
                                 }
@@ -1743,6 +1889,9 @@ fun ActorScreen(
                                         },
                                         onArmCreditHide = { target -> armCreditHide(target) },
                                         onFinishCreditHide = { finishCreditHide() },
+                                        pendingSortFocusItemId = sortFocusReturn,
+                                        onSortFocusLanded = { sortFocusReturn = null },
+                                        onCreditFocused = { lastFocusedCreditId = it },
                                         onAnnounce = { announce(it) }
                                     )
                                 }
@@ -1977,6 +2126,39 @@ fun ActorScreen(
  * outer page reveals the rail, this scrolls the row to the card, and the card
  * the record names carries [returnFocusRequester] (see [BrowseReturnFocus]).
  */
+/**
+ * F5 in-page filmography sort. The options reuse existing translated labels
+ * (Default / Release order / Title), so Batch F adds zero strings; the choice is
+ * session-scoped per profile by [ActorFilmographySortSession].
+ */
+@Composable
+private fun ActorSortRow(
+    sort: ActorFilmographySort,
+    onSelect: (ActorFilmographySort) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ActorFilmographySort.entries.forEach { option ->
+            LibraryFilterChip(
+                label = stringResource(
+                    when (option) {
+                        ActorFilmographySort.DEFAULT -> R.string.player_default
+                        ActorFilmographySort.YEAR -> R.string.collection_sort_release
+                        ActorFilmographySort.TITLE -> R.string.collection_sort_title
+                    }
+                ),
+                selected = sort == option,
+                onClick = { onSelect(option) }
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ActorCreditRail(
@@ -2009,6 +2191,9 @@ private fun ActorCreditRail(
     onOpenPosterMenu: (TmdbPersonCredit, FocusRequester, BrowseReturnTarget) -> Unit,
     onArmCreditHide: (BrowseReturnTarget?) -> Unit,
     onFinishCreditHide: () -> Unit,
+    pendingSortFocusItemId: String? = null,
+    onSortFocusLanded: () -> Unit = {},
+    onCreditFocused: (String) -> Unit = {},
     onAnnounce: (String) -> Unit
 ) {
     val rowState = rememberLazyListState()
@@ -2096,6 +2281,29 @@ private fun ActorCreditRail(
         val key = entryScrollKey?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         val index = credits.indexOfFirst { actorCreditEntryKeyMatches(it, key) }
         if (index > 0) runCatching { rowState.scrollToItem(index) }
+    }
+
+    // F5: a sort change preserves focus on the title the viewer was on. The
+    // row may have moved the card out of composition, so scroll to its new
+    // index first, then retry the same card requester.
+    LaunchedEffect(credits, pendingSortFocusItemId) {
+        val key = pendingSortFocusItemId?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        val index = credits.indexOfFirst { viewModel.creditItemId(it) == key }
+        if (index < 0) return@LaunchedEffect
+        runCatching { rowState.scrollToItem(index) }
+        var attempts = 0
+        while (attempts < BROWSE_RETURN_FOCUS_STEPS) {
+            delay(BROWSE_RETURN_FOCUS_DELAY_MS)
+            val requester = cardFocusRequesters[key]
+            if (requester != null &&
+                runCatching { requester.requestFocus() }.getOrDefault(false)
+            ) {
+                onSortFocusLanded()
+                return@LaunchedEffect
+            }
+            attempts++
+        }
+        onSortFocusLanded()
     }
 
     // The rail's own landing (see [RailCardLandingSpec]): the focused card is
@@ -2278,7 +2486,8 @@ private fun ActorCreditRail(
                 // The rail's HEAD card also answers the page column's glide
                 // landing; a third requester because the two above are taken by
                 // the entry and return landings.
-                railHeadFocusRequester = landingFocusRequester.takeIf { index == 0 }
+                railHeadFocusRequester = landingFocusRequester.takeIf { index == 0 },
+                onCreditFocused = { onCreditFocused(cardKey) }
             )
         }
     }
@@ -2306,6 +2515,7 @@ private fun ActorCreditCard(
     extraFocusRequester: FocusRequester? = null,
     /** The requester the page column's glide lands this rail's head card with. */
     railHeadFocusRequester: FocusRequester? = null,
+    onCreditFocused: (() -> Unit)? = null,
     isPartiallyWatched: Boolean = false
 ) {
     val posterSize = rememberPosterSize()
@@ -2318,7 +2528,10 @@ private fun ActorCreditCard(
         modifier = Modifier
             .width(tileWidth)
             .padding(end = 12.dp)
-            .onFocusChanged { focused = it.hasFocus }
+            .onFocusChanged {
+                focused = it.hasFocus
+                if (it.hasFocus) onCreditFocused?.invoke()
+            }
     ) {
         val actionTitle = credit.title ?: credit.name ?: ""
         val actionPoster = credit.posterPath?.let { TmdbRepository.POSTER_BASE + it }
