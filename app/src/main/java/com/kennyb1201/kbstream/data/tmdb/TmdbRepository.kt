@@ -5570,7 +5570,10 @@ class TmdbRepository private constructor(context: Context) :
     // instead of adding new API endpoints per screen.
     // ------------------------------------------------------------------
 
-    /** Cached union of TMDB movie + TV genre lists (merged by id). */
+    /**
+     * Cached canonical union of TMDB movie + TV genre lists (Drilldowns B2:
+     * paired movie/TV spellings collapse to one canonical chip id).
+     */
     @Volatile
     private var browseGenreCache: List<TmdbGenre>? = null
 
@@ -5604,8 +5607,7 @@ class TmdbRepository private constructor(context: Context) :
             )
             return null
         }
-        val merged = (movie + tv.filter { tvGenre -> movie.none { it.id == tvGenre.id } })
-            .sortedBy { it.name }
+        val merged = mergeBrowseGenres(movie, tv)
         if (merged.isNotEmpty()) localizedBrowseGenreCache[tag] = merged
         return merged.ifEmpty { null }
     }
@@ -5624,12 +5626,9 @@ class TmdbRepository private constructor(context: Context) :
                 "browse genres: movie=${movie?.size ?: -1} tv=${tv?.size ?: -1}; " +
                     "not caching a partial answer"
             )
-            return ((movie ?: emptyList()) + (tv ?: emptyList())
-                .filter { tvGenre -> movie?.any { it.id == tvGenre.id } != true })
-                .sortedBy { it.name }
+            return mergeBrowseGenres(movie.orEmpty(), tv.orEmpty())
         }
-        val merged = (movie + tv.filter { tvGenre -> movie.none { it.id == tvGenre.id } })
-            .sortedBy { it.name }
+        val merged = mergeBrowseGenres(movie, tv)
         if (merged.isNotEmpty()) browseGenreCache = merged
         return merged
     }
@@ -5656,7 +5655,10 @@ class TmdbRepository private constructor(context: Context) :
                 runCatchingCancellable { getBrowseGenres() }.getOrNull().orEmpty()
             }
         return DetailGenreResolution(
-            DetailGenreResolver.resolveNames(input.names, vocabulary),
+            DetailGenreResolver.resolveNames(
+                input.names,
+                canonicalGenreVocabulary(vocabulary)
+            ),
             input.source
         )
     }
@@ -5706,6 +5708,11 @@ class TmdbRepository private constructor(context: Context) :
             base.companyId != null -> base.companyId
             else -> return TagRailPage(emptyList(), false)
         }
+        // Batch B: map the canonical selected genre to the id valid for this
+        // rail's media type. A genre with no counterpart drops this rail
+        // honestly (successful empty page, not a failed request).
+        val withGenres = crossGenreWithGenres(base, genreId, isTv)
+            ?: return TagRailPage(emptyList(), false)
 
         val filters = com.kennyb1201.kbstream.data.kb.KBFilters(
             voteCountGte = voteFloor,
@@ -5717,12 +5724,9 @@ class TmdbRepository private constructor(context: Context) :
             // behind the Search browse chips.
             withOriginalLanguage = browseLanguage(),
             // A genre-base screen (Tag on a genre) ANDs the chip genre via
-            // TMDB's comma OR semantics within the same filter field.
-            withGenres = if (base.kind == "genre") {
-                if (base.id == genreId) base.id.toString() else "${base.id},$genreId"
-            } else {
-                genreId.toString()
-            },
+            // TMDB's comma OR semantics within the same filter field, each
+            // side mapped to this media type's id space.
+            withGenres = withGenres,
             releaseDateLte = today,
             withWatchProviders = if (base.kind == "provider") base.id.toString() else null,
             watchRegion = if (base.kind == "provider") selectedRegion() else null,

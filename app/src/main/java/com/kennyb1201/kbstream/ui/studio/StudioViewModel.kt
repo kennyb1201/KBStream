@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kennyb1201.kbstream.data.tmdb.BrowseRailCache
 import com.kennyb1201.kbstream.data.tmdb.CrossBase
+import com.kennyb1201.kbstream.data.tmdb.canonicalGenreId
 import com.kennyb1201.kbstream.data.tmdb.StudioItem
 import com.kennyb1201.kbstream.data.tmdb.StudioSection
 import com.kennyb1201.kbstream.data.tmdb.TmdbGenre
@@ -182,10 +183,12 @@ class StudioViewModel @Inject constructor(
     private var currentIsNetwork: Boolean = false
 
     init {
-        BrowseRailCache.observeScopeChanges(viewModelScope) { resetForScopeChange() }
+        BrowseRailCache.observeScopeChanges(viewModelScope) { profileChanged ->
+            resetForScopeChange(profileChanged)
+        }
     }
 
-    private fun resetForScopeChange() {
+    private fun resetForScopeChange(profileChanged: Boolean = true) {
         loadJob?.cancel()
         loadGeneration += 1
         currentId = null
@@ -196,9 +199,13 @@ class StudioViewModel @Inject constructor(
         currentNetworkIsCompany = false
         currentOriginalsCompanyId = null
         currentName = null
-        currentGenreId = null
+        // A language/ceiling change on the SAME profile keeps the canonical
+        // genre selection (Drilldowns B3); a profile switch clears it (A5).
+        if (profileChanged) {
+            currentGenreId = null
+            _selectedGenreId.value = null
+        }
         currentRouteKey = null
-        _selectedGenreId.value = null
         _hideWatched.value = AppPreferences.getHomeRailHideWatched(getApplication())
         _browseGenres.value = emptyList()
         _sections.value = emptyList()
@@ -288,7 +295,8 @@ class StudioViewModel @Inject constructor(
     /** Select/clear the genre filter and reload the rails. */
     fun onGenreSelected(genreId: Int?) {
         val id = currentId ?: return
-        if (genreId == currentGenreId) return
+        val canonical = genreId?.let(::canonicalGenreId)
+        if (canonical == currentGenreId) return
         load(
             id,
             currentIsNetwork,
@@ -297,7 +305,7 @@ class StudioViewModel @Inject constructor(
             currentNetworkIsCompany,
             currentOriginalsCompanyId,
             currentName,
-            genreId
+            canonical
         )
     }
 
@@ -325,6 +333,7 @@ class StudioViewModel @Inject constructor(
         // this session's cached entry for the route and replaces it.
         refresh: Boolean = false
     ) {
+        val canonicalGenre = genreId?.let(::canonicalGenreId)
         val scopeKey = BrowseRailCache.currentScopeKey()
         val isSameRoute =
             currentId == id &&
@@ -333,7 +342,7 @@ class StudioViewModel @Inject constructor(
             currentNetworkOrCompanyId == networkOrCompanyId &&
             currentOriginalsCompanyId == originalsCompanyId &&
             currentName == name &&
-            currentGenreId == genreId &&
+            currentGenreId == canonicalGenre &&
             currentScopeKey == scopeKey &&
             _sections.value.isNotEmpty()
 
@@ -353,7 +362,7 @@ class StudioViewModel @Inject constructor(
                 networkIsCompany,
                 originalsCompanyId,
                 name,
-                genreId
+                canonicalGenre
             )
 
         if (currentRouteKey != null && currentRouteKey != routeKeyForCache) {
@@ -368,8 +377,8 @@ class StudioViewModel @Inject constructor(
         currentProviderId = providerId
         currentNetworkOrCompanyId = networkOrCompanyId
         currentName = name
-        currentGenreId = genreId
-        _selectedGenreId.value = genreId
+        currentGenreId = canonicalGenre
+        _selectedGenreId.value = canonicalGenre
         currentNetworkIsCompany = networkIsCompany
         currentOriginalsCompanyId = originalsCompanyId
 

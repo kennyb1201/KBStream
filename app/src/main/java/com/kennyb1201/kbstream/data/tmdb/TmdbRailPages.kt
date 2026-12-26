@@ -62,13 +62,19 @@ internal object TmdbRailPages {
         // Settings' English-only switch (on by default) gates every rail on
         // this file's screens — see TmdbRepository.browseLanguage.
         val lang = repo.browseLanguage()
+        // Canonical identity, so a genre opened under its movie id and the
+        // same genre opened under its TV id share one cache entry.
+        val canonicalId = canonicalGenreId(genreId)
+        // No counterpart in this rail's media type: drop the rail honestly
+        // without a request or a cache entry.
+        genreRailMediaId(canonicalId, title) ?: return TagRailPage(emptyList(), false)
 
         return repo.finishDeepRailPage(
             page = page,
-            cacheKey = "genre|$genreId|$title|$lang",
+            cacheKey = "genre|$canonicalId|$title|$lang",
             deepen = deepen
         ) { p ->
-            genrePageItems(repo, genreId, title, p, lang)
+            genrePageItems(repo, canonicalId, title, p, lang)
         }
     }
 
@@ -84,13 +90,17 @@ internal object TmdbRailPages {
         page: Int,
         lang: String?
     ): List<StudioItem>? {
+        // Batch B: movie and TV discover are separate id spaces. Map the
+        // canonical genre per rail media type; null (no counterpart) returns
+        // an honest empty page so the rail drops out without a request.
+        val mediaGenreId = genreRailMediaId(genreId, title) ?: return emptyList()
         val results = when (title) {
             // The movie RECENT rails carry the 5-vote floor and the 40-minute
             // feature cut (spec 2026-11-14, F1/F2); the SERIES · RECENT arm below
             // carries neither, and its API twin has no runtime parameter at all.
             "MOVIES · RECENT" -> runCatchingCancellable {
                 repo.api.discoverMovieByGenre(
-                    genreId,
+                    mediaGenreId,
                     repo.apiKey,
                     "primary_release_date.desc",
                     repo.minRecentMovieVoteCount,
@@ -103,7 +113,7 @@ internal object TmdbRailPages {
 
             "MOVIES · POPULAR" -> runCatchingCancellable {
                 repo.api.discoverMovieByGenre(
-                    genreId,
+                    mediaGenreId,
                     repo.apiKey,
                     "popularity.desc",
                     repo.minVoteCount,
@@ -115,7 +125,7 @@ internal object TmdbRailPages {
 
             "MOVIES · TOP RATED" -> runCatchingCancellable {
                 repo.api.discoverMovieByGenre(
-                    genreId,
+                    mediaGenreId,
                     repo.apiKey,
                     "vote_count.desc",
                     repo.minTopRatedVoteCount,
@@ -127,7 +137,7 @@ internal object TmdbRailPages {
 
             "SERIES · RECENT" -> runCatchingCancellable {
                 repo.api.discoverTvByGenre(
-                    genreId,
+                    mediaGenreId,
                     repo.apiKey,
                     "first_air_date.desc",
                     repo.minRecentVoteCount,
@@ -139,7 +149,7 @@ internal object TmdbRailPages {
 
             "SERIES · POPULAR" -> runCatchingCancellable {
                 repo.api.discoverTvByGenre(
-                    genreId,
+                    mediaGenreId,
                     repo.apiKey,
                     "popularity.desc",
                     repo.minVoteCount,
@@ -151,7 +161,7 @@ internal object TmdbRailPages {
 
             "SERIES · TOP RATED" -> runCatchingCancellable {
                 repo.api.discoverTvByGenre(
-                    genreId,
+                    mediaGenreId,
                     repo.apiKey,
                     "vote_count.desc",
                     repo.minTopRatedVoteCount,

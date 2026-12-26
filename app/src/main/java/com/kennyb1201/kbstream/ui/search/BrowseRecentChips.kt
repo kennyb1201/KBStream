@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.ui.search
 import android.content.Context
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
+import com.kennyb1201.kbstream.data.tmdb.canonicalGenreId
 
 /** One Browse chip the profile opened recently. */
 data class RecentBrowseChip(
@@ -33,12 +34,12 @@ object BrowseRecentChips {
             val fields = record.split(FIELD)
             if (fields.size < 3) return@mapNotNull null
             val category = fields[0].trim()
-            val id = fields[1].toIntOrNull() ?: return@mapNotNull null
+            val storedId = fields[1].toIntOrNull() ?: return@mapNotNull null
             val name = fields[2]
             if (category.isEmpty() || name.isBlank()) return@mapNotNull null
             RecentBrowseChip(
                 categoryKey = category,
-                id = id,
+                id = if (category == "genres") canonicalGenreId(storedId) else storedId,
                 name = name,
                 canonicalName = fields.getOrNull(3)?.takeIf { it.isNotBlank() } ?: name
             )
@@ -47,18 +48,19 @@ object BrowseRecentChips {
 
     fun record(context: Context, categoryKey: String, entry: BrowseEntry): List<RecentBrowseChip> {
         val canonical = entry.canonicalName.ifBlank { entry.name }.trim()
+        val entryId = if (categoryKey == "genres") canonicalGenreId(entry.id) else entry.id
         val next = buildList {
             add(
                 RecentBrowseChip(
                     categoryKey = categoryKey,
-                    id = entry.id,
+                    id = entryId,
                     name = entry.name,
                     canonicalName = canonical
                 )
             )
             get(context).forEach { old ->
                 val same = old.categoryKey == categoryKey &&
-                    (old.id == entry.id || old.name == entry.name || old.canonicalName == canonical)
+                    (old.id == entryId || old.name == entry.name || old.canonicalName == canonical)
                 if (!same) add(old)
             }
         }.take(MAX)

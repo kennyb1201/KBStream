@@ -158,19 +158,28 @@ internal object BrowseRailCache {
     /**
      * Runs [onChanged] whenever the active profile, its kids ceiling, or the
      * app language scope changes while the owning ViewModel is alive.
+     *
+     * [onChanged] receives whether the active PROFILE changed. A language or
+     * same-profile ceiling change still invalidates cached rails, but a
+     * Studio/Decade genre selection keyed on canonical genre identity must
+     * survive it (Drilldowns B3); a profile switch clears it for isolation.
      */
     internal fun observeScopeChanges(
         scope: CoroutineScope,
-        onChanged: () -> Unit
+        onChanged: (profileChanged: Boolean) -> Unit
     ) {
         scope.launch {
             var lastScope = currentScopeKey()
+            var lastProfileId = ProfileManager.activeProfile.value?.id
             combine(ProfileManager.activeProfile, AppLanguage.localeArrivals) { _, _ -> Unit }
                 .collect {
                     val current = currentScopeKey()
                     if (current == lastScope) return@collect
+                    val profileId = ProfileManager.activeProfile.value?.id
+                    val profileChanged = profileId != lastProfileId
                     lastScope = current
-                    onChanged()
+                    lastProfileId = profileId
+                    onChanged(profileChanged)
                 }
         }
     }

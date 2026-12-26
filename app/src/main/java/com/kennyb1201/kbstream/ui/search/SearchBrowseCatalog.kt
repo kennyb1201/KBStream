@@ -1,5 +1,7 @@
 package com.kennyb1201.kbstream.ui.search
 
+import com.kennyb1201.kbstream.data.tmdb.CROSS_MEDIA_GENRES
+
 /**
  * Curated entries for the Search screen's browse browser (the browsable
  * replacement for the empty "no results" whitespace). Sidebar categories
@@ -101,42 +103,15 @@ data class BrowseCategory(
 )
 
 // ---------------------------------------------------------------------------
-// Genres — stable TMDB ids (the movie-discover id; TV uses its own where
-// different). Genre rails open Screen.Tag, which handles both media types.
+// Genres - one canonical cross-media entry per genre (Drilldowns Batch B).
+// The shared table carries both TMDB spellings and maps each selected genre
+// to the valid movie/TV id per rail; paired TV duplicates therefore do not
+// appear as second chips. TV-only genres stay as their own entry.
 // ---------------------------------------------------------------------------
 
-val BROWSE_GENRES = listOf(
-    BrowseEntry(28, "Action"),
-    BrowseEntry(12, "Adventure"),
-    BrowseEntry(16, "Animation"),
-    BrowseEntry(35, "Comedy"),
-    BrowseEntry(80, "Crime"),
-    BrowseEntry(99, "Documentary"),
-    BrowseEntry(18, "Drama"),
-    BrowseEntry(10751, "Family"),
-    BrowseEntry(14, "Fantasy"),
-    BrowseEntry(36, "History"),
-    BrowseEntry(27, "Horror"),
-    BrowseEntry(10402, "Music"),
-    BrowseEntry(9648, "Mystery"),
-    BrowseEntry(10749, "Romance"),
-    BrowseEntry(878, "Science Fiction"),
-    BrowseEntry(10770, "TV Movie"),
-    BrowseEntry(53, "Thriller"),
-    BrowseEntry(10752, "War"),
-    BrowseEntry(37, "Western"),
-    // TV-only genre ids (action/adventure, kids, news, reality, sci-fi,
-    // soap, talk, war & politics). Screen.Tag discovers both media types,
-    // and TV discover honors them.
-    BrowseEntry(10759, "Action & Adventure (TV)"),
-    BrowseEntry(10762, "Kids (TV)"),
-    BrowseEntry(10763, "News (TV)"),
-    BrowseEntry(10764, "Reality (TV)"),
-    BrowseEntry(10765, "Sci-Fi & Fantasy (TV)"),
-    BrowseEntry(10766, "Soap (TV)"),
-    BrowseEntry(10767, "Talk (TV)"),
-    BrowseEntry(10768, "War & Politics (TV)")
-)
+val BROWSE_GENRES: List<BrowseEntry> = CROSS_MEDIA_GENRES.map { genre ->
+    BrowseEntry(genre.canonicalId, genre.name)
+}
 
 // ---------------------------------------------------------------------------
 // Keywords: resolved at runtime from /search/keyword — hand-maintained

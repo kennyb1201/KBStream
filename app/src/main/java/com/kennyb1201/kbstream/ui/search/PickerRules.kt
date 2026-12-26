@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.ui.search
 
 import com.kennyb1201.kbstream.data.library.HiddenTitleKeys
+import com.kennyb1201.kbstream.data.tmdb.genreIdForName
 
 /**
  * The rules behind Search's "Pick something" screen (spec 2026-12-08, picker).
@@ -48,9 +49,9 @@ internal enum class PickerRuntime(val label: String, val capMinutes: Int?) {
  * TMDB genre names, lower-cased, plus the keywords the two moods that no genre
  * alone describes are built from. A mood matches on genre OR keyword, so
  * "Mind-bending" reaches a science-fiction film by its genre and a twist-led
- * thriller by its keyword. Genres are matched by name rather than id on
- * purpose: the ids differ between the movie and TV namespaces while the names
- * this app already stores do not, and a name table is testable as text.
+ * thriller by its keyword. The discover query maps these names through the
+ * shared cross-media genre table ([genreIdForName]), never a second local
+ * movie/TV id table.
  *
  * [BACKGROUND] is the "something on while I do something else" mood: it uses
  * the light, familiar genres and asks the ordering to put what the viewer has
@@ -109,53 +110,13 @@ internal enum class PickerSource(val label: String, val defaultOn: Boolean) {
 }
 
 /**
- * TMDB genre ids, by the same lower-cased names [PickerMood] is written in.
- *
- * Needed only by [PickerSource.EVERYWHERE], whose catalog read is a /discover
- * query and takes ids rather than names. Kept beside the name table so the two
- * cannot disagree about what a mood means.
- */
-private val TMDB_GENRE_IDS = mapOf(
-    "action" to 28,
-    "adventure" to 12,
-    "animation" to 16,
-    "comedy" to 35,
-    "crime" to 80,
-    "documentary" to 99,
-    "drama" to 18,
-    "family" to 10751,
-    "fantasy" to 14,
-    "history" to 36,
-    "horror" to 27,
-    "music" to 10402,
-    "mystery" to 9648,
-    "romance" to 10749,
-    "science fiction" to 878,
-    "thriller" to 53,
-    "war" to 10752,
-    "western" to 37
-)
-
-/**
- * The TV namespace's ids for the names whose movie id is not the TV one.
- *
- * /discover/tv is a different catalogue: "Action" and "Adventure" are one
- * genre there (10759), science fiction and fantasy are one (10765), and war is
- * war-and-politics (10768). Asking TV for the movie ids returns nothing.
- */
-private val TMDB_TV_GENRE_IDS = mapOf(
-    "action" to 10759,
-    "adventure" to 10759,
-    "science fiction" to 10765,
-    "fantasy" to 10765,
-    "war" to 10768
-)
-
-/**
  * The /discover genre ids for [mood], or null when it constrains nothing.
  *
  * `|` joins them because that is TMDB's OR separator: "Light" has to mean
- * comedy OR family OR romance, not films that are all three.
+ * comedy OR family OR romance, not films that are all three. The shared
+ * cross-media genre table supplies the id for the media type being queried;
+ * a genre with no TV counterpart is dropped honestly instead of falling back
+ * to an invalid movie id.
  */
 internal fun moodGenreIds(mood: PickerMood, isTv: Boolean): String? =
     genreIdsOf(mood.genres, isTv)
@@ -163,9 +124,7 @@ internal fun moodGenreIds(mood: PickerMood, isTv: Boolean): String? =
 /** The same mapping for arbitrary names, so the ids are testable on their own. */
 internal fun genreIdsOf(names: Collection<String>, isTv: Boolean): String? {
     if (names.isEmpty()) return null
-    val ids = names.mapNotNull { name ->
-        (if (isTv) TMDB_TV_GENRE_IDS[name] else null) ?: TMDB_GENRE_IDS[name]
-    }.distinct()
+    val ids = names.mapNotNull { name -> genreIdForName(name, isTv) }.distinct()
     return ids.takeIf { it.isNotEmpty() }?.joinToString("|")
 }
 

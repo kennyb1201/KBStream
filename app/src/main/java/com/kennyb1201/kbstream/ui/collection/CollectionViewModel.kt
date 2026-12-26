@@ -189,7 +189,7 @@ class CollectionViewModel @Inject constructor(
     private var currentScopeKey: String? = null
 
     init {
-        BrowseRailCache.observeScopeChanges(viewModelScope) { resetForScopeChange() }
+        BrowseRailCache.observeScopeChanges(viewModelScope) { _ -> resetForScopeChange() }
     }
 
     private fun resetForScopeChange() {

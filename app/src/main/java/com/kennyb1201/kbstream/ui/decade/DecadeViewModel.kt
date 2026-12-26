@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kennyb1201.kbstream.data.tmdb.BrowseRailCache
 import com.kennyb1201.kbstream.data.tmdb.CrossBase
+import com.kennyb1201.kbstream.data.tmdb.canonicalGenreId
 import com.kennyb1201.kbstream.data.tmdb.StudioItem
 import com.kennyb1201.kbstream.data.tmdb.StudioSection
 import com.kennyb1201.kbstream.data.tmdb.TmdbGenre
@@ -56,16 +57,22 @@ class DecadeViewModel @Inject constructor(
     val scopeEpoch: StateFlow<Int> = _scopeEpoch.asStateFlow()
 
     init {
-        BrowseRailCache.observeScopeChanges(viewModelScope) { resetForScopeChange() }
+        BrowseRailCache.observeScopeChanges(viewModelScope) { profileChanged ->
+            resetForScopeChange(profileChanged)
+        }
     }
 
-    private fun resetForScopeChange() {
+    private fun resetForScopeChange(profileChanged: Boolean = true) {
         loadJob?.cancel()
         loadGeneration += 1
         currentDecadeStart = null
-        currentGenreId = null
         currentScopeKey = null
-        _selectedGenreId.value = null
+        // A language/ceiling change on the SAME profile keeps the canonical
+        // genre selection (Drilldowns B3); a profile switch clears it (A5).
+        if (profileChanged) {
+            currentGenreId = null
+            _selectedGenreId.value = null
+        }
         _hideWatched.value = AppPreferences.getHomeRailHideWatched(getApplication())
         _browseGenres.value = emptyList()
         _sections.value = emptyList()
@@ -219,8 +226,9 @@ class DecadeViewModel @Inject constructor(
     /** Select/clear the genre filter and reload the rails. */
     fun onGenreSelected(genreId: Int?) {
         val start = currentDecadeStart ?: return
-        if (genreId == currentGenreId) return
-        load(start, genreId)
+        val canonical = genreId?.let(::canonicalGenreId)
+        if (canonical == currentGenreId) return
+        load(start, canonical)
     }
 
     /**
@@ -250,17 +258,18 @@ class DecadeViewModel @Inject constructor(
         // The genre MUST be part of the comparison: a chip click re-enters
         // with the same decade but a new genre, and the old guard (decade
         // only) swallowed every click — the chips did nothing.
+        val canonicalGenre = genreId?.let(::canonicalGenreId)
         val scopeKey = BrowseRailCache.currentScopeKey()
         if (currentDecadeStart == decadeStart &&
-            currentGenreId == genreId &&
+            currentGenreId == canonicalGenre &&
             currentScopeKey == scopeKey &&
             _sections.value.isNotEmpty() &&
             !refresh
         ) return
         currentScopeKey = scopeKey
         currentDecadeStart = decadeStart
-        currentGenreId = genreId
-        _selectedGenreId.value = genreId
+        currentGenreId = canonicalGenre
+        _selectedGenreId.value = canonicalGenre
         viewModelScope.launch {
             runCatchingCancellable { tmdbRepository.getBrowseGenres() }
                 .getOrNull()
@@ -283,7 +292,7 @@ class DecadeViewModel @Inject constructor(
         val slots = ConcurrentHashMap<Int, StudioSection>()
 
         // A decade and a decade narrowed by a genre chip are different pages.
-        val cacheKey = BrowseRailCache.keyOf("decade", decadeStart, genreId)
+        val cacheKey = BrowseRailCache.keyOf("decade", decadeStart, canonicalGenre)
 
         val onSection: suspend (Int, StudioSection) -> Unit = { index, section ->
             if (generation == loadGeneration) {

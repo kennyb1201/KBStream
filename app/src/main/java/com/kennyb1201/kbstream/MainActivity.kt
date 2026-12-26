@@ -121,6 +121,7 @@ import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.tmdb.TmdbCastMember
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.bestLogoPath
+import com.kennyb1201.kbstream.data.tmdb.canonicalGenreId
 import com.kennyb1201.kbstream.data.tmdb.tmdbImageOriginal
 import com.kennyb1201.kbstream.ui.actor.ActorScreen
 import com.kennyb1201.kbstream.ui.browse.landFocusOn
@@ -5226,7 +5227,12 @@ fun AppRoot(
                 },
 
                 onOpenTagScreen = { id, name, isKeyword ->
-                    screen = Screen.Tag(id, name, isKeyword, Screen.Search)
+                    screen = Screen.Tag(
+                        if (isKeyword) id else canonicalGenreId(id),
+                        name,
+                        isKeyword,
+                        Screen.Search
+                    )
                 },
                 onOpenStudioScreen = { id, name, isNetwork, providerId, networkOrCompanyId, networkIsCompany, originalsCompanyId ->
                     screen = Screen.Studio(
@@ -5640,7 +5646,7 @@ fun AppRoot(
                         isKeyword ->
                     retireDetailAttempt("navigate")
                     screen = Screen.Tag(
-                        id,
+                        if (isKeyword) id else canonicalGenreId(id),
                         name,
                         isKeyword,
                         stableReturnTo
@@ -8238,7 +8244,12 @@ private fun PlayUpdatePrompt() {
 private fun browseShortcutScreen(
     shortcut: com.kennyb1201.kbstream.data.kb.BrowseHomeShortcut
 ): Screen? = when (shortcut.categoryKey) {
-    "genres" -> Screen.Tag(shortcut.id, shortcut.name, false, Screen.Home)
+    "genres" -> Screen.Tag(
+        canonicalGenreId(shortcut.id),
+        shortcut.name,
+        false,
+        Screen.Home
+    )
     "keywords" -> Screen.Tag(shortcut.id, shortcut.name, true, Screen.Home)
     // Services carry their watch-provider id so their screen runs movies +
     // series rails; a plain network entry has none, so it runs the network

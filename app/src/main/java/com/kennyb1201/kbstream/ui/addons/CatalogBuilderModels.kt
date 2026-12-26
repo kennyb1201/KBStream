@@ -8,8 +8,9 @@ import com.kennyb1201.kbstream.data.catalogs.CustomCatalog
 import com.kennyb1201.kbstream.data.kb.KBFilters
 import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.AppRegion
+import com.kennyb1201.kbstream.data.tmdb.CROSS_MEDIA_GENRES
+import com.kennyb1201.kbstream.data.tmdb.canonicalGenreEntry
 import com.kennyb1201.kbstream.ui.search.BROWSE_DECADES
-import com.kennyb1201.kbstream.ui.search.BROWSE_GENRES
 import com.kennyb1201.kbstream.ui.search.BROWSE_PROVIDER_ENTRIES
 import com.kennyb1201.kbstream.ui.search.BROWSE_STUDIOS
 import com.kennyb1201.kbstream.ui.search.BrowseEntry
@@ -92,14 +93,25 @@ internal fun catalogGenreIdsFor(mediaType: String): Set<Int> =
  */
 internal fun catalogGenreOptions(mediaType: String): List<CatalogFilterOption> {
     val allowed = catalogGenreIdsFor(mediaType)
-    return BROWSE_GENRES
-        .filter { it.id in allowed }
-        .map { CatalogFilterOption(it.id, it.name) }
+    val isTv = mediaType == CATALOG_MEDIA_TV
+    return CROSS_MEDIA_GENRES
+        .mapNotNull { genre ->
+            val id = genre.idFor(isTv) ?: return@mapNotNull null
+            if (id !in allowed) return@mapNotNull null
+            CatalogFilterOption(id, genre.nameFor(isTv) ?: genre.name)
+        }
+        .distinctBy { it.id }
 }
 
 /** The display name of a genre id, or null when this build does not know it. */
-internal fun catalogGenreLabel(id: Int): String? =
-    BROWSE_GENRES.firstOrNull { it.id == id }?.name
+internal fun catalogGenreLabel(id: Int): String? {
+    val entry = canonicalGenreEntry(id) ?: return null
+    return when {
+        entry.movieId == id -> entry.movieName ?: entry.name
+        entry.tvId == id -> entry.tvName ?: entry.name
+        else -> entry.name
+    }
+}
 
 /** Providers (services) the viewer can require, from the Browse catalog. */
 internal val CATALOG_SERVICE_OPTIONS: List<CatalogFilterOption> =

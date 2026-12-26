@@ -21,6 +21,7 @@ import com.kennyb1201.kbstream.data.reporting.SearchRunTrace
 import com.kennyb1201.kbstream.data.reporting.TvdbSearchDiagnostics
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.TmdbTitlePage
+import com.kennyb1201.kbstream.data.tmdb.canonicalGenreId
 import com.kennyb1201.kbstream.data.tmdb.TmdbSearchCollectionResult
 import com.kennyb1201.kbstream.data.tmdb.TmdbSearchKeywordResult
 import com.kennyb1201.kbstream.data.tmdb.TmdbSearchPersonResult
@@ -3504,11 +3505,12 @@ class SearchViewModel @Inject constructor(
      */
     fun addBrowseChipToHome(categoryKey: String, entry: BrowseEntry) {
         if (entry.canonicalName.ifBlank { entry.name }.isBlank()) return
+        val shortcutId = if (categoryKey == "genres") canonicalGenreId(entry.id) else entry.id
         _browseHomeShortcuts.value = BrowseHomeShortcuts.add(
             app,
             BrowseHomeShortcut(
                 categoryKey = categoryKey,
-                id = entry.id,
+                id = shortcutId,
                 name = entry.canonicalName.ifBlank { entry.name },
                 providerId = entry.providerId,
                 networkOrCompanyId = entry.networkOrCompanyId,
@@ -3520,10 +3522,11 @@ class SearchViewModel @Inject constructor(
 
     /** Long-press "Remove from Home" on a chip that is already mirrored. */
     fun removeBrowseChipFromHome(categoryKey: String, entry: BrowseEntry) {
+        val shortcutId = if (categoryKey == "genres") canonicalGenreId(entry.id) else entry.id
         _browseHomeShortcuts.value = BrowseHomeShortcuts.remove(
             app,
             categoryKey,
-            entry.id,
+            shortcutId,
             entry.canonicalName.ifBlank { entry.name }
         )
     }
@@ -4081,7 +4084,11 @@ class SearchViewModel @Inject constructor(
             ?.takeIf { it >= 0 }
             ?.let { browseReturnChip = categoryKey to it }
         when (categoryKey) {
-            "genres" -> onOpenTagScreen?.invoke(entry.id, entry.name, false)
+            "genres" -> onOpenTagScreen?.invoke(
+                canonicalGenreId(entry.id),
+                entry.name,
+                false
+            )
             "keywords" -> onOpenTagScreen?.invoke(entry.id, entry.name, true)
             // Services carry their watch-provider id so their screen runs
             // movies + series rails; a plain network entry has none, so it

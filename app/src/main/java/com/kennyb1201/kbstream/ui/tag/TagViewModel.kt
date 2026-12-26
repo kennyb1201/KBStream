@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kennyb1201.kbstream.data.tmdb.BrowseRailCache
 import com.kennyb1201.kbstream.data.tmdb.StudioItem
+import com.kennyb1201.kbstream.data.tmdb.canonicalGenreId
 import com.kennyb1201.kbstream.data.tmdb.StudioSection
 import com.kennyb1201.kbstream.data.tmdb.TagRailPage
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
@@ -177,7 +178,7 @@ class TagViewModel @Inject constructor(
     private var currentScopeKey: String? = null
 
     init {
-        BrowseRailCache.observeScopeChanges(viewModelScope) { resetForScopeChange() }
+        BrowseRailCache.observeScopeChanges(viewModelScope) { _ -> resetForScopeChange() }
     }
 
     private fun resetForScopeChange() {
@@ -242,17 +243,21 @@ class TagViewModel @Inject constructor(
         isKeyword: Boolean,
         refresh: Boolean = false
     ) {
+        // Canonical genre identity (Drilldowns B3): a genre opened from a
+        // movie Detail (movie id) and from a series Detail (paired TV id) is
+        // the same page, cache entry and session state.
+        val canonicalId = if (isKeyword) id else canonicalGenreId(id)
         val scopeKey = BrowseRailCache.currentScopeKey()
         // Back from Detail is the same route and must keep the paginated tail
         // and scroll position (Drilldowns A5).
-        if (currentId == id &&
+        if (currentId == canonicalId &&
             currentIsKeyword == isKeyword &&
             currentScopeKey == scopeKey &&
             _sections.value.isNotEmpty() &&
             !refresh
         ) return
         currentScopeKey = scopeKey
-        currentId = id
+        currentId = canonicalId
         currentIsKeyword = isKeyword
 
         loadJob?.cancel()
@@ -266,7 +271,7 @@ class TagViewModel @Inject constructor(
         val cacheKey =
             BrowseRailCache.keyOf(
                 if (isKeyword) "keyword" else "genre",
-                id
+                canonicalId
             )
 
         val onSection: suspend (Int, StudioSection) -> Unit = { index, section ->
@@ -316,7 +321,7 @@ class TagViewModel @Inject constructor(
                 val result = if (isKeyword) {
                     tmdbRepository.getByKeyword(id, onSection)
                 } else {
-                    tmdbRepository.getByGenre(id, onSection)
+                    tmdbRepository.getByGenre(canonicalId, onSection)
                 }
 
                 if (generation != loadGeneration) return@launch

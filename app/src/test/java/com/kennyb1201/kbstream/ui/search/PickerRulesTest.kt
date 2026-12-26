@@ -84,7 +84,9 @@ class PickerRulesTest {
     fun `the genre ids Everywhere asks for follow the same table`() {
         assertEquals("35|10751|10749", moodGenreIds(PickerMood.LIGHT, isTv = false))
         assertEquals(
-            "35|10751|10749",
+            "Romance has no TV genre, so the TV mood drops it honestly instead of " +
+                "sending the movie id into emptiness",
+            "35|10751",
             moodGenreIds(PickerMood.LIGHT, isTv = true)
         )
         assertEquals(
@@ -93,6 +95,23 @@ class PickerRulesTest {
             genreIdsOf(setOf("action"), isTv = true)
         )
         assertEquals("28", genreIdsOf(setOf("action"), isTv = false))
+        assertEquals(
+            "the shared table maps every divergent spelling to its per-media id",
+            "10765",
+            genreIdsOf(setOf("science fiction"), isTv = true)
+        )
+        assertEquals("878", genreIdsOf(setOf("science fiction"), isTv = false))
+        assertEquals("10765", genreIdsOf(setOf("fantasy"), isTv = true))
+        assertEquals("14", genreIdsOf(setOf("fantasy"), isTv = false))
+        assertEquals("10768", genreIdsOf(setOf("war"), isTv = true))
+        assertEquals("10752", genreIdsOf(setOf("war"), isTv = false))
+        assertEquals(
+            "movie-only genres drop for TV and TV-only genres drop for movies",
+            null,
+            genreIdsOf(setOf("horror"), isTv = true)
+        )
+        assertEquals(null, genreIdsOf(setOf("kids"), isTv = false))
+        assertEquals("10762", genreIdsOf(setOf("kids"), isTv = true))
         assertEquals(
             "a mood that constrains nothing asks for nothing",
             null,

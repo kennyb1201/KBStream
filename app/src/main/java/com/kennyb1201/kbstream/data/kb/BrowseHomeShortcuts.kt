@@ -132,10 +132,18 @@ object BrowseHomeShortcuts {
      * is the field that decides which screen the tile opens, so it is the field
      * that decides identity.
      */
-    fun chipKey(categoryKey: String, id: Int, name: String): String =
+    fun chipKey(categoryKey: String, id: Int, name: String): String {
         // The TMDB id is the stable identity. A display name that changes with
         // the UI language must never create a second copy or orphan the row.
-        "$categoryKey$SEPARATOR$id"
+        // Genre keys use canonical cross-media identity (Drilldowns B3), so a
+        // stored TV spelling and the canonical movie id are one chip.
+        val canonicalId = if (categoryKey == "genres") {
+            com.kennyb1201.kbstream.data.tmdb.canonicalGenreId(id)
+        } else {
+            id
+        }
+        return "$categoryKey$SEPARATOR$canonicalId"
+    }
 
     /** True when [key] belongs to a Browse rail's arrangement key space. */
     fun isShortcutKey(key: String?): Boolean =

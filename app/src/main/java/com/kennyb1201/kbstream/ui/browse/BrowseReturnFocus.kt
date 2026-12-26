@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.focus.FocusRequester
+import com.kennyb1201.kbstream.data.tmdb.canonicalGenreId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -411,7 +412,7 @@ internal class FocusLandingVerdict {
  * so there is nothing to migrate.
  */
 internal fun tagBrowseScreenKey(id: Int, isKeyword: Boolean): String =
-    "tag:${if (isKeyword) "keyword" else "genre"}:$id"
+    "tag:${if (isKeyword) "keyword" else "genre"}:${if (isKeyword) id else canonicalGenreId(id)}"
 
 internal fun studioBrowseScreenKey(id: Int, isNetwork: Boolean, providerId: Int?): String =
     "studio:${if (isNetwork) "network" else "company"}:$id:service:${providerId ?: -1}"
