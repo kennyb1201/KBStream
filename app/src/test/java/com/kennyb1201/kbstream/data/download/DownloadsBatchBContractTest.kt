@@ -249,14 +249,17 @@ class DownloadsBatchBContractTest {
 
         assertEquals(
             adult.sourceHeaders,
-            DownloadOwnership.headersForUrl(all, adult.sourceUrl)
+            DownloadOwnership.headersForDownload(all, adult.id)
         )
+        // Batch D5: headers attach by exact download identity, never by host or
+        // directory prefix, so one download's cookies never reach another's
+        // segment request on the same host.
         assertEquals(
-            "an HLS segment keeps the playlist owner's headers even while the kid is active",
-            adult.sourceHeaders,
+            emptyMap<String, String>(),
             DownloadOwnership.headersForUrl(all, "https://gated.test/show/ep/seg-01.ts")
         )
-        assertEquals(kids.sourceHeaders, DownloadOwnership.headersForUrl(all, kids.sourceUrl))
+        assertEquals(kids.sourceHeaders, DownloadOwnership.headersForDownload(all, kids.id))
+        assertEquals(emptyMap<String, String>(), DownloadOwnership.headersForUrl(all, "https://gated.test/other/seg.ts"))
     }
 
     @Test

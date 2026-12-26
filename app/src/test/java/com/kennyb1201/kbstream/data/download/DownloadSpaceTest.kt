@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.data.download
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -35,14 +36,68 @@ class DownloadSpaceTest {
     }
 
     @Test
-    fun `an unknown length is allowed to start`() {
-        // The spec's own fallback: enqueue, and surface the downloader's
-        // out-of-space failure in the same plain words.
-        assertTrue(DownloadSpace.hasRoomFor(freeBytes = 0L, lengthBytes = null))
+    fun `an unknown length needs a sane free-space floor`() {
+        // Batch D1: unknown/adaptive transfers are refused at 10 MB free rather
+        // than admitted unconditionally; a healthy pool still admits them.
+        assertFalse(DownloadSpace.hasRoomFor(freeBytes = 10L * 1024L * 1024L, lengthBytes = null))
+        assertFalse(
+            DownloadSpace.hasRoomFor(
+                freeBytes = 10L * 1024L * 1024L,
+                lengthBytes = DownloadSpace.UNKNOWN_LENGTH
+            )
+        )
         assertTrue(
-            DownloadSpace.hasRoomFor(freeBytes = 0L, lengthBytes = DownloadSpace.UNKNOWN_LENGTH)
+            DownloadSpace.hasRoomFor(
+                freeBytes = DownloadSpace.UNKNOWN_LENGTH_FLOOR_BYTES,
+                lengthBytes = null
+            )
         )
     }
+
+    @Test
+    fun `five two-gigabyte enqueues on six gigabytes allow earlier rows and refuse later ones`() {
+        val twoGb = 2L * 1024L * 1024L * 1024L
+        val free = 6L * 1024L * 1024L * 1024L
+        val records = ArrayList<DownloadRecord>()
+        val admitted = ArrayList<Boolean>()
+        repeat(5) { index ->
+            val reserved = DownloadSpace.reservedByQueued(records)
+            val ok = DownloadSpace.hasRoomFor(free, twoGb, reserved)
+            admitted += ok
+            if (ok) records += recordForSpaceTest("id-$index", totalBytes = twoGb)
+        }
+        assertTrue(admitted.take(2).all { it })
+        assertFalse(admitted.drop(2).any { it })
+    }
+
+    @Test
+    fun `declared size and conservative unknown estimate both reserve space`() {
+        val free = 3L * 1024L * 1024L * 1024L
+        val declared = recordForSpaceTest("declared", totalBytes = DownloadSpace.UNKNOWN_LENGTH)
+            .copy(declaredSizeBytes = 2L * 1024L * 1024L * 1024L)
+        assertEquals(2L * 1024L * 1024L * 1024L, DownloadSpace.reservationBytes(declared))
+        assertTrue(DownloadSpace.hasRoomFor(free, 2L * 1024L * 1024L * 1024L, DownloadSpace.reservationBytes(declared)) == false)
+        val unknown = recordForSpaceTest("unknown", totalBytes = DownloadSpace.UNKNOWN_LENGTH)
+        assertEquals(DownloadSpace.UNKNOWN_LENGTH_RESERVATION_BYTES, DownloadSpace.reservationBytes(unknown))
+        assertFalse(DownloadSpace.hasRoomFor(free, null, DownloadSpace.reservationBytes(unknown)) == false)
+        val complete = recordForSpaceTest("complete", totalBytes = 1024L)
+            .copy(state = DownloadState.DOWNLOADED)
+        assertEquals(0L, DownloadSpace.reservationBytes(complete))
+    }
+
+    private fun recordForSpaceTest(id: String, totalBytes: Long) = DownloadRecord(
+        id = id,
+        key = "key-$id",
+        profileId = "p",
+        mediaKey = "m",
+        title = "t",
+        qualityLabel = "720p",
+        parentType = "movie",
+        parentId = "m",
+        sourceUrl = "https://example.test/$id",
+        state = DownloadState.QUEUED,
+        totalBytes = totalBytes
+    )
 
     @Test
     fun `a nonsense length does not become a refusal or an overflow`() {

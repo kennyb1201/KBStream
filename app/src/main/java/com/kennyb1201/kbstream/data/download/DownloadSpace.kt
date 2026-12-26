@@ -32,20 +32,67 @@ object DownloadSpace {
     const val OUT_OF_SPACE_REASON = "Out of space"
 
     /**
-     * Whether a download of [lengthBytes] may start with [freeBytes] free.
-     *
-     * A null (or unknown, [UNKNOWN_LENGTH]) length answers true: "length
-     * unknown" is not "length too big", and the spec's rule is to enqueue and
-     * let the failure speak. Anything else is the length plus the margin.
+     * Minimum free room an unknown-length/adaptive start needs (Batch D1).
+     * It is the same headroom the phone needs while writing, so a nearly-full
+     * device no longer starts an unbounded transfer at 10 MB free.
      */
-    fun hasRoomFor(freeBytes: Long, lengthBytes: Long?): Boolean {
-        if (lengthBytes == null || lengthBytes == UNKNOWN_LENGTH) return true
-        if (lengthBytes <= 0L) return true
-        // Overflow-safe: a bogus Content-Length must not wrap below the margin
-        // and read as "room enough" on a full device.
-        if (lengthBytes > Long.MAX_VALUE - MARGIN_BYTES) return false
-        return freeBytes >= lengthBytes + MARGIN_BYTES
+    const val UNKNOWN_LENGTH_FLOOR_BYTES: Long = MARGIN_BYTES
+
+    /**
+     * Conservative reservation for one queued/partial download whose length
+     * is still unknown. 1 GiB keeps several unbounded transfers from all being
+     * admitted on the same small pool of free space.
+     */
+    const val UNKNOWN_LENGTH_RESERVATION_BYTES: Long = 1024L * 1024L * 1024L
+
+    /**
+     * Whether a download of [lengthBytes] may start with [freeBytes] free,
+     * after [reservedBytes] for other queued/partial downloads.
+     *
+     * A known length must fit with [MARGIN_BYTES] spare. An unknown/adaptive
+     * length needs [UNKNOWN_LENGTH_FLOOR_BYTES] spare instead of being admitted
+     * unconditionally. Nonsense non-positive lengths keep their old harmless
+     * answer (they are not a real file size to refuse on).
+     */
+    fun hasRoomFor(
+        freeBytes: Long,
+        lengthBytes: Long?,
+        reservedBytes: Long = 0L
+    ): Boolean {
+        if (lengthBytes != null && lengthBytes != UNKNOWN_LENGTH && lengthBytes <= 0L) {
+            return true
+        }
+        val reserved = reservedBytes.coerceAtLeast(0L)
+        if (freeBytes <= reserved) return false
+        val available = freeBytes - reserved
+        if (lengthBytes == null || lengthBytes == UNKNOWN_LENGTH) {
+            return available >= UNKNOWN_LENGTH_FLOOR_BYTES
+        }
+        if (available < MARGIN_BYTES) return false
+        // Overflow-safe: subtract the margin from the available pool rather than
+        // adding it to a bogus Content-Length.
+        return lengthBytes <= available - MARGIN_BYTES
     }
+
+    /** What one queued/partial/downloading record reserves out of free space. */
+    fun reservationBytes(record: DownloadRecord): Long {
+        if (record.state.isComplete ||
+            record.state == DownloadState.FAILED ||
+            record.state == DownloadState.DELETED
+        ) {
+            return 0L
+        }
+        val declared = record.totalBytes.takeIf { it > 0L }
+            ?: record.declaredSizeBytes?.takeIf { it > 0L }
+        if (declared != null) {
+            return maxOf(declared, record.bytesDownloaded.coerceAtLeast(0L))
+        }
+        return UNKNOWN_LENGTH_RESERVATION_BYTES
+    }
+
+    /** Sum of every queued/partial record's reservation across all profiles. */
+    fun reservedByQueued(records: List<DownloadRecord>): Long =
+        records.sumOf { reservationBytes(it) }
 
     /** What the row says when the downloader reports it could not write any more. */
     fun outOfSpaceReason(): String = OUT_OF_SPACE_REASON

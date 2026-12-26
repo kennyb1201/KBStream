@@ -1,53 +1,143 @@
 package com.kennyb1201.kbstream.data.download
 
-import java.io.File
 import android.content.Context
+import android.util.Log
+import com.kennyb1201.kbstream.data.settings.prefs.Prefs
+import java.io.File
 
 /**
- * Where a download's bytes live.
+ * Where downloaded bytes live on this phone (Batch D4).
  *
- * App-specific external storage (`getExternalFilesDir`), with `filesDir` as the
- * fallback for the devices that report no external volume at all - an Android
- * box with the storage unmounted mid-session, which used to be a null
- * dereference waiting to happen. The fallback is a real path, not an error: a
- * download that cannot go to external storage still downloads.
- *
- * The consequence the spec asks to be stated out loud, and which the Downloads
- * screen's empty state says in as many words: this directory is the APP's, so
- * the files are invisible to gallery apps and to the system's Files browser, and
- * uninstalling the app takes them with it. Nothing here is a MediaStore entry,
- * deliberately - a phone's photo app has no business listing a viewer's
- * downloads, and a download that survives uninstall would be a file nobody owns.
- *
- * ## One cache directory for the device, one record set per profile
- *
- * Media3's `SimpleCache` holds an exclusive lock on its directory, so there can
- * be exactly ONE download cache in an app. Per-profile isolation therefore lives
- * in the records and in each download's cache key (see [DownloadIdentity]), not
- * in the directory layout: a profile switch changes which records are listed and
- * never which bytes are reachable, because a record is what addresses them.
+ * The old code chose external/filesDir on every call, so an unmounted SD card
+ * at launch silently moved the cache to an empty internal directory and every
+ * download looked missing. The choice is now persisted and only ever changes
+ * when there is no saved choice yet; an unavailable saved location is reported
+ * as [Resolution.Unavailable] so rows paint storage-unavailable and recover
+ * when the same files return.
  */
 object DownloadsFiles {
 
-    private const val DIR_NAME = "downloads"
+    private const val TAG = "DOWNLOADS"
 
-    /**
-     * The download cache directory, created if it is not there yet.
-     *
-     * Null only when neither location can be created, which the caller treats as
-     * "this device cannot hold downloads" rather than as a crash.
-     */
-    fun directory(context: Context): File? {
-        val external = runCatching { context.getExternalFilesDir(null) }.getOrNull()
-        val base = external ?: context.filesDir
-        val dir = File(base, DIR_NAME)
-        return if (dir.isDirectory || dir.mkdirs()) dir else null
+    internal const val STORAGE_PREFS = "kbstream_download_storage"
+    internal const val KEY_LOCATION = "location"
+    private const val DIR_NAME = "downloads"
+    private const val LOCATION_EXTERNAL = "external"
+    private const val LOCATION_INTERNAL = "internal"
+
+    enum class Location { EXTERNAL, INTERNAL }
+
+    sealed interface Resolution {
+        data class Available(
+            val location: Location,
+            val directory: File
+        ) : Resolution
+
+        data class Unavailable(
+            val location: Location,
+            /** The directory the location would use if its volume is mounted now. */
+            val directory: File?
+        ) : Resolution
     }
 
-    /** The bytes this app's downloads occupy, for the Settings row that reports them. */
-    fun sizeBytes(context: Context): Long {
-        val dir = directory(context) ?: return 0L
-        return runCatching { dir.walkBottomUp().filter { it.isFile }.sumOf { it.length() } }
-            .getOrDefault(0L)
+    /**
+     * Saved location first. A fresh install prefers internal bytes left by an
+     * old external-unavailable fallback, then external bytes, then external if
+     * its volume exists, else internal. This is the legitimate-location
+     * migration/dual-read rule: existing bytes are always preferred over an
+     * empty new directory.
+     */
+    fun resolve(context: Context): Resolution {
+        val app = context.applicationContext
+        val externalBase = runCatching { app.getExternalFilesDir(null) }.getOrNull()
+        val externalDir = externalBase?.let { File(it, DIR_NAME) }
+        val internalDir = File(app.filesDir, DIR_NAME)
+
+        val saved = readSavedLocation(app)
+        if (saved != null) {
+            return when (saved) {
+                Location.EXTERNAL -> {
+                    if (externalBase != null && externalDir != null &&
+                        externalDir.isDirectory && externalDir.canWrite()
+                    ) {
+                        Resolution.Available(Location.EXTERNAL, externalDir)
+                    } else {
+                        Resolution.Unavailable(Location.EXTERNAL, externalDir)
+                    }
+                }
+                Location.INTERNAL -> {
+                    if (internalDir.isDirectory && internalDir.canWrite()) {
+                        Resolution.Available(Location.INTERNAL, internalDir)
+                    } else {
+                        Resolution.Unavailable(Location.INTERNAL, internalDir)
+                    }
+                }
+            }
+        }
+
+        val chosen = chooseInitialLocation(
+            externalDir = externalDir,
+            internalDir = internalDir,
+            externalBaseAvailable = externalBase != null
+        )
+        val directory = if (chosen == Location.EXTERNAL) externalDir else internalDir
+        val usable = ensureDirectory(directory)
+        if (usable == null) {
+            return Resolution.Unavailable(chosen, directory)
+        }
+        saveLocation(app, chosen)
+        return Resolution.Available(chosen, usable)
+    }
+
+    internal fun chooseInitialLocation(
+        externalDir: File?,
+        internalDir: File,
+        externalBaseAvailable: Boolean
+    ): Location = when {
+        hasContent(internalDir) -> Location.INTERNAL
+        hasContent(externalDir) -> Location.EXTERNAL
+        externalBaseAvailable -> Location.EXTERNAL
+        else -> Location.INTERNAL
+    }
+
+    internal fun hasContent(dir: File?): Boolean {
+        if (dir == null || !dir.isDirectory) return false
+        return runCatching { dir.listFiles()?.isNotEmpty() == true }.getOrDefault(false)
+    }
+
+    /** The usable chosen directory, or null while storage is unavailable. */
+    fun directory(context: Context): File? =
+        (resolve(context) as? Resolution.Available)?.directory
+
+    fun isAvailable(context: Context): Boolean = resolve(context) is Resolution.Available
+
+    internal fun readSavedLocation(context: Context): Location? {
+        val raw = runCatching {
+            Prefs.file(context, STORAGE_PREFS).getString(KEY_LOCATION, null)
+        }.getOrNull() ?: return null
+        return when (raw) {
+            LOCATION_EXTERNAL -> Location.EXTERNAL
+            LOCATION_INTERNAL -> Location.INTERNAL
+            else -> null
+        }
+    }
+
+    private fun saveLocation(context: Context, location: Location) {
+        val raw = if (location == Location.EXTERNAL) LOCATION_EXTERNAL else LOCATION_INTERNAL
+        val ok = runCatching {
+            Prefs.file(context, STORAGE_PREFS).edit()
+                .putString(KEY_LOCATION, raw)
+                .commit()
+        }.getOrDefault(false)
+        if (!ok) Log.w(TAG, "download storage choice not persisted")
+    }
+
+    private fun ensureDirectory(dir: File?): File? {
+        if (dir == null) return null
+        return runCatching {
+            if (dir.isDirectory) dir
+            else if (dir.mkdirs()) dir
+            else null
+        }.getOrNull()?.takeIf { it.isDirectory && it.canWrite() }
     }
 }

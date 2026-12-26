@@ -686,7 +686,8 @@ fun StreamsScreenMobile(
                             episode = episode,
                             posterUrl = route?.posterUrl,
                             episodeStreamId = streamId,
-                            runtimeMinutes = runtimeMinutes
+                            runtimeMinutes = runtimeMinutes,
+                            declaredSizeBytes = stream.behaviorHints?.videoSize
                         )
                         val streamMediaKey = DownloadIdentity.mediaKey(
                             parentId,
@@ -730,6 +731,8 @@ fun StreamsScreenMobile(
                                     )
                                     DownloadActionKind.PLAY ->
                                         streamRecord?.let { playDownloaded(context, it) }
+                                    DownloadActionKind.PAUSE ->
+                                        streamRecord?.let { DownloadsManager.pause(context, it.id) }
                                     DownloadActionKind.RESUME ->
                                         streamRecord?.let { DownloadsManager.resume(context, it.id) }
                                     DownloadActionKind.DELETE ->
@@ -882,6 +885,9 @@ fun StreamsScreenMobile(
 
                                 DownloadActionKind.PLAY ->
                                     record?.let { playDownloaded(context, it) }
+
+                                DownloadActionKind.PAUSE ->
+                                    record?.let { DownloadsManager.pause(context, it.id) }
 
                                 DownloadActionKind.RESUME ->
                                     record?.let { DownloadsManager.resume(context, it.id) }

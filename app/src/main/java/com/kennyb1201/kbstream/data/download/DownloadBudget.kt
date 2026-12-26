@@ -45,3 +45,23 @@ object DownloadBudget {
     fun mayAutoResume(exhaustedAtMs: Long, nowMs: Long): Boolean =
         exhaustedAtMs <= 0L || nowMs - exhaustedAtMs >= QUIET_AFTER_TIMEOUT_MS
 }
+
+/**
+ * Persisted stop reasons (Batch C2).
+ *
+ * The record carries the same value Media3's download index holds, so a stopped
+ * row can tell a viewer's own pause from a platform-budget pause or a network
+ * hold even after the process dies.
+ */
+object DownloadStopReason {
+    const val NONE = 0
+
+    /** The viewer pressed Pause: never auto-resumed. */
+    const val USER = 1
+
+    /** Same value as [DownloadBudget.STOP_REASON]. */
+    const val BUDGET = 2
+
+    /** Same value as [DownloadOwnership.STOP_REASON_CELLULAR]. */
+    const val NETWORK = 3
+}

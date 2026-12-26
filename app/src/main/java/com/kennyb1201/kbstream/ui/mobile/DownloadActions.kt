@@ -19,7 +19,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kennyb1201.kbstream.data.addon.Stream
+import com.kennyb1201.kbstream.data.download.DownloadActionGate
 import com.kennyb1201.kbstream.data.download.DownloadEnqueueResult
+import com.kennyb1201.kbstream.data.download.DownloadFailureReasons
+import com.kennyb1201.kbstream.data.download.DownloadIdentity
 import com.kennyb1201.kbstream.data.download.DownloadPlaybackStatus
 import com.kennyb1201.kbstream.data.download.DownloadRecord
 import com.kennyb1201.kbstream.data.download.DownloadState
@@ -33,6 +36,7 @@ import com.kennyb1201.kbstream.ui.components.touch.MobileFilterChip
 import com.kennyb1201.kbstream.data.player.PlayerEngine
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.sync.ProfileManager
+import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.ui.player.ExternalPlayerActivity
 import com.kennyb1201.kbstream.ui.player.MpvPlayerActivity
 import com.kennyb1201.kbstream.ui.player.NativePlayerActivity
@@ -123,7 +127,8 @@ internal fun downloadTargetFor(
     episode: Int? = null,
     posterUrl: String? = null,
     episodeStreamId: String? = null,
-    runtimeMinutes: Int? = null
+    runtimeMinutes: Int? = null,
+    declaredSizeBytes: Long? = null
 ): DownloadTarget = DownloadTarget(
     parentType = parentType,
     parentId = parentId,
@@ -134,7 +139,8 @@ internal fun downloadTargetFor(
     posterUrl = posterUrl,
     qualityLabel = qualityLabel,
     episodeStreamId = episodeStreamId,
-    runtimeMinutes = runtimeMinutes
+    runtimeMinutes = runtimeMinutes,
+    declaredSizeBytes = declaredSizeBytes
 )
 
 /**
@@ -187,10 +193,31 @@ internal fun downloadPress(
  * is announced: a retry that starts turns the row back into Queued, which the
  * list already shows.
  */
+/** One single-flight gate per process for UI-triggered download actions (Batch C4). */
+private val downloadActionGate = DownloadActionGate()
+
+private fun enqueueGateKey(context: Context, stream: Stream, target: DownloadTarget): String {
+    val profileId = ProfileStorage.activeProfileId(context.applicationContext)
+    val identity = DownloadIdentity.key(
+        profileId,
+        DownloadIdentity.mediaKey(target.parentId, target.parentId),
+        target.season,
+        target.episode,
+        DownloadIdentity.rowKey(stream)
+    )
+    return "enqueue:$identity"
+}
+
 internal suspend fun retryDownload(context: Context, record: DownloadRecord) {
-    val result = DownloadsManager.retry(context.applicationContext, record.id)
-    if (result is DownloadEnqueueResult.Refused) {
-        showPillToast(context.applicationContext, result.reason)
+    val key = "retry:${record.id}"
+    if (!downloadActionGate.tryBegin(key)) return
+    try {
+        val result = DownloadsManager.retry(context.applicationContext, record.id)
+        if (result is DownloadEnqueueResult.Refused) {
+            showPillToast(context.applicationContext, result.reason)
+        }
+    } finally {
+        downloadActionGate.end(key)
     }
 }
 
@@ -207,12 +234,18 @@ internal suspend fun startDownload(
     stream: Stream,
     target: DownloadTarget
 ) {
-    val result = DownloadsManager.enqueue(context.applicationContext, stream, target)
-    val message = when (result) {
-        is DownloadEnqueueResult.Started -> "Downloading ${target.qualityLabel}"
-        is DownloadEnqueueResult.Refused -> result.reason
+    val key = enqueueGateKey(context, stream, target)
+    if (!downloadActionGate.tryBegin(key)) return
+    try {
+        val result = DownloadsManager.enqueue(context.applicationContext, stream, target)
+        val message = when (result) {
+            is DownloadEnqueueResult.Started -> "Downloading ${target.qualityLabel}"
+            is DownloadEnqueueResult.Refused -> result.reason
+        }
+        showPillToast(context.applicationContext, message)
+    } finally {
+        downloadActionGate.end(key)
     }
-    showPillToast(context.applicationContext, message)
 }
 
 /**
@@ -242,6 +275,13 @@ internal fun playDownloaded(context: Context, record: DownloadRecord) {
                 context.getString(R.string.detail_kids_blocked),
                 long = true
             )
+            return
+        }
+
+        DownloadPlaybackStatus.UNAVAILABLE -> {
+            // Batch D4: storage is away, not deleted. Never mark the record
+            // missing; keep the bytes intact until the chosen location returns.
+            showPillToast(context, DownloadFailureReasons.INTERRUPTED, long = true)
             return
         }
 
@@ -414,7 +454,7 @@ internal val DownloadSecondaryColor = KBTextLo
 internal const val DownloadLabel = "Download"
 
 /** Which press a [DownloadPlanRow] stands for. */
-internal enum class DownloadActionKind { DOWNLOAD, PLAY, RESUME, DELETE, STATE }
+internal enum class DownloadActionKind { DOWNLOAD, PLAY, PAUSE, RESUME, DELETE, STATE }
 
 /**
  * One row of the download state machine: what it says, whether it can be
@@ -445,9 +485,9 @@ internal data class DownloadPlanRow(
  *
  *  - no record (or a DELETED one): **Download**;
  *  - QUEUED / DOWNLOADING: the state word (with its percentage when known)
- *    plus **Cancel download** - or the word alone on an [inert] surface
- *    (offline), where a cancel would offer to stop something that is waiting
- *    on the network the viewer does not have;
+ *    plus **Pause** and **Cancel download** - or the word alone on an [inert]
+ *    surface (offline), where a cancel would offer to stop something that is
+ *    waiting on the network the viewer does not have;
  *  - PAUSED: **Resume** plus **Cancel download**;
  *  - FAILED: **Retry** plus **Delete** (a retry, never a play: there are no
  *    bytes to play, and the retry re-resolves, spec §7);
@@ -508,6 +548,9 @@ internal fun downloadPlan(
                 )
             )
             if (!inert) {
+                // Batch C3: a queued row can be paused too, not only one already
+                // transferring.
+                add(DownloadPlanRow(DownloadActionKind.PAUSE, "Pause"))
                 add(DownloadPlanRow(DownloadActionKind.DELETE, "Cancel download"))
             }
         }
@@ -534,7 +577,8 @@ internal fun MobileDownloadControl(
     onDownload: () -> Unit,
     onPlay: () -> Unit,
     onResume: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onPause: () -> Unit = {}
 ) {
     downloadPlan(record, idleLabel, disabledReason, inert).forEach { row ->
         when {
@@ -558,6 +602,7 @@ internal fun MobileDownloadControl(
                 onClick = when (row.kind) {
                     DownloadActionKind.DOWNLOAD -> onDownload
                     DownloadActionKind.PLAY -> onPlay
+                    DownloadActionKind.PAUSE -> onPause
                     DownloadActionKind.RESUME -> onResume
                     DownloadActionKind.DELETE -> onDelete
                     DownloadActionKind.STATE -> ({})

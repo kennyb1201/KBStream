@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.data.download
 
+import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -109,24 +110,45 @@ class DownloadReconcileTest {
     }
 
     @Test
-    fun `a stopped transfer is paused and stays resumable`() {
+    fun `a stopped transfer is paused, keeps its progress, and stays resumable`() {
         val out = merged(
-            record(state = DownloadState.DOWNLOADING, totalBytes = 1_000L),
-            LiveDownload(state = LiveDownloadState.STOPPED, bytesDownloaded = 300L)
+            record(state = DownloadState.DOWNLOADING, totalBytes = 1_000L, bytesDownloaded = 300L),
+            LiveDownload(
+                state = LiveDownloadState.STOPPED,
+                bytesDownloaded = 300L,
+                stopReason = DownloadStopReason.USER
+            )
         )
         assertEquals(DownloadState.PAUSED, out?.state)
         assertTrue(out!!.state.isPartial)
+        assertEquals(0.3f, out.progressFraction())
+        assertEquals(DownloadStopReason.USER, out.stopReason)
+        assertNull(out.reason)
     }
 
     @Test
-    fun `a failure with no room left is called out of space`() {
+    fun `low free space never guesses a failure reason`() {
         val out = merged(
-            record(state = DownloadState.DOWNLOADING),
-            LiveDownload(state = LiveDownloadState.FAILED),
+            record(
+                state = DownloadState.DOWNLOADING,
+                totalBytes = 1_000L,
+                bytesDownloaded = 600L
+            ),
+            LiveDownload(
+                state = LiveDownloadState.FAILED,
+                bytesDownloaded = 600L,
+                totalBytes = 1_000L
+            ),
             lowOnSpace = true
         )
         assertEquals(DownloadState.FAILED, out?.state)
-        assertEquals(DownloadSpace.OUT_OF_SPACE_REASON, out?.reason)
+        assertEquals(
+            "low free space alone does not label a failure as out of space",
+            DownloadFailureCode.FAILED,
+            out?.reason
+        )
+        assertEquals(0.6f, out?.progressFraction())
+        assertEquals(600L, out?.bytesDownloaded)
     }
 
     @Test
@@ -137,7 +159,74 @@ class DownloadReconcileTest {
             lowOnSpace = false
         )
         assertEquals(DownloadState.FAILED, out?.state)
-        assertEquals(DownloadFailureReasons.FAILED, out?.reason)
+        assertEquals(DownloadFailureCode.FAILED, out?.reason)
+    }
+
+    @Test
+    fun `a real network exception on a low-space device stays network and keeps progress`() {
+        val stored = record(
+            state = DownloadState.DOWNLOADING,
+            totalBytes = 1_000L,
+            bytesDownloaded = 600L
+        ).copy(percent = 60f)
+        val out = reconcile(
+            stored,
+            LiveDownload(
+                state = LiveDownloadState.FAILED,
+                percent = 60f,
+                bytesDownloaded = 600L,
+                totalBytes = 1_000L,
+                failureCode = DownloadFailureClassifier.codeFor(
+                    IOException("network unreachable")
+                )
+            ),
+            indexReady = true,
+            lowOnSpace = true,
+            now = now
+        )
+        assertEquals(DownloadState.FAILED, out?.state)
+        assertEquals(DownloadFailureCode.NETWORK, out?.reason)
+        assertEquals(0.6f, out?.progressFraction())
+        assertEquals(600L, out?.bytesDownloaded)
+        // The persisted reason code survives another refresh.
+        val again = merged(out!!, LiveDownload(state = LiveDownloadState.FAILED), lowOnSpace = true)
+        assertEquals(DownloadFailureCode.NETWORK, again?.reason)
+    }
+
+    @Test
+    fun `a proven ENOSPC exception persists the space code`() {
+        val code = DownloadFailureClassifier.codeFor(
+            IOException("ENOSPC (No space left on device)")
+        )
+        assertEquals(DownloadFailureCode.OUT_OF_SPACE, code)
+        val out = merged(
+            record(state = DownloadState.DOWNLOADING, totalBytes = 1_000L, bytesDownloaded = 500L),
+            LiveDownload(
+                state = LiveDownloadState.FAILED,
+                bytesDownloaded = 500L,
+                totalBytes = 1_000L,
+                failureCode = code
+            )
+        )
+        assertEquals(DownloadFailureCode.OUT_OF_SPACE, out?.reason)
+        assertEquals("Failed (Out of space)", out?.stateLabel())
+        assertEquals(0.5f, out?.progressFraction())
+    }
+
+    @Test
+    fun `a budget stop carries its persisted stop reason and reason`() {
+        val out = merged(
+            record(state = DownloadState.DOWNLOADING, totalBytes = 1_000L, bytesDownloaded = 500L),
+            LiveDownload(
+                state = LiveDownloadState.STOPPED,
+                bytesDownloaded = 500L,
+                stopReason = DownloadBudget.STOP_REASON
+            )
+        )
+        assertEquals(DownloadState.PAUSED, out?.state)
+        assertEquals(DownloadStopReason.BUDGET, out?.stopReason)
+        assertEquals(DownloadBudget.REASON, out?.reason)
+        assertEquals(0.5f, out?.progressFraction())
     }
 
     @Test
@@ -150,14 +239,16 @@ class DownloadReconcileTest {
             live = null
         )
         assertEquals(DownloadState.FAILED, out?.state)
-        assertEquals(DownloadFailureReasons.MISSING, out?.reason)
+        assertEquals(DownloadFailureCode.MISSING, out?.reason)
+        assertEquals("Failed (${DownloadFailureReasons.MISSING})", out?.stateLabel())
     }
 
     @Test
     fun `a partial the downloader has forgotten is failed as interrupted`() {
         val out = merged(record(state = DownloadState.DOWNLOADING), live = null)
         assertEquals(DownloadState.FAILED, out?.state)
-        assertEquals(DownloadFailureReasons.INTERRUPTED, out?.reason)
+        assertEquals(DownloadFailureCode.INTERRUPTED, out?.reason)
+        assertEquals("Failed (${DownloadFailureReasons.INTERRUPTED})", out?.stateLabel())
     }
 
     @Test

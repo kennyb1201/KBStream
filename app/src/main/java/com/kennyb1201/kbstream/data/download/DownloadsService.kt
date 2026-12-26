@@ -58,9 +58,21 @@ class DownloadsService : DownloadService(
     R.string.downloads_channel_description
 ) {
 
+    override fun onCreate() {
+        // Batch D4: ensure-failure degrades to a painted error, never the old
+        // error() crash path. Stop before super.onCreate(), which dereferences
+        // the non-null getDownloadManager() and would otherwise build the
+        // foreground notification around an unavailable cache.
+        if (DownloadsManager.ensure(this) == null) {
+            Log.w(TAG, "download storage unavailable; downloads service stopped")
+            stopSelf()
+            return
+        }
+        super.onCreate()
+    }
+
     override fun getDownloadManager(): DownloadManager =
-        DownloadsManager.ensure(this)
-            ?: error("download manager unavailable: no usable download directory")
+        DownloadsManager.ensure(this) ?: DownloadsManager.idleManager(this)
 
     /** No scheduler, see the class comment. */
     override fun getScheduler(): Scheduler? = null
@@ -175,6 +187,10 @@ class DownloadsService : DownloadService(
      * pause is a different thing and stays on the screen's own buttons.
      */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (DownloadsManager.ensure(this) == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (intent?.action == ACTION_CANCEL_ALL) {
             val manager = runCatching { getDownloadManager() }.getOrNull()
             val owningProfile = intent.getStringExtra(EXTRA_CANCEL_PROFILE_ID)

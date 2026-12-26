@@ -1,5 +1,8 @@
 package com.kennyb1201.kbstream.data.download
 
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+
 /**
  * How a stored download record and the downloader's own view of it are turned
  * into the one row the app shows.
@@ -16,7 +19,10 @@ package com.kennyb1201.kbstream.data.download
  *    it cannot find the bytes;
  *  - a download waiting on its network requirement keeps its own state and
  *    gains the waiting qualifier, so a Wi-Fi-only start reads "Queued" with the
- *    reason under it rather than looking stalled.
+ *    reason under it rather than looking stalled;
+ *  - a failure carries the REAL reason code the downloader reported (Batch C1):
+ *    free space is never used to guess a cause, and a stopped row carries WHY
+ *    it stopped (Batch C2) while keeping its last-known progress (Batch C3).
  */
 internal enum class LiveDownloadState {
     QUEUED,
@@ -35,12 +41,143 @@ internal data class LiveDownload(
     val percent: Float? = null,
     val bytesDownloaded: Long = 0L,
     val totalBytes: Long = DownloadSpace.UNKNOWN_LENGTH,
-    val waitingForNetwork: Boolean = false
+    val waitingForNetwork: Boolean = false,
+    /** The reason code the failing exception classified to, when one was seen. */
+    val failureCode: String? = null,
+    /** Media3's stop reason (viewer, budget, or network hold), 0 for none. */
+    val stopReason: Int = 0
 )
+
+/**
+ * Persisted failure reason codes (Batch C1).
+ *
+ * These are what a record stores. Batch E localizes the paint from these codes;
+ * the old English strings stay only as the current English paint and as the
+ * legacy shape old records may still carry.
+ */
+internal object DownloadFailureCode {
+    const val NETWORK = "network"
+    const val OUT_OF_SPACE = "out_of_space"
+    const val MISSING = "missing"
+    const val INTERRUPTED = "interrupted"
+    const val FAILED = "failed"
+    const val RESOLVE_FAILED = "resolve_failed"
+    const val NO_SOURCE = "no_source"
+    const val NOT_ENOUGH_SPACE = "not_enough_space"
+    const val OFFLINE = "offline"
+    const val NO_STORAGE = "no_storage"
+    const val ALREADY_DOWNLOADED = "already_downloaded"
+    const val NOT_FOUND = "not_found"
+    /** Completion failed span/length/content-type verification (Batch D2). */
+    const val INCOMPLETE = "incomplete"
+    /** Saved storage location is unavailable; bytes are not missing (Batch D4). */
+    const val STORAGE_UNAVAILABLE = "storage_unavailable"
+
+    /** Maps an existing enqueue/retry refusal message to its persisted code. */
+    fun fromMessage(message: String?): String = when (message) {
+        DownloadGates.CONNECT_TO_DOWNLOAD -> OFFLINE
+        DownloadSpace.NOT_ENOUGH_SPACE -> NOT_ENOUGH_SPACE
+        DownloadFailureReasons.RESOLVE_FAILED -> RESOLVE_FAILED
+        DownloadFailureReasons.NO_SOURCE -> NO_SOURCE
+        DownloadFailureReasons.MISSING -> MISSING
+        DownloadFailureReasons.INTERRUPTED -> INTERRUPTED
+        else -> FAILED
+    }
+}
+
+/**
+ * Classifies a real downloader exception into a persisted reason code.
+ *
+ * Space is NEVER guessed from how full the device happens to be now: only an
+ * exception that actually says ENOSPC / "no space left on device" (or carries
+ * an ErrnoException with ENOSPC) counts as a space failure. Everything else is
+ * reported as the failure class it is, with network as the default for an I/O
+ * failure.
+ */
+internal object DownloadFailureClassifier {
+
+    fun codeFor(error: Throwable?): String {
+        if (error == null) return DownloadFailureCode.FAILED
+        if (isOutOfSpace(error)) return DownloadFailureCode.OUT_OF_SPACE
+        return if (isNetwork(error)) DownloadFailureCode.NETWORK else DownloadFailureCode.FAILED
+    }
+
+    fun isOutOfSpace(error: Throwable?): Boolean {
+        if (error == null) return false
+        return causes(error).any { cause ->
+            cause.isErrnoNoSpace() || cause.message.orEmpty().let { message ->
+                val lower = message.lowercase()
+                lower.contains("enospc") ||
+                    lower.contains("no space left") ||
+                    lower.contains("out of space") ||
+                    lower.contains("disk full")
+            }
+        }
+    }
+
+    fun isNetwork(error: Throwable?): Boolean {
+        if (error == null) return false
+        return causes(error).any { cause ->
+            val name = cause.javaClass.simpleName
+            val packageName = cause.javaClass.name
+            cause is IOException ||
+                packageName.startsWith("java.net.") ||
+                name in NETWORK_CLASS_NAMES ||
+                name.contains("HttpDataSource", ignoreCase = true) ||
+                name.contains("InvalidResponseCode", ignoreCase = true) ||
+                cause.message.orEmpty().let { message ->
+                    val lower = message.lowercase()
+                    NETWORK_WORDS.any { lower.contains(it) }
+                }
+        }
+    }
+
+    private fun Throwable.isErrnoNoSpace(): Boolean {
+        if (!javaClass.simpleName.contains("ErrnoException", ignoreCase = true)) return false
+        val errno = runCatching {
+            javaClass.getField("errno").getInt(this)
+        }.getOrNull()
+        return errno == ENOSPC || message.orEmpty().contains("ENOSPC", ignoreCase = true)
+    }
+
+    private fun causes(error: Throwable): Sequence<Throwable> =
+        generateSequence(error) { it.cause }.take(MAX_CAUSE_DEPTH)
+
+    private const val ENOSPC = 28
+    private const val MAX_CAUSE_DEPTH = 16
+
+    private val NETWORK_CLASS_NAMES = setOf(
+        "UnknownHostException",
+        "ConnectException",
+        "SocketTimeoutException",
+        "NoRouteToHostException",
+        "PortUnreachableException",
+        "SSLException",
+        "SSLHandshakeException",
+        "EOFException"
+    )
+
+    private val NETWORK_WORDS = listOf(
+        "network",
+        "connection",
+        "connect",
+        "timeout",
+        "timed out",
+        "host",
+        "socket",
+        "unreachable",
+        "reset by peer",
+        "http"
+    )
+}
 
 /**
  * The reasons a row can fail with, in the words the viewer reads. Kept together
  * so the player and the list cannot say different things about one failure.
+ *
+ * Batch C1 persists [DownloadFailureCode] values; [labelFor] keeps the current
+ * English paint for those codes (Batch E replaces this lookup with localized
+ * resources) and leaves legacy stored English reasons readable.
  */
 internal object DownloadFailureReasons {
 
@@ -58,6 +195,27 @@ internal object DownloadFailureReasons {
 
     /** Enqueue-time refusal when there is nothing resolvable in the row. */
     const val NO_SOURCE = "This source has no playable link"
+
+    /** The English paint for a persisted reason code; legacy English passes through. */
+    fun labelFor(reason: String?): String? = when (reason) {
+        null -> null
+        DownloadFailureCode.NETWORK -> FAILED
+        DownloadFailureCode.OUT_OF_SPACE -> DownloadSpace.OUT_OF_SPACE_REASON
+        DownloadFailureCode.MISSING -> MISSING
+        DownloadFailureCode.INTERRUPTED -> INTERRUPTED
+        DownloadFailureCode.FAILED -> FAILED
+        DownloadFailureCode.RESOLVE_FAILED -> RESOLVE_FAILED
+        DownloadFailureCode.NO_SOURCE -> NO_SOURCE
+        DownloadFailureCode.NOT_ENOUGH_SPACE,
+        DownloadFailureCode.NO_STORAGE -> DownloadSpace.NOT_ENOUGH_SPACE
+        DownloadFailureCode.OFFLINE -> DownloadGates.CONNECT_TO_DOWNLOAD
+        // Batch D is zero-string: the existing interrupted wording paints these
+        // codes until Batch E localizes them; the codes still tell the two
+        // states apart in the record and diagnostics.
+        DownloadFailureCode.INCOMPLETE,
+        DownloadFailureCode.STORAGE_UNAVAILABLE -> INTERRUPTED
+        else -> reason
+    }
 }
 
 /**
@@ -67,10 +225,12 @@ internal object DownloadFailureReasons {
  *   failed read must not be mistaken for "the downloader forgot this download",
  *   which would fail every row on a device that hiccuped - so with a false value
  *   the stored record is left exactly as it is.
- * @param lowOnSpace whether this device is currently short of space; it is what
- *   turns an unexplained failure into the "Out of space" the spec asks for, told
- *   from the one thing that can be observed after the fact.
+ * @param lowOnSpace retained for legacy callers/tests and deliberately NOT used:
+ *   Batch C1 forbids turning current free space into a guessed failure reason.
+ *   The real exception carried in [LiveDownload.failureCode] is the only source
+ *   of a space reason.
  */
+@Suppress("UNUSED_PARAMETER")
 internal fun reconcile(
     stored: DownloadRecord,
     live: LiveDownload?,
@@ -82,17 +242,17 @@ internal fun reconcile(
         if (!indexReady) return stored
         // The downloader does not know this download at all. A failed row keeps
         // the refusal/reason it already painted instead of having it silently
-        // rewritten by the next refresh.
+        // rewritten by the next refresh. Progress fields stay as last known.
         val reason = when {
-            stored.state.isComplete -> DownloadFailureReasons.MISSING
+            stored.state.isComplete -> DownloadFailureCode.MISSING
             stored.state == DownloadState.FAILED && !stored.reason.isNullOrBlank() ->
                 stored.reason
-            else -> DownloadFailureReasons.INTERRUPTED
+            else -> DownloadFailureCode.INTERRUPTED
         }
         return stored.copy(
             state = DownloadState.FAILED,
             reason = reason,
-            percent = null,
+            stopReason = DownloadStopReason.NONE,
             waitingForNetwork = false,
             updatedAt = now
         )
@@ -101,64 +261,147 @@ internal fun reconcile(
     return when (live.state) {
         LiveDownloadState.REMOVED -> null
 
-        LiveDownloadState.COMPLETED -> stored.copy(
-            state = DownloadState.DOWNLOADED,
-            percent = 100f,
-            // A completed download's size is the size of its bytes: prefer the
-            // downloader's figure, fall back to what was already known.
-            totalBytes = live.totalBytes.takeIf { it > 0L }
-                ?: stored.totalBytes.takeIf { it > 0L }
-                ?: DownloadSpace.UNKNOWN_LENGTH,
-            bytesDownloaded = maxOf(live.bytesDownloaded, live.totalBytes, 0L),
-            reason = null,
-            waitingForNetwork = false,
-            updatedAt = now
-        )
+        LiveDownloadState.COMPLETED -> {
+            if (stored.state == DownloadState.FAILED &&
+                (stored.reason == DownloadFailureCode.INCOMPLETE ||
+                    stored.reason == DownloadFailureCode.MISSING)
+            ) {
+                // Completion verification or a play-time cache miss already
+                // failed this transfer; the index may still say COMPLETED for
+                // a moment (or until cleanup). Never promote it back.
+                stored.copy(updatedAt = now)
+            } else {
+                stored.copy(
+                    state = DownloadState.DOWNLOADED,
+                    percent = 100f,
+                    // A completed download's size is the size of its bytes: prefer the
+                    // downloader's figure, fall back to what was already known.
+                    totalBytes = live.totalBytes.takeIf { it > 0L }
+                        ?: stored.totalBytes.takeIf { it > 0L }
+                        ?: DownloadSpace.UNKNOWN_LENGTH,
+                    bytesDownloaded = maxOf(
+                        live.bytesDownloaded,
+                        live.totalBytes,
+                        stored.bytesDownloaded,
+                        0L
+                    ),
+                    // Batch D5 at-rest hygiene: completed rows no longer carry
+                    // their request headers, and a namespaced row's URL drops
+                    // its query/fragment. What remains is the cache address
+                    // (stable URL/path + download id) needed for offline play.
+                    // Failed rows keep source identity for A1 retry.
+                    sourceHeaders = emptyMap(),
+                    sourceUrl = if (stored.cacheNamespace.isNotBlank()) {
+                        DownloadCacheKeys.stripSecrets(stored.sourceUrl)
+                    } else {
+                        stored.sourceUrl
+                    },
+                    reason = null,
+                    stopReason = DownloadStopReason.NONE,
+                    waitingForNetwork = false,
+                    updatedAt = now
+                )
+            }
+        }
 
         LiveDownloadState.FAILED -> stored.copy(
             state = DownloadState.FAILED,
             reason = when {
-                lowOnSpace -> DownloadSpace.OUT_OF_SPACE_REASON
+                !live.failureCode.isNullOrBlank() -> live.failureCode
                 // A retry refusal is painted before the next refresh and must
                 // survive it: the downloader still says FAILED for the old row.
                 stored.state == DownloadState.FAILED && !stored.reason.isNullOrBlank() ->
                     stored.reason
-                else -> DownloadFailureReasons.FAILED
+                else -> DownloadFailureCode.FAILED
             },
-            percent = null,
+            // Batch C3: a failed row keeps the last-known progress paint.
+            percent = live.percent ?: stored.percent,
+            bytesDownloaded = maxOf(live.bytesDownloaded, stored.bytesDownloaded, 0L),
+            totalBytes = live.totalBytes.takeIf { it > 0L } ?: stored.totalBytes,
+            stopReason = DownloadStopReason.NONE,
             waitingForNetwork = false,
             updatedAt = now
         )
 
-        LiveDownloadState.DOWNLOADING -> stored.copy(
-            state = DownloadState.DOWNLOADING,
-            percent = live.percent,
-            bytesDownloaded = live.bytesDownloaded,
-            totalBytes = live.totalBytes.takeIf { it > 0L } ?: stored.totalBytes,
-            reason = null,
-            waitingForNetwork = false,
-            updatedAt = now
-        )
+        LiveDownloadState.DOWNLOADING -> {
+            if (stored.state == DownloadState.PAUSED &&
+                stored.stopReason == DownloadStopReason.USER &&
+                live.stopReason == DownloadStopReason.NONE
+            ) {
+                // Pause was just pressed; the index still says downloading for
+                // the moment before the stop reason lands. Keep the viewer's
+                // pause and refresh its progress instead of undoing it.
+                stored.copy(
+                    percent = live.percent ?: stored.percent,
+                    bytesDownloaded = maxOf(live.bytesDownloaded, stored.bytesDownloaded, 0L),
+                    totalBytes = live.totalBytes.takeIf { it > 0L } ?: stored.totalBytes,
+                    updatedAt = now
+                )
+            } else {
+                stored.copy(
+                    state = DownloadState.DOWNLOADING,
+                    percent = live.percent ?: stored.percent,
+                    bytesDownloaded = maxOf(live.bytesDownloaded, stored.bytesDownloaded, 0L),
+                    totalBytes = live.totalBytes.takeIf { it > 0L } ?: stored.totalBytes,
+                    reason = null,
+                    stopReason = DownloadStopReason.NONE,
+                    waitingForNetwork = false,
+                    updatedAt = now
+                )
+            }
+        }
 
-        LiveDownloadState.QUEUED -> stored.copy(
-            state = DownloadState.QUEUED,
-            percent = null,
-            bytesDownloaded = live.bytesDownloaded,
-            totalBytes = live.totalBytes.takeIf { it > 0L } ?: stored.totalBytes,
-            reason = null,
-            waitingForNetwork = live.waitingForNetwork,
-            updatedAt = now
-        )
+        LiveDownloadState.QUEUED -> {
+            if (stored.state == DownloadState.PAUSED &&
+                stored.stopReason == DownloadStopReason.USER &&
+                live.stopReason == DownloadStopReason.NONE
+            ) {
+                stored.copy(
+                    percent = live.percent ?: stored.percent,
+                    bytesDownloaded = maxOf(live.bytesDownloaded, stored.bytesDownloaded, 0L),
+                    totalBytes = live.totalBytes.takeIf { it > 0L } ?: stored.totalBytes,
+                    updatedAt = now
+                )
+            } else {
+                val stopReason = live.stopReason.takeIf { it != DownloadStopReason.NONE }
+                    ?: DownloadStopReason.NONE
+                stored.copy(
+                    state = DownloadState.QUEUED,
+                    percent = live.percent ?: stored.percent,
+                    bytesDownloaded = maxOf(live.bytesDownloaded, stored.bytesDownloaded, 0L),
+                    totalBytes = live.totalBytes.takeIf { it > 0L } ?: stored.totalBytes,
+                    reason = null,
+                    stopReason = stopReason,
+                    waitingForNetwork = live.waitingForNetwork ||
+                        stopReason == DownloadStopReason.NETWORK,
+                    updatedAt = now
+                )
+            }
+        }
 
-        LiveDownloadState.STOPPED -> stored.copy(
-            state = DownloadState.PAUSED,
-            percent = null,
-            bytesDownloaded = live.bytesDownloaded,
-            totalBytes = live.totalBytes.takeIf { it > 0L } ?: stored.totalBytes,
-            reason = null,
-            waitingForNetwork = live.waitingForNetwork,
-            updatedAt = now
-        )
+        LiveDownloadState.STOPPED -> {
+            val stopReason = live.stopReason.takeIf { it != DownloadStopReason.NONE }
+                ?: stored.stopReason
+            val reason = when {
+                stopReason == DownloadBudget.STOP_REASON -> DownloadBudget.REASON
+                stopReason == DownloadStopReason.USER ||
+                    stopReason == DownloadStopReason.NETWORK -> null
+                stored.state == DownloadState.PAUSED && !stored.reason.isNullOrBlank() ->
+                    stored.reason
+                else -> null
+            }
+            stored.copy(
+                state = DownloadState.PAUSED,
+                percent = live.percent ?: stored.percent,
+                bytesDownloaded = maxOf(live.bytesDownloaded, stored.bytesDownloaded, 0L),
+                totalBytes = live.totalBytes.takeIf { it > 0L } ?: stored.totalBytes,
+                reason = reason,
+                stopReason = stopReason,
+                waitingForNetwork = live.waitingForNetwork ||
+                    stopReason == DownloadStopReason.NETWORK,
+                updatedAt = now
+            )
+        }
     }
 }
 
@@ -219,3 +462,22 @@ internal fun reclaimableOrphanBytes(
     live: Map<String, LiveDownload>
 ): Long = orphanDownloadIds(ownedRecordIds, live.keys)
     .sumOf { id -> live[id]?.bytesDownloaded?.coerceAtLeast(0L) ?: 0L }
+
+/**
+ * A tiny single-flight gate for user actions (Batch C4).
+ *
+ * The same key is refused while it is already running, so a double tap on
+ * Enqueue, Retry or Delete cannot start the action twice. Tests pin the pure
+ * gate; the manager and the phone UI each hold one so both layers are safe.
+ */
+internal class DownloadActionGate {
+    private val inFlight = ConcurrentHashMap.newKeySet<String>()
+
+    fun tryBegin(key: String): Boolean = inFlight.add(key)
+
+    fun end(key: String) {
+        inFlight.remove(key)
+    }
+
+    fun isInFlight(key: String): Boolean = inFlight.contains(key)
+}

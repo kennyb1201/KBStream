@@ -66,17 +66,20 @@ class DownloadPlanTest {
     }
 
     @Test
-    fun `queued and downloading offer the state word and Cancel download`() {
+    fun `queued and downloading offer Pause and Cancel download`() {
         val queued = plan(record = record(state = DownloadState.QUEUED))
         assertEquals(DownloadActionKind.STATE, queued[0].kind)
         assertEquals("Queued", queued[0].label)
         assertFalse("the state word is not a press", queued[0].enabled)
-        assertEquals(DownloadActionKind.DELETE, queued[1].kind)
-        assertEquals("Cancel download", queued[1].label)
+        assertEquals(DownloadActionKind.PAUSE, queued[1].kind)
+        assertEquals("Pause", queued[1].label)
+        assertEquals(DownloadActionKind.DELETE, queued[2].kind)
+        assertEquals("Cancel download", queued[2].label)
 
         val downloading = plan(record = record(state = DownloadState.DOWNLOADING, percent = 42f))
         assertEquals("Downloading (42%)", downloading[0].label)
-        assertEquals(DownloadActionKind.DELETE, downloading[1].kind)
+        assertEquals(DownloadActionKind.PAUSE, downloading[1].kind)
+        assertEquals(DownloadActionKind.DELETE, downloading[2].kind)
 
         val unknown = plan(record = record(state = DownloadState.DOWNLOADING))
         assertEquals("Downloading", unknown[0].label)

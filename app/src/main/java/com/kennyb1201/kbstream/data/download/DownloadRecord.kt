@@ -67,8 +67,15 @@ data class DownloadRecord(
      * the cache by url exactly as the downloader wrote it.
      */
     val customCacheKey: String? = null,
+    /**
+     * Per-download cache-key namespace (Batch D3). Empty on legacy records,
+     * which keep their old cache key so existing offline bytes stay reachable.
+     */
+    val cacheNamespace: String = "",
     /** The mime type handed to the download request, when the row knew one. */
     val mimeType: String? = null,
+    /** Server-declared media size (e.g. addon videoSize), used for space reservations. */
+    val declaredSizeBytes: Long? = null,
     /** The addon's own request headers, for the download's own fetches. */
     val sourceHeaders: Map<String, String> = emptyMap(),
     /**
@@ -104,13 +111,25 @@ data class DownloadRecord(
     val infoHash: String? = null,
     val fileIdx: Int? = null,
     val state: DownloadState = DownloadState.QUEUED,
-    /** 0..100 while DOWNLOADING, when the downloader reports one; null otherwise. */
+    /**
+     * Last-known 0..100 progress. Kept on PAUSED and FAILED rows too (Batch C3),
+     * so a stopped/failed row paints the progress it reached instead of losing it.
+     */
     val percent: Float? = null,
     val bytesDownloaded: Long = 0L,
     /** The whole file's length, or [DownloadSpace.UNKNOWN_LENGTH] when it was never known. */
     val totalBytes: Long = DownloadSpace.UNKNOWN_LENGTH,
-    /** Why a FAILED row failed, in plain words. */
+    /**
+     * The persisted failure reason CODE (Batch C1), not English copy. Batch E
+     * localizes the paint from it. Legacy records may still hold the old English
+     * sentence, which reads through [DownloadFailureReasons.labelFor].
+     */
     val reason: String? = null,
+    /**
+     * Persisted stop reason (Batch C2): [DownloadStopReason.USER],
+     * [DownloadStopReason.BUDGET], [DownloadStopReason.NETWORK], or NONE.
+     */
+    val stopReason: Int = DownloadStopReason.NONE,
     /**
      * True while the downloader is holding this download for a network it is
      * allowed to use (the Wi-Fi-only rule). It is a qualifier on the state
@@ -122,11 +141,20 @@ data class DownloadRecord(
     val updatedAt: Long = 0L
 ) {
 
-    /** The row's state word, with the percentage when there is one. */
+    /** The row's state word, with the percentage or reason when there is one. */
     fun stateLabel(): String = when (state) {
         DownloadState.FAILED -> reason?.takeIf { it.isNotBlank() }
-            ?.let { "Failed ($it)" }
+            ?.let { "Failed (${DownloadFailureReasons.labelFor(it) ?: it})" }
             ?: DownloadState.FAILED.label()
+
+        // A budget/platform stop carries a reason the row must paint, so it is
+        // distinguishable from the viewer's own pause (Batch C2).
+        DownloadState.PAUSED -> reason?.takeIf { it.isNotBlank() }
+            ?.let {
+                val label = DownloadFailureReasons.labelFor(it) ?: it
+                "${DownloadState.PAUSED.label()} · $label"
+            }
+            ?: state.label(percent)
 
         else -> state.label(percent)
     }
@@ -151,11 +179,19 @@ data class DownloadRecord(
      */
     fun progressFraction(): Float? = when {
         state.isComplete -> 1f
+        totalBytes > 0L && bytesDownloaded > 0L -> {
+            (bytesDownloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+        }
+
+        // A 0% percent on an unknown-length transfer must stay indeterminate,
+        // not paint the flat 0% track Batch C3 forbids.
+        percent != null && percent > 0f -> (percent / 100f).coerceIn(0f, 1f)
         totalBytes > 0L && bytesDownloaded >= 0L -> {
             (bytesDownloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
         }
 
-        percent != null && percent >= 0f -> (percent / 100f).coerceIn(0f, 1f)
+        // Unknown length: null is the indeterminate treatment, never a flat 0%
+        // track while bytes are arriving (Batch C3).
         else -> null
     }
 
@@ -177,7 +213,10 @@ data class DownloadRecord(
             url = sourceUrl.takeIf { infoHash.isNullOrBlank() && it.isNotBlank() },
             infoHash = infoHash,
             fileIdx = fileIdx,
-            headers = sourceHeaders.takeIf { it.isNotEmpty() }
+            headers = sourceHeaders.takeIf { it.isNotEmpty() },
+            behaviorHints = declaredSizeBytes?.let { size ->
+                com.kennyb1201.kbstream.data.addon.StreamBehaviorHints(videoSize = size)
+            }
         )
 
     /** [state] with the per-profile identity stripped: the part a log line may carry. */

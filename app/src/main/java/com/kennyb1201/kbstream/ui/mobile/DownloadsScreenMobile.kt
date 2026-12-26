@@ -1,8 +1,15 @@
 package com.kennyb1201.kbstream.ui.mobile
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -10,7 +17,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
@@ -85,6 +95,8 @@ fun DownloadsScreenMobile(onBack: () -> Unit) {
         val records = rememberDownloadRecords()
         val scope = rememberCoroutineScope()
         var pendingDelete by remember { mutableStateOf<DownloadRecord?>(null) }
+        var deleteBusy by remember { mutableStateOf(false) }
+        var failedActions by remember { mutableStateOf<DownloadRecord?>(null) }
 
         Column(
             modifier = Modifier
@@ -115,7 +127,11 @@ fun DownloadsScreenMobile(onBack: () -> Unit) {
                             onPlay = { playDownloaded(context, record) },
                             onPause = { DownloadsManager.pause(context, record.id) },
                             onResume = { DownloadsManager.resume(context, record.id) },
-                            onDelete = { pendingDelete = record },
+                            onDelete = {
+                                deleteBusy = false
+                                pendingDelete = record
+                            },
+                            onOpenActions = { failedActions = record },
                             onRetry = {
                                 // Retry re-resolves the row rather than replaying
                                 // a dead URL (spec §7), so it is a suspend call -
@@ -167,11 +183,56 @@ fun DownloadsScreenMobile(onBack: () -> Unit) {
                         }
                         KBButton(
                             label = stringResource(R.string.action_delete),
+                            modifier = Modifier.weight(1f),
+                            enabled = !deleteBusy,
+                            danger = true
+                        ) {
+                            if (!deleteBusy) {
+                                deleteBusy = true
+                                DownloadsManager.delete(context, record.id)
+                                deleteBusy = false
+                                pendingDelete = null
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Batch C4: tapping a failed card opens these actions instead of
+        // retrying destructively. Retry is A1's non-destructive retry; Delete
+        // goes through the same confirm dialog as every other row.
+        failedActions?.let { record ->
+            Dialog(onDismissRequest = { failedActions = null }) {
+                KBDialogPanel(
+                    title = record.title,
+                    subtitle = downloadStatusLine(record)
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        KBButton(
+                            label = stringResource(R.string.action_retry),
                             modifier = Modifier.weight(1f)
                         ) {
-                            DownloadsManager.delete(context, record.id)
-                            pendingDelete = null
+                            failedActions = null
+                            scope.launch { retryDownload(context, record) }
                         }
+                        KBButton(
+                            label = stringResource(R.string.action_delete),
+                            modifier = Modifier.weight(1f),
+                            danger = true
+                        ) {
+                            failedActions = null
+                            deleteBusy = false
+                            pendingDelete = record
+                        }
+                    }
+                    KBButton(
+                        label = stringResource(R.string.action_cancel),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        failedActions = null
                     }
                 }
             }
@@ -304,16 +365,25 @@ private fun DownloadRow(
     onPause: () -> Unit,
     onResume: () -> Unit,
     onDelete: () -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    onOpenActions: () -> Unit
 ) {
+    val progress = record.progressFraction()
+    val showProgress = progress != null ||
+        record.state == DownloadState.DOWNLOADING ||
+        (record.bytesDownloaded > 0L &&
+            record.state != DownloadState.DOWNLOADED &&
+            record.state != DownloadState.DELETED)
     KBCard(
         onClick = {
             // The card's own tap is the row's primary action, so it is whatever
-            // the state makes primary: play what is here, or resume what is not.
+            // the state makes primary: play what is here, resume what is not,
+            // or open the explicit actions on a failed row - never a destructive
+            // retry (Batch C4).
             when (record.state) {
                 DownloadState.DOWNLOADED -> onPlay()
                 DownloadState.PAUSED -> onResume()
-                DownloadState.FAILED -> onRetry()
+                DownloadState.FAILED -> onOpenActions()
                 else -> Unit
             }
         },
@@ -345,8 +415,8 @@ private fun DownloadRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (record.state.isPartial) {
-                DownloadProgressBar(record.progressFraction())
+            if (showProgress) {
+                DownloadProgressBar(progress)
             }
             KBBadgePill(
                 text = downloadStatusLine(record),
@@ -358,64 +428,57 @@ private fun DownloadRow(
             ) {
                 when (record.state) {
                     DownloadState.DOWNLOADED -> {
-                        MobileFilterChip(
+                        DownloadRowChip(
                             label = stringResource(R.string.action_play),
                             selected = true,
                             onClick = onPlay
                         )
-                        MobileFilterChip(
+                        DownloadRowChip(
                             label = stringResource(R.string.action_delete),
-                            selected = false,
                             onClick = onDelete
                         )
                     }
 
                     DownloadState.DOWNLOADING, DownloadState.QUEUED -> {
-                        if (record.state == DownloadState.DOWNLOADING) {
-                            MobileFilterChip(
-                                label = stringResource(R.string.action_pause),
-                                selected = false,
-                                onClick = onPause
-                            )
-                        }
-                        MobileFilterChip(
+                        // Batch C3: a queued row can be paused too, not only one
+                        // already transferring.
+                        DownloadRowChip(
+                            label = stringResource(R.string.action_pause),
+                            onClick = onPause
+                        )
+                        DownloadRowChip(
                             label = stringResource(R.string.action_cancel),
-                            selected = false,
                             onClick = onDelete
                         )
                     }
 
                     DownloadState.PAUSED -> {
-                        MobileFilterChip(
+                        DownloadRowChip(
                             label = stringResource(R.string.action_resume),
-                            selected = false,
                             onClick = onResume
                         )
-                        MobileFilterChip(
+                        DownloadRowChip(
                             label = stringResource(R.string.action_cancel),
-                            selected = false,
                             onClick = onDelete
                         )
                     }
 
                     DownloadState.FAILED -> {
-                        // Retry, never a Play: the bytes for a failed row are
-                        // not here, and re-resolving is what a retry means.
-                        MobileFilterChip(
+                        // Explicit Retry/Delete buttons: retry is A1's
+                        // non-destructive re-resolve, delete goes through the
+                        // confirm dialog.
+                        DownloadRowChip(
                             label = stringResource(R.string.action_retry),
-                            selected = false,
                             onClick = onRetry
                         )
-                        MobileFilterChip(
+                        DownloadRowChip(
                             label = stringResource(R.string.action_delete),
-                            selected = false,
                             onClick = onDelete
                         )
                     }
 
-                    DownloadState.DELETED -> MobileFilterChip(
+                    DownloadState.DELETED -> DownloadRowChip(
                         label = stringResource(R.string.action_remove),
-                        selected = false,
                         onClick = onDelete
                     )
                 }
@@ -424,25 +487,40 @@ private fun DownloadRow(
     }
 }
 
+/** A row action chip, kept at the 48dp touch target the phone requires. */
+@Composable
+private fun DownloadRowChip(
+    label: String,
+    selected: Boolean = false,
+    onClick: () -> Unit
+) {
+    MobileFilterChip(
+        label = label,
+        selected = selected,
+        onClick = onClick,
+        modifier = Modifier.heightIn(min = 48.dp)
+    )
+}
+
 /**
  * A transfer's progress, drawn by hand.
  *
  * Two plates rather than a Material progress indicator, deliberately: this app's
  * phone surface is hand-drawn throughout (see the player's own chrome), and a
  * bar whose only job is "how much of this file is here" does not need a
- * component with a theme of its own. A null fraction draws the empty track, which
- * is the honest picture for a download whose length the downloader has not
- * established yet.
+ * component with a theme of its own. A known fraction draws a fill; an unknown
+ * length draws a moving indeterminate segment, never a flat 0% track while bytes
+ * are arriving (Batch C3).
  */
 @Composable
 private fun DownloadProgressBar(fraction: Float?) {
     val clamped = fraction?.coerceIn(0f, 1f)
-    val percent = clamped?.let { kotlin.math.round(it * 100f).toInt() }
-    val description = if (percent == null) {
-        stringResource(R.string.downloads_progress_unknown)
-    } else {
-        stringResource(R.string.downloads_progress_percent, percent)
+    if (clamped == null) {
+        IndeterminateDownloadProgressBar()
+        return
     }
+    val percent = kotlin.math.round(clamped * 100f).toInt()
+    val description = stringResource(R.string.downloads_progress_percent, percent)
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -450,12 +528,10 @@ private fun DownloadProgressBar(fraction: Float?) {
             .background(KBSurface, KBShapeSmall)
             .semantics {
                 contentDescription = description
-                if (clamped != null) {
-                    progressBarRangeInfo = ProgressBarRangeInfo(clamped, 0f..1f)
-                }
+                progressBarRangeInfo = ProgressBarRangeInfo(clamped, 0f..1f)
             }
     ) {
-        if (clamped != null && clamped > 0f) {
+        if (clamped > 0f) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth(clamped)
@@ -463,5 +539,39 @@ private fun DownloadProgressBar(fraction: Float?) {
                     .background(KBAccent, KBShapePanel)
             )
         }
+    }
+}
+
+@Composable
+private fun IndeterminateDownloadProgressBar() {
+    val description = stringResource(R.string.downloads_progress_unknown)
+    val transition = rememberInfiniteTransition(label = "downloadProgressIndeterminate")
+    val progress by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "downloadProgressIndeterminateValue"
+    )
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(3.dp)
+            .background(KBSurface, KBShapeSmall)
+            .semantics {
+                contentDescription = description
+                progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+            }
+    ) {
+        val segment = maxWidth * 0.35f
+        Box(
+            modifier = Modifier
+                .offset(x = (maxWidth - segment) * progress)
+                .width(segment)
+                .height(3.dp)
+                .background(KBAccent, KBShapePanel)
+        )
     }
 }

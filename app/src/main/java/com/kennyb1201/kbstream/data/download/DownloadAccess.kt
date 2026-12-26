@@ -49,6 +49,10 @@ internal object DownloadOwnership {
         ownerBudgetExhaustedAt: Long,
         nowMs: Long
     ): DownloadHold = when {
+        // The viewer's own pause is never re-labelled a platform or network
+        // hold: user-paused rows never auto-resume (Batch C2).
+        record.stopReason == DownloadStopReason.USER -> DownloadHold.NONE
+
         ownerBudgetExhaustedAt > 0L &&
             !DownloadBudget.mayAutoResume(ownerBudgetExhaustedAt, nowMs) -> DownloadHold.BUDGET
 
@@ -71,24 +75,29 @@ internal object DownloadOwnership {
     fun paint(record: DownloadRecord, hold: DownloadHold): DownloadRecord = when (hold) {
         DownloadHold.NONE -> record
 
-        DownloadHold.BUDGET -> if (record.state.isPartial) {
+        DownloadHold.BUDGET -> if (
+            record.state.isPartial && record.stopReason != DownloadStopReason.USER
+        ) {
             record.copy(
                 state = DownloadState.PAUSED,
                 reason = DownloadBudget.REASON,
-                percent = null,
+                stopReason = DownloadStopReason.BUDGET,
                 waitingForNetwork = false
             )
         } else {
             record
         }
 
-        DownloadHold.CELLULAR -> if (record.state.isPartial) {
+        DownloadHold.CELLULAR -> if (
+            record.state.isPartial && record.stopReason != DownloadStopReason.USER
+        ) {
             record.copy(
                 state = if (record.state == DownloadState.DOWNLOADING) {
                     DownloadState.PAUSED
                 } else {
                     record.state
                 },
+                stopReason = DownloadStopReason.NETWORK,
                 waitingForNetwork = true
             )
         } else {
@@ -113,13 +122,25 @@ internal object DownloadOwnership {
      * so a mid-transfer profile switch cannot strip a gated host's Referer or
      * Cookie. Exact URL first, then the playlist's directory for its segments.
      */
-    fun headersForUrl(records: List<DownloadRecord>, url: String): Map<String, String> {
-        records.firstOrNull { it.sourceUrl == url }?.let { return it.sourceHeaders }
-        val prefixMatch = records
-            .filter { it.sourceHeaders.isNotEmpty() }
-            .filter { record -> url.startsWith(record.sourceUrl.substringBeforeLast('/') + "/") }
-            .maxByOrNull { it.sourceUrl.length }
-        return prefixMatch?.sourceHeaders.orEmpty()
+    fun headersForDownload(records: List<DownloadRecord>, downloadId: String): Map<String, String> =
+        records.firstOrNull { it.id == downloadId }?.sourceHeaders.orEmpty()
+
+    /** Exact-URL lookup only; never host/directory prefix matching (Batch D5). */
+    fun headersForUrl(records: List<DownloadRecord>, url: String): Map<String, String> =
+        records.firstOrNull { it.sourceUrl == url }?.sourceHeaders.orEmpty()
+
+    /**
+     * Batch D4 storage-unavailable paint. The record store is not changed; this
+     * is a publish-only overlay until the chosen storage location returns.
+     */
+    fun paintStorageUnavailable(record: DownloadRecord): DownloadRecord = when (record.state) {
+        DownloadState.FAILED, DownloadState.DELETED -> record
+        else -> record.copy(
+            state = DownloadState.PAUSED,
+            reason = DownloadFailureCode.STORAGE_UNAVAILABLE,
+            stopReason = DownloadStopReason.NONE,
+            waitingForNetwork = false
+        )
     }
 }
 
@@ -131,7 +152,10 @@ internal enum class DownloadPlaybackStatus {
     MISSING,
 
     /** Above the active kids ceiling, or owned by another profile. */
-    HIDDEN
+    HIDDEN,
+
+    /** The chosen download storage location is not mounted/usable right now. */
+    UNAVAILABLE
 }
 
 /**
