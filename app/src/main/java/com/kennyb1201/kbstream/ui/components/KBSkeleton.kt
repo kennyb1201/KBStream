@@ -23,6 +23,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.ui.theme.KBScreenEdge
@@ -158,7 +162,14 @@ fun KBSkeletonRailStack(
     horizontalPadding: Dp = KBScreenEdge,
     shape: androidx.compose.ui.graphics.Shape = KBShapeCard
 ) {
-    Column(modifier = modifier.fillMaxWidth()) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics {
+                liveRegion = LiveRegionMode.Polite
+                contentDescription = KB_STATUS_LOADING
+            }
+    ) {
         repeat(railCount) {
             KBSkeletonRail(
                 posterWidth = posterWidth,

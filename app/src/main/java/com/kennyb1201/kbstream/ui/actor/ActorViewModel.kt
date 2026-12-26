@@ -858,14 +858,44 @@ internal fun actorCreditCaption(credit: TmdbPersonCredit): String? =
         credit.character
     }
 
-/** TalkBack's single stop: person + title + job for crew; cast unchanged. */
+/**
+ * The card's one TalkBack stop (Actor Batch D3): title, year and the character
+ * or crew job together. A crew card also names the person, as it did before.
+ */
 internal fun actorCreditContentDescription(personName: String, credit: TmdbPersonCredit): String {
     val title = credit.title ?: credit.name ?: ""
-    if (credit.crewJobs.isEmpty() && canonicalFilmographyCrewJob(credit.job) == null) return title
+    val year = (credit.releaseDate ?: credit.firstAirDate)
+        ?.trim()
+        ?.take(4)
+        ?.takeIf { it.length == 4 }
+    val role = actorCreditCaption(credit)?.trim()?.takeIf { it.isNotBlank() }
+    val titleParts = listOfNotNull(
+        title.takeIf { it.isNotBlank() },
+        year,
+        role
+    ).joinToString(" \u00b7 ")
+    val isCrew = credit.crewJobs.isNotEmpty() || canonicalFilmographyCrewJob(credit.job) != null
     val person = personName.trim()
-    return if (person.isBlank()) actorKnownForTitle(credit)
-    else "$person \u2014 ${actorKnownForTitle(credit)}"
+    return if (!isCrew) {
+        titleParts
+    } else if (person.isBlank()) {
+        titleParts.ifBlank { actorKnownForTitle(credit) }
+    } else {
+        if (titleParts.isBlank()) person else "$person \u2014 $titleParts"
+    }
 }
+
+/** Canonical card/menu type for an Actor credit: "movie" or "series". */
+internal fun actorCreditMediaType(credit: TmdbPersonCredit, fallback: String = "movie"): String =
+    when (credit.mediaType?.trim()?.lowercase()) {
+        "movie" -> "movie"
+        "tv", "series", "show" -> "series"
+        else -> when (fallback.trim().lowercase()) {
+            "movie" -> "movie"
+            "tv", "series", "show" -> "series"
+            else -> "movie"
+        }
+    }
 
 /** Header title for the crew long-press menu; names the job with the title. */
 internal fun actorCreditMenuTitle(credit: TmdbPersonCredit): String =

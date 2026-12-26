@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.ui.components
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.library.HiddenTitles
@@ -31,6 +32,8 @@ fun posterCardMenuActions(
     onPlayFromBeginning: (() -> Unit)? = null,
     onWatched: (() -> Unit)? = null,
     onHide: (() -> Unit)? = null,
+    onBeforeHide: (() -> Unit)? = null,
+    onAfterHide: (() -> Unit)? = null,
     onOpenInGrid: (() -> Unit)? = null,
     onAddToHome: (() -> Unit)? = null,
     callers: Map<String, () -> Unit> = emptyMap()
@@ -91,6 +94,12 @@ fun posterCardMenuActions(
                             runImmediate = nowOn
                         )
                     }
+                    feedback.show(
+                        text = context.getString(
+                            if (nowOn) R.string.poster_reminder_on else R.string.poster_reminder_off,
+                            libraryTarget?.title.orEmpty()
+                        )
+                    )
                 }
                 put(PosterMenuActionId.REMIND_ME, toggleReminder)
                 put(PosterMenuActionId.REMINDER_ON, toggleReminder)
@@ -145,6 +154,7 @@ fun posterCardMenuActions(
                 )
             }
             put(PosterMenuActionId.HIDE_EVERYWHERE) {
+                onBeforeHide?.invoke()
                 if (onHide != null) {
                     onHide()
                 } else {
@@ -170,6 +180,7 @@ fun posterCardMenuActions(
                     )
                     host.noteStoreRevision()
                 }
+                onAfterHide?.invoke()
             }
         }
         if (onWatched != null) {
@@ -209,15 +220,25 @@ fun rememberPosterCardMenuActions(
     onPlayManually: (() -> Unit)? = null,
     onPlayFromBeginning: (() -> Unit)? = null,
     onWatched: (() -> Unit)? = null,
-    onHide: (() -> Unit)? = null
+    onHide: (() -> Unit)? = null,
+    onBeforeHide: (() -> Unit)? = null,
+    onAfterHide: (() -> Unit)? = null
 ): List<KBCustomAction> {
     val host = LocalPosterMenuHost.current
     val labels = rememberPosterMenuLabelBundle()
     val feedback = rememberKBFeedback()
+    val context = LocalContext.current
+    val reminderShowId = libraryTarget
+        ?.takeIf { isSeriesType(it.mediaType) }
+        ?.let { AirReminderRules.showIdFor(it.imdbId, it.tmdbId) }
+    val reminderRevision = host.revision
+    val reminderOn = remember(reminderShowId, reminderRevision) {
+        reminderShowId != null && AirReminderStore(context).isFlagged(reminderShowId)
+    }
     val spec = PosterMenuSpec(
         hasLibrary = libraryTarget != null,
         hasHide = hideTarget != null,
-        hasReminder = hasReminder && libraryTarget != null,
+        hasReminder = hasReminder && reminderShowId != null,
         hasTaste = hideTarget != null,
         hasGoToDetails = true,
         hasPlayManually = onPlayManually != null,
@@ -227,10 +248,11 @@ fun rememberPosterCardMenuActions(
             partiallyWatched -> WatchedState.PARTLY
             watched -> WatchedState.FULLY
             else -> WatchedState.NONE
-        }
+        },
+        reminderOn = reminderOn
     )
     return posterCardMenuActions(
-        context = LocalContext.current,
+        context = context,
         labels = labels,
         spec = spec,
         host = host,
@@ -241,7 +263,9 @@ fun rememberPosterCardMenuActions(
         onPlayManually = onPlayManually,
         onPlayFromBeginning = onPlayFromBeginning,
         onWatched = onWatched,
-        onHide = onHide
+        onHide = onHide,
+        onBeforeHide = onBeforeHide,
+        onAfterHide = onAfterHide
     )
 }
 
@@ -260,11 +284,16 @@ fun rememberPosterCardMenuActions(
     onPlayManually: (() -> Unit)? = null,
     onWatched: (() -> Unit)? = null,
     callerRows: List<PosterMenuCallerRow> = emptyList(),
-    callers: Map<String, () -> Unit> = emptyMap()
+    callers: Map<String, () -> Unit> = emptyMap(),
+    onPlayFromBeginning: (() -> Unit)? = null,
+    onHide: (() -> Unit)? = null,
+    onBeforeHide: (() -> Unit)? = null,
+    onAfterHide: (() -> Unit)? = null
 ): List<KBCustomAction> {
     val host = LocalPosterMenuHost.current
     val labels = rememberPosterMenuLabelBundle()
     val feedback = rememberKBFeedback()
+    val context = LocalContext.current
     val libraryTarget = LibraryAddTarget(
         mediaType = mediaType,
         imdbId = imdbId,
@@ -280,23 +309,32 @@ fun rememberPosterCardMenuActions(
         listOf(imdbId, tmdbId?.toString()),
         year = year
     )
+    val reminderShowId = libraryTarget
+        .takeIf { isSeriesType(mediaType) }
+        ?.let { AirReminderRules.showIdFor(it.imdbId, it.tmdbId) }
+    val reminderRevision = host.revision
+    val reminderOn = remember(reminderShowId, reminderRevision) {
+        reminderShowId != null && AirReminderStore(context).isFlagged(reminderShowId)
+    }
     val spec = PosterMenuSpec(
         hasLibrary = true,
         hasHide = hide != null,
-        hasReminder = mediaType == "series",
+        hasReminder = isSeriesType(mediaType) && reminderShowId != null,
         hasTaste = hide != null,
         hasGoToDetails = true,
         hasPlayManually = onPlayManually != null,
+        hasPlayFromBeginning = onPlayFromBeginning != null,
         hasWatchedToggle = onWatched != null,
         watched = when {
             partiallyWatched -> WatchedState.PARTLY
             watched -> WatchedState.FULLY
             else -> WatchedState.NONE
         },
+        reminderOn = reminderOn,
         callerRows = callerRows
     )
     return posterCardMenuActions(
-        context = LocalContext.current,
+        context = context,
         labels = labels,
         spec = spec,
         host = host,
@@ -306,6 +344,10 @@ fun rememberPosterCardMenuActions(
         callers = callers,
         onClick = onClick,
         onPlayManually = onPlayManually,
-        onWatched = onWatched
+        onPlayFromBeginning = onPlayFromBeginning,
+        onWatched = onWatched,
+        onHide = onHide,
+        onBeforeHide = onBeforeHide,
+        onAfterHide = onAfterHide
     )
 }

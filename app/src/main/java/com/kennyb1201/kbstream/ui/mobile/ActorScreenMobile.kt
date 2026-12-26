@@ -34,6 +34,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,6 +66,7 @@ import com.kennyb1201.kbstream.ui.actor.actorCreditAllowedByOnlyShowLanguage
 import com.kennyb1201.kbstream.ui.actor.actorCreditCaption
 import com.kennyb1201.kbstream.ui.actor.actorCreditContentDescription
 import com.kennyb1201.kbstream.ui.actor.actorCreditEntryKeyMatches
+import com.kennyb1201.kbstream.ui.actor.actorCreditMediaType
 import com.kennyb1201.kbstream.ui.actor.actorCreditMenuTitle
 import com.kennyb1201.kbstream.ui.actor.actorKnownForTitle
 import com.kennyb1201.kbstream.ui.actor.actorTitleEntryKey
@@ -67,6 +75,9 @@ import com.kennyb1201.kbstream.ui.actor.rememberActorOnlyShowLanguage
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnFocus
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnTarget
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
+import com.kennyb1201.kbstream.ui.components.ManualSourceSelection
+import com.kennyb1201.kbstream.ui.components.PlayFromBeginningSelection
+import com.kennyb1201.kbstream.ui.components.isSeriesType
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
 import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
 import com.kennyb1201.kbstream.ui.components.hideTarget
@@ -176,6 +187,18 @@ fun ActorScreenMobile(
     var entryLanded by remember(actorId) { mutableStateOf(false) }
     var menu by remember(actorId) {
         mutableStateOf<Pair<TmdbPersonCredit, BrowseReturnTarget>?>(null)
+    }
+    var landingAnnouncement by remember(actorId) {
+        mutableStateOf<String?>(null)
+    }
+    var landingAnnouncementSerial by remember(actorId) {
+        mutableStateOf(0)
+    }
+
+    fun announce(text: String) {
+        if (text.isBlank()) return
+        landingAnnouncementSerial += 1
+        landingAnnouncement = text
     }
 
     fun creditHidden(credit: TmdbPersonCredit, normalizedType: String): Boolean =
@@ -293,6 +316,9 @@ fun ActorScreenMobile(
                 ?: return@LaunchedEffect
             runCatching { gridState.scrollToItem(entryIndex) }
             entryLanded = true
+            crewCredits.firstOrNull()?.let { crewCredit ->
+                announce(actorCreditContentDescription(person?.name.orEmpty(), crewCredit))
+            }
             return@LaunchedEffect
         }
         val recordedIndex = target.railKey?.let { railKey ->
@@ -302,6 +328,17 @@ fun ActorScreenMobile(
             ?: positions.values.firstOrNull()
             ?: return@LaunchedEffect
         runCatching { gridState.scrollToItem(index) }
+        val landedCredit = when (target.railKey) {
+            ACTOR_MOVIES_RAIL -> movies
+            ACTOR_TV_RAIL -> tvShows
+            ACTOR_CREW_RAIL -> crewCredits
+            else -> emptyList()
+        }.firstOrNull { viewModel.creditItemId(it) == target.itemId }
+        if (landedCredit != null) {
+            announce(
+                actorCreditContentDescription(person?.name.orEmpty(), landedCredit)
+            )
+        }
         returnTarget = null
     }
 
@@ -419,7 +456,7 @@ fun ActorScreenMobile(
                         val biography = person?.biography.orEmpty()
                         if (biography.isNotBlank()) {
                             item(key = "biography", span = { GridItemSpan(maxLineSpan) }) {
-                                BiographyBlock(biography)
+                                BiographyBlock(biography, onAnnounce = { announce(it) })
                             }
                         }
 
@@ -469,6 +506,28 @@ fun ActorScreenMobile(
                                         )
                                     }
                                 }
+                                val creditActionType = actorCreditMediaType(credit, "movie")
+                                val creditWatchedToggle = {
+                                    val currentlyWatched =
+                                        creditWatched(credit, creditActionType)
+                                    if (currentlyWatched) {
+                                        viewModel.markUnwatched(
+                                            credit.id,
+                                            credit.mediaType ?: creditActionType
+                                        )
+                                    } else {
+                                        viewModel.markAsWatched(
+                                            credit.id,
+                                            credit.mediaType ?: creditActionType
+                                        )
+                                    }
+                                    announce(
+                                        watchedMenuLabel(
+                                            isWatched = !currentlyWatched,
+                                            mediaType = creditActionType
+                                        )
+                                    )
+                                }
                                 CreditTile(
                                     // The two credit sections fill in as the
                                     // person loads; each cell fades into its
@@ -476,9 +535,23 @@ fun ActorScreenMobile(
                                     modifier = Modifier.then(kbAnimateItem()),
                                     credit = credit,
                                     personName = person?.name.orEmpty(),
-                                    isWatched = creditWatched(credit, "movie"),
+                                    isWatched = creditWatched(credit, creditActionType),
                                     isPartiallyWatched =
-                                        creditPartiallyWatched(credit, "movie"),
+                                        creditPartiallyWatched(credit, creditActionType),
+                                    actionMediaType = creditActionType,
+                                    resolvedImdbId = resolvedCreditIds[
+                                        viewModel.creditLookupKey(credit.id, creditActionType)
+                                    ],
+                                    onWatchedAction = creditWatchedToggle,
+                                    onPlayManually = {
+                                        ManualSourceSelection.request()
+                                        creditClick()
+                                    },
+                                    onPlayFromBeginning = {
+                                        PlayFromBeginningSelection.request()
+                                        creditClick()
+                                    },
+                                    onAnnounce = { announce(it) },
                                     onClick = creditClick,
                                     onLongClick = creditLongClick
                                 )
@@ -524,13 +597,49 @@ fun ActorScreenMobile(
                                         )
                                     }
                                 }
+                                val creditActionType = actorCreditMediaType(credit, "series")
+                                val creditWatchedToggle = {
+                                    val currentlyWatched =
+                                        creditWatched(credit, creditActionType)
+                                    if (currentlyWatched) {
+                                        viewModel.markUnwatched(
+                                            credit.id,
+                                            credit.mediaType ?: creditActionType
+                                        )
+                                    } else {
+                                        viewModel.markAsWatched(
+                                            credit.id,
+                                            credit.mediaType ?: creditActionType
+                                        )
+                                    }
+                                    announce(
+                                        watchedMenuLabel(
+                                            isWatched = !currentlyWatched,
+                                            mediaType = creditActionType
+                                        )
+                                    )
+                                }
                                 CreditTile(
                                     modifier = Modifier.then(kbAnimateItem()),
                                     credit = credit,
                                     personName = person?.name.orEmpty(),
-                                    isWatched = creditWatched(credit, "series"),
+                                    isWatched = creditWatched(credit, creditActionType),
                                     isPartiallyWatched =
-                                        creditPartiallyWatched(credit, "series"),
+                                        creditPartiallyWatched(credit, creditActionType),
+                                    actionMediaType = creditActionType,
+                                    resolvedImdbId = resolvedCreditIds[
+                                        viewModel.creditLookupKey(credit.id, creditActionType)
+                                    ],
+                                    onWatchedAction = creditWatchedToggle,
+                                    onPlayManually = {
+                                        ManualSourceSelection.request()
+                                        creditClick()
+                                    },
+                                    onPlayFromBeginning = {
+                                        PlayFromBeginningSelection.request()
+                                        creditClick()
+                                    },
+                                    onAnnounce = { announce(it) },
                                     onClick = creditClick,
                                     onLongClick = creditLongClick
                                 )
@@ -585,13 +694,49 @@ fun ActorScreenMobile(
                                         )
                                     }
                                 }
+                                val creditActionType = actorCreditMediaType(credit, creditType)
+                                val creditWatchedToggle = {
+                                    val currentlyWatched =
+                                        creditWatched(credit, creditActionType)
+                                    if (currentlyWatched) {
+                                        viewModel.markUnwatched(
+                                            credit.id,
+                                            credit.mediaType ?: creditActionType
+                                        )
+                                    } else {
+                                        viewModel.markAsWatched(
+                                            credit.id,
+                                            credit.mediaType ?: creditActionType
+                                        )
+                                    }
+                                    announce(
+                                        watchedMenuLabel(
+                                            isWatched = !currentlyWatched,
+                                            mediaType = creditActionType
+                                        )
+                                    )
+                                }
                                 CreditTile(
                                     modifier = Modifier.then(kbAnimateItem()),
                                     credit = credit,
                                     personName = person?.name.orEmpty(),
-                                    isWatched = creditWatched(credit, creditType),
+                                    isWatched = creditWatched(credit, creditActionType),
                                     isPartiallyWatched =
-                                        creditPartiallyWatched(credit, creditType),
+                                        creditPartiallyWatched(credit, creditActionType),
+                                    actionMediaType = creditActionType,
+                                    resolvedImdbId = resolvedCreditIds[
+                                        viewModel.creditLookupKey(credit.id, creditActionType)
+                                    ],
+                                    onWatchedAction = creditWatchedToggle,
+                                    onPlayManually = {
+                                        ManualSourceSelection.request()
+                                        creditClick()
+                                    },
+                                    onPlayFromBeginning = {
+                                        PlayFromBeginningSelection.request()
+                                        creditClick()
+                                    },
+                                    onAnnounce = { announce(it) },
                                     onClick = creditClick,
                                     onLongClick = creditLongClick
                                 )
@@ -633,6 +778,20 @@ fun ActorScreenMobile(
                 }
             }
 
+            landingAnnouncement?.takeIf { it.isNotBlank() }?.let { announcement ->
+                key(landingAnnouncementSerial) {
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(1.dp)
+                            .semantics {
+                                liveRegion = LiveRegionMode.Polite
+                                contentDescription = announcement
+                            }
+                    )
+                }
+            }
+
             menu?.let { (credit, target) ->
                 val normalizedType = when (credit.mediaType?.lowercase()) {
                     "tv", "series" -> "series"
@@ -671,7 +830,7 @@ fun ActorScreenMobile(
                     ),
                     hideTarget = hideTarget(
                         credit.title ?: credit.name ?: "",
-                        credit.mediaType ?: "movie",
+                        normalizedType,
                         credit.posterPath
                             ?.takeIf { it.isNotBlank() }
                             ?.let { "${TmdbRepository.POSTER_BASE}$it" },
@@ -701,13 +860,19 @@ fun ActorScreenMobile(
                             )
                         },
                         PosterContextAction(
+                            menuId = if (watched) {
+                                PosterMenuActionId.MARK_UNWATCHED
+                            } else {
+                                PosterMenuActionId.MARK_WATCHED
+                            },
+                            selected = watched,
                             label = watchedMenuLabel(
                                 isWatched = watched,
-                                mediaType = credit.mediaType ?: normalizedType
+                                mediaType = normalizedType
                             ),
                             description = watchedMenuDescription(
                                 isWatched = watched,
-                                mediaType = credit.mediaType ?: normalizedType
+                                mediaType = normalizedType
                             )
                         ) {
                             menu = null
@@ -722,6 +887,12 @@ fun ActorScreenMobile(
                                     credit.mediaType ?: normalizedType
                                 )
                             }
+                            announce(
+                                watchedMenuLabel(
+                                    isWatched = !watched,
+                                    mediaType = normalizedType
+                                )
+                            )
                         }
                     ),
                     onDismiss = { menu = null }
@@ -740,6 +911,11 @@ private fun ActorHeader(
     portraitUrl: String?,
     backdropUrl: String?
 ) {
+    val headerAnnouncement = listOfNotNull(
+        name.takeIf { it.isNotBlank() },
+        meta.takeIf { it.isNotBlank() },
+        knownFor?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.actor_known_for, it) }
+    ).joinToString(" · ")
     Box(
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -753,7 +929,7 @@ private fun ActorHeader(
             if (!backdropUrl.isNullOrBlank()) {
                 AsyncImage(
                     model = backdropUrl,
-                    contentDescription = knownFor ?: name,
+                    contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.matchParentSize()
                 )
@@ -775,7 +951,11 @@ private fun ActorHeader(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(16.dp)
+                .clearAndSetSemantics {
+                    contentDescription = headerAnnouncement
+                    heading()
+                },
             verticalAlignment = Alignment.Bottom
         ) {
             Portrait(portraitUrl = portraitUrl, name = name)
@@ -831,7 +1011,7 @@ private fun Portrait(portraitUrl: String?, name: String) {
         if (portraitUrl != null) {
             AsyncImage(
                 model = portraitUrl,
-                contentDescription = name,
+                contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
@@ -852,9 +1032,11 @@ private fun Portrait(portraitUrl: String?, name: String) {
 
 /** The biography, four lines until expanded - the TV page's toggle, as a tap. */
 @Composable
-private fun BiographyBlock(biography: String) {
+private fun BiographyBlock(biography: String, onAnnounce: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     var overflows by remember { mutableStateOf(false) }
+    val lessLabel = stringResource(R.string.actor_view_less)
+    val moreLabel = stringResource(R.string.actor_view_more)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -872,14 +1054,15 @@ private fun BiographyBlock(biography: String) {
         )
         if (overflows) {
             KBButton(
-                label = if (expanded) {
-                    stringResource(R.string.actor_view_less)
-                } else {
-                    stringResource(R.string.actor_view_more)
-                },
-                modifier = Modifier.padding(top = 8.dp)
+                label = if (expanded) lessLabel else moreLabel,
+                modifier = Modifier
+                    .padding(top = 8.dp)
+                    .semantics {
+                        stateDescription = if (expanded) lessLabel else moreLabel
+                    }
             ) {
                 expanded = !expanded
+                onAnnounce(if (expanded) lessLabel else moreLabel)
             }
         }
     }
@@ -892,7 +1075,9 @@ private fun SectionLabel(text: String) {
         color = KBTextLo,
         style = MaterialTheme.typography.labelLarge,
         fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(top = 6.dp)
+        modifier = Modifier
+            .padding(top = 6.dp)
+            .semantics { heading() }
     )
 }
 
@@ -903,6 +1088,12 @@ private fun CreditTile(
     personName: String,
     isWatched: Boolean,
     isPartiallyWatched: Boolean,
+    actionMediaType: String,
+    resolvedImdbId: String?,
+    onWatchedAction: () -> Unit,
+    onPlayManually: () -> Unit,
+    onPlayFromBeginning: () -> Unit,
+    onAnnounce: (String) -> Unit,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -911,15 +1102,34 @@ private fun CreditTile(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
+        val actionTitle = credit.title ?: credit.name ?: ""
+        val actionPoster = credit.posterPath?.let { TmdbRepository.POSTER_BASE + it }
+        val actionYear = (credit.releaseDate ?: credit.firstAirDate)?.take(4)?.toIntOrNull()
+        val hiddenMessage = stringResource(R.string.poster_hidden_title, actionTitle)
         val menuActions = com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions(
-            title = credit.title ?: credit.name ?: "",
-            tmdbId = credit.id,
-            mediaType = credit.mediaType ?: if (credit.firstAirDate != null) "tv" else "movie",
-            year = (credit.releaseDate ?: credit.firstAirDate)?.take(4)?.toIntOrNull(),
-            posterUrl = credit.posterPath?.let { TmdbRepository.POSTER_BASE + it },
+            libraryTarget = LibraryAddTarget(
+                mediaType = actionMediaType,
+                imdbId = resolvedImdbId,
+                tmdbId = credit.id,
+                title = actionTitle,
+                year = actionYear,
+                posterUrl = actionPoster
+            ),
+            hideTarget = hideTarget(
+                actionTitle,
+                actionMediaType,
+                actionPoster,
+                listOf(credit.id.toString(), resolvedImdbId),
+                year = actionYear
+            ),
             watched = isWatched,
             partiallyWatched = isPartiallyWatched,
-            onClick = onClick
+            hasReminder = isSeriesType(actionMediaType),
+            onClick = onClick,
+            onWatched = onWatchedAction,
+            onPlayManually = onPlayManually,
+            onPlayFromBeginning = onPlayFromBeginning,
+            onAfterHide = { onAnnounce(hiddenMessage) }
         )
         // Shape follows Settings' global landscape switch ("Landscape Posters
         // Everywhere"), like every other catalog surface on the phone.

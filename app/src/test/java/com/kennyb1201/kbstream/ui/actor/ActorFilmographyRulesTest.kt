@@ -244,8 +244,32 @@ class ActorFilmographyRulesTest {
         assertTrue(description.contains("Director \u00b7 Writer"))
         assertEquals("Dune \u2014 Director \u00b7 Writer", actorCreditMenuTitle(merged))
         val cast = credit(id = 4, title = "Arrival", mediaType = "movie", character = "Louise Banks")
-        assertEquals("Arrival", actorCreditContentDescription("Amy Adams", cast))
+        assertEquals("Arrival \u00b7 Louise Banks", actorCreditContentDescription("Amy Adams", cast))
         assertEquals("Louise Banks", actorCreditCaption(cast))
+    }
+
+    @Test
+    fun `actor card description names title year and character in one stop`() {
+        val cast = credit(
+            id = 4,
+            title = "Arrival",
+            mediaType = "movie",
+            character = "Louise Banks"
+        ).copy(releaseDate = "2016-11-11")
+
+        assertEquals(
+            "the card's TalkBack stop carries title, year and character together",
+            "Arrival \u00b7 2016 \u00b7 Louise Banks",
+            actorCreditContentDescription("Amy Adams", cast)
+        )
+    }
+
+    @Test
+    fun `actor credit media type canonicalizes tv and series`() {
+        assertEquals("series", actorCreditMediaType(credit(id = 1, mediaType = "tv")))
+        assertEquals("series", actorCreditMediaType(credit(id = 1, mediaType = "series")))
+        assertEquals("movie", actorCreditMediaType(credit(id = 1, mediaType = "movie")))
+        assertEquals("series", actorCreditMediaType(credit(id = 1, mediaType = null), "series"))
     }
 
     @Test

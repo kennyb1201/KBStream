@@ -29,6 +29,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,6 +49,13 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.layout.ContentScale
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.platform.LocalContext
@@ -84,6 +92,7 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.metaLine
 import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
 import com.kennyb1201.kbstream.ui.components.KBSkeletonRailStack
+import com.kennyb1201.kbstream.ui.components.kbHeading
 import com.kennyb1201.kbstream.ui.components.RailCardLandingSpec
 import com.kennyb1201.kbstream.ui.mobile.ActorScreenMobile
 import com.kennyb1201.kbstream.ui.components.posterEdgeShape
@@ -108,6 +117,9 @@ import com.kennyb1201.kbstream.ui.components.hideTarget
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
 import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
 import com.kennyb1201.kbstream.ui.components.PosterContextMenu
+import com.kennyb1201.kbstream.ui.components.ManualSourceSelection
+import com.kennyb1201.kbstream.ui.components.PlayFromBeginningSelection
+import com.kennyb1201.kbstream.ui.components.isSeriesType
 import com.kennyb1201.kbstream.ui.components.watchedMenuLabel
 import com.kennyb1201.kbstream.ui.components.watchedMenuDescription
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
@@ -521,6 +533,26 @@ fun ActorScreen(
             null
         )
     }
+    var lastCreditDescription by remember(actorId) {
+        mutableStateOf<String?>(null)
+    }
+    // TalkBack announcement for an action result or a landing: a polite live
+    // region, so the spoken change never steals focus.
+    var landingAnnouncement by remember(actorId) {
+        mutableStateOf<String?>(null)
+    }
+    var landingAnnouncementSerial by remember(actorId) {
+        mutableStateOf(0)
+    }
+    var pendingHideAnnouncement by remember(actorId) {
+        mutableStateOf<String?>(null)
+    }
+
+    fun announce(text: String) {
+        if (text.isBlank()) return
+        landingAnnouncementSerial += 1
+        landingAnnouncement = text
+    }
 
     // Closing the menu owes the D-pad a landing on the card that raised it, and
     // the landing is verified rather than assumed: the scrim and the card are
@@ -548,10 +580,21 @@ fun ActorScreen(
         onDispose { UiFrameTrace.noteGlideActive(false, label = "actor-glide") }
     }
 
+    fun finishCreditHide() {
+        handFocusBack(lastCreditFocusRequester)
+        val pending = pendingHideAnnouncement
+        pendingHideAnnouncement = null
+        if (!pending.isNullOrBlank()) announce(pending)
+    }
+
     fun dismissCreditMenu() {
         menuCredit = null
         menuReturnTarget = null
+        val pending = pendingHideAnnouncement
+        pendingHideAnnouncement = null
         handFocusBack(lastCreditFocusRequester)
+        val landing = pending ?: lastCreditDescription
+        if (!landing.isNullOrBlank()) announce(landing)
     }
 
     val loadedPerson = person
@@ -586,6 +629,7 @@ fun ActorScreen(
         loadedPerson != null -> {
             val p = loadedPerson
             val context = androidx.compose.ui.platform.LocalContext.current
+            val actorEmptyMessage = stringResource(R.string.actor_no_credits)
             val sortedCredits = remember(p) { viewModel.sortedCredits(p) }
             val headerPortraitUrl = remember(p) {
                 p.profilePath?.let { TmdbRepository.PROFILE_BASE + it }
@@ -663,6 +707,11 @@ fun ActorScreen(
                 screen = ImageOverrides.SCREEN_ALL,
                 fallbackUrl = backdropFallbackUrl
             )
+            val headerAnnouncement = listOfNotNull(
+                p.name.takeIf { it.isNotBlank() },
+                p.metaLine().takeIf { it.isNotBlank() },
+                visibleTopWorkCredit?.let { actorKnownForLine(it) }
+            ).joinToString(" \u00b7 ")
             // Hoisted so the landing fallback knows whether the biography pill
             // exists; keyed by the identity so a profile/language switch starts
             // with a clean overflow latch.
@@ -671,6 +720,40 @@ fun ActorScreen(
             }
             var bioOverflows by remember(p.id, p.biography, expectedLoadIdentity) {
                 mutableStateOf(false)
+            }
+
+            // Hide hands focus to the next surviving card in the same rail
+            // (previous if last, then the pill/empty recovery), and names what
+            // landed so TalkBack announces the neighbour (Actor A5/D4).
+            fun armCreditHide(target: BrowseReturnTarget?) {
+                val rail = when (target?.railKey) {
+                    ACTOR_MOVIES_RAIL -> movies
+                    ACTOR_TV_RAIL -> tvShows
+                    ACTOR_CREW_RAIL -> crewCredits
+                    else -> emptyList()
+                }
+                val index = rail.indexOfFirst {
+                    viewModel.creditItemId(it) == target?.itemId
+                }
+                val successor = successorIndexAfter(rail.size, index)
+                    ?.let { rail.getOrNull(it) }
+                val remaining = (movies.size + tvShows.size + crewCredits.size) -
+                    (if (index >= 0) 1 else 0)
+                val fallback = when {
+                    bioOverflows -> bioPillFocusRequester
+                    remaining <= 0 -> emptyRecoveryFocusRequester
+                    else -> firstCreditFocusRequester
+                }
+                lastCreditFocusRequester = successor
+                    ?.let { creditFocusRequesters[viewModel.creditItemId(it)] }
+                    ?: fallback
+                pendingHideAnnouncement = when {
+                    successor != null -> actorCreditContentDescription(p.name, successor)
+                    bioOverflows -> if (bioExpanded) "View less" else "View more"
+                    remaining <= 0 -> actorEmptyMessage
+                    else -> (movies.firstOrNull() ?: tvShows.firstOrNull() ?: crewCredits.firstOrNull())
+                        ?.let { actorCreditContentDescription(p.name, it) }
+                }
             }
 
             // The outer item indices of the three rail rows, which is what
@@ -751,6 +834,14 @@ fun ActorScreen(
                         .getOrDefault(false)
                     attempts++
                 }
+                if (landed) {
+                    val pressed = (movies + tvShows + crewCredits).firstOrNull {
+                        viewModel.creditItemId(it) == recorded.itemId
+                    }
+                    if (pressed != null) {
+                        announce(actorCreditContentDescription(p.name, pressed))
+                    }
+                }
                 return landed
             }
 
@@ -767,17 +858,27 @@ fun ActorScreen(
              * with nothing focused as done.
              */
             suspend fun focusNearestSurviving(): Boolean {
+                val firstCredit = movies.firstOrNull() ?: tvShows.firstOrNull() ?: crewCredits.firstOrNull()
                 var attempts = 0
                 while (attempts < BROWSE_RETURN_FOCUS_STEPS) {
                     val candidates = buildList {
-                        if (bioOverflows) add(bioPillFocusRequester)
-                        if (movies.isNotEmpty() || tvShows.isNotEmpty() || crewCredits.isNotEmpty()) {
-                            add(firstCreditFocusRequester)
+                        if (bioOverflows) {
+                            add(
+                                bioPillFocusRequester to
+                                    (if (bioExpanded) "View less" else "View more")
+                            )
                         }
-                        add(emptyRecoveryFocusRequester)
+                        if (firstCredit != null) {
+                            add(
+                                firstCreditFocusRequester to
+                                    actorCreditContentDescription(p.name, firstCredit)
+                            )
+                        }
+                        add(emptyRecoveryFocusRequester to actorEmptyMessage)
                     }
-                    for (requester in candidates) {
+                    for ((requester, description) in candidates) {
                         if (runCatching { requester.requestFocus() }.getOrDefault(false)) {
+                            announce(description)
                             return true
                         }
                     }
@@ -795,6 +896,10 @@ fun ActorScreen(
                     landed = runCatching { firstCreditFocusRequester.requestFocus() }
                         .getOrDefault(false)
                     attempts++
+                }
+                if (landed) {
+                    (movies.firstOrNull() ?: tvShows.firstOrNull() ?: crewCredits.firstOrNull())
+                        ?.let { announce(actorCreditContentDescription(p.name, it)) }
                 }
                 if (!landed) landed = focusNearestSurviving()
                 return landed
@@ -816,13 +921,26 @@ fun ActorScreen(
                             crewCredits.firstOrNull { actorCreditEntryKeyMatches(it, key) }
                         }?.let { preferred ->
                             creditFocusRequesters[viewModel.creditItemId(preferred)]
-                        }?.let { add(it) }
+                                ?.let {
+                                    add(
+                                        it to actorCreditContentDescription(p.name, preferred)
+                                    )
+                                }
+                        }
                         crewCredits.firstOrNull()?.let { first ->
                             creditFocusRequesters[viewModel.creditItemId(first)]
-                        }?.let { if (it !in this) add(it) }
+                                ?.let {
+                                    add(
+                                        it to actorCreditContentDescription(p.name, first)
+                                    )
+                                }
+                        }
                     }
-                    for (requester in candidates) {
-                        if (runCatching { requester.requestFocus() }.getOrDefault(false)) return true
+                    for ((requester, description) in candidates) {
+                        if (runCatching { requester.requestFocus() }.getOrDefault(false)) {
+                            announce(description)
+                            return true
+                        }
                     }
                     delay(BROWSE_RETURN_FOCUS_DELAY_MS)
                     attempts++
@@ -971,6 +1089,18 @@ fun ActorScreen(
 
             CompositionLocalProvider(LocalBringIntoViewSpec provides listBringIntoViewSpec) {
                 Box(modifier = Modifier.fillMaxSize()) {
+                    landingAnnouncement?.takeIf { it.isNotBlank() }?.let { announcement ->
+                        key(landingAnnouncementSerial) {
+                            Box(
+                                modifier = Modifier
+                                    .size(1.dp)
+                                    .semantics {
+                                        liveRegion = LiveRegionMode.Polite
+                                        contentDescription = announcement
+                                    }
+                            )
+                        }
+                    }
                     backdropUrl?.let {
                         AsyncImage(
                             model = remember(backdropUrl) {
@@ -990,9 +1120,7 @@ fun ActorScreen(
                                     .allowRgb565(false)
                                     .build()
                             },
-                            contentDescription = visibleTopWorkCredit?.title
-                                ?: visibleTopWorkCredit?.name
-                                ?: p.name,
+                            contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -1045,7 +1173,13 @@ fun ActorScreen(
                         Spacer(modifier = Modifier.height(36.dp))
 
                         Column(modifier = Modifier.padding(horizontal = 24.dp)) {
-                            Row(verticalAlignment = Alignment.Bottom) {
+                            Row(
+                                verticalAlignment = Alignment.Bottom,
+                                modifier = Modifier.clearAndSetSemantics {
+                                    contentDescription = headerAnnouncement
+                                    heading()
+                                }
+                            ) {
                                 val initials = remember(p.name) {
                                     p.name.trim().split(" ")
                                         .mapNotNull { it.firstOrNull()?.uppercaseChar() }
@@ -1073,7 +1207,7 @@ fun ActorScreen(
                                         }
                                         AsyncImage(
                                             model = portraitRequest,
-                                            contentDescription = p.name,
+                                            contentDescription = null,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.fillMaxSize()
                                         )
@@ -1225,7 +1359,12 @@ fun ActorScreen(
                                             // never fired because onFocusChanged
                                             // sat behind clickable in the chain.
                                             Surface(
-                                                onClick = { bioExpanded = !bioExpanded },
+                                                onClick = {
+                                                    bioExpanded = !bioExpanded
+                                                    announce(
+                                                        if (bioExpanded) "View less" else "View more"
+                                                    )
+                                                },
                                                 shape = ClickableSurfaceDefaults.shape(
                                                     shape = KBShapeSmall
                                                 ),
@@ -1417,6 +1556,10 @@ fun ActorScreen(
                                                         x = -KBFocusChipInset,
                                                         y = -(KBFocusChipInset - ActorPillGap)
                                                     )
+                                                    .semantics {
+                                                        stateDescription =
+                                                            if (bioExpanded) "View less" else "View more"
+                                                    }
                                             ) {
                                                 Text(
                                                     text = if (bioExpanded) "View less" else "View more",
@@ -1439,7 +1582,7 @@ fun ActorScreen(
                                         stringResource(R.string.actor_movies),
                                         style = MaterialTheme.typography.titleMedium,
                                         color = KBTextLo,
-                                        modifier = Modifier.padding(start = 24.dp, top = 20.dp, bottom = 10.dp)
+                                        modifier = Modifier.padding(start = 24.dp, top = 20.dp, bottom = 10.dp).kbHeading()
                                     )
                                 }
                                 item(key = ACTOR_MOVIES_RAIL) {
@@ -1473,9 +1616,13 @@ fun ActorScreen(
                                         onNavigateDetail = onNavigateDetail,
                                         onOpenPosterMenu = { credit, requester, target ->
                                             lastCreditFocusRequester = requester
+                                            lastCreditDescription = actorCreditContentDescription(p.name, credit)
                                             menuCredit = credit
                                             menuReturnTarget = target
-                                        }
+                                        },
+                                        onArmCreditHide = { target -> armCreditHide(target) },
+                                        onFinishCreditHide = { finishCreditHide() },
+                                        onAnnounce = { announce(it) }
                                     )
                                 }
                             }
@@ -1486,7 +1633,9 @@ fun ActorScreen(
                                         stringResource(R.string.actor_tv_shows),
                                         style = MaterialTheme.typography.titleMedium,
                                         color = KBTextLo,
-                                        modifier = Modifier.padding(start = 24.dp, top = 20.dp, bottom = 10.dp)
+                                        modifier = Modifier
+                                            .padding(start = 24.dp, top = 20.dp, bottom = 10.dp)
+                                            .kbHeading()
                                     )
                                 }
                                 item(key = ACTOR_TV_RAIL) {
@@ -1523,9 +1672,13 @@ fun ActorScreen(
                                         onNavigateDetail = onNavigateDetail,
                                         onOpenPosterMenu = { credit, requester, target ->
                                             lastCreditFocusRequester = requester
+                                            lastCreditDescription = actorCreditContentDescription(p.name, credit)
                                             menuCredit = credit
                                             menuReturnTarget = target
-                                        }
+                                        },
+                                        onArmCreditHide = { target -> armCreditHide(target) },
+                                        onFinishCreditHide = { finishCreditHide() },
+                                        onAnnounce = { announce(it) }
                                     )
                                 }
                             }
@@ -1536,7 +1689,9 @@ fun ActorScreen(
                                         stringResource(R.string.actor_directing_writing),
                                         style = MaterialTheme.typography.titleMedium,
                                         color = KBTextLo,
-                                        modifier = Modifier.padding(start = 24.dp, top = 20.dp, bottom = 10.dp)
+                                        modifier = Modifier
+                                            .padding(start = 24.dp, top = 20.dp, bottom = 10.dp)
+                                            .kbHeading()
                                     )
                                 }
                                 item(key = ACTOR_CREW_RAIL) {
@@ -1580,9 +1735,13 @@ fun ActorScreen(
                                         onNavigateDetail = onNavigateDetail,
                                         onOpenPosterMenu = { credit, requester, target ->
                                             lastCreditFocusRequester = requester
+                                            lastCreditDescription = actorCreditContentDescription(p.name, credit)
                                             menuCredit = credit
                                             menuReturnTarget = target
-                                        }
+                                        },
+                                        onArmCreditHide = { target -> armCreditHide(target) },
+                                        onFinishCreditHide = { finishCreditHide() },
+                                        onAnnounce = { announce(it) }
                                     )
                                 }
                             }
@@ -1690,7 +1849,7 @@ fun ActorScreen(
                                 credit.title
                                     ?: credit.name
                                     ?: "",
-                                credit.mediaType ?: "movie",
+                                menuMediaType ?: "movie",
                                 credit.posterPath
                                     ?.takeIf { it.isNotBlank() }
                                     ?.let {
@@ -1701,10 +1860,13 @@ fun ActorScreen(
                                     resolvedCreditIds[
                                         viewModel.creditLookupKey(
                                             credit.id,
-                                            credit.mediaType ?: "movie"
+                                            menuMediaType ?: "movie"
                                         )
                                     ]
-                                )
+                                ),
+                                year = (credit.releaseDate
+                                    ?: credit.firstAirDate)
+                                    ?.take(4)?.toIntOrNull()
                             ),
                             actions = listOf(
                                 PosterContextAction(
@@ -1729,13 +1891,19 @@ fun ActorScreen(
                                     )
                                 },
                                 PosterContextAction(
+                                    menuId = if (isWatched) {
+                                        PosterMenuActionId.MARK_UNWATCHED
+                                    } else {
+                                        PosterMenuActionId.MARK_WATCHED
+                                    },
+                                    selected = isWatched,
                                     label = watchedMenuLabel(
                                         isWatched = isWatched,
-                                        mediaType = credit.mediaType ?: "movie"
+                                        mediaType = menuMediaType ?: "movie"
                                     ),
                                     description = watchedMenuDescription(
                                         isWatched = isWatched,
-                                        mediaType = credit.mediaType ?: "movie"
+                                        mediaType = menuMediaType ?: "movie"
                                     )
                                 ) {
                                     menuCredit = null
@@ -1754,31 +1922,16 @@ fun ActorScreen(
                                         )
                                     }
                                     handFocusBack(lastCreditFocusRequester)
+                                    announce(
+                                        watchedMenuLabel(
+                                            isWatched = !isWatched,
+                                            mediaType = menuMediaType ?: "movie"
+                                        )
+                                    )
                                 }
                             ),
                             onBeforeHide = {
-                                val target = menuReturnTarget
-                                val rail = when (target?.railKey) {
-                                    ACTOR_MOVIES_RAIL -> movies
-                                    ACTOR_TV_RAIL -> tvShows
-                                    ACTOR_CREW_RAIL -> crewCredits
-                                    else -> emptyList()
-                                }
-                                val index = rail.indexOfFirst {
-                                    viewModel.creditItemId(it) == target?.itemId
-                                }
-                                val successor = successorIndexAfter(rail.size, index)
-                                    ?.let { rail.getOrNull(it) }
-                                val remaining = (movies.size + tvShows.size + crewCredits.size) -
-                                    (if (index >= 0) 1 else 0)
-                                val fallback = when {
-                                    bioOverflows -> bioPillFocusRequester
-                                    remaining <= 0 -> emptyRecoveryFocusRequester
-                                    else -> firstCreditFocusRequester
-                                }
-                                lastCreditFocusRequester = successor
-                                    ?.let { creditFocusRequesters[viewModel.creditItemId(it)] }
-                                    ?: fallback
+                                armCreditHide(menuReturnTarget)
                             },
                             onDismiss = {
                                 dismissCreditMenu()
@@ -1851,7 +2004,10 @@ private fun ActorCreditRail(
     partialWatchedKeys: Set<String>,
     viewModel: ActorViewModel,
     onNavigateDetail: (String, String) -> Unit,
-    onOpenPosterMenu: (TmdbPersonCredit, FocusRequester, BrowseReturnTarget) -> Unit
+    onOpenPosterMenu: (TmdbPersonCredit, FocusRequester, BrowseReturnTarget) -> Unit,
+    onArmCreditHide: (BrowseReturnTarget?) -> Unit,
+    onFinishCreditHide: () -> Unit,
+    onAnnounce: (String) -> Unit
 ) {
     val rowState = rememberLazyListState()
     val rowScope = rememberCoroutineScope()
@@ -2065,26 +2221,52 @@ private fun ActorCreditRail(
                 creditImdbId?.let {
                     viewModel.watchedKey(it, creditType) in watchedKeys
                 } == true || creditTmdbWatchedKey in watchedKeys
+            val creditPartiallyWatched = !creditWatched && (
+                creditImdbId?.let {
+                    viewModel.watchedKey(it, creditType) in partialWatchedKeys
+                } == true || creditTmdbWatchedKey in partialWatchedKeys
+                )
+            val actionMediaType = actorCreditMediaType(credit, creditType)
+            val openDetail: () -> Unit = {
+                // Remember this card, so backing out of its Detail page
+                // reopens this rail ON it (see [BrowseReturnFocus]).
+                BrowseReturnFocus.record(target)
+                viewModel.resolveAndNavigate(
+                    credit.id,
+                    credit.mediaType ?: normalizedMediaType,
+                    onNavigateDetail
+                )
+            }
+            val toggleWatched: () -> Unit = {
+                if (creditWatched) {
+                    viewModel.markUnwatched(credit.id, credit.mediaType ?: actionMediaType)
+                } else {
+                    viewModel.markAsWatched(credit.id, credit.mediaType ?: actionMediaType)
+                }
+                onAnnounce(
+                    watchedMenuLabel(isWatched = !creditWatched, mediaType = actionMediaType)
+                )
+            }
 
             ActorCreditCard(
                 credit = credit,
                 personName = personName,
                 isWatched = creditWatched,
-                isPartiallyWatched = !creditWatched && (
-                    creditImdbId?.let {
-                        viewModel.watchedKey(it, creditType) in partialWatchedKeys
-                    } == true || creditTmdbWatchedKey in partialWatchedKeys
-                    ),
-                onClick = {
-                    // Remember this card, so backing out of its Detail page
-                    // reopens this rail ON it (see [BrowseReturnFocus]).
-                    BrowseReturnFocus.record(target)
-                    viewModel.resolveAndNavigate(
-                        credit.id,
-                        credit.mediaType ?: normalizedMediaType,
-                        onNavigateDetail
-                    )
+                isPartiallyWatched = creditPartiallyWatched,
+                actionMediaType = actionMediaType,
+                resolvedImdbId = creditImdbId,
+                onWatchedAction = toggleWatched,
+                onPlayManually = {
+                    ManualSourceSelection.request()
+                    openDetail()
                 },
+                onPlayFromBeginning = {
+                    PlayFromBeginningSelection.request()
+                    openDetail()
+                },
+                onBeforeHide = { onArmCreditHide(target) },
+                onAfterHide = onFinishCreditHide,
+                onClick = openDetail,
                 onLongClick = { onOpenPosterMenu(credit, requester, target) },
                 focusRequester = requester,
                 // A return wins over the entry focus if both land on one card:
@@ -2106,6 +2288,13 @@ private fun ActorCreditCard(
     credit: TmdbPersonCredit,
     personName: String,
     isWatched: Boolean,
+    actionMediaType: String = actorCreditMediaType(credit),
+    resolvedImdbId: String? = null,
+    onWatchedAction: (() -> Unit)? = null,
+    onPlayManually: (() -> Unit)? = null,
+    onPlayFromBeginning: (() -> Unit)? = null,
+    onBeforeHide: (() -> Unit)? = null,
+    onAfterHide: (() -> Unit)? = null,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
     focusRequester: FocusRequester? = null,
@@ -2129,15 +2318,34 @@ private fun ActorCreditCard(
             .padding(end = 12.dp)
             .onFocusChanged { focused = it.hasFocus }
     ) {
+        val actionTitle = credit.title ?: credit.name ?: ""
+        val actionPoster = credit.posterPath?.let { TmdbRepository.POSTER_BASE + it }
+        val actionYear = (credit.releaseDate ?: credit.firstAirDate)?.take(4)?.toIntOrNull()
         val menuActions = com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions(
-            title = credit.title ?: credit.name ?: "",
-            tmdbId = credit.id,
-            mediaType = credit.mediaType ?: "movie",
-            year = null,
-            posterUrl = credit.posterPath?.let { TmdbRepository.POSTER_BASE + it },
+            libraryTarget = LibraryAddTarget(
+                mediaType = actionMediaType,
+                imdbId = resolvedImdbId,
+                tmdbId = credit.id,
+                title = actionTitle,
+                year = actionYear,
+                posterUrl = actionPoster
+            ),
+            hideTarget = hideTarget(
+                actionTitle,
+                actionMediaType,
+                actionPoster,
+                listOf(credit.id.toString(), resolvedImdbId),
+                year = actionYear
+            ),
             watched = isWatched,
             partiallyWatched = isPartiallyWatched,
-            onClick = onClick
+            hasReminder = isSeriesType(actionMediaType),
+            onClick = onClick,
+            onWatched = onWatchedAction,
+            onPlayManually = onPlayManually,
+            onPlayFromBeginning = onPlayFromBeginning,
+            onBeforeHide = onBeforeHide,
+            onAfterHide = onAfterHide
         )
         GlobalPosterCard(
             posterUrl = remember(credit.posterPath) { credit.posterPath?.let { TmdbRepository.POSTER_BASE + it } },

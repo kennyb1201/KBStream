@@ -14,12 +14,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.ui.components.KBButton
 import com.kennyb1201.kbstream.ui.components.KBSpinner
+import com.kennyb1201.kbstream.ui.components.KB_STATUS_LOADING
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
@@ -130,7 +135,11 @@ fun MobileLoading(modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 24.dp),
+            .padding(vertical = 24.dp)
+            .semantics {
+                liveRegion = LiveRegionMode.Polite
+                contentDescription = KB_STATUS_LOADING
+            },
         contentAlignment = Alignment.Center
     ) {
         KBSpinner(size = 28.dp)
@@ -173,7 +182,8 @@ fun MobileStatus(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = MobileSpacing.edge, vertical = MobileSpacing.panel),
+            .padding(horizontal = MobileSpacing.edge, vertical = MobileSpacing.panel)
+            .semantics { liveRegion = LiveRegionMode.Polite },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = if (centeredVertically) {
             Arrangement.spacedBy(MobileSpacing.gap, Alignment.CenterVertically)
