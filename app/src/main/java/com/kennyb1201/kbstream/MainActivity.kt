@@ -131,6 +131,8 @@ import com.kennyb1201.kbstream.ui.components.splashBackConsumes
 import com.kennyb1201.kbstream.ui.components.TopBarDestination
 import com.kennyb1201.kbstream.ui.components.TvTopBarOverlay
 import com.kennyb1201.kbstream.ui.components.tvTopBarDestination
+import com.kennyb1201.kbstream.ui.screensaver.ScreensaverShellHold
+import com.kennyb1201.kbstream.ui.screensaver.screensaverShellActivity
 import com.kennyb1201.kbstream.ui.components.KBFeedbackHost
 import com.kennyb1201.kbstream.ui.components.KBHeroTransition
 import com.kennyb1201.kbstream.ui.components.LocalKBHeroTransition
@@ -7549,6 +7551,7 @@ private fun KidsTimeLockOverlay() {
     var pinError by remember(lockState.profileId) { mutableStateOf(false) }
 
     if (!lockState.locked) return
+    ScreensaverShellHold()
 
     LaunchedEffect(pin, profile) {
         if (pin.length == 4 && profile != null) {
@@ -7629,6 +7632,7 @@ private fun KidsTimeLockOverlay() {
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .screensaverShellActivity()
             .background(KBVoid.copy(alpha = 0.97f))
             // The trap: see [veilKeys]. Outer-most on the chain, so its preview
             // pass is the first thing a D-pad press meets.
@@ -7876,8 +7880,10 @@ private fun UpdateAvailablePopup(isPlaying: Boolean) {
     }
 
     Dialog(onDismissRequest = onDismiss) {
+        ScreensaverShellHold()
         Column(
             modifier = Modifier
+                .screensaverShellActivity()
                 // A portrait phone is narrower than the television panel, so the
                 // 560dp is a CAP here rather than a width. `widthIn` comes first
                 // on purpose: `fillMaxWidth` would otherwise claim the screen's
@@ -8141,8 +8147,10 @@ private fun PlayUpdatePrompt() {
             com.kennyb1201.kbstream.data.update.PlayUpdater.dismissPrompt()
         }
     ) {
+        ScreensaverShellHold()
         Column(
             modifier = Modifier
+                .screensaverShellActivity()
                 // Same 560dp cap and 16dp outer gutter as the sideloaded update
                 // dialog, so the two prompts are one shape on a phone.
                 .widthIn(max = 560.dp)
@@ -8453,8 +8461,10 @@ private fun ExitConfirmDialog(
     val mobile = !FormFactor.isTv
 
     Dialog(onDismissRequest = onDismiss) {
+        ScreensaverShellHold()
         Column(
             modifier = Modifier
+                .screensaverShellActivity()
                 .then(
                     if (mobile) {
                         Modifier

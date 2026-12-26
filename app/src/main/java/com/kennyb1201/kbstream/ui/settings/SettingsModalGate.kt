@@ -4,9 +4,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import com.kennyb1201.kbstream.ui.screensaver.ScreensaverShellGate
 
 /**
  * What is open on the Settings page right now, for the TV screensaver's gate.
@@ -19,15 +21,16 @@ import androidx.compose.ui.focus.onFocusChanged
  * treats an open tray: the viewer is mid-task, not idle, and the show never
  * arms over it.
  *
- * A text-entry surface holds the gate for the same reason: a focused editable
- * field is a viewer about to type, not a room that has been left alone.
+ * Text fields are deliberately NOT held by focus: parking focus on a field
+ * untouched is not activity and must not wedge the screensaver off forever.
+ * Typing is reported through the shared activity tick instead, so the clock
+ * resets on input while focus alone lets the wait run.
  */
 internal class SettingsModalGate {
     private val dialogs = mutableStateMapOf<Any, Boolean>()
-    private val textEntries = mutableStateMapOf<Any, Boolean>()
 
-    /** True while any dialog, picker or text field holds the gate. */
-    val blocked: Boolean get() = dialogs.isNotEmpty() || textEntries.isNotEmpty()
+    /** True while any dialog or picker holds the gate. */
+    val blocked: Boolean get() = dialogs.isNotEmpty()
 
     fun holdDialog(key: Any) {
         dialogs[key] = true
@@ -35,10 +38,6 @@ internal class SettingsModalGate {
 
     fun releaseDialog(key: Any) {
         dialogs.remove(key)
-    }
-
-    fun setTextEntryFocused(key: Any, focused: Boolean) {
-        if (focused) textEntries[key] = true else textEntries.remove(key)
     }
 }
 
@@ -68,36 +67,19 @@ internal fun SettingsModalHold() {
 }
 
 /**
- * The focus hold for one text-entry surface: hand the returned lambda to the
- * field's `onFocusChanged`, and the gate is held exactly while it is focused.
+ * Activity hook for a Settings text-entry surface.
  *
- * The key is per call site and stable across recompositions, so two fields
- * focused in sequence (Down from one to the next) do not release the other's
- * hold. Disposal clears it too, so a field unmounted while focused cannot wedge
- * the gate shut.
- */
-@Composable
-internal fun rememberSettingsTextEntryHold(): (Boolean) -> Unit {
-    val gate = LocalSettingsModalGate.current
-    val key = remember { Any() }
-    DisposableEffect(gate, key) {
-        onDispose { gate?.setTextEntryFocused(key, false) }
-    }
-    return remember(gate, key) {
-        { focused: Boolean -> gate?.setTextEntryFocused(key, focused) }
-    }
-}
-
-/**
- * Holds the gate while this field, or anything inside it, has focus.
- *
- * A modifier rather than another parameter to thread: the field's own
- * `onFocusChanged` already belongs to its save/verify behaviour, and this adds
- * the screensaver's half without touching it. `hasFocus` (not `isFocused`) so a
- * reveal chip inside the field's own row still counts as "the viewer is here".
+ * Focus alone no longer holds the screensaver gate. Key presses on the field
+ * still count as activity here; text committed through the leanback IME resets
+ * the clock through the field's own value-change path. The modifier never
+ * consumes the press.
  */
 @Composable
 internal fun Modifier.settingsTextEntryHold(): Modifier {
-    val hold = rememberSettingsTextEntryHold()
-    return this.onFocusChanged { state -> hold(state.hasFocus) }
+    return this.onPreviewKeyEvent { event ->
+        if (event.type == KeyEventType.KeyDown) {
+            ScreensaverShellGate.noteActivity()
+        }
+        false
+    }
 }

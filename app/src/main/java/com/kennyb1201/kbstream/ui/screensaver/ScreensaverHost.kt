@@ -17,9 +17,12 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.kennyb1201.kbstream.data.addon.MetaPreview
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.ui.home.SCREENSAVER_IDLE_POLL_MS
+import com.kennyb1201.kbstream.ui.home.screensaverIdleClockAfterBlocked
+import com.kennyb1201.kbstream.ui.home.screensaverIdleClockAfterPoolReady
 import com.kennyb1201.kbstream.ui.home.screensaverIdleClockAfterTrailer
 import com.kennyb1201.kbstream.ui.home.screensaverIdleTimeoutMs
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 
 /**
  * What a screen's screensaver host is doing right now, so the screen can draw
@@ -92,10 +95,28 @@ internal fun rememberScreensaver(
             screensaverIdleTimeoutMs(AppPreferences.getScreensaverTimeoutMinutes(context))
         )
     }
+    // Live prefs: a Settings toggle or wait-chip change re-arms/disarms this
+    // visit, rather than waiting for the next ON_RESUME.
+    LaunchedEffect(context) {
+        AppPreferences.observeScreensaverSettings(context).collect { settings ->
+            enabled = settings.enabled
+            idleMs = screensaverIdleTimeoutMs(settings.timeoutMinutes)
+        }
+    }
     // The last press the remote delivered to this screen. Uptime, not wall
     // clock: a TV whose clock is corrected while the overlay is armed must not
     // idle for either seconds or hours because of it.
     var lastKeyAt by remember { mutableLongStateOf(SystemClock.uptimeMillis()) }
+    // Shell dialogs and IME commits happen in windows this screen's key handler
+    // never sees; the shared registry reports them as activity.
+    val shellActivity = ScreensaverShellGate.activity
+    var seenShellActivity by remember { mutableLongStateOf(shellActivity) }
+    SideEffect {
+        if (seenShellActivity != shellActivity) {
+            seenShellActivity = shellActivity
+            lastKeyAt = SystemClock.uptimeMillis()
+        }
+    }
     var visible by remember { mutableStateOf(false) }
     // The control focus was on when the overlay armed: where the dismissing
     // press puts it back.
@@ -134,6 +155,10 @@ internal fun rememberScreensaver(
         lastKeyAt = SystemClock.uptimeMillis()
     }
 
+    // The shell's dialogs/top bar are in no screen's own gate: every host reads
+    // the one shared registry here.
+    val shellBlocked = ScreensaverShellGate.blocked
+
     // Armed only while this screen is the one being looked at, with something to
     // show and nothing of the viewer's in the way. A pool with no
     // backdrop+clearlogo title is the same answer as switched off - the screen
@@ -143,6 +168,7 @@ internal fun rememberScreensaver(
             resumed &&
             !visible &&
             pool.isNotEmpty() &&
+            !shellBlocked &&
             !blocked &&
             !trailerPlaying
 
@@ -164,6 +190,38 @@ internal fun rememberScreensaver(
             )
             trailerWasPlaying = trailerPlaying
         }
+    }
+
+    // The same rule for every other blocked surface: a dialog, picker, IME or
+    // rename field closing restarts the full wait, on every host.
+    val anyBlocked = blocked || shellBlocked
+    var blockedWas by remember { mutableStateOf(anyBlocked) }
+    SideEffect {
+        if (blockedWas != anyBlocked) {
+            lastKeyAt = screensaverIdleClockAfterBlocked(
+                wasBlocked = blockedWas,
+                blocked = anyBlocked,
+                nowMs = SystemClock.uptimeMillis(),
+                lastKeyAtMs = lastKeyAt
+            )
+            blockedWas = anyBlocked
+        }
+    }
+
+    // A pool that lands after a long load starts the wait at pool-ready or the
+    // last activity, whichever is later, instead of arming instantly.
+    var poolWasEmpty by remember { mutableStateOf(pool.isEmpty()) }
+    SideEffect {
+        val poolReady = pool.isNotEmpty()
+        if (poolWasEmpty && poolReady) {
+            lastKeyAt = screensaverIdleClockAfterPoolReady(
+                wasEmpty = poolWasEmpty,
+                poolReady = poolReady,
+                nowMs = SystemClock.uptimeMillis(),
+                lastKeyAtMs = lastKeyAt
+            )
+        }
+        poolWasEmpty = !poolReady
     }
 
     fun exit() {

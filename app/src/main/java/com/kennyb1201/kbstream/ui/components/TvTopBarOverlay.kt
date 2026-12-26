@@ -26,6 +26,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.kennyb1201.kbstream.ui.home.TopActionBar
+import com.kennyb1201.kbstream.ui.screensaver.ScreensaverShellHold
+import com.kennyb1201.kbstream.ui.screensaver.screensaverShellActivity
 import com.kennyb1201.kbstream.ui.theme.KBVoid
 import kotlinx.coroutines.delay
 
@@ -78,6 +80,7 @@ internal fun TvTopBarOverlay(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        ScreensaverShellHold()
         // Some TV platforms deliver Back straight to the focused hierarchy
         // instead of the window's own dismiss path (the poster menus carry the
         // same handler for the same reason). The dialog's dismissOnBackPress is
@@ -96,7 +99,7 @@ internal fun TvTopBarOverlay(
             }
         }
 
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize().screensaverShellActivity()) {
             AnimatedVisibility(
                 visibleState = reveal,
                 enter = fadeIn(tween(motionMs)) +

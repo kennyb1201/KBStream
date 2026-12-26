@@ -91,6 +91,35 @@ internal fun screensaverIdleClockAfterTrailer(
 ): Long = if (wasPlaying && !playing) nowMs else lastKeyAtMs
 
 /**
+ * The idle clock after the host's blocked gate closes.
+ *
+ * A dialog, picker, keyboard or rename field closing is activity that produced
+ * no key press the screen saw: the wait restarts from [nowMs] rather than
+ * arming the overlay the instant the dialog disappears. The rising edge and
+ * unchanged reads leave the clock alone, like the trailer hold.
+ */
+internal fun screensaverIdleClockAfterBlocked(
+    wasBlocked: Boolean,
+    blocked: Boolean,
+    nowMs: Long,
+    lastKeyAtMs: Long
+): Long = if (wasBlocked && !blocked) nowMs else lastKeyAtMs
+
+/**
+ * The idle clock after the pool first becomes ready.
+ *
+ * A pool can land long after the screen opened (rails, network, a warm pass).
+ * The wait must start at pool-ready or the last activity, whichever is later,
+ * not at the old screen entry, or a slow load arms the overlay immediately.
+ */
+internal fun screensaverIdleClockAfterPoolReady(
+    wasEmpty: Boolean,
+    poolReady: Boolean,
+    nowMs: Long,
+    lastKeyAtMs: Long
+): Long = if (wasEmpty && poolReady) maxOf(lastKeyAtMs, nowMs) else lastKeyAtMs
+
+/**
  * Whether [this] title can be a slide: it has its own clearlogo.
  *
  * The logo is the one piece of art Home already owns, and the one the corner

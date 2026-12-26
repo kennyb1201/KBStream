@@ -335,4 +335,70 @@ class ScreensaverRulesTest {
             )
         )
     }
+
+    @Test
+    fun `a blocked surface closing restarts the wait, and a late pool never arms instantly`() {
+        val pressed = 1_000L
+        val closed = 400_000L
+        assertEquals(
+            "a dialog, picker, IME or rename field closing is activity",
+            closed,
+            screensaverIdleClockAfterBlocked(
+                wasBlocked = true,
+                blocked = false,
+                nowMs = closed,
+                lastKeyAtMs = pressed
+            )
+        )
+        assertEquals(
+            "opening a gate must not reset the wait",
+            pressed,
+            screensaverIdleClockAfterBlocked(
+                wasBlocked = false,
+                blocked = true,
+                nowMs = closed,
+                lastKeyAtMs = pressed
+            )
+        )
+        assertEquals(
+            "an unchanged blocked read leaves the deadline alone",
+            pressed,
+            screensaverIdleClockAfterBlocked(
+                wasBlocked = true,
+                blocked = true,
+                nowMs = closed,
+                lastKeyAtMs = pressed
+            )
+        )
+        assertEquals(
+            "a pool landing after a long load starts the wait at pool-ready",
+            closed,
+            screensaverIdleClockAfterPoolReady(
+                wasEmpty = true,
+                poolReady = true,
+                nowMs = closed,
+                lastKeyAtMs = pressed
+            )
+        )
+        assertEquals(
+            "or at last activity when that is later than pool-ready",
+            closed + 5_000L,
+            screensaverIdleClockAfterPoolReady(
+                wasEmpty = true,
+                poolReady = true,
+                nowMs = closed,
+                lastKeyAtMs = closed + 5_000L
+            )
+        )
+        assertEquals(
+            "a pool that was already ready keeps its clock",
+            pressed,
+            screensaverIdleClockAfterPoolReady(
+                wasEmpty = false,
+                poolReady = true,
+                nowMs = closed,
+                lastKeyAtMs = pressed
+            )
+        )
+    }
 }

@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.kennyb1201.kbstream.FormFactor
 import com.kennyb1201.kbstream.ui.components.KBDialogPanel
+import com.kennyb1201.kbstream.ui.screensaver.ScreensaverShellHold
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel as TouchKBDialogPanel
 
 /**
@@ -27,6 +28,7 @@ internal fun SyncDialog(
     width: Dp = 560.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    ScreensaverShellHold()
     Dialog(onDismissRequest = onDismissRequest) {
         if (FormFactor.isTv) {
             KBDialogPanel(

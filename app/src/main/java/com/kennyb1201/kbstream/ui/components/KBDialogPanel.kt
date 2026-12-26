@@ -18,6 +18,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.kennyb1201.kbstream.ui.screensaver.ScreensaverShellHold
+import com.kennyb1201.kbstream.ui.screensaver.screensaverShellActivity
 import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
@@ -64,6 +66,9 @@ fun KBDialogPanel(
     enterFromBottom: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    // Every dialog plate is a shell-level window over whatever screen is
+    // underneath: hold the shared gate and report its key presses as activity.
+    ScreensaverShellHold()
     val enter = rememberEntranceProgress()
     val screenHeightDp = LocalConfiguration.current.screenHeightDp
     val maxHeight = if (screenHeightDp <= 0) {
@@ -73,6 +78,7 @@ fun KBDialogPanel(
     }
     Column(
         modifier = modifier
+            .screensaverShellActivity()
             .width(width)
             .testTag(DIALOG_PANEL_TEST_TAG)
             .heightIn(max = maxHeight)

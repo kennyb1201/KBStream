@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.kennyb1201.kbstream.data.library.TasteSignals
+import com.kennyb1201.kbstream.ui.screensaver.ScreensaverShellHold
 
 /**
  * App-level single owner for the two dialogs that poster menu rows can open.
@@ -126,6 +127,11 @@ fun PosterMenuHost(
     val context = androidx.compose.ui.platform.LocalContext.current
     val kbResources = androidx.compose.ui.platform.LocalResources.current
     val feedback = rememberKBFeedback()
+    // The app-level poster dialogs live above every screen: hold the shared
+    // shell gate while either modal is showing.
+    if (state.ratingTarget != null || state.libraryPickTarget != null) {
+        ScreensaverShellHold()
+    }
     state.ratingTarget?.let { target ->
         val rating = TasteSignals.ratingFor(
             context = context,

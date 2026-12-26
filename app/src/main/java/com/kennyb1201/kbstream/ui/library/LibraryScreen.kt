@@ -906,15 +906,16 @@ internal fun LibraryScreenContent(
     val screensaver = rememberScreensaver(
         pool = screensaverPool,
         // Every overlay on the page holds the gate: the card long-press menu,
-        // the list menu, the rename and delete dialogs, and the create-list
-        // field. The field matters as much as the dialogs - the leanback IME
+        // the list menu, the rename and delete dialogs, and both list-import
+        // fields. The fields matter as much as the dialogs - the leanback IME
         // takes the D-pad while it is up, so a search produces no key press
-        // this page can see.
+        // this page can see. TVDB gets the same gate as the create field.
         blocked = menuItem != null ||
             listMenu != null ||
             listPendingRename != null ||
             listPendingDelete != null ||
-            showCreateField,
+            showCreateField ||
+            showTvdbField,
         // Library plays no trailers; opening one elsewhere pauses the screen,
         // which the host's resumed gate already answers.
         trailerPlaying = false,

@@ -12,6 +12,10 @@ import com.kennyb1201.kbstream.domain.streamengine.AutoPlayQuality
 import com.kennyb1201.kbstream.domain.streamengine.AutoplayBitrate
 import kotlin.math.abs
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
  * Persistent player defaults stored in SharedPreferences.
@@ -2338,6 +2342,40 @@ object AppPreferences {
             .putInt(KEY_SCREENSAVER_TIMEOUT_MINUTES, screensaverTimeoutFromStored(minutes))
             .apply()
     }
+
+    /** The two screensaver switch values as one live snapshot. */
+    data class ScreensaverSettings(
+        val enabled: Boolean,
+        val timeoutMinutes: Int
+    )
+
+    /**
+     * Watches the per-profile switch and wait chips. A Settings change applies
+     * to the host on the same visit instead of waiting for ON_RESUME.
+     */
+    fun observeScreensaverSettings(context: Context): Flow<ScreensaverSettings> = callbackFlow {
+        val prefs = prefs(context)
+        fun current(): ScreensaverSettings = ScreensaverSettings(
+            enabled = prefs.getBoolean(KEY_SCREENSAVER_ENABLED, true),
+            timeoutMinutes = screensaverTimeoutFromStored(
+                prefs.getInt(
+                    KEY_SCREENSAVER_TIMEOUT_MINUTES,
+                    DEFAULT_SCREENSAVER_TIMEOUT_MINUTES
+                )
+            )
+        )
+        trySend(current())
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null ||
+                key == KEY_SCREENSAVER_ENABLED ||
+                key == KEY_SCREENSAVER_TIMEOUT_MINUTES
+            ) {
+                trySend(current())
+            }
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }.distinctUntilChanged()
 
     // ── Screensaver resolved genres ──────────────────────────────────
     //

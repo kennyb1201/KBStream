@@ -184,7 +184,7 @@ class ScreensaverWiringContractTest {
             "the gate is one expression, and every hold is in it: $block",
             block.contains(
                 "val armed = enabled && resumed && !visible && pool.isNotEmpty() && " +
-                    "!blocked && !trailerPlaying"
+                    "!shellBlocked && !blocked && !trailerPlaying"
             )
         )
         assertTrue(
@@ -793,7 +793,7 @@ class ScreensaverWiringContractTest {
             return src.substring(start).substringBefore("trailerPlaying = false")
         }
         val library = gate("com/kennyb1201/kbstream/ui/library/LibraryScreen.kt")
-        listOf("menuItem != null", "listMenu != null", "listPendingRename != null", "listPendingDelete != null", "showCreateField")
+        listOf("menuItem != null", "listMenu != null", "listPendingRename != null", "listPendingDelete != null", "showCreateField", "showTvdbField")
             .forEach { term ->
                 assertTrue("the Library's gate must name every overlay on the page: $term", library.contains(term))
             }

@@ -67,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.browse.landFocusOn
+import com.kennyb1201.kbstream.ui.screensaver.ScreensaverShellGate
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
@@ -563,7 +564,10 @@ fun KBTextField(
             value = caret,
             onValueChange = { next ->
                 caret = next
-                if (next.text != value) onValueChange(next.text)
+                if (next.text != value) {
+                    ScreensaverShellGate.noteActivity()
+                    onValueChange(next.text)
+                }
             },
             readOnly = !editing,
             singleLine = false,
@@ -590,7 +594,10 @@ fun KBTextField(
     } else {
         BasicTextField(
             value = value,
-            onValueChange = onValueChange,
+            onValueChange = { next ->
+                if (next != value) ScreensaverShellGate.noteActivity()
+                onValueChange(next)
+            },
             readOnly = !editing,
             singleLine = true,
             textStyle = fieldTextStyle,

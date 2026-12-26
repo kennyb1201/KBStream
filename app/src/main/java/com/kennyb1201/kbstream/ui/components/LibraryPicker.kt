@@ -67,6 +67,8 @@ import com.kennyb1201.kbstream.FormFactor
 import com.kennyb1201.kbstream.ui.components.touch.KBButton as TouchKBButton
 import com.kennyb1201.kbstream.ui.components.touch.TouchPickerRow
 import com.kennyb1201.kbstream.ui.browse.landFocusOn
+import com.kennyb1201.kbstream.ui.screensaver.ScreensaverShellHold
+import com.kennyb1201.kbstream.ui.screensaver.screensaverShellActivity
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
@@ -782,8 +784,10 @@ fun LibraryAddToListDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        ScreensaverShellHold()
         Column(
             modifier = Modifier
+                .screensaverShellActivity()
                 .then(
                     if (mobile) {
                         Modifier

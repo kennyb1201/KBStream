@@ -247,10 +247,11 @@ class ScreensaverGenrePersistenceContractTest {
             ).all { path -> source(path).contains("SettingsModalHold()") }
         )
         assertTrue(
-            "a focused text field holds it, and disposal releases it",
+            "text-field focus no longer holds the gate; typing reports activity instead",
             squash(gate).contains("internal fun Modifier.settingsTextEntryHold(): Modifier") &&
-                squash(gate).contains("hold(state.hasFocus)") &&
-                squash(gate).contains("onDispose { gate?.setTextEntryFocused(key, false) }")
+                squash(gate).contains("ScreensaverShellGate.noteActivity()") &&
+                !squash(gate).contains("hold(state.hasFocus)") &&
+                !gate.contains("setTextEntryFocused")
         )
         assertTrue(
             "the key fields and the search box use the hold",
