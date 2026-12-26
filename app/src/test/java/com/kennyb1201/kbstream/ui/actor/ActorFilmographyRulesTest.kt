@@ -80,8 +80,8 @@ class ActorFilmographyRulesTest {
             sorted.size
         )
         assertEquals(
-            "and the surviving card is still The Lion King, keyed by the title",
-            setOf("121", "278"),
+            "and the surviving card is still The Lion King, keyed by media type + title",
+            setOf("movie:121", "movie:278"),
             sorted.map { actorCreditItemId(it) }.toSet()
         )
         assertEquals(
@@ -209,7 +209,7 @@ class ActorFilmographyRulesTest {
             "a record made before the upgrade names a role the rail no longer " +
                 "keys on, so the page falls through to its recorded position",
             -1,
-            collapsed.indexOfFirst { actorCreditItemId(it) == "121:Young Simba" }
+            collapsed.indexOfFirst { actorCreditItemId(it) == "movie:121:Young Simba" }
         )
     }
 
@@ -217,7 +217,7 @@ class ActorFilmographyRulesTest {
     fun `a crew credit's item id carries its job`() {
         val director = credit(id = 1, title = "Dune", mediaType = "movie", department = "Directing", job = "Director")
 
-        assertEquals("1:Director", actorCreditItemId(director))
+        assertEquals("movie:1:Director", actorCreditItemId(director))
     }
 
     // ── C5: word-bounded talk/variety demotion ───────────────────────────
@@ -270,8 +270,8 @@ class ActorFilmographyRulesTest {
         val writer = credit(id = 593329, title = "Dune", mediaType = "movie", department = "Writing", job = "Writer")
 
         assertEquals(
-            "the key of a crew row is id plus job",
-            "593329:Director",
+            "the key of a crew row is media type + id plus job",
+            "movie:593329:Director",
             actorCreditItemId(director)
         )
         assertNotEquals(
@@ -284,9 +284,35 @@ class ActorFilmographyRulesTest {
     }
 
     @Test
-    fun `a cast credit is named by its title id`() {
+    fun `a cast credit is named by its media type and title id`() {
         val role = credit(id = 1, title = "Arrival", mediaType = "movie", character = "Louise Banks")
-        assertEquals("1", actorCreditItemId(role))
+        assertEquals("movie:1", actorCreditItemId(role))
+    }
+
+    @Test
+    fun `a film and a series with the same id and job keep distinct crew identities`() {
+        val film = credit(
+            id = 550,
+            title = "Same Number Film",
+            mediaType = "movie",
+            department = "Directing",
+            job = "Director"
+        )
+        val series = credit(
+            id = 550,
+            title = "Same Number Series",
+            mediaType = "tv",
+            department = "Directing",
+            job = "Director"
+        )
+        val crew = sortedCrewFilmography(listOf(film, series))
+
+        assertEquals("both media types compose side by side", 2, crew.size)
+        assertEquals(
+            "and return-focus identity cannot confuse the film with the series",
+            setOf("movie:550:Director", "series:550:Director"),
+            crew.map { actorCreditItemId(it) }.toSet()
+        )
     }
 
     // ── D-1: the header's top work falls back to the crew list ──────────

@@ -43,6 +43,8 @@ import coil3.compose.AsyncImage
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.images.ImageOverrides
 import com.kennyb1201.kbstream.data.library.HiddenTitles
+import com.kennyb1201.kbstream.data.settings.AppLanguage
+import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.tmdb.TmdbPersonCredit
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.metaLine
@@ -114,14 +116,34 @@ fun ActorScreenMobile(
     onNavigateDetail: (String, String) -> Unit,
     viewModel: ActorViewModel = hiltViewModel()
 ) {
-    val person by viewModel.person.collectAsStateWithLifecycle()
-    val resolvedCreditIds by viewModel.resolvedCreditIds.collectAsStateWithLifecycle()
-    val watchedKeys by viewModel.watchedKeys.collectAsStateWithLifecycle()
-    val partialWatchedKeys by viewModel.partialWatchedKeys.collectAsStateWithLifecycle()
-    val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
-    val error by viewModel.error.collectAsStateWithLifecycle()
-    val topWorkBackdropUrl by viewModel.topWorkBackdropUrl.collectAsStateWithLifecycle()
-    val topWorkCredit by viewModel.topWorkCredit.collectAsStateWithLifecycle()
+    val activeProfile by ProfileManager.activeProfile.collectAsStateWithLifecycle()
+    val localeTick by AppLanguage.localeArrivals.collectAsStateWithLifecycle()
+    val loadIdentity by viewModel.loadIdentity.collectAsStateWithLifecycle()
+    val expectedLoadIdentity = remember(
+        actorId,
+        activeProfile?.id,
+        activeProfile?.kidsMaxAge,
+        localeTick
+    ) {
+        viewModel.currentLoadIdentity(actorId)
+    }
+    val identityMatches = loadIdentity == expectedLoadIdentity
+    val storedPerson by viewModel.person.collectAsStateWithLifecycle()
+    val storedResolvedCreditIds by viewModel.resolvedCreditIds.collectAsStateWithLifecycle()
+    val storedWatchedKeys by viewModel.watchedKeys.collectAsStateWithLifecycle()
+    val storedPartialWatchedKeys by viewModel.partialWatchedKeys.collectAsStateWithLifecycle()
+    val storedIsLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+    val storedError by viewModel.error.collectAsStateWithLifecycle()
+    val storedTopWorkBackdropUrl by viewModel.topWorkBackdropUrl.collectAsStateWithLifecycle()
+    val storedTopWorkCredit by viewModel.topWorkCredit.collectAsStateWithLifecycle()
+    val person = storedPerson.takeIf { identityMatches }
+    val resolvedCreditIds = storedResolvedCreditIds.takeIf { identityMatches } ?: emptyMap()
+    val watchedKeys = storedWatchedKeys.takeIf { identityMatches } ?: emptySet()
+    val partialWatchedKeys = storedPartialWatchedKeys.takeIf { identityMatches } ?: emptySet()
+    val isLoading = !identityMatches || storedIsLoading
+    val error = storedError.takeIf { identityMatches }
+    val topWorkBackdropUrl = storedTopWorkBackdropUrl.takeIf { identityMatches }
+    val topWorkCredit = storedTopWorkCredit.takeIf { identityMatches }
 
     val overridePaths = rememberImageOverridePaths()
     val hiddenTitleKeys = rememberHiddenTitleKeys()
@@ -166,8 +188,11 @@ fun ActorScreenMobile(
         }
     }
 
-    LaunchedEffect(actorId) {
+    LaunchedEffect(expectedLoadIdentity) {
         viewModel.load(actorId)
+    }
+
+    LaunchedEffect(actorId) {
         returnTarget = BrowseReturnFocus.consume(screenKey)
     }
 
@@ -459,7 +484,9 @@ fun ActorScreenMobile(
                                 // The role (job) half of the key, so a title the
                                 // person both acted in and wrote/directed is not
                                 // a duplicate key against a cast row.
-                                key = { _, credit -> "crew:${credit.id}:${credit.job.orEmpty()}" },
+                                key = { _, credit ->
+                                    "crew:${viewModel.creditItemId(credit)}"
+                                },
                                 contentType = { _, _ -> "actor-crew" }
                             ) { index, credit ->
                                 // The crew rail mixes films and series, so the
@@ -508,7 +535,11 @@ fun ActorScreenMobile(
 
                         if (movies.isEmpty() && tvShows.isEmpty() && crewCredits.isEmpty()) {
                             item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
-                                MobileStatus(stringResource(R.string.actor_no_credits))
+                                MobileStatus(
+                                    message = stringResource(R.string.actor_no_credits),
+                                    actionLabel = stringResource(R.string.action_back),
+                                    onAction = onBack
+                                )
                             }
                         }
                     }

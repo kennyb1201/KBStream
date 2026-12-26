@@ -3373,7 +3373,7 @@ fun DetailScreenMobile(
                             state = castRowState,
                             count = castRow.size,
                             sizePx = with(castDensity) {
-                                val side = 64.dp.roundToPx()
+                                val side = 80.dp.roundToPx()
                                 IntSize(side, side)
                             }
                         ) { index ->
@@ -3388,7 +3388,7 @@ fun DetailScreenMobile(
                             LazyRow(
                                 state = castRowState,
                                 contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                horizontalArrangement = Arrangement.spacedBy(18.dp)
                             ) {
                                 // One row per (person, character): TMDB repeats a
                                 // performer who plays two roles in one title
@@ -4823,12 +4823,12 @@ private fun CastTile(
 ) {
     Column(
         modifier = Modifier
-            .width(84.dp)
+            .width(112.dp)
             .clip(KBShapeCard)
             .clickable(onClick = onClick)
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         val avatarUrl = member.profilePath?.let { TmdbRepository.PROFILE_BASE + it }
             ?: member.tvdbImageUrl
@@ -4840,7 +4840,7 @@ private fun CastTile(
         }
         Box(
             modifier = Modifier
-                .size(64.dp)
+                .size(80.dp)
                 .clip(CircleShape)
                 .background(KBSurface)
                 .border(1.dp, KBHairline, CircleShape),
@@ -4864,7 +4864,7 @@ private fun CastTile(
         Text(
             text = member.name,
             color = KBTextHi,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.bodySmall,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center

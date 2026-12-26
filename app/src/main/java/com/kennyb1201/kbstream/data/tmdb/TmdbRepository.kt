@@ -2806,11 +2806,21 @@ class TmdbRepository private constructor(context: Context) :
     suspend fun getPerson(personId: Int): TmdbPersonDetail? {
         if (apiKey.isBlank()) return null
         val now = System.currentTimeMillis()
-        val cacheKey = personId.toString()
+        // Partition the raw person payload by the exact metadata language sent
+        // as `language=`. The default English/Auto key stays the bare id, so
+        // that path is byte-identical to before; foreign profiles never share
+        // an entry with English or with each other. Kids/release filtering
+        // below still works on a copy at read time.
+        val language = TmdbLanguage.metadataLanguage()
+        val cacheKey = if (language == null) {
+            personId.toString()
+        } else {
+            "$personId:language=$language"
+        }
         val cached = personCache[cacheKey]
             ?.takeIf { (cachedAt, _) -> now - cachedAt < personCacheTtlMs }
             ?.second
-        val loaded = cached ?: api.getPerson(personId, apiKey) ?: return null
+        val loaded = cached ?: api.getPerson(personId, apiKey, language = language) ?: return null
         if (cached == null) {
             personCache[cacheKey] = now to loaded
             evictOldest(personCache, { it.first }, MAX_PERSON_ENTRIES)

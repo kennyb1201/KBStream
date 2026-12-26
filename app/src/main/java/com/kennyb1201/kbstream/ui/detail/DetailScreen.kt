@@ -9881,7 +9881,7 @@ fun DetailScreen(
                             item(key = "peoplerow", contentType = "section-row") {
                                 // Round four F5: the cast rail's next portraits,
                                 // decoded before the D-pad walks to them. Sized at
-                                // the 88dp avatar the card draws - not at the rail
+                                // the 96dp avatar the card draws - not at the rail
                                 // slot, which is taller because of the caption, so a
                                 // warm there would file an entry the card never
                                 // reads. A member with no portrait warms nothing.
@@ -9890,7 +9890,7 @@ fun DetailScreen(
                                     state = peopleRowState,
                                     count = peopleItems.size,
                                     sizePx = with(castDensity) {
-                                        val side = 88.dp.roundToPx()
+                                        val side = 96.dp.roundToPx()
                                         IntSize(side, side)
                                     }
                                 ) { index ->
@@ -12081,7 +12081,7 @@ private fun CastCard(
         member.tvdbImageUrl
     ) {
         member.profilePath?.let {
-            // w342 gives enough pixels for the 88dp circle + 1.08f focus
+            // w342 gives enough pixels for the 96dp circle + 1.08f focus
             // scale without looking grainy on high-density TV panels.
             "https://image.tmdb.org/t/p/w342$it"
         } ?: member.tvdbImageUrl?.takeIf { it.isNotBlank() }
@@ -12102,8 +12102,8 @@ private fun CastCard(
         horizontalAlignment =
             Alignment.CenterHorizontally,
         modifier = Modifier
-            .width(96.dp)
-            .padding(end = 16.dp)
+            .width(132.dp)
+            .padding(end = 20.dp)
     ) {
         Surface(
             onClick = onClick,
@@ -12148,7 +12148,7 @@ private fun CastCard(
                 )
             ),
             modifier = modifier
-                .size(88.dp)
+                .size(96.dp)
                 .onFocusChanged {
                     isFocused = it.isFocused
                 }
@@ -12190,14 +12190,14 @@ private fun CastCard(
 
         Text(
             member.name,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
             style =
-                MaterialTheme.typography.bodySmall,
+                MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
             modifier = Modifier
-                .padding(top = 8.dp)
+                .padding(top = 10.dp)
                 .fillMaxWidth()
         )
 
@@ -12222,9 +12222,9 @@ private fun CastCard(
 private fun PeopleSeparatorCard() {
     Box(
         modifier = Modifier
-            .width(36.dp)
-            .height(88.dp)
-            .padding(end = 8.dp),
+            .width(44.dp)
+            .height(96.dp)
+            .padding(end = 16.dp),
         contentAlignment = Alignment.Center
     ) {
         Box(

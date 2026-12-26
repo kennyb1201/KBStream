@@ -86,10 +86,13 @@ import com.kennyb1201.kbstream.ui.mobile.ActorScreenMobile
 import com.kennyb1201.kbstream.ui.components.posterEdgeShape
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
+import com.kennyb1201.kbstream.ui.components.KB_STATUS_ICON_EMPTY
 import com.kennyb1201.kbstream.ui.components.PosterCaptions
 import com.kennyb1201.kbstream.ui.components.rememberSettledGlow
 import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.ui.components.GlobalLandscapeArtCache
 import com.kennyb1201.kbstream.ui.components.GlobalPosterCard
 import com.kennyb1201.kbstream.ui.components.LandscapeArtRequest
@@ -107,6 +110,7 @@ import com.kennyb1201.kbstream.ui.components.watchedMenuDescription
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
 import com.kennyb1201.kbstream.ui.browse.BROWSE_RETURN_FOCUS_DELAY_MS
 import com.kennyb1201.kbstream.ui.browse.BROWSE_RETURN_FOCUS_STEPS
+import com.kennyb1201.kbstream.ui.browse.BROWSE_RETURN_WAIT_MS
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnDecision
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnFocus
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnTarget
@@ -116,6 +120,7 @@ import com.kennyb1201.kbstream.ui.home.GlideAxis
 import com.kennyb1201.kbstream.ui.home.glideLandingIndex
 import com.kennyb1201.kbstream.ui.home.rememberHoldToGlide
 import com.kennyb1201.kbstream.ui.browse.revealBrowseReturnRail
+import com.kennyb1201.kbstream.ui.search.successorIndexAfter
 import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -358,14 +363,34 @@ fun ActorScreen(
     }
 
     val scope = rememberCoroutineScope()
-    val person by viewModel.person.collectAsStateWithLifecycle()
-    val resolvedCreditIds by viewModel.resolvedCreditIds.collectAsStateWithLifecycle()
-    val watchedKeys by viewModel.watchedKeys.collectAsStateWithLifecycle()
-    val partialWatchedKeys by viewModel.partialWatchedKeys.collectAsStateWithLifecycle()
-    val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
-    val error by viewModel.error.collectAsStateWithLifecycle()
-    val topWorkBackdropUrl by viewModel.topWorkBackdropUrl.collectAsStateWithLifecycle()
-    val topWorkCredit by viewModel.topWorkCredit.collectAsStateWithLifecycle()
+    val activeProfile by ProfileManager.activeProfile.collectAsStateWithLifecycle()
+    val localeTick by AppLanguage.localeArrivals.collectAsStateWithLifecycle()
+    val loadIdentity by viewModel.loadIdentity.collectAsStateWithLifecycle()
+    val expectedLoadIdentity = remember(
+        actorId,
+        activeProfile?.id,
+        activeProfile?.kidsMaxAge,
+        localeTick
+    ) {
+        viewModel.currentLoadIdentity(actorId)
+    }
+    val identityMatches = loadIdentity == expectedLoadIdentity
+    val storedPerson by viewModel.person.collectAsStateWithLifecycle()
+    val storedResolvedCreditIds by viewModel.resolvedCreditIds.collectAsStateWithLifecycle()
+    val storedWatchedKeys by viewModel.watchedKeys.collectAsStateWithLifecycle()
+    val storedPartialWatchedKeys by viewModel.partialWatchedKeys.collectAsStateWithLifecycle()
+    val storedIsLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+    val storedError by viewModel.error.collectAsStateWithLifecycle()
+    val storedTopWorkBackdropUrl by viewModel.topWorkBackdropUrl.collectAsStateWithLifecycle()
+    val storedTopWorkCredit by viewModel.topWorkCredit.collectAsStateWithLifecycle()
+    val person = storedPerson.takeIf { identityMatches }
+    val resolvedCreditIds = storedResolvedCreditIds.takeIf { identityMatches } ?: emptyMap()
+    val watchedKeys = storedWatchedKeys.takeIf { identityMatches } ?: emptySet()
+    val partialWatchedKeys = storedPartialWatchedKeys.takeIf { identityMatches } ?: emptySet()
+    val isLoading = !identityMatches || storedIsLoading
+    val error = storedError.takeIf { identityMatches }
+    val topWorkBackdropUrl = storedTopWorkBackdropUrl.takeIf { identityMatches }
+    val topWorkCredit = storedTopWorkCredit.takeIf { identityMatches }
 
     // The viewer's image choices, read as state so a still picked for the
     // top-billed work repaints this page's header on the next frame (see
@@ -409,9 +434,25 @@ fun ActorScreen(
     var focusPlaced by remember(actorId) { mutableStateOf(false) }
     val returnFocusRequester = remember { FocusRequester() }
     val firstCreditFocusRequester = remember { FocusRequester() }
+    val bioPillFocusRequester = remember { FocusRequester() }
+    val emptyRecoveryFocusRequester = remember { FocusRequester() }
+    val statusRecoveryFocusRequester = remember { FocusRequester() }
+    val creditFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
 
-    LaunchedEffect(actorId) {
+    LaunchedEffect(expectedLoadIdentity) {
         viewModel.load(actorId)
+    }
+
+    LaunchedEffect(isLoading, error, person) {
+        if (isLoading || person != null) return@LaunchedEffect
+        var focused = false
+        var attempts = 0
+        while (!focused && attempts < BROWSE_RETURN_FOCUS_STEPS) {
+            delay(BROWSE_RETURN_FOCUS_DELAY_MS)
+            focused = runCatching { statusRecoveryFocusRequester.requestFocus() }
+                .getOrDefault(false)
+            attempts++
+        }
     }
 
     // Long-press context menu for credit posters.
@@ -491,7 +532,8 @@ fun ActorScreen(
                 message = stringResource(R.string.error_with_detail, error.orEmpty()),
                 // A failed actor load left nothing to look at, and the
                 // ViewModel's load() re-fetches from scratch.
-                onRetry = { viewModel.load(actorId) }
+                onRetry = { viewModel.load(actorId) },
+                retryFocusRequester = statusRecoveryFocusRequester
             )
         loadedPerson != null -> {
             val p = loadedPerson
@@ -548,6 +590,15 @@ fun ActorScreen(
                         credit, normalizedType, hiddenTitleKeys, resolvedCreditIds, viewModel
                     )
                 }
+            }
+            // Hoisted so the landing fallback knows whether the biography pill
+            // exists; keyed by the identity so a profile/language switch starts
+            // with a clean overflow latch.
+            var bioExpanded by remember(p.id, p.biography, expectedLoadIdentity) {
+                mutableStateOf(false)
+            }
+            var bioOverflows by remember(p.id, p.biography, expectedLoadIdentity) {
+                mutableStateOf(false)
             }
 
             // The outer item indices of the three rail rows, which is what
@@ -643,6 +694,27 @@ fun ActorScreen(
              * retry to the next rail that arrives instead of marking a page
              * with nothing focused as done.
              */
+            suspend fun focusNearestSurviving(): Boolean {
+                var attempts = 0
+                while (attempts < BROWSE_RETURN_FOCUS_STEPS) {
+                    val candidates = buildList {
+                        if (bioOverflows) add(bioPillFocusRequester)
+                        if (movies.isNotEmpty() || tvShows.isNotEmpty() || crewCredits.isNotEmpty()) {
+                            add(firstCreditFocusRequester)
+                        }
+                        add(emptyRecoveryFocusRequester)
+                    }
+                    for (requester in candidates) {
+                        if (runCatching { requester.requestFocus() }.getOrDefault(false)) {
+                            return true
+                        }
+                    }
+                    delay(BROWSE_RETURN_FOCUS_DELAY_MS)
+                    attempts++
+                }
+                return false
+            }
+
             suspend fun focusFirstCard(): Boolean {
                 var landed = false
                 var attempts = 0
@@ -652,6 +724,7 @@ fun ActorScreen(
                         .getOrDefault(false)
                     attempts++
                 }
+                if (!landed) landed = focusNearestSurviving()
                 return landed
             }
 
@@ -708,7 +781,22 @@ fun ActorScreen(
                         // try, and charging one for it is what ran this page's
                         // budget out on its other rail (see
                         // [browseReturnDecision]).
-                        BrowseReturnDecision.WAIT_FOR_RAIL -> return@LaunchedEffect
+                        BrowseReturnDecision.WAIT_FOR_RAIL -> {
+                            val waitStarted = if (returnWaitStartMs == 0L) {
+                                System.currentTimeMillis().also { returnWaitStartMs = it }
+                            } else {
+                                returnWaitStartMs
+                            }
+                            val remaining = (
+                                BROWSE_RETURN_WAIT_MS -
+                                    (System.currentTimeMillis() - waitStarted)
+                                ).coerceAtLeast(0L)
+                            if (remaining > 0L) delay(remaining)
+                            if (!focusPlaced) {
+                                returnTarget = null
+                                focusPlaced = focusNearestSurviving()
+                            }
+                        }
 
                         BrowseReturnDecision.TRY_LANDING -> {
                             // Reachable only with a record in hand, by the
@@ -716,10 +804,13 @@ fun ActorScreen(
                             val target = recorded ?: return@LaunchedEffect
                             returnAttempts++
                             // The landing is what marks the page focused; a
-                            // false leaves the retry to the next rail that
-                            // lands behind this one.
+                            // false falls through to the nearest surviving
+                            // target instead of stranding the D-pad.
                             focusPlaced = restoreBrowseReturn(target)
-                            return@LaunchedEffect
+                            if (!focusPlaced) {
+                                returnTarget = null
+                                focusPlaced = focusNearestSurviving()
+                            }
                         }
 
                         BrowseReturnDecision.FIRST_CARD -> {
@@ -734,6 +825,11 @@ fun ActorScreen(
                             focusPlaced = focusFirstCard()
                         }
                     }
+                } else if (!focusPlaced) {
+                    // Every credit filtered away: the page still needs one
+                    // focusable target (bio pill or the empty recovery button).
+                    returnTarget = null
+                    focusPlaced = focusNearestSurviving()
                 }
             }
 
@@ -987,8 +1083,6 @@ fun ActorScreen(
                                             )
                                             .animateContentSize()
                                     ) {
-                                        var bioExpanded by remember { mutableStateOf(false) }
-                                        var bioOverflows by remember { mutableStateOf(false) }
                                         // The toggle's own focus, re-read a frame
                                         // after it arrives (see its handler):
                                         // a focus that lands and leaves within
@@ -1206,6 +1300,7 @@ fun ActorScreen(
                                                     // overlapped that line, and the list's
                                                     // own margin is what keeps the top
                                                     // clear.
+                                                    .focusRequester(bioPillFocusRequester)
                                                     .padding(KBFocusChipInset)
                                                     .offset(
                                                         x = -KBFocusChipInset,
@@ -1255,6 +1350,7 @@ fun ActorScreen(
                                         returnTarget = returnTarget?.takeIf { it.railKey == ACTOR_MOVIES_RAIL },
                                         returnFocusRequester = returnFocusRequester,
                                         firstCreditFocusRequester = firstCreditFocusRequester,
+                                        cardFocusRequesters = creditFocusRequesters,
                                         holdToGlide = holdToGlide,
                                         onGlideActiveChange = { glideActive.value = it },
                                         landingFocusRequester = landingRequester,
@@ -1303,6 +1399,7 @@ fun ActorScreen(
                                         returnTarget = returnTarget?.takeIf { it.railKey == ACTOR_TV_RAIL },
                                         returnFocusRequester = returnFocusRequester,
                                         firstCreditFocusRequester = firstCreditFocusRequester,
+                                        cardFocusRequesters = creditFocusRequesters,
                                         holdToGlide = holdToGlide,
                                         onGlideActiveChange = { glideActive.value = it },
                                         landingFocusRequester = landingRequester,
@@ -1355,6 +1452,7 @@ fun ActorScreen(
                                         returnTarget = returnTarget?.takeIf { it.railKey == ACTOR_CREW_RAIL },
                                         returnFocusRequester = returnFocusRequester,
                                         firstCreditFocusRequester = firstCreditFocusRequester,
+                                        cardFocusRequesters = creditFocusRequesters,
                                         holdToGlide = holdToGlide,
                                         onGlideActiveChange = { glideActive.value = it },
                                         landingFocusRequester = landingRequester,
@@ -1375,18 +1473,23 @@ fun ActorScreen(
                             // Nothing to draw: a loaded person whose every credit
                             // is hidden (or who has none at all) used to render
                             // the bio and then nothing. The phone page names this
-                            // state; now so does this one.
+                            // state; now so does this one, with a focusable Back
+                            // affordance so the empty page is reachable by D-pad.
                             if (movies.isEmpty() && tvShows.isEmpty() && crewCredits.isEmpty()) {
                                 item(key = "emptycredits") {
-                                    Text(
-                                        stringResource(R.string.actor_no_credits),
-                                        color = KBTextLo,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        modifier = Modifier.padding(
-                                            start = 24.dp,
-                                            end = 24.dp,
-                                            top = 8.dp
-                                        )
+                                    KBStatusMessage(
+                                        message = stringResource(R.string.actor_no_credits),
+                                        icon = KB_STATUS_ICON_EMPTY,
+                                        actionLabel = stringResource(R.string.action_back),
+                                        onRetry = onBack,
+                                        retryFocusRequester = emptyRecoveryFocusRequester,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(
+                                                start = 24.dp,
+                                                end = 24.dp,
+                                                top = 8.dp
+                                            )
                                     )
                                 }
                             }
@@ -1530,6 +1633,30 @@ fun ActorScreen(
                                     handFocusBack(lastCreditFocusRequester)
                                 }
                             ),
+                            onBeforeHide = {
+                                val target = menuReturnTarget
+                                val rail = when (target?.railKey) {
+                                    ACTOR_MOVIES_RAIL -> movies
+                                    ACTOR_TV_RAIL -> tvShows
+                                    ACTOR_CREW_RAIL -> crewCredits
+                                    else -> emptyList()
+                                }
+                                val index = rail.indexOfFirst {
+                                    viewModel.creditItemId(it) == target?.itemId
+                                }
+                                val successor = successorIndexAfter(rail.size, index)
+                                    ?.let { rail.getOrNull(it) }
+                                val remaining = (movies.size + tvShows.size + crewCredits.size) -
+                                    (if (index >= 0) 1 else 0)
+                                val fallback = when {
+                                    bioOverflows -> bioPillFocusRequester
+                                    remaining <= 0 -> emptyRecoveryFocusRequester
+                                    else -> firstCreditFocusRequester
+                                }
+                                lastCreditFocusRequester = successor
+                                    ?.let { creditFocusRequesters[viewModel.creditItemId(it)] }
+                                    ?: fallback
+                            },
                             onDismiss = {
                                 dismissCreditMenu()
                             }
@@ -1561,7 +1688,8 @@ fun ActorScreen(
             // message and no way back.
             KBStatusMessage(
                 message = stringResource(R.string.actor_load_failed),
-                onRetry = { viewModel.load(actorId) }
+                onRetry = { viewModel.load(actorId) },
+                retryFocusRequester = statusRecoveryFocusRequester
             )
     }
 }
@@ -1586,6 +1714,8 @@ private fun ActorCreditRail(
     returnTarget: BrowseReturnTarget?,
     returnFocusRequester: FocusRequester,
     firstCreditFocusRequester: FocusRequester,
+    // Hoisted so the page's hide-to-neighbour handoff can name a surviving card.
+    cardFocusRequesters: MutableMap<String, FocusRequester>,
     // Hold-to-glide, threaded from the page (see rememberHoldToGlide).
     holdToGlide: Boolean,
     onGlideActiveChange: (Boolean) -> Unit,
@@ -1602,8 +1732,8 @@ private fun ActorCreditRail(
     val rowScope = rememberCoroutineScope()
     // Every card's own requester, published under the card key this rail lands
     // by: a glide stops with no card focused, so the release has to name the card
-    // the row came to rest on.
-    val cardFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
+    // the row came to rest on. The map is hoisted to the page (see the
+    // parameter) so hide can hand focus to a neighbour in this same rail.
     val railHandFocusBack = rememberFocusHandBack()
 
     // The row's own landing (see [RailCardLandingSpec]): the card a press moves

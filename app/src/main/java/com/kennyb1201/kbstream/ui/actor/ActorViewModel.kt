@@ -5,6 +5,8 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kennyb1201.kbstream.data.runCatchingCancellable
+import com.kennyb1201.kbstream.data.sync.ProfileStorage
+import com.kennyb1201.kbstream.data.tmdb.TmdbLanguage
 import com.kennyb1201.kbstream.data.tmdb.TmdbPersonCredit
 import com.kennyb1201.kbstream.data.tmdb.TmdbPersonDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
@@ -12,6 +14,7 @@ import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
 import com.kennyb1201.kbstream.data.watched.WatchedStatusRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,6 +48,19 @@ private val TALK_VARIETY_KEYWORDS: Regex = Regex(
         ")\\b"
 )
 
+/**
+ * What a retained ActorViewModel load belongs to: the person, the active
+ * profile, its metadata language, and its kids ceiling. A screen compares this
+ * with the live identity and reloads on any mismatch, so profile/language
+ * switches never repaint the outgoing identity's bio, credits or badges.
+ */
+internal data class ActorLoadIdentity(
+    val actorId: Int,
+    val profileId: String,
+    val languageTag: String?,
+    val kidsCeiling: Int?
+)
+
 @HiltViewModel
 class ActorViewModel @Inject constructor(
     application: Application,
@@ -71,6 +87,12 @@ class ActorViewModel @Inject constructor(
 
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
+
+    private val _loadIdentity = MutableStateFlow<ActorLoadIdentity?>(null)
+    val loadIdentity: StateFlow<ActorLoadIdentity?> = _loadIdentity.asStateFlow()
+
+    private var loadJob: Job? = null
+    private var loadGenerationIdentity: ActorLoadIdentity? = null
 
     private val _topWorkBackdropUrl = MutableStateFlow<String?>(null)
     val topWorkBackdropUrl: StateFlow<String?> = _topWorkBackdropUrl.asStateFlow()
@@ -170,11 +192,23 @@ class ActorViewModel @Inject constructor(
      * guard the slower one won: A's late answer put A's credits, backdrop and
      * watched badges under B's page until the viewer left and re-entered.
      */
-    private var loadGeneration = 0
+        private var loadGeneration = 0
+
+    /** The live profile/language/kids identity for [personId]. */
+    fun currentLoadIdentity(personId: Int): ActorLoadIdentity = ActorLoadIdentity(
+        actorId = personId,
+        profileId = ProfileStorage.activeProfileId(getApplication<Application>()).orEmpty(),
+        languageTag = TmdbLanguage.metadataLanguage(),
+        kidsCeiling = tmdbRepository.kidsMaxAge()
+    )
 
     fun load(personId: Int) {
+        val identity = currentLoadIdentity(personId)
         val generation = ++loadGeneration
-        viewModelScope.launch {
+        loadGenerationIdentity = identity
+        _loadIdentity.value = identity
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             _isLoading.value = true
             _topWorkBackdropUrl.value = null
             _topWorkCredit.value = null
@@ -184,13 +218,15 @@ class ActorViewModel @Inject constructor(
 
             try {
                 val result = tmdbRepository.getPerson(personId)
-                // A newer load owns the page now: publish nothing. Everything
-                // below - the error line, the spinner and the two follow-up
-                // launches - is that page's to set, not this answer's; the
-                // follow-ups are handed this generation because nothing cancels
-                // them once this coroutine has returned (see
-                // [loadTopWorkBackdrop]).
-                if (generation != loadGeneration) return@launch
+                // A newer load or a different live profile/language/kids
+                // identity owns the page now: publish nothing. Everything below
+                // - the error line, the spinner and the two follow-up launches
+                // - is that page's to set, not this answer's; the follow-ups
+                // are handed this generation because nothing cancels them once
+                // this coroutine has returned (see [loadTopWorkBackdrop]).
+                if (!ownsPage(generation) || identity != currentLoadIdentity(personId)) {
+                    return@launch
+                }
                 _person.value = result
                 _topWorkCredit.value = result?.let { topWorkCreditFor(it) }
 
@@ -201,20 +237,28 @@ class ActorViewModel @Inject constructor(
                 if (result != null && drawnCredits(result).isEmpty()) {
                     _error.value = "TMDB returned this person but with zero credits"
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (generation != loadGeneration) return@launch
+                if (!ownsPage(generation) || identity != currentLoadIdentity(personId)) {
+                    return@launch
+                }
                 _error.value = "TMDB request failed: ${e.message}"
                 Log.e("ACTOR_LOAD", "load failed for personId=$personId", e)
             } finally {
-                if (generation == loadGeneration) _isLoading.value = false
+                if (ownsPage(generation) && identity == currentLoadIdentity(personId)) {
+                    _isLoading.value = false
+                }
             }
 
-            _person.value?.let { loadedPerson ->
-                launch {
-                    resolveAndPreloadWatched(loadedPerson, generation)
-                }
-                launch {
-                    loadTopWorkBackdrop(loadedPerson, generation)
+            if (ownsPage(generation) && identity == currentLoadIdentity(personId)) {
+                _person.value?.let { loadedPerson ->
+                    launch {
+                        resolveAndPreloadWatched(loadedPerson, generation)
+                    }
+                    launch {
+                        loadTopWorkBackdrop(loadedPerson, generation)
+                    }
                 }
             }
         }
@@ -222,6 +266,11 @@ class ActorViewModel @Inject constructor(
 
     /** Whether [generation] still owns the page - see [loadGeneration]. */
     private fun ownsPage(generation: Int): Boolean = generation == loadGeneration
+
+    /** Whether a retained load still matches the active profile/language/kids. */
+    private fun ownsIdentity(generation: Int, personId: Int): Boolean =
+        ownsPage(generation) &&
+            loadGenerationIdentity == currentLoadIdentity(personId)
 
     /**
      * The page hero's backdrop for [person]'s top credit.
@@ -234,18 +283,19 @@ class ActorViewModel @Inject constructor(
      * stale backdrop was not.
      */
     private suspend fun loadTopWorkBackdrop(person: TmdbPersonDetail, generation: Int) {
+        val personId = loadGenerationIdentity?.actorId ?: -1
         val topCredit = topWorkCreditFor(person)
-        if (!ownsPage(generation)) return
+        if (!ownsIdentity(generation, personId)) return
         _topWorkCredit.value = topCredit
 
         if (topCredit == null) {
-            if (ownsPage(generation)) _topWorkBackdropUrl.value = null
+            if (ownsIdentity(generation, personId)) _topWorkBackdropUrl.value = null
             return
         }
 
         val normalizedType = normalizeMediaType(topCredit.mediaType)
         if (normalizedType == null) {
-            if (ownsPage(generation)) _topWorkBackdropUrl.value = null
+            if (ownsIdentity(generation, personId)) _topWorkBackdropUrl.value = null
             return
         }
 
@@ -253,7 +303,7 @@ class ActorViewModel @Inject constructor(
             tmdbRepository.getDetailByTmdbId(topCredit.id, normalizedType)
         }.getOrNull()
 
-        if (!ownsPage(generation)) return
+        if (!ownsIdentity(generation, personId)) return
         _topWorkBackdropUrl.value = detail?.backdropPath
             ?.takeIf { it.isNotBlank() }
             ?.let { TmdbRepository.BACKDROP_BASE + it }
@@ -319,6 +369,7 @@ class ActorViewModel @Inject constructor(
      * newer page's badges (sweep 7 M6).
      */
     private suspend fun resolveAndPreloadWatched(person: TmdbPersonDetail, generation: Int) {
+        val personId = loadGenerationIdentity?.actorId ?: -1
         try {
             // The badge preload first, and UNCAPPED: every credit's own
             // `tmdb:<n>` flavor, over the whole list rather than the `.take(60)`
@@ -342,7 +393,7 @@ class ActorViewModel @Inject constructor(
                 .take(60)
 
             if (cast.isEmpty()) {
-                if (ownsPage(generation)) _resolvedCreditIds.value = emptyMap()
+                if (ownsIdentity(generation, personId)) _resolvedCreditIds.value = emptyMap()
                 Log.d("ACTOR_WATCHED", "no actor credits eligible for watched preload")
                 return
             }
@@ -370,7 +421,7 @@ class ActorViewModel @Inject constructor(
                 }
             }
 
-            if (!ownsPage(generation)) return
+            if (!ownsIdentity(generation, personId)) return
             _resolvedCreditIds.value = resolvedMap
 
             if (preloadItems.isEmpty()) {
@@ -630,7 +681,7 @@ internal fun sortedCastFilmography(cast: List<TmdbPersonCredit>): List<TmdbPerso
 internal fun sortedCrewFilmography(crew: List<TmdbPersonCredit>): List<TmdbPersonCredit> =
     crew.eligibleCredits()
         .filter { it.isDirectingOrWritingCrew() }
-        .distinctBy { "${it.mediaType}:${it.id}:${it.job.orEmpty()}" }
+        .distinctBy { actorCreditItemId(it) }
         .sortedWith(filmographyRanking())
 
 /**
@@ -682,6 +733,15 @@ internal fun actorKnownForLine(credit: TmdbPersonCredit): String =
  * closed the app (Sentry ANDROID-1D, Key "credit:593329:", 0.9.192).
  */
 internal fun actorCreditItemId(credit: TmdbPersonCredit): String {
-    val job = credit.job?.takeIf { it.isNotBlank() }
-    return if (job == null) "${credit.id}" else "${credit.id}:$job"
+    val normalizedType = when (credit.mediaType?.trim()?.lowercase()) {
+        "movie" -> "movie"
+        "tv", "series" -> "series"
+        else -> credit.mediaType?.trim()?.lowercase().orEmpty()
+    }
+    val job = credit.job?.trim()?.takeIf { it.isNotBlank() }
+    return if (job == null) {
+        "$normalizedType:${credit.id}"
+    } else {
+        "$normalizedType:${credit.id}:$job"
+    }
 }
