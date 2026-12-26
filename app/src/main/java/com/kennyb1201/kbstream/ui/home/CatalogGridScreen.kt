@@ -136,6 +136,7 @@ fun CatalogGridScreen(
 ) {
     val header by viewModel.catalogGridHeader.collectAsStateWithLifecycle()
     val paging by viewModel.catalogGridPaging.collectAsStateWithLifecycle()
+    val catalogGridEpoch by viewModel.catalogGridEpoch.collectAsStateWithLifecycle()
 
     // The raw half of the hidden-everything guard below: whether the pager holds
     // any title at all, whatever the filter then does with them.
@@ -227,7 +228,7 @@ fun CatalogGridScreen(
     // frame still fires after the open effect has successfully seeded the
     // grid — the grid flashed for one frame and dumped the user back on
     // Home with focus dropped on Continue Watching.
-    LaunchedEffect(title, addonName, catalogId, type, pinSource, pinId) {
+    LaunchedEffect(title, addonName, catalogId, type, pinSource, pinId, catalogGridEpoch) {
         if (pinSource != null && pinId != null) {
             viewModel.openPinnedListInGrid(title, pinSource, pinId)
             return@LaunchedEffect

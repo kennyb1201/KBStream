@@ -27,6 +27,7 @@ fun DecadeScreenMobile(
     viewModel: DecadeViewModel = hiltViewModel()
 ) {
     val sections by viewModel.sections.collectAsStateWithLifecycle()
+    val scopeEpoch by viewModel.scopeEpoch.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
     val watchedKeys by viewModel.watchedKeys.collectAsStateWithLifecycle()
@@ -40,7 +41,7 @@ fun DecadeScreenMobile(
 
     // Same argument list as the TV page, so the same-route guard behaves the
     // same way when Back restores the screen.
-    LaunchedEffect(decadeStart) {
+    LaunchedEffect(decadeStart, scopeEpoch) {
         viewModel.load(decadeStart, viewModel.selectedGenreId.value)
     }
 

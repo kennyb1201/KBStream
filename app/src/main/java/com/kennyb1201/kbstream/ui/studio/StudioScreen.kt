@@ -143,6 +143,7 @@ fun StudioScreen(
     }
 
     val sectionsRaw by viewModel.sections.collectAsStateWithLifecycle()
+    val scopeEpoch by viewModel.scopeEpoch.collectAsStateWithLifecycle()
     val browseGenres by viewModel.browseGenres.collectAsStateWithLifecycle()
     val selectedGenreId by viewModel.selectedGenreId.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
@@ -402,7 +403,7 @@ fun StudioScreen(
         return landed
     }
 
-    LaunchedEffect(id, isNetwork, providerId) {
+    LaunchedEffect(id, isNetwork, providerId, scopeEpoch) {
         // Re-pass the current chip selection so the VM's same-route guard
         // treats Back-restore as a no-op instead of resetting the filter.
         viewModel.load(

@@ -52,6 +52,30 @@ class DecadeViewModel @Inject constructor(
 ) : AndroidViewModel(application) {
     private val watchedStatusRepository = WatchedStatusRepository(application)
 
+    private val _scopeEpoch = MutableStateFlow(0)
+    val scopeEpoch: StateFlow<Int> = _scopeEpoch.asStateFlow()
+
+    init {
+        BrowseRailCache.observeScopeChanges(viewModelScope) { resetForScopeChange() }
+    }
+
+    private fun resetForScopeChange() {
+        loadJob?.cancel()
+        loadGeneration += 1
+        currentDecadeStart = null
+        currentGenreId = null
+        currentScopeKey = null
+        _selectedGenreId.value = null
+        _hideWatched.value = AppPreferences.getHomeRailHideWatched(getApplication())
+        _browseGenres.value = emptyList()
+        _sections.value = emptyList()
+        _resolvedIds.value = emptyMap()
+        _pagingStates.value = emptyMap()
+        _isLoading.value = true
+        _error.value = null
+        _scopeEpoch.value = _scopeEpoch.value + 1
+    }
+
     private val _sections = MutableStateFlow<List<StudioSection>>(emptyList())
     val sections: StateFlow<List<StudioSection>> = _sections.asStateFlow()
 
@@ -161,6 +185,7 @@ class DecadeViewModel @Inject constructor(
     private val imdbResolveSemaphore = Semaphore(permits = 8)
 
     private var currentDecadeStart: Int? = null
+    private var currentScopeKey: String? = null
 
     // Genre chip filter: when non-null, rails re-run with the selected
     /**
@@ -225,11 +250,14 @@ class DecadeViewModel @Inject constructor(
         // The genre MUST be part of the comparison: a chip click re-enters
         // with the same decade but a new genre, and the old guard (decade
         // only) swallowed every click — the chips did nothing.
+        val scopeKey = BrowseRailCache.currentScopeKey()
         if (currentDecadeStart == decadeStart &&
             currentGenreId == genreId &&
+            currentScopeKey == scopeKey &&
             _sections.value.isNotEmpty() &&
             !refresh
         ) return
+        currentScopeKey = scopeKey
         currentDecadeStart = decadeStart
         currentGenreId = genreId
         _selectedGenreId.value = genreId
@@ -391,7 +419,9 @@ class DecadeViewModel @Inject constructor(
                 val existingSection = _sections.value.firstOrNull { it.title == title }
                 if (existingSection != null && page.items.isNotEmpty()) {
                     val mergedItems = (existingSection.items + page.items)
-                        .distinctBy { item -> item.item.id }
+                        .distinctBy { item ->
+                            "${item.mediaType.lowercase()}:${item.item.id}"
+                        }
 
                     val updatedSections = _sections.value.map { section ->
                         if (section.title == title) {

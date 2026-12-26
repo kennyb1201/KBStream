@@ -3350,16 +3350,20 @@ class TmdbRepository private constructor(context: Context) :
 
     suspend fun getCollection(collectionId: Int): TmdbCollectionDetail? {
         val detail = cachedCollectionRaw(collectionId) ?: return null
+        // One part per TMDB movie id: a repeated part is the same Lazy key and
+        // the same card identity twice, and the screen's keyed grid throws on
+        // it (Drilldowns A6).
+        val uniqueParts = detail.parts.distinctBy { it.id }
 
         // Kids Mode first: a kids profile never sees franchise pages whose
         // parts are rated above its ceiling (and the whole page drops when
         // no part survives).
         val kidsParts = if (kidsMaxAge() == null) {
-            detail.parts
+            uniqueParts
         } else {
-            kidsFilter(detail.parts) { it.id to "movie" }
+            kidsFilter(uniqueParts) { it.id to "movie" }
         }
-        if (kidsParts.isEmpty() && detail.parts.isNotEmpty()) {
+        if (kidsParts.isEmpty() && uniqueParts.isNotEmpty()) {
             return detail.copy(parts = emptyList())
         }
 
@@ -5732,7 +5736,10 @@ class TmdbRepository private constructor(context: Context) :
             },
             withNetworks = if (base.kind == "network" && isTv) base.id.toString() else null,
             withKeywords = if (base.kind == "keyword") base.id.toString() else null,
-            year = if (base.kind == "decade") base.id else null
+            // Decade + genre filters the whole decade, exactly like the
+            // unfiltered decade rail. Sending the bare start year silently
+            // narrowed every chip to one year (Drilldowns A2).
+            year = if (base.kind == "decade") decadeYearRange(base.id) else null
         )
 
         val rail = deepenDiscover(
@@ -7114,6 +7121,10 @@ class TmdbRepository private constructor(context: Context) :
         searchKeywordsPageOrNull(query)?.results
 
 
+    /** The inclusive year window for a decade start (1990 -> "1990-1999"). */
+    private fun decadeYearRange(decadeStart: Int): String =
+        "$decadeStart-${decadeStart + 9}"
+
     /**
      * One decade rail, single media type — movies and series stay separate
      * like the genre/keyword screens. Decades reuse the KB filter
@@ -7128,8 +7139,7 @@ class TmdbRepository private constructor(context: Context) :
         deepen: Boolean = true
     ): TagRailPage {
         if (apiKey.isBlank()) return TagRailPage(emptyList(), false)
-        val decadeEnd = decadeStart + 9
-        val yearRange = "$decadeStart-$decadeEnd"
+        val yearRange = decadeYearRange(decadeStart)
         val isTv = mediaType.equals("tv", ignoreCase = true)
 
         // TOP RATED sorts by vote COUNT ("most voted"): vote_average
@@ -7445,17 +7455,17 @@ class TmdbRepository private constructor(context: Context) :
         if (apiKey.isBlank()) return TagRailPage(emptyList(), false)
 
         val parts = title.split("·").map { it.trim() }
-        val mediaType = when (parts.getOrNull(0)?.uppercase()) {
-            "MOVIES" -> "movie"
-            "SERIES" -> "tv"
-            else -> return TagRailPage(emptyList(), false)
-        }
 
-        // ORIGINALS rails discover through the brand's network/company ids
-        // (what it made) instead of the watch provider (what is streaming).
-        // A company id discovers movies AND TV; a network id is TV-only.
+        // ORIGINALS rails carry their media type in the SECOND segment and the
+        // order in the third. Parsing the first segment as MOVIES/SERIES here
+        // rejected every ORIGINALS title before its branch could run
+        // (Drilldowns A3).
         if (parts.getOrNull(0)?.uppercase() == "ORIGINALS") {
-            val isMoviesRail = parts.getOrNull(1)?.uppercase() == "MOVIES"
+            val isMoviesRail = when (parts.getOrNull(1)?.uppercase()) {
+                "MOVIES" -> true
+                "SERIES" -> false
+                else -> return TagRailPage(emptyList(), false)
+            }
             // The third segment is the ORDER, and RECENT is the default: the
             // two-segment spelling this used to be called with still means the
             // newest-first originals rail. POPULAR and TOP RATED are the extra
@@ -7466,8 +7476,9 @@ class TmdbRepository private constructor(context: Context) :
                 "TOP RATED", "TOP_RATED" -> "TOP RATED"
                 else -> "RECENT"
             }
+            // A company id discovers movies AND TV; a network id is TV-only.
             val companyId = when {
-                isMoviesRail -> originalsCompanyId
+                isMoviesRail -> originalsCompanyId ?: networkOrCompanyId?.takeIf { networkIsCompany }
                 networkIsCompany -> networkOrCompanyId
                 else -> originalsCompanyId
             }
@@ -7475,7 +7486,9 @@ class TmdbRepository private constructor(context: Context) :
                 val railTitle = (if (isMoviesRail) "MOVIES" else "SERIES") + " \u00B7 " + chart
                 return getCompanyRailPage(companyId, railTitle, page, deepen)
             }
-            if (!networkIsCompany && networkOrCompanyId != null) {
+            // A network id only discovers series: a MOVIES originals rail drops
+            // honestly rather than borrowing the network's series catalog.
+            if (!isMoviesRail && !networkIsCompany && networkOrCompanyId != null) {
                 return getNetworkRailPage(
                     networkOrCompanyId,
                     "SERIES \u00B7 " + chart,
@@ -7485,6 +7498,12 @@ class TmdbRepository private constructor(context: Context) :
                 )
             }
             return TagRailPage(emptyList(), false)
+        }
+
+        val mediaType = when (parts.getOrNull(0)?.uppercase()) {
+            "MOVIES" -> "movie"
+            "SERIES" -> "tv"
+            else -> return TagRailPage(emptyList(), false)
         }
         val mode = when (parts.getOrNull(1)?.uppercase()) {
             "RECENT" -> "recent"

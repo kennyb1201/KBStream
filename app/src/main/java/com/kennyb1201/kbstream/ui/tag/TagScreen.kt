@@ -144,6 +144,7 @@ fun TagScreen(
     }
 
     val sectionsRaw by viewModel.sections.collectAsStateWithLifecycle()
+    val scopeEpoch by viewModel.scopeEpoch.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
     // Poster geometry for the loading skeleton, so the placeholders occupy
@@ -404,7 +405,7 @@ fun TagScreen(
         return landed
     }
 
-    LaunchedEffect(id, isKeyword) {
+    LaunchedEffect(id, isKeyword, scopeEpoch) {
         viewModel.load(id, isKeyword)
     }
 

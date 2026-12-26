@@ -4,6 +4,10 @@ import com.kennyb1201.kbstream.data.addon.AppContextHolder
 import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 
 /**
  * Browse pages a session remembers, for the Return trip.
@@ -135,6 +139,41 @@ internal object BrowseRailCache {
      */
     fun keyOf(vararg parts: Any?): String =
         parts.joinToString("|") { part -> part?.toString() ?: "-" }
+
+    /**
+     * The scope a retained drill-down ViewModel must match before its
+     * same-route guard may return early. Profile, kids ceiling, UI/browse
+     * language and metadata language are all part of it: a switch or edit in
+     * any one of them makes the old rails, badges, counts and filters stale.
+     */
+    internal fun currentScopeKey(): String = scopeKey(
+        "browse",
+        ProfileManager.activeProfile.value?.id,
+        ProfileManager.activeProfile.value?.kidsMaxAge,
+        AppContextHolder.appContext?.let { AppLanguage.uiLanguageTag(it) } ?: "en",
+        AppContextHolder.appContext?.let { AppLanguage.browseFilter(it) },
+        TmdbLanguage.railLanguageTag()
+    )
+
+    /**
+     * Runs [onChanged] whenever the active profile, its kids ceiling, or the
+     * app language scope changes while the owning ViewModel is alive.
+     */
+    internal fun observeScopeChanges(
+        scope: CoroutineScope,
+        onChanged: () -> Unit
+    ) {
+        scope.launch {
+            var lastScope = currentScopeKey()
+            combine(ProfileManager.activeProfile, AppLanguage.localeArrivals) { _, _ -> Unit }
+                .collect {
+                    val current = currentScopeKey()
+                    if (current == lastScope) return@collect
+                    lastScope = current
+                    onChanged()
+                }
+        }
+    }
 }
 
 /**

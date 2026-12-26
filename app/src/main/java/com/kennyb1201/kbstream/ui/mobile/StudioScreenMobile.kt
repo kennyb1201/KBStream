@@ -37,6 +37,7 @@ fun StudioScreenMobile(
     viewModel: StudioViewModel = hiltViewModel()
 ) {
     val sections by viewModel.sections.collectAsStateWithLifecycle()
+    val scopeEpoch by viewModel.scopeEpoch.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
     val watchedKeys by viewModel.watchedKeys.collectAsStateWithLifecycle()
@@ -54,7 +55,7 @@ fun StudioScreenMobile(
     // Re-pass the current chip selection, exactly as the TV page does, so the
     // view model's same-route guard treats a Back-restore as a no-op instead of
     // resetting the filter.
-    LaunchedEffect(id, isNetwork, providerId) {
+    LaunchedEffect(id, isNetwork, providerId, scopeEpoch) {
         viewModel.load(
             id,
             isNetwork,

@@ -206,12 +206,23 @@ fun KBFolderScreenMobile(
     val moreRailIds = remember(visibleRails, state.pagingStates) {
         visibleRails.mapNotNull { rail ->
             state.pagingStates[rail.sourceId]
-                ?.takeIf { it.hasMore && !it.isLoadingMore }
+                ?.takeIf { it.hasMore && !it.isLoadingMore && !it.loadFailed }
                 ?.let { rail.sourceId }
         }
     }
     val moreLoading = remember(visibleRails, state.pagingStates) {
         visibleRails.any { rail -> state.pagingStates[rail.sourceId]?.isLoadingMore == true }
+    }
+    val failedRailIds = remember(visibleRails, state.pagingStates) {
+        visibleRails.mapNotNull { rail ->
+            state.pagingStates[rail.sourceId]
+                ?.takeIf { it.loadFailed }
+                ?.let { rail.sourceId }
+        }
+    }
+    val moreEnd = remember(visibleRails, state.pagingStates, moreRailIds, moreLoading, failedRailIds) {
+        moreRailIds.isEmpty() && !moreLoading && failedRailIds.isEmpty() &&
+            visibleRails.any { rail -> state.pagingStates[rail.sourceId]?.isPaged == true }
     }
 
     // The page a Detail visit came back for: read once the folder's load has
@@ -435,6 +446,36 @@ fun KBFolderScreenMobile(
                                     com.kennyb1201.kbstream.ui.components.KBSpinner(
                                         modifier = Modifier,
                                         size = 22.dp
+                                    )
+                                }
+                            }
+                        } else if (failedRailIds.isNotEmpty()) {
+                            item(key = "more-failed", span = { GridItemSpan(maxLineSpan) }) {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    com.kennyb1201.kbstream.ui.home.RailTailIndicator(
+                                        tail = com.kennyb1201.kbstream.ui.home.RailPageTail.FAILED,
+                                        onRetry = {
+                                            failedRailIds.forEach(viewModel::loadMoreRail)
+                                        },
+                                        cardWidth = 180.dp,
+                                        cardHeight = 120.dp
+                                    )
+                                }
+                            }
+                        } else if (moreEnd) {
+                            item(key = "more-end", span = { GridItemSpan(maxLineSpan) }) {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    com.kennyb1201.kbstream.ui.home.RailTailIndicator(
+                                        tail = com.kennyb1201.kbstream.ui.home.RailPageTail.END,
+                                        onRetry = {},
+                                        cardWidth = 180.dp,
+                                        cardHeight = 120.dp
                                     )
                                 }
                             }

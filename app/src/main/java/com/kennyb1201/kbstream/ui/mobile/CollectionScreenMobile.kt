@@ -114,6 +114,7 @@ fun CollectionScreenMobile(
     viewModel: CollectionViewModel = hiltViewModel()
 ) {
     val collectionRaw by viewModel.collection.collectAsStateWithLifecycle()
+    val scopeEpoch by viewModel.scopeEpoch.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     // The header's text-free ranking (see fetchCollectionHeaderBackdropCached),
     // null until it resolves or when TMDB has nothing better than the primary.
@@ -193,7 +194,7 @@ fun CollectionScreenMobile(
     }
     var menuPart by remember { mutableStateOf<TmdbCollectionPart?>(null) }
 
-    LaunchedEffect(collectionId) {
+    LaunchedEffect(collectionId, scopeEpoch) {
         viewModel.load(collectionId)
         returnTarget = BrowseReturnFocus.consume(screenKey)
     }

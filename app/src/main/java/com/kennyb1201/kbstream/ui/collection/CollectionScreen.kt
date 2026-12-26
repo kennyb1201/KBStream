@@ -133,6 +133,7 @@ fun CollectionScreen(
     }
 
     val collectionRaw by viewModel.collection.collectAsStateWithLifecycle()
+    val scopeEpoch by viewModel.scopeEpoch.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     // The header's text-free ranking (see fetchCollectionHeaderBackdropCached),
     // null until it resolves or when TMDB has nothing better than the primary.
@@ -270,7 +271,7 @@ fun CollectionScreen(
         handFocusBack(lastPartFocusRequester)
     }
 
-    LaunchedEffect(collectionId) {
+    LaunchedEffect(collectionId, scopeEpoch) {
         viewModel.load(collectionId)
     }
 

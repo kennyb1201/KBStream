@@ -46,6 +46,9 @@ class TagViewModel @Inject constructor(
 ) : AndroidViewModel(application) {
     private val watchedStatusRepository = WatchedStatusRepository(application)
 
+    private val _scopeEpoch = MutableStateFlow(0)
+    val scopeEpoch: StateFlow<Int> = _scopeEpoch.asStateFlow()
+
     private val _sections = MutableStateFlow<List<StudioSection>>(emptyList())
     val sections: StateFlow<List<StudioSection>> = _sections.asStateFlow()
 
@@ -171,6 +174,29 @@ class TagViewModel @Inject constructor(
 
     private var currentId: Int? = null
     private var currentIsKeyword: Boolean = false
+    private var currentScopeKey: String? = null
+
+    init {
+        BrowseRailCache.observeScopeChanges(viewModelScope) { resetForScopeChange() }
+    }
+
+    private fun resetForScopeChange() {
+        loadJob?.cancel()
+        loadGeneration += 1
+        currentId = null
+        currentIsKeyword = false
+        currentScopeKey = null
+        _hideWatched.value = AppPreferences.getHomeRailHideWatched(getApplication())
+        _mediaFilter.value = TagMediaFilter.ALL
+        _minRating.value = null
+        _yearFilter.value = TagYearFilter.ALL
+        _sections.value = emptyList()
+        _resolvedIds.value = emptyMap()
+        _pagingStates.value = emptyMap()
+        _isLoading.value = true
+        _error.value = null
+        _scopeEpoch.value = _scopeEpoch.value + 1
+    }
 
     /**
      * The rail load in flight, if any. A genre or keyword screen's rails
@@ -216,6 +242,16 @@ class TagViewModel @Inject constructor(
         isKeyword: Boolean,
         refresh: Boolean = false
     ) {
+        val scopeKey = BrowseRailCache.currentScopeKey()
+        // Back from Detail is the same route and must keep the paginated tail
+        // and scroll position (Drilldowns A5).
+        if (currentId == id &&
+            currentIsKeyword == isKeyword &&
+            currentScopeKey == scopeKey &&
+            _sections.value.isNotEmpty() &&
+            !refresh
+        ) return
+        currentScopeKey = scopeKey
         currentId = id
         currentIsKeyword = isKeyword
 
@@ -361,7 +397,9 @@ class TagViewModel @Inject constructor(
                 val existingSection = _sections.value.firstOrNull { it.title == title }
                 if (existingSection != null && page.items.isNotEmpty()) {
                     val mergedItems = (existingSection.items + page.items)
-                        .distinctBy { item -> item.item.id }
+                        .distinctBy { item ->
+                            "${item.mediaType.lowercase()}:${item.item.id}"
+                        }
 
                     val updatedSections = _sections.value.map { section ->
                         if (section.title == title) {

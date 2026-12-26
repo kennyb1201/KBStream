@@ -4,6 +4,7 @@ import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.kennyb1201.kbstream.data.tmdb.BrowseRailCache
 import com.kennyb1201.kbstream.data.tmdb.TmdbCollectionDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbCollectionPart
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
@@ -61,6 +62,9 @@ class CollectionViewModel @Inject constructor(
     private val tmdbRepository: TmdbRepository
 ) : AndroidViewModel(application) {
     private val watchedStatusRepository = WatchedStatusRepository(application)
+
+    private val _scopeEpoch = MutableStateFlow(0)
+    val scopeEpoch: StateFlow<Int> = _scopeEpoch.asStateFlow()
 
     private val _collection = MutableStateFlow<TmdbCollectionDetail?>(null)
     val collection: StateFlow<TmdbCollectionDetail?> = _collection.asStateFlow()
@@ -182,6 +186,24 @@ class CollectionViewModel @Inject constructor(
     private val imdbResolveSemaphore = Semaphore(permits = 8)
 
     private var currentId: Int? = null
+    private var currentScopeKey: String? = null
+
+    init {
+        BrowseRailCache.observeScopeChanges(viewModelScope) { resetForScopeChange() }
+    }
+
+    private fun resetForScopeChange() {
+        loadGeneration += 1
+        currentId = null
+        currentScopeKey = null
+        _hideWatched.value = AppPreferences.getHomeRailHideWatched(getApplication())
+        _sort.value = AppPreferences.getCollectionSort(getApplication())
+        _collection.value = null
+        _resolvedIds.value = emptyMap()
+        _headerBackdropUrl.value = null
+        _isLoading.value = true
+        _scopeEpoch.value = _scopeEpoch.value + 1
+    }
 
     /**
      * Which load owns the state. This ViewModel is activity-scoped, so the
@@ -203,12 +225,15 @@ class CollectionViewModel @Inject constructor(
         "${mediaType.lowercase()}::$tmdbId"
 
     fun load(collectionId: Int) {
+        val scopeKey = BrowseRailCache.currentScopeKey()
         val isSameRoute =
             currentId == collectionId &&
+                currentScopeKey == scopeKey &&
                 _collection.value != null
 
         if (isSameRoute) return
 
+        currentScopeKey = scopeKey
         currentId = collectionId
         val generation = ++loadGeneration
 

@@ -130,6 +130,7 @@ fun CatalogGridScreenMobile(
     MobileTheme {
         val header by viewModel.catalogGridHeader.collectAsStateWithLifecycle()
         val paging by viewModel.catalogGridPaging.collectAsStateWithLifecycle()
+        val catalogGridEpoch by viewModel.catalogGridEpoch.collectAsStateWithLifecycle()
 
         // The raw half of the hidden-everything guard below: whether the pager
         // holds any title at all, whatever the filter then does with them.
@@ -193,7 +194,7 @@ fun CatalogGridScreenMobile(
         // while the rail list is still landing, and gives up once the list has
         // been still for CATALOG_GRID_OPEN_SETTLE_MS without this catalog in it
         // - or at the CATALOG_GRID_OPEN_MAX_MS ceiling.
-        LaunchedEffect(title, addonName, catalogId, type, pinSource, pinId) {
+        LaunchedEffect(title, addonName, catalogId, type, pinSource, pinId, catalogGridEpoch) {
             if (pinSource != null && pinId != null) {
                 viewModel.openPinnedListInGrid(title, pinSource, pinId)
                 return@LaunchedEffect

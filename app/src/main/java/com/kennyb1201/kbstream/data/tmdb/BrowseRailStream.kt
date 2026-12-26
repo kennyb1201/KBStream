@@ -83,10 +83,13 @@ internal suspend fun streamBrowseSections(
     onSection: (suspend (index: Int, section: StudioSection) -> Unit)? = null,
     load: suspend (title: String, deepen: Boolean) -> TagRailPage
 ): List<StudioSection> = coroutineScope {
-    val slots = arrayOfNulls<StudioSection>(titles.size)
+    // Title is the screen's Lazy key and paging-state key, so duplicate titles
+    // are deduped BEFORE anything is published (Drilldowns A6).
+    val railTitles = titles.distinct()
+    val slots = arrayOfNulls<StudioSection>(railTitles.size)
 
     if (onSection == null) {
-        titles.mapIndexed { index, title ->
+        railTitles.mapIndexed { index, title ->
             async {
                 val page = load(title, true)
                 if (page.items.isNotEmpty()) {
@@ -100,7 +103,7 @@ internal suspend fun streamBrowseSections(
     // Ordering - publish in rail order, not completion order, and let the
     // deepening pass grow a rail the page already has - lives in
     // OrderedRailPublisher, shared with the KB folder screen's rail fan-out.
-    val publisher = OrderedRailPublisher(titles.size, onSection)
+    val publisher = OrderedRailPublisher(railTitles.size, onSection)
 
     // How many rails failed outright (see [TagRailPage.failed]). Counted here
     // because this is the only layer that knows how many rails the page asked
@@ -109,7 +112,7 @@ internal suspend fun streamBrowseSections(
     // outage from an empty category.
     val failedRails = AtomicInteger(0)
 
-    titles.mapIndexed { index, title ->
+    railTitles.mapIndexed { index, title ->
         async {
             // A failure in the fast path is not a failure of the rail: the
             // deepening loader below runs the same request and reports the
@@ -175,10 +178,10 @@ internal suspend fun streamBrowseSections(
     // and the screens' error branch (the one with the retry on it) could not
     // be reached by the failure path at all. Every caller of this function is
     // a browse screen that renders that branch.
-    if (finished.isEmpty() && titles.isNotEmpty() && failedRails.get() >= titles.size) {
+    if (finished.isEmpty() && railTitles.isNotEmpty() && failedRails.get() >= railTitles.size) {
         throw BrowseRailsUnavailableException(
             failedRails = failedRails.get(),
-            railCount = titles.size
+            railCount = railTitles.size
         )
     }
 

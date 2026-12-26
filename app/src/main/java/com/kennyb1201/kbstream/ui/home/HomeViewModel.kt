@@ -10637,6 +10637,15 @@ Log.d(
     val catalogGridHeader: StateFlow<CatalogGridHeader?> =
         _catalogGridHeader.asStateFlow()
 
+    /**
+     * Bumped when a Home rail rebuild settles. CatalogGrid collects this and
+     * re-runs its open effect: a rebuild closes the grid's pager, so without
+     * the tick the screen stayed on its skeleton forever (Drilldowns A1).
+     */
+    private val _catalogGridEpoch = MutableStateFlow(0)
+
+    val catalogGridEpoch: StateFlow<Int> = _catalogGridEpoch.asStateFlow()
+
     // The open grid's pages, or null when no grid is open. Paging 3 owns the
     // offset bookkeeping, de-dupe and end-of-list detection that this class
     // used to spell out as items/isLoadingMore/hasMore/error, and the screen
@@ -21066,6 +21075,10 @@ private suspend fun calculateEpisodesRemaining(
             if (buildEpochAtStart == railBuildEpoch) {
                 _isLoading.value =
                     false
+                // The rebuild dropped any open CatalogGrid (see closeCatalogGrid
+                // in the build body). Tell the grid screens the rebuild settled
+                // so they repaint from the fresh rails or exit Home honestly.
+                _catalogGridEpoch.value = _catalogGridEpoch.value + 1
             }
         }
     }

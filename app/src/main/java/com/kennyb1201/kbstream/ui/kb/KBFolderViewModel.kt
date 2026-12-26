@@ -19,6 +19,7 @@ import com.kennyb1201.kbstream.data.kb.KBRail
 import com.kennyb1201.kbstream.data.kb.kbMostVotedSort
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.sync.ProfileManager
+import com.kennyb1201.kbstream.data.tmdb.BrowseRailCache
 import com.kennyb1201.kbstream.data.tmdb.HeroArtwork
 import com.kennyb1201.kbstream.data.tmdb.TmdbDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbDiscoverItem
@@ -61,7 +62,13 @@ import javax.inject.Inject
 /** Per-rail load-more state, mirroring StudioScreen's paging model. */
 data class KBRailPagingState(
     val hasMore: Boolean = false,
-    val isLoadingMore: Boolean = false
+    val isLoadingMore: Boolean = false,
+    // A load-more that did not land stops the automatic sentinel (otherwise
+    // the next composition re-fires it in a loop) and paints a retry tail.
+    val loadFailed: Boolean = false,
+    // True for a TMDB-backed rail (discover/list), i.e. one that pages. Fixed
+    // single-page sources do not paint an end-of-list tail.
+    val isPaged: Boolean = false
 )
 
 /**
@@ -509,6 +516,9 @@ class KBFolderViewModel @Inject constructor(
     private val tmdbRailSources = mutableMapOf<String, TmdbRailPageSource>()
     private var currentFolderId: String? = null
 
+    /** The profile/language/kids-ceiling scope [load] built the current rails under. */
+    private var loadedScopeKey: String? = null
+
     /**
      * The folder load currently in flight, if any.
      *
@@ -604,7 +614,11 @@ class KBFolderViewModel @Inject constructor(
      * where only the folder id is persisted), then load it.
      */
     fun loadById(folderId: String) {
-        if (_state.value.folder?.id == folderId && !_state.value.isLoading) return
+        val scopeKey = BrowseRailCache.currentScopeKey()
+        if (_state.value.folder?.id == folderId &&
+            !_state.value.isLoading &&
+            loadedScopeKey == scopeKey
+        ) return
         viewModelScope.launch {
             val folder = runCatchingCancellable { repository.findFolder(folderId) }.getOrNull()
             if (folder == null) {
@@ -613,7 +627,13 @@ class KBFolderViewModel @Inject constructor(
                     error = "Couldn't find this collection."
                 )
             } else {
-                load(folder, folder.showAllTab)
+                // Re-entry after a same-profile ceiling or language change must
+                // re-gate the folder, not answer with the old scope's rails.
+                load(
+                    folder,
+                    folder.showAllTab,
+                    force = loadedScopeKey != null && loadedScopeKey != scopeKey
+                )
             }
         }
     }
@@ -644,10 +664,14 @@ class KBFolderViewModel @Inject constructor(
 
     fun load(folder: KBFolder, showAllTab: Boolean, force: Boolean = false) {
         val folderKey = folder.id ?: folder.title
-        val isSameRoute = currentFolderId == folderKey && _state.value.folder === folder
+        val scopeKey = BrowseRailCache.currentScopeKey()
+        val isSameRoute = currentFolderId == folderKey &&
+            _state.value.folder === folder &&
+            loadedScopeKey == scopeKey
         if (!force && isSameRoute && !_state.value.isLoading) return
 
         currentFolderId = folderKey
+        loadedScopeKey = scopeKey
         // Read the stored pin BEFORE the first publish: the screen reads
         // gridOverrideActive on its first frame, so a pin restored after the
         // rails landed would draw the rails layout and then flip to the grid.
@@ -728,7 +752,8 @@ class KBFolderViewModel @Inject constructor(
                 (
                     rail.sourceId to KBRailPagingState(
                         hasMore = tmdbRailSources.containsKey(rail.sourceId) &&
-                            rail.items.size >= PAGE_SIZE
+                            rail.items.size >= PAGE_SIZE,
+                        isPaged = tmdbRailSources.containsKey(rail.sourceId)
                     )
                     )
         )
@@ -786,7 +811,7 @@ class KBFolderViewModel @Inject constructor(
 
         _state.value = _state.value.copy(
             pagingStates = _state.value.pagingStates +
-                (railId to paging.copy(isLoadingMore = true))
+                (railId to paging.copy(isLoadingMore = true, loadFailed = false))
         )
 
         // Captured, and checked before every write: load()/loadById() bump
@@ -834,7 +859,11 @@ class KBFolderViewModel @Inject constructor(
                 if (generation == loadGeneration) {
                     _state.value = _state.value.copy(
                         pagingStates = _state.value.pagingStates +
-                            (railId to KBRailPagingState(hasMore = true))
+                            (railId to KBRailPagingState(
+                                hasMore = true,
+                                loadFailed = true,
+                                isPaged = true
+                            ))
                     )
                 }
                 return@launch
@@ -853,14 +882,19 @@ class KBFolderViewModel @Inject constructor(
                             // (Tag/Studio/Decade all do this): an overlapping
                             // source page would otherwise put duplicate keys in
                             // a keyed rail, which throws at composition.
-                            items = (rail.items + newItems).distinctBy { it.id }
+                            items = (rail.items + newItems).distinctBy {
+                                "${it.type.lowercase()}:${it.id}"
+                            }
                         )
                     } else {
                         rail
                     }
                 },
                 pagingStates = _state.value.pagingStates +
-                    (railId to KBRailPagingState(hasMore = hasMore))
+                    (railId to KBRailPagingState(
+                        hasMore = hasMore,
+                        isPaged = true
+                    ))
             )
 
             resolveAndPreload(
@@ -1260,6 +1294,7 @@ class KBFolderViewModel @Inject constructor(
         heroResolveJob?.cancel()
         tmdbRailSources.clear()
         currentFolderId = null
+        loadedScopeKey = null
         // Cleared in memory only: the pin belongs to the profile being left, so
         // the next load reads the incoming profile's own value (see [load]).
         gridOverrideFolderId = null

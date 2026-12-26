@@ -51,6 +51,7 @@ fun TagScreenMobile(
     viewModel: TagViewModel = hiltViewModel()
 ) {
     val sections by viewModel.sections.collectAsStateWithLifecycle()
+    val scopeEpoch by viewModel.scopeEpoch.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
     val watchedKeys by viewModel.watchedKeys.collectAsStateWithLifecycle()
@@ -66,7 +67,7 @@ fun TagScreenMobile(
         applyTagCrossFilters(sections, mediaFilter, minRating, yearFilter)
     }
 
-    LaunchedEffect(id, isKeyword) {
+    LaunchedEffect(id, isKeyword, scopeEpoch) {
         viewModel.load(id, isKeyword)
     }
 

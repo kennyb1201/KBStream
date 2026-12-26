@@ -97,6 +97,15 @@ class KBContentLoader @Inject constructor(
             val sources = dedupeSources(
                 folder.sources.ifEmpty { folder.catalogSources.map { it.toSource() } }
             )
+            // Rail source ids are Lazy keys on both layouts. Exports can carry
+            // two distinct sources that share an explicit id; keep both rails
+            // and give the later one a unique id so composition cannot throw
+            // (Drilldowns A6).
+            val usedRailIds = HashSet<String>()
+            val sourceRailIds = sources.mapIndexed { index, source ->
+                val base = source.id ?: "${folder.id}:$index"
+                if (usedRailIds.add(base)) base else "$base#$index"
+            }
 
             supervisorScope {
                 val rails = arrayOfNulls<KBRail>(sources.size)
@@ -117,12 +126,17 @@ class KBContentLoader @Inject constructor(
                             } else {
                                 KBSourceOutcome.LOADED
                             }
+                        // One card per (type, id) before publish: repeated
+                        // source answers and multi-role credits would otherwise
+                        // repeat a keyed tile (Drilldowns A6), while keeping a
+                        // same-id movie/series pair distinct.
                         val items = filterByHomeAvailability(answer.items)
+                            .distinctBy { "${it.type.lowercase()}:${it.id}" }
                         if (items.isEmpty()) {
                             publisher?.report(index, null)
                         } else {
                             val rail = KBRail(
-                                sourceId = source.id ?: "${folder.id}:$index",
+                                sourceId = sourceRailIds[index],
                                 title = railTitleFor(source, folder.title),
                                 providerLabel = source.providerLabel(),
                                 items = items

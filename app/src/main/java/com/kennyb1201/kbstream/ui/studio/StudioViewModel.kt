@@ -51,6 +51,9 @@ class StudioViewModel @Inject constructor(
 ) : AndroidViewModel(application) {
     private val watchedStatusRepository = WatchedStatusRepository(application)
 
+    private val _scopeEpoch = MutableStateFlow(0)
+    val scopeEpoch: StateFlow<Int> = _scopeEpoch.asStateFlow()
+
     private val _sections = MutableStateFlow<List<StudioSection>>(emptyList())
     val sections: StateFlow<List<StudioSection>> = _sections.asStateFlow()
 
@@ -175,7 +178,38 @@ class StudioViewModel @Inject constructor(
     private val imdbResolveSemaphore = Semaphore(permits = 8)
 
     private var currentId: Int? = null
+    private var currentScopeKey: String? = null
     private var currentIsNetwork: Boolean = false
+
+    init {
+        BrowseRailCache.observeScopeChanges(viewModelScope) { resetForScopeChange() }
+    }
+
+    private fun resetForScopeChange() {
+        loadJob?.cancel()
+        loadGeneration += 1
+        currentId = null
+        currentScopeKey = null
+        currentIsNetwork = false
+        currentProviderId = null
+        currentNetworkOrCompanyId = null
+        currentNetworkIsCompany = false
+        currentOriginalsCompanyId = null
+        currentName = null
+        currentGenreId = null
+        currentRouteKey = null
+        _selectedGenreId.value = null
+        _hideWatched.value = AppPreferences.getHomeRailHideWatched(getApplication())
+        _browseGenres.value = emptyList()
+        _sections.value = emptyList()
+        _resolvedIds.value = emptyMap()
+        _pagingStates.value = emptyMap()
+        _logoUrls.value = emptyList()
+        _companyInfo.value = null
+        _isLoading.value = true
+        _error.value = null
+        _scopeEpoch.value = _scopeEpoch.value + 1
+    }
     private var currentProviderId: Int? = null
     private var currentNetworkOrCompanyId: Int? = null
     private var currentNetworkIsCompany: Boolean = false
@@ -291,6 +325,7 @@ class StudioViewModel @Inject constructor(
         // this session's cached entry for the route and replaces it.
         refresh: Boolean = false
     ) {
+        val scopeKey = BrowseRailCache.currentScopeKey()
         val isSameRoute =
             currentId == id &&
             currentIsNetwork == isNetwork &&
@@ -299,6 +334,7 @@ class StudioViewModel @Inject constructor(
             currentOriginalsCompanyId == originalsCompanyId &&
             currentName == name &&
             currentGenreId == genreId &&
+            currentScopeKey == scopeKey &&
             _sections.value.isNotEmpty()
 
         if (isSameRoute && !refresh) return
@@ -326,6 +362,7 @@ class StudioViewModel @Inject constructor(
         }
         currentRouteKey = routeKeyForCache
 
+        currentScopeKey = scopeKey
         currentId = id
         currentIsNetwork = isNetwork
         currentProviderId = providerId
@@ -598,7 +635,9 @@ class StudioViewModel @Inject constructor(
                 val existingSection = _sections.value.firstOrNull { it.title == title }
                 if (existingSection != null) {
                     val mergedItems = (existingSection.items + page.items)
-                        .distinctBy { item -> item.item.id }
+                        .distinctBy { item ->
+                            "${item.mediaType.lowercase()}:${item.item.id}"
+                        }
 
                     val updatedSections = _sections.value.map { section ->
                         if (section.title == title) {

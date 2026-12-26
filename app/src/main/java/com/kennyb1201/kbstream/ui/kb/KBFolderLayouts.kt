@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -61,6 +62,7 @@ import com.kennyb1201.kbstream.ui.components.KBSkeletonGrid
 import com.kennyb1201.kbstream.ui.components.KBSkeletonRailStack
 import com.kennyb1201.kbstream.ui.components.posterEdgeShape
 import com.kennyb1201.kbstream.ui.components.InfiniteScrollEffect
+import com.kennyb1201.kbstream.ui.components.InfiniteScrollGridEffect
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.KB_STATUS_ICON_EMPTY
 import com.kennyb1201.kbstream.ui.components.GlobalPosterCard
@@ -74,6 +76,8 @@ import com.kennyb1201.kbstream.ui.components.imageOverridePosterUrl
 import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
 import com.kennyb1201.kbstream.ui.components.rememberImageOverridePaths
 import com.kennyb1201.kbstream.ui.home.HomeHeroArtwork
+import com.kennyb1201.kbstream.ui.home.RailPageTail
+import com.kennyb1201.kbstream.ui.home.RailTailIndicator
 import com.kennyb1201.kbstream.ui.search.successorIndexAfter
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.ui.theme.KBAccent
@@ -647,6 +651,14 @@ private fun FolderRailPageHandler(
             runCatching { listState.scrollToItem(index) }
         }
     }
+    val paging = viewModel.state.collectAsStateWithLifecycle().value
+        .pagingStates[rail.sourceId]
+    val railTail = when {
+        paging?.isLoadingMore == true -> RailPageTail.LOADING
+        paging?.loadFailed == true -> RailPageTail.FAILED
+        paging?.isPaged == true && paging?.hasMore == false -> RailPageTail.END
+        else -> null
+    }
     RailRow(
         state = listState,
         // Vertical room for the focus glow, inside the row's own clips-to-
@@ -723,6 +735,24 @@ private fun FolderRailPageHandler(
                 entryFocusRequester = railContext.entryFocusRequester
             )
         }
+        if (railTail != null) {
+            item(key = "rail_tail:${rail.sourceId}") {
+                RailTailIndicator(
+                    tail = railTail,
+                    onRetry = { viewModel.loadMoreRail(rail.sourceId) },
+                    cardWidth = if (railContext.showLandscapeCards) {
+                        FolderLandscapeWidth
+                    } else {
+                        FolderPosterWidth
+                    },
+                    cardHeight = if (railContext.showLandscapeCards) {
+                        FolderLandscapeHeight
+                    } else {
+                        FolderPosterHeight
+                    }
+                )
+            }
+        }
     }
 
     // The paging state the sentinel's own throttling depends on. Left at its
@@ -731,12 +761,10 @@ private fun FolderRailPageHandler(
     // marked the rail exhausted, where the only thing absorbing the calls was
     // the VM's own guard. Tag/Studio/Decade pass both through their
     // Infinite*RailHandler wrappers; this is the same call.
-    val paging = viewModel.state.collectAsStateWithLifecycle().value
-        .pagingStates[rail.sourceId]
     InfiniteScrollEffect(
         listState = listState,
         itemCount = rail.items.size,
-        hasMore = paging?.hasMore ?: true,
+        hasMore = (paging?.hasMore ?: true) && paging?.loadFailed != true,
         isLoadingMore = paging?.isLoadingMore == true,
         onLoadMore = { viewModel.loadMoreRail(rail.sourceId) }
     )
@@ -1134,6 +1162,13 @@ private fun RowsLayout(
                                     runCatching { rowState.scrollToItem(index) }
                                 }
                             }
+                            val paging = state.pagingStates[rail.sourceId]
+                            val railTail = when {
+                                paging?.isLoadingMore == true -> RailPageTail.LOADING
+                                paging?.loadFailed == true -> RailPageTail.FAILED
+                                paging?.isPaged == true && paging?.hasMore == false -> RailPageTail.END
+                                else -> null
+                            }
                             RailRow(
                                 state = rowState,
                                 // Same vertical room as the paged rail above:
@@ -1212,7 +1247,32 @@ private fun RowsLayout(
                                         entryFocusRequester = entryFocusRequester
                                     )
                                 }
+                                if (railTail != null) {
+                                    item(key = "rail_tail:${rail.sourceId}") {
+                                        RailTailIndicator(
+                                            tail = railTail,
+                                            onRetry = { viewModel.loadMoreRail(rail.sourceId) },
+                                            cardWidth = if (showLandscapeCards) {
+                                                FolderLandscapeWidth
+                                            } else {
+                                                FolderPosterWidth
+                                            },
+                                            cardHeight = if (showLandscapeCards) {
+                                                FolderLandscapeHeight
+                                            } else {
+                                                FolderPosterHeight
+                                            }
+                                        )
+                                    }
+                                }
                             }
+                            InfiniteScrollEffect(
+                                listState = rowState,
+                                itemCount = rail.items.size,
+                                hasMore = (paging?.hasMore == true) && paging?.loadFailed != true,
+                                isLoadingMore = paging?.isLoadingMore == true,
+                                onLoadMore = { viewModel.loadMoreRail(rail.sourceId) }
+                            )
                         }
                     }
                 }
@@ -1227,6 +1287,7 @@ private fun RowsLayout(
 
 @Composable
 private fun GridLayout(
+    viewModel: KBFolderViewModel,
     state: KBFolderViewModel.UiState,
     resolvedIds: Map<String, String>,
     selectedSourceId: String?,
@@ -1285,6 +1346,36 @@ private fun GridLayout(
         val gridItems = remember(gridRails) {
             val seen = mutableSetOf<String>()
             gridRails.flatMap { it.items }.filter { seen.add(kbFolderCardKey(it)) }
+        }
+        // The flattened grid has one scrollbar, so its sentinel pages every
+        // drawn rail at once - the same rule KBFolderScreenMobile uses. Failed
+        // rails stop the automatic sentinel and paint the retry tail instead.
+        val gridMoreRailIds = remember(gridRails, state.pagingStates) {
+            gridRails.mapNotNull { rail ->
+                state.pagingStates[rail.sourceId]
+                    ?.takeIf { it.hasMore && !it.isLoadingMore && !it.loadFailed }
+                    ?.let { rail.sourceId }
+            }
+        }
+        val gridFailedRailIds = remember(gridRails, state.pagingStates) {
+            gridRails.mapNotNull { rail ->
+                state.pagingStates[rail.sourceId]
+                    ?.takeIf { it.loadFailed }
+                    ?.let { rail.sourceId }
+            }
+        }
+        val gridLoadingMore = remember(gridRails, state.pagingStates) {
+            gridRails.any { rail ->
+                state.pagingStates[rail.sourceId]?.isLoadingMore == true
+            }
+        }
+        val gridTail = when {
+            gridLoadingMore -> RailPageTail.LOADING
+            gridFailedRailIds.isNotEmpty() -> RailPageTail.FAILED
+            gridMoreRailIds.isEmpty() && gridRails.any { rail ->
+                state.pagingStates[rail.sourceId]?.isPaged == true
+            } -> RailPageTail.END
+            else -> null
         }
 
         // The poster/landscape choice is a SYNCED pref, so the grid's read goes
@@ -1472,7 +1563,44 @@ private fun GridLayout(
                             )
                         }
                     }
+                    if (gridTail != null) {
+                        item(
+                            key = "grid_tail",
+                            span = { GridItemSpan(maxLineSpan) }
+                        ) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                RailTailIndicator(
+                                    tail = gridTail,
+                                    onRetry = {
+                                        gridFailedRailIds.forEach(viewModel::loadMoreRail)
+                                    },
+                                    cardWidth = if (gridLandscape) {
+                                        FolderLandscapeWidth
+                                    } else {
+                                        FolderPosterWidth
+                                    },
+                                    cardHeight = if (gridLandscape) {
+                                        FolderLandscapeHeight
+                                    } else {
+                                        FolderPosterHeight
+                                    }
+                                )
+                            }
+                        }
+                    }
                 }
+                InfiniteScrollGridEffect(
+                    gridState = gridState,
+                    itemCount = gridItems.size,
+                    hasMore = gridMoreRailIds.isNotEmpty(),
+                    isLoadingMore = gridLoadingMore,
+                    onLoadMore = {
+                        gridMoreRailIds.forEach(viewModel::loadMoreRail)
+                    }
+                )
             }
         }
     }
@@ -1530,7 +1658,7 @@ internal fun KBFolderBody(
 
         KBLayoutModes.Mode.GRID ->
             GridLayout(
-                state, resolvedIds, selectedSourceId, watchedKeys,
+                viewModel, state, resolvedIds, selectedSourceId, watchedKeys,
                 partialWatchedKeys, onSelectSource, browseReturnKey, gridState,
                 focusRegistry, returnTarget, returnFocusRequester, onOpenItem,
                 onLongPressItem, onRetryFolder, entryFocusRequester
