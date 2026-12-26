@@ -60,7 +60,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -1332,6 +1334,8 @@ fun DetailScreenMobile(
         // ---- long-press subjects ----
         var episodeMenu by remember { mutableStateOf<EpisodeMenuTarget?>(null) }
         var seasonMenu by remember { mutableStateOf<SeasonMenuTarget?>(null) }
+        var markAnnouncement by remember { mutableStateOf<String?>(null) }
+        var markAnnouncementSerial by remember { mutableStateOf(0) }
         // A Ratings long-press in an unloaded season waits for that season's
         // listing here, then opens the menu for the exact cell pressed.
         var ratingsPendingMenu by remember(type, id) {
@@ -2055,6 +2059,20 @@ fun DetailScreenMobile(
                 .fillMaxSize()
                 .background(KBVoid)
         ) {
+            // TalkBack episode mark announces the new watched state from the
+            // existing watched/unwatched label without moving scroll or focus.
+            markAnnouncement?.let { announcement ->
+                key(markAnnouncementSerial) {
+                    Box(
+                        modifier = Modifier
+                            .size(1.dp)
+                            .semantics {
+                                liveRegion = LiveRegionMode.Polite
+                                contentDescription = announcement
+                            }
+                    )
+                }
+            }
             if (meta == null && tmdbDetail == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     if (isLoading) {
@@ -3223,7 +3241,11 @@ fun DetailScreenMobile(
                                         season = currentSeason,
                                         episode = episode.episodeNumber,
                                         streamId = episode.streamId,
-                                        isWatched = visual.isWatched
+                                        isWatched = visual.isWatched,
+                                        onSemanticsMark = { _, _, _, announcement ->
+                                            markAnnouncementSerial += 1
+                                            markAnnouncement = announcement
+                                        }
                                     ) + com.kennyb1201.kbstream.ui.detail.episodePlayManuallySemantics(
                                         context = context,
                                         onClick = episodeClick
@@ -3291,7 +3313,11 @@ fun DetailScreenMobile(
                                     season = currentSeason,
                                     episode = episode.episodeNumber,
                                     streamId = episode.streamId,
-                                    isWatched = visual.isWatched
+                                    isWatched = visual.isWatched,
+                                    onSemanticsMark = { _, _, _, announcement ->
+                                        markAnnouncementSerial += 1
+                                        markAnnouncement = announcement
+                                    }
                                 ) + com.kennyb1201.kbstream.ui.detail.episodePlayManuallySemantics(
                                     context = context,
                                     onClick = listEpisodeClick

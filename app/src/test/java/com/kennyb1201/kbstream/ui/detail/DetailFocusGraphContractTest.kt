@@ -454,6 +454,123 @@ class DetailFocusGraphContractTest {
         )
     }
 
+    // --- F10: episode mark/unmark focus return ----------------------------
+
+    @Test
+    fun `both auto-scroll effects and the derived reclaim carry the mark-return gate`() {
+        assertTrue(
+            "the suppression gate is one named function read by every steering path",
+            detail.contains(
+                "fun markReturnSteeringSuppressed(): Boolean = markReturnPending != null"
+            )
+        )
+        val firstScroll = detail.substringAfter(
+            "LaunchedEffect( type, effectiveSeason, episodesLoading, targetEpisodeIndex, userManuallyChangedSeason ) {"
+        ).substringBefore(
+            "LaunchedEffect( type, effectiveSeason, episodesLoading, episodes, targetEpisodeIndex, userManuallyChangedSeason ) {"
+        )
+        assertTrue(
+            "the resume-target auto-scroll effect must not steer during a pending mark return",
+            firstScroll.contains("!markReturnSteeringSuppressed() &&")
+        )
+        val secondScroll = detail.substringAfter(
+            "LaunchedEffect( type, effectiveSeason, episodesLoading, episodes, targetEpisodeIndex, userManuallyChangedSeason ) {"
+        ).substringBefore("fun seasonChipIndex(")
+        assertTrue(
+            "the manual-season auto-scroll effect must not steer during a pending mark return",
+            secondScroll.contains("!markReturnSteeringSuppressed() &&")
+        )
+        val reclaim = detail.substringAfter("suspend fun focusEpisodeCard(): Boolean {")
+            .substringBefore("private suspend fun")
+        assertTrue(
+            "the derived reclaim target must not steer during a pending mark return",
+            reclaim.startsWith("if (markReturnSteeringSuppressed()) return false") ||
+                reclaim.contains("if (markReturnSteeringSuppressed()) return false")
+        )
+        assertEquals(
+            "both auto-scroll gates are present, not just one",
+            2,
+            Regex("!markReturnSteeringSuppressed\\(\\) &&").findAll(detail).count()
+        )
+    }
+
+    @Test
+    fun `a mark action pins the pressed season and captured card identity`() {
+        val episodeMenu = normalized(stripComments(read("DetailEpisodeMenu.kt")))
+        assertTrue(
+            "all four episode mark rows announce the mark window before marking",
+            Regex("onMarkAction\\(\\)").findAll(episodeMenu).count() >= 4
+        )
+        assertTrue(
+            "the episode mark pins selectedSeason to the pressed card's season instead of letting resume republication re-derive season 1",
+            detail.contains("selectedSeason = target.season") &&
+                detail.contains("season = target.season") &&
+                detail.contains("episode = target.episode") &&
+                detail.contains("streamId = target.streamId")
+        )
+        assertTrue(
+            "the season-chip menu twin pins the chip's season too",
+            detail.contains("selectedSeason = target.seasonNumber") &&
+                detail.contains("kind = DetailMarkReturnKind.SEASON_CHIP") &&
+                detail.contains("beginSeasonMarkReturn(selected)")
+        )
+        assertTrue(
+            "card requesters are unfiled on dispose and title-change clearing stays",
+            detail.contains("DisposableEffect(slot, focusRequester)") &&
+                detail.contains("episodeFocusRequesters.remove(slot)") &&
+                detail.contains("seasonFocusRequesters.remove(season)") &&
+                detail.contains("episodeFocusRequesters.clear()") &&
+                detail.contains("seasonFocusRequesters.clear()")
+        )
+        assertTrue(
+            "the hand-back resolver falls back to scrolling the pinned index when a live requester is dead",
+            driver.contains("dead-requester fallback") &&
+                driver.contains("handBack.scrollFallback") &&
+                driver.contains("handBack.traceContext()") &&
+                detail.contains("handFocusBack.recordPinned(")
+        )
+    }
+
+    @Test
+    fun `mark return timeout release traces and TalkBack no-steer are bounded and announced`() {
+        assertEquals(
+            "the timeout is a named bounded constant, not an infinite wait",
+            2_500L,
+            DETAIL_MARK_RETURN_TIMEOUT_MS
+        )
+        assertEquals(
+            "settled is the release when a quiet window finishes before the timeout",
+            DetailMarkReturnReleaseReason.SETTLED,
+            detailMarkReturnReleaseReason(1_000L, 350L)
+        )
+        assertEquals(
+            "timeout is the release when the bounded budget is reached",
+            DetailMarkReturnReleaseReason.TIMEOUT,
+            detailMarkReturnReleaseReason(2_300L, 350L)
+        )
+        assertTrue(
+            "the release reason names settled, timeout and user-input in the trace",
+            detail.contains("reason=\${reason.trace}") &&
+                detail.contains("DetailMarkReturnReleaseReason.USER_INPUT.trace") &&
+                listOf("settled", "timeout", "user-input")
+                    .all { DetailMarkReturnReleaseReason.values().any { reason -> reason.trace == it } }
+        )
+        assertTrue(
+            "a D-pad press during the pending window cancels the return immediately",
+            detail.contains("isDetailMarkCancelKey(event.key)") &&
+                detail.contains("markReturnPending = null")
+        )
+        assertTrue(
+            "TalkBack marks through the semantics helper without focusing or scrolling and uses the existing watched labels",
+            detail.contains("liveRegion = LiveRegionMode.Polite") &&
+                detail.contains("beginSemanticsMarkNoSteer(") &&
+                detail.contains("markAnnouncement = announcement") &&
+                normalized(stripComments(read("DetailEpisodeMenu.kt"))).contains(
+                    "onSemanticsMark?.invoke(season, episode, streamId, announcement)"
+                )
+        )
+    }
+
     // --- F9: the abandoned hand-back --------------------------------------
 
     @Test

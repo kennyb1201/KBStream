@@ -82,17 +82,24 @@ internal fun episodeRowSemanticsActions(
     season: Int,
     episode: Int,
     streamId: String,
-    isWatched: Boolean
+    isWatched: Boolean,
+    onSemanticsMark: ((Int, Int, String, String) -> Unit)? = null
 ): List<KBCustomAction> = listOf(
-    KBCustomAction(
-        label = context.getString(
-            if (isWatched) R.string.detail_mark_as_unwatched else R.string.detail_mark_as_watched
-        )
-    ) {
-        if (isWatched) {
-            viewModel.markEpisodeUnwatched(season, episode)
-        } else {
-            viewModel.markEpisodeWatched(season, episode, streamId)
+    run {
+        val watchedLabel = context.getString(R.string.detail_mark_as_watched)
+        val unwatchedLabel = context.getString(R.string.detail_mark_as_unwatched)
+        // TalkBack marks in place: no scroll, no season change and no focus
+        // move. The live region announces the new state using the existing
+        // watched/unwatched label that the card already carries.
+        val actionLabel = if (isWatched) unwatchedLabel else watchedLabel
+        val announcement = if (isWatched) watchedLabel else unwatchedLabel
+        KBCustomAction(label = actionLabel) {
+            onSemanticsMark?.invoke(season, episode, streamId, announcement)
+            if (isWatched) {
+                viewModel.markEpisodeUnwatched(season, episode)
+            } else {
+                viewModel.markEpisodeWatched(season, episode, streamId)
+            }
         }
     }
 )
@@ -142,6 +149,7 @@ internal fun DetailEpisodeMenuOverlay(
     ) -> Unit,
     onClose: () -> Unit,
     onDismiss: () -> Unit,
+    onMarkAction: () -> Unit = {},
     onHandFocusBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -176,6 +184,7 @@ internal fun DetailEpisodeMenuOverlay(
                 ) {
                     val selected = target
                     onClose()
+                    onMarkAction()
                     if (isEpisodeWatched) {
                         viewModel.markEpisodeUnwatched(
                             selected.season,
@@ -207,6 +216,7 @@ internal fun DetailEpisodeMenuOverlay(
                     ) {
                         val selected = target
                         onClose()
+                        onMarkAction()
                         if (isEpisodeWatched) {
                             viewModel.markPreviousUnwatched(
                                 selected.season,
@@ -233,6 +243,7 @@ internal fun DetailEpisodeMenuOverlay(
                 ) {
                     val selected = target
                     onClose()
+                    onMarkAction()
                     if (isSeasonWatched) {
                         viewModel.markSeasonUnwatched(
                             selected.season,
@@ -262,6 +273,7 @@ internal fun DetailEpisodeMenuOverlay(
                     }
                 ) {
                     onClose()
+                    onMarkAction()
                     if (wholeSeriesWatched) {
                         viewModel.markSeriesUnwatched()
                     } else {

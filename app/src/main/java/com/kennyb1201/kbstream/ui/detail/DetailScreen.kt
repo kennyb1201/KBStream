@@ -69,7 +69,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -1906,6 +1908,61 @@ fun DetailScreen(
         }
     }
 
+    // The mark-return window (episode mark/unmark focus-return fix). While a
+    // mark action's watched/resume republication is in flight, the derived
+    // target steering below is muted and the pressed card's season is pinned
+    // explicitly. It releases on settled state, bounded timeout, or the
+    // viewer's own D-pad input.
+    var markReturnPending by remember { mutableStateOf<DetailMarkReturn?>(null) }
+    var markAnnouncement by remember { mutableStateOf<String?>(null) }
+    var markAnnouncementSerial by remember { mutableStateOf(0) }
+
+    fun markReturnSteeringSuppressed(): Boolean = markReturnPending != null
+
+    fun beginEpisodeMarkReturn(target: EpisodeMenuTarget) {
+        // The target was captured when the card menu opened; pin its season so
+        // resume deletion or an episode reload cannot re-derive it to season 1.
+        selectedSeason = target.season
+        val pending = DetailMarkReturn(
+            kind = DetailMarkReturnKind.EPISODE,
+            season = target.season,
+            episode = target.episode,
+            streamId = target.streamId
+        )
+        markReturnPending = pending
+        DetailTrace.note("detail mark-return pinned ${pending.pinnedTrace()}")
+    }
+
+    fun beginSeasonMarkReturn(target: SeasonMenuTarget) {
+        selectedSeason = target.seasonNumber
+        val pending = DetailMarkReturn(
+            kind = DetailMarkReturnKind.SEASON_CHIP,
+            season = target.seasonNumber
+        )
+        markReturnPending = pending
+        DetailTrace.note("detail mark-return pinned ${pending.pinnedTrace()}")
+    }
+
+    fun beginSemanticsMarkNoSteer(
+        season: Int,
+        episode: Int,
+        streamId: String,
+        announcement: String
+    ) {
+        // TalkBack marks in place: no season write, no scroll and no focus ask.
+        val pending = DetailMarkReturn(
+            kind = DetailMarkReturnKind.EPISODE,
+            season = season,
+            episode = episode,
+            streamId = streamId,
+            noSteer = true
+        )
+        markReturnPending = pending
+        markAnnouncementSerial += 1
+        markAnnouncement = announcement
+        DetailTrace.note("detail mark-return pinned ${pending.pinnedTrace()}")
+    }
+
     var userManuallyChangedSeason by remember { mutableStateOf(false) }
     // The season a focus move ASKED for, applied after a dwell (dig four,
     // 2026-11-16, §2a). Focusing a season poster selects it, and a D-pad walk
@@ -3614,6 +3671,8 @@ fun DetailScreen(
             // section: this effect re-runs on every episodes load, and a rail
             // dragged back to the resume episode after the D-pad had already
             // left it is the reported scroll yank (see lastChainLandingRow).
+            // A pending mark return owns the scroll until republication settles.
+            !markReturnSteeringSuppressed() &&
             episodeAutoFocusAllowed() &&
             normalizedType == "series" &&
             effectiveSeason != null &&
@@ -3656,6 +3715,7 @@ fun DetailScreen(
         if (
             normalizedType == "series" &&
             effectiveSeason != null &&
+            !markReturnSteeringSuppressed() &&
             userManuallyChangedSeason &&
             !episodesLoading &&
             episodes.isNotEmpty() &&
@@ -3753,6 +3813,82 @@ fun DetailScreen(
      * the handler would duplicate that knowledge and rot the next time the
      * section changes shape.
      */
+    // Mark return release (episode mark/unmark focus-return fix). Every
+    // watched/resume/episode emission restarts this quiet window; when no
+    // further emission arrives for DETAIL_MARK_SETTLE_QUIET_MS (or the named
+    // timeout wins), suppression drops and the pinned identity is delivered.
+    LaunchedEffect(
+        markReturnPending,
+        watchedEpisodesForSeason,
+        watchedEpisodeKeys,
+        simklWatchedEpisodes,
+        resumeInfo,
+        inProgressByStreamId,
+        episodes,
+        episodesLoading,
+        vmTargetEpisode
+    ) {
+        val pending = markReturnPending ?: return@LaunchedEffect
+        val elapsed = System.currentTimeMillis() - pending.startedAtMs
+        val remaining = (DETAIL_MARK_RETURN_TIMEOUT_MS - elapsed).coerceAtLeast(0L)
+        val quietWait = minOf(DETAIL_MARK_SETTLE_QUIET_MS, remaining)
+        delay(quietWait)
+        if (markReturnPending !== pending) return@LaunchedEffect
+        val reason = detailMarkReturnReleaseReason(elapsed, quietWait)
+        markReturnPending = null
+        DetailTrace.note(
+            "detail mark-return ${pending.pinnedTrace()} reason=${reason.trace}"
+        )
+        if (pending.noSteer) return@LaunchedEffect
+        scope.launch {
+            suspend fun scrollPinnedBack() {
+                if (pending.kind == DetailMarkReturnKind.SEASON_CHIP) {
+                    bringSeasonChipIntoView(seasons.indexOf(pending.season))
+                } else {
+                    val pinnedEpisode = pending.episode
+                    val index = episodes.indexOfFirst { episode ->
+                        val streamMatches = !pending.streamId.isNullOrBlank() &&
+                            episode.streamId == pending.streamId
+                        streamMatches ||
+                            (pinnedEpisode != null &&
+                                episode.episodeNumber == pinnedEpisode)
+                    }
+                    if (index >= 0) {
+                        runCatching { episodesRowState.scrollToItem(index) }
+                    }
+                }
+                awaitFrame()
+            }
+
+            // Scroll the pinned row back into composition FIRST, then ask the
+            // pinned requester through the verified hand-back driver.
+            scrollPinnedBack()
+            val pinnedTrace = "pinned ${pending.pinnedTrace()} suppression=${reason.trace}"
+            if (pending.kind == DetailMarkReturnKind.SEASON_CHIP) {
+                handFocusBack.recordPinned(
+                    "season menu",
+                    captured = lastSeasonFocusRequester,
+                    live = { seasonFocusRequesters[pending.season] },
+                    scrollFallback = { scrollPinnedBack() },
+                    pinnedTrace = pinnedTrace
+                )
+            } else {
+                val pinnedEpisode = pending.episode
+                handFocusBack.recordPinned(
+                    "episode menu",
+                    captured = lastEpisodeFocusRequester,
+                    live = {
+                        pinnedEpisode?.let {
+                            episodeFocusRequesters[pending.season to it]
+                        }
+                    },
+                    scrollFallback = { scrollPinnedBack() },
+                    pinnedTrace = pinnedTrace
+                )
+            }
+        }
+    }
+
     suspend fun focusSeasonChip(season: Int): Boolean {
         val index = seasonChipIndex(season)
         if (index < 0) {
@@ -3957,6 +4093,9 @@ fun DetailScreen(
      * the page has no target episode.
      */
     suspend fun focusEpisodeCard(): Boolean {
+        // The reclaim/derived path must not steer while a mark return is
+        // pending: focus belongs to the pinned pressed card after settlement.
+        if (markReturnSteeringSuppressed()) return false
         // The same bounded wait [focusSeasonOrEpisode] makes: a null season here
         // is "not yet", not "nothing to land on".
         var season = currentSeason.value
@@ -7168,6 +7307,7 @@ fun DetailScreen(
                 focusReclaimSerial,
                 chainMoveActive,
                 handFocusBack.pending,
+                markReturnPending,
                 returnTarget,
                 studioChipMenu,
                 posterMenu,
@@ -7192,6 +7332,7 @@ fun DetailScreen(
                 if (
                     chainMoveActive ||
                     handFocusBack.pending != null ||
+                    markReturnPending != null ||
                     returnTarget != null ||
                     menuOpen
                 ) {
@@ -7252,6 +7393,16 @@ fun DetailScreen(
                     .onPreviewKeyEvent { event ->
                         if (event.type == KeyEventType.KeyDown) {
                             screensaver.onActivity()
+                            // Viewer D-pad input wins during a pending mark return:
+                            // cancel it now so no later frame yanks focus back.
+                            val pendingReturn = markReturnPending
+                            if (pendingReturn != null && isDetailMarkCancelKey(event.key)) {
+                                markReturnPending = null
+                                DetailTrace.note(
+                                    "detail mark-return ${pendingReturn.pinnedTrace()} " +
+                                        "reason=${DetailMarkReturnReleaseReason.USER_INPUT.trace}"
+                                )
+                            }
                             // One step for the `detail-walk` frame session (see
                             // the meter above): the walk is counted here because
                             // this page has no per-card focus publication, and
@@ -7268,6 +7419,21 @@ fun DetailScreen(
                     // failure from the 452 field paste; one owner stays the
                     // rule here too.
             ) {
+                // TalkBack mark announcement: the live region changes only when
+                // the semantics row reports the new watched state, using the
+                // existing watched/unwatched label and never a new string.
+                markAnnouncement?.let { announcement ->
+                    key(markAnnouncementSerial) {
+                        Box(
+                            modifier = Modifier
+                                .size(1.dp)
+                                .semantics {
+                                    liveRegion = LiveRegionMode.Polite
+                                    contentDescription = announcement
+                                }
+                        )
+                    }
+                }
                 // Zero-size focus sink for season swaps (see declaration).
                 // A child, not a modifier on this Box: children of a Box
                 // measure independently, so its 1px bounds constrain
@@ -9323,11 +9489,18 @@ fun DetailScreen(
                                                             FocusRequester()
                                                         }
 
-                                                    effectiveSeason?.let {
-                                                        season ->
-                                                        episodeFocusRequesters[
-                                                            season to ep.episodeNumber
-                                                        ] = focusRequester
+                                                    effectiveSeason?.let { season ->
+                                                        val slot = season to ep.episodeNumber
+                                                        // Unfile on dispose so the live map never keeps a
+                                                        // dead requester from a card the rail removed.
+                                                        DisposableEffect(slot, focusRequester) {
+                                                            episodeFocusRequesters[slot] = focusRequester
+                                                            onDispose {
+                                                                if (episodeFocusRequesters[slot] === focusRequester) {
+                                                                    episodeFocusRequesters.remove(slot)
+                                                                }
+                                                            }
+                                                        }
                                                     }
 
                                                     // DATA ARRIVAL NEVER MOVES FOCUS
@@ -9412,7 +9585,19 @@ fun DetailScreen(
                                                             season = effectiveSeason ?: 1,
                                                             episode = ep.episodeNumber,
                                                             streamId = ep.streamId,
-                                                            isWatched = isEpisodeWatched
+                                                            isWatched = isEpisodeWatched,
+                                                            onSemanticsMark = {
+                                                                    season,
+                                                                    episode,
+                                                                    streamId,
+                                                                    announcement ->
+                                                                beginSemanticsMarkNoSteer(
+                                                                    season,
+                                                                    episode,
+                                                                    streamId,
+                                                                    announcement
+                                                                )
+                                                            }
                                                         ),
                                                         airDatesTrusted =
                                                             effectiveSeason !in seasonsWithStaleDates,
@@ -11398,6 +11583,7 @@ fun DetailScreen(
                             onToggleSeason = {
                                 val selected = target
                                 seasonMenu = null
+                                beginSeasonMarkReturn(selected)
                                 if (isSeasonWatched) {
                                     viewModel.markSeasonUnwatched(
                                         selected.seasonNumber,
@@ -11414,7 +11600,9 @@ fun DetailScreen(
                                 }
                             },
                             onToggleSeries = {
+                                val selected = target
                                 seasonMenu = null
+                                beginSeasonMarkReturn(selected)
                                 if (wholeSeriesWatched) {
                                     viewModel.markSeriesUnwatched()
                                 } else {
@@ -11561,7 +11749,12 @@ fun DetailScreen(
                         onNavigateStreams = onNavigateStreams,
                         onClose = { episodeMenu = null },
                         onDismiss = { dismissEpisodeMenu() },
+                        onMarkAction = { beginEpisodeMarkReturn(target) },
                         onHandFocusBack = {
+                            // First frame after the menu closes: hold the pressed
+                            // card while watched/resume republication is settling.
+                            // The pending window re-asserts this same pinned card
+                            // after settlement through recordPinned.
                             handFocusBack("episode menu", lastEpisodeFocusRequester) {
                                 episodeFocusRequesters[target.season to target.episode]
                             }
@@ -11758,9 +11951,16 @@ private fun SeasonPosterRow(
                     FocusRequester()
                 }
 
-            seasonFocusRequesters[
-                season
-            ] = posterFocusRequester
+            // Unfile the poster's requester on dispose so a season-chip return
+            // never resolves a dead instance from the live map.
+            DisposableEffect(season, posterFocusRequester) {
+                seasonFocusRequesters[season] = posterFocusRequester
+                onDispose {
+                    if (seasonFocusRequesters[season] === posterFocusRequester) {
+                        seasonFocusRequesters.remove(season)
+                    }
+                }
+            }
 
             // The caption is the season's OWN name when it has one, else its
             // number - the label the chip carried, with the name the heading

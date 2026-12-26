@@ -65,9 +65,13 @@ internal fun detailHandBackStep(
 internal class DetailHandBack(
     val label: String,
     private val captured: FocusRequester?,
-    private val live: (() -> FocusRequester?)?
+    private val live: (() -> FocusRequester?)?,
+    internal val scrollFallback: (suspend () -> Unit)? = null,
+    private val pinnedTrace: String? = null
 ) {
     fun resolve(): FocusRequester? = live?.invoke() ?: captured
+
+    fun traceContext(): String = pinnedTrace?.let { " $it" } ?: ""
 }
 
 /**
@@ -124,6 +128,23 @@ internal class DetailHandBackDriver {
         pending = DetailHandBack(label, captured, live)
     }
 
+    /** Records a pinned mark return with its scroll-first dead-requester fallback. */
+    fun recordPinned(
+        label: String,
+        captured: FocusRequester?,
+        live: (() -> FocusRequester?)?,
+        scrollFallback: suspend () -> Unit,
+        pinnedTrace: String
+    ) {
+        pending = DetailHandBack(
+            label = label,
+            captured = captured,
+            live = live,
+            scrollFallback = scrollFallback,
+            pinnedTrace = pinnedTrace
+        )
+    }
+
     /** Consumes [handBack] if it is still the pending one. */
     fun consumed(handBack: DetailHandBack) {
         if (pending === handBack) {
@@ -173,26 +194,39 @@ internal suspend fun deliverDetailHandBack(
 ): Boolean {
     var frame = 0
     val verdict = FocusLandingVerdict()
+    var deadRequesterFallbackUsed = false
     while (true) {
         awaitFrame()
         frame += 1
         val requester = handBack.resolve()
+        val asked = requester != null &&
+            runCatching { requester.requestFocus() }.getOrDefault(false)
+        // A live-map requester that has been disposed answers false. Scroll
+        // the pinned index back in and re-resolve next frame instead of
+        // spending the whole budget asking a dead instance.
+        if (!asked && !deadRequesterFallbackUsed && handBack.scrollFallback != null) {
+            deadRequesterFallbackUsed = true
+            DetailTrace.note(
+                "detail hand-back ${handBack.label} dead-requester fallback" +
+                    handBack.traceContext()
+            )
+            runCatching { handBack.scrollFallback?.invoke() }
+        }
         // Two consecutive acceptances, not one: see [detailHandBackStep].
-        val landed = verdict.accepted(
-            requester != null &&
-                runCatching { requester.requestFocus() }.getOrDefault(false)
-        )
+        val landed = verdict.accepted(asked)
         when (detailHandBackStep(frame, landed, cap)) {
             DetailHandBackStep.DELIVERED -> {
                 Log.i(
                     DETAIL_FOCUS_TAG,
-                    "hand-back delivered: ${handBack.label} after $frame frame(s), verified"
+                    "hand-back delivered: ${handBack.label} after $frame frame(s), verified" +
+                        handBack.traceContext()
                 )
                 // E5: the same verdict in the ring - a menu or overlay
                 // dismissed from a rail card either came back or did not, and
                 // the field paste is where that has to be readable.
                 DetailTrace.note(
-                    "detail hand-back ${handBack.label} delivered after $frame frame(s)"
+                    "detail hand-back ${handBack.label} delivered after $frame frame(s)" +
+                        handBack.traceContext()
                 )
                 return true
             }
@@ -200,10 +234,12 @@ internal suspend fun deliverDetailHandBack(
             DetailHandBackStep.ABANDONED -> {
                 Log.w(
                     DETAIL_FOCUS_TAG,
-                    "hand-back undelivered: ${handBack.label} after $frame frame(s)"
+                    "hand-back undelivered: ${handBack.label} after $frame frame(s)" +
+                        handBack.traceContext()
                 )
                 DetailTrace.note(
-                    "detail hand-back ${handBack.label} abandoned after $frame frame(s)"
+                    "detail hand-back ${handBack.label} abandoned after $frame frame(s)" +
+                        handBack.traceContext()
                 )
                 return false
             }
