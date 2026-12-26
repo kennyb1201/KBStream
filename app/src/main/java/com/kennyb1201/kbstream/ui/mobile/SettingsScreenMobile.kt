@@ -118,7 +118,6 @@ import com.kennyb1201.kbstream.data.update.PlayUpdater
 import com.kennyb1201.kbstream.data.watched.WatchedStatusRepository
 import com.kennyb1201.kbstream.domain.streamengine.AutoPlayQuality
 import com.kennyb1201.kbstream.data.download.DownloadsManager
-import com.kennyb1201.kbstream.data.download.DownloadsStore
 import com.kennyb1201.kbstream.data.download.formatDownloadBytes
 import com.kennyb1201.kbstream.ui.components.KBSecretField
 import com.kennyb1201.kbstream.ui.settings.AnimeTrackerRows
@@ -3171,7 +3170,7 @@ private fun PlaybackPaneMobile() {
  */
 @Composable
 private fun downloadsSummary(context: android.content.Context): String {
-    val complete = DownloadsStore.records(context).count { it.state.isComplete }
+    val complete = DownloadsManager.visibleRecords(context).count { it.state.isComplete }
     if (complete == 0) return stringResource(R.string.downloads_empty_badge)
     val size = formatDownloadBytes(DownloadsManager.totalBytes(context))
     return stringResource(R.string.downloads_count_on_phone, complete, size)

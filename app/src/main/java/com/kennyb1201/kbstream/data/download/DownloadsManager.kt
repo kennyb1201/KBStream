@@ -1,6 +1,9 @@
 package com.kennyb1201.kbstream.data.download
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.util.Log
 import androidx.media3.database.StandaloneDatabaseProvider
@@ -21,7 +24,10 @@ import com.kennyb1201.kbstream.data.debrid.TorBoxResolve
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
 import com.kennyb1201.kbstream.data.network.PlaybackSocketTuning
 import com.kennyb1201.kbstream.data.player.StreamUserAgent
+import com.kennyb1201.kbstream.data.settings.NetworkMetering
+import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -105,6 +111,9 @@ object DownloadsManager {
 
     private val _records = MutableStateFlow<List<DownloadRecord>>(emptyList())
 
+    /** Legacy records whose one rating lookup has already been tried this process. */
+    private val ratingAttempts: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
     /**
      * The active profile's downloads, as the app should draw them right now.
      *
@@ -151,6 +160,7 @@ object DownloadsManager {
                     // any profile is a transfer nobody owns; remove it before
                     // it spends more data or space.
                     sweepOrphansInternal(app, downloadManager)
+                    runCatching { enforceOwnershipRules(app, downloadManager) }
                     refresh(app, persist = false)
                 }
 
@@ -186,6 +196,7 @@ object DownloadsManager {
                     refresh(app, persist = false)
                 }
             })
+            registerNetworkRules(app)
             downloadManager
         }.onFailure {
             Log.w(TAG, "download manager could not start: ${it.message}")
@@ -209,6 +220,9 @@ object DownloadsManager {
         if (FormFactor.isTv) return
         val app = context.applicationContext
         val downloadManager = ensure(app) ?: return
+        // Hold each profile's downloads by its OWN cellular permission and
+        // budget stamp before deciding whether the active profile may start.
+        runCatching { enforceOwnershipRules(app, downloadManager) }
         val exhaustedAt = DownloadsStore.budgetExhaustedAt(app)
         if (!DownloadBudget.mayAutoResume(exhaustedAt, System.currentTimeMillis())) {
             // The platform stopped this service for the day. Walking straight
@@ -298,6 +312,13 @@ object DownloadsManager {
         val live = readLive(downloadManager)
         val lowOnSpace = isLowOnSpace(app)
         val now = System.currentTimeMillis()
+        val metered = NetworkMetering.isMetered(app)
+        // Budget is per OWNING profile, never the active profile; cache the
+        // stamps for this pass so one merge does not re-read the store per row.
+        val budgetStamps = HashMap<String?, Long>()
+        fun budgetStamp(owner: String?): Long = budgetStamps.getOrPut(owner) {
+            DownloadsStore.budgetExhaustedAtForProfile(app, owner)
+        }
 
         fun merge(stored: List<DownloadRecord>): List<DownloadRecord> =
             stored.mapNotNull { record ->
@@ -305,7 +326,15 @@ object DownloadsManager {
                 // also what a device with no downloads in flight looks like, and a
                 // failed read must never be read as "the downloader forgot every
                 // download" - it would fail every row on a device that hiccuped.
-                reconcile(record, live.byId[record.id], live.readOk, lowOnSpace, now)
+                val merged = reconcile(record, live.byId[record.id], live.readOk, lowOnSpace, now)
+                    ?: return@mapNotNull null
+                val hold = DownloadOwnership.holdFor(
+                    merged,
+                    metered,
+                    budgetStamp(profileId),
+                    now
+                )
+                DownloadOwnership.paint(merged, hold)
             }
 
         val merged: List<DownloadRecord>
@@ -337,10 +366,15 @@ object DownloadsManager {
                 }
         }
 
+        // Legacy records without a stored certification reset once in the
+        // background; until an answer lands a kids profile hides them (B2).
+        scheduleRatingResolutions(app, profileId, merged)
+
         if (!publish) return
         val activeNow = com.kennyb1201.kbstream.data.sync.ProfileStorage.activeProfileId(app)
         if (activeNow == profileId) {
-            _records.value = merged
+            val kidsMaxAge = kidsCeilingForProfile(app, profileId)
+            _records.value = DownloadAccess.visibleRecords(merged, profileId, activeNow, kidsMaxAge)
         } else {
             // A switch landed mid-refresh: the outgoing store was written
             // correctly, and the list on screen must show the incoming profile.
@@ -396,6 +430,7 @@ object DownloadsManager {
                     Log.w(TAG, "enqueue refused: downloader did not accept the request")
                     return DownloadEnqueueResult.Refused(NO_STORAGE)
                 }
+                runCatching { applyOwnershipHoldForRecord(app, prep.record) }
                 refreshProfile(app, profileId, persist = true)
                 if (com.kennyb1201.kbstream.data.sync.ProfileStorage.activeProfileId(app) != profileId) {
                     refresh(app, persist = false)
@@ -487,6 +522,16 @@ object DownloadsManager {
             return EnqueuePreparation.Refused(DownloadSpace.NOT_ENOUGH_SPACE)
         }
 
+        // Each download captures its owning profile's cellular permission and
+        // the title's certification now, so a later profile switch or ceiling
+        // change cannot rewrite what this download is allowed to do (B1/B2).
+        val allowCellular = DownloadsStore.getDownloadOverCellularForProfile(app, profileId)
+        val ratingLookup = if (retryOf != null && retryOf.ratingChecked) {
+            DownloadRatingLookup(retryOf.ratingChecked, retryOf.rating)
+        } else {
+            DownloadRating.resolve(app, mediaKey, target.parentType)
+        }
+
         val customCacheKey = if (isAdaptive(mimeType, url)) null else id
         val request = DownloadRequest.Builder(id, Uri.parse(url))
             .apply {
@@ -514,6 +559,9 @@ object DownloadsManager {
             customCacheKey = customCacheKey,
             mimeType = mimeType,
             sourceHeaders = resolved.requestHeaders,
+            allowCellular = allowCellular,
+            rating = ratingLookup.rating,
+            ratingChecked = ratingLookup.checked,
             sourceName = stream.name,
             sourceTitle = stream.title,
             sourceDescription = stream.description,
@@ -571,16 +619,17 @@ object DownloadsManager {
             scope.launch { resumeByReResolving(app, profileId, id) }
             return
         }
+        markLocally(app, profileId, id) { it.copy(state = DownloadState.QUEUED, reason = null) }
+        val resumed = DownloadsStore.locate(app, id)?.record ?: located.record
         runCatching {
             DownloadService.sendSetStopReason(
                 app,
                 DownloadsService::class.java,
                 id,
-                Download.STOP_REASON_NONE,
+                resumeStopReason(app, resumed, profileId),
                 false
             )
         }.onFailure { Log.w(TAG, "resume $id failed: ${it.message}") }
-        markLocally(app, profileId, id) { it.copy(state = DownloadState.QUEUED, reason = null) }
         refreshProfile(app, profileId, persist = true)
         if (com.kennyb1201.kbstream.data.sync.ProfileStorage.activeProfileId(app) != profileId) {
             refresh(app, persist = false)
@@ -626,7 +675,7 @@ object DownloadsManager {
                         app,
                         DownloadsService::class.java,
                         old.id,
-                        Download.STOP_REASON_NONE,
+                        resumeStopReason(app, updated, profileId),
                         false
                     )
                 }.isSuccess
@@ -755,6 +804,7 @@ object DownloadsManager {
                     paintRetryRefusal(app, profileId, old, DownloadFailureReasons.FAILED)
                     return DownloadEnqueueResult.Refused(DownloadFailureReasons.FAILED)
                 }
+                runCatching { applyOwnershipHoldForRecord(app, prep.record) }
                 refreshProfile(app, profileId, persist = true)
                 if (com.kennyb1201.kbstream.data.sync.ProfileStorage.activeProfileId(app) != profileId) {
                     refresh(app, persist = false)
@@ -796,8 +846,16 @@ object DownloadsManager {
      */
     fun onTogglesChanged(context: Context) {
         val app = context.applicationContext
+        // The switch belongs to the owning profile only: re-stamp that
+        // profile's records, never another profile's queue (B1).
+        val profileId = ProfileStorage.activeProfileId(app)
+        val enabled = DownloadsStore.getDownloadOverCellularForProfile(app, profileId)
+        DownloadsStore.mutateForProfile(app, profileId) { current ->
+            DownloadOwnership.applyCellularToggle(current, enabled)
+        }
         val downloadManager = ensure(app) ?: return
         runCatching { applyNetworkRequirement(app, downloadManager) }
+        runCatching { enforceOwnershipRules(app, downloadManager) }
         refresh(app, persist = false)
     }
 
@@ -808,7 +866,24 @@ object DownloadsManager {
      * what count.
      */
     fun totalBytes(context: Context): Long =
-        completedDownloadBytes(DownloadsStore.records(context.applicationContext))
+        completedDownloadBytes(visibleRecords(context.applicationContext))
+
+    /**
+     * The active profile's downloads that the ONE visibility gate lets us list:
+     * profile ownership plus the kids ceiling (B2/B4). The Settings summary,
+     * the total and the badge all read this instead of raw store rows.
+     */
+    fun visibleRecords(context: Context): List<DownloadRecord> {
+        val app = context.applicationContext
+        val profileId = ProfileStorage.activeProfileId(app)
+        val kidsMaxAge = kidsCeilingForProfile(app, profileId)
+        return DownloadAccess.visibleRecords(
+            DownloadsStore.recordsForProfile(app, profileId),
+            profileId,
+            profileId,
+            kidsMaxAge
+        )
+    }
 
     /**
      * Whether a download exists for one of [mediaKeys] at the given episode - the
@@ -827,7 +902,7 @@ object DownloadsManager {
     ): Boolean {
         val keys = mediaKeys.filter { it.isNotBlank() }.toSet()
         if (keys.isEmpty()) return false
-        return DownloadsStore.records(context.applicationContext).any { record ->
+        return visibleRecords(context.applicationContext).any { record ->
             record.state.isComplete &&
                 record.mediaKey in keys &&
                 record.season == season &&
@@ -965,17 +1040,46 @@ object DownloadsManager {
      * longer on this phone" instead of a player that opens and then fails
      * halfway in (spec §6).
      */
-    fun isPlayable(context: Context, downloadId: String?): Boolean {
+    fun isPlayable(context: Context, downloadId: String?): Boolean =
+        playbackStatus(context, downloadId) == DownloadPlaybackStatus.PLAYABLE
+
+    /**
+     * Whether a downloaded play may open right now, using the one visibility
+     * gate the list and badge read (B2/B4).
+     *
+     * HIDDEN (another profile's record, or above the active kids ceiling) is
+     * deliberately distinct from MISSING: a ceiling refusal must not reclassify
+     * good bytes as "no longer on this phone".
+     */
+    fun playbackStatus(context: Context, downloadId: String?): DownloadPlaybackStatus {
         val app = context.applicationContext
-        val record = playbackRecord(app, downloadId) ?: return false
-        val downloadManager = ensure(app) ?: return false
+        if (downloadId.isNullOrBlank()) return DownloadPlaybackStatus.MISSING
+        val located = DownloadsStore.locate(app, downloadId)
+            ?: return DownloadPlaybackStatus.MISSING
+        val record = located.record
+        val activeProfileId = ProfileStorage.activeProfileId(app)
+        val kidsMaxAge = kidsCeilingForProfile(app, activeProfileId)
+        if (!DownloadAccess.visibleForOwner(record, located.profileId, activeProfileId, kidsMaxAge)) {
+            return DownloadPlaybackStatus.HIDDEN
+        }
+        val downloadManager = ensure(app) ?: return DownloadPlaybackStatus.MISSING
         val live = readLive(downloadManager)
         // A downloader that could not be asked is not a downloader that has
         // lost the bytes: the record's own answer stands, because refusing a
         // play the viewer can see in the list would turn a hiccup into "this
         // download is no longer on this phone".
-        if (!live.readOk) return record.state.isComplete
-        return isPlayable(record, live.byId[record.id])
+        if (!live.readOk) {
+            return if (record.state.isComplete) {
+                DownloadPlaybackStatus.PLAYABLE
+            } else {
+                DownloadPlaybackStatus.MISSING
+            }
+        }
+        return if (isPlayable(record, live.byId[record.id])) {
+            DownloadPlaybackStatus.PLAYABLE
+        } else {
+            DownloadPlaybackStatus.MISSING
+        }
     }
 
     /** Marks a record whose bytes have gone, so the list offers a Retry rather than a Play. */
@@ -1122,22 +1226,196 @@ object DownloadsManager {
     }
 
     /**
-     * The Wi-Fi-only rule, as the DOWNLOADER's own network requirement.
-     *
-     * Not a check at enqueue time: a requirement is enforced continuously, so a
-     * download started on Wi-Fi and continued on cellular stops when the phone
-     * leaves the network the viewer allowed, and a download enqueued on cellular
-     * with the toggle off waits - held QUEUED while the manager reports the
-     * unmet network requirement, which is what the row's "Waiting for Wi-Fi"
-     * comes from. A one-shot check could not do either.
+     * Tells the downloader that a download needs a network, while each
+     * download's OWN cellular permission is enforced by a per-download stop
+     * reason ([enforceOwnershipRules]). A global UNMETERED requirement would
+     * couple profiles: one profile's Wi-Fi-only row would block another
+     * profile's cellular-allowed row, and a toggle flip would change rules the
+     * other profile already captured (Batch B1).
      */
     private fun applyNetworkRequirement(context: Context, downloadManager: DownloadManager) {
-        val networkType = if (DownloadsStore.getDownloadOverCellular(context)) {
-            Requirements.NETWORK
-        } else {
-            Requirements.NETWORK_UNMETERED
+        // The manager-level rule only says "a network is needed". Cellular
+        // permission is per DOWNLOAD ([DownloadOwnership]) because one global
+        // UNMETERED rule would let a kid's toggle block an adult's allowed
+        // transfer, or an adult's rule leak into the kid's queue (B1).
+        downloadManager.setRequirements(Requirements(Requirements.NETWORK))
+    }
+
+    /**
+     * Registers for network changes so a download held by its owning profile's
+     * cellular rule starts or stops when the connection's metered state moves.
+     * Registered once with the singleton manager; the callback runs on the
+     * manager's own scope.
+     */
+    private fun registerNetworkRules(app: Context) {
+        val connectivity = app.getSystemService(Context.CONNECTIVITY_SERVICE)
+            as? ConnectivityManager ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = refreshOwnershipRules(app)
+            override fun onLost(network: Network) = refreshOwnershipRules(app)
+            override fun onCapabilitiesChanged(
+                network: Network,
+                networkCapabilities: NetworkCapabilities
+            ) = refreshOwnershipRules(app)
         }
-        downloadManager.setRequirements(Requirements(networkType))
+        runCatching { connectivity.registerDefaultNetworkCallback(callback) }
+            .onFailure { Log.w(TAG, "download network rule listener failed: ${it.message}") }
+    }
+
+    private fun refreshOwnershipRules(app: Context) {
+        scope.launch {
+            val downloadManager = ensure(app) ?: return@launch
+            runCatching { enforceOwnershipRules(app, downloadManager) }
+            refresh(app, persist = false)
+        }
+    }
+
+    /**
+     * Applies every owning profile's cellular permission and budget stamp to
+     * the downloads in the shared index. Only partial rows are held; a record
+     * in another profile is evaluated against THAT profile's own stamp, and
+     * the viewer's own pause (STOP_REASON_PAUSED) is never overwritten.
+     */
+    private fun enforceOwnershipRules(app: Context, downloadManager: DownloadManager) {
+        val now = System.currentTimeMillis()
+        val metered = NetworkMetering.isMetered(app)
+        val stamps = HashMap<String?, Long>()
+        DownloadsStore.allLocated(app).forEach { located ->
+            val record = located.record
+            if (!record.state.isPartial) return@forEach
+            val owner = located.profileId
+            val stamp = stamps.getOrPut(owner) {
+                DownloadsStore.budgetExhaustedAtForProfile(app, owner)
+            }
+            val hold = DownloadOwnership.holdFor(record, metered, stamp, now)
+            applyOwnershipHold(app, downloadManager, record, hold)
+            if (hold == DownloadHold.BUDGET) {
+                markLocally(app, owner, record.id) { current ->
+                    if (current.state.isPartial) {
+                        current.copy(
+                            state = DownloadState.PAUSED,
+                            reason = DownloadBudget.REASON,
+                            percent = null,
+                            waitingForNetwork = false
+                        )
+                    } else {
+                        current
+                    }
+                }
+            }
+        }
+        stamps.forEach { (owner, stamp) ->
+            if (stamp > 0L && DownloadBudget.mayAutoResume(stamp, now)) {
+                DownloadsStore.clearBudgetExhaustedForProfile(app, owner)
+            }
+        }
+    }
+
+    /**
+     * The stop reason a viewer's Resume should leave on the download: the
+     * owning profile's cellular hold when it still refuses mobile data, else
+     * none. Replaces the old unconditional STOP_REASON_NONE so Resume can
+     * never start a Wi-Fi-only download on cellular (B1).
+     */
+    private fun resumeStopReason(
+        app: Context,
+        record: DownloadRecord,
+        ownerProfileId: String?
+    ): Int {
+        val metered = NetworkMetering.isMetered(app)
+        val stamp = DownloadsStore.budgetExhaustedAtForProfile(app, ownerProfileId)
+        val hold = DownloadOwnership.holdFor(record, metered, stamp, System.currentTimeMillis())
+        return DownloadOwnership.stopReasonFor(hold)
+    }
+
+    /** Applies the hold for one record just added or resumed. */
+    private fun applyOwnershipHoldForRecord(app: Context, record: DownloadRecord) {
+        if (!record.state.isPartial) return
+        val downloadManager = ensure(app) ?: return
+        val metered = NetworkMetering.isMetered(app)
+        val stamp = DownloadsStore.budgetExhaustedAtForProfile(app, record.profileId)
+        val hold = DownloadOwnership.holdFor(record, metered, stamp, System.currentTimeMillis())
+        applyOwnershipHold(app, downloadManager, record, hold)
+    }
+
+    private fun applyOwnershipHold(
+        app: Context,
+        downloadManager: DownloadManager,
+        record: DownloadRecord,
+        hold: DownloadHold
+    ) {
+        val live = runCatching { downloadManager.downloadIndex.getDownload(record.id) }.getOrNull()
+        val current = live?.stopReason
+        if (hold == DownloadHold.NONE) {
+            if (current == STOP_REASON_PAUSED) return
+            if (current == DownloadOwnership.STOP_REASON_CELLULAR ||
+                current == DownloadBudget.STOP_REASON
+            ) {
+                setRecordStopReason(app, downloadManager, record.id, Download.STOP_REASON_NONE)
+            }
+            return
+        }
+        if (current == STOP_REASON_PAUSED) return
+        val reason = DownloadOwnership.stopReasonFor(hold)
+        if (current != reason) {
+            setRecordStopReason(app, downloadManager, record.id, reason)
+        }
+    }
+
+    private fun setRecordStopReason(
+        app: Context,
+        downloadManager: DownloadManager,
+        id: String,
+        reason: Int
+    ) {
+        val present = runCatching { downloadManager.downloadIndex.getDownload(id) }
+            .getOrNull() != null
+        if (present) {
+            runCatching { downloadManager.setStopReason(id, reason) }
+                .onFailure { Log.w(TAG, "stop reason for $id failed: ${it.message}") }
+        } else {
+            // The add intent is still queued: the service applies the stop
+            // reason right after adding the request.
+            runCatching {
+                DownloadService.sendSetStopReason(
+                    app,
+                    DownloadsService::class.java,
+                    id,
+                    reason,
+                    false
+                )
+            }.onFailure { Log.w(TAG, "queued stop reason for $id failed: ${it.message}") }
+        }
+    }
+
+    /**
+     * Legacy records (ratingChecked = false) get one background re-resolution
+     * per process, written back into their OWN profile store.
+     */
+    private fun scheduleRatingResolutions(
+        app: Context,
+        ownerProfileId: String?,
+        records: List<DownloadRecord>
+    ) {
+        records.filter { !it.ratingChecked && it.id.isNotBlank() }.forEach { record ->
+            if (!ratingAttempts.add(record.id)) return@forEach
+            scope.launch {
+                val lookup = runCatching {
+                    DownloadRating.resolve(app, record.mediaKey, record.parentType)
+                }.getOrNull() ?: return@launch
+                if (!lookup.checked) return@launch
+                DownloadsStore.mutateForProfile(app, ownerProfileId) { current ->
+                    current.map { existing ->
+                        if (existing.id == record.id && !existing.ratingChecked) {
+                            existing.copy(rating = lookup.rating, ratingChecked = true)
+                        } else {
+                            existing
+                        }
+                    }
+                }
+                refreshProfile(app, ownerProfileId, persist = true)
+            }
+        }
     }
 
     /**
@@ -1171,14 +1449,7 @@ object DownloadsManager {
         // Deliberately profile-blind: the request belongs to a download started
         // under its owning profile, and a mid-transfer profile switch must not
         // strip its headers by making the incoming profile the only store read.
-        val records = DownloadsStore.allRecords(context)
-        records.firstOrNull { it.sourceUrl == url }?.let { return it.sourceHeaders }
-        // An HLS segment: the playlist's own directory is the shared signal.
-        val prefixMatch = records
-            .filter { it.sourceHeaders.isNotEmpty() }
-            .filter { record -> url.startsWith(record.sourceUrl.substringBeforeLast('/') + "/") }
-            .maxByOrNull { it.sourceUrl.length }
-        return prefixMatch?.sourceHeaders.orEmpty()
+        return DownloadOwnership.headersForUrl(DownloadsStore.allRecords(context), url)
     }
 
     /** A client that cannot fetch anything, for a session that must read only the cache. */

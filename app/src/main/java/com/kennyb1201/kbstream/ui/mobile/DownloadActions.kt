@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.download.DownloadEnqueueResult
+import com.kennyb1201.kbstream.data.download.DownloadPlaybackStatus
 import com.kennyb1201.kbstream.data.download.DownloadRecord
 import com.kennyb1201.kbstream.data.download.DownloadState
 import com.kennyb1201.kbstream.data.download.DownloadTarget
@@ -31,6 +32,7 @@ import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
 import com.kennyb1201.kbstream.ui.components.touch.MobileFilterChip
 import com.kennyb1201.kbstream.data.player.PlayerEngine
 import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.ui.player.ExternalPlayerActivity
 import com.kennyb1201.kbstream.ui.player.MpvPlayerActivity
 import com.kennyb1201.kbstream.ui.player.NativePlayerActivity
@@ -66,7 +68,10 @@ import kotlinx.coroutines.launch
 internal fun rememberDownloadRecords(): List<DownloadRecord> {
     val context = LocalContext.current
     val records by DownloadsManager.records.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { DownloadsManager.refresh(context, persist = false) }
+    val profile by ProfileManager.activeProfile.collectAsStateWithLifecycle()
+    // A profile switch is a different download list: re-read through the
+    // ownership gate instead of keeping the outgoing profile's rows on screen.
+    LaunchedEffect(profile?.id) { DownloadsManager.refresh(context, persist = false) }
     return records
 }
 
@@ -226,19 +231,32 @@ internal suspend fun startDownload(
  * it resume where it stopped, network or not.
  */
 internal fun playDownloaded(context: Context, record: DownloadRecord) {
-    if (!DownloadsManager.isPlayable(context, record.id)) {
-        // The bytes are gone - cleared storage, a partial delete. Say so and
-        // offer the row a Re-download; never open a player that would fall back
-        // to streaming, which is the one thing that would defeat the feature.
-        DownloadsManager.markMissing(context, record.id)
-        showPillToast(
-            context,
-            context.getString(
-                com.kennyb1201.kbstream.R.string.downloads_missing_file
-            ),
-            long = true
-        )
-        return
+    when (DownloadsManager.playbackStatus(context, record.id)) {
+        DownloadPlaybackStatus.PLAYABLE -> Unit
+
+        DownloadPlaybackStatus.HIDDEN -> {
+            // Above the active kids ceiling (or another profile's record): do
+            // not mark good bytes missing; refuse honestly (B2/B4).
+            showPillToast(
+                context,
+                context.getString(R.string.detail_kids_blocked),
+                long = true
+            )
+            return
+        }
+
+        DownloadPlaybackStatus.MISSING -> {
+            // The bytes are gone - cleared storage, a partial delete. Say so and
+            // offer the row a Re-download; never open a player that would fall back
+            // to streaming, which is the one thing that would defeat the feature.
+            DownloadsManager.markMissing(context, record.id)
+            showPillToast(
+                context,
+                context.getString(R.string.downloads_missing_file),
+                long = true
+            )
+            return
+        }
     }
     // Play honors the profile's engine preference. Only ExoPlayer can read the
     // Media3 download cache; MPV and External are launched with the download

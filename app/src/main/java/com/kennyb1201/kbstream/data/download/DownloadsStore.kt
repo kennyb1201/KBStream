@@ -150,14 +150,23 @@ object DownloadsStore {
      * ANY profile protects its bytes. The returned records are only used for ids
      * and never for a title in a log line.
      */
-    fun allRecords(context: Context): List<DownloadRecord> {
-        val out = LinkedHashMap<String, DownloadRecord>()
+    fun allRecords(context: Context): List<DownloadRecord> =
+        allLocated(context).map { it.record }
+
+    /**
+     * Same profile-blind scan as [allRecords], but each record also carries the
+     * store namespace that owns it - the authority for cellular/budget rules,
+     * even when a legacy record's own profileId field is null (Batch B).
+     */
+    fun allLocated(context: Context): List<LocatedDownload> {
+        val out = LinkedHashMap<String, LocatedDownload>()
         val names = Prefs.names(context).filter(::isDownloadStoreName)
         names.forEach { name ->
+            val owner = profileIdOfPrefsName(name)
             val records = synchronized(lockFor(name)) {
                 read(Prefs.file(context, name))
             }
-            records.forEach { record -> out.putIfAbsent(record.id, record) }
+            records.forEach { record -> out.putIfAbsent(record.id, LocatedDownload(owner, record)) }
         }
         return out.values.toList()
     }

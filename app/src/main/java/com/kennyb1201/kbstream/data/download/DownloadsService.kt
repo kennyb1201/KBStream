@@ -105,8 +105,22 @@ class DownloadsService : DownloadService(
             ?: activeId?.let {
                 com.kennyb1201.kbstream.data.sync.ProfileManager.profileFor(this, it)
             }
-        val activeIsKids = activeProfile?.kidsMaxAge != null
-        val firstTitle = firstLocated?.record?.title
+        // The one visibility gate decides whether the title may be painted:
+        // a record above the active kids ceiling or owned by another profile
+        // stays generic, exactly like the list and badge hide it (B4).
+        val activeKidsCeiling = activeProfile?.kidsMaxAge
+            ?: kidsCeilingForProfile(this, activeId)
+        val activeIsKids = activeKidsCeiling != null
+        val firstTitle = firstLocated?.let { located ->
+            located.record.takeIf { record ->
+                DownloadAccess.visibleForOwner(
+                    record,
+                    located.profileId,
+                    activeId,
+                    activeKidsCeiling
+                )
+            }?.title
+        }
         val title = DownloadNotificationPolicy.title(
             runningCount = running.size,
             firstTitle = firstTitle,

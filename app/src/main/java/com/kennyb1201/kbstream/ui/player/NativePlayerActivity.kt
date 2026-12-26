@@ -84,6 +84,7 @@ import com.kennyb1201.kbstream.data.badges.StreamBadgeEngine
 import com.kennyb1201.kbstream.data.addon.AddonManager
 import com.kennyb1201.kbstream.data.addon.AddonRepository
 import com.kennyb1201.kbstream.data.bingecat.BingeCatRepository
+import com.kennyb1201.kbstream.data.download.DownloadPlaybackStatus
 import com.kennyb1201.kbstream.data.download.DownloadsManager
 import com.kennyb1201.kbstream.data.iptv.CatchupProgram
 import com.kennyb1201.kbstream.data.iptv.ChannelRecall
@@ -4821,9 +4822,24 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         downloadId = intent.getStringExtra(DownloadsManager.EXTRA_DOWNLOAD_ID)
             ?.takeIf { it.isNotBlank() }
         if (downloadId != null) {
+            val status = DownloadsManager.playbackStatus(this, downloadId)
+            if (status != DownloadPlaybackStatus.PLAYABLE) {
+                // Only genuinely missing bytes are reclassified; a kids-ceiling
+                // or wrong-profile refusal leaves the record and bytes intact.
+                if (status == DownloadPlaybackStatus.MISSING) {
+                    DownloadsManager.markMissing(this, downloadId)
+                }
+                val message = if (status == DownloadPlaybackStatus.HIDDEN) {
+                    getString(R.string.detail_kids_blocked)
+                } else {
+                    getString(R.string.player_toast_download_gone)
+                }
+                showPillToast(this, message, long = true)
+                finish()
+                return
+            }
             val record = DownloadsManager.playbackRecord(this, downloadId)
-            if (record == null || !DownloadsManager.isPlayable(this, downloadId)) {
-                downloadId?.let { DownloadsManager.markMissing(this, it) }
+            if (record == null) {
                 showPillToast(this, getString(R.string.player_toast_download_gone), long = true)
                 finish()
                 return

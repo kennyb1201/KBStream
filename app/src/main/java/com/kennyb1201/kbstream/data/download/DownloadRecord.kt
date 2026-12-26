@@ -72,6 +72,28 @@ data class DownloadRecord(
     /** The addon's own request headers, for the download's own fetches. */
     val sourceHeaders: Map<String, String> = emptyMap(),
     /**
+     * Whether the OWNING profile allowed cellular data when this download was
+     * enqueued (Batch B1). A profile switch or another profile's toggle never
+     * changes this value; only the owner's own toggle change re-stamps it.
+     *
+     * Legacy records default to false (Wi-Fi only), the safe side of the
+     * choice: an old record must not start spending mobile data because a
+     * different profile turned the switch on.
+     */
+    val allowCellular: Boolean = false,
+    /**
+     * US content certification captured for the kids-ceiling recheck (Batch B2).
+     * Null is "not known yet" until [ratingChecked] is true; after that it is a
+     * title TMDB lists with no US rating (still fail-closed for kids).
+     */
+    val rating: String? = null,
+    /**
+     * True once [rating] was resolved (or definitively found absent). Legacy
+     * records decode false and are re-resolved once in the background; on a
+     * kids profile an unchecked record is hidden until that answer arrives.
+     */
+    val ratingChecked: Boolean = false,
+    /**
      * The original picked row, kept ONLY so a Retry can re-resolve it. A hash
      * row is stored with its infohash and file index so the retry is the same
      * request a stream press would make.
