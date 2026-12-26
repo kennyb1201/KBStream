@@ -172,9 +172,93 @@ class ActorFilmographyRulesTest {
             credit(id = 593329, title = "Dune", mediaType = "movie", department = "Directing", job = "Director"),
             credit(id = 593329, title = "Dune", mediaType = "movie", department = "Writing", job = "Writer")
         )
-        val crewIds = sortedCrewFilmography(crew).map { actorCreditItemId(it) }
-        assertEquals("directed + wrote one title is still two rows", 2, crewIds.size)
-        assertEquals("and the job keeps their rail keys apart", crewIds.size, crewIds.toSet().size)
+        val mergedCrew = sortedCrewFilmography(crew)
+        val crewIds = mergedCrew.map { actorCreditItemId(it) }
+        assertEquals("directed + wrote one title is one merged card", 1, crewIds.size)
+        assertEquals("movie:593329:Director+Writer", crewIds.single())
+        assertEquals("Director \u00b7 Writer", mergedCrew.single().job)
+        assertEquals(listOf("Director", "Writer"), mergedCrew.single().crewJobs)
+        assertEquals(crewIds.size, crewIds.toSet().size)
+    }
+
+    @Test
+    fun `director writer and screenplay on one title merge into one card`() {
+        val crew = listOf(
+            credit(id = 593329, title = "Dune", mediaType = "movie", department = "Directing", job = "Director"),
+            credit(id = 593329, title = "Dune", mediaType = "movie", department = "Writing", job = "Writer"),
+            credit(id = 593329, title = "Dune", mediaType = "movie", department = "Writing", job = "Screenplay")
+        )
+
+        val merged = sortedCrewFilmography(crew)
+
+        assertEquals("triple job title paints once", 1, merged.size)
+        assertEquals("Director \u00b7 Writer", merged.single().job)
+        assertEquals("movie:593329:Director+Writer", actorCreditItemId(merged.single()))
+    }
+
+    @Test
+    fun `a screenplay-only credit canonicalizes to Writer and keeps its original display label`() {
+        val screenplay = credit(
+            id = 2,
+            title = "Arrival",
+            mediaType = "movie",
+            department = "Writing",
+            job = "Screenplay"
+        )
+
+        val crew = sortedCrewFilmography(listOf(screenplay))
+
+        assertEquals(1, crew.size)
+        assertEquals("Writer", actorCreditItemId(crew.single()).substringAfterLast(':'))
+        assertEquals("Screenplay", crew.single().job)
+        assertEquals(listOf("Writer"), crew.single().crewJobs)
+    }
+
+    @Test
+    fun `department-only strays never land on the crew rail unlabelled`() {
+        val strays = listOf(
+            credit(id = 1, title = "A", mediaType = "movie", department = "Directing", job = "Assistant Director"),
+            credit(id = 2, title = "B", mediaType = "movie", department = "Writing", job = "Novel"),
+            credit(id = 3, title = "C", mediaType = "movie", department = "Directing", job = "Script Supervisor")
+        )
+
+        assertTrue(sortedCrewFilmography(strays).isEmpty())
+        assertTrue(strays.all { !it.isDirectingOrWritingCrew() })
+    }
+
+    @Test
+    fun `crew talk-back and menu labels name person job and title`() {
+        val merged = sortedCrewFilmography(
+            listOf(
+                credit(id = 593329, title = "Dune", mediaType = "movie", department = "Directing", job = "Director"),
+                credit(id = 593329, title = "Dune", mediaType = "movie", department = "Writing", job = "Screenplay")
+            )
+        ).single()
+
+        assertEquals("Director \u00b7 Writer", actorCreditCaption(merged))
+        val description = actorCreditContentDescription("Denis Villeneuve", merged)
+        assertTrue(description.contains("Denis Villeneuve"))
+        assertTrue(description.contains("Dune"))
+        assertTrue(description.contains("Director \u00b7 Writer"))
+        assertEquals("Dune \u2014 Director \u00b7 Writer", actorCreditMenuTitle(merged))
+        val cast = credit(id = 4, title = "Arrival", mediaType = "movie", character = "Louise Banks")
+        assertEquals("Arrival", actorCreditContentDescription("Amy Adams", cast))
+        assertEquals("Louise Banks", actorCreditCaption(cast))
+    }
+
+    @Test
+    fun `a pressed-title entry key matches the actor crew card for that title`() {
+        val merged = sortedCrewFilmography(
+            listOf(
+                credit(id = 593329, title = "Dune", mediaType = "movie", department = "Directing", job = "Director"),
+                credit(id = 593329, title = "Dune", mediaType = "movie", department = "Writing", job = "Writer")
+            )
+        ).single()
+        val key = actorTitleEntryKey("movie", 593329)
+
+        assertTrue(actorCreditEntryKeyMatches(merged, key))
+        assertTrue(actorCreditEntryKeyMatches(merged, actorCreditItemId(merged)))
+        assertFalse(actorCreditEntryKeyMatches(merged, actorTitleEntryKey("tv", 593329)))
     }
 
     // ── S1: the return target names the title ────────────────────────────

@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.data.player
 
+import com.kennyb1201.kbstream.data.crew.isWriterFamilyJob as sharedWriterFamilyJob
 import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.tmdb.TmdbPersonCredit
@@ -18,18 +19,6 @@ import kotlinx.coroutines.coroutineScope
 
 internal const val MAX_MORE_FROM_PEOPLE = 6
 internal const val MAX_MORE_FROM_TITLES = 12
-
-/** Writer-family jobs the current writer's other titles may come from. */
-private val WRITING_FAMILY_JOBS = setOf(
-    "writer",
-    "screenplay",
-    "story",
-    "screenstory",
-    "teleplay",
-    "story by",
-    "screenplay by",
-    "written by"
-)
 
 internal data class MoreFromPerson(
     val id: Int,
@@ -118,8 +107,7 @@ internal fun selectMoreFromCrew(
             ) continue
             val job = credit.job?.trim().orEmpty()
             val isDirectorCredit = person.isDirector && job.equals("Director", ignoreCase = true)
-            val isWriterCredit = person.isWriter &&
-                (job.lowercase(Locale.US) in WRITING_FAMILY_JOBS || isWriterFamilyJob(job))
+            val isWriterCredit = person.isWriter && sharedWriterFamilyJob(job)
             if (!isDirectorCredit && !isWriterCredit) continue
             contributions += MoreFromContribution(
                 personId = person.id,

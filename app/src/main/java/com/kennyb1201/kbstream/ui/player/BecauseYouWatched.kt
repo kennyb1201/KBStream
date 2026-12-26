@@ -25,6 +25,7 @@ import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.compose.runtime.snapshotFlow
+import com.kennyb1201.kbstream.data.crew.isWriterFamilyJob
 import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
 import com.kennyb1201.kbstream.ui.components.LibraryAdds
@@ -390,11 +391,7 @@ internal fun episodePeopleFor(
             if (credit.jobs.any { it.equals("Director", ignoreCase = true) }) {
                 add(BlendPerson(credit.id, credit.name, BlendCreditRole.DIRECTOR))
             }
-            if (credit.jobs.any {
-                    com.kennyb1201.kbstream.data.player.canonicalPanelCrewJob(it)
-                        .equals("Writer", ignoreCase = true)
-                }
-            ) {
+            if (credit.jobs.any { isWriterFamilyJob(it) }) {
                 add(BlendPerson(credit.id, credit.name, BlendCreditRole.WRITER))
             }
         }

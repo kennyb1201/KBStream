@@ -4,6 +4,8 @@ import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.kennyb1201.kbstream.data.crew.ACTOR_CREW_JOB_ORDER
+import com.kennyb1201.kbstream.data.crew.canonicalFilmographyCrewJob
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.data.tmdb.TmdbLanguage
@@ -637,12 +639,18 @@ internal fun List<TmdbPersonCredit>.eligibleCredits(): List<TmdbPersonCredit> =
             (credit.mediaType == "movie" || credit.mediaType == "tv")
     }
 
-/** Directing/writing crew only: the section the actor page gained. */
-internal fun TmdbPersonCredit.isDirectingOrWritingCrew(): Boolean =
-    when (department?.trim()?.lowercase()) {
-        "directing", "writing" -> true
-        else -> false
+/** Canonical Actor crew jobs this credit carries (payload raw job or merged copy). */
+internal fun TmdbPersonCredit.canonicalActorCrewJobs(): List<String> {
+    val carried = crewJobs.filter { it in ACTOR_CREW_JOB_ORDER }.distinct()
+    if (carried.isNotEmpty()) {
+        return ACTOR_CREW_JOB_ORDER.filter { it in carried }
     }
+    return listOfNotNull(canonicalFilmographyCrewJob(job))
+}
+
+/** Directing/writing crew only, by the one shared canonical job table. */
+internal fun TmdbPersonCredit.isDirectingOrWritingCrew(): Boolean =
+    canonicalActorCrewJobs().isNotEmpty()
 
 /** The shared filmography sort: popularity order, talk/variety demoted. */
 internal fun filmographyRanking(): Comparator<TmdbPersonCredit> =
@@ -675,14 +683,42 @@ internal fun sortedCastFilmography(cast: List<TmdbPersonCredit>): List<TmdbPerso
         .distinctBy { "${it.mediaType}:${it.id}" }
 
 /**
- * A crew filmography: eligible DIRECTING/WRITING credits, deduped by job,
- * ranked by the same rule as the cast list.
+ * A crew filmography: eligible DIRECTING/WRITING credits, ONE CARD PER
+ * (mediaType, id), ranked by the same rule as the cast list.
+ *
+ * Multiple jobs on one title merge into one card: the canonical jobs dedupe
+ * (Screenplay + Writer is one Writer), the caption names the merged jobs in
+ * Director-before-Writer order, and the raw job survives only for a single-job
+ * card. Department-only strays are dropped by the canonical table before any
+ * card can draw unlabelled.
  */
-internal fun sortedCrewFilmography(crew: List<TmdbPersonCredit>): List<TmdbPersonCredit> =
-    crew.eligibleCredits()
+internal fun sortedCrewFilmography(crew: List<TmdbPersonCredit>): List<TmdbPersonCredit> {
+    val ranked = crew.eligibleCredits()
         .filter { it.isDirectingOrWritingCrew() }
-        .distinctBy { actorCreditItemId(it) }
         .sortedWith(filmographyRanking())
+    val groups = LinkedHashMap<String, MutableList<TmdbPersonCredit>>()
+    ranked.forEach { credit ->
+        val type = when (credit.mediaType?.trim()?.lowercase()) {
+            "movie" -> "movie"
+            "tv", "series" -> "series"
+            else -> credit.mediaType?.trim()?.lowercase().orEmpty()
+        }
+        groups.getOrPut("$type:${credit.id}") { mutableListOf() }.add(credit)
+    }
+    return groups.values.map { group ->
+        val representative = group.first()
+        val canonicalJobs = group.flatMap { it.canonicalActorCrewJobs() }
+            .distinct()
+            .let { jobs -> ACTOR_CREW_JOB_ORDER.filter { it in jobs } + jobs.filter { it !in ACTOR_CREW_JOB_ORDER } }
+        val rawJobs = group.mapNotNull { it.job?.trim()?.takeIf(String::isNotBlank) }.distinct()
+        val displayJob = when {
+            canonicalJobs.size > 1 -> canonicalJobs.joinToString(" \u00b7 ")
+            rawJobs.size == 1 -> rawJobs.first()
+            else -> canonicalJobs.firstOrNull() ?: rawJobs.firstOrNull()
+        }
+        representative.copy(job = displayJob, crewJobs = canonicalJobs)
+    }
+}
 
 /**
  * The header's top work: the best CAST credit, else the best CREW credit.
@@ -723,14 +759,38 @@ internal fun actorKnownForTitle(credit: TmdbPersonCredit): String {
 internal fun actorKnownForLine(credit: TmdbPersonCredit): String =
     "Known for ${actorKnownForTitle(credit)}"
 
+/** The job label a crew card paints where a cast card paints its character. */
+internal fun actorCreditCaption(credit: TmdbPersonCredit): String? =
+    if (credit.crewJobs.isNotEmpty() ||
+        (credit.character.isNullOrBlank() && canonicalFilmographyCrewJob(credit.job) != null)
+    ) {
+        credit.job?.trim()?.takeIf { it.isNotBlank() }
+    } else {
+        credit.character
+    }
+
+/** TalkBack's single stop: person + title + job for crew; cast unchanged. */
+internal fun actorCreditContentDescription(personName: String, credit: TmdbPersonCredit): String {
+    val title = credit.title ?: credit.name ?: ""
+    if (credit.crewJobs.isEmpty() && canonicalFilmographyCrewJob(credit.job) == null) return title
+    val person = personName.trim()
+    return if (person.isBlank()) actorKnownForTitle(credit)
+    else "$person \u2014 ${actorKnownForTitle(credit)}"
+}
+
+/** Header title for the crew long-press menu; names the job with the title. */
+internal fun actorCreditMenuTitle(credit: TmdbPersonCredit): String =
+    if (credit.crewJobs.isNotEmpty() || canonicalFilmographyCrewJob(credit.job) != null) {
+        actorKnownForTitle(credit)
+    } else {
+        credit.title ?: credit.name ?: ""
+    }
+
 /**
- * The item id a card records in a return target: the title alone for a cast
- * card, the title plus the JOB for a crew card.
- *
- * There is one cast card per title, so the role distinguishes nothing there
- * anymore. The crew section still draws a row per job for one title, so its id
- * keeps the job - two crew rows of one title keyed by bare id collided and
- * closed the app (Sentry ANDROID-1D, Key "credit:593329:", 0.9.192).
+ * The item id a card records in a return target: mediaType + id for a cast
+ * card, plus the canonical job(s) for a crew card. One crew card per title
+ * still keeps its job so a legacy record cannot collide, and movie 550 and
+ * series 550 stay apart (Batch A4/B2).
  */
 internal fun actorCreditItemId(credit: TmdbPersonCredit): String {
     val normalizedType = when (credit.mediaType?.trim()?.lowercase()) {
@@ -738,10 +798,37 @@ internal fun actorCreditItemId(credit: TmdbPersonCredit): String {
         "tv", "series" -> "series"
         else -> credit.mediaType?.trim()?.lowercase().orEmpty()
     }
+    val crewJobs = credit.canonicalActorCrewJobs()
+    if (crewJobs.isNotEmpty()) {
+        val ordered = ACTOR_CREW_JOB_ORDER.filter { it in crewJobs } +
+            crewJobs.filter { it !in ACTOR_CREW_JOB_ORDER }
+        return "$normalizedType:${credit.id}:${ordered.distinct().joinToString("+")}"
+    }
     val job = credit.job?.trim()?.takeIf { it.isNotBlank() }
     return if (job == null) {
         "$normalizedType:${credit.id}"
     } else {
         "$normalizedType:${credit.id}:$job"
     }
+}
+
+/**
+ * The title identity a Detail crew tile or player panel carries as the
+ * pressed-title hint for Actor B4; null when the title's TMDB id is unknown.
+ */
+internal fun actorTitleEntryKey(mediaType: String?, tmdbId: Int?): String? {
+    if (tmdbId == null || tmdbId <= 0 || mediaType.isNullOrBlank()) return null
+    val type = when (mediaType.trim().lowercase()) {
+        "movie" -> "movie"
+        "tv", "series" -> "series"
+        else -> return null
+    }
+    return "$type:$tmdbId"
+}
+
+/** True when [entryKey] names this card's title (with or without its job suffix). */
+internal fun actorCreditEntryKeyMatches(credit: TmdbPersonCredit, entryKey: String?): Boolean {
+    val key = entryKey?.trim()?.takeIf { it.isNotBlank() } ?: return false
+    val itemId = actorCreditItemId(credit)
+    return itemId == key || itemId.startsWith("$key:")
 }

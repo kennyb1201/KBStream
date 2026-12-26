@@ -1,5 +1,8 @@
 package com.kennyb1201.kbstream.ui.mobile
 
+import com.kennyb1201.kbstream.ui.actor.ActorEntryRole
+import com.kennyb1201.kbstream.ui.actor.actorTitleEntryKey
+
 import com.kennyb1201.kbstream.ui.theme.KBHairline
 import androidx.compose.foundation.border
 import com.kennyb1201.kbstream.ui.components.kbAnimateItem
@@ -33,6 +36,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -306,7 +310,7 @@ fun DetailScreenMobile(
     type: String,
     id: String,
     onNavigateDetail: (String, String) -> Unit,
-    onNavigateActor: (Int) -> Unit,
+    onNavigateActor: (Int, ActorEntryRole, String?) -> Unit,
     // A network or production-company chip opens its Studio page: (id, name,
     // isNetwork), the same three arguments the TV page's chips hand over.
     onNavigateStudio: (Int, String, Boolean) -> Unit,
@@ -3367,6 +3371,9 @@ fun DetailScreenMobile(
                                 addAll(cast.distinctBy { it.id to it.character.orEmpty() })
                             }.take(25)
                         }
+                        val crewRowCount =
+                            (if (mainWriter != null) 1 else 0) +
+                                (if (leadDirector != null && leadDirector.id != mainWriter?.id) 1 else 0)
                         val castRowState = rememberIdleLazyListState()
                         val castDensity = LocalDensity.current
                         WarmRowAhead(
@@ -3396,7 +3403,7 @@ fun DetailScreenMobile(
                                 // bare id made LazyRow throw — the page was
                                 // unopenable for those titles. Same composite
                                 // key as the TV cast rail.
-                                items(
+                                itemsIndexed(
                                     // The key's own identity, deduped: two
                                     // identical credit rows (TMDB does repeat
                                     // one (id, character) pair) still shared a
@@ -3404,14 +3411,28 @@ fun DetailScreenMobile(
                                     // two ROLES no longer did. Built above so the
                                     // warm reads the identical list.
                                     castRow,
-                                    key = { member ->
+                                    key = { _, member ->
                                         "person${member.id}${member.character.orEmpty()}"
                                     },
-                                    contentType = { "cast" }
-                                ) { member ->
+                                    contentType = { _, _ -> "cast" }
+                                ) { index, member ->
+                                    val crew = index < crewRowCount
                                     CastTile(
                                         member = member,
-                                        onClick = { onNavigateActor(member.id) }
+                                        onClick = {
+                                            onNavigateActor(
+                                                member.id,
+                                                if (crew) ActorEntryRole.CREW
+                                                else ActorEntryRole.CAST,
+                                                if (crew) {
+                                                    tmdbDetail?.id?.let { tmdbId ->
+                                                        actorTitleEntryKey(normalizedType, tmdbId)
+                                                    }
+                                                } else {
+                                                    null
+                                                }
+                                            )
+                                        }
                                     )
                                 }
                             }

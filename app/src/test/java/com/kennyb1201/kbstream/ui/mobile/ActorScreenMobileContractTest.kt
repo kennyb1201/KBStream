@@ -189,14 +189,14 @@ class ActorScreenMobileContractTest {
     fun `both filmography cards show the role their collapsed title won`() {
         val tv = actorScreen()
         assertTrue(
-            "the TV card hands the credit's character to the caption block, " +
-                "which is what tells one collapsed title's card what it is",
-            tv.contains("role = credit.character")
+            "the TV card hands the shared caption rule to the caption block: " +
+                "cast character or crew job",
+            tv.contains("role = actorCreditCaption(credit)")
         )
         assertEquals(
             "and so does the phone tile",
             1,
-            Regex("role = credit\\.character").findAll(mobileActor()).count()
+            Regex("role = actorCreditCaption\\(credit\\)").findAll(mobileActor()).count()
         )
     }
 

@@ -463,7 +463,10 @@ sealed class Screen {
 
     data class Actor(
         val personId: Int,
-        val returnTo: Screen = Home
+        val returnTo: Screen = Home,
+        val entryRole: com.kennyb1201.kbstream.ui.actor.ActorEntryRole =
+            com.kennyb1201.kbstream.ui.actor.ActorEntryRole.CAST,
+        val entryCreditKey: String? = null
     ) : Screen()
 
     data class Studio(
@@ -4085,7 +4088,9 @@ fun AppRoot(
                 ActorHandoff.restoreIfDropped(context)?.let { pending ->
                     screen = Screen.Actor(
                         personId = pending.personId,
-                        returnTo = pending.toPlayer(returnTo = stableBackDestination(screen))
+                        returnTo = pending.toPlayer(returnTo = stableBackDestination(screen)),
+                        entryRole = pending.entryRole,
+                        entryCreditKey = pending.entryCreditKey
                     )
                     return@LaunchedEffect
                 }
@@ -5610,9 +5615,9 @@ fun AppRoot(
                     )
                 },
 
-                onNavigateActor = { personId ->
+                onNavigateActor = { personId, entryRole, entryCreditKey ->
                     retireDetailAttempt("navigate")
-                    screen = Screen.Actor(personId, stableReturnTo)
+                    screen = Screen.Actor(personId, stableReturnTo, entryRole, entryCreditKey)
                 },
 
                 onNavigateStudio = {
@@ -5730,6 +5735,8 @@ fun AppRoot(
 
             ActorScreen(
                 actorId = current.personId,
+                entryRole = current.entryRole,
+                entryCreditKey = current.entryCreditKey,
                 // The header arrow performs the BackHandler's own pop for this
                 // screen, so the browse return record behaves identically.
                 onBack = { screen = stableBackDestination(current.returnTo) },
@@ -6180,6 +6187,9 @@ fun AppRoot(
                         returnTo = actorReturn.toPlayer(
                             returnTo = stableBackDestination(current.returnTo)
                         )
+                    ).copy(
+                        entryRole = actorReturn.entryRole,
+                        entryCreditKey = actorReturn.entryCreditKey
                     )
                 } else if (next != null) {
                     // A handoff that is no longer this session's show is DROPPED
@@ -6523,6 +6533,15 @@ fun AppRoot(
                                 returnTo = current.copy(
                                     startPositionMs = resumePos,
                                     fromActorReturn = true
+                                )
+                            ).copy(
+                                entryRole = com.kennyb1201.kbstream.ui.actor.ActorEntryRole.entries
+                                    .firstOrNull {
+                                        it.name == data.getStringExtra("actor_entry_role")
+                                    }
+                                    ?: com.kennyb1201.kbstream.ui.actor.ActorEntryRole.CAST,
+                                entryCreditKey = data.getStringExtra(
+                                    "actor_entry_credit_key"
                                 )
                             )
                         }

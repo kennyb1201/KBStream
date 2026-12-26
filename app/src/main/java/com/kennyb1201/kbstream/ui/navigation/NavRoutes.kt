@@ -8,6 +8,7 @@ import com.kennyb1201.kbstream.Screen
 import com.kennyb1201.kbstream.decodeScreen
 import com.kennyb1201.kbstream.encodeScreen
 import com.kennyb1201.kbstream.stableBackDestination
+import com.kennyb1201.kbstream.ui.actor.ActorEntryRole
 import java.util.UUID
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -172,7 +173,9 @@ internal data class DetailRoute(
 @SerialName("actor")
 internal data class ActorRoute(
     val personId: Int,
-    val returnRoute: String? = null
+    val returnRoute: String? = null,
+    val entryRole: String? = null,
+    val entryCreditKey: String? = null
 )
 
 @Serializable
@@ -444,7 +447,9 @@ internal object NavRoutes {
         )
         is Screen.Actor -> ActorRoute(
             personId = screen.personId,
-            returnRoute = returnOf(screen.returnTo)
+            returnRoute = returnOf(screen.returnTo),
+            entryRole = screen.entryRole.name.takeIf { screen.entryRole != ActorEntryRole.CAST },
+            entryCreditKey = screen.entryCreditKey
         )
         is Screen.Studio -> StudioRoute(
             id = screen.id,
@@ -677,7 +682,10 @@ internal object NavRoutes {
         )
         is ActorRoute -> Screen.Actor(
             personId = route.personId,
-            returnTo = decoded(route.returnRoute) ?: Screen.Home
+            returnTo = decoded(route.returnRoute) ?: Screen.Home,
+            entryRole = ActorEntryRole.entries.firstOrNull { it.name == route.entryRole }
+                ?: ActorEntryRole.CAST,
+            entryCreditKey = route.entryCreditKey
         )
         is StudioRoute -> Screen.Studio(
             id = route.id,

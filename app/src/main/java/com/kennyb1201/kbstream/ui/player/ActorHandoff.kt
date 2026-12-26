@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import com.kennyb1201.kbstream.Screen
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
+import com.kennyb1201.kbstream.ui.actor.ActorEntryRole
 import com.squareup.moshi.JsonAdapter
 import com.squareup.moshi.Moshi
 import org.json.JSONArray
@@ -117,7 +118,10 @@ object ActorHandoff {
         /** The session's known bitrate, so return lanes match the first open. */
         val streamBitrate: Int = 0,
         /** True when [sources] is the persisted window rather than the full list. */
-        val sourcesWindowed: Boolean = false
+        val sourcesWindowed: Boolean = false,
+        /** Actor B4: director/writer entries land on the crew rail. */
+        val entryRole: ActorEntryRole = ActorEntryRole.CAST,
+        val entryCreditKey: String? = null
     )
 
     fun persist(context: Context, pending: PendingActor) {
@@ -278,6 +282,8 @@ object ActorHandoff {
         if (persisted.sources.size < p.sources.size || p.sourcesWindowed) {
             put("sourcesWindowed", true)
         }
+        if (p.entryRole != ActorEntryRole.CAST) put("entryRole", p.entryRole.name)
+        p.entryCreditKey?.takeIf { it.isNotBlank() }?.let { put("entryCreditKey", it) }
     }.toString()
     }
 
@@ -321,7 +327,11 @@ object ActorHandoff {
             linkCacheKey = json.optNullableString("linkCacheKey")?.takeIf { it.isNotBlank() },
             currentSourceIndex = json.optInt("currentSourceIndex", -1),
             streamBitrate = json.optInt("streamBitrate", 0).coerceAtLeast(0),
-            sourcesWindowed = json.optBoolean("sourcesWindowed", false)
+            sourcesWindowed = json.optBoolean("sourcesWindowed", false),
+            entryRole = ActorEntryRole.entries
+                .firstOrNull { it.name == json.optNullableString("entryRole") }
+                ?: ActorEntryRole.CAST,
+            entryCreditKey = json.optNullableString("entryCreditKey")
         )
     }
 
@@ -391,7 +401,11 @@ object ActorHandoff {
                         name = member.optString("name", ""),
                         character = member.optNullableString("character"),
                         profilePath = member.optNullableString("profilePath"),
-                        isGuest = member.optBoolean("isGuest", false)
+                        isGuest = member.optBoolean("isGuest", false),
+                        entryRole = ActorEntryRole.entries
+                            .firstOrNull { it.name == member.optNullableString("entryRole") }
+                            ?: ActorEntryRole.CAST,
+                        entryCreditKey = member.optNullableString("entryCreditKey")
                     )
                 )
             }

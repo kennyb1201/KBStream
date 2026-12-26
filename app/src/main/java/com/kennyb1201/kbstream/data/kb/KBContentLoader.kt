@@ -4,6 +4,8 @@ import com.kennyb1201.kbstream.data.OrderedRailPublisher
 import com.kennyb1201.kbstream.data.addon.AddonManager
 import com.kennyb1201.kbstream.data.addon.AddonRepository
 import com.kennyb1201.kbstream.data.addon.MetaPreview
+import com.kennyb1201.kbstream.data.crew.canonicalCrewJob
+import com.kennyb1201.kbstream.data.crew.isWriterFamilyJob
 import com.kennyb1201.kbstream.data.tmdb.TmdbCollectionPart
 import com.kennyb1201.kbstream.data.tmdb.TmdbDiscoverItem
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
@@ -313,13 +315,9 @@ class KBContentLoader @Inject constructor(
                         val credits = person.combinedCredits ?: return@let emptyList()
                         val rows = when (source.tmdbSourceType?.uppercase()) {
                             "DIRECTOR" ->
-                                credits.crew.filter { it.job.equals("Director", ignoreCase = true) }
+                                credits.crew.filter { canonicalCrewJob(it.job) == "Director" }
                             "WRITER" ->
-                                credits.crew.filter {
-                                    val job = it.job?.lowercase().orEmpty()
-                                    job == "writer" || job == "screenplay" ||
-                                        job == "story" || job == "screenstory"
-                                }
+                                credits.crew.filter { isWriterFamilyJob(it.job) }
                             else -> credits.cast
                         }
                         rows

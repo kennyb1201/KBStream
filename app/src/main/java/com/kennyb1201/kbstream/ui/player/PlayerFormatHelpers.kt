@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.media3.common.MimeTypes
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.badges.StreamBadge
+import com.kennyb1201.kbstream.ui.actor.ActorEntryRole
 
 /*
  * Format / codec / header helpers shared by the native player and the Compose
@@ -125,7 +126,10 @@ data class PlayerCastMember(
     val name: String,
     val character: String?,
     val profilePath: String?,
-    val isGuest: Boolean = false
+    val isGuest: Boolean = false,
+    // Actor B4: panel/episode crew tiles open the Actor page on its crew rail.
+    val entryRole: ActorEntryRole = ActorEntryRole.CAST,
+    val entryCreditKey: String? = null
 )
 
 /**

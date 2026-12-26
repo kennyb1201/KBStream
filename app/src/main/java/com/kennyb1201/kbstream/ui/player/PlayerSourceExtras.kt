@@ -273,7 +273,13 @@ internal fun parseCastJson(raw: String?): List<PlayerCastMember> {
                 name = obj.optString("name", ""),
                 character = obj.optString("character", "").ifBlank { null },
                 profilePath = obj.optString("profilePath", "").ifBlank { null },
-                isGuest = obj.optBoolean("isGuest", false)
+                isGuest = obj.optBoolean("isGuest", false),
+                entryRole = com.kennyb1201.kbstream.ui.actor.ActorEntryRole.entries
+                    .firstOrNull {
+                        it.name == obj.optString("entryRole", "").ifBlank { null }
+                    }
+                    ?: com.kennyb1201.kbstream.ui.actor.ActorEntryRole.CAST,
+                entryCreditKey = obj.optString("entryCreditKey", "").ifBlank { null }
             )
         }.filter { it.name.isNotBlank() }
     } catch (e: Exception) {

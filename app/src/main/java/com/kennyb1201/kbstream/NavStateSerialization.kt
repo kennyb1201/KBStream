@@ -229,6 +229,10 @@ internal fun encodeScreen(
         }
         is Screen.Actor -> {
             put("personId", screen.personId)
+            if (screen.entryRole != com.kennyb1201.kbstream.ui.actor.ActorEntryRole.CAST) {
+                put("entryRole", screen.entryRole.name)
+            }
+            screen.entryCreditKey?.takeIf { it.isNotBlank() }?.let { put("entryCreditKey", it) }
             if (depth < MAX_RETURN_DEPTH) {
                 put("returnTo", encodeScreen(screen.returnTo, depth + 1))
             }
@@ -412,7 +416,11 @@ internal fun decodeScreen(
             )
             "actor" -> Screen.Actor(
                 personId = json.optInt("personId"),
-                returnTo = decodeScreen(json.optJSONObject("returnTo"), depth + 1)
+                returnTo = decodeScreen(json.optJSONObject("returnTo"), depth + 1),
+                entryRole = com.kennyb1201.kbstream.ui.actor.ActorEntryRole.entries
+                    .firstOrNull { it.name == json.optNullableString("entryRole") }
+                    ?: com.kennyb1201.kbstream.ui.actor.ActorEntryRole.CAST,
+                entryCreditKey = json.optNullableString("entryCreditKey")
             )
             "studio" -> Screen.Studio(
                 id = json.optInt("id"),

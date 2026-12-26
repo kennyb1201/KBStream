@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.data.tmdb
 
 import android.content.Context
 import com.kennyb1201.kbstream.R
+import com.kennyb1201.kbstream.data.crew.isWriterFamilyJob
 import com.kennyb1201.kbstream.data.history.WatchHistoryDatabase
 import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.data.library.TasteSignals
@@ -824,12 +825,7 @@ internal suspend fun buildRecommendationBlend(params: BlendParams): List<BlendPi
                 BlendCreditRole.DIRECTOR ->
                     { credit -> credit.job.equals("Director", ignoreCase = true) }
 
-                BlendCreditRole.WRITER ->
-                    { credit ->
-                        credit.department == "Writing" ||
-                            credit.job == "Writer" ||
-                            credit.job == "Screenplay"
-                    }
+                BlendCreditRole.WRITER -> { credit -> isWriterFamilyJob(credit.job) }
 
                 // A performer is credited in the cast list; their crew rows are
                 // other people's jobs. A guest is a cast credit too.

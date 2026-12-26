@@ -156,6 +156,16 @@ internal const val ACTOR_TV_RAIL = "tvrow"
 internal const val ACTOR_CREW_RAIL = "crewrow"
 
 /**
+ * Why the Actor page was opened (Actor B4): a director/writer credit carries
+ * CREW so the page lands on the DIRECTING & WRITING rail at that work; cast
+ * and panel-person entries keep their existing landing.
+ */
+enum class ActorEntryRole {
+    CAST,
+    CREW
+}
+
+/**
  * How many credits a rail warms before it is ever scrolled.
  *
  * One television screenful. More would spend TMDB requests on cards the viewer
@@ -345,6 +355,8 @@ fun ActorScreen(
     // is the way out), so this only reaches ActorScreenMobile.
     onBack: () -> Unit,
     onNavigateDetail: (String, String) -> Unit,
+    entryRole: ActorEntryRole = ActorEntryRole.CAST,
+    entryCreditKey: String? = null,
     // Built by the graph (spec 2026-11-22, item 3, F2), with the repository the
     // legacy accessor owns inside it - the TV page below receives the same one.
     viewModel: ActorViewModel = hiltViewModel()
@@ -357,6 +369,8 @@ fun ActorScreen(
             actorId = actorId,
             onBack = onBack,
             onNavigateDetail = onNavigateDetail,
+            entryRole = entryRole,
+            entryCreditKey = entryCreditKey,
             viewModel = viewModel
         )
         return
@@ -728,6 +742,36 @@ fun ActorScreen(
                 return landed
             }
 
+            /**
+             * Director/writer entry lands on the crew rail (Actor B4): reveal
+             * the outer rail item first so its LazyRow composes, then focus the
+             * pressed title's crew card when known, else the first crew card.
+             * Empty or failed crew landing falls back per A3.
+             */
+            suspend fun focusCrewEntry(): Boolean {
+                browseListState.revealBrowseReturnRail(ACTOR_CREW_RAIL, crewRowIndex)
+                val preferredId = entryCreditKey?.takeIf { it.isNotBlank() }
+                var attempts = 0
+                while (attempts < BROWSE_RETURN_FOCUS_STEPS) {
+                    val candidates = buildList {
+                        preferredId?.let { key ->
+                            crewCredits.firstOrNull { actorCreditEntryKeyMatches(it, key) }
+                        }?.let { preferred ->
+                            creditFocusRequesters[viewModel.creditItemId(preferred)]
+                        }?.let { add(it) }
+                        crewCredits.firstOrNull()?.let { first ->
+                            creditFocusRequesters[viewModel.creditItemId(first)]
+                        }?.let { if (it !in this) add(it) }
+                    }
+                    for (requester in candidates) {
+                        if (runCatching { requester.requestFocus() }.getOrDefault(false)) return true
+                    }
+                    delay(BROWSE_RETURN_FOCUS_DELAY_MS)
+                    attempts++
+                }
+                return focusNearestSurviving()
+            }
+
             // A page reopened from one of its own Detail pages comes back on the
             // card the viewer pressed; an ordinary open, or a return this page
             // could never put back, falls through to the first card. The record
@@ -822,7 +866,14 @@ fun ActorScreen(
                             // the restarted effect skipped the branch - an
                             // ordinary first open with nothing focused and the
                             // D-pad dead.
-                            focusPlaced = focusFirstCard()
+                            if (entryRole != ActorEntryRole.CREW) {
+                                focusPlaced = focusFirstCard()
+                            } else if (crewCredits.isNotEmpty()) {
+                                focusPlaced = focusCrewEntry()
+                            } else {
+                                returnTarget = null
+                                focusPlaced = focusNearestSurviving()
+                            }
                         }
                     }
                 } else if (!focusPlaced) {
@@ -1340,6 +1391,7 @@ fun ActorScreen(
                                     }
                                     ActorCreditRail(
                                         credits = movies,
+                                        personName = p.name,
                                         railKey = ACTOR_MOVIES_RAIL,
                                         railIndex = moviesRowIndex,
                                         normalizedMediaType = "movie",
@@ -1386,6 +1438,7 @@ fun ActorScreen(
                                     }
                                     ActorCreditRail(
                                         credits = tvShows,
+                                        personName = p.name,
                                         railKey = ACTOR_TV_RAIL,
                                         railIndex = tvRowIndex,
                                         normalizedMediaType = "series",
@@ -1435,6 +1488,7 @@ fun ActorScreen(
                                     }
                                     ActorCreditRail(
                                         credits = crewCredits,
+                                        personName = p.name,
                                         railKey = ACTOR_CREW_RAIL,
                                         railIndex = crewRowIndex,
                                         // The crew rail mixes films and series,
@@ -1450,6 +1504,9 @@ fun ActorScreen(
                                         pageListState = browseListState,
                                         browseReturnKey = browseReturnKey,
                                         returnTarget = returnTarget?.takeIf { it.railKey == ACTOR_CREW_RAIL },
+                                        entryScrollKey = entryCreditKey?.takeIf {
+                                            entryRole == ActorEntryRole.CREW
+                                        },
                                         returnFocusRequester = returnFocusRequester,
                                         firstCreditFocusRequester = firstCreditFocusRequester,
                                         cardFocusRequesters = creditFocusRequesters,
@@ -1535,9 +1592,8 @@ fun ActorScreen(
                             }
 
                         PosterContextMenu(
-                            title = credit.title
-                                ?: credit.name
-                                ?: "",
+                            title = actorCreditMenuTitle(credit),
+                            subtitle = if (credit.crewJobs.isNotEmpty()) p.name else null,
                             // The role's own ids, so the add reaches the
                             // trackers with the pair they key off: the IMDB id
                             // this screen already resolved for the badge, plus
@@ -1703,6 +1759,7 @@ fun ActorScreen(
 @Composable
 private fun ActorCreditRail(
     credits: List<TmdbPersonCredit>,
+    personName: String,
     railKey: String,
     railIndex: Int,
     normalizedMediaType: String,
@@ -1712,6 +1769,7 @@ private fun ActorCreditRail(
     pageListState: LazyListState,
     browseReturnKey: String,
     returnTarget: BrowseReturnTarget?,
+    entryScrollKey: String? = null,
     returnFocusRequester: FocusRequester,
     firstCreditFocusRequester: FocusRequester,
     // Hoisted so the page's hide-to-neighbour handoff can name a surviving card.
@@ -1806,6 +1864,15 @@ private fun ActorCreditRail(
         }
     }
 
+    // A crew entry whose pressed title sits past the first screenful of this
+    // LazyRow still lands on that card: bring the row to it before the page's
+    // focus retry loop asks for its requester.
+    LaunchedEffect(entryScrollKey, credits) {
+        val key = entryScrollKey?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        val index = credits.indexOfFirst { actorCreditEntryKeyMatches(it, key) }
+        if (index > 0) runCatching { rowState.scrollToItem(index) }
+    }
+
     // The rail's own landing (see [RailCardLandingSpec]): the focused card is
     // pinned to the row's start padding and the row follows it, a card per
     // press. Supplied around this LazyRow alone - the page installs its own
@@ -1879,14 +1946,11 @@ private fun ActorCreditRail(
         ) {
         itemsIndexed(
             items = credits,
-            // One row per title on the cast side, one row per (title, job) in
-            // the crew rail: TMDB's person credits carry a row per role, which
-            // the cast sort collapses, while a person who directed and wrote
-            // one title is genuinely two crew credits with the same id and an
-            // empty character - keyed as one row those threw `Key
-            // "credit:<id>:" was already used` on a Smart TV (Sentry
-            // ANDROID-1D, 0.9.192). [actorCreditItemId] is the same string the
-            // return target records, so back-to-card keeps matching.
+            // One card per (mediaType, id) on both rails now: the cast sort
+            // collapses roles, and Batch B merges a person's several crew jobs
+            // on one title into one card whose id carries the canonical
+            // job(s). [actorCreditItemId] is the same string the return target
+            // records, so back-to-card keeps matching without a duplicate key.
             key = { _, credit -> "credit:${actorCreditItemId(credit)}" }
         ) { index, credit ->
             // The item id names the card: the title on the cast side, plus the
@@ -1937,6 +2001,7 @@ private fun ActorCreditRail(
 
             ActorCreditCard(
                 credit = credit,
+                personName = personName,
                 isWatched = creditWatched,
                 isPartiallyWatched = !creditWatched && (
                     creditImdbId?.let {
@@ -1972,6 +2037,7 @@ private fun ActorCreditRail(
 @Composable
 private fun ActorCreditCard(
     credit: TmdbPersonCredit,
+    personName: String,
     isWatched: Boolean,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
@@ -2008,7 +2074,7 @@ private fun ActorCreditCard(
         )
         GlobalPosterCard(
             posterUrl = remember(credit.posterPath) { credit.posterPath?.let { TmdbRepository.POSTER_BASE + it } },
-            contentDescription = credit.title ?: credit.name ?: "",
+            contentDescription = actorCreditContentDescription(personName, credit),
             isWatched = isWatched,
             isPartiallyWatched = isPartiallyWatched,
             onClick = onClick,
@@ -2050,9 +2116,9 @@ private fun ActorCreditCard(
             year = (credit.releaseDate ?: credit.firstAirDate)?.take(4),
             rating = credit.voteAverage,
             modifier = Modifier.padding(top = 5.dp),
-            // One card per title now, so the role is what the card is about;
-            // crew credits carry no character and stay exactly as they were.
-            role = credit.character
+            // Crew paints its job where cast paints the character; merged
+            // jobs already read as "Director · Writer".
+            role = actorCreditCaption(credit)
         )
     }
 }

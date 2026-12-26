@@ -52,8 +52,13 @@ import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
 import com.kennyb1201.kbstream.ui.actor.ACTOR_CREW_RAIL
 import com.kennyb1201.kbstream.ui.actor.ACTOR_MOVIES_RAIL
 import com.kennyb1201.kbstream.ui.actor.ACTOR_TV_RAIL
+import com.kennyb1201.kbstream.ui.actor.ActorEntryRole
 import com.kennyb1201.kbstream.ui.actor.ActorViewModel
 import com.kennyb1201.kbstream.ui.actor.actorBrowseScreenKey
+import com.kennyb1201.kbstream.ui.actor.actorCreditCaption
+import com.kennyb1201.kbstream.ui.actor.actorCreditContentDescription
+import com.kennyb1201.kbstream.ui.actor.actorCreditEntryKeyMatches
+import com.kennyb1201.kbstream.ui.actor.actorCreditMenuTitle
 import com.kennyb1201.kbstream.ui.actor.actorKnownForTitle
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnFocus
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnTarget
@@ -114,6 +119,8 @@ fun ActorScreenMobile(
     actorId: Int,
     onBack: () -> Unit,
     onNavigateDetail: (String, String) -> Unit,
+    entryRole: ActorEntryRole = ActorEntryRole.CAST,
+    entryCreditKey: String? = null,
     viewModel: ActorViewModel = hiltViewModel()
 ) {
     val activeProfile by ProfileManager.activeProfile.collectAsStateWithLifecycle()
@@ -155,6 +162,7 @@ fun ActorScreenMobile(
     var returnTarget by remember(actorId) {
         mutableStateOf<BrowseReturnTarget?>(null)
     }
+    var entryLanded by remember(actorId) { mutableStateOf(false) }
     var menu by remember(actorId) {
         mutableStateOf<Pair<TmdbPersonCredit, BrowseReturnTarget>?>(null)
     }
@@ -201,7 +209,10 @@ fun ActorScreenMobile(
     // the card is actually in the list; a record for a rail this page does not
     // paint falls through to the first credit.
     LaunchedEffect(returnTarget, movies, tvShows, crewCredits) {
-        val target = returnTarget ?: return@LaunchedEffect
+        val target = returnTarget
+        if (target == null && (entryRole != ActorEntryRole.CREW || entryLanded || crewCredits.isEmpty())) {
+            return@LaunchedEffect
+        }
         // Grid positions, laid out exactly as the items below are added: the
         // header, the optional biography, a label for each non-empty rail, and
         // the cards. The first card is the fallthrough for a record this page
@@ -232,6 +243,17 @@ fun ActorScreenMobile(
             crewCredits.forEachIndexed { index, credit ->
                 positions[ACTOR_CREW_RAIL to viewModel.creditItemId(credit)] = next + index
             }
+        }
+        if (target == null) {
+            val entryIndex = entryCreditKey?.let { key ->
+                crewCredits.indexOfFirst { actorCreditEntryKeyMatches(it, key) }
+                    .takeIf { it >= 0 }
+                    ?.let { index -> positions[ACTOR_CREW_RAIL to viewModel.creditItemId(crewCredits[index])] }
+            } ?: positions.entries.firstOrNull { it.key.first == ACTOR_CREW_RAIL }?.value
+                ?: return@LaunchedEffect
+            runCatching { gridState.scrollToItem(entryIndex) }
+            entryLanded = true
+            return@LaunchedEffect
         }
         val recordedIndex = target.railKey?.let { railKey ->
             positions[railKey to target.itemId]
@@ -413,6 +435,7 @@ fun ActorScreenMobile(
                                     // slot rather than the grid appearing.
                                     modifier = Modifier.then(kbAnimateItem()),
                                     credit = credit,
+                                    personName = person?.name.orEmpty(),
                                     isWatched = creditWatched(credit, "movie"),
                                     isPartiallyWatched =
                                         creditPartiallyWatched(credit, "movie"),
@@ -464,6 +487,7 @@ fun ActorScreenMobile(
                                 CreditTile(
                                     modifier = Modifier.then(kbAnimateItem()),
                                     credit = credit,
+                                    personName = person?.name.orEmpty(),
                                     isWatched = creditWatched(credit, "series"),
                                     isPartiallyWatched =
                                         creditPartiallyWatched(credit, "series"),
@@ -481,9 +505,9 @@ fun ActorScreenMobile(
                             }
                             itemsIndexed(
                                 items = crewCredits,
-                                // The role (job) half of the key, so a title the
-                                // person both acted in and wrote/directed is not
-                                // a duplicate key against a cast row.
+                                // One card per (mediaType, id); its id carries the
+                                // canonical job(s), so cast and crew rows and a
+                                // film/series id collision stay distinct.
                                 key = { _, credit ->
                                     "crew:${viewModel.creditItemId(credit)}"
                                 },
@@ -524,6 +548,7 @@ fun ActorScreenMobile(
                                 CreditTile(
                                     modifier = Modifier.then(kbAnimateItem()),
                                     credit = credit,
+                                    personName = person?.name.orEmpty(),
                                     isWatched = creditWatched(credit, creditType),
                                     isPartiallyWatched =
                                         creditPartiallyWatched(credit, creditType),
@@ -567,16 +592,21 @@ fun ActorScreenMobile(
                     else -> "movie"
                 }
                 val watched = creditWatched(credit, normalizedType)
+                val menuYear = (credit.releaseDate ?: credit.firstAirDate)?.take(4)
+                val menuSubtitleParts = if (credit.crewJobs.isNotEmpty()) {
+                    listOfNotNull(menuYear, person?.name?.takeIf { it.isNotBlank() })
+                } else {
+                    menuYear?.let { year ->
+                        listOfNotNull(
+                            year,
+                            credit.character?.takeIf { it.isNotBlank() }
+                        )
+                    }.orEmpty()
+                }
                 PosterContextMenu(
-                    title = credit.title ?: credit.name ?: "",
-                    subtitle = (credit.releaseDate ?: credit.firstAirDate)
-                        ?.take(4)
-                        ?.let { year ->
-                            listOfNotNull(
-                                year,
-                                credit.character?.takeIf { it.isNotBlank() }
-                            ).joinToString(" · ")
-                        },
+                    title = actorCreditMenuTitle(credit),
+                    subtitle = menuSubtitleParts.takeIf { it.isNotEmpty() }
+                        ?.joinToString(" · "),
                     libraryTarget = LibraryAddTarget(
                         mediaType = normalizedType,
                         imdbId = resolvedCreditIds[
@@ -823,6 +853,7 @@ private fun SectionLabel(text: String) {
 @Composable
 private fun CreditTile(
     credit: TmdbPersonCredit,
+    personName: String,
     isWatched: Boolean,
     isPartiallyWatched: Boolean,
     onClick: () -> Unit,
@@ -847,7 +878,7 @@ private fun CreditTile(
         // Everywhere"), like every other catalog surface on the phone.
         TouchGlobalPosterTile(
             posterUrl = credit.posterPath?.let { TmdbRepository.POSTER_BASE + it },
-            contentDescription = credit.title ?: credit.name ?: "",
+            contentDescription = actorCreditContentDescription(personName, credit),
             isWatched = isWatched,
             isPartiallyWatched = isPartiallyWatched,
             onClick = onClick,
@@ -864,9 +895,9 @@ private fun CreditTile(
             title = credit.title ?: credit.name ?: stringResource(R.string.media_untitled),
             year = (credit.releaseDate ?: credit.firstAirDate)?.take(4),
             rating = credit.voteAverage,
-            // One card per title now, so the role is what the card is about;
-            // crew credits carry no character and stay exactly as they were.
-            role = credit.character
+            // Crew paints its job where cast paints the character; merged
+            // jobs already read as "Director · Writer".
+            role = actorCreditCaption(credit)
         )
     }
 }

@@ -112,7 +112,8 @@ class ActorHandoffWiringContractTest {
             main.contains(
                 "ActorHandoff.restoreIfDropped(context)?.let { pending -> screen = " +
                     "Screen.Actor( personId = pending.personId, returnTo = " +
-                    "pending.toPlayer(returnTo = stableBackDestination(screen)) ) " +
+                    "pending.toPlayer(returnTo = stableBackDestination(screen)), " +
+                    "entryRole = pending.entryRole, entryCreditKey = pending.entryCreditKey ) " +
                     "return@LaunchedEffect }"
             )
         )

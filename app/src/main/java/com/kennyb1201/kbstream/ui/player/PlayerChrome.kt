@@ -32,6 +32,8 @@ import com.kennyb1201.kbstream.data.player.PlayerPanelPersonCard
 import com.kennyb1201.kbstream.data.player.PlayerPanelRecommendation
 import com.kennyb1201.kbstream.data.player.PlayerPanelReview
 import com.kennyb1201.kbstream.data.player.PlayerPanelVideo
+import com.kennyb1201.kbstream.ui.actor.ActorEntryRole
+import com.kennyb1201.kbstream.ui.actor.actorTitleEntryKey
 import com.kennyb1201.kbstream.ui.theme.themeAccentColor
 import com.kennyb1201.kbstream.ui.detail.formatUsd
 import java.time.LocalDate
@@ -2054,7 +2056,12 @@ class PlayerChrome(
                             id = member.id,
                             name = member.name,
                             character = jobs.takeIf { it.isNotBlank() },
-                            profilePath = member.profilePath
+                            profilePath = member.profilePath,
+                            entryRole = ActorEntryRole.CREW,
+                            entryCreditKey = actorTitleEntryKey(
+                                data.type ?: if (data.isMovie) "movie" else "series",
+                                data.tmdbId
+                            )
                         )
                     )
                 }

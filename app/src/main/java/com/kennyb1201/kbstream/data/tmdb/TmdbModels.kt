@@ -1,6 +1,10 @@
 package com.kennyb1201.kbstream.data.tmdb
 
 import com.kennyb1201.kbstream.data.addon.MetaPreview
+import com.kennyb1201.kbstream.data.crew.ACTOR_CREW_JOB_ORDER
+import com.kennyb1201.kbstream.data.crew.CANONICAL_CREW_JOB_ORDER
+import com.kennyb1201.kbstream.data.crew.canonicalCrewJob
+import com.kennyb1201.kbstream.data.crew.isWriterFamilyJob
 import com.kennyb1201.kbstream.data.format.DateFormats
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
@@ -447,7 +451,10 @@ data class TmdbPersonCredit(
     // nothing on TMDB out-popularizes a nightly talk show, so the cast tier's
     // "top works by popularity" returned The Tonight Show.
     @Json(name = "genre_ids") val genreIds: List<Int>? = null,
-    @Json(name = "original_language") val originalLanguage: String? = null
+    @Json(name = "original_language") val originalLanguage: String? = null,
+    // Actor Batch B: canonical crew jobs after one-card-per-title merging
+    // (never sent by TMDB; defaults empty on every API payload).
+    @Json(name = "crew_jobs") val crewJobs: List<String> = emptyList()
 )
 
 @JsonClass(generateAdapter = true)
@@ -567,18 +574,6 @@ data class EpisodeCrewCredit(
     @Json(name = "profile_path") val profilePath: String? = null
 )
 
-private val EPISODE_CREW_JOB_ORDER = listOf("Director", "Writer")
-
-/** Jobs the panel's widened crew band shows, in display order. */
-private val EPISODE_PANEL_CREW_JOB_ORDER = listOf(
-    "Director",
-    "Writer",
-    "Creator",
-    "Producer",
-    "Executive Producer",
-    "Composer"
-)
-
 /**
  * Panel-side widened episode crew. Same defensive rules as
  * [normalizedEpisodeCrew] (malformed rows dropped, siblings kept, jobs merged
@@ -604,7 +599,8 @@ private fun normalizePanelCrew(
     val people = LinkedHashMap<Int, Accum>()
     raw.forEachIndexed { index, (person, jobRaw) ->
         val job = jobRaw?.trim() ?: return@forEachIndexed
-        val canonical = EPISODE_PANEL_CREW_JOB_ORDER.firstOrNull { it.equals(job, ignoreCase = true) }
+        val canonical = canonicalCrewJob(job)
+            ?.takeIf { it in CANONICAL_CREW_JOB_ORDER }
             ?: return@forEachIndexed
         val (id, nameRaw, pathRaw) = person ?: return@forEachIndexed
         val personId = id ?: return@forEachIndexed
@@ -622,7 +618,7 @@ private fun normalizePanelCrew(
         .sortedWith(
             compareBy(
                 { (_, value) ->
-                    EPISODE_PANEL_CREW_JOB_ORDER.indexOfFirst { it in value.jobs }
+                    CANONICAL_CREW_JOB_ORDER.indexOfFirst { it in value.jobs }
                         .takeIf { it >= 0 } ?: Int.MAX_VALUE
                 },
                 { (_, value) -> value.firstIndex }
@@ -632,7 +628,7 @@ private fun normalizePanelCrew(
             EpisodeCrewCredit(
                 id = personId,
                 name = value.name,
-                jobs = EPISODE_PANEL_CREW_JOB_ORDER.filter { it in value.jobs },
+                jobs = CANONICAL_CREW_JOB_ORDER.filter { it in value.jobs },
                 profilePath = value.profilePath
             )
         }
@@ -668,8 +664,9 @@ fun TmdbEpisode.normalizedEpisodeCrew(): List<EpisodeCrewCredit> {
 
     val people = LinkedHashMap<Int, Accum>()
     crew.orEmpty().forEachIndexed { index, member ->
-        val job = member.job?.trim()
-        if (job == null || job !in EPISODE_CREW_JOB_ORDER) return@forEachIndexed
+        val job = canonicalCrewJob(member.job)
+            ?.takeIf { it in ACTOR_CREW_JOB_ORDER }
+            ?: return@forEachIndexed
         val id = member.id ?: return@forEachIndexed
         val name = member.name?.trim()?.takeIf { it.isNotBlank() } ?: return@forEachIndexed
         val path = member.profilePath?.trim()?.takeIf { it.isNotBlank() }
@@ -692,7 +689,7 @@ fun TmdbEpisode.normalizedEpisodeCrew(): List<EpisodeCrewCredit> {
             EpisodeCrewCredit(
                 id = id,
                 name = value.name,
-                jobs = EPISODE_CREW_JOB_ORDER.filter { it in value.jobs },
+                jobs = ACTOR_CREW_JOB_ORDER.filter { it in value.jobs },
                 profilePath = value.profilePath
             )
         }
@@ -861,14 +858,10 @@ data class TmdbGenreListResponse(
 )
 
 fun TmdbCredits?.director(): TmdbCrewMember? =
-    this?.crew?.firstOrNull { it.job == "Director" }
+    this?.crew?.firstOrNull { canonicalCrewJob(it.job) == "Director" }
 
 fun TmdbCredits?.writers(): List<TmdbCrewMember> =
-    this?.crew?.filter {
-        it.department == "Writing" ||
-            it.job == "Writer" ||
-            it.job == "Screenplay"
-    } ?: emptyList()
+    this?.crew?.filter { isWriterFamilyJob(it.job) } ?: emptyList()
 
 fun TmdbDetail.releaseYear(): String? =
     bestReleaseDate()?.take(4)?.takeIf { it.length == 4 && it.all(Char::isDigit) }

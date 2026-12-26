@@ -245,11 +245,17 @@ internal fun NavHostGraph(
             val route = entry.toRoute<ActorRoute>()
             val self = Screen.Actor(
                 personId = route.personId,
-                returnTo = NavRoutes.decoded(route.returnRoute) ?: Screen.Home
+                returnTo = NavRoutes.decoded(route.returnRoute) ?: Screen.Home,
+                entryRole = com.kennyb1201.kbstream.ui.actor.ActorEntryRole.entries
+                    .firstOrNull { it.name == route.entryRole }
+                    ?: com.kennyb1201.kbstream.ui.actor.ActorEntryRole.CAST,
+                entryCreditKey = route.entryCreditKey
             )
             BackHandler { onNavigate(NavRoutes.landingOf(route.returnRoute)) }
             ActorScreen(
                 actorId = route.personId,
+                entryRole = self.entryRole,
+                entryCreditKey = self.entryCreditKey,
                 viewModel = hiltViewModel(viewModelStoreOwner = viewModelOwner),
                 onBack = { onNavigate(NavRoutes.landingOf(route.returnRoute)) },
                 onNavigateDetail = { type, id ->

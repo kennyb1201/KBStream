@@ -3283,7 +3283,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 currentSourceIndex = currentSourceIndex.takeIf { it in sources.indices }
                     ?: sources.indexOfFirst { it.url == currentUrl },
                 streamBitrate = streamBitrate,
-                sourcesWindowed = sourcesWindowed
+                sourcesWindowed = sourcesWindowed,
+                entryRole = member.entryRole,
+                entryCreditKey = member.entryCreditKey
             )
         )
         setResult(
@@ -3292,6 +3294,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 putExtra("player_result_action", "navigate_actor")
                 putExtra("actor_person_id", member.id)
                 putExtra("actor_resume_position_ms", resumeAt)
+                putExtra("actor_entry_role", member.entryRole.name)
+                putExtra("actor_entry_credit_key", member.entryCreditKey)
             }
         )
         finish()

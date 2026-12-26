@@ -1,5 +1,8 @@
 package com.kennyb1201.kbstream.data.player
 
+import com.kennyb1201.kbstream.data.crew.CANONICAL_CREW_JOB_ORDER
+import com.kennyb1201.kbstream.data.crew.canonicalCrewJob
+import com.kennyb1201.kbstream.data.crew.isWriterFamilyJob as sharedIsWriterFamilyJob
 import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.data.mdblist.MdbListRatings
 import com.kennyb1201.kbstream.data.tmdb.EpisodeCrewCredit
@@ -569,37 +572,11 @@ private const val MAX_PANEL_CAST_TILES = 12
 private const val MAX_PANEL_RECOMMENDATIONS = 12
 private const val MAX_PANEL_STILLS = 8
 
-private val PANEL_CREW_JOB_ORDER = listOf(
-    "Director",
-    "Writer",
-    "Creator",
-    "Producer",
-    "Executive Producer",
-    "Composer"
-)
-
-/** Player A9: TMDB's full writing family canonicalizes to Writer upstream. */
-private val WRITER_FAMILY_JOBS = setOf(
-    "writer",
-    "screenplay",
-    "story",
-    "screenstory",
-    "teleplay",
-    "story by",
-    "screenplay by",
-    "written by"
-)
-
-internal fun isWriterFamilyJob(raw: String?): Boolean =
-    raw?.trim()?.lowercase(Locale.US)?.let { it in WRITER_FAMILY_JOBS } == true
+/** Player A9's public names kept as delegating aliases to the shared table. */
+internal fun isWriterFamilyJob(raw: String?): Boolean = sharedIsWriterFamilyJob(raw)
 
 /** Maps a raw TMDB job to the panel's canonical crew job; Director stays exact. */
-internal fun canonicalPanelCrewJob(raw: String?): String? {
-    val job = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
-    if (job.equals("Director", ignoreCase = true)) return "Director"
-    if (isWriterFamilyJob(job)) return "Writer"
-    return PANEL_CREW_JOB_ORDER.firstOrNull { it.equals(job, ignoreCase = true) } ?: job
-}
+internal fun canonicalPanelCrewJob(raw: String?): String? = canonicalCrewJob(raw)
 
 private fun movieCrew(crew: List<TmdbCrewMember>): List<PlayerPanelCrew> {
     data class Acc(
@@ -612,7 +589,7 @@ private fun movieCrew(crew: List<TmdbCrewMember>): List<PlayerPanelCrew> {
     crew.forEachIndexed { index, member ->
         val job = member.job?.trim() ?: return@forEachIndexed
         val canonical = canonicalPanelCrewJob(job)
-            ?.takeIf { it in PANEL_CREW_JOB_ORDER }
+            ?.takeIf { it in CANONICAL_CREW_JOB_ORDER }
             ?: return@forEachIndexed
         val existing = people[member.id]
         if (existing == null) {
@@ -626,7 +603,7 @@ private fun movieCrew(crew: List<TmdbCrewMember>): List<PlayerPanelCrew> {
         .sortedWith(
             compareBy(
                 { (_, acc) ->
-                    PANEL_CREW_JOB_ORDER.indexOfFirst { it in acc.jobs }.takeIf { it >= 0 } ?: Int.MAX_VALUE
+                    CANONICAL_CREW_JOB_ORDER.indexOfFirst { it in acc.jobs }.takeIf { it >= 0 } ?: Int.MAX_VALUE
                 },
                 { (_, acc) -> acc.firstIndex }
             )
@@ -635,7 +612,7 @@ private fun movieCrew(crew: List<TmdbCrewMember>): List<PlayerPanelCrew> {
             PlayerPanelCrew(
                 id = id,
                 name = acc.name,
-                jobs = PANEL_CREW_JOB_ORDER.filter { it in acc.jobs },
+                jobs = CANONICAL_CREW_JOB_ORDER.filter { it in acc.jobs },
                 profilePath = profileUrl(acc.path)
             )
         }
@@ -643,9 +620,9 @@ private fun movieCrew(crew: List<TmdbCrewMember>): List<PlayerPanelCrew> {
 
 private fun episodeCrew(credit: EpisodeCrewCredit): PlayerPanelCrew {
     val canonicalJobs = credit.jobs.mapNotNull { canonicalPanelCrewJob(it) }.distinct()
-    val known = PANEL_CREW_JOB_ORDER.filter { canonical -> canonical in canonicalJobs }
+    val known = CANONICAL_CREW_JOB_ORDER.filter { canonical -> canonical in canonicalJobs }
     val unknown = canonicalJobs.filter { job ->
-        job.isNotBlank() && PANEL_CREW_JOB_ORDER.none { it.equals(job, ignoreCase = true) }
+        job.isNotBlank() && CANONICAL_CREW_JOB_ORDER.none { it.equals(job, ignoreCase = true) }
     }
     return PlayerPanelCrew(
         id = credit.id,
@@ -769,7 +746,7 @@ fun buildPlayerPanel(
                 compareBy(
                     { c ->
                         c.jobs.mapNotNull { job ->
-                            PANEL_CREW_JOB_ORDER.indexOfFirst { it.equals(job, ignoreCase = true) }
+                            CANONICAL_CREW_JOB_ORDER.indexOfFirst { it.equals(job, ignoreCase = true) }
                                 .takeIf { it >= 0 }
                         }.minOrNull() ?: Int.MAX_VALUE
                     }

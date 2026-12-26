@@ -1,5 +1,8 @@
 package com.kennyb1201.kbstream.ui.detail
 
+import com.kennyb1201.kbstream.ui.actor.ActorEntryRole
+import com.kennyb1201.kbstream.ui.actor.actorTitleEntryKey
+
 import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBType
 import com.kennyb1201.kbstream.ui.theme.kbPillPanel
@@ -351,7 +354,10 @@ internal fun episodeStreamsTarget(
 }
 
 private sealed interface PeopleRowItem {
-    data class Person(val member: TmdbCastMember) : PeopleRowItem
+    data class Person(
+        val member: TmdbCastMember,
+        val crew: Boolean = false
+    ) : PeopleRowItem
     data object Separator : PeopleRowItem
 }
 
@@ -423,7 +429,8 @@ private fun detailPeopleItems(credits: TmdbCredits?): List<PeopleRowItem> {
         mainWriter?.let { writer ->
             add(
                 PeopleRowItem.Person(
-                    TmdbCastMember(writer.id, writer.name, "Writer", writer.profilePath)
+                    TmdbCastMember(writer.id, writer.name, "Writer", writer.profilePath),
+                    crew = true
                 )
             )
         }
@@ -437,7 +444,8 @@ private fun detailPeopleItems(credits: TmdbCredits?): List<PeopleRowItem> {
                             director.name,
                             "Director",
                             director.profilePath
-                        )
+                        ),
+                        crew = true
                     )
                 )
             }
@@ -1251,7 +1259,7 @@ fun DetailScreen(
     type: String,
     id: String,
     onNavigateDetail: (String, String) -> Unit,
-    onNavigateActor: (Int) -> Unit,
+    onNavigateActor: (Int, ActorEntryRole, String?) -> Unit,
     onNavigateStudio: (Int, String, Boolean) -> Unit,
     // (id, name, isKeyword): the tag page lists both media types, so it takes
     // no media type of its own (audit 2026-11-30, B4).
@@ -10002,7 +10010,22 @@ fun DetailScreen(
                                                             personIndex
                                                         )
                                                         onNavigateActor(
-                                                            person.member.id
+                                                            person.member.id,
+                                                            if (person.crew) {
+                                                                ActorEntryRole.CREW
+                                                            } else {
+                                                                ActorEntryRole.CAST
+                                                            },
+                                                            if (person.crew) {
+                                                                tmdbDetail?.id?.let { tmdbId ->
+                                                                    actorTitleEntryKey(
+                                                                        normalizedType,
+                                                                        tmdbId
+                                                                    )
+                                                                }
+                                                            } else {
+                                                                null
+                                                            }
                                                         )
                                                     },
                                                     modifier = Modifier
