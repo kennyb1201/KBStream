@@ -27,6 +27,11 @@ internal fun dedupeAndSortUpNext(
     val countsByShowKey =
         upNextCountsByShowKey(items)
 
+    // Display metadata follows the same rule: read from the whole input so a
+    // twin dropped by the redundancy collapse can still dress the survivor.
+    val twinsByShowKey =
+        upNextTwinsByShowKey(items)
+
     return mergeTitleTwinClusters(
         clusterByIdentityKeys(
             collapseDuplicateUpNextCards(
@@ -69,10 +74,19 @@ internal fun dedupeAndSortUpNext(
                             .mapNotNull { key -> countsByShowKey[key] }
                 )
 
-            counted.copy(
+            val displayed =
+                carryUpNextDisplayFields(
+                    winner = counted,
+                    donors =
+                        candidates +
+                            upNextGroupingKeys(winner)
+                                .flatMap { key -> twinsByShowKey[key].orEmpty() }
+                )
+
+            displayed.copy(
                 recencyTimestamp =
                     maxOf(
-                        counted.recencyTimestamp,
+                        displayed.recencyTimestamp,
                         candidates.maxOf { it.recencyTimestamp }
                     )
             )
@@ -99,6 +113,20 @@ private val freshestEpisodeCounts =
  * halves is indexed, and the largest watched count wins - the count only grows,
  * so it is the freshest reading.
  */
+private fun upNextTwinsByShowKey(
+    items: List<UpNextItem>
+): Map<String, List<UpNextItem>> {
+    val twins = HashMap<String, MutableList<UpNextItem>>()
+
+    items.forEach { item ->
+        upNextGroupingKeys(item).forEach { key ->
+            twins.getOrPut(key) { ArrayList() } += item
+        }
+    }
+
+    return twins
+}
+
 private fun upNextCountsByShowKey(
     items: List<UpNextItem>
 ): Map<String, UpNextItem> {
@@ -177,6 +205,112 @@ internal fun carryClusterEpisodeCounts(
         // The chip comes from the same twin as the counts it was derived from,
         // so "N ep. left" and "X of Y" can never disagree.
         episodesRemaining = answered.episodesRemaining ?: winner.episodesRemaining
+    )
+}
+
+/**
+ * Carries display metadata from enriched twins onto a bare winning card.
+ *
+ * Show-level fields come from any twin in the same title cluster. Episode-level
+ * fields (title, description, still, episode rating, finale flags) only come
+ * from a twin that names the SAME season and episode, so a resume card never
+ * borrows the next-up card's episode text. Playback facts (progress, stream,
+ * recency, badge) always stay with the winner.
+ */
+internal fun carryUpNextDisplayFields(
+    winner: UpNextItem,
+    donors: List<UpNextItem>
+): UpNextItem {
+    fun firstText(
+        current: String?,
+        pool: List<UpNextItem>,
+        value: (UpNextItem) -> String?
+    ): String? =
+        current?.takeIf { it.isNotBlank() }
+            ?: pool.firstNotNullOfOrNull { donor ->
+                value(donor)?.takeIf { it.isNotBlank() }
+            }
+            ?: current
+
+    fun positiveInt(
+        current: Int?,
+        pool: List<UpNextItem>,
+        value: (UpNextItem) -> Int?
+    ): Int? =
+        current?.takeIf { it > 0 }
+            ?: pool.firstNotNullOfOrNull { donor ->
+                value(donor)?.takeIf { it > 0 }
+            }
+            ?: current
+
+    fun positiveDouble(
+        current: Double?,
+        pool: List<UpNextItem>,
+        value: (UpNextItem) -> Double?
+    ): Double? =
+        current?.takeIf { it > 0.0 }
+            ?: pool.firstNotNullOfOrNull { donor ->
+                value(donor)?.takeIf { it > 0.0 }
+            }
+            ?: current
+
+    val episodeDonors =
+        if (winner.season == null || winner.episode == null) {
+            emptyList()
+        } else {
+            donors.filter { donor ->
+                donor.season == winner.season &&
+                    donor.episode == winner.episode
+            }
+        }
+
+    val title =
+        if (
+            winner.title.isBlank() ||
+            upNextNameIsPlaceholder(winner.title)
+        ) {
+            donors.firstNotNullOfOrNull { donor ->
+                donor.title.takeIf { title ->
+                    title.isNotBlank() && !upNextNameIsPlaceholder(title)
+                }
+            } ?: winner.title
+        } else {
+            winner.title
+        }
+
+    return winner.copy(
+        title = title,
+        showTitle = firstText(winner.showTitle, donors) { it.showTitle },
+        poster = firstText(winner.poster, donors) { it.poster },
+        backdrop = firstText(winner.backdrop, donors) { it.backdrop },
+        clearLogo = firstText(winner.clearLogo, donors) { it.clearLogo },
+        tmdbRating =
+            positiveDouble(winner.tmdbRating, donors) { it.tmdbRating },
+        runtimeMinutes =
+            positiveInt(
+                winner.runtimeMinutes,
+                episodeDonors + donors
+            ) { it.runtimeMinutes },
+        episodeTitle =
+            firstText(winner.episodeTitle, episodeDonors) { it.episodeTitle },
+        episodeDescription =
+            firstText(winner.episodeDescription, episodeDonors) {
+                it.episodeDescription
+            },
+        episodeThumbnail =
+            firstText(winner.episodeThumbnail, episodeDonors) {
+                it.episodeThumbnail
+            },
+        imdbRating =
+            positiveDouble(winner.imdbRating, episodeDonors) { it.imdbRating },
+        tmdbId = positiveInt(winner.tmdbId, donors) { it.tmdbId },
+        nextEpisodeAir =
+            winner.nextEpisodeAir
+                ?: donors.firstNotNullOfOrNull { it.nextEpisodeAir },
+        isSeasonFinale =
+            winner.isSeasonFinale || episodeDonors.any { it.isSeasonFinale },
+        isSeriesFinale =
+            winner.isSeriesFinale || episodeDonors.any { it.isSeriesFinale }
     )
 }
 

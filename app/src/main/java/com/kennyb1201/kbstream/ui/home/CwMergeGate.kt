@@ -115,8 +115,13 @@ internal fun localHistoryDelta(
             existing.startPositionMs != instant.startPositionMs ||
             existing.season != instant.season ||
             existing.episode != instant.episode ||
-            existing.episodeTitle != instant.episodeTitle ||
-            existing.episodeDescription != instant.episodeDescription ||
+            // A thin seed has no enriched episode text. That is enrichment the
+            // rail already holds, not a local change, so do not repaint the
+            // dressed card with the seed over it.
+            (existing.episodeTitle != instant.episodeTitle &&
+                !instant.episodeTitle.isNullOrBlank()) ||
+            (existing.episodeDescription != instant.episodeDescription &&
+                !instant.episodeDescription.isNullOrBlank()) ||
             existing.streamUrl != instant.streamUrl
     }
 }

@@ -9277,24 +9277,36 @@ Log.d(
             detail?.status == "Ended" || detail?.status == "Canceled"
 
         spans.resolveStartedMs = clockMs()
-        // F6.1/F2.2 (smoothness round 2): resolve the continue point from the
-        // seasons near the viewer first. Only when that finds nothing does the
-        // full walk run, so a caught-up or far-gap show still gets the exact
-        // verdict the full resolve gave and no card is dropped.
+        // A near-only walk leaves counts, remaining and finale flags null unless
+        // the FULL season map is already cached, and this path has no deferred
+        // totals pass. Keep the near window only when the cache can still count;
+        // otherwise run the full walk so the advance card ships complete.
+        val fullSeasonMapCached =
+            showSeasonEpisodesCache[tmdbId]
+                ?.takeIf { entry ->
+                    System.currentTimeMillis() - entry.first <
+                        showSeasonEpisodesTtlMs
+                }
+                ?.second
+                ?.isNotEmpty() == true
         val resolved =
-            resolveSeriesTargetFromSharedWatchedState(
-                parentId = parentId,
-                tmdbId = tmdbId,
-                simklSeason = null,
-                simklEpisode = null,
-                declaredSeasons = declaredSeasonsForShow,
-                declaredEpisodeCounts = declaredSeasonCountsForShow,
-                declaredShowEnded = declaredShowEndedForShow,
-                lastAiredSeason = detail?.lastEpisodeToAir?.seasonNumber,
-                lastAiredEpisode = detail?.lastEpisodeToAir?.episodeNumber,
-                nearPositionOnly = true,
-                cacheOnlyTrackers = true
-            ) ?: resolveSeriesTargetFromSharedWatchedState(
+            (if (fullSeasonMapCached) {
+                resolveSeriesTargetFromSharedWatchedState(
+                    parentId = parentId,
+                    tmdbId = tmdbId,
+                    simklSeason = null,
+                    simklEpisode = null,
+                    declaredSeasons = declaredSeasonsForShow,
+                    declaredEpisodeCounts = declaredSeasonCountsForShow,
+                    declaredShowEnded = declaredShowEndedForShow,
+                    lastAiredSeason = detail?.lastEpisodeToAir?.seasonNumber,
+                    lastAiredEpisode = detail?.lastEpisodeToAir?.episodeNumber,
+                    nearPositionOnly = true,
+                    cacheOnlyTrackers = true
+                )
+            } else {
+                null
+            }) ?: resolveSeriesTargetFromSharedWatchedState(
                 parentId = parentId,
                 tmdbId = tmdbId,
                 simklSeason = null,
@@ -9811,6 +9823,201 @@ Log.d(
             // hold it before paint.
             advanceProvisional = detail == null
         )
+    }
+
+    /**
+     * True when a series card is missing data the enrichment pass can fetch.
+     * Movies have no episode listing to enrich.
+     */
+    private fun cwCardNeedsEnrichment(card: UpNextItem): Boolean {
+        if (card.parentType == "movie") return false
+        return card.episodesTotal == null ||
+            card.episodeTitle.isNullOrBlank() ||
+            card.episodeThumbnail.isNullOrBlank() ||
+            card.imdbRating == null
+    }
+
+    /**
+     * Enriches every local/seed card that still lacks episode data, after the
+     * tracker legs have warmed the watched state and before the rail snapshot
+     * is persisted. Complete cards return unchanged with no extra lookup.
+     */
+    private suspend fun enrichSettledCwCards(
+        cards: List<UpNextItem>
+    ): List<UpNextItem> {
+        if (cards.none(::cwCardNeedsEnrichment)) return cards
+        return coroutineScope {
+            val gate = kotlinx.coroutines.sync.Semaphore(4)
+            cards.map { card ->
+                async {
+                    if (!cwCardNeedsEnrichment(card)) return@async card
+                    gate.withPermit { enrichCwCard(card) }
+                }
+            }.awaitAll()
+        }
+    }
+
+    /**
+     * Fills a Continue Watching card from the TMDB detail, shared watched
+     * state, and the exact season listing for the episode the card names.
+     * Playback facts (progress, stream, badge, recency) stay untouched.
+     */
+    private suspend fun enrichCwCard(card: UpNextItem): UpNextItem {
+        if (!cwCardNeedsEnrichment(card)) return card
+        val parentId = card.parentId?.takeIf { it.isNotBlank() } ?: return card
+        val lookup = seriesDetailLookup(parentId)
+        val detail = (lookup as? TmdbDetailLookup.Found)?.detail
+        val tmdbId =
+            card.tmdbId?.takeIf { it > 0 }
+                ?: detail?.id?.takeIf { it > 0 }
+                ?: return card
+        try {
+            preloadWatchedEpisodeStateForShow(
+                parentId = parentId,
+                tmdbShowId = tmdbId
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Keep the card; the next pass can retry.
+        }
+        val resolved =
+            if (card.episodesTotal == null) {
+                try {
+                    resolveSeriesTargetFromSharedWatchedState(
+                        parentId = parentId,
+                        tmdbId = tmdbId,
+                        simklSeason = null,
+                        simklEpisode = null,
+                        declaredSeasons = declaredSeasonsOf(detail),
+                        declaredEpisodeCounts =
+                            detail?.seasons
+                                ?.associate { season ->
+                                    season.seasonNumber to season.episodeCount
+                                }
+                                .orEmpty(),
+                        declaredShowEnded =
+                            detail?.status == "Ended" ||
+                                detail?.status == "Canceled",
+                        lastAiredSeason = detail?.lastEpisodeToAir?.seasonNumber,
+                        lastAiredEpisode = detail?.lastEpisodeToAir?.episodeNumber,
+                        nearPositionOnly = false
+                    )
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+            } else {
+                null
+            }
+        val hasArt =
+            !card.poster.isNullOrBlank() || !card.backdrop.isNullOrBlank()
+        val sameTarget =
+            resolved != null &&
+                resolved.season == card.season &&
+                resolved.episode == card.episode
+        var enriched =
+            card.copy(
+                showTitle =
+                    card.showTitle?.takeIf { it.isNotBlank() }
+                        ?: upNextDisplayTitleOrNull(detail?.name, hasArt)
+                        ?: upNextDisplayTitleOrNull(detail?.title, hasArt),
+                poster =
+                    card.poster?.takeIf { it.isNotBlank() }
+                        ?: detail?.posterPath
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { "${TmdbRepository.POSTER_BASE}$it" },
+                backdrop =
+                    card.backdrop?.takeIf { it.isNotBlank() }
+                        ?: detail?.backdropPath
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { "https://image.tmdb.org/t/p/w780$it" },
+                tmdbRating =
+                    card.tmdbRating?.takeIf { it > 0.0 }
+                        ?: detail?.voteAverage?.takeIf { it > 0.0 },
+                runtimeMinutes =
+                    card.runtimeMinutes?.takeIf { it > 0 }
+                        ?: detail?.displayRuntimeMinutes(),
+                episodesWatched =
+                    card.episodesWatched
+                        ?: resolved?.episodesWatched?.takeIf { it > 0 },
+                episodesTotal =
+                    card.episodesTotal ?: resolved?.episodesTotal,
+                episodesRemaining =
+                    card.episodesRemaining ?: resolved?.episodesRemaining,
+                nextEpisodeAir =
+                    card.nextEpisodeAir ?: detail?.nextEpisodeToAir,
+                tmdbId = card.tmdbId ?: tmdbId,
+                episodeTitle =
+                    card.episodeTitle?.takeIf { it.isNotBlank() }
+                        ?: resolved?.episodeTitle?.takeIf { sameTarget },
+                episodeDescription =
+                    card.episodeDescription?.takeIf { it.isNotBlank() }
+                        ?: resolved?.episodeDescription?.takeIf { sameTarget },
+                episodeThumbnail =
+                    card.episodeThumbnail?.takeIf { it.isNotBlank() }
+                        ?: resolved?.episodeThumbnail?.takeIf { sameTarget },
+                imdbRating =
+                    card.imdbRating?.takeIf { it > 0.0 }
+                        ?: resolved?.episodeRating?.takeIf { sameTarget },
+                isSeasonFinale =
+                    card.isSeasonFinale ||
+                        (sameTarget && resolved?.isSeasonFinale == true),
+                isSeriesFinale =
+                    card.isSeriesFinale ||
+                        (sameTarget && resolved?.isSeriesFinale == true)
+            )
+        val season = enriched.season
+        val episode = enriched.episode
+        if (
+            season != null &&
+            episode != null &&
+            (
+                enriched.episodeTitle.isNullOrBlank() ||
+                    enriched.episodeDescription.isNullOrBlank() ||
+                    enriched.episodeThumbnail.isNullOrBlank() ||
+                    enriched.imdbRating == null ||
+                    enriched.runtimeMinutes == null
+            )
+        ) {
+            val matched =
+                try {
+                    tmdbRepository
+                        .getSeasonEpisodes(
+                            tvId = tmdbId,
+                            season = season,
+                            imdbId = parentId,
+                            leg = "home.cw"
+                        )
+                        .firstOrNull { it.episodeNumber == episode }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+            if (matched != null) {
+                enriched =
+                    enriched.copy(
+                        episodeTitle =
+                            enriched.episodeTitle?.takeIf { it.isNotBlank() }
+                                ?: matched.name?.takeIf { it.isNotBlank() },
+                        episodeDescription =
+                            enriched.episodeDescription?.takeIf { it.isNotBlank() }
+                                ?: matched.overview?.takeIf { it.isNotBlank() },
+                        episodeThumbnail =
+                            enriched.episodeThumbnail?.takeIf { it.isNotBlank() }
+                                ?: matched.thumbnail?.takeIf { it.isNotBlank() },
+                        imdbRating =
+                            enriched.imdbRating?.takeIf { it > 0.0 }
+                                ?: matched.voteAverage?.takeIf { it > 0.0 },
+                        runtimeMinutes =
+                            enriched.runtimeMinutes?.takeIf { it > 0 }
+                                ?: matched.runtimeMinutes?.takeIf { it > 0 }
+                    )
+            }
+        }
+        return enriched
     }
 
     /**
@@ -12118,7 +12325,18 @@ Log.d(
             // enriched pass. Enrichment replaces these in place on the same
             // pass. Mid-playback passes never take this branch: the hold and
             // the enrichment path stay untouched while a player is active.
-            val delta = localHistoryDelta(_upNext.value, items)
+            val rawDelta = localHistoryDelta(_upNext.value, items)
+            // A delta row is a thin instant seed. Merge display fields from the
+            // enriched card(s) already on the rail before replacing them, so an
+            // exit never swaps a dressed card for a bare one.
+            val delta = rawDelta.map { seed ->
+                val seedKeys = upNextGroupingKeys(seed)
+                val donors = _upNext.value.filter { existing ->
+                    existing != seed &&
+                        upNextGroupingKeys(existing).any { key -> key in seedKeys }
+                }
+                carryUpNextDisplayFields(seed, donors)
+            }
             if (delta.isNotEmpty()) {
                 val replacedIds = delta.mapNotNull { it.historyRowId }.toSet()
                 val merged = applyContinueWatchingDismissals(
@@ -13115,6 +13333,8 @@ Log.d(
 
         var episodeRating: Double? = null
         var episodeThumbnail: String? = null
+        var episodeTitleFromListing: String? = null
+        var episodeDescriptionFromListing: String? = null
         var backdropUrl: String? = entry.backdropUrl
 
         // Name resolved from TMDB, used when the stored row's name is missing
@@ -13501,6 +13721,14 @@ Log.d(
 
                     episodeThumbnail =
                         matchedEpisode?.thumbnail
+
+                    // The listing fetch is already paid for; keep the episode's
+                    // title and overview for the card instead of discarding
+                    // them when the history row did not store them.
+                    episodeTitleFromListing =
+                        matchedEpisode?.name?.takeIf { it.isNotBlank() }
+                    episodeDescriptionFromListing =
+                        matchedEpisode?.overview?.takeIf { it.isNotBlank() }
                 }
 
                 Log.d(
@@ -13587,11 +13815,13 @@ Log.d(
         val cardEpisodeTitle =
             entry.episodeTitle
                 ?.takeIf { it.isNotBlank() }
+                ?: episodeTitleFromListing
                 ?: resolvedSeriesTarget?.episodeTitle
 
         val cardEpisodeDescription =
             entry.overview
                 ?.takeIf { it.isNotBlank() }
+                ?: episodeDescriptionFromListing
                 ?: resolvedSeriesTarget?.episodeDescription
 
         // A stream id keys an episode; the row's own is kept only when the row
@@ -13871,19 +14101,6 @@ Log.d(
                             (cwClockMs() - trackerLaunchedAtMs).coerceAtLeast(0L)
                         )
 
-                        // The answer becomes the NEXT launch's first paint
-                        // (spec 2026-12-02). Written only when the walk
-                        // answered: a failed walk is not an empty answer, and
-                        // storing it would drop cards the viewer still has.
-                        // The store clears itself on an empty answer.
-                        if (freshNextUp != null) {
-                            LocalNextUpSnapshot.save(
-                                getApplication(),
-                                passProfileId ?: "legacy",
-                                freshNextUp
-                            )
-                        }
-
                         val localCards =
                             localProgress.cards() + (freshNextUp ?: emptyList())
 
@@ -13984,15 +14201,15 @@ Log.d(
                             cwBuildId,
                             cwClockMs(),
                             (
-                                if (freshNextUp != null) {
+                                freshNextUp?.let { fresh ->
                                     "nextupSlot seeded=${arrivals.localAdvanceSeededCount} " +
                                         "seedFrom=${if (snapshotAdvance.isNotEmpty()) "snapshot" else "rail"} " +
-                                        "replaced=${freshNextUp.size}"
-                                } else {
+                                        "replaced=${fresh.size}"
+                                } ?: (
                                     "nextupSlot seeded=${arrivals.localAdvanceSeededCount} " +
                                         "seedFrom=${if (snapshotAdvance.isNotEmpty()) "snapshot" else "rail"} " +
                                         "kept (step failed)"
-                                }
+                                )
                             ) + " " + provisionalHoldLine
                         )
 
@@ -14003,8 +14220,9 @@ Log.d(
                         // once per show, and upgrades the card through the same
                         // incremental publish the rows use. Awaiting it inside a
                         // row is exactly what held the first landing to 3.2s.
+                        var deferredTotalsJob: Job? = null
                         if (deferredTotals.isNotEmpty() && localCards.isNotEmpty()) {
-                            viewModelScope.launch {
+                            deferredTotalsJob = viewModelScope.launch {
                                 val filled =
                                     LinkedHashMap<Int, ResolvedHomeSeriesTarget>()
 
@@ -14505,6 +14723,46 @@ Log.d(
                                 }
                                                     }
                     }
+
+                        // Wait for the deferred totals pass, then fill any
+                        // remaining stripped card (timed-out seed, cold-tracker
+                        // advance card) before the rail snapshot is written.
+                        deferredTotalsJob?.join()
+                        if (isLatestUpNextRequest(requestVersion)) {
+                            val settledLocalCards =
+                                enrichSettledCwCards(localCards)
+                            val settledAdvance =
+                                settledLocalCards.filter { card ->
+                                    isLocalAdvanceCard(card)
+                                }
+                            if (settledLocalCards != localCards) {
+                                publishLocalHalves(
+                                    arrivals = arrivals,
+                                    cards = settledLocalCards,
+                                    advanceAnswered = freshNextUp != null
+                                )
+                                if (freshNextUp != null && settledAdvance != freshNextUp) {
+                                    localNextUpCache =
+                                        LocalNextUpCacheEntry(
+                                            key = walkKey,
+                                            cards = settledAdvance,
+                                            caughtUp = HashMap(locallyFinishedShows)
+                                        )
+                                }
+                            }
+                            // The walk's answer becomes the NEXT launch's first
+                            // paint (spec 2026-12-02). Written only after the
+                            // cards are enriched: a failed walk is not an empty
+                            // answer, and storing it would drop cards the viewer
+                            // still has. The store clears itself on an empty answer.
+                            if (freshNextUp != null) {
+                                LocalNextUpSnapshot.save(
+                                    getApplication(),
+                                    passProfileId ?: "legacy",
+                                    settledAdvance
+                                )
+                            }
+                        }
 
                         // Every leg has answered or parked: persist the settled
                         // list per profile for the next cold start's stale-serve.
@@ -15394,7 +15652,8 @@ Log.d(
                 ?: upNextDisplayTitleOrNull(session.title, hasArtwork)
                 ?: return null
 
-        return UpNextItem(
+        return enrichCwCard(
+            UpNextItem(
             id = "mdblist:${session.sessionId}",
             title = displayTitle,
             poster = posterUrl,
@@ -15440,6 +15699,7 @@ Log.d(
             nextEpisodeAir = detail?.nextEpisodeToAir,
             tmdbId = tmdbShowId.takeIf { it > 0 } ?: session.tmdbId,
             playbackId = null
+            )
         )
     }
 
@@ -15599,7 +15859,8 @@ Log.d(
             ?: upNextDisplayTitleOrNull(session.title, !posterUrl.isNullOrBlank())
             ?: return null
 
-        return UpNextItem(
+        return enrichCwCard(
+            UpNextItem(
             id = "trakt:${session.sessionId}",
             title = displayTitle,
             poster = posterUrl,
@@ -15630,6 +15891,7 @@ Log.d(
             recencyTimestamp = parseTimestampMillis(session.pausedAt),
             backdrop = backdropUrl,
             tmdbId = detail?.id ?: session.tmdbId
+            )
         )
     }
 

@@ -271,6 +271,71 @@ class UpNextClusterCountsTest {
     }
 
     @Test
+    fun `display fields are carried from an enriched twin onto the bare winner`() {
+        val enrichedLocal =
+            localResume().copy(
+                showTitle = "The Show",
+                episodeTitle = "Episode Five",
+                episodeDescription = "Episode description",
+                episodeThumbnail = "https://img.example.test/ep5.jpg",
+                imdbRating = 8.1,
+                tmdbRating = 8.4,
+                backdrop = "https://img.example.test/backdrop.jpg",
+                isSeasonFinale = true
+            )
+
+        val card =
+            dedupeAndSortUpNext(
+                listOf(trackerResume(), enrichedLocal),
+                authority = simkl
+            ).single()
+
+        assertEquals("simkl:5", card.id)
+        assertEquals("The Show", card.showTitle)
+        assertEquals("Episode Five", card.episodeTitle)
+        assertEquals("Episode description", card.episodeDescription)
+        assertEquals("https://img.example.test/ep5.jpg", card.episodeThumbnail)
+        assertEquals(8.1, card.imdbRating!!, 0.001)
+        assertEquals(8.4, card.tmdbRating!!, 0.001)
+        assertEquals("https://img.example.test/backdrop.jpg", card.backdrop)
+        assertEquals(true, card.isSeasonFinale)
+        assertEquals(9, card.episodesWatched)
+        assertEquals(16, card.episodesTotal)
+        // Playback facts stay on the winner.
+        assertEquals("tmdb:1234:2:5", card.episodeStreamId)
+        assertEquals(22, card.remainingMinutes)
+    }
+
+    @Test
+    fun `episode fields are not carried from a twin on another episode`() {
+        val otherEpisode =
+            localResume().copy(
+                season = 2,
+                episode = 6,
+                showTitle = "The Show",
+                episodeTitle = "Episode Six",
+                episodeDescription = "Other episode",
+                episodeThumbnail = "https://img.example.test/ep6.jpg",
+                backdrop = "https://img.example.test/backdrop.jpg",
+                isSeasonFinale = true
+            )
+
+        val card =
+            dedupeAndSortUpNext(
+                listOf(trackerResume(), otherEpisode),
+                authority = simkl
+            ).single()
+
+        assertEquals("simkl:5", card.id)
+        assertEquals("The Show", card.showTitle)
+        assertEquals("https://img.example.test/backdrop.jpg", card.backdrop)
+        assertNull(card.episodeTitle)
+        assertNull(card.episodeDescription)
+        assertNull(card.episodeThumbnail)
+        assertEquals(false, card.isSeasonFinale)
+    }
+
+    @Test
     fun `counts are not carried across different titles`() {
         val otherShow =
             localResume(

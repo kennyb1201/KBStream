@@ -405,6 +405,7 @@ data class AddonManifest(
 }
 
 /** One Stremio manifest resource declaration. */
+@JsonClass(generateAdapter = true)
 data class ManifestResource(
     val name: String,
     val types: List<String> = emptyList(),
