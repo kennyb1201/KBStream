@@ -459,6 +459,9 @@
     <string name="actor_known_for">%1$s で知られています</string>
     <string name="actor_view_less">表示を減らす</string>
     <string name="actor_view_more">もっと見る</string>
+    <string name="actor_top_work">代表作</string>
+    <string name="actor_born">%1$s 生まれ（%2$d 歳）</string>
+    <string name="actor_lifetime">%1$s – %2$s（%3$d 歳）</string>
     <string name="guide_grid_live_channel">ライブチャンネル</string>
     <string name="guide_grid_loading">ガイドを読み込み中…</string>
     <string name="guide_grid_no_guide">ガイドデータなし</string>
@@ -1717,6 +1720,11 @@
     <string name="detail_mark_season_as_unwatched">シーズンを未視聴としてマークする</string>
     <string name="detail_mark_season_as_watched">シーズンを視聴済みとしてマークする</string>
     <string name="detail_mark_this_title_watched_everywhere">このタイトルをどこでも視聴できるようにマークします</string>
+    <string name="menu_mark_every_season_watched">このデバイスとトラッカーですべてのシーズンを視聴済みにする</string>
+    <string name="menu_action_unavailable_suffix">利用不可</string>
+    <string name="menu_action_unavailable">%1$s（利用不可）</string>
+    <string name="menu_action_destructive">%1$s（破壊的）</string>
+    <string name="menu_more_actions">その他の操作</string>
     <string name="detail_no_episodes_found_for_this_season">今シーズンのエピソードは見つかりませんでした。</string>
     <string name="detail_open_this_titles_page_on_simkl_com">simkl.com でこのタイトルのページを開く</string>
     <string name="detail_play_from_beginning">最初からプレイする</string>

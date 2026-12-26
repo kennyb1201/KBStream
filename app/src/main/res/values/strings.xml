@@ -539,6 +539,9 @@
     <string name="actor_known_for">Known for %1$s</string>
     <string name="actor_view_less">VIEW LESS</string>
     <string name="actor_view_more">VIEW MORE</string>
+    <string name="actor_top_work">Top work</string>
+    <string name="actor_born">Born %1$s (age %2$d)</string>
+    <string name="actor_lifetime">%1$s – %2$s (age %3$d)</string>
 
     <!-- Batch O2 (continued): mobile guide grid. -->
     <string name="guide_grid_live_channel">Live Channel</string>
@@ -1858,6 +1861,11 @@
     <string name="detail_mark_season_as_unwatched">Mark Season as Unwatched</string>
     <string name="detail_mark_season_as_watched">Mark Season as Watched</string>
     <string name="detail_mark_this_title_watched_everywhere">Mark this title watched everywhere</string>
+    <string name="menu_mark_every_season_watched">Mark every season watched on this device and your trackers</string>
+    <string name="menu_action_unavailable_suffix">unavailable</string>
+    <string name="menu_action_unavailable">%1$s (unavailable)</string>
+    <string name="menu_action_destructive">%1$s (destructive)</string>
+    <string name="menu_more_actions">More actions</string>
     <string name="detail_no_episodes_found_for_this_season">No episodes found for this season.</string>
     <string name="detail_open_this_titles_page_on_simkl_com">Open this title\'s page on simkl.com</string>
     <string name="detail_play_from_beginning">Play from Beginning</string>

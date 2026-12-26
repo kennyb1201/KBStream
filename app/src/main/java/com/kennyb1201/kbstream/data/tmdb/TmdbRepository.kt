@@ -232,6 +232,26 @@ internal const val PERSON_CREDIT_CERT_TIMEOUT_MS = 4_000L
 /** Parallel person-credit certification permits (Actor Batch C1). */
 private const val PERSON_CREDIT_CERT_PERMITS = 4
 
+/**
+ * A1 person-cache key: person id plus the exact metadata language sent as
+ * `language=`. English/Auto (`null`) keeps the legacy bare id.
+ */
+internal fun personPayloadCacheKey(personId: Int, language: String?): String =
+    if (language == null) personId.toString() else "$personId:language=$language"
+
+/**
+ * E4: localized biography always wins; an empty non-English biography borrows
+ * the English one without changing any other field or the localized cache row.
+ */
+internal fun mergePersonBiographyFallback(
+    localized: TmdbPersonDetail,
+    english: TmdbPersonDetail?
+): TmdbPersonDetail {
+    if (!localized.biography.isNullOrBlank()) return localized
+    val englishBio = english?.biography?.takeIf { it.isNotBlank() } ?: return localized
+    return localized.copy(biography = englishBio)
+}
+
 /** One credit's ceiling identity: mediaType + id, independent of job/role. */
 internal fun personCreditCeilingKey(credit: TmdbPersonCredit): String? {
     val type = when (credit.mediaType?.trim()?.lowercase()) {
@@ -2898,14 +2918,25 @@ class TmdbRepository private constructor(context: Context) :
      * Never filtered in place: kids/unreleased copies are made at read time.
      */
     private suspend fun fetchPersonPayload(personId: Int): TmdbPersonDetail? {
+        val language = TmdbLanguage.metadataLanguage()
+        val loaded = fetchPersonPayloadForLanguage(personId, language) ?: return null
+        if (language == null || !loaded.biography.isNullOrBlank()) return loaded
+        // Batch E4: a non-English profile with no localized biography falls
+        // back to English, fetched and cached under its own English key so the
+        // A1 language partition is never poisoned.
+        val english = runCatchingCancellable {
+            fetchPersonPayloadForLanguage(personId, language = null)
+        }.getOrNull() ?: return loaded
+        return mergePersonBiographyFallback(loaded, english)
+    }
+
+    private suspend fun fetchPersonPayloadForLanguage(
+        personId: Int,
+        language: String?
+    ): TmdbPersonDetail? {
         if (apiKey.isBlank()) return null
         val now = System.currentTimeMillis()
-        val language = TmdbLanguage.metadataLanguage()
-        val cacheKey = if (language == null) {
-            personId.toString()
-        } else {
-            "$personId:language=$language"
-        }
+        val cacheKey = personPayloadCacheKey(personId, language)
         personCache[cacheKey]
             ?.takeIf { (cachedAt, _) -> now - cachedAt < personCacheTtlMs }
             ?.let { return it.second }

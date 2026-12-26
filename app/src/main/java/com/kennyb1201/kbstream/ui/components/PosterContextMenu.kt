@@ -144,12 +144,7 @@ object PosterMenuModal {
 fun watchedMenuLabel(
     isWatched: Boolean,
     mediaType: String?
-): String = when {
-    isSeriesType(mediaType) && isWatched -> "Mark Entire Series as Unwatched"
-    isSeriesType(mediaType) -> "Mark Entire Series as Watched"
-    isWatched -> "Mark as Unwatched"
-    else -> "Mark as Watched"
-}
+): String = PosterMenuText.watchedLabel(isWatched, mediaType)
 
 /** Every media-type spelling the app has to treat as a series. */
 fun isSeriesType(mediaType: String?): Boolean =
@@ -164,16 +159,7 @@ fun isSeriesType(mediaType: String?): Boolean =
 fun watchedMenuDescription(
     isWatched: Boolean,
     mediaType: String?
-): String = when {
-    isSeriesType(mediaType) && isWatched ->
-        "Clear every season on this device and your trackers"
-    isSeriesType(mediaType) ->
-        "Mark every season watched on this device and your trackers"
-    isWatched ->
-        "Clear watched status on this device and Simkl"
-    else ->
-        "Show this title as watched"
-}
+): String = PosterMenuText.watchedDescription(isWatched, mediaType)
 
 /** What a press that cannot play anything answers, on every surface. */
 private const val NO_TRAILER_TOAST = "No trailer for this title"

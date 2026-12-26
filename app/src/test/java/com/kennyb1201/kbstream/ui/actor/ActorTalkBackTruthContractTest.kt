@@ -221,8 +221,10 @@ class ActorTalkBackTruthContractTest {
         val phone = flatPhone()
         assertTrue(
             "TV pill exposes a state description and announces its new state",
-            tv.contains("stateDescription = if (bioExpanded) \"View less\" else \"View more\"") &&
-                tv.contains("announce( if (bioExpanded) \"View less\" else \"View more\" )")
+            tv.contains("stateDescription = if (bioExpanded) bioLessLabel else bioMoreLabel") &&
+                tv.contains("announce( if (bioExpanded) bioLessLabel else bioMoreLabel )") &&
+                tv.contains("stringResource(R.string.actor_view_less)") &&
+                tv.contains("stringResource(R.string.actor_view_more)")
         )
         assertTrue(
             "phone pill exposes a state description and announces its new state",

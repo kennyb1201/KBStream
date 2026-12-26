@@ -122,7 +122,7 @@ fun rememberPosterMenuLabelBundle(): PosterMenuLabelBundle = PosterMenuLabelBund
     hideEverywhere = stringResource(R.string.app_hide_everywhere),
     markWatched = stringResource(R.string.detail_mark_as_watched),
     markUnwatched = stringResource(R.string.detail_mark_as_unwatched),
-    unavailableSuffix = "unavailable"
+    unavailableSuffix = stringResource(R.string.menu_action_unavailable_suffix)
 )
 
 fun posterMenuLabelBundle(context: Context): PosterMenuLabelBundle = PosterMenuLabelBundle(
@@ -140,7 +140,7 @@ fun posterMenuLabelBundle(context: Context): PosterMenuLabelBundle = PosterMenuL
     hideEverywhere = context.getString(R.string.app_hide_everywhere),
     markWatched = context.getString(R.string.detail_mark_as_watched),
     markUnwatched = context.getString(R.string.detail_mark_as_unwatched),
-    unavailableSuffix = "unavailable"
+    unavailableSuffix = context.getString(R.string.menu_action_unavailable_suffix)
 )
 
 /** Pure builder: callers, menus and card semantics all get the same descriptors. */

@@ -620,7 +620,7 @@ fun ActorScreen(
         // failed load leaves person null, so this branch still catches it.
         error != null && loadedPerson == null ->
             KBStatusMessage(
-                message = stringResource(R.string.error_with_detail, error.orEmpty()),
+                message = stringResource(R.string.actor_load_failed),
                 // A failed actor load left nothing to look at, and the
                 // ViewModel's load() re-fetches from scratch.
                 onRetry = { viewModel.load(actorId) },
@@ -630,6 +630,8 @@ fun ActorScreen(
             val p = loadedPerson
             val context = androidx.compose.ui.platform.LocalContext.current
             val actorEmptyMessage = stringResource(R.string.actor_no_credits)
+            val bioLessLabel = stringResource(R.string.actor_view_less)
+            val bioMoreLabel = stringResource(R.string.actor_view_more)
             val sortedCredits = remember(p) { viewModel.sortedCredits(p) }
             val headerPortraitUrl = remember(p) {
                 p.profilePath?.let { TmdbRepository.PROFILE_BASE + it }
@@ -749,7 +751,7 @@ fun ActorScreen(
                     ?: fallback
                 pendingHideAnnouncement = when {
                     successor != null -> actorCreditContentDescription(p.name, successor)
-                    bioOverflows -> if (bioExpanded) "View less" else "View more"
+                    bioOverflows -> if (bioExpanded) bioLessLabel else bioMoreLabel
                     remaining <= 0 -> actorEmptyMessage
                     else -> (movies.firstOrNull() ?: tvShows.firstOrNull() ?: crewCredits.firstOrNull())
                         ?.let { actorCreditContentDescription(p.name, it) }
@@ -865,7 +867,7 @@ fun ActorScreen(
                         if (bioOverflows) {
                             add(
                                 bioPillFocusRequester to
-                                    (if (bioExpanded) "View less" else "View more")
+                                    (if (bioExpanded) bioLessLabel else bioMoreLabel)
                             )
                         }
                         if (firstCredit != null) {
@@ -1362,7 +1364,7 @@ fun ActorScreen(
                                                 onClick = {
                                                     bioExpanded = !bioExpanded
                                                     announce(
-                                                        if (bioExpanded) "View less" else "View more"
+                                                        if (bioExpanded) bioLessLabel else bioMoreLabel
                                                     )
                                                 },
                                                 shape = ClickableSurfaceDefaults.shape(
@@ -1558,11 +1560,11 @@ fun ActorScreen(
                                                     )
                                                     .semantics {
                                                         stateDescription =
-                                                            if (bioExpanded) "View less" else "View more"
+                                                            if (bioExpanded) bioLessLabel else bioMoreLabel
                                                     }
                                             ) {
                                                 Text(
-                                                    text = if (bioExpanded) "View less" else "View more",
+                                                    text = if (bioExpanded) bioLessLabel else bioMoreLabel,
                                                     style = MaterialTheme.typography.bodySmall,
                                                     fontWeight = FontWeight.Medium,
                                                     modifier = Modifier.padding(

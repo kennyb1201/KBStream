@@ -459,6 +459,9 @@
     <string name="actor_known_for">Bekannt für %1$s</string>
     <string name="actor_view_less">WENIGER ANZEIGEN</string>
     <string name="actor_view_more">MEHR ANZEIGEN</string>
+    <string name="actor_top_work">Hauptwerk</string>
+    <string name="actor_born">Geboren am %1$s (Alter %2$d)</string>
+    <string name="actor_lifetime">%1$s – %2$s (Alter %3$d)</string>
     <string name="guide_grid_live_channel">Live-Kanal</string>
     <string name="guide_grid_loading">Anleitung wird geladen…</string>
     <string name="guide_grid_no_guide">Keine Leitdaten</string>
@@ -1726,6 +1729,11 @@
     <string name="detail_mark_season_as_unwatched">Staffel als „Ungesehen“ markieren</string>
     <string name="detail_mark_season_as_watched">Staffel als „Gesehen“ markieren</string>
     <string name="detail_mark_this_title_watched_everywhere">Markieren Sie diesen Titel, der überall gesehen wurde</string>
+    <string name="menu_mark_every_season_watched">Alle Staffeln auf diesem Gerät und in deinen Trackern als gesehen markieren</string>
+    <string name="menu_action_unavailable_suffix">nicht verfügbar</string>
+    <string name="menu_action_unavailable">%1$s (nicht verfügbar)</string>
+    <string name="menu_action_destructive">%1$s (destruktiv)</string>
+    <string name="menu_more_actions">Weitere Aktionen</string>
     <string name="detail_no_episodes_found_for_this_season">Für diese Staffel wurden keine Folgen gefunden.</string>
     <string name="detail_open_this_titles_page_on_simkl_com">Öffnen Sie die Seite dieses Titels auf simkl.com</string>
     <string name="detail_play_from_beginning">Spielen Sie von Anfang an</string>

@@ -446,7 +446,7 @@ fun ActorScreenMobile(
                         span = { GridItemSpan(maxLineSpan) }
                     ) {
                         MobileStatus(
-                            message = stringResource(R.string.error_with_detail, error.orEmpty()),
+                            message = stringResource(R.string.actor_load_failed),
                             actionLabel = stringResource(R.string.action_try_again),
                             onAction = { viewModel.load(actorId) }
                         )

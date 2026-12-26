@@ -44,9 +44,27 @@ object DateFormats {
     val AIR_DATE: DateTimeFormatter
         get() = display("EEE, MMM d")
 
+    /**
+     * `Sep 30, 2026` - a birth/death day, or a release date. English keeps the
+     * legacy US pattern byte-for-byte; other App Language locales get their
+     * own medium date order (de `30.09.2026`).
+     */
+    fun monthDayYear(locale: Locale = AppLanguage.currentDisplayLocale()): DateTimeFormatter =
+        if (locale.language == "en") {
+            DateTimeFormatter.ofPattern("MMM d, yyyy", locale)
+        } else {
+            val pattern = DateTimeFormatterBuilder.getLocalizedDateTimePattern(
+                FormatStyle.MEDIUM,
+                null,
+                IsoChronology.INSTANCE,
+                locale
+            )
+            DateTimeFormatter.ofPattern(pattern, locale)
+        }
+
     /** `Sep 30, 2026` - a birth/death day, or a release date. */
     val MONTH_DAY_YEAR: DateTimeFormatter
-        get() = display("MMM d, yyyy")
+        get() = monthDayYear()
 
     /**
      * Locale-aware short numeric date used inside detail rows (Batch O).

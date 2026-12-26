@@ -277,7 +277,7 @@ class ActorViewModel @Inject constructor(
                 if (!ownsPage(generation) || identity != currentLoadIdentity(personId)) {
                     return@launch
                 }
-                _error.value = "TMDB request failed: ${e.message}"
+                _error.value = ActorText.loadFailed()
                 Log.e("ACTOR_LOAD", "load failed for personId=$personId", e)
             } finally {
                 if (ownsPage(generation) && identity == currentLoadIdentity(personId)) {
@@ -839,14 +839,14 @@ internal fun actorCreditAllowedByOnlyShowLanguage(
  * phone header so the two surfaces cannot word it differently.
  */
 internal fun actorKnownForTitle(credit: TmdbPersonCredit): String {
-    val title = credit.title ?: credit.name ?: "Top work"
+    val title = credit.title ?: credit.name ?: ActorText.topWork()
     val job = credit.job?.takeIf { it.isNotBlank() } ?: return title
     return "$title \u2014 $job"
 }
 
 /** The TV header's whole line ([ActorHeader] on the phone adds the prefix itself). */
 internal fun actorKnownForLine(credit: TmdbPersonCredit): String =
-    "Known for ${actorKnownForTitle(credit)}"
+    ActorText.knownFor(actorKnownForTitle(credit))
 
 /** The job label a crew card paints where a cast card paints its character. */
 internal fun actorCreditCaption(credit: TmdbPersonCredit): String? =

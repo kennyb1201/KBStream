@@ -6,6 +6,7 @@ import com.kennyb1201.kbstream.data.crew.CANONICAL_CREW_JOB_ORDER
 import com.kennyb1201.kbstream.data.crew.canonicalCrewJob
 import com.kennyb1201.kbstream.data.crew.isWriterFamilyJob
 import com.kennyb1201.kbstream.data.format.DateFormats
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 import java.time.LocalDate
@@ -1635,23 +1636,30 @@ private fun String.parsedLocalDate(): java.time.LocalDate? =
     takeIf { it.isNotBlank() }
         ?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
 
-fun TmdbPersonDetail.formattedBirthday(): String? =
+fun TmdbPersonDetail.formattedBirthday(
+    locale: Locale = AppLanguage.currentDisplayLocale()
+): String? =
     birthday?.parsedLocalDate()
-        ?.format(DateFormats.MONTH_DAY_YEAR)
+        ?.format(DateFormats.monthDayYear(locale))
         ?: birthday?.takeIf { it.isNotBlank() }
 
-fun TmdbPersonDetail.formattedDeathday(): String? =
+fun TmdbPersonDetail.formattedDeathday(
+    locale: Locale = AppLanguage.currentDisplayLocale()
+): String? =
     deathday?.parsedLocalDate()
-        ?.format(DateFormats.MONTH_DAY_YEAR)
+        ?.format(DateFormats.monthDayYear(locale))
         ?: deathday?.takeIf { it.isNotBlank() }
 
-fun TmdbPersonDetail.age(): Int? {
+fun TmdbPersonDetail.age(today: LocalDate = LocalDate.now()): Int? {
     val born = birthday?.parsedLocalDate() ?: return null
-    val end = deathday?.parsedLocalDate() ?: java.time.LocalDate.now()
+    val end = deathday?.parsedLocalDate() ?: today
     return java.time.Period.between(born, end).years
 }
 
-fun TmdbPersonDetail.metaLine(): String {
+fun TmdbPersonDetail.metaLine(
+    locale: Locale = AppLanguage.currentDisplayLocale(),
+    today: LocalDate = LocalDate.now()
+): String {
     val parts = mutableListOf<String>()
 
     knownForDepartment?.takeIf { it.isNotBlank() }?.let { parts += it }
@@ -1659,10 +1667,20 @@ fun TmdbPersonDetail.metaLine(): String {
     val born = birthday?.parsedLocalDate()
     if (born != null) {
         val died = deathday?.parsedLocalDate()
+        val years = age(today) ?: 0
         parts += if (died != null) {
-            "${formattedBirthday()} – ${formattedDeathday()} (age ${age()})"
+            PersonMetaText.lifetime(
+                formattedBirthday(locale).orEmpty(),
+                formattedDeathday(locale).orEmpty(),
+                years,
+                locale
+            )
         } else {
-            "Born ${formattedBirthday()} (age ${age()})"
+            PersonMetaText.born(
+                formattedBirthday(locale).orEmpty(),
+                years,
+                locale
+            )
         }
     }
 

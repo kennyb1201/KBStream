@@ -182,7 +182,7 @@ fun KBCard(
     // (see PosterEdge) so its artwork and its focus ring stay in step.
     shape: Shape = CardShape,
     semanticsActions: List<KBCustomAction> = emptyList(),
-    semanticsMoreActionsLabel: String = "More actions",
+    semanticsMoreActionsLabel: String = PosterMenuText.moreActions(),
     content: @Composable ColumnScope.() -> Unit
 ) {
     // Walk diagnostics: every focus surface in the app goes through this body,

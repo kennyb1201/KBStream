@@ -31,7 +31,7 @@ fun Modifier.kbPaneTitle(title: String): Modifier =
 /** One merged TalkBack stop for a tile/card, with its secondary actions. */
 fun Modifier.kbCardSemantics(
     actions: List<KBCustomAction> = emptyList(),
-    moreActionsLabel: String = "More actions",
+    moreActionsLabel: String = PosterMenuText.moreActions(),
     onMoreActions: (() -> Unit)? = null
 ): Modifier = this
     .semantics(mergeDescendants = true) { role = Role.Button }
@@ -48,14 +48,14 @@ fun Modifier.kbCardSemantics(
  */
 fun Modifier.kbCustomActions(
     actions: List<KBCustomAction>,
-    moreActionsLabel: String = "More actions",
+    moreActionsLabel: String = PosterMenuText.moreActions(),
     onMoreActions: (() -> Unit)? = null
 ): Modifier {
     if (actions.isEmpty() && onMoreActions == null) return this
     val exposed = buildList {
         actions.forEach { action ->
             if (action.enabled) addAll(action.asComposeActions())
-            else add(CustomAccessibilityAction("${action.label} (unavailable)") { false })
+            else add(CustomAccessibilityAction(PosterMenuText.unavailable(action.label)) { false })
         }
         if (onMoreActions != null) {
             add(
@@ -70,7 +70,7 @@ fun Modifier.kbCustomActions(
 }
 
 private fun KBCustomAction.asComposeActions(): List<CustomAccessibilityAction> {
-    val spoken = if (destructive) "$label (destructive)" else label
+    val spoken = if (destructive) PosterMenuText.destructive(label) else label
     return listOf(
         CustomAccessibilityAction(spoken) {
             onAction()

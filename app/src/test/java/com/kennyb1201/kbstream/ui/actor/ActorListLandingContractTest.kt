@@ -250,7 +250,7 @@ class ActorListLandingContractTest {
         // One driver: the snap takes the list, the page's landing stands down,
         // and the focus it travels for is re-read a frame later.
         val handler = page.substringAfter("modifier = Modifier .onFocusChanged { focusState ->")
-            .substringBefore("\"View more\"")
+            .substringBefore("stateDescription =")
         assertTrue(
             "the toggle claims the list's scroll while it snaps",
             handler.contains("pillOwnsListScroll.value = true")
@@ -345,7 +345,10 @@ class ActorListLandingContractTest {
         val list = page.substringAfter("LazyColumn(")
             .substringBefore("if (movies.isNotEmpty())")
         assertTrue("the biography must still be the list's first item", list.contains("key = \"biography\""))
-        assertTrue("with its View more toggle", list.contains("\"View more\""))
+        assertTrue(
+            "with its View more toggle painted from resources",
+            list.contains("bioMoreLabel") && page.contains("stringResource(R.string.actor_view_more)")
+        )
     }
 
     private companion object {

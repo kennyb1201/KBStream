@@ -19,8 +19,14 @@ class BatchKSemanticsTest {
         assertTrue(semantics.contains("paneTitle = title"))
         assertTrue(semantics.contains("customActions = exposed"))
         assertTrue(semantics.contains("data class KBCustomAction"))
-        assertTrue("destructive actions must be marked", semantics.contains("(destructive)"))
-        assertTrue("disabled actions must stay listed", semantics.contains("(unavailable)"))
+        assertTrue(
+            "destructive actions must be marked through the shared localized template",
+            semantics.contains("PosterMenuText.destructive(label)")
+        )
+        assertTrue(
+            "disabled actions must stay listed through the shared localized template",
+            semantics.contains("PosterMenuText.unavailable(action.label)")
+        )
         // Semantics-only: no focusable/focusOrder/focusRequester in the primitives.
         assertFalse(semantics.contains("focusable("))
         assertFalse(semantics.contains("focusRequester("))
