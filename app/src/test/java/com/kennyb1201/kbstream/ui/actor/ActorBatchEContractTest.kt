@@ -27,7 +27,7 @@ import org.junit.Test
 class ActorBatchEContractTest {
 
     private val sourceRoot: File by lazy { findSourceRoot() }
-    private val resRoot: File by lazy { File(sourceRoot, "../../../../res").canonicalFile }
+    private val resRoot: File by lazy { File(sourceRoot, "../res").canonicalFile }
 
     private fun read(relative: String): String {
         val file = File(sourceRoot, relative)
@@ -334,7 +334,7 @@ class ActorBatchEContractTest {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         while (dir != null) {
             prefixes.forEach { prefix ->
-                val candidate = File(dir, "${prefix}src/main/java/com/kennyb1201/kbstream")
+                val candidate = File(dir, "${prefix}src/main/java")
                 if (candidate.isDirectory) return candidate
             }
             dir = dir.parentFile

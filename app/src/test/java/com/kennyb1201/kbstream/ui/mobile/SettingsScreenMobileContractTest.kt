@@ -164,7 +164,7 @@ class SettingsScreenMobileContractTest {
             downloads.contains("SettingsToggleMobile(") &&
                 downloads.contains("R.string.download_over_cellular") &&
                 downloads.contains("R.string.download_delete_after_finish") &&
-                strings.contains("Download over cellular") &&
+                strings.contains("Download on metered networks") &&
                 strings.contains("Delete after finishing") &&
                 downloads.contains("DownloadsStore.setDeleteAfterFinish(context, enabled)")
         )

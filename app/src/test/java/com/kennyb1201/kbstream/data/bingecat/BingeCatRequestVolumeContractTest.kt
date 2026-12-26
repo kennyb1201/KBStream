@@ -324,10 +324,10 @@ class BingeCatRequestVolumeContractTest {
         )
         val callSites = Regex("forgetWatchedHistory\\(\\)").findAll(repositorySource).count()
         assertEquals(
-            "exactly one CALL (plus its definition): a failed or parked write " +
-                "invalidates nothing, and a queued replay invalidates when its own " +
-                "attempt lands",
-            2,
+            "one CALL per landed path (add and remove), plus its definition: a " +
+                "failed or parked write invalidates nothing, and a queued replay " +
+                "invalidates when its own attempt lands",
+            3,
             callSites
         )
         val rateLimited = normalized(

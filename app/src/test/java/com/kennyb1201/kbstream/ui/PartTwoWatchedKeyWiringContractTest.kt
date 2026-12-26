@@ -51,8 +51,8 @@ class PartTwoWatchedKeyWiringContractTest {
             vm.contains("WatchedStatusKeys.tmdbKeyId(credit.id)")
         )
         assertTrue(
-            "the resolution batch's own cap stays: it is the /external_ids flood guard",
-            vm.contains(".take(60)")
+            "the resolution batch's own cap stays at 60: it is the /external_ids flood guard",
+            vm.contains("ACTOR_RESOLVE_BATCH_CAP = 60")
         )
     }
 

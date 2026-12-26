@@ -295,8 +295,8 @@ class ActorFilmographyRulesTest {
         val second = credit(id = 121, title = "The Lion King", mediaType = "movie", character = "Young Simba")
 
         assertEquals(
-            "there is one card per title now, so the id has to name the title",
-            "121",
+            "there is one card per title now, and its id carries the media type, not the role",
+            "movie:121",
             actorCreditItemId(first)
         )
         assertEquals(

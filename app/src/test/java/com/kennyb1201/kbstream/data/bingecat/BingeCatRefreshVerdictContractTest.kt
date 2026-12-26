@@ -154,12 +154,13 @@ class BingeCatRefreshVerdictContractTest {
 
     @Test
     fun `every write and public-list retry treats a failed renewal as no verdict`() {
-        // The read path returns (see the test above); the six deeper legs each
+        // The read path returns (see the test above); the seven deeper legs each
         // retry once and used to mark on the ORIGINAL 401 whenever the retry could
-        // not be made: history, saved items, list titles, import, job poll, browse.
+        // not be made: history add, history remove, saved items, list titles,
+        // import, job poll, browse.
         assertEquals(
-            "all six must guard the mark on a renewal that actually happened",
-            6,
+            "all seven must guard the mark on a renewal that actually happened",
+            7,
             occurrences(repository, "if (refreshed != null && response.code() == 401)")
         )
     }

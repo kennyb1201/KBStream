@@ -150,7 +150,7 @@ class BingeCatWalkTraceTest {
         assertTrue(
             "a due entry is not a queued one: backoff, spent and unconfigured " +
                 "entries must not stop the walk for ever",
-            repository.contains("!com.kennyb1201.kbstream.data.trackers.PendingTrackerRemoveRules.isSpent(entry)")
+            repository.contains("PendingTrackerRemoveRules.isSpent(entry)) return@any false")
         )
         assertTrue(
             "and the read that finds one due asks for the drain, or the walk is " +

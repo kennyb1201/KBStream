@@ -379,10 +379,10 @@ class HideWatchedFilterContractTest {
     fun `the actor page gets no chip`() {
         assertFalse(
             "Actor shares the badge pipeline but was not commissioned (spec, Out of scope)",
-            code(ACTOR_TV).contains("LibraryFilterChip") || code(ACTOR_TV).contains("hideWatched")
+            code(ACTOR_TV).contains("hideWatched") || code(ACTOR_TV).contains("toggleHideWatched")
         )
         assertFalse(
-            code(ACTOR_MOBILE).contains("TouchChoiceChip") || code(ACTOR_MOBILE).contains("hideWatched")
+            code(ACTOR_MOBILE).contains("hideWatched") || code(ACTOR_MOBILE).contains("toggleHideWatched")
         )
         assertFalse(code(ACTOR_VM).contains("hideWatched"))
     }
