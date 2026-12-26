@@ -129,23 +129,10 @@ internal object DownloadOwnership {
     fun headersForUrl(records: List<DownloadRecord>, url: String): Map<String, String> =
         records.firstOrNull { it.sourceUrl == url }?.sourceHeaders.orEmpty()
 
-    /**
-     * Batch D4 storage-unavailable paint. The record store is not changed; this
-     * is a publish-only overlay until the chosen storage location returns.
-     */
-    fun paintStorageUnavailable(record: DownloadRecord): DownloadRecord = when (record.state) {
-        DownloadState.FAILED, DownloadState.DELETED -> record
-        else -> record.copy(
-            state = DownloadState.PAUSED,
-            reason = DownloadFailureCode.STORAGE_UNAVAILABLE,
-            stopReason = DownloadStopReason.NONE,
-            waitingForNetwork = false
-        )
-    }
 }
 
 /** Result of asking whether a download may be played or painted right now. */
-internal enum class DownloadPlaybackStatus {
+enum class DownloadPlaybackStatus {
     PLAYABLE,
 
     /** Bytes or record are gone: honest "no longer on this phone". */
@@ -205,6 +192,20 @@ internal object DownloadAccess {
         kidsMaxAge: Int?
     ): List<DownloadRecord> = records.filter { record ->
         visibleForOwner(record, ownerProfileId, activeProfileId, kidsMaxAge)
+    }
+
+    /**
+     * Batch D4 storage-unavailable paint. The record store is not changed; this
+     * is a publish-only overlay until the chosen storage location returns.
+     */
+    fun paintStorageUnavailable(record: DownloadRecord): DownloadRecord = when (record.state) {
+        DownloadState.FAILED, DownloadState.DELETED -> record
+        else -> record.copy(
+            state = DownloadState.PAUSED,
+            reason = DownloadFailureCode.STORAGE_UNAVAILABLE,
+            stopReason = DownloadStopReason.NONE,
+            waitingForNetwork = false
+        )
     }
 }
 

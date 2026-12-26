@@ -31,7 +31,6 @@ import com.kennyb1201.kbstream.data.network.PlaybackSocketTuning
 import com.kennyb1201.kbstream.data.player.StreamUserAgent
 import com.kennyb1201.kbstream.data.settings.NetworkMetering
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
-import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -1564,7 +1563,7 @@ object DownloadsManager {
         val cachedBytes = runCatching {
             keys.sumOf { key ->
                 downloadCache.getCachedSpans(key).sumOf { span ->
-                    if (span.isHole) 0L else span.length.coerceAtLeast(0L)
+                    if (!span.isCached) 0L else span.length.coerceAtLeast(0L)
                 }
             }
         }.getOrDefault(0L).coerceAtLeast(0L)

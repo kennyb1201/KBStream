@@ -4824,11 +4824,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             ?.takeIf { it.isNotBlank() }
         if (downloadId != null) {
             val status = DownloadsManager.playbackStatus(this, downloadId)
+            val activeDownloadId = downloadId ?: return
             if (status != DownloadPlaybackStatus.PLAYABLE) {
                 // Only genuinely missing bytes are reclassified; a kids-ceiling
                 // or wrong-profile refusal leaves the record and bytes intact.
                 if (status == DownloadPlaybackStatus.MISSING) {
-                    DownloadsManager.markMissing(this, downloadId)
+                    DownloadsManager.markMissing(this, activeDownloadId)
                 }
                 val message = when (status) {
                     DownloadPlaybackStatus.HIDDEN -> getString(R.string.detail_kids_blocked)
@@ -4842,7 +4843,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 finish()
                 return
             }
-            val record = DownloadsManager.playbackRecord(this, downloadId)
+            val record = DownloadsManager.playbackRecord(this, activeDownloadId)
             if (record == null) {
                 showPillToast(this, getString(R.string.player_toast_download_gone), long = true)
                 finish()
