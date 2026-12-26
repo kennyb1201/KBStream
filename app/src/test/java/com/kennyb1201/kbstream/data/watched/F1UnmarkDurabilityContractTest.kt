@@ -68,7 +68,6 @@ class F1UnmarkDurabilityContractTest {
             drain.contains("Log.w(TAG, \"failed:") &&
                 drain.contains("Log.i(TAG, \"unresolved") &&
                 drain.contains("Log.i(TAG, \"not configured"))
-        )
         assertTrue("the shared outcome type is consumed by the drain",
             drain.contains("TrackerRemoveOutcome.LANDED") &&
                 drain.contains("TrackerRemoveOutcome.UNRESOLVED") &&
