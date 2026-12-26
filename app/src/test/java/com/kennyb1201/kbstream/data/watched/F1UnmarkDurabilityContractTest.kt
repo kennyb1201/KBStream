@@ -63,8 +63,12 @@ class F1UnmarkDurabilityContractTest {
             drain.contains("anyLanded || entry.episodes.isEmpty() -> TrackerRemoveOutcome.LANDED"))
         assertTrue("empty episode Trakt remove answers failed",
             drain.contains("entry.episodes.isEmpty() -> TrackerRemoveResult("))
-        assertTrue("every outcome logs", drain.contains("Log.w(TAG, \"failed:") &&
-            drain.contains("Log.i(TAG, \"unresolved") && drain.contains("Log.i(TAG, \"not configured")))
+        assertTrue(
+            "every outcome logs",
+            drain.contains("Log.w(TAG, \"failed:") &&
+                drain.contains("Log.i(TAG, \"unresolved") &&
+                drain.contains("Log.i(TAG, \"not configured"))
+        )
         assertTrue("the shared outcome type is consumed by the drain",
             drain.contains("TrackerRemoveOutcome.LANDED") &&
                 drain.contains("TrackerRemoveOutcome.UNRESOLVED") &&

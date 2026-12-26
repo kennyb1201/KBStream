@@ -144,7 +144,7 @@ internal suspend fun BingeCatRepository.removeWatchedMovieImpl(
     )
     val ids = BingeCatWriteRules.writeIds(imdbId, tmdbId)
         ?: return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED, "unparseable movie id")
-    return submitRemoveOutcome(
+    return submitRemoveOutcomeFromHistory(
         batch = BingeCatHistoryBatch(
             movies = listOf(BingeCatHistoryMovie(ids = ids))
         ),
@@ -167,7 +167,7 @@ internal suspend fun BingeCatRepository.removeWatchedShowImpl(
     )
     val ids = BingeCatWriteRules.writeIds(showImdbId, tmdbId)
         ?: return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED, "unparseable show id")
-    return submitRemoveOutcome(
+    return submitRemoveOutcomeFromHistory(
         batch = BingeCatHistoryBatch(shows = listOf(BingeCatHistoryShow(ids = ids))),
         label = "show $showImdbId"
     )
@@ -195,7 +195,7 @@ internal suspend fun BingeCatRepository.removeWatchedEpisodesImpl(
         Log.i(TAG, "write skipped: no episodes id=$showImdbId")
         return TrackerRemoveResult(TrackerRemoveOutcome.FAILED, "no episodes")
     }
-    return submitRemoveOutcome(
+    return submitRemoveOutcomeFromHistory(
         batch = BingeCatHistoryBatch(
             episodes = valid.map { episode ->
                 BingeCatHistoryEpisode(ids = ids, season = season, episode = episode)
@@ -221,7 +221,7 @@ internal suspend fun BingeCatRepository.removeWatchedSeasonImpl(
     )
     val ids = BingeCatWriteRules.writeIds(showImdbId, tmdbId)
         ?: return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED, "unparseable season id")
-    return submitRemoveOutcome(
+    return submitRemoveOutcomeFromHistory(
         batch = BingeCatHistoryBatch(
             seasons = listOf(BingeCatHistorySeason(ids = ids, season = season))
         ),

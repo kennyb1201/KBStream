@@ -1614,6 +1614,16 @@ class BingeCatRepository private constructor(private val context: Context?) {
     }
 
     /**
+     * Internal bridge for the outbound write helpers in BingeCatHistoryWrites:
+     * those extensions run in this package but outside the class, so they
+     * cannot call the private [submitRemoveOutcome] directly.
+     */
+    internal suspend fun submitRemoveOutcomeFromHistory(
+        batch: BingeCatHistoryBatch,
+        label: String
+    ): TrackerRemoveResult = submitRemoveOutcome(batch, label)
+
+    /**
      * Purges queued adds covered by a remove at the moment the remove is issued,
      * for this mapped profile only. Other titles, episodes and profiles stay.
      */

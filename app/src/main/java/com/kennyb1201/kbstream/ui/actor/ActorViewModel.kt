@@ -55,7 +55,7 @@ internal const val ACTOR_RESOLVE_BATCH_CAP = 60
  * with the live identity and reloads on any mismatch, so profile/language
  * switches never repaint the outgoing identity's bio, credits or badges.
  */
-internal data class ActorLoadIdentity(
+data class ActorLoadIdentity(
     val actorId: Int,
     val profileId: String,
     val languageTag: String?,
