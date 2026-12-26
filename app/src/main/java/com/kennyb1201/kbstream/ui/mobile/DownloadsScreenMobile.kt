@@ -542,10 +542,13 @@ private fun DownloadProgressBar(fraction: Float?) {
     }
 }
 
+private const val DOWNLOAD_PROGRESS_LABEL = "downloadProgressIndeterminate"
+private const val DOWNLOAD_PROGRESS_VALUE_LABEL = "downloadProgressIndeterminateValue"
+
 @Composable
 private fun IndeterminateDownloadProgressBar() {
     val description = stringResource(R.string.downloads_progress_unknown)
-    val transition = rememberInfiniteTransition(label = "downloadProgressIndeterminate")
+    val transition = rememberInfiniteTransition(label = DOWNLOAD_PROGRESS_LABEL)
     val progress by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
@@ -553,7 +556,7 @@ private fun IndeterminateDownloadProgressBar() {
             animation = tween(1200, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "downloadProgressIndeterminateValue"
+        label = DOWNLOAD_PROGRESS_VALUE_LABEL
     )
     BoxWithConstraints(
         modifier = Modifier

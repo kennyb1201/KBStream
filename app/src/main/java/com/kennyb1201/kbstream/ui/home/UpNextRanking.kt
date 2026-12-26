@@ -303,6 +303,14 @@ internal fun carryUpNextDisplayFields(
             },
         imdbRating =
             positiveDouble(winner.imdbRating, episodeDonors) { it.imdbRating },
+        episodesWatched =
+            positiveInt(winner.episodesWatched, episodeDonors) { it.episodesWatched },
+        episodesTotal =
+            positiveInt(winner.episodesTotal, episodeDonors) { it.episodesTotal },
+        episodesRemaining =
+            positiveInt(winner.episodesRemaining, episodeDonors) {
+                it.episodesRemaining
+            },
         tmdbId = positiveInt(winner.tmdbId, donors) { it.tmdbId },
         nextEpisodeAir =
             winner.nextEpisodeAir

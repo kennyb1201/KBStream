@@ -77,7 +77,8 @@ class DownloadsBatchBContractTest {
 
         val kidsUpdated = DownloadOwnership.applyCellularToggle(
             listOf(adult, kid),
-            enabled = true
+            enabled = true,
+            ownerProfileId = "kids"
         )
 
         assertFalse(

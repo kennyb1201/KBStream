@@ -112,9 +112,12 @@ internal object DownloadOwnership {
      */
     fun applyCellularToggle(
         records: List<DownloadRecord>,
-        enabled: Boolean
+        enabled: Boolean,
+        ownerProfileId: String? = null
     ): List<DownloadRecord> = records.map { record ->
-        if (record.allowCellular == enabled) record else record.copy(allowCellular = enabled)
+        if (ownerProfileId != null && record.profileId != ownerProfileId) record
+        else if (record.allowCellular == enabled) record
+        else record.copy(allowCellular = enabled)
     }
 
     /**

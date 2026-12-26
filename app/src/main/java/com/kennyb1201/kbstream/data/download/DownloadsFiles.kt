@@ -2,7 +2,6 @@ package com.kennyb1201.kbstream.data.download
 
 import android.content.Context
 import android.util.Log
-import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 import java.io.File
 
 /**
@@ -113,7 +112,9 @@ object DownloadsFiles {
 
     internal fun readSavedLocation(context: Context): Location? {
         val raw = runCatching {
-            Prefs.file(context, STORAGE_PREFS).getString(KEY_LOCATION, null)
+            context.applicationContext
+                .getSharedPreferences(STORAGE_PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_LOCATION, null)
         }.getOrNull() ?: return null
         return when (raw) {
             LOCATION_EXTERNAL -> Location.EXTERNAL
@@ -125,7 +126,9 @@ object DownloadsFiles {
     private fun saveLocation(context: Context, location: Location) {
         val raw = if (location == Location.EXTERNAL) LOCATION_EXTERNAL else LOCATION_INTERNAL
         val ok = runCatching {
-            Prefs.file(context, STORAGE_PREFS).edit()
+            context.applicationContext
+                .getSharedPreferences(STORAGE_PREFS, Context.MODE_PRIVATE)
+                .edit()
                 .putString(KEY_LOCATION, raw)
                 .commit()
         }.getOrDefault(false)

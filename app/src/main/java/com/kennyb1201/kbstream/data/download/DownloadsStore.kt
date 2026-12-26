@@ -291,14 +291,28 @@ object DownloadsStore {
     }
 
     /** Writes one record into a captured profile namespace. */
-    fun putForProfile(context: Context, profileId: String?, record: DownloadRecord): Boolean =
-        mutateForProfile(context, profileId) { current ->
-            if (current.any { it.id == record.id }) {
+    fun putForProfile(context: Context, profileId: String?, record: DownloadRecord): Boolean {
+        val name = prefsNameFor(profileId)
+        return synchronized(lockFor(name)) {
+            val target = Prefs.file(context, name)
+            val raw = target.getString(KEY_RECORDS, null)
+            if (!raw.isNullOrBlank() &&
+                runCatching { json.decodeFromString(serializer, raw) }.isFailure
+            ) {
+                // Do not replace an unreadable blob from a direct single-record
+                // put; the guard below compares against what the caller intended,
+                // not the repaired superset, so refuse the rewrite instead.
+                return false
+            }
+            val current = read(target)
+            val next = if (current.any { it.id == record.id }) {
                 current.map { if (it.id == record.id) record else it }
             } else {
                 current + record
             }
+            writeLocked(target, next, emptySet())
         }
+    }
 
     /**
      * Replaces the stored records, keeping an unreadable blob first.

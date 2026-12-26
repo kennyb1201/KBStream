@@ -27,8 +27,11 @@ class CalendarUpcomingBatchDContractTest {
         assertEquals(AirDateLabelKind.DATE, airDateLabel(today.plusDays(20).toString(), today).kind)
         assertTrue(isRelativeAirDate(AirDateLabelKind.TODAY))
         assertFalse(isRelativeAirDate(AirDateLabelKind.DATE))
-        assertEquals("Today", formatAirDateLabel(today.toString()))
-        assertEquals("In 4 days", formatAirDateLabel(today.plusDays(4).toString()))
+        assertEquals("Today", formatAirDateLabel(airDateLabel(today.toString(), today)))
+        assertEquals(
+            "In 4 days",
+            formatAirDateLabel(airDateLabel(today.plusDays(4).toString(), today))
+        )
     }
 
     @Test

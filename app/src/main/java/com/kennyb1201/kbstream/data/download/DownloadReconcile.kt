@@ -238,8 +238,10 @@ internal fun reconcile(
     lowOnSpace: Boolean,
     now: Long
 ): DownloadRecord? {
+    // A failed index read must leave the stored record exactly as it was, even
+    // when the caller supplied a placeholder live row.
+    if (!indexReady) return stored
     if (live == null) {
-        if (!indexReady) return stored
         // The downloader does not know this download at all. A failed row keeps
         // the refusal/reason it already painted instead of having it silently
         // rewritten by the next refresh. Progress fields stay as last known.

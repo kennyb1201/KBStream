@@ -5143,12 +5143,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // A downloaded session has no streaming source list: it plays only its
         // own cached bytes, so any sources payload from a cloned launch intent
         // is ignored and CHANGE SOURCE stays absent.
-        val parsedSources = if (downloadId != null) {
-            emptyList()
-        } else {
-            parseSourcesJson(intent.playerPayload(this, "sources_json"))
-        }
-        sources = parsedSources.withCurrentSource(selectedStream)
+        val parsedSources = parseSourcesJson(intent.playerPayload(this, "sources_json"))
+        val selectedSources = if (downloadId != null) { emptyList() } else parsedSources
+        sources = selectedSources.withCurrentSource(selectedStream)
         // Offer the source controls only where there is more than the playing
         // row to choose between, and never on a downloaded session.
         val sourceChoiceAvailable = downloadId == null && sources.size > 1
@@ -5161,7 +5158,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // and never demoted.
         sourceAddons = addonsFor(
             streams = sources,
-            parsed = parsedSources,
+            parsed = selectedSources,
             addons = parseSourceAddonsJson(intent.playerPayload(this, "source_addons"))
         )
         // The picker's tab, when there was one. Read so the session keeps it

@@ -9120,8 +9120,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // their only way forward. Only the PRESS is tab-scoped (see
         // tryNextSource), and a press with nothing left in the tab opens the
         // SOURCES picker rather than switching.
+        val nextSourceVisibility =
+            if (nextSourceOrNull(tab = null) != null) View.VISIBLE else View.GONE
         errorNextSourceButton?.visibility =
-            if (downloadId == null && nextSourceOrNull(tab = null) != null) View.VISIBLE else View.GONE
+            if (downloadId == null) nextSourceVisibility else View.GONE
         errorSwitchButton?.post {
             // The card may have gone (a retry took, the source switched) and
             // focus moved on: requesting on a hidden button only takes the
