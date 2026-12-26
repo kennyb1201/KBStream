@@ -2,6 +2,10 @@ package com.kennyb1201.kbstream.data.simkl
 
 import android.util.Log
 import com.kennyb1201.kbstream.data.runCatchingCancellable
+import com.kennyb1201.kbstream.data.trackers.TrackerRemoveOutcome
+import com.kennyb1201.kbstream.data.trackers.TrackerRemoveResponseRules
+import com.kennyb1201.kbstream.data.trackers.TrackerRemoveResult
+import com.kennyb1201.kbstream.data.trackers.trackerRemoveHttpFailure
 
 /*
  * Outbound watched-history writes for [SimklRepository]: the POST
@@ -320,17 +324,17 @@ suspend fun SimklRepository.removeWatchedMovieImpl(
     imdbId: String,
     title: String? = null,
     tmdbId: Int? = null
-): Boolean {
+): TrackerRemoveResult {
 
     if (!isConfigured() || !hasToken()) {
         Log.i("SIMKL_REPO", "removeWatchedMovie skipped: not configured/authenticated")
-        return false
+        return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED)
     }
 
     val ids = parsePlaybackIds(imdbId, tmdbId)
     if (ids == null) {
         Log.i("SIMKL_REPO", "removeWatchedMovie skipped: unparseable id=$imdbId")
-        return false
+        return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED, "unparseable id")
     }
 
     // An unmark takes back a queued push for the same title: a completion queued
@@ -347,13 +351,13 @@ suspend fun SimklRepository.removeWatchedMovieImpl(
     // pushes are queued), so the answer is the same plain false the park gives.
     if (!SimklDailyBudget.allows(SimklBudgetLeg.COMPLETIONS)) {
         Log.i("SIMKL_REPO", "removeWatchedMovie skipped: local Simkl budget spent")
-        return false
+        return TrackerRemoveResult(TrackerRemoveOutcome.FAILED, "budget")
     }
 
     val parkedMs = simklPlaybackParkMs()
     if (parkedMs > 0L) {
         Log.i("SIMKL_REPO", "removeWatchedMovie skipped: parked for ${parkedMs}ms after a 429")
-        return false
+        return TrackerRemoveResult(TrackerRemoveOutcome.FAILED, "429-parked")
     }
 
     return try {
@@ -394,20 +398,25 @@ suspend fun SimklRepository.removeWatchedMovieImpl(
                 "removeWatchedMovie " + (if (rateLimited) "rate-limited " else "failed ") +
                     "code=${response.code()} body=$errorText"
             )
+            trackerRemoveHttpFailure(response.code())
         } else {
-            // Drop every watched snapshot - memory and disk - so a later
-            // preload re-fetches fresh remote state instead of resurrecting
-            // this title from a stale completed-list snapshot or the 12h
-            // show-library blob.
-            invalidateWatchedSnapshots()
-
-            Log.i("SIMKL_REPO", "removeWatchedMovie ok imdb=$imdbId")
+            val bodyText = runCatching { response.body()?.string() }.getOrNull()
+            val result = TrackerRemoveResponseRules.resultFromBody(bodyText)
+            if (result.isLanded) {
+                // Drop every watched snapshot - memory and disk - so a later
+                // preload re-fetches fresh remote state instead of resurrecting
+                // this title from a stale completed-list snapshot or the 12h
+                // show-library blob.
+                invalidateWatchedSnapshots()
+                Log.i("SIMKL_REPO", "removeWatchedMovie ok imdb=$imdbId ${result.detail.orEmpty()}".trim())
+            } else {
+                Log.w("SIMKL_REPO", "removeWatchedMovie unresolved imdb=$imdbId ${result.detail.orEmpty()}".trim())
+            }
+            result
         }
-
-        response.isSuccessful
     } catch (e: Exception) {
         Log.e("SIMKL_REPO", "removeWatchedMovie error: ${e.message}", e)
-        false
+        TrackerRemoveResult(TrackerRemoveOutcome.FAILED, "threw")
     }
 }
 
@@ -420,17 +429,17 @@ suspend fun SimklRepository.removeWatchedShowImpl(
     showImdbId: String,
     title: String? = null,
     tmdbId: Int? = null
-): Boolean {
+): TrackerRemoveResult {
 
     if (!isConfigured() || !hasToken()) {
         Log.i("SIMKL_REPO", "removeWatchedShow skipped: not configured/authenticated")
-        return false
+        return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED)
     }
 
     val ids = parsePlaybackIds(showImdbId, tmdbId)
     if (ids == null) {
         Log.i("SIMKL_REPO", "removeWatchedShow skipped: unparseable id=$showImdbId")
-        return false
+        return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED, "unparseable id")
     }
 
     // A whole-show unmark cancels everything queued for that show (F2).
@@ -441,13 +450,13 @@ suspend fun SimklRepository.removeWatchedShowImpl(
     // removals are not queued.
     if (!SimklDailyBudget.allows(SimklBudgetLeg.COMPLETIONS)) {
         Log.i("SIMKL_REPO", "removeWatchedShow skipped: local Simkl budget spent")
-        return false
+        return TrackerRemoveResult(TrackerRemoveOutcome.FAILED, "budget")
     }
 
     val parkedMs = simklPlaybackParkMs()
     if (parkedMs > 0L) {
         Log.i("SIMKL_REPO", "removeWatchedShow skipped: parked for ${parkedMs}ms after a 429")
-        return false
+        return TrackerRemoveResult(TrackerRemoveOutcome.FAILED, "429-parked")
     }
 
     return try {
@@ -489,16 +498,21 @@ suspend fun SimklRepository.removeWatchedShowImpl(
                 "removeWatchedShow " + (if (rateLimited) "rate-limited " else "failed ") +
                     "code=${response.code()} body=$errorText"
             )
+            trackerRemoveHttpFailure(response.code())
         } else {
-            invalidateWatchedSnapshots()
-
-            Log.i("SIMKL_REPO", "removeWatchedShow ok show=$showImdbId")
+            val bodyText = runCatching { response.body()?.string() }.getOrNull()
+            val result = TrackerRemoveResponseRules.resultFromBody(bodyText)
+            if (result.isLanded) {
+                invalidateWatchedSnapshots()
+                Log.i("SIMKL_REPO", "removeWatchedShow ok show=$showImdbId ${result.detail.orEmpty()}".trim())
+            } else {
+                Log.w("SIMKL_REPO", "removeWatchedShow unresolved show=$showImdbId ${result.detail.orEmpty()}".trim())
+            }
+            result
         }
-
-        response.isSuccessful
     } catch (e: Exception) {
         Log.e("SIMKL_REPO", "removeWatchedShow error: ${e.message}", e)
-        false
+        TrackerRemoveResult(TrackerRemoveOutcome.FAILED, "threw")
     }
 }
 
@@ -848,23 +862,23 @@ suspend fun SimklRepository.removeWatchedSeasonImpl(
     episodes: List<Int>,
     title: String? = null,
     tmdbId: Int? = null
-): Boolean {
+): TrackerRemoveResult {
 
     if (!isConfigured() || !hasToken()) {
         Log.i("SIMKL_REPO", "removeWatchedSeason skipped: not configured/authenticated")
-        return false
+        return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED)
     }
 
     val validEpisodes = episodes.filter { it > 0 }.distinct().sorted()
     if (showImdbId.isBlank() || season <= 0 || validEpisodes.isEmpty()) {
         Log.i("SIMKL_REPO", "removeWatchedSeason skipped: ids incomplete show=$showImdbId s=$season eps=${validEpisodes.size}")
-        return false
+        return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED, "ids incomplete")
     }
 
     val ids = parsePlaybackIds(showImdbId, tmdbId)
     if (ids == null) {
         Log.i("SIMKL_REPO", "removeWatchedSeason skipped: unparseable id=$showImdbId")
-        return false
+        return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED, "unparseable id")
     }
 
     // A season unmark cancels that season's queued pushes - the season write and
@@ -883,7 +897,7 @@ suspend fun SimklRepository.removeWatchedSeasonImpl(
             "removeWatchedSeason skipped: parked for ${parkedMs}ms after a 429 " +
                 "show=$showImdbId s=$season eps=${validEpisodes.size}"
         )
-        return false
+        return TrackerRemoveResult(TrackerRemoveOutcome.FAILED, "429-parked")
     }
 
     return try {
@@ -932,30 +946,35 @@ suspend fun SimklRepository.removeWatchedSeasonImpl(
                 "removeWatchedSeason " + (if (rateLimited) "rate-limited " else "failed ") +
                     "code=${response.code()} body=$errorText"
             )
+            trackerRemoveHttpFailure(response.code())
         } else {
-            // Drop the in-memory show snapshot so the next detail load
-            // re-fetches fresh per-episode state from Simkl instead of
-            // resurrecting this season from the stale snapshot.
-            // Drop BOTH watched snapshots this write invalidates:
-            //
-            // - the show library (memory and the 12h disk blob), whose
-            //   pre-write copy still counts the unmarked season as watched
-            //   everywhere the badges resolve from - which is why a series
-            //   unmarked season-by-season kept its completed checkmark
-            //   instead of the eye;
-            // - the Continue Watching feed, whose cached list was built
-            //   while the show was still fully watched (so the feed's own
-            //   caught-up filter had excluded it), which is why it never
-            //   returned to the rail until the app was restarted.
-            invalidateWatchedSnapshots()
-
-            Log.i("SIMKL_REPO", "removeWatchedSeason ok show=$showImdbId s=$season eps=${validEpisodes.size}")
+            val bodyText = runCatching { response.body()?.string() }.getOrNull()
+            val result = TrackerRemoveResponseRules.resultFromBody(bodyText)
+            if (result.isLanded) {
+                // Drop the in-memory show snapshot so the next detail load
+                // re-fetches fresh per-episode state from Simkl instead of
+                // resurrecting this season from the stale snapshot.
+                // Drop BOTH watched snapshots this write invalidates:
+                //
+                // - the show library (memory and the 12h disk blob), whose
+                //   pre-write copy still counts the unmarked season as watched
+                //   everywhere the badges resolve from - which is why a series
+                //   unmarked season-by-season kept its completed checkmark
+                //   instead of the eye;
+                // - the Continue Watching feed, whose cached list was built
+                //   while the show was still fully watched (so the feed's own
+                //   caught-up filter had excluded it), which is why it never
+                //   returned to the rail until the app was restarted.
+                invalidateWatchedSnapshots()
+                Log.i("SIMKL_REPO", "removeWatchedSeason ok show=$showImdbId s=$season eps=${validEpisodes.size} ${result.detail.orEmpty()}".trim())
+            } else {
+                Log.w("SIMKL_REPO", "removeWatchedSeason unresolved show=$showImdbId s=$season eps=${validEpisodes.size} ${result.detail.orEmpty()}".trim())
+            }
+            result
         }
-
-        response.isSuccessful
     } catch (e: Exception) {
         Log.e("SIMKL_REPO", "removeWatchedSeason error: ${e.message}", e)
-        false
+        TrackerRemoveResult(TrackerRemoveOutcome.FAILED, "threw")
     }
 }
 

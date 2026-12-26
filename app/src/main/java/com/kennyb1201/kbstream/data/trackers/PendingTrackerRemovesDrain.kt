@@ -15,13 +15,13 @@ import kotlinx.coroutines.sync.Mutex
  * Delivers the tracker writes a parked queue still owes: episode removes,
  * whole-title removes, and the re-add half of a whole-show rewrite.
  *
- * Three answers are told apart, because they mean different things:
+ * The shared [TrackerRemoveOutcome] tells the truth about every answer:
  *  - **landed** - the entry goes, and when that show has no parked removes
- *    left its explicit-unmark stamp expires;
- *  - **failed** - one attempt spent, retried on the queue's backoff;
- *  - **unresolved** (BingeCat's selector) or **not configured** (an
- *    unconfigured or unmapped leg) - nothing was attempted, so nothing is
- *    spent; the entry is held and delivered after a later connect.
+ *    left for the same profile its explicit-unmark stamp expires;
+ *  - **unresolved** - the leg answered but could not resolve/delete every
+ *    selector; the entry stays on the slow schedule and spends no attempt;
+ *  - **refused** / **not configured** - held without dropping until a reconnect;
+ *  - **failed** - one attempt spent, retried on the queue's backoff.
  *
  * Every outcome class is logged, and the queue is visible in COPY DIAGNOSTICS
  * through [PendingTrackerRemovesStore.statusLines].
@@ -32,7 +32,7 @@ object PendingTrackerRemovesDrain {
 
     private const val TAG = "TRACKER_REMOVE_DRAIN"
 
-    /** How long a leg that is not configured is left alone between looks. */
+    /** How long a leg that is not configured or refused is left alone between looks. */
     private const val UNCONFIGURED_RETRY_MS = 60L * 60_000L
 
     private val drainMutex = Mutex()
@@ -41,6 +41,13 @@ object PendingTrackerRemovesDrain {
     fun requestDrain(context: Context) {
         val app = context.applicationContext
         if (PendingTrackerRemovesStore.depth(app) == 0) return
+        // A fresh door (app start, write trigger, BingeCat walk/reconnect) is
+        // allowed to retry an entry held for not-configured/refused right away;
+        // failed backoffs and other profiles keep their holds.
+        PendingTrackerRemovesStore.clearTransientHolds(
+            app,
+            ProfileManager.activeProfile.value?.id.orEmpty()
+        )
         BackgroundWork.launch { drain(app) }
     }
 
@@ -64,6 +71,9 @@ object PendingTrackerRemovesDrain {
 
         for (entry in entries) {
             if (ProfileManager.activeProfile.value?.id.orEmpty() != profileAtStart) return
+            // A remove parked under another profile belongs to that profile:
+            // leave it parked, unattempted and with its attempts unspent.
+            if (entry.profileId != profileAtStart) continue
 
             val now = System.currentTimeMillis()
             val label = "${entry.leg} ${if (entry.isReadd) "readd" else "remove"} " +
@@ -71,45 +81,80 @@ object PendingTrackerRemovesDrain {
                 "whole=${entry.isWholeTitle}"
             if (PendingTrackerRemoveRules.isSpent(entry)) {
                 Log.w(TAG, "giving up on $label after ${entry.attempts} attempts (${entry.lastError ?: "no detail"})")
-                PendingTrackerRemovesStore.removeEntry(app, entry)
+                PendingTrackerRemovesStore.giveUp(app, entry, now, entry.lastDetail)
                 continue
             }
-            if (!PendingTrackerRemoveRules.isDue(entry, now)) continue
+            val transientHold = entry.holdUntil > now && (
+                entry.lastOutcome == TrackerRemoveOutcome.NOT_CONFIGURED.label ||
+                    entry.lastOutcome == TrackerRemoveOutcome.REFUSED.label
+                )
+            // A not-configured/refused hold yields to a fresh drain: a reconnect
+            // with scope must be able to land the remove without waiting an hour.
+            // Failed backoffs and unresolved slow retries still wait.
+            if (!transientHold && !PendingTrackerRemoveRules.isDue(entry, now)) continue
 
-            when (send(app, entry)) {
-                SendOutcome.LANDED -> {
+            val result = send(app, entry)
+            when (result.outcome) {
+                TrackerRemoveOutcome.LANDED -> {
                     PendingTrackerRemovesStore.removeEntry(app, entry)
-                    Log.i(TAG, "landed: $label")
+                    Log.i(TAG, "landed: $label ${result.detail.orEmpty()}".trim())
                     clearStampIfSettled(app, entry)
                 }
 
-                SendOutcome.FAILED -> {
-                    PendingTrackerRemovesStore.markAttempt(app, entry, now, "leg answered false")
+                TrackerRemoveOutcome.FAILED -> {
+                    PendingTrackerRemovesStore.markAttempt(
+                        app,
+                        entry,
+                        now,
+                        result.detail ?: "leg answered failed",
+                        result.detail
+                    )
                     Log.w(TAG, "failed: $label attempts=${entry.attempts + 1}")
                 }
 
-                SendOutcome.UNRESOLVED -> {
-                    PendingTrackerRemovesStore.markUnresolved(app, entry, now)
-                    Log.i(TAG, "unresolved (held): $label")
+                TrackerRemoveOutcome.UNRESOLVED -> {
+                    PendingTrackerRemovesStore.markUnresolved(app, entry, now, result.detail)
+                    Log.i(TAG, "unresolved (held): $label ${result.detail.orEmpty()}".trim())
                 }
 
-                SendOutcome.NOT_CONFIGURED -> {
-                    PendingTrackerRemovesStore.holdUntil(app, entry, now + UNCONFIGURED_RETRY_MS)
+                TrackerRemoveOutcome.NOT_CONFIGURED -> {
+                    PendingTrackerRemovesStore.holdUntil(
+                        app,
+                        entry,
+                        now + UNCONFIGURED_RETRY_MS,
+                        TrackerRemoveOutcome.NOT_CONFIGURED,
+                        result.detail
+                    )
                     Log.i(TAG, "not configured (held 1h): $label")
+                }
+
+                TrackerRemoveOutcome.REFUSED -> {
+                    PendingTrackerRemovesStore.holdUntil(
+                        app,
+                        entry,
+                        now + UNCONFIGURED_RETRY_MS,
+                        TrackerRemoveOutcome.REFUSED,
+                        result.detail
+                    )
+                    Log.i(TAG, "refused (held 1h): $label")
                 }
             }
         }
     }
 
     /**
-     * Stamp expiry: once no leg still owes a remove for this show, the
-     * explicit-unmark stamp has served its purpose and tracker tallies are
-     * trusted again. Re-adds do not count - they are not removes.
+     * Stamp expiry: once no leg still owes a remove for this show in this
+     * profile, the explicit-unmark stamp has served its purpose and tracker
+     * tallies are trusted again. Another profile's owed remove neither blocks
+     * nor clears this profile's stamp. Re-adds do not count - they are not
+     * removes.
      */
     private fun clearStampIfSettled(app: Context, entry: PendingTrackerRemove) {
         if (entry.isReadd) return
         val stillOwed = PendingTrackerRemovesStore.entries(app).any { other ->
-            !other.isReadd && other.allShowIds.any { id -> id in entry.allShowIds }
+            !other.isReadd &&
+                other.profileId == entry.profileId &&
+                other.allShowIds.any { id -> id in entry.allShowIds }
         }
         if (stillOwed) return
         WatchedStatusRepository.clearExplicitUnmarkStamps(
@@ -119,10 +164,7 @@ object PendingTrackerRemovesDrain {
         )
     }
 
-    /** What one leg's write answered. */
-    private enum class SendOutcome { LANDED, FAILED, UNRESOLVED, NOT_CONFIGURED }
-
-    private suspend fun send(app: Context, entry: PendingTrackerRemove): SendOutcome {
+    private suspend fun send(app: Context, entry: PendingTrackerRemove): TrackerRemoveResult {
         val imdbId = entry.showId.takeIf { it.startsWith("tt") }
             ?: entry.altIds.firstOrNull { it.startsWith("tt") }
         val isMovie = entry.mediaType.equals("movie", ignoreCase = true)
@@ -131,176 +173,200 @@ object PendingTrackerRemovesDrain {
             TrackerRemoveLeg.SIMKL -> {
                 val repo = SimklRepository.getInstance(app)
                 if (!repo.isConfigured() || !repo.hasToken()) {
-                    SendOutcome.NOT_CONFIGURED
+                    TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED)
                 } else {
-                    val landed = runCatching {
-                        when {
-                            entry.isReadd -> repo.pushWatchedSeason(
+                    runCatching {
+                        if (entry.isReadd) {
+                            val ok = repo.pushWatchedSeason(
                                 showImdbId = imdbId ?: entry.showId,
                                 season = entry.season,
                                 episodes = entry.episodes,
                                 title = title,
                                 tmdbId = entry.tmdbId
                             )
-                            entry.isWholeTitle && isMovie -> repo.removeWatchedMovie(
-                                imdbId = entry.showId,
-                                title = title,
-                                tmdbId = entry.tmdbId
-                            )
-                            entry.isWholeTitle -> repo.removeWatchedShow(
-                                showImdbId = entry.showId,
-                                title = title,
-                                tmdbId = entry.tmdbId
-                            )
-                            else -> repo.removeWatchedSeason(
-                                showImdbId = imdbId ?: entry.showId,
-                                season = entry.season,
-                                episodes = entry.episodes,
-                                title = title,
-                                tmdbId = entry.tmdbId
-                            )
+                            if (ok) {
+                                TrackerRemoveResult(TrackerRemoveOutcome.LANDED)
+                            } else {
+                                TrackerRemoveResult(TrackerRemoveOutcome.FAILED)
+                            }
+                        } else {
+                            when {
+                                entry.isWholeTitle && isMovie -> repo.removeWatchedMovie(
+                                    imdbId = entry.showId,
+                                    title = title,
+                                    tmdbId = entry.tmdbId
+                                )
+                                entry.isWholeTitle -> repo.removeWatchedShow(
+                                    showImdbId = entry.showId,
+                                    title = title,
+                                    tmdbId = entry.tmdbId
+                                )
+                                else -> repo.removeWatchedSeason(
+                                    showImdbId = imdbId ?: entry.showId,
+                                    season = entry.season,
+                                    episodes = entry.episodes,
+                                    title = title,
+                                    tmdbId = entry.tmdbId
+                                )
+                            }
                         }
                     }.getOrElse { e ->
                         Log.e(TAG, "simkl write threw", e)
-                        false
+                        TrackerRemoveResult(TrackerRemoveOutcome.FAILED, "threw")
                     }
-                    if (landed) SendOutcome.LANDED else SendOutcome.FAILED
                 }
             }
 
             TrackerRemoveLeg.MDBLIST -> {
                 if (!MdbListClient.isConfigured(app)) {
-                    SendOutcome.NOT_CONFIGURED
+                    TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED)
                 } else {
-                    val landed = runCatching {
-                        when {
-                            entry.isReadd -> MdbListClient.pushWatchedEpisodes(
+                    runCatching {
+                        if (entry.isReadd) {
+                            val ok = MdbListClient.pushWatchedEpisodes(
                                 context = app,
                                 imdbId = imdbId,
                                 tmdbId = entry.tmdbId,
                                 season = entry.season,
                                 episodes = entry.episodes
                             )
-                            entry.isWholeTitle && isMovie -> MdbListClient.removeWatched(
-                                context = app,
-                                mediaType = "movie",
-                                imdbId = imdbId,
-                                tmdbId = entry.tmdbId
-                            )
-                            entry.isWholeTitle -> MdbListClient.removeWatchedShow(
-                                context = app,
-                                imdbId = imdbId,
-                                tmdbId = entry.tmdbId
-                            )
-                            else -> MdbListClient.removeWatchedEpisodes(
-                                context = app,
-                                imdbId = imdbId,
-                                tmdbId = entry.tmdbId,
-                                season = entry.season,
-                                episodes = entry.episodes
-                            )
+                            if (ok) {
+                                TrackerRemoveResult(TrackerRemoveOutcome.LANDED)
+                            } else {
+                                TrackerRemoveResult(TrackerRemoveOutcome.FAILED)
+                            }
+                        } else {
+                            when {
+                                entry.isWholeTitle && isMovie -> MdbListClient.removeWatched(
+                                    context = app,
+                                    mediaType = "movie",
+                                    imdbId = imdbId,
+                                    tmdbId = entry.tmdbId
+                                )
+                                entry.isWholeTitle -> MdbListClient.removeWatchedShow(
+                                    context = app,
+                                    imdbId = imdbId,
+                                    tmdbId = entry.tmdbId
+                                )
+                                else -> MdbListClient.removeWatchedEpisodes(
+                                    context = app,
+                                    imdbId = imdbId,
+                                    tmdbId = entry.tmdbId,
+                                    season = entry.season,
+                                    episodes = entry.episodes
+                                )
+                            }
                         }
                     }.getOrElse { e ->
                         Log.e(TAG, "mdblist write threw", e)
-                        false
+                        TrackerRemoveResult(TrackerRemoveOutcome.FAILED, "threw")
                     }
-                    if (landed) SendOutcome.LANDED else SendOutcome.FAILED
                 }
             }
 
             TrackerRemoveLeg.TRAKT -> {
                 val repo = TraktRepository.getInstance(app)
                 if (!repo.isConfigured() || !repo.hasToken()) {
-                    SendOutcome.NOT_CONFIGURED
+                    TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED)
                 } else {
                     runCatching {
-                        when {
-                            entry.isReadd -> {
-                                var all = entry.episodes.isNotEmpty()
-                                entry.episodes.forEach { episode ->
-                                    val ok = repo.pushWatchedEpisode(
-                                        showId = imdbId ?: entry.showId,
-                                        season = entry.season,
-                                        episode = episode,
-                                        tmdbId = entry.tmdbId
-                                    )
-                                    if (!ok) all = false
-                                }
-                                all
+                        if (entry.isReadd) {
+                            var all = entry.episodes.isNotEmpty()
+                            entry.episodes.forEach { episode ->
+                                val ok = repo.pushWatchedEpisode(
+                                    showId = imdbId ?: entry.showId,
+                                    season = entry.season,
+                                    episode = episode,
+                                    tmdbId = entry.tmdbId
+                                )
+                                if (!ok) all = false
                             }
-                            entry.isWholeTitle && isMovie -> repo.removeWatchedMovie(
-                                parentId = entry.showId,
-                                tmdbId = entry.tmdbId
-                            )
-                            entry.isWholeTitle -> repo.removeWatchedShow(
-                                showId = entry.showId,
-                                tmdbId = entry.tmdbId
-                            )
-                            entry.episodes.isEmpty() -> false
-                            else -> {
-                                var all = true
-                                entry.episodes.forEach { episode ->
-                                    val ok = repo.removeWatchedEpisode(
-                                        showId = imdbId ?: entry.showId,
-                                        season = entry.season,
-                                        episode = episode,
-                                        tmdbId = entry.tmdbId
-                                    )
-                                    if (!ok) all = false
+                            if (all) {
+                                TrackerRemoveResult(TrackerRemoveOutcome.LANDED)
+                            } else {
+                                TrackerRemoveResult(TrackerRemoveOutcome.FAILED)
+                            }
+                        } else {
+                            when {
+                                entry.isWholeTitle && isMovie -> repo.removeWatchedMovie(
+                                    parentId = entry.showId,
+                                    tmdbId = entry.tmdbId
+                                )
+                                entry.isWholeTitle -> repo.removeWatchedShow(
+                                    showId = entry.showId,
+                                    tmdbId = entry.tmdbId
+                                )
+                                entry.episodes.isEmpty() -> TrackerRemoveResult(
+                                    TrackerRemoveOutcome.FAILED,
+                                    "no episodes"
+                                )
+                                else -> {
+                                    var worst: TrackerRemoveResult? = null
+                                    entry.episodes.forEach { episode ->
+                                        val result = repo.removeWatchedEpisode(
+                                            showId = imdbId ?: entry.showId,
+                                            season = entry.season,
+                                            episode = episode,
+                                            tmdbId = entry.tmdbId
+                                        )
+                                        if (!result.isLanded && worst == null) worst = result
+                                    }
+                                    worst ?: TrackerRemoveResult(TrackerRemoveOutcome.LANDED)
                                 }
-                                all
                             }
                         }
-                    }.fold(
-                        onSuccess = { if (it) SendOutcome.LANDED else SendOutcome.FAILED },
-                        onFailure = { e ->
-                            Log.e(TAG, "trakt write threw", e)
-                            SendOutcome.FAILED
-                        }
-                    )
+                    }.getOrElse { e ->
+                        Log.e(TAG, "trakt write threw", e)
+                        TrackerRemoveResult(TrackerRemoveOutcome.FAILED, "threw")
+                    }
                 }
             }
 
             TrackerRemoveLeg.BINGECAT -> {
                 val repo = BingeCatRepository.getInstance(app)
                 if (!repo.isConfigured() || !repo.hasToken() || repo.mappedProfileId() == null) {
-                    SendOutcome.NOT_CONFIGURED
+                    TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED)
                 } else {
                     runCatching {
-                        when {
-                            entry.isReadd -> repo.pushWatchedEpisodes(
+                        if (entry.isReadd) {
+                            val ok = repo.pushWatchedEpisodes(
                                 showImdbId = imdbId ?: entry.showId,
                                 season = entry.season,
                                 episodes = entry.episodes,
                                 title = title,
                                 tmdbId = entry.tmdbId
                             )
-                            entry.isWholeTitle && isMovie -> repo.removeWatchedMovie(
-                                imdbId = entry.showId,
-                                tmdbId = entry.tmdbId
-                            )
-                            entry.isWholeTitle -> repo.removeWatchedShow(
-                                showImdbId = entry.showId,
-                                tmdbId = entry.tmdbId
-                            )
-                            else -> repo.removeWatchedEpisodes(
-                                showImdbId = imdbId ?: entry.showId,
-                                season = entry.season,
-                                episodes = entry.episodes,
-                                tmdbId = entry.tmdbId
-                            )
+                            if (ok) {
+                                TrackerRemoveResult(TrackerRemoveOutcome.LANDED)
+                            } else {
+                                TrackerRemoveResult(TrackerRemoveOutcome.FAILED)
+                            }
+                        } else {
+                            when {
+                                entry.isWholeTitle && isMovie -> repo.removeWatchedMovie(
+                                    imdbId = entry.showId,
+                                    tmdbId = entry.tmdbId
+                                )
+                                entry.isWholeTitle -> repo.removeWatchedShow(
+                                    showImdbId = entry.showId,
+                                    tmdbId = entry.tmdbId
+                                )
+                                else -> repo.removeWatchedEpisodes(
+                                    showImdbId = imdbId ?: entry.showId,
+                                    season = entry.season,
+                                    episodes = entry.episodes,
+                                    tmdbId = entry.tmdbId
+                                )
+                            }
                         }
-                    }.fold(
-                        onSuccess = { if (it) SendOutcome.LANDED else SendOutcome.UNRESOLVED },
-                        onFailure = { e ->
-                            Log.e(TAG, "bingecat write threw", e)
-                            SendOutcome.UNRESOLVED
-                        }
-                    )
+                    }.getOrElse { e ->
+                        Log.e(TAG, "bingecat write threw", e)
+                        TrackerRemoveResult(TrackerRemoveOutcome.FAILED, "threw")
+                    }
                 }
             }
 
-            null -> SendOutcome.FAILED
+            null -> TrackerRemoveResult(TrackerRemoveOutcome.FAILED, "unknown leg")
         }
     }
 }

@@ -15,6 +15,10 @@ import com.kennyb1201.kbstream.data.reporting.NetworkTraceInterceptor
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
+import com.kennyb1201.kbstream.data.trackers.TrackerRemoveOutcome
+import com.kennyb1201.kbstream.data.trackers.TrackerRemoveResponseRules
+import com.kennyb1201.kbstream.data.trackers.TrackerRemoveResult
+import com.kennyb1201.kbstream.data.trackers.trackerRemoveHttpFailure
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.Dispatchers
@@ -987,19 +991,32 @@ class TraktRepository private constructor(private val context: Context?) {
         queueWhenRetryable: Boolean = true
     ): Boolean = postShowHistory(showId, tmdbId, add = true, queueWhenRetryable = queueWhenRetryable)
 
+    private fun parseRemoveHistoryResponse(
+        response: Response<okhttp3.ResponseBody>
+    ): TrackerRemoveResult {
+        if (!response.isSuccessful) return trackerRemoveHttpFailure(response.code())
+        val bodyText = runCatching { response.body()?.string() }.getOrNull()
+        val result = TrackerRemoveResponseRules.resultFromBody(bodyText)
+        if (result.isLanded) invalidateWatchedSnapshot()
+        return result
+    }
+
     /** Removes a movie from the account's watched history. */
     suspend fun removeWatchedMovie(
         parentId: String,
         tmdbId: Int? = null
-    ): Boolean {
-        if (parentId.isBlank()) return false
-        val token = validAccessToken() ?: return false
+    ): TrackerRemoveResult {
+        if (parentId.isBlank()) return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED)
+        val token = validAccessToken()
+            ?: return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED)
         val ids = idsFor(parentId, tmdbId)
-        if (ids.imdb == null && ids.tmdb == null) return false
+        if (ids.imdb == null && ids.tmdb == null) {
+            return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED, "unparseable id")
+        }
         // An unmark takes back a queued push for the same movie, before it
         // fires (F3). A removal itself is never queued.
         cancelQueuedCompletion(ids, TraktCompletionKind.PUSH_MOVIE)
-        if (!guard.tryAcquire()) return false
+        if (!guard.tryAcquire()) return TrackerRemoveResult(TrackerRemoveOutcome.FAILED, "budget")
         val response = runCatchingCancellable {
             api.removeFromHistory(
                 authorization = "Bearer $token",
@@ -1007,18 +1024,45 @@ class TraktRepository private constructor(private val context: Context?) {
                     movies = listOf(TraktMediaEntry(ids = ids))
                 )
             )
-        }.getOrNull() ?: return false
+        }.getOrNull() ?: return TrackerRemoveResult(TrackerRemoveOutcome.FAILED, "network")
         noteRetryAfter(response)
-        if (!response.isSuccessful) return false
-        invalidateWatchedSnapshot()
-        return true
+        return parseRemoveHistoryResponse(response)
     }
 
     /** Removes a whole show from the account's watched history. */
     suspend fun removeWatchedShow(
         showId: String,
         tmdbId: Int? = null
-    ): Boolean = postShowHistory(showId, tmdbId, add = false)
+    ): TrackerRemoveResult {
+        if (showId.isBlank()) return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED)
+        val token = validAccessToken()
+            ?: return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED)
+        val ids = idsFor(showId, tmdbId)
+        if (ids.imdb == null && ids.tmdb == null) {
+            return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED, "unparseable id")
+        }
+        cancelQueuedCompletion(ids, TraktCompletionKind.PUSH_SHOW)
+        lastCompletionFailure = null
+        if (!guard.tryAcquire()) {
+            lastCompletionFailure = "budget"
+            return TrackerRemoveResult(TrackerRemoveOutcome.FAILED, "budget")
+        }
+        val body = TraktSyncHistoryRequest(
+            shows = listOf(TraktShowHistoryEntry(ids = ids))
+        )
+        val response = runCatchingCancellable {
+            api.removeFromHistory("Bearer $token", body)
+        }.getOrNull()
+        if (response == null) {
+            lastCompletionFailure = "network"
+            return TrackerRemoveResult(TrackerRemoveOutcome.FAILED, "network")
+        }
+        noteRetryAfter(response)
+        if (!response.isSuccessful) {
+            lastCompletionFailure = "http ${response.code()}"
+        }
+        return parseRemoveHistoryResponse(response)
+    }
 
     private suspend fun postShowHistory(
         showId: String,
@@ -1083,11 +1127,14 @@ class TraktRepository private constructor(private val context: Context?) {
         season: Int,
         episode: Int,
         tmdbId: Int? = null
-    ): Boolean {
-        if (showId.isBlank()) return false
-        val token = validAccessToken() ?: return false
+    ): TrackerRemoveResult {
+        if (showId.isBlank()) return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED)
+        val token = validAccessToken()
+            ?: return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED)
         val ids = idsFor(showId, tmdbId)
-        if (ids.imdb == null && ids.tmdb == null) return false
+        if (ids.imdb == null && ids.tmdb == null) {
+            return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED, "unparseable id")
+        }
         // An episode unmark takes back the queued pushes it covers, before it
         // fires (F3): a queued push landing after the unmark would resurrect it.
         cancelQueuedCompletion(
@@ -1096,7 +1143,7 @@ class TraktRepository private constructor(private val context: Context?) {
             season = season,
             episodes = listOf(episode)
         )
-        if (!guard.tryAcquire()) return false
+        if (!guard.tryAcquire()) return TrackerRemoveResult(TrackerRemoveOutcome.FAILED, "budget")
         val response = runCatchingCancellable {
             api.removeFromHistory(
                 authorization = "Bearer $token",
@@ -1114,11 +1161,9 @@ class TraktRepository private constructor(private val context: Context?) {
                     )
                 )
             )
-        }.getOrNull() ?: return false
+        }.getOrNull() ?: return TrackerRemoveResult(TrackerRemoveOutcome.FAILED, "network")
         noteRetryAfter(response)
-        if (!response.isSuccessful) return false
-        invalidateWatchedSnapshot()
-        return true
+        return parseRemoveHistoryResponse(response)
     }
 
     /**

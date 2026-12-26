@@ -40,10 +40,13 @@ object PendingTrackerRemovesStore {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     /** The last queue that parsed, per profile store. */
-    private val lastGood = ConcurrentHashMap<String, List<PendingTrackerRemove>>()
+    private val lastGood = ConcurrentHashMap<String, Store>()
 
     @Serializable
-    private data class Store(val pending: List<PendingTrackerRemove> = emptyList())
+    private data class Store(
+        val pending: List<PendingTrackerRemove> = emptyList(),
+        val abandoned: List<PendingTrackerRemove> = emptyList()
+    )
 
     /** Every parked remove, oldest first. */
     fun entries(context: Context): List<PendingTrackerRemove> = read(context).pending
@@ -80,7 +83,9 @@ object PendingTrackerRemovesStore {
     fun removeEntry(context: Context, entry: PendingTrackerRemove): Boolean {
         val app = context.applicationContext
         val current = readOrNull(app) ?: return false
-        val kept = current.pending.filterNot { it.targetKey == entry.targetKey }
+        val kept = current.pending.filterNot {
+            it.targetKey == entry.targetKey && it.profileId == entry.profileId
+        }
         if (kept.size == current.pending.size) return false
         write(app, current.copy(pending = kept))
         return true
@@ -88,32 +93,145 @@ object PendingTrackerRemovesStore {
 
     /** Records a failed attempt against [entry]. */
     @Synchronized
-    fun markAttempt(context: Context, entry: PendingTrackerRemove, nowMs: Long, message: String?) {
+    fun markAttempt(
+        context: Context,
+        entry: PendingTrackerRemove,
+        nowMs: Long,
+        message: String?,
+        detail: String? = null
+    ) {
         val app = context.applicationContext
         val current = readOrNull(app) ?: return
-        val next = PendingTrackerRemoveRules.afterFailure(entry, nowMs, message)
-        val kept = current.pending.filterNot { it.targetKey == entry.targetKey }
-        write(app, current.copy(pending = if (next == null) kept else kept + next))
+        val next = PendingTrackerRemoveRules.afterFailure(entry, nowMs, message, detail)
+        val kept = current.pending.filterNot {
+            it.targetKey == entry.targetKey && it.profileId == entry.profileId
+        }
+        if (next == null) {
+            val abandonedEntry = entry.copy(
+                attempts = entry.attempts + 1,
+                lastAttemptAt = nowMs,
+                lastError = message,
+                lastOutcome = TrackerRemoveOutcome.FAILED.label,
+                lastDetail = detail ?: message
+            )
+            write(
+                app,
+                current.copy(
+                    pending = kept,
+                    abandoned = (current.abandoned + abandonedEntry).takeLast(MAX_DIAGNOSTIC_ENTRIES)
+                )
+            )
+        } else {
+            write(app, current.copy(pending = kept + next))
+        }
     }
 
     /** Records a leg's "cannot map this show yet": no attempt spent. */
     @Synchronized
-    fun markUnresolved(context: Context, entry: PendingTrackerRemove, nowMs: Long) {
+    fun markUnresolved(
+        context: Context,
+        entry: PendingTrackerRemove,
+        nowMs: Long,
+        detail: String? = null
+    ) {
         val app = context.applicationContext
         val current = readOrNull(app) ?: return
-        val next = PendingTrackerRemoveRules.afterUnresolved(entry, nowMs)
-        val kept = current.pending.filterNot { it.targetKey == entry.targetKey }
+        val next = PendingTrackerRemoveRules.afterUnresolved(entry, nowMs, detail)
+        val kept = current.pending.filterNot {
+            it.targetKey == entry.targetKey && it.profileId == entry.profileId
+        }
         write(app, current.copy(pending = kept + next))
     }
 
-    /** Holds [entry] until [untilMs] - a leg that is not configured right now. */
+    /** Holds [entry] until [untilMs] - a leg that is not configured/refused now. */
     @Synchronized
-    fun holdUntil(context: Context, entry: PendingTrackerRemove, untilMs: Long) {
+    fun holdUntil(
+        context: Context,
+        entry: PendingTrackerRemove,
+        untilMs: Long,
+        outcome: TrackerRemoveOutcome = TrackerRemoveOutcome.NOT_CONFIGURED,
+        detail: String? = null
+    ) {
         val app = context.applicationContext
         val current = readOrNull(app) ?: return
-        val next = PendingTrackerRemoveRules.heldUntil(entry, untilMs)
-        val kept = current.pending.filterNot { it.targetKey == entry.targetKey }
+        val next = PendingTrackerRemoveRules.heldUntil(entry, untilMs, outcome, detail)
+        val kept = current.pending.filterNot {
+            it.targetKey == entry.targetKey && it.profileId == entry.profileId
+        }
         write(app, current.copy(pending = kept + next))
+    }
+
+    /**
+     * Clears a not-configured/refused hold when a fresh door opens (for example
+     * after reconnecting with scope), so the next drain pass can land the entry
+     * without waiting out the hour. Other profiles and failed backoffs are
+     * untouched.
+     */
+    @Synchronized
+    fun clearTransientHolds(context: Context, profileId: String? = null) {
+        val app = context.applicationContext
+        val current = readOrNull(app) ?: return
+        val updated = current.pending.map { entry ->
+            val transient = entry.lastOutcome == TrackerRemoveOutcome.NOT_CONFIGURED.label ||
+                entry.lastOutcome == TrackerRemoveOutcome.REFUSED.label
+            val sameProfile = profileId == null || entry.profileId == profileId
+            if (transient && sameProfile && entry.holdUntil > 0L) {
+                entry.copy(holdUntil = 0L)
+            } else {
+                entry
+            }
+        }
+        if (updated != current.pending) write(app, current.copy(pending = updated))
+    }
+
+    /** Records a non-landed outcome without changing the retry schedule. */
+    @Synchronized
+    fun recordOutcome(
+        context: Context,
+        entry: PendingTrackerRemove,
+        outcome: TrackerRemoveOutcome,
+        detail: String? = null
+    ) {
+        val app = context.applicationContext
+        val current = readOrNull(app) ?: return
+        val found = current.pending.any {
+            it.targetKey == entry.targetKey && it.profileId == entry.profileId
+        }
+        if (!found) return
+        val updated = current.pending.map { stored ->
+            if (stored.targetKey == entry.targetKey && stored.profileId == entry.profileId) {
+                stored.copy(lastOutcome = outcome.label, lastDetail = detail ?: stored.lastDetail)
+            } else {
+                stored
+            }
+        }
+        write(app, current.copy(pending = updated))
+    }
+
+    /**
+     * Gives up on an entry that spent its attempt cap. The explicit-unmark stamp
+     * is retained by the caller; this keeps a bounded diagnostics record so the
+     * give-up is never silent.
+     */
+    @Synchronized
+    fun giveUp(context: Context, entry: PendingTrackerRemove, nowMs: Long, detail: String? = null) {
+        val app = context.applicationContext
+        val current = readOrNull(app) ?: return
+        val kept = current.pending.filterNot {
+            it.targetKey == entry.targetKey && it.profileId == entry.profileId
+        }
+        val abandonedEntry = entry.copy(
+            lastAttemptAt = nowMs,
+            lastOutcome = TrackerRemoveOutcome.FAILED.label,
+            lastDetail = detail ?: entry.lastDetail
+        )
+        write(
+            app,
+            current.copy(
+                pending = kept,
+                abandoned = (current.abandoned + abandonedEntry).takeLast(MAX_DIAGNOSTIC_ENTRIES)
+            )
+        )
     }
 
     /**
@@ -221,16 +339,41 @@ object PendingTrackerRemovesStore {
             "mdblist=${count(TrackerRemoveLeg.MDBLIST)} trakt=${count(TrackerRemoveLeg.TRAKT)} " +
             "bingecat=${count(TrackerRemoveLeg.BINGECAT)} oldest=$oldest"
         all.sortedBy { it.enqueuedAt }.take(MAX_DIAGNOSTIC_ENTRIES).forEach { entry ->
-            val target = when {
-                entry.isReadd -> "readd:s${entry.season}:${entry.episodes.take(12)}"
-                entry.isWholeTitle -> "whole:${entry.mediaType.ifBlank { "?" }}"
-                else -> "s${entry.season}:${entry.episodes.take(12)}"
+            lines += removeLine("tracker-remove", entry, nowMs, includeNext = true)
+        }
+        val expired = read(context).abandoned
+        if (expired.isNotEmpty()) {
+            lines += "tracker-removes-gaveup: count=${expired.size}"
+            expired.takeLast(MAX_DIAGNOSTIC_ENTRIES).forEach { entry ->
+                lines += removeLine("tracker-remove-gaveup", entry, nowMs, includeNext = false)
             }
-            val error = entry.lastError?.takeIf { it.isNotBlank() }?.let { " err=$it" }.orEmpty()
-            lines += "tracker-remove: leg=${entry.leg} show=${entry.showId} target=$target " +
-                "attempts=${entry.attempts} next=${ageLabel((PendingTrackerRemoveRules.dueAt(entry) - nowMs).coerceAtLeast(0L))}$error"
         }
         return lines
+    }
+
+    private fun removeLine(
+        prefix: String,
+        entry: PendingTrackerRemove,
+        nowMs: Long,
+        includeNext: Boolean
+    ): String {
+        val target = when {
+            entry.isReadd -> "readd:s${entry.season}:${entry.episodes.take(12)}"
+            entry.isWholeTitle -> "whole:${entry.mediaType.ifBlank { "?" }}"
+            else -> "s${entry.season}:${entry.episodes.take(12)}"
+        }
+        val error = entry.lastError?.takeIf { it.isNotBlank() }?.let { " err=$it" }.orEmpty()
+        val outcome = entry.lastOutcome?.takeIf { it.isNotBlank() }
+            ?.let { " outcome=$it" }.orEmpty()
+        val detail = entry.lastDetail?.takeIf { it.isNotBlank() }
+            ?.let { " detail=$it" }.orEmpty()
+        val next = if (includeNext) {
+            " next=${ageLabel((PendingTrackerRemoveRules.dueAt(entry) - nowMs).coerceAtLeast(0L))}"
+        } else {
+            " stamp=retained"
+        }
+        return "$prefix: leg=${entry.leg} show=${entry.showId} target=$target " +
+            "attempts=${entry.attempts}$next$outcome$detail$error"
     }
 
     private fun ageLabel(ms: Long): String = when {
@@ -244,7 +387,7 @@ object PendingTrackerRemovesStore {
 
     /** The blob for a READ, falling back to the last copy that parsed. */
     private fun read(context: Context): Store =
-        readOrNull(context) ?: Store(pending = lastGood[cacheKey(context)].orEmpty())
+        readOrNull(context) ?: lastGood[cacheKey(context)] ?: Store()
 
     private fun readOrNull(context: Context): Store? {
         val raw = prefs(context).getString(KEY_QUEUE, null)
@@ -256,7 +399,7 @@ object PendingTrackerRemovesStore {
             Log.w(TAG, "queue blob will not parse; serving the last good copy")
             return null
         }
-        lastGood[cacheKey(context)] = parsed.pending
+        lastGood[cacheKey(context)] = parsed
         return parsed
     }
 
@@ -264,7 +407,7 @@ object PendingTrackerRemovesStore {
         prefs(context).edit()
             .putString(KEY_QUEUE, json.encodeToString(Store.serializer(), store))
             .apply()
-        lastGood[cacheKey(context)] = store.pending
+        lastGood[cacheKey(context)] = store
     }
 
     private fun cacheKey(context: Context): String =

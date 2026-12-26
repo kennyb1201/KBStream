@@ -1,6 +1,8 @@
 package com.kennyb1201.kbstream.data.bingecat
 
 import android.util.Log
+import com.kennyb1201.kbstream.data.trackers.TrackerRemoveOutcome
+import com.kennyb1201.kbstream.data.trackers.TrackerRemoveResult
 
 /*
  * Outbound watched-history writes for [BingeCatRepository]: the
@@ -14,11 +16,9 @@ import android.util.Log
  * start/pause/stop endpoints, so a "scrobble" here means one completed play
  * written once, plus the two explicit mark paths.
  *
- * Every entry point logs and returns false instead of throwing, so playback and
- * UI actions are never blocked by tracking failures. The gate and the whole
- * failure contract (401 refresh, 429 park, 403 -> reconnect, cache invalidation)
- * live in [BingeCatRepository.submitHistory]; these functions only map an app
- * action onto the field of the batch that fits it:
+ * Add paths keep the players' Boolean "attempted and failed" contract. Remove
+ * paths answer the shared [TrackerRemoveResult] and purge queued adds they
+ * cover at issue time, before any gate or network call.
  *
  *  - a finished movie      -> `movies[]`
  *  - a finished episode    -> `episodes[]` (one entry per covered episode)
@@ -133,17 +133,41 @@ internal suspend fun BingeCatRepository.pushWatchedSeasonImpl(
 internal suspend fun BingeCatRepository.removeWatchedMovieImpl(
     imdbId: String,
     tmdbId: Int? = null
-): Boolean = submitMovie(add = false, parentId = imdbId, tmdbId = tmdbId, label = "movie $imdbId")
+): TrackerRemoveResult {
+    purgePendingHistoryForRemove(
+        mediaType = "movie",
+        imdbId = imdbId,
+        tmdbId = tmdbId,
+        season = 0,
+        episodes = emptyList(),
+        wholeTitle = true
+    )
+    val ids = BingeCatWriteRules.writeIds(imdbId, tmdbId)
+        ?: return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED, "unparseable movie id")
+    return submitRemoveOutcome(
+        batch = BingeCatHistoryBatch(
+            movies = listOf(BingeCatHistoryMovie(ids = ids))
+        ),
+        label = "movie $imdbId"
+    )
+}
 
 /** Marking a whole show unwatched. */
 internal suspend fun BingeCatRepository.removeWatchedShowImpl(
     showImdbId: String,
     tmdbId: Int? = null
-): Boolean {
+): TrackerRemoveResult {
+    purgePendingHistoryForRemove(
+        mediaType = "series",
+        imdbId = showImdbId,
+        tmdbId = tmdbId,
+        season = 0,
+        episodes = emptyList(),
+        wholeTitle = true
+    )
     val ids = BingeCatWriteRules.writeIds(showImdbId, tmdbId)
-    if (ids == null) return bail("show", showImdbId)
-    return submitHistory(
-        add = false,
+        ?: return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED, "unparseable show id")
+    return submitRemoveOutcome(
         batch = BingeCatHistoryBatch(shows = listOf(BingeCatHistoryShow(ids = ids))),
         label = "show $showImdbId"
     )
@@ -155,13 +179,23 @@ internal suspend fun BingeCatRepository.removeWatchedEpisodesImpl(
     season: Int,
     episodes: List<Int>,
     tmdbId: Int? = null
-): Boolean {
-    val ids = BingeCatWriteRules.writeIds(showImdbId, tmdbId)
-    if (ids == null) return bail("episode", showImdbId)
+): TrackerRemoveResult {
     val valid = episodes.filter { it > 0 }.distinct().sorted()
-    if (valid.isEmpty()) return bail("episode", showImdbId)
-    return submitHistory(
-        add = false,
+    purgePendingHistoryForRemove(
+        mediaType = "series",
+        imdbId = showImdbId,
+        tmdbId = tmdbId,
+        season = season,
+        episodes = valid,
+        wholeTitle = false
+    )
+    val ids = BingeCatWriteRules.writeIds(showImdbId, tmdbId)
+        ?: return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED, "unparseable episode id")
+    if (valid.isEmpty()) {
+        Log.i(TAG, "write skipped: no episodes id=$showImdbId")
+        return TrackerRemoveResult(TrackerRemoveOutcome.FAILED, "no episodes")
+    }
+    return submitRemoveOutcome(
         batch = BingeCatHistoryBatch(
             episodes = valid.map { episode ->
                 BingeCatHistoryEpisode(ids = ids, season = season, episode = episode)
@@ -176,11 +210,18 @@ internal suspend fun BingeCatRepository.removeWatchedSeasonImpl(
     showImdbId: String,
     season: Int,
     tmdbId: Int? = null
-): Boolean {
+): TrackerRemoveResult {
+    purgePendingHistoryForRemove(
+        mediaType = "series",
+        imdbId = showImdbId,
+        tmdbId = tmdbId,
+        season = season,
+        episodes = emptyList(),
+        wholeTitle = false
+    )
     val ids = BingeCatWriteRules.writeIds(showImdbId, tmdbId)
-    if (ids == null) return bail("season", showImdbId)
-    return submitHistory(
-        add = false,
+        ?: return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED, "unparseable season id")
+    return submitRemoveOutcome(
         batch = BingeCatHistoryBatch(
             seasons = listOf(BingeCatHistorySeason(ids = ids, season = season))
         ),

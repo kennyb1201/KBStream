@@ -177,6 +177,51 @@ class TasteRatingQueueStoreTest {
     }
 
     @Test
+    fun `a stale in-flight mark settlement cannot delete or overwrite a newer unmark`() {
+        assertTrue(
+            TasteRatingQueue.enqueueProgress(
+                context = context,
+                tracker = TasteRatingTracker.ANILIST,
+                keys = listOf("anilist:1"),
+                mediaType = "series",
+                title = "A Show",
+                progress = 5,
+                totalEpisodes = 12,
+                atMs = 1_000L
+            )
+        )
+        val inFlightMark = TasteRatingQueue.entries(context).single()
+
+        // The viewer unmarks while that mark's request is still in flight.
+        assertTrue(
+            TasteRatingQueue.enqueueProgress(
+                context = context,
+                tracker = TasteRatingTracker.ANILIST,
+                keys = listOf("anilist:1"),
+                mediaType = "series",
+                title = "A Show",
+                progress = 0,
+                totalEpisodes = 12,
+                atMs = 2_000L,
+                explicitUnmark = true
+            )
+        )
+        assertEquals(1, TasteRatingQueue.entries(context).size)
+
+        // The older mark finishes and tries to settle itself.
+        assertFalse(TasteRatingQueue.removeEntry(context, inFlightMark))
+        TasteRatingQueue.markAttempt(context, inFlightMark, 3_000L, "network")
+        TasteRatingQueue.dropEntry(context, inFlightMark, 4_000L, "remote refusal")
+
+        val remaining = TasteRatingQueue.entries(context).single()
+        assertTrue("the unmark stays queued as the last write", remaining.explicitUnmark)
+        assertEquals(0, remaining.progress)
+        assertEquals(0, remaining.attempts)
+        assertTrue("the exact current row still settles normally", TasteRatingQueue.removeEntry(context, remaining))
+        assertTrue(TasteRatingQueue.entries(context).isEmpty())
+    }
+
+    @Test
     fun `an unreadable blob is served from the last good copy, and cannot be written over`() {
         enqueue()
         assertEquals(1, TasteRatingQueue.entries(context).size)

@@ -157,6 +157,81 @@ class BingeCatPendingHistoryRulesTest {
     }
 
     @Test
+    fun `a remove filters covered episodes and leaves other titles and episodes`() {
+        val ids = BingeCatIds(imdb = "tt1", tmdb = 42)
+        val other = BingeCatIds(imdb = "tt2", tmdb = 99)
+        val batch = BingeCatHistoryBatch(
+            episodes = listOf(
+                BingeCatHistoryEpisode(ids = ids, season = 1, episode = 2),
+                BingeCatHistoryEpisode(ids = ids, season = 1, episode = 3),
+                BingeCatHistoryEpisode(ids = ids, season = 2, episode = 2),
+                BingeCatHistoryEpisode(ids = other, season = 1, episode = 2)
+            )
+        )
+        val filtered = BingeCatPendingHistoryRules.filterBatch(
+            batch = batch,
+            mediaType = "series",
+            imdbId = "tt1",
+            tmdbId = 42,
+            season = 1,
+            episodes = listOf(2),
+            wholeTitle = false
+        )
+        assertEquals(
+            listOf("tt1:1:3", "tt1:2:2", "tt2:1:2"),
+            filtered.episodes!!.map { "${it.ids.imdb}:${it.season}:${it.episode}" }
+        )
+        val whole = BingeCatPendingHistoryRules.filterBatch(
+            batch = batch,
+            mediaType = "series",
+            imdbId = "tt1",
+            tmdbId = 42,
+            season = 0,
+            episodes = emptyList(),
+            wholeTitle = true
+        )
+        assertEquals(listOf("tt2:1:2"), whole.episodes!!.map { "${it.ids.imdb}:${it.season}:${it.episode}" })
+    }
+
+    @Test
+    fun `a whole-title movie remove filters only the matching movie`() {
+        val batch = BingeCatHistoryBatch(
+            movies = listOf(
+                BingeCatHistoryMovie(ids = BingeCatIds(imdb = "tt1", tmdb = 42)),
+                BingeCatHistoryMovie(ids = BingeCatIds(imdb = "tt2", tmdb = 99))
+            )
+        )
+        val filtered = BingeCatPendingHistoryRules.filterBatch(
+            batch = batch,
+            mediaType = "movie",
+            imdbId = "tt1",
+            tmdbId = null,
+            season = 0,
+            episodes = emptyList(),
+            wholeTitle = true
+        )
+        assertEquals(listOf("tt2"), filtered.movies!!.map { it.ids.imdb })
+    }
+
+    @Test
+    fun `purgeCovered leaves other profiles and other titles untouched`() {
+        val mine = entry("EPISODES|tt1|42|1|2", profileId = 7L)
+        val otherTitle = entry("EPISODES|tt2|99|1|2", profileId = 7L)
+        val otherProfile = entry("EPISODES|tt1|42|1|2", profileId = 9L)
+        val kept = BingeCatPendingHistoryRules.purgeCovered(
+            entries = listOf(mine, otherTitle, otherProfile),
+            mappedProfileId = 7L,
+            mediaType = "series",
+            imdbId = "tt1",
+            tmdbId = 42,
+            season = 1,
+            episodes = listOf(2),
+            wholeTitle = false
+        )
+        assertEquals(listOf(otherTitle, otherProfile), kept)
+    }
+
+    @Test
     fun `the oldest play is replayed first`() {
         val usable = BingeCatPendingHistoryRules.usable(
             listOf(

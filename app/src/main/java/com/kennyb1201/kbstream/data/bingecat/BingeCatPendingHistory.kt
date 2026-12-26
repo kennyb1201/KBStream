@@ -101,6 +101,57 @@ internal class BingeCatPendingHistory(
         update { entries -> BingeCatPendingHistoryRules.settle(entries, key, success) }
     }
 
+    /**
+     * Purges queued completion adds covered by a remove at the moment the
+     * remove is issued, not only when it lands: a queued add must never replay
+     * after the viewer unmarked. Other profiles, titles and episodes stay put;
+     * a later genuine re-watch queues a fresh add normally.
+     */
+    suspend fun purgeCovered(
+        mappedProfileId: Long,
+        mediaType: String,
+        imdbId: String?,
+        tmdbId: Int?,
+        season: Int,
+        episodes: Collection<Int>,
+        wholeTitle: Boolean
+    ) {
+        update { entries ->
+            entries.mapNotNull { entry ->
+                if (entry.mappedProfileId != mappedProfileId) return@mapNotNull entry
+                val batch = runCatching { batchAdapter.fromJson(entry.body) }.getOrNull()
+                if (batch == null) {
+                    return@mapNotNull if (BingeCatPendingHistoryRules.coversRemoveKey(
+                            entry.key,
+                            mediaType,
+                            imdbId,
+                            tmdbId,
+                            season,
+                            episodes,
+                            wholeTitle
+                        )
+                    ) null else entry
+                }
+                val filtered = BingeCatPendingHistoryRules.filterBatch(
+                    batch,
+                    mediaType,
+                    imdbId,
+                    tmdbId,
+                    season,
+                    episodes,
+                    wholeTitle
+                )
+                if (filtered == batch) return@mapNotNull entry
+                if (filtered.isEmpty) return@mapNotNull null
+                val newBody = runCatching { batchAdapter.toJson(filtered) }.getOrNull()
+                    ?: return@mapNotNull null
+                val newKey = BingeCatPendingHistoryRules.batchKey(filtered)
+                    ?: return@mapNotNull null
+                entry.copy(key = newKey, body = newBody, attempts = 0)
+            }
+        }
+    }
+
     private suspend fun update(
         transform: (List<BingeCatPendingPlay>) -> List<BingeCatPendingPlay>
     ) = withContext(Dispatchers.IO) {

@@ -60,10 +60,17 @@ class F1UnmarkDurabilityContractTest {
         assertTrue("Trakt whole removes", drain.contains("repo.removeWatchedMovie(") && drain.contains("repo.removeWatchedShow("))
         assertTrue("BingeCat whole removes", drain.contains("repo.removeWatchedMovie(") && drain.contains("repo.removeWatchedShow("))
         assertFalse("empty episode list is not reported as landed",
-            drain.contains("anyLanded || entry.episodes.isEmpty() -> SendOutcome.LANDED"))
-        assertTrue("empty episode Trakt remove answers false", drain.contains("entry.episodes.isEmpty() -> false"))
+            drain.contains("anyLanded || entry.episodes.isEmpty() -> TrackerRemoveOutcome.LANDED"))
+        assertTrue("empty episode Trakt remove answers failed",
+            drain.contains("entry.episodes.isEmpty() -> TrackerRemoveResult("))
         assertTrue("every outcome logs", drain.contains("Log.w(TAG, \"failed:") &&
-            drain.contains("Log.i(TAG, \"unresolved") && drain.contains("Log.i(TAG, \"not configured"))
+            drain.contains("Log.i(TAG, \"unresolved") && drain.contains("Log.i(TAG, \"not configured")))
+        assertTrue("the shared outcome type is consumed by the drain",
+            drain.contains("TrackerRemoveOutcome.LANDED") &&
+                drain.contains("TrackerRemoveOutcome.UNRESOLVED") &&
+                drain.contains("TrackerRemoveOutcome.NOT_CONFIGURED") &&
+                drain.contains("TrackerRemoveOutcome.REFUSED") &&
+                drain.contains("TrackerRemoveOutcome.FAILED"))
     }
 
     @Test

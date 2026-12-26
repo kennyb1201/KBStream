@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.data.trakt
 
 import okhttp3.Interceptor
+import okhttp3.ResponseBody
 import okhttp3.Response as OkHttpResponse
 import retrofit2.Response
 import retrofit2.http.Body
@@ -81,7 +82,7 @@ interface TraktApiService {
     suspend fun removeFromHistory(
         @Header("Authorization") authorization: String,
         @Body body: TraktSyncHistoryRequest
-    ): Response<Unit>
+    ): Response<ResponseBody>
 
     /**
      * The account's watched shows, with their watched episodes nested.

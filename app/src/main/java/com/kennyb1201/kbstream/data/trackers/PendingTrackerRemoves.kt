@@ -66,7 +66,11 @@ data class PendingTrackerRemove(
     val lastAttemptAt: Long = 0L,
     val lastError: String? = null,
     val holdUntil: Long = 0L,
-    val unresolved: Int = 0
+    val unresolved: Int = 0,
+    /** Last leg outcome label, for COPY DIAGNOSTICS. */
+    val lastOutcome: String? = null,
+    /** Last outcome's counts/detail (counts only; never a title, URL or token). */
+    val lastDetail: String? = null
 ) {
 
     val legOrNull: TrackerRemoveLeg? get() = TrackerRemoveLeg.from(leg)
@@ -176,7 +180,9 @@ internal object PendingTrackerRemoveRules {
         pending: List<PendingTrackerRemove>,
         incoming: PendingTrackerRemove
     ): List<PendingTrackerRemove> {
-        val index = pending.indexOfFirst { it.targetKey == incoming.targetKey }
+        val index = pending.indexOfFirst {
+            it.targetKey == incoming.targetKey && it.profileId == incoming.profileId
+        }
         if (index < 0) return pending + incoming
         val previous = pending[index]
         return pending.toMutableList().apply {
@@ -193,28 +199,46 @@ internal object PendingTrackerRemoveRules {
     fun afterFailure(
         entry: PendingTrackerRemove,
         nowMs: Long,
-        message: String?
+        message: String?,
+        detail: String? = null
     ): PendingTrackerRemove? =
         if (isSpent(entry)) null
         else entry.copy(
             attempts = entry.attempts + 1,
             lastAttemptAt = nowMs,
             lastError = message,
-            unresolved = 0
+            unresolved = 0,
+            lastOutcome = TrackerRemoveOutcome.FAILED.label,
+            lastDetail = detail ?: message
         )
 
     /**
      * [entry] after a leg answered "I cannot map this show yet" - kept, with no
      * attempt spent, and asked again on the slow schedule.
      */
-    fun afterUnresolved(entry: PendingTrackerRemove, nowMs: Long): PendingTrackerRemove =
+    fun afterUnresolved(
+        entry: PendingTrackerRemove,
+        nowMs: Long,
+        detail: String? = null
+    ): PendingTrackerRemove =
         entry.copy(
             lastAttemptAt = nowMs,
             lastError = "unresolved_selector",
-            unresolved = entry.unresolved + 1
+            unresolved = entry.unresolved + 1,
+            lastOutcome = TrackerRemoveOutcome.UNRESOLVED.label,
+            lastDetail = detail ?: entry.lastDetail
         )
 
-    /** [entry] held while the leg is not configured, without spending an attempt. */
-    fun heldUntil(entry: PendingTrackerRemove, untilMs: Long): PendingTrackerRemove =
-        entry.copy(holdUntil = maxOf(entry.holdUntil, untilMs))
+    /** [entry] held while the leg is not configured/refused, without spending an attempt. */
+    fun heldUntil(
+        entry: PendingTrackerRemove,
+        untilMs: Long,
+        outcome: TrackerRemoveOutcome = TrackerRemoveOutcome.NOT_CONFIGURED,
+        detail: String? = null
+    ): PendingTrackerRemove =
+        entry.copy(
+            holdUntil = maxOf(entry.holdUntil, untilMs),
+            lastOutcome = outcome.label,
+            lastDetail = detail ?: entry.lastDetail
+        )
 }

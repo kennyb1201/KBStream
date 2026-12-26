@@ -90,6 +90,19 @@ class TasteRatingProgressQueueTest {
     }
 
     @Test
+    fun `mark queued then unmark before drain leaves only the unmark`() {
+        val mark = progress(5, key = "anilist:1")
+        val unmark = progress(0, key = "anilist:1").copy(
+            explicitUnmark = true,
+            enqueuedAt = 2_000L
+        )
+        val merged = TasteRatingQueueRules.coalesce(listOf(mark), unmark)
+        assertEquals(1, merged.size)
+        assertTrue("the unmark is the one write that remains", merged.single().explicitUnmark)
+        assertEquals(0, merged.single().progress)
+    }
+
+    @Test
     fun `a progress entry never coalesces with a rating for the same title`() {
         val pending = listOf(rating())
         val merged = TasteRatingQueueRules.coalesce(pending, progress(6, key = "tt123"))

@@ -116,11 +116,12 @@ class CwUnmarkInvalidationContractTest {
             unmarkEpisodes.contains("fun parkEntry(")
         )
         assertTrue(
-            "an entry is dropped only on the leg's own true",
-            unmarkEpisodes.contains("if (landed) PendingTrackerRemovesStore.removeEntry(context, simklParked)") &&
-                unmarkEpisodes.contains("if (landed) PendingTrackerRemovesStore.removeEntry(context, mdbParked)") &&
-                unmarkEpisodes.contains("if (allLanded) PendingTrackerRemovesStore.removeEntry(context, traktParked)") &&
-                unmarkEpisodes.contains("if (bingeCatLanded) PendingTrackerRemovesStore.removeEntry(context, bingeCatParked)")
+            "each leg's shared outcome is applied to its parked entry, and only LANDED drops it",
+            unmarkEpisodes.contains("applyRemoveOutcome(context, simklParked, simklResult") &&
+                unmarkEpisodes.contains("applyRemoveOutcome(context, mdbParked, mdbResult") &&
+                unmarkEpisodes.contains("applyRemoveOutcome(context, traktParked, traktResult") &&
+                unmarkEpisodes.contains("applyRemoveOutcome(context, bingeCatParked, bingeCatResult") &&
+                watched.contains("TrackerRemoveOutcome.LANDED -> {\n                PendingTrackerRemovesStore.removeEntry(context, parked)")
         )
         assertTrue(
             "and a remove still parked asks for its own retry",
@@ -133,19 +134,24 @@ class CwUnmarkInvalidationContractTest {
         val drain = source("com/kennyb1201/kbstream/data/trackers/PendingTrackerRemovesDrain.kt")
 
         assertTrue(
-            "a false answer spends an attempt",
-            drain.contains("SendOutcome.FAILED -> {") &&
+            "a failed answer spends an attempt",
+            drain.contains("TrackerRemoveOutcome.FAILED -> {") &&
                 drain.contains("PendingTrackerRemovesStore.markAttempt(")
         )
         assertTrue(
             "BingeCat's selector is the unresolved case, not a failure",
-            drain.contains("SendOutcome.UNRESOLVED -> {") &&
+            drain.contains("TrackerRemoveOutcome.UNRESOLVED -> {") &&
                 drain.contains("PendingTrackerRemovesStore.markUnresolved(")
         )
         assertTrue(
             "and a leg that is not configured parks without spending one",
-            drain.contains("SendOutcome.NOT_CONFIGURED -> {") &&
+            drain.contains("TrackerRemoveOutcome.NOT_CONFIGURED -> {") &&
                 drain.contains("PendingTrackerRemovesStore.holdUntil(")
+        )
+        assertTrue(
+            "a refused scope is held separately from a failure",
+            drain.contains("TrackerRemoveOutcome.REFUSED -> {") &&
+                drain.contains("TrackerRemoveOutcome.REFUSED,\n                        result.detail")
         )
     }
 

@@ -9,6 +9,9 @@ import com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.data.library.LibraryListRename
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
+import com.kennyb1201.kbstream.data.trackers.TrackerRemoveOutcome
+import com.kennyb1201.kbstream.data.trackers.TrackerRemoveResponseRules
+import com.kennyb1201.kbstream.data.trackers.TrackerRemoveResult
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import java.util.concurrent.atomic.AtomicBoolean
@@ -1306,10 +1309,10 @@ class BingeCatRepository private constructor(private val context: Context?) {
         tmdbId: Int? = null
     ): Boolean = pushWatchedSeasonImpl(showImdbId, season, title, tmdbId)
 
-    suspend fun removeWatchedMovie(imdbId: String, tmdbId: Int? = null): Boolean =
+    suspend fun removeWatchedMovie(imdbId: String, tmdbId: Int? = null): TrackerRemoveResult =
         removeWatchedMovieImpl(imdbId, tmdbId)
 
-    suspend fun removeWatchedShow(showImdbId: String, tmdbId: Int? = null): Boolean =
+    suspend fun removeWatchedShow(showImdbId: String, tmdbId: Int? = null): TrackerRemoveResult =
         removeWatchedShowImpl(showImdbId, tmdbId)
 
     suspend fun removeWatchedEpisodes(
@@ -1317,13 +1320,13 @@ class BingeCatRepository private constructor(private val context: Context?) {
         season: Int,
         episodes: List<Int>,
         tmdbId: Int? = null
-    ): Boolean = removeWatchedEpisodesImpl(showImdbId, season, episodes, tmdbId)
+    ): TrackerRemoveResult = removeWatchedEpisodesImpl(showImdbId, season, episodes, tmdbId)
 
     suspend fun removeWatchedSeason(
         showImdbId: String,
         season: Int,
         tmdbId: Int? = null
-    ): Boolean = removeWatchedSeasonImpl(showImdbId, season, tmdbId)
+    ): TrackerRemoveResult = removeWatchedSeasonImpl(showImdbId, season, tmdbId)
 
     /**
      * One history batch, with the tracker's whole failure contract.
@@ -1488,6 +1491,151 @@ class BingeCatRepository private constructor(private val context: Context?) {
             Log.e(TAG, "write error ($label): ${error.message}", error)
             if (!fromReplay) recordPendingCompletion(add, batch, label)
             BingeCatWriteOutcome.FAILED
+        }
+    }
+
+    /**
+     * The remove answer for one batch: the body's deleted/not-found counts
+     * decide LANDED, never the HTTP status alone. A 2xx with unresolved >= 1
+     * stays parked as UNRESOLVED and does not force the fresh read that would
+     * re-tick the very episodes the viewer just unmarked. Removes are never
+     * queued in pending history, and an unresolved remove keeps the snapshot.
+     */
+    private suspend fun submitRemoveOutcome(
+        batch: BingeCatHistoryBatch,
+        label: String
+    ): TrackerRemoveResult {
+        if (batch.isEmpty) return TrackerRemoveResult(TrackerRemoveOutcome.FAILED, "empty")
+        val mapped = if (isReady()) mappedProfileId() else null
+        if (mapped == null) return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED)
+        if (!hasWriteScope()) {
+            BingeCatTrace.recordNeedsReapproval(true)
+            Log.i(TAG, "write skipped: grant has no ${BingeCatConfig.WRITE_SCOPE} ($label)")
+            return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED)
+        }
+        BingeCatTrace.recordNeedsReapproval(false)
+        val parkedMs = bingeCatWriteParkMs()
+        if (parkedMs > 0L) {
+            BingeCatTrace.recordWriteFailure("429")
+            Log.i(TAG, "write skipped: parked for ${parkedMs}ms after a 429 ($label)")
+            return TrackerRemoveResult(TrackerRemoveOutcome.FAILED, "429")
+        }
+        BingeCatTrace.recordWriteAttempt()
+        return try {
+            val token = ensureFreshToken()
+            if (token == null) {
+                BingeCatTrace.recordWriteFailure("no-token")
+                Log.e(TAG, "write skipped: no token ($label)")
+                return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED, "no-token")
+            }
+            BingeCatLegMeter.record(BingeCatLegMeter.WRITES)
+            var response = send(batch, false, token, mapped)
+            if (response == null) {
+                BingeCatTrace.recordWriteFailure("network")
+                Log.e(TAG, "write failed: network ($label)")
+                return TrackerRemoveResult(TrackerRemoveOutcome.FAILED, "network")
+            }
+            if (response.code() == 401) {
+                val refreshed = ensureFreshToken(force = true)
+                if (refreshed != null) response = send(batch, false, refreshed, mapped)
+                if (response == null) {
+                    BingeCatTrace.recordWriteFailure("network")
+                    return TrackerRemoveResult(TrackerRemoveOutcome.FAILED, "network")
+                }
+                if (refreshed != null && response.code() == 401) {
+                    store.markNeedsReconnect()
+                    forgetCache()
+                    BingeCatTrace.recordSession(false)
+                    BingeCatTrace.recordWriteFailure("401")
+                    Log.e(TAG, "write failed: 401 after refresh, session dropped ($label)")
+                    return TrackerRemoveResult(TrackerRemoveOutcome.REFUSED, "http=401")
+                }
+            }
+            when {
+                response.isSuccessful -> {
+                    val removeBody = response.body() as? BingeCatHistoryRemoveResponse
+                    val deleted = removeBody?.deleted ?: BingeCatDeleteCounts()
+                    val deletedTotal = deleted.movies + deleted.shows +
+                        deleted.seasons + deleted.episodes
+                    val unresolved = removeBody?.notFound?.total ?: 0
+                    val result = TrackerRemoveResponseRules.resultFromCounts(deletedTotal, unresolved)
+                    if (result.isLanded) {
+                        val labelSummary = writeResultLabel(response.body())
+                        forgetSnapshot()
+                        forgetWatchedHistory()
+                        BingeCatTrace.recordWriteSuccess(labelSummary)
+                        Log.i(TAG, "write ok: $label $labelSummary")
+                    } else {
+                        BingeCatTrace.recordWriteFailure(
+                            "unresolved:${deletedTotal}/${unresolved}"
+                        )
+                        Log.w(TAG, "write unresolved: $label ${result.detail.orEmpty()}")
+                    }
+                    result
+                }
+
+                noteBingeCatWriteRateLimit(
+                    response.code(),
+                    response.headers()["Retry-After"]
+                ) -> {
+                    BingeCatTrace.recordWriteFailure("429")
+                    Log.w(TAG, "write rate-limited: 429, leg parked ($label)")
+                    TrackerRemoveResult(TrackerRemoveOutcome.FAILED, "429")
+                }
+
+                response.code() == 403 -> {
+                    BingeCatTrace.recordNeedsReapproval(true)
+                    BingeCatTrace.recordWriteFailure("403-scope")
+                    Log.w(TAG, "write refused: 403 scope, needs re-approval ($label)")
+                    TrackerRemoveResult(TrackerRemoveOutcome.REFUSED, "http=403")
+                }
+
+                response.code() == 401 -> {
+                    TrackerRemoveResult(TrackerRemoveOutcome.REFUSED, "http=401")
+                }
+
+                else -> {
+                    val body = runCatching { response.errorBody()?.string() }.getOrNull()
+                    BingeCatTrace.recordWriteFailure("http:${response.code()}")
+                    Log.e(TAG, "write failed: code=${response.code()} body=$body ($label)")
+                    TrackerRemoveResult(
+                        TrackerRemoveOutcome.FAILED,
+                        "http=${response.code()}"
+                    )
+                }
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            BingeCatTrace.recordWriteFailure(error.javaClass.simpleName)
+            Log.e(TAG, "write error ($label): ${error.message}", error)
+            TrackerRemoveResult(TrackerRemoveOutcome.FAILED, "threw")
+        }
+    }
+
+    /**
+     * Purges queued adds covered by a remove at the moment the remove is issued,
+     * for this mapped profile only. Other titles, episodes and profiles stay.
+     */
+    internal suspend fun purgePendingHistoryForRemove(
+        mediaType: String,
+        imdbId: String?,
+        tmdbId: Int?,
+        season: Int,
+        episodes: Collection<Int>,
+        wholeTitle: Boolean
+    ) {
+        val mapped = mappedProfileId() ?: return
+        runCatching {
+            pendingHistory.purgeCovered(
+                mappedProfileId = mapped,
+                mediaType = mediaType,
+                imdbId = imdbId,
+                tmdbId = tmdbId,
+                season = season,
+                episodes = episodes,
+                wholeTitle = wholeTitle
+            )
         }
     }
 
@@ -3162,9 +3310,19 @@ class BingeCatRepository private constructor(private val context: Context?) {
     private fun trackerRemovesDue(nowMs: Long): Boolean {
         val app = context?.applicationContext ?: return false
         val entries = com.kennyb1201.kbstream.data.trackers.PendingTrackerRemovesStore.entries(app)
+        val readyForWrites = isConfigured() && hasToken() &&
+            mappedProfileId() != null && hasWriteScope()
         val due = entries.any { entry ->
-            !com.kennyb1201.kbstream.data.trackers.PendingTrackerRemoveRules.isSpent(entry) &&
-                com.kennyb1201.kbstream.data.trackers.PendingTrackerRemoveRules.isDue(entry, nowMs)
+            if (com.kennyb1201.kbstream.data.trackers.PendingTrackerRemoveRules.isSpent(entry)) return@any false
+            if (com.kennyb1201.kbstream.data.trackers.PendingTrackerRemoveRules.isDue(entry, nowMs)) return@any true
+            // A BingeCat remove held for not-configured/refused becomes due as
+            // soon as the leg is ready with write scope again, so the reconnect
+            // walk asks for its drain instead of waiting out the hold.
+            readyForWrites &&
+                entry.legOrNull == com.kennyb1201.kbstream.data.trackers.TrackerRemoveLeg.BINGECAT &&
+                entry.holdUntil > nowMs &&
+                (entry.lastOutcome == TrackerRemoveOutcome.NOT_CONFIGURED.label ||
+                    entry.lastOutcome == TrackerRemoveOutcome.REFUSED.label)
         }
         // A yield that does not ask for the drain is a walk stopped for a remove
         // nobody is delivering. The enqueue and the app start ask already; this

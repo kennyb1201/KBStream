@@ -1671,7 +1671,8 @@ class SimklRepository(
         imdbId: String,
         title: String? = null,
         tmdbId: Int? = null
-    ): Boolean = removeWatchedMovieImpl(imdbId, title, tmdbId)
+    ): com.kennyb1201.kbstream.data.trackers.TrackerRemoveResult =
+        removeWatchedMovieImpl(imdbId, title, tmdbId)
 
     /*
      * Outbound "mark unwatched": POST /sync/history/remove for a WHOLE
@@ -1683,7 +1684,8 @@ class SimklRepository(
         showImdbId: String,
         title: String? = null,
         tmdbId: Int? = null
-    ): Boolean = removeWatchedShowImpl(showImdbId, title, tmdbId)
+    ): com.kennyb1201.kbstream.data.trackers.TrackerRemoveResult =
+        removeWatchedShowImpl(showImdbId, title, tmdbId)
 
     /**
      * Drops EVERY cached Simkl watched-state snapshot - the show library,
@@ -1922,7 +1924,8 @@ class SimklRepository(
         episodes: List<Int>,
         title: String? = null,
         tmdbId: Int? = null
-    ): Boolean = removeWatchedSeasonImpl(showImdbId, season, episodes, title, tmdbId)
+    ): com.kennyb1201.kbstream.data.trackers.TrackerRemoveResult =
+        removeWatchedSeasonImpl(showImdbId, season, episodes, title, tmdbId)
 
     /*
      * Outbound "Remove from Continue Watching" for Simkl-backed cards:

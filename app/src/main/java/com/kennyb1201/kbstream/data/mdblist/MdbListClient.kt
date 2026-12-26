@@ -10,6 +10,10 @@ import com.kennyb1201.kbstream.data.library.TasteRatingSubmission
 import com.kennyb1201.kbstream.data.library.TasteRatingTracker
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
+import com.kennyb1201.kbstream.data.trackers.TrackerRemoveOutcome
+import com.kennyb1201.kbstream.data.trackers.TrackerRemoveResponseRules
+import com.kennyb1201.kbstream.data.trackers.TrackerRemoveResult
+import com.kennyb1201.kbstream.data.trackers.trackerRemoveHttpFailure
 import com.kennyb1201.kbstream.data.namedEpisodeNumber
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
 import com.kennyb1201.kbstream.data.publiclists.PublicListCard
@@ -2074,6 +2078,44 @@ object MdbListClient {
     }
 
     /**
+     * The remove sibling of [postSyncOutcome]: the body's deleted/not-found
+     * counts decide LANDED, and the snapshot write fires only on LANDED so an
+     * unresolved remove cannot make a stale read re-tick the episodes.
+     */
+    private suspend fun postRemoveOutcome(
+        apiKey: String,
+        url: String,
+        payload: JSONObject,
+        onLanded: () -> Unit
+    ): TrackerRemoveResult = withContext(Dispatchers.IO) {
+        runCatching {
+            val request = Request.Builder()
+                .url(url)
+                .post(payload.toString().toRequestBody("application/json".toMediaType()))
+                .tag(WRITE_TAG)
+                .build()
+            client.newCall(request).execute().use { response ->
+                val text = response.body?.string().orEmpty()
+                val code = response.code
+                if (!response.isSuccessful) {
+                    Log.w(TAG, "sync remove failed code=$code ${text.take(200)}")
+                    return@use trackerRemoveHttpFailure(code)
+                }
+                val result = TrackerRemoveResponseRules.resultFromBody(text)
+                if (result.isLanded) {
+                    onLanded()
+                } else {
+                    Log.w(
+                        TAG,
+                        "sync remove unresolved ${result.detail.orEmpty()} ${text.take(200)}".trim()
+                    )
+                }
+                result
+            }
+        }.getOrDefault(TrackerRemoveResult(TrackerRemoveOutcome.FAILED, "threw"))
+    }
+
+    /**
      * POST /sync/watched — record several episodes of one season in a
      * single call (season mark / mark-previous mirrors). Watched-at is
      * "now" for every episode in the batch.
@@ -2142,12 +2184,13 @@ object MdbListClient {
         tmdbId: Int?,
         season: Int,
         episodes: List<Int>
-    ): Boolean {
+    ): TrackerRemoveResult {
         val apiKey = apiKey(context)
-        if (apiKey.isBlank()) return false
-        val ids = idsNode(imdbId, tmdbId) ?: return false
+        if (apiKey.isBlank()) return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED)
+        val ids = idsNode(imdbId, tmdbId)
+            ?: return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED, "unparseable id")
         val payload = episodeWatchedPayload(ids, season, episodes, "")
-            ?: return false
+            ?: return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED, "no episodes")
         // An unmark takes back the queued episode pushes it covers, before it
         // fires (G10 F3): a queued push landing after the unmark would
         // resurrect the episodes the viewer just cleared. Removes are never
@@ -2160,7 +2203,7 @@ object MdbListClient {
             season = season,
             episodes = episodes
         )
-        return postSync(
+        return postRemoveOutcome(
             apiKey,
             "$BASE/sync/watched/remove?apikey=$apiKey",
             payload
@@ -2187,10 +2230,11 @@ object MdbListClient {
         tmdbId: Int?,
         season: Int? = null,
         episode: Int? = null
-    ): Boolean {
+    ): TrackerRemoveResult {
         val apiKey = apiKey(context)
-        if (apiKey.isBlank()) return false
-        val ids = idsNode(imdbId, tmdbId) ?: return false
+        if (apiKey.isBlank()) return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED)
+        val ids = idsNode(imdbId, tmdbId)
+            ?: return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED, "unparseable id")
 
         val payload = when (mediaType.lowercase()) {
             "movie" -> JSONObject().put(
@@ -2202,9 +2246,8 @@ object MdbListClient {
                 season,
                 listOfNotNull(episode?.takeIf { it >= 0 }),
                 ""
-            )
-                ?: return false
-            else -> return false
+            ) ?: return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED, "no episode")
+            else -> return TrackerRemoveResult(TrackerRemoveOutcome.FAILED, "bad media type")
         }
 
         // An unmark takes back the queued push it undoes (G10 F3), before the
@@ -2223,16 +2266,11 @@ object MdbListClient {
             episodes = listOfNotNull(episode?.takeIf { it >= 0 })
         )
 
-        val ok = withContext(Dispatchers.IO) {
-            runCatching {
-                val request = Request.Builder()
-                    .url("$BASE/sync/watched/remove?apikey=$apiKey")
-                    .post(payload.toString().toRequestBody("application/json".toMediaType()))
-                    .build()
-                client.newCall(request).execute().use { it.isSuccessful }
-            }.getOrDefault(false)
-        }
-        if (ok) {
+        return postRemoveOutcome(
+            apiKey,
+            "$BASE/sync/watched/remove?apikey=$apiKey",
+            payload
+        ) {
             applySnapshotWrite(
                 apiKey,
                 if (mediaType.lowercase() == "movie") {
@@ -2244,7 +2282,6 @@ object MdbListClient {
                 }
             )
         }
-        return ok
     }
 
     /**
@@ -2255,10 +2292,11 @@ object MdbListClient {
         context: Context,
         imdbId: String?,
         tmdbId: Int?
-    ): Boolean {
+    ): TrackerRemoveResult {
         val apiKey = apiKey(context)
-        if (apiKey.isBlank()) return false
-        val ids = idsNode(imdbId, tmdbId) ?: return false
+        if (apiKey.isBlank()) return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED)
+        val ids = idsNode(imdbId, tmdbId)
+            ?: return TrackerRemoveResult(TrackerRemoveOutcome.NOT_CONFIGURED, "unparseable id")
         val payload = JSONObject().put(
             "shows",
             JSONArray().put(JSONObject().put("ids", ids))
@@ -2270,16 +2308,11 @@ object MdbListClient {
             tmdbId = tmdbId,
             kind = MdbListCompletionKind.PUSH_SHOW
         )
-        val ok = withContext(Dispatchers.IO) {
-            runCatching {
-                val request = Request.Builder()
-                    .url("$BASE/sync/watched/remove?apikey=$apiKey")
-                    .post(payload.toString().toRequestBody("application/json".toMediaType()))
-                    .build()
-                client.newCall(request).execute().use { it.isSuccessful }
-            }.getOrDefault(false)
-        }
-        if (ok) {
+        return postRemoveOutcome(
+            apiKey,
+            "$BASE/sync/watched/remove?apikey=$apiKey",
+            payload
+        ) {
             // The ids-only remove clears every episode server-side, so the
             // episode keys under both of the show's forms go with it.
             applySnapshotWrite(
@@ -2287,7 +2320,6 @@ object MdbListClient {
                 MdbListSnapshotWrite(removeShows = mdbListIdKeys(imdbId, tmdbId))
             )
         }
-        return ok
     }
 
     /**

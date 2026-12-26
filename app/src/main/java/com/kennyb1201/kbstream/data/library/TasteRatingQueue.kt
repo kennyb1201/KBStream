@@ -415,12 +415,20 @@ object TasteRatingQueue {
         return true
     }
 
-    /** Drops one entry, whatever its state. True when it was there to drop. */
+    /**
+     * Drops one entry, whatever its state. True when it was there to drop.
+     *
+     * Settles the exact queued row that was sent (data-class equality), not
+     * every row sharing its target. A coalesced replacement - notably an
+     * explicit unmark queued while the older mark is in flight - must never be
+     * deleted by the stale send's answer: the replacement stays queued and the
+     * drain's follow-up pass sends the unmark last.
+     */
     @Synchronized
     fun removeEntry(context: Context, entry: TasteRatingQueueEntry): Boolean {
         val app = context.applicationContext
         val current = readOrNull(app) ?: return false
-        val kept = current.pending.filterNot { it.sameTargetAs(entry) }
+        val kept = current.pending.filterNot { it == entry }
         if (kept.size == current.pending.size) return false
         write(app, current.copy(pending = kept))
         return true
@@ -430,6 +438,9 @@ object TasteRatingQueue {
      * Records a failed attempt: one more attempt, a later due time, and the
      * error text. True when the entry may be retried; false when the cap has
      * been reached and the entry has been dropped instead.
+     *
+     * Only the exact queued row that was sent is updated or dropped; a newer
+     * coalesced entry for the same target is left alone for the next pass.
      */
     @Synchronized
     fun markAttempt(
@@ -442,12 +453,14 @@ object TasteRatingQueue {
         val current = readOrNull(app) ?: return false
         val updated = TasteRatingQueueRules.afterFailure(entry, atMs, message)
         if (updated == null) {
-            // The cap: the entry goes, and the reason stays behind in the
+            // The cap: the exact entry goes, and the reason stays behind in the
             // failure record so COPY DIAGNOSTICS can still name it.
+            val kept = current.pending.filterNot { it == entry }
+            if (kept.size == current.pending.size) return false
             write(
                 app,
                 current.copy(
-                    pending = current.pending.filterNot { it.sameTargetAs(entry) },
+                    pending = kept,
                     failures = current.failures +
                         (entry.tracker to LegFailure(atMs, message.orEmpty()))
                 )
@@ -456,7 +469,7 @@ object TasteRatingQueue {
         }
         write(
             app,
-            current.copy(pending = current.pending.map { if (it.sameTargetAs(entry)) updated else it })
+            current.copy(pending = current.pending.map { if (it == entry) updated else it })
         )
         return true
     }
@@ -464,7 +477,8 @@ object TasteRatingQueue {
     /**
      * Drops an entry the tracker will never accept (unresolvable id, a revoked
      * grant) and records why, so the reason survives in COPY DIAGNOSTICS after
-     * the entry itself is gone.
+     * the entry itself is gone. Settles only the exact row sent, leaving a
+     * newer coalesced entry for the same target queued.
      */
     @Synchronized
     fun dropEntry(
@@ -479,7 +493,7 @@ object TasteRatingQueue {
         write(
             app,
             current.copy(
-                pending = current.pending.filterNot { it.sameTargetAs(entry) },
+                pending = current.pending.filterNot { it == entry },
                 failures = current.failures +
                     (entry.tracker to LegFailure(atMs, message, cause))
             )

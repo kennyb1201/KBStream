@@ -4164,7 +4164,10 @@ object SupabaseSync {
         // [HistoryTombstoneRules.shouldPublishOverTombstone]). A title played
         // AGAIN after the delete carries a newer stamp and publishes normally,
         // which is what clears the tombstone.
-        val cloudTombstones = cloudHistoryTombstones(pid)
+        // Fail closed: a failed tombstone read aborts this pass (retried on the
+        // next sync door) instead of publishing every local row over a cloud
+        // tombstone and resurrecting a deleted title.
+        val cloudTombstones = cloudHistoryTombstones(pid) ?: return false
         var published = 0
         var aborted = false
         var historyOffset = 0
@@ -4199,13 +4202,15 @@ object SupabaseSync {
 
     /**
      * storedKey -> `deletedAt` for every TOMBSTONED history row in the cloud.
-     * Empty when signed out or when the read fails — an empty map publishes
-     * everything, the safe fallback (losing a user's real history is worse
-     * than the cloud's tombstone being overwritten, and the next pull repairs
-     * it). The read mirrors [cloudMarkerTimestamps].
+     * Signed out / no client stays empty-map (nothing to publish to). When
+     * signed in, a failed read answers null so [pushHistory] aborts the pass
+     * and retries on the next sync door: losing one push cycle is recoverable,
+     * while publishing everything over tombstones resurrects a deleted title -
+     * the field bug this fail-closed rule prevents. The read mirrors
+     * [cloudMarkerTimestamps].
      */
-    private suspend fun cloudHistoryTombstones(pid: String?): Map<String, Long> {
-        val c = client ?: return emptyMap()
+    private suspend fun cloudHistoryTombstones(pid: String?): Map<String, Long>? {
+        if (client == null) return emptyMap()
         return runCatching {
             pullRows(TABLE_HISTORY, "item_id", scope = SyncPullScopes.forProfile(pid))
                 .mapNotNull { row ->
@@ -4217,7 +4222,7 @@ object SupabaseSync {
                 .toMap()
         }.onFailure {
             Log.w(TAG, "pushHistory: cloud tombstone read failed (${Redaction.text(it.message)})")
-        }.getOrDefault(emptyMap())
+        }.getOrNull()
     }
 
     private suspend fun pushWatched(context: Context): Boolean {

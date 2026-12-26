@@ -147,4 +147,132 @@ internal object BingeCatPendingHistoryRules {
         }
         return if (fresh.size <= MAX_ENTRIES) fresh else fresh.takeLast(MAX_ENTRIES)
     }
+
+    /** The queue key for a request batch, or null when it is empty. */
+    fun batchKey(batch: BingeCatHistoryBatch): String? {
+        val keys = buildList {
+            batch.movies?.forEach { item ->
+                add(key(Kind.MOVIE, item.ids.imdb, item.ids.tmdb, null, emptyList()))
+            }
+            batch.shows?.forEach { item ->
+                add(key(Kind.SHOW, item.ids.imdb, item.ids.tmdb, null, emptyList()))
+            }
+            batch.seasons?.forEach { item ->
+                add(key(Kind.SEASON, item.ids.imdb, item.ids.tmdb, item.season, emptyList()))
+            }
+            batch.episodes?.forEach { item ->
+                add(key(Kind.EPISODES, item.ids.imdb, item.ids.tmdb, item.season, listOf(item.episode)))
+            }
+        }.sorted()
+        return keys.takeIf { it.isNotEmpty() }?.joinToString("+")
+    }
+
+    /**
+     * [batch] without queued adds covered by a remove. Other titles, other
+     * episodes and other profiles stay untouched.
+     */
+    fun filterBatch(
+        batch: BingeCatHistoryBatch,
+        mediaType: String,
+        imdbId: String?,
+        tmdbId: Int?,
+        season: Int,
+        episodes: Collection<Int>,
+        wholeTitle: Boolean
+    ): BingeCatHistoryBatch {
+        val targetImdb = imdbId?.trim()?.takeIf { it.startsWith("tt") && it.length > 2 }
+        val targetTmdb = tmdbId?.takeIf { it > 0 }
+            ?: imdbId?.trim()?.takeIf { it.startsWith("tmdb:") }
+                ?.removePrefix("tmdb:")?.toIntOrNull()?.takeIf { it > 0 }
+        val removeMovie = mediaType.equals("movie", ignoreCase = true)
+        val wantedEpisodes = episodes.filter { it > 0 }.toSet()
+        fun matches(ids: BingeCatIds): Boolean {
+            val imdbMatch = targetImdb != null && ids.imdb?.trim() == targetImdb
+            val tmdbMatch = targetTmdb != null && ids.tmdb == targetTmdb
+            return imdbMatch || tmdbMatch
+        }
+        val movies = batch.movies?.filterNot { removeMovie && matches(it.ids) }
+        val shows = batch.shows?.filterNot { !removeMovie && matches(it.ids) }
+        val seasons = batch.seasons?.filterNot { item ->
+            !removeMovie && matches(item.ids) && (wholeTitle || item.season == season)
+        }
+        val retainedEpisodes = batch.episodes?.filterNot { item ->
+            if (removeMovie || !matches(item.ids)) return@filterNot false
+            if (wholeTitle) return@filterNot true
+            item.season == season && (wantedEpisodes.isEmpty() || item.episode in wantedEpisodes)
+        }
+        return BingeCatHistoryBatch(
+            movies = movies,
+            shows = shows,
+            seasons = seasons,
+            episodes = retainedEpisodes
+        )
+    }
+
+    /** True when the entry key names any selector covered by this remove. */
+    fun coversRemoveKey(
+        key: String,
+        mediaType: String,
+        imdbId: String?,
+        tmdbId: Int?,
+        season: Int,
+        episodes: Collection<Int>,
+        wholeTitle: Boolean
+    ): Boolean {
+        val targetImdb = imdbId?.trim()?.takeIf { it.isNotBlank() && it != "-" }
+        val targetTmdb = tmdbId?.takeIf { it > 0 }
+            ?: imdbId?.trim()?.takeIf { it.startsWith("tmdb:") }
+                ?.removePrefix("tmdb:")?.toIntOrNull()?.takeIf { it > 0 }
+        val removeMovie = mediaType.equals("movie", ignoreCase = true)
+        val wantedEpisodes = episodes.filter { it > 0 }.toSet()
+        return key.split('+').any { component ->
+            val parts = component.split('|')
+            if (parts.size < 5) return@any false
+            val kind = parts[0]
+            val keyImdb = parts[1].takeIf { it != "-" }
+            val keyTmdb = parts[2].toIntOrNull()?.takeIf { it > 0 }
+            val keySeason = parts[3].toIntOrNull() ?: 0
+            val keyEpisodes = parts[4].split(',')
+                .mapNotNull { it.toIntOrNull() }
+                .filter { it > 0 }
+                .toSet()
+            val idMatches = (targetImdb != null && keyImdb == targetImdb) ||
+                (targetTmdb != null && keyTmdb == targetTmdb)
+            if (!idMatches) return@any false
+            when {
+                removeMovie -> kind == Kind.MOVIE.name
+                wholeTitle -> kind in setOf(
+                    Kind.MOVIE.name, Kind.SHOW.name, Kind.SEASON.name, Kind.EPISODES.name
+                )
+                else -> when (kind) {
+                    Kind.SHOW.name, Kind.SEASON.name -> true
+                    Kind.EPISODES.name -> keySeason == season &&
+                        (wantedEpisodes.isEmpty() || keyEpisodes.any { it in wantedEpisodes })
+                    else -> false
+                }
+            }
+        }
+    }
+
+    /** Pure form of the pending-add purge used by tests and callers. */
+    fun purgeCovered(
+        entries: List<BingeCatPendingPlay>,
+        mappedProfileId: Long,
+        mediaType: String,
+        imdbId: String?,
+        tmdbId: Int?,
+        season: Int,
+        episodes: Collection<Int>,
+        wholeTitle: Boolean
+    ): List<BingeCatPendingPlay> = entries.filterNot { entry ->
+        entry.mappedProfileId == mappedProfileId && coversRemoveKey(
+            entry.key,
+            mediaType,
+            imdbId,
+            tmdbId,
+            season,
+            episodes,
+            wholeTitle
+        )
+    }
 }
