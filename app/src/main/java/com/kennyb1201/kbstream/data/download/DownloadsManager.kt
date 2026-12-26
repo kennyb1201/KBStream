@@ -343,7 +343,7 @@ object DownloadsManager {
     }
 
     /**
-     * Application start on a phone: build the manager, apply the Wi-Fi rule, and
+     * Application start on a phone: build the manager, apply the unmetered rule, and
      * pick up anything a previous process left unfinished.
      *
      * The resume is §7's "the download resumes on next launch": the download
@@ -416,7 +416,7 @@ object DownloadsManager {
                 } else {
                     it.copy(
                         state = DownloadState.PAUSED,
-                        reason = DownloadBudget.REASON,
+                        reason = DownloadFailureCode.BUDGET,
                         stopReason = DownloadStopReason.BUDGET,
                         waitingForNetwork = false
                     )
@@ -680,8 +680,10 @@ object DownloadsManager {
         )
         when (gate) {
             DownloadGate.Hidden -> return EnqueuePreparation.Refused(LIVE_REFUSED)
-            is DownloadGate.Disabled -> return EnqueuePreparation.Refused(gate.reason)
-            DownloadGate.Offline -> return EnqueuePreparation.Refused(DownloadGates.CONNECT_TO_DOWNLOAD)
+            is DownloadGate.Disabled ->
+                return EnqueuePreparation.Refused(DownloadFailureCode.DRM_REFUSED)
+            DownloadGate.Offline ->
+                return EnqueuePreparation.Refused(DownloadFailureCode.OFFLINE)
             is DownloadGate.Allowed -> Unit
         }
 
@@ -696,13 +698,13 @@ object DownloadsManager {
                 parentId = target.parentId.takeIf { it.isNotBlank() }
             )
             runCatching { TorBoxResolve.playableStream(app, stream, request) }.getOrNull()
-                ?: return EnqueuePreparation.Refused(DownloadFailureReasons.RESOLVE_FAILED)
+                ?: return EnqueuePreparation.Refused(DownloadFailureCode.RESOLVE_FAILED)
         } else {
             stream
         }
         val url = resolved.url?.trim().orEmpty()
         if (url.isBlank()) {
-            return EnqueuePreparation.Refused(DownloadFailureReasons.NO_SOURCE)
+            return EnqueuePreparation.Refused(DownloadFailureCode.NO_SOURCE)
         }
         val mediaKey = DownloadIdentity.mediaKey(target.parentId, target.parentId)
         val rowKey = DownloadIdentity.rowKey(stream)
@@ -749,7 +751,7 @@ object DownloadsManager {
             DownloadsStore.allRecords(app).filter { it.id != retryOf?.id }
         )
         if (!DownloadSpace.hasRoomFor(free, gateLength, reservations)) {
-            return EnqueuePreparation.Refused(DownloadSpace.NOT_ENOUGH_SPACE)
+            return EnqueuePreparation.Refused(DownloadFailureCode.NOT_ENOUGH_SPACE)
         }
 
         // Each download captures its owning profile's cellular permission and
@@ -946,7 +948,7 @@ object DownloadsManager {
                     DownloadsStore.mutateForProfile(app, profileId) { current ->
                         current.map { if (it.id == old.id) old else it }
                     }
-                    paintRetryRefusal(app, profileId, old, DownloadFailureReasons.FAILED)
+                    paintRetryRefusal(app, profileId, old, DownloadFailureCode.FAILED)
                     return
                 }
                 refreshProfile(app, profileId, persist = true)
@@ -1070,8 +1072,8 @@ object DownloadsManager {
                         DownloadsStore.mutateForProfile(app, profileId) { current ->
                             current.map { if (it.id == old.id) old else it }
                         }
-                        paintRetryRefusal(app, profileId, old, DownloadFailureReasons.FAILED)
-                        return DownloadEnqueueResult.Refused(DownloadFailureReasons.FAILED)
+                        paintRetryRefusal(app, profileId, old, DownloadFailureCode.FAILED)
+                        return DownloadEnqueueResult.Refused(DownloadFailureCode.FAILED)
                     }
                     reportedFailureCodes.remove(prep.record.id)
                     runCatching { applyOwnershipHoldForRecord(app, prep.record) }
@@ -1115,7 +1117,7 @@ object DownloadsManager {
     }
 
     /**
-     * Re-applies the Wi-Fi rule. Called when either toggle is flipped, so the
+     * Re-applies the unmetered rule. Called when either toggle is flipped, so the
      * change takes effect on downloads already queued rather than only on the
      * next one.
      */
@@ -1622,7 +1624,7 @@ object DownloadsManager {
      * Tells the downloader that a download needs a network, while each
      * download's OWN cellular permission is enforced by a per-download stop
      * reason ([enforceOwnershipRules]). A global UNMETERED requirement would
-     * couple profiles: one profile's Wi-Fi-only row would block another
+     * couple profiles: one profile's unmetered-only row would block another
      * profile's cellular-allowed row, and a toggle flip would change rules the
      * other profile already captured (Batch B1).
      */
@@ -1690,7 +1692,7 @@ object DownloadsManager {
                     ) {
                         current.copy(
                             state = DownloadState.PAUSED,
-                            reason = DownloadBudget.REASON,
+                            reason = DownloadFailureCode.BUDGET,
                             stopReason = DownloadStopReason.BUDGET,
                             waitingForNetwork = false
                         )
@@ -1789,7 +1791,7 @@ object DownloadsManager {
      * The stop reason a viewer's Resume should leave on the download: the
      * owning profile's cellular hold when it still refuses mobile data, else
      * none. Replaces the old unconditional STOP_REASON_NONE so Resume can
-     * never start a Wi-Fi-only download on cellular (B1).
+     * never start a unmetered-only download on cellular (B1).
      */
     private fun resumeStopReason(
         app: Context,
@@ -2026,9 +2028,9 @@ object DownloadsManager {
 
             if (!headOk) {
                 val range = loadRange()
-                    ?: return@runCatching ProbeResult.Refused(DownloadFailureReasons.FAILED)
+                    ?: return@runCatching ProbeResult.Refused(DownloadFailureCode.FAILED)
                 if (!range.ok) {
-                    return@runCatching ProbeResult.Refused(DownloadFailureReasons.FAILED)
+                    return@runCatching ProbeResult.Refused(DownloadFailureCode.FAILED)
                 }
             }
 
@@ -2040,19 +2042,19 @@ object DownloadsManager {
                 !DownloadMedia.isAcceptableContentType(headType)
             val range = if (needsBody) loadRange() else null
             if (range != null && !range.ok) {
-                return@runCatching ProbeResult.Refused(DownloadFailureReasons.FAILED)
+                return@runCatching ProbeResult.Refused(DownloadFailureCode.FAILED)
             }
 
             val headTypeOk = DownloadMedia.isAcceptableContentType(headType)
             val rangeType = range?.contentType
             val rangeTypeOk = DownloadMedia.isAcceptableContentType(rangeType)
             if (!headTypeOk || !rangeTypeOk) {
-                return@runCatching ProbeResult.Refused(DownloadFailureReasons.FAILED)
+                return@runCatching ProbeResult.Refused(DownloadFailureCode.FAILED)
             }
             if (DownloadMedia.looksLikeHtml(head?.body) ||
                 DownloadMedia.looksLikeHtml(range?.body)
             ) {
-                return@runCatching ProbeResult.Refused(DownloadFailureReasons.FAILED)
+                return@runCatching ProbeResult.Refused(DownloadFailureCode.FAILED)
             }
 
             val sniffed = DownloadMedia.sniffManifest(range?.body)
@@ -2082,12 +2084,12 @@ object DownloadsManager {
                     (hintedAdaptive && manifestKind == null && DownloadMedia.hasAdaptiveExtension(url))
                 val manifestText = if (isHls) {
                     fetchManifestText(client, url, headers)
-                        ?: return@runCatching ProbeResult.Refused(DownloadFailureReasons.FAILED)
+                        ?: return@runCatching ProbeResult.Refused(DownloadFailureCode.FAILED)
                 } else {
                     null
                 }
                 if (DownloadMedia.looksLikeHtml(manifestText)) {
-                    return@runCatching ProbeResult.Refused(DownloadFailureReasons.FAILED)
+                    return@runCatching ProbeResult.Refused(DownloadFailureCode.FAILED)
                 }
                 val pinned = if (isHls) {
                     DownloadMedia.pinHlsVariant(url, manifestText, qualityLabel)
@@ -2113,7 +2115,7 @@ object DownloadsManager {
                     )
                 )
             }
-        }.getOrElse { ProbeResult.Refused(DownloadFailureReasons.FAILED) }
+        }.getOrElse { ProbeResult.Refused(DownloadFailureCode.FAILED) }
     }
 
     private fun Request.Builder.withHeaders(headers: Map<String, String>): Request.Builder {
@@ -2184,11 +2186,11 @@ object DownloadsManager {
      */
     const val EXTRA_DOWNLOAD_ID = "download_id"
 
-    private const val TV_REFUSED = "Downloads aren't available on this device"
-    private const val LIVE_REFUSED = "Live channels can't be downloaded"
-    private const val NO_STORAGE = "This device has no room for downloads"
-    private const val ALREADY_DOWNLOADED = "Already downloaded"
-    private const val NOT_FOUND = "This download is no longer listed"
+    private const val TV_REFUSED = DownloadFailureCode.TV_REFUSED
+    private const val LIVE_REFUSED = DownloadFailureCode.LIVE_REFUSED
+    private const val NO_STORAGE = DownloadFailureCode.NO_STORAGE
+    private const val ALREADY_DOWNLOADED = DownloadFailureCode.ALREADY_DOWNLOADED
+    private const val NOT_FOUND = DownloadFailureCode.NOT_FOUND
 }
 
 /** What one Download action is for: the row's context plus the title it belongs to. */

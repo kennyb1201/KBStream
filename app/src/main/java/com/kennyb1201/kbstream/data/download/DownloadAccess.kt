@@ -80,7 +80,7 @@ internal object DownloadOwnership {
         ) {
             record.copy(
                 state = DownloadState.PAUSED,
-                reason = DownloadBudget.REASON,
+                reason = DownloadFailureCode.BUDGET,
                 stopReason = DownloadStopReason.BUDGET,
                 waitingForNetwork = false
             )

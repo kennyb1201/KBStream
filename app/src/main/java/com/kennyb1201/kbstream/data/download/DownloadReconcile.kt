@@ -18,7 +18,7 @@ import java.util.concurrent.ConcurrentHashMap
  *    "no longer on this phone" reason, which is also what the player says when
  *    it cannot find the bytes;
  *  - a download waiting on its network requirement keeps its own state and
- *    gains the waiting qualifier, so a Wi-Fi-only start reads "Queued" with the
+ *    gains the waiting qualifier, so a unmetered-only start reads "Queued" with the
  *    reason under it rather than looking stalled;
  *  - a failure carries the REAL reason code the downloader reported (Batch C1):
  *    free space is never used to guess a cause, and a stopped row carries WHY
@@ -72,16 +72,86 @@ internal object DownloadFailureCode {
     const val INCOMPLETE = "incomplete"
     /** Saved storage location is unavailable; bytes are not missing (Batch D4). */
     const val STORAGE_UNAVAILABLE = "storage_unavailable"
+    /** Platform background budget paused the transfer (Batch C2/E2). */
+    const val BUDGET = "budget"
+    /** Enqueue refused on television (phone only). */
+    const val TV_REFUSED = "tv_refused"
+    /** Enqueue refused for a live channel. */
+    const val LIVE_REFUSED = "live_refused"
+    /** Enqueue refused for a DRM-protected source. */
+    const val DRM_REFUSED = "drm_refused"
+
+    private val ALL = setOf(
+        NETWORK,
+        OUT_OF_SPACE,
+        MISSING,
+        INTERRUPTED,
+        FAILED,
+        RESOLVE_FAILED,
+        NO_SOURCE,
+        NOT_ENOUGH_SPACE,
+        OFFLINE,
+        NO_STORAGE,
+        ALREADY_DOWNLOADED,
+        NOT_FOUND,
+        INCOMPLETE,
+        STORAGE_UNAVAILABLE,
+        BUDGET,
+        TV_REFUSED,
+        LIVE_REFUSED,
+        DRM_REFUSED
+    )
 
     /** Maps an existing enqueue/retry refusal message to its persisted code. */
-    fun fromMessage(message: String?): String = when (message) {
-        DownloadGates.CONNECT_TO_DOWNLOAD -> OFFLINE
-        DownloadSpace.NOT_ENOUGH_SPACE -> NOT_ENOUGH_SPACE
-        DownloadFailureReasons.RESOLVE_FAILED -> RESOLVE_FAILED
-        DownloadFailureReasons.NO_SOURCE -> NO_SOURCE
-        DownloadFailureReasons.MISSING -> MISSING
-        DownloadFailureReasons.INTERRUPTED -> INTERRUPTED
-        else -> FAILED
+    fun fromMessage(message: String?): String {
+        val value = message?.takeIf { it.isNotBlank() } ?: return FAILED
+        if (value in ALL) return value
+        return when (value) {
+            DownloadGates.CONNECT_TO_DOWNLOAD -> OFFLINE
+            DownloadGates.DRM_REASON -> DRM_REFUSED
+            DownloadSpace.NOT_ENOUGH_SPACE -> NOT_ENOUGH_SPACE
+            DownloadSpace.OUT_OF_SPACE_REASON -> OUT_OF_SPACE
+            DownloadFailureReasons.RESOLVE_FAILED -> RESOLVE_FAILED
+            DownloadFailureReasons.NO_SOURCE -> NO_SOURCE
+            DownloadFailureReasons.MISSING -> MISSING
+            DownloadFailureReasons.INTERRUPTED -> INTERRUPTED
+            DownloadFailureReasons.FAILED -> FAILED
+            DownloadBudget.REASON -> BUDGET
+            DownloadText.legacyNoStorage() -> NO_STORAGE
+            DownloadText.legacyAlreadyDownloaded() -> ALREADY_DOWNLOADED
+            DownloadText.legacyNotFound() -> NOT_FOUND
+            DownloadText.legacyTvRefused() -> TV_REFUSED
+            DownloadText.legacyLiveRefused() -> LIVE_REFUSED
+            else -> FAILED
+        }
+    }
+
+    /**
+     * Resolves a persisted reason code or a known legacy English sentence to
+     * its code (Batch E2). Unknown legacy text returns null so the painter can
+     * decide whether it is safe to show.
+     */
+    fun fromStored(reason: String?): String? {
+        val value = reason?.takeIf { it.isNotBlank() } ?: return null
+        if (value in ALL) return value
+        return when (value) {
+            DownloadFailureReasons.MISSING -> MISSING
+            DownloadFailureReasons.INTERRUPTED -> INTERRUPTED
+            DownloadFailureReasons.FAILED -> FAILED
+            DownloadFailureReasons.RESOLVE_FAILED -> RESOLVE_FAILED
+            DownloadFailureReasons.NO_SOURCE -> NO_SOURCE
+            DownloadSpace.NOT_ENOUGH_SPACE -> NOT_ENOUGH_SPACE
+            DownloadSpace.OUT_OF_SPACE_REASON -> OUT_OF_SPACE
+            DownloadGates.CONNECT_TO_DOWNLOAD -> OFFLINE
+            DownloadGates.DRM_REASON -> DRM_REFUSED
+            DownloadBudget.REASON -> BUDGET
+            DownloadText.legacyNoStorage() -> NO_STORAGE
+            DownloadText.legacyAlreadyDownloaded() -> ALREADY_DOWNLOADED
+            DownloadText.legacyNotFound() -> NOT_FOUND
+            DownloadText.legacyTvRefused() -> TV_REFUSED
+            DownloadText.legacyLiveRefused() -> LIVE_REFUSED
+            else -> null
+        }
     }
 }
 
@@ -182,40 +252,22 @@ internal object DownloadFailureClassifier {
 internal object DownloadFailureReasons {
 
     /** The bytes are gone: cleared storage, an uninstall-and-reinstall, a partial delete. */
-    const val MISSING = "This download is no longer on this phone"
+    val MISSING: String get() = DownloadText.legacyMissing()
 
     /** Cut off and not resumable - the downloader's index no longer holds it. */
-    const val INTERRUPTED = "The download was interrupted"
+    val INTERRUPTED: String get() = DownloadText.legacyInterrupted()
 
     /** The downloader gave up and this device is not out of room. */
-    const val FAILED = "The download failed"
+    val FAILED: String get() = DownloadText.legacyFailed()
 
     /** Enqueue-time refusal when the row could not be prepared. */
-    const val RESOLVE_FAILED = "TorBox could not prepare this source"
+    val RESOLVE_FAILED: String get() = DownloadText.legacyResolveFailed()
 
     /** Enqueue-time refusal when there is nothing resolvable in the row. */
-    const val NO_SOURCE = "This source has no playable link"
+    val NO_SOURCE: String get() = DownloadText.legacyNoSource()
 
-    /** The English paint for a persisted reason code; legacy English passes through. */
-    fun labelFor(reason: String?): String? = when (reason) {
-        null -> null
-        DownloadFailureCode.NETWORK -> FAILED
-        DownloadFailureCode.OUT_OF_SPACE -> DownloadSpace.OUT_OF_SPACE_REASON
-        DownloadFailureCode.MISSING -> MISSING
-        DownloadFailureCode.INTERRUPTED -> INTERRUPTED
-        DownloadFailureCode.FAILED -> FAILED
-        DownloadFailureCode.RESOLVE_FAILED -> RESOLVE_FAILED
-        DownloadFailureCode.NO_SOURCE -> NO_SOURCE
-        DownloadFailureCode.NOT_ENOUGH_SPACE,
-        DownloadFailureCode.NO_STORAGE -> DownloadSpace.NOT_ENOUGH_SPACE
-        DownloadFailureCode.OFFLINE -> DownloadGates.CONNECT_TO_DOWNLOAD
-        // Batch D is zero-string: the existing interrupted wording paints these
-        // codes until Batch E localizes them; the codes still tell the two
-        // states apart in the record and diagnostics.
-        DownloadFailureCode.INCOMPLETE,
-        DownloadFailureCode.STORAGE_UNAVAILABLE -> INTERRUPTED
-        else -> reason
-    }
+    /** The localized paint for a persisted reason code; legacy English maps safely. */
+    fun labelFor(reason: String?): String? = DownloadText.failureReason(reason)
 }
 
 /**
@@ -385,7 +437,7 @@ internal fun reconcile(
             val stopReason = live.stopReason.takeIf { it != DownloadStopReason.NONE }
                 ?: stored.stopReason
             val reason = when {
-                stopReason == DownloadBudget.STOP_REASON -> DownloadBudget.REASON
+                stopReason == DownloadBudget.STOP_REASON -> DownloadFailureCode.BUDGET
                 stopReason == DownloadStopReason.USER ||
                     stopReason == DownloadStopReason.NETWORK -> null
                 stored.state == DownloadState.PAUSED && !stored.reason.isNullOrBlank() ->
@@ -438,8 +490,14 @@ internal fun finishedDownloadIds(
     .filter { it.id == finishedId && it.state.isComplete }
     .map { it.id }
 
-/** The waiting line a queued-for-Wi-Fi row shows under its state. */
-internal const val WAITING_FOR_WIFI = "Waiting for Wi-Fi"
+/**
+ * The waiting line a queued-for-network row shows under its state.
+ *
+ * Batch E3 names the real constraint (metered versus unmetered); the old
+ * symbol stays for existing callers and tests, with the honest wording.
+ */
+internal val WAITING_FOR_UNMETERED: String get() = DownloadText.waitingUnmetered()
+internal val WAITING_FOR_WIFI: String get() = WAITING_FOR_UNMETERED
 
 /**
  * Live downloader index entries whose id has no record in ANY profile store.

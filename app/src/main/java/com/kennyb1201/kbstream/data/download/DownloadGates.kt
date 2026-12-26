@@ -36,10 +36,10 @@ sealed interface DownloadGate {
 object DownloadGates {
 
     /** The DRM copy, kept here so the row's menu and the gate cannot drift. */
-    const val DRM_REASON = "Downloads aren't available for protected titles"
+    val DRM_REASON: String get() = DownloadText.legacyDrmReason()
 
     /** What an offline press says. Playback of what is already downloaded is the offline path. */
-    const val CONNECT_TO_DOWNLOAD = "Connect to download"
+    val CONNECT_TO_DOWNLOAD: String get() = DownloadText.legacyOffline()
 
     /**
      * The decision for one row.

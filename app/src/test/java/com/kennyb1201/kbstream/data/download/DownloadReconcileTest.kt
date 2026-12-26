@@ -106,7 +106,7 @@ class DownloadReconcileTest {
         )
         assertEquals(DownloadState.QUEUED, out?.state)
         assertTrue(out!!.waitingForNetwork)
-        assertEquals("Waiting for Wi-Fi", WAITING_FOR_WIFI)
+        assertEquals("Waiting for unmetered network", WAITING_FOR_WIFI)
     }
 
     @Test
@@ -225,7 +225,7 @@ class DownloadReconcileTest {
         )
         assertEquals(DownloadState.PAUSED, out?.state)
         assertEquals(DownloadStopReason.BUDGET, out?.stopReason)
-        assertEquals(DownloadBudget.REASON, out?.reason)
+        assertEquals(DownloadFailureCode.BUDGET, out?.reason)
         assertEquals(0.5f, out?.progressFraction())
     }
 

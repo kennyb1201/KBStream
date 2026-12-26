@@ -21,14 +21,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.download.DownloadActionGate
 import com.kennyb1201.kbstream.data.download.DownloadEnqueueResult
-import com.kennyb1201.kbstream.data.download.DownloadFailureReasons
+import com.kennyb1201.kbstream.data.download.DownloadFailureCode
 import com.kennyb1201.kbstream.data.download.DownloadIdentity
 import com.kennyb1201.kbstream.data.download.DownloadPlaybackStatus
 import com.kennyb1201.kbstream.data.download.DownloadRecord
 import com.kennyb1201.kbstream.data.download.DownloadState
 import com.kennyb1201.kbstream.data.download.DownloadTarget
+import com.kennyb1201.kbstream.data.download.DownloadText
 import com.kennyb1201.kbstream.data.download.DownloadsManager
-import com.kennyb1201.kbstream.data.download.WAITING_FOR_WIFI
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.domain.streamengine.AutoplayPick
 import com.kennyb1201.kbstream.domain.streamengine.DebridAddons
 import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
@@ -90,13 +91,21 @@ internal fun downloadFor(
 }
 
 /** The chip's word for a download's state. */
-internal fun downloadActionLabel(record: DownloadRecord): String = when (record.state) {
-    DownloadState.DOWNLOADED -> "DOWNLOADED"
-    DownloadState.DOWNLOADING -> record.percent?.let { "${it.toInt()}%" } ?: "DOWNLOADING"
-    DownloadState.QUEUED -> if (record.waitingForNetwork) "WAITING FOR WI-FI" else "QUEUED"
-    DownloadState.PAUSED -> "PAUSED"
-    DownloadState.FAILED -> "RETRY"
-    DownloadState.DELETED -> "DOWNLOAD"
+internal fun downloadActionLabel(record: DownloadRecord): String {
+    val locale = AppLanguage.currentDisplayLocale()
+    return when (record.state) {
+        DownloadState.DOWNLOADED -> DownloadText.stateLabel(DownloadState.DOWNLOADED).uppercase(locale)
+        DownloadState.DOWNLOADING -> record.percent?.let { "${it.toInt()}%" }
+            ?: DownloadText.stateLabel(DownloadState.DOWNLOADING).uppercase(locale)
+        DownloadState.QUEUED -> if (record.waitingForNetwork) {
+            DownloadText.waitingUnmetered().uppercase(locale)
+        } else {
+            DownloadText.stateLabel(DownloadState.QUEUED).uppercase(locale)
+        }
+        DownloadState.PAUSED -> DownloadText.stateLabel(DownloadState.PAUSED).uppercase(locale)
+        DownloadState.FAILED -> DownloadText.actionRetry().uppercase(locale)
+        DownloadState.DELETED -> DownloadText.downloadLabel().uppercase(locale)
+    }
 }
 
 /** The gate's decision for one row, as the screens ask it. */
@@ -170,7 +179,7 @@ internal fun downloadPress(
     val retrying = record?.state == DownloadState.FAILED
     showPillToast(
         context.applicationContext,
-        if (retrying) "Retrying download…" else "Preparing download…"
+        if (retrying) DownloadText.retryingDownload() else DownloadText.preparingDownload()
     )
     scope.launch {
         if (record?.state == DownloadState.FAILED) {
@@ -214,7 +223,10 @@ internal suspend fun retryDownload(context: Context, record: DownloadRecord) {
     try {
         val result = DownloadsManager.retry(context.applicationContext, record.id)
         if (result is DownloadEnqueueResult.Refused) {
-            showPillToast(context.applicationContext, result.reason)
+            showPillToast(
+                context.applicationContext,
+                DownloadText.refusalReason(result.reason)
+            )
         }
     } finally {
         downloadActionGate.end(key)
@@ -239,8 +251,8 @@ internal suspend fun startDownload(
     try {
         val result = DownloadsManager.enqueue(context.applicationContext, stream, target)
         val message = when (result) {
-            is DownloadEnqueueResult.Started -> "Downloading ${target.qualityLabel}"
-            is DownloadEnqueueResult.Refused -> result.reason
+            is DownloadEnqueueResult.Started -> DownloadText.downloadingQuality(target.qualityLabel)
+            is DownloadEnqueueResult.Refused -> DownloadText.refusalReason(result.reason)
         }
         showPillToast(context.applicationContext, message)
     } finally {
@@ -281,7 +293,12 @@ internal fun playDownloaded(context: Context, record: DownloadRecord) {
         DownloadPlaybackStatus.UNAVAILABLE -> {
             // Batch D4: storage is away, not deleted. Never mark the record
             // missing; keep the bytes intact until the chosen location returns.
-            showPillToast(context, DownloadFailureReasons.INTERRUPTED, long = true)
+            showPillToast(
+                context,
+                DownloadText.failureReason(DownloadFailureCode.STORAGE_UNAVAILABLE)
+                    ?: DownloadText.failureReason(DownloadFailureCode.INTERRUPTED).orEmpty(),
+                long = true
+            )
             return
         }
 
@@ -324,11 +341,13 @@ internal fun playDownloaded(context: Context, record: DownloadRecord) {
         record.posterUrl?.let { putExtra("item_poster", it) }
     }
     runCatching { context.startActivity(intent) }
-        .onFailure { showPillToast(context, "Could not open this download") }
+        .onFailure { showPillToast(context, DownloadText.openFailed()) }
 }
 
 /** The one wording for a download whose bytes are gone, shared with the list. */
-internal const val DownloadMissingMessage = "This download is no longer on this phone"
+internal val DownloadMissingMessage: String
+    get() = DownloadText.failureReason(DownloadFailureCode.MISSING)
+        ?: DownloadText.failureReason(DownloadFailureCode.INTERRUPTED).orEmpty()
 
 /**
  * The badge a downloaded title wears.
@@ -429,11 +448,7 @@ internal fun autoplayPickFor(
 
 /** The line under a download's title on the Downloads screen. */
 internal fun downloadStatusLine(record: DownloadRecord): String =
-    if (record.waitingForNetwork) {
-        "${record.state.label(record.percent)} · $WAITING_FOR_WIFI"
-    } else {
-        record.stateLabel()
-    }
+    DownloadText.statusLine(record)
 
 /** The colour a state's word is drawn in, so the list scans. */
 internal fun downloadStateColor(record: DownloadRecord) = when (record.state) {
@@ -451,7 +466,7 @@ internal val DownloadSecondaryColor = KBTextLo
  * Sentence case because a menu row reads as a sentence (the chips that draw
  * this upper-case it themselves - see [MobileDownloadControl]).
  */
-internal const val DownloadLabel = "Download"
+internal val DownloadLabel: String get() = DownloadText.downloadLabel()
 
 /** Which press a [DownloadPlanRow] stands for. */
 internal enum class DownloadActionKind { DOWNLOAD, PLAY, PAUSE, RESUME, DELETE, STATE }
@@ -525,18 +540,18 @@ internal fun downloadPlan(
         DownloadState.DOWNLOADED -> listOf(
             // The bytes are here: the primary press plays them, and the second
             // row is the way out of the download.
-            DownloadPlanRow(DownloadActionKind.PLAY, "Play downloaded"),
-            DownloadPlanRow(DownloadActionKind.DELETE, "Delete")
+            DownloadPlanRow(DownloadActionKind.PLAY, DownloadText.actionPlayDownloaded()),
+            DownloadPlanRow(DownloadActionKind.DELETE, DownloadText.actionDelete())
         )
 
         DownloadState.PAUSED -> listOf(
-            DownloadPlanRow(DownloadActionKind.RESUME, "Resume"),
-            DownloadPlanRow(DownloadActionKind.DELETE, "Cancel download")
+            DownloadPlanRow(DownloadActionKind.RESUME, DownloadText.actionResume()),
+            DownloadPlanRow(DownloadActionKind.DELETE, DownloadText.actionCancelDownload())
         )
 
         DownloadState.FAILED -> listOf(
-            DownloadPlanRow(DownloadActionKind.DOWNLOAD, "Retry"),
-            DownloadPlanRow(DownloadActionKind.DELETE, "Delete")
+            DownloadPlanRow(DownloadActionKind.DOWNLOAD, DownloadText.actionRetry()),
+            DownloadPlanRow(DownloadActionKind.DELETE, DownloadText.actionDelete())
         )
 
         DownloadState.QUEUED, DownloadState.DOWNLOADING -> buildList<DownloadPlanRow> {
@@ -550,8 +565,8 @@ internal fun downloadPlan(
             if (!inert) {
                 // Batch C3: a queued row can be paused too, not only one already
                 // transferring.
-                add(DownloadPlanRow(DownloadActionKind.PAUSE, "Pause"))
-                add(DownloadPlanRow(DownloadActionKind.DELETE, "Cancel download"))
+                add(DownloadPlanRow(DownloadActionKind.PAUSE, DownloadText.actionPause()))
+                add(DownloadPlanRow(DownloadActionKind.DELETE, DownloadText.actionCancelDownload()))
             }
         }
 

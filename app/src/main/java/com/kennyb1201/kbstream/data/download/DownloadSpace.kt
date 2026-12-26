@@ -26,10 +26,10 @@ object DownloadSpace {
     const val MARGIN_BYTES: Long = 256L * 1024L * 1024L
 
     /** Refused before enqueue: the file's known length does not fit with [MARGIN_BYTES] spare. */
-    const val NOT_ENOUGH_SPACE = "Not enough space for this download"
+    val NOT_ENOUGH_SPACE: String get() = DownloadText.legacyNotEnoughSpace()
 
     /** The downloader ran the device out of room mid-transfer, or Media3 reports the same. */
-    const val OUT_OF_SPACE_REASON = "Out of space"
+    val OUT_OF_SPACE_REASON: String get() = DownloadText.legacyOutOfSpace()
 
     /**
      * Minimum free room an unknown-length/adaptive start needs (Batch D1).
@@ -95,7 +95,7 @@ object DownloadSpace {
         records.sumOf { reservationBytes(it) }
 
     /** What the row says when the downloader reports it could not write any more. */
-    fun outOfSpaceReason(): String = OUT_OF_SPACE_REASON
+    fun outOfSpaceReason(): String = DownloadText.outOfSpaceReason()
 
     /**
      * Media3's own sentinel for "no length reported" (`C.LENGTH_UNSET`), spelled

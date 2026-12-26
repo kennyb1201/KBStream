@@ -18,7 +18,7 @@ package com.kennyb1201.kbstream.data.download
  */
 enum class DownloadState {
 
-    /** Enqueued, with no bytes on disk yet - or waiting for Wi-Fi (see [waitingForWifi]). */
+    /** Enqueued, with no bytes on disk yet - or waiting for an unmetered network. */
     QUEUED,
 
     /** Transferring. [percent] is what the row shows, when it is known. */
@@ -63,16 +63,5 @@ enum class DownloadState {
      * only while there is one to show, so an unknown percentage prints the bare
      * word rather than a made-up number.
      */
-    fun label(percent: Float? = null): String = when (this) {
-        QUEUED -> "Queued"
-        DOWNLOADING -> {
-            val whole = percent?.takeIf { it >= 0f }?.toInt()
-            if (whole == null) "Downloading" else "Downloading ($whole%)"
-        }
-
-        PAUSED -> "Paused"
-        DOWNLOADED -> "Downloaded"
-        FAILED -> "Failed"
-        DELETED -> "Deleted"
-    }
+    fun label(percent: Float? = null): String = DownloadText.stateLabel(this, percent)
 }

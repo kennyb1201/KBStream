@@ -83,8 +83,8 @@ data class DownloadRecord(
      * enqueued (Batch B1). A profile switch or another profile's toggle never
      * changes this value; only the owner's own toggle change re-stamps it.
      *
-     * Legacy records default to false (Wi-Fi only), the safe side of the
-     * choice: an old record must not start spending mobile data because a
+     * Legacy records default to false (unmetered only), the safe side of the
+     * choice: an old record must not start spending metered data because a
      * different profile turned the switch on.
      */
     val allowCellular: Boolean = false,
@@ -132,9 +132,9 @@ data class DownloadRecord(
     val stopReason: Int = DownloadStopReason.NONE,
     /**
      * True while the downloader is holding this download for a network it is
-     * allowed to use (the Wi-Fi-only rule). It is a qualifier on the state
+     * allowed to use (the unmetered-only rule). It is a qualifier on the state
      * rather than a state of its own: the row still reads "Queued", with
-     * "Waiting for Wi-Fi" under it.
+     * the unmetered waiting line under it.
      */
     val waitingForNetwork: Boolean = false,
     val addedAt: Long = 0L,
@@ -142,22 +142,7 @@ data class DownloadRecord(
 ) {
 
     /** The row's state word, with the percentage or reason when there is one. */
-    fun stateLabel(): String = when (state) {
-        DownloadState.FAILED -> reason?.takeIf { it.isNotBlank() }
-            ?.let { "Failed (${DownloadFailureReasons.labelFor(it) ?: it})" }
-            ?: DownloadState.FAILED.label()
-
-        // A budget/platform stop carries a reason the row must paint, so it is
-        // distinguishable from the viewer's own pause (Batch C2).
-        DownloadState.PAUSED -> reason?.takeIf { it.isNotBlank() }
-            ?.let {
-                val label = DownloadFailureReasons.labelFor(it) ?: it
-                "${DownloadState.PAUSED.label()} · $label"
-            }
-            ?: state.label(percent)
-
-        else -> state.label(percent)
-    }
+    fun stateLabel(): String = DownloadText.stateLabel(this)
 
     /** The line under the title: what is happening, and how big it is. */
     fun detailLine(): String = listOfNotNull(

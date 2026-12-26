@@ -316,7 +316,7 @@ class BatchO2StringsContractTest {
             "action_resume" to "RESUME",
             "action_remove" to "REMOVE",
             "download_settings_title" to "Download Settings",
-            "download_over_cellular" to "Download over cellular",
+            "download_over_cellular" to "Download on metered networks",
             "download_delete_after_finish" to "Delete after finishing",
             "downloads_title" to "DOWNLOADS",
             "downloads_empty_badge" to "Nothing downloaded yet",

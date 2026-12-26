@@ -27,10 +27,8 @@ object DownloadBudget {
      */
     const val STOP_REASON = 2
 
-    /** The plain-words reason a paused row carries after a timeout. */
-    const val REASON =
-        "Android paused downloads for today. Apps get six hours of background " +
-            "transfer a day; press Resume to continue, or they pick up on a later launch."
+    /** Legacy English reason; new records persist the budget code and paint it localized. */
+    val REASON: String get() = DownloadText.legacyBudgetReason()
 
     /** How long the launch path leaves transfers alone after a timeout. */
     const val QUIET_AFTER_TIMEOUT_MS = 6 * 60 * 60 * 1000L

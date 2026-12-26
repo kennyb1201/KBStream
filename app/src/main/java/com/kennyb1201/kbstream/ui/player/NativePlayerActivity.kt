@@ -84,7 +84,6 @@ import com.kennyb1201.kbstream.data.badges.StreamBadgeEngine
 import com.kennyb1201.kbstream.data.addon.AddonManager
 import com.kennyb1201.kbstream.data.addon.AddonRepository
 import com.kennyb1201.kbstream.data.bingecat.BingeCatRepository
-import com.kennyb1201.kbstream.data.download.DownloadFailureReasons
 import com.kennyb1201.kbstream.data.download.DownloadPlaybackStatus
 import com.kennyb1201.kbstream.data.download.DownloadsManager
 import com.kennyb1201.kbstream.data.iptv.CatchupProgram
@@ -4833,10 +4832,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 }
                 val message = when (status) {
                     DownloadPlaybackStatus.HIDDEN -> getString(R.string.detail_kids_blocked)
-                    // Batch D4: unavailable storage is not gone; use the existing
-                    // interrupted wording until Batch E localizes the code.
+                    // Batch D4/E: unavailable storage is not gone, and the
+                    // painted reason says so in the active profile's language.
                     DownloadPlaybackStatus.UNAVAILABLE ->
-                        DownloadFailureReasons.INTERRUPTED
+                        getString(R.string.download_reason_storage_unavailable)
                     else -> getString(R.string.player_toast_download_gone)
                 }
                 showPillToast(this, message, long = true)

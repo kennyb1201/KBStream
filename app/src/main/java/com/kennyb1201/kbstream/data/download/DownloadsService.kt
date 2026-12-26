@@ -81,7 +81,7 @@ class DownloadsService : DownloadService(
      * The progress notification.
      *
      * `notMetRequirements` is what turns "Queued" into the honest reason why -
-     * with the Wi-Fi-only rule in force, a download waiting for an unmetered
+     * with the unmetered-only rule in force, a download waiting for an unmetered
      * network says so instead of looking stalled.
      *
      * No content intent: a download's destination is the Downloads screen, which
@@ -145,9 +145,9 @@ class DownloadsService : DownloadService(
             .takeIf { percent -> running.isNotEmpty() && percent.isFinite() && percent >= 0.0 }
             ?.toInt()
         val text = when {
-            notMetRequirements != 0 -> WAITING_FOR_WIFI
+            notMetRequirements != 0 -> DownloadText.waitingUnmetered()
             percent != null -> "$percent%"
-            else -> "Starting…"
+            else -> DownloadText.notificationStarting()
         }
         // Cancel is scoped to the notification's own owning profile: one
         // notification never deletes another profile's running downloads.
@@ -174,7 +174,7 @@ class DownloadsService : DownloadService(
             .setOngoing(true)
             .setShowWhen(false)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .addAction(0, "Cancel", cancel)
+            .addAction(0, DownloadText.notificationCancel(), cancel)
             .build()
     }
 
@@ -268,11 +268,12 @@ class DownloadsService : DownloadService(
             return
         }
         runCatching {
+            val reason = DownloadText.budgetReason()
             val notification = NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("Downloads paused")
-                .setContentText(DownloadBudget.REASON)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(DownloadBudget.REASON))
+                .setContentTitle(DownloadText.notificationPausedTitle())
+                .setContentText(reason)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(reason))
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setAutoCancel(true)
                 .build()
@@ -287,8 +288,6 @@ class DownloadsService : DownloadService(
         /** The notification's Cancel action: removes this notification's own downloads. */
         private const val ACTION_CANCEL_ALL =
             "com.kennyb1201.kbstream.action.CANCEL_ALL_DOWNLOADS"
-
-        private const val WAITING_FOR_WIFI = "Waiting for Wi-Fi"
 
         private const val CANCEL_REQUEST_CODE = 4302
         private const val EXTRA_CANCEL_PROFILE_ID = "cancel_profile_id"
@@ -325,13 +324,11 @@ internal object DownloadNotificationPolicy {
         owningProfileId: String?,
         activeProfileId: String?,
         activeProfileIsKids: Boolean
-    ): String = when {
-        runningCount > 1 -> "Downloading $runningCount items"
-        runningCount == 1 &&
-            firstTitle != null &&
-            owningProfileId == activeProfileId &&
-            !activeProfileIsKids -> "Downloading $firstTitle"
-        runningCount == 1 -> "Downloading"
-        else -> "Downloads"
-    }
+    ): String = DownloadText.notificationTitle(
+        runningCount = runningCount,
+        firstTitle = firstTitle,
+        owningProfileId = owningProfileId,
+        activeProfileId = activeProfileId,
+        activeProfileIsKids = activeProfileIsKids
+    )
 }

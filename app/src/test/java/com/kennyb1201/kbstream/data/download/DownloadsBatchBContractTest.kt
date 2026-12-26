@@ -128,7 +128,7 @@ class DownloadsBatchBContractTest {
             DownloadHold.BUDGET
         )
         assertEquals(DownloadState.PAUSED, painted.state)
-        assertEquals(DownloadBudget.REASON, painted.reason)
+        assertEquals(DownloadFailureCode.BUDGET, painted.reason)
         assertFalse(painted.waitingForNetwork)
     }
 

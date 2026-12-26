@@ -54,9 +54,9 @@ import com.kennyb1201.kbstream.data.player.episodeMatchContext
 import com.kennyb1201.kbstream.data.player.SourcePickMemory
 import com.kennyb1201.kbstream.data.images.ImageOverrides
 import com.kennyb1201.kbstream.data.download.DownloadGate
-import com.kennyb1201.kbstream.data.download.DownloadGates
 import com.kennyb1201.kbstream.data.download.DownloadIdentity
 import com.kennyb1201.kbstream.data.download.DownloadTarget
+import com.kennyb1201.kbstream.data.download.DownloadText
 import com.kennyb1201.kbstream.data.player.PlayerEngine
 import com.kennyb1201.kbstream.data.download.DownloadsManager
 import com.kennyb1201.kbstream.data.reporting.StreamRankReport
@@ -698,19 +698,19 @@ fun StreamsScreenMobile(
                             DownloadGate.Hidden -> emptyList()
                             is DownloadGate.Disabled -> downloadPlan(
                                 record = streamRecord,
-                                idleLabel = DownloadLabel,
-                                disabledReason = gate.reason,
+                                idleLabel = DownloadText.downloadLabel(),
+                                disabledReason = DownloadText.gateReason(gate.reason),
                                 inert = false
                             )
                             DownloadGate.Offline -> downloadPlan(
                                 record = streamRecord,
-                                idleLabel = DownloadGates.CONNECT_TO_DOWNLOAD,
+                                idleLabel = DownloadText.gateOffline(),
                                 disabledReason = null,
                                 inert = true
                             )
                             is DownloadGate.Allowed -> downloadPlan(
                                 record = streamRecord,
-                                idleLabel = DownloadLabel,
+                                idleLabel = DownloadText.downloadLabel(),
                                 disabledReason = null,
                                 inert = false
                             )
@@ -834,23 +834,21 @@ fun StreamsScreenMobile(
                 // and handled anyway so a live row can never grow a download.
                 DownloadGate.Hidden -> emptyList()
 
-                is DownloadGate.Disabled -> downloadPlan(
+                                is DownloadGate.Disabled -> downloadPlan(
                     record = record,
-                    idleLabel = DownloadLabel,
-                    disabledReason = gate.reason,
+                    idleLabel = DownloadText.downloadLabel(),
+                    disabledReason = DownloadText.gateReason(gate.reason),
                     inert = false
                 )
-
                 DownloadGate.Offline -> downloadPlan(
                     record = record,
-                    idleLabel = DownloadGates.CONNECT_TO_DOWNLOAD,
+                    idleLabel = DownloadText.gateOffline(),
                     disabledReason = null,
                     inert = true
                 )
-
                 is DownloadGate.Allowed -> downloadPlan(
                     record = record,
-                    idleLabel = DownloadLabel,
+                    idleLabel = DownloadText.downloadLabel(),
                     disabledReason = null,
                     inert = false
                 )

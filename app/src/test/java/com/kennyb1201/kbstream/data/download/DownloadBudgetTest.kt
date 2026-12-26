@@ -92,8 +92,8 @@ class DownloadBudgetTest {
                 timeout.indexOf("super.onTimeout(startId, fgsType)")
         )
         assertTrue(
-            "the notice uses the one reason string, not a second copy",
-            service.contains("DownloadBudget.REASON")
+            "the notice uses the localized budget reason, not a second copy",
+            service.contains("DownloadText.budgetReason()")
         )
         assertTrue(
             "and it is a real notification, from a real channel",
@@ -105,11 +105,12 @@ class DownloadBudgetTest {
     fun `the notification names the download and offers cancel`() {
         assertTrue(
             "the title line is the download's own name, not a generic \"Downloading\"",
-            service.contains("\"Downloading \$firstTitle\"")
+            service.contains("DownloadNotificationPolicy.title(") &&
+                !service.contains("\"Downloading \$firstTitle\"")
         )
         assertTrue(
             "and the action is there to be pressed",
-            service.contains(".addAction(0, \"Cancel\", cancel)")
+            service.contains(".addAction(0, DownloadText.notificationCancel(), cancel)")
         )
         assertTrue(
             "Cancel cancels: the transfers are removed with their partial bytes",
@@ -138,8 +139,8 @@ class DownloadBudgetTest {
             handler.contains("state = DownloadState.PAUSED")
         )
         assertTrue(
-            "and carries the plain-words reason",
-            handler.contains("reason = DownloadBudget.REASON")
+            "and carries the persisted reason code",
+            handler.contains("reason = DownloadFailureCode.BUDGET")
         )
         assertTrue(
             "the moment is stamped so the launch path can wait it out",

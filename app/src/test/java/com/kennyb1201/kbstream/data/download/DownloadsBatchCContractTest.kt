@@ -177,7 +177,7 @@ class DownloadsBatchCContractTest {
         )
         assertEquals(DownloadState.PAUSED, budget?.state)
         assertEquals(DownloadStopReason.BUDGET, budget?.stopReason)
-        assertEquals(DownloadBudget.REASON, budget?.reason)
+        assertEquals(DownloadFailureCode.BUDGET, budget?.reason)
         assertEquals(0.6f, budget?.progressFraction())
         assertEquals(
             "Paused · ${DownloadBudget.REASON}",
@@ -246,7 +246,7 @@ class DownloadsBatchCContractTest {
         assertTrue(
             "the timeout handler stamps the budget stop reason on the row",
             manager.contains("stopReason = DownloadStopReason.BUDGET") &&
-                manager.contains("reason = DownloadBudget.REASON")
+                manager.contains("reason = DownloadFailureCode.BUDGET")
         )
         assertTrue(
             "the viewer pause stamps the user stop reason and keeps progress",
