@@ -248,9 +248,13 @@ class ActorBatchGContractTest {
                 vm.contains("resolve batch cancelled personId=")
         )
         assertTrue(
-            "backdrops come from the person credit payload",
-            vm.contains("_topWorkBackdropUrl.value = topCredit.backdropPath") &&
-                vm.contains("_headerBackdropUrl.value = credit.backdropPath")
+            "backdrops use the shared ranked hero resolver with payload fallback (Batch H3)",
+            vm.contains("heroArtworkRepository.resolve(") &&
+                vm.contains("private suspend fun rankedBackdropUrl(") &&
+                vm.contains("_topWorkBackdropUrl.value = rankedUrl") &&
+                vm.contains("_headerBackdropUrl.value = url") &&
+                !vm.contains("_topWorkBackdropUrl.value = topCredit.backdropPath") &&
+                !vm.contains("_headerBackdropUrl.value = credit.backdropPath")
         )
         val tv = flat(tvActorPath)
         val phone = flat(phoneActorPath)

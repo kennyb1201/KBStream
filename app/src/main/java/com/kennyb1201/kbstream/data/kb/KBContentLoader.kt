@@ -9,6 +9,7 @@ import com.kennyb1201.kbstream.data.crew.isWriterFamilyJob
 import com.kennyb1201.kbstream.data.tmdb.TmdbCollectionPart
 import com.kennyb1201.kbstream.data.tmdb.TmdbDiscoverItem
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
+import com.kennyb1201.kbstream.data.tmdb.personCreditIdentityKey
 import com.kennyb1201.kbstream.data.trakt.TraktListEntry
 import com.kennyb1201.kbstream.data.trakt.TraktListRefParser
 import com.kennyb1201.kbstream.data.trakt.TraktRepository
@@ -320,8 +321,12 @@ class KBContentLoader @Inject constructor(
                                 credits.crew.filter { isWriterFamilyJob(it.job) }
                             else -> credits.cast
                         }
+                        // Actor Batch H5: one card per (canonical mediaType, id)
+                        // like the Actor rails, so a multi-role/multi-job title
+                        // never paints twice on a KB PERSON/DIRECTOR/WRITER rail.
                         rows
                             .sortedByDescending { it.popularity ?: 0.0 }
+                            .distinctBy { it.personCreditIdentityKey() }
                             .map { it.toContentItem() }
                     }
                 }

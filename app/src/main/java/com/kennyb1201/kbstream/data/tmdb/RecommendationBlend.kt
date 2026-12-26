@@ -358,6 +358,19 @@ internal fun isSelfAppearance(character: String?): Boolean {
 }
 
 /**
+ * Actor Batch H1 / Decision 4: the ONE talk/self definition consumed by BYW and
+ * Actor. It is the BYW genre gate ([keepRecommendedGenre]) plus the
+ * Self/Himself/Herself role check ([isSelfAppearance]): no second keyword list.
+ * BYW drops these credits (unless its seed is itself unscripted); Actor demotes
+ * them below acting/directing work while still painting them in the rail.
+ */
+internal fun isTalkOrSelfCredit(
+    genreIds: List<Int>?,
+    character: String?,
+    parentIsUnscripted: Boolean = false
+): Boolean = !keepRecommendedGenre(genreIds, parentIsUnscripted) || isSelfAppearance(character)
+
+/**
  * The blend's score: the sum of the tiers that know the candidate, plus a
  * capped bonus per extra signal it shares with the seed.
  *
@@ -834,20 +847,19 @@ internal suspend fun buildRecommendationBlend(params: BlendParams): List<BlendPi
             val rows = buildList {
                 addAll(credits.cast)
                 addAll(credits.crew.filter(roleFiltered))
-            }.distinctBy { it.id }
+            }.distinctBy { it.personCreditIdentityKey() }
                 .filter { credit ->
-                    val type = credit.mediaType.orEmpty()
-                    (type == "movie" || type == "tv") &&
+                    val type = canonicalPersonCreditMediaType(credit.mediaType)
+                    type != null &&
                         !credit.posterPath.isNullOrBlank() &&
-                        !isSelfAppearance(credit.character) &&
-                        keepScripted(credit.genreIds)
+                        !isTalkOrSelfCredit(credit.genreIds, credit.character, parentIsUnscripted)
                 }
                 .sortedByDescending { personCreditRank(it) }
                 .take(if (seedPerson.role == BlendCreditRole.GUEST) 3 else 4)
             rows.forEach { credit ->
                 add(
                     tmdbId = credit.id,
-                    type = if (credit.mediaType == "tv") "series" else "movie",
+                    type = if (canonicalPersonCreditMediaType(credit.mediaType) == "tv") "series" else "movie",
                     name = credit.title ?: credit.name.orEmpty(),
                     posterPath = credit.posterPath,
                     releaseDate = credit.releaseDate,

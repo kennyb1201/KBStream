@@ -229,15 +229,18 @@ class ActorDeepDiveContractTest {
 
     @Test
     fun `the top-work selection falls back to the crew filmography`() {
+        val vm = viewModel()
         assertTrue(
             "a pure director/writer's page used to show no 'Known for' line and no " +
-                "backdrop while the DIRECTING & WRITING rail below proved the work",
-            viewModel().contains(
+                "backdrop while the DIRECTING & WRITING rail below proved the work; " +
+                "Batch H1 also makes crew win over a demoted talk/self cast lead",
+            vm.contains(
                 "internal fun topWorkCreditFor(person: TmdbPersonDetail?): " +
-                    "TmdbPersonCredit? = sortedCastFilmography(" +
-                    "person?.combinedCredits?.cast.orEmpty()).firstOrNull() ?: " +
-                    "sortedCrewFilmography(person?.combinedCredits?.crew.orEmpty()).firstOrNull()"
-            )
+                    "TmdbPersonCredit? = actorTopWorkWinner("
+            ) &&
+                vm.contains("sortedCastFilmography(person?.combinedCredits?.cast.orEmpty()).firstOrNull()") &&
+                vm.contains("sortedCrewFilmography(person?.combinedCredits?.crew.orEmpty()).firstOrNull()") &&
+                vm.contains("internal fun actorTopWorkWinner(")
         )
     }
 

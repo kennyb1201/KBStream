@@ -132,7 +132,7 @@ class ActorFilmographyRulesTest {
     @Test
     fun `a dramatic role beats a demoted talk role for the same title's card`() {
         val credits = listOf(
-            credit(id = 7, title = "Blackadder", mediaType = "tv", character = "Host"),
+            credit(id = 7, title = "Blackadder", mediaType = "tv", character = "Self"),
             credit(id = 7, title = "Blackadder", mediaType = "tv", character = "Lt. George")
         )
 
@@ -141,7 +141,7 @@ class ActorFilmographyRulesTest {
         assertEquals("one card", 1, sorted.size)
         assertEquals(
             "the ranking decides the survivor before the alphabetical tiebreak " +
-                "is reached: a whole-word \"Host\" is a hosting credit and sinks " +
+                "is reached: the shared BYW talk/self rule sinks the Self role " +
                 "720 points below the dramatic role, though it sorts first",
             "Lt. George",
             sorted.single().character
@@ -330,7 +330,7 @@ class ActorFilmographyRulesTest {
         assertEquals("movie:1:Director", actorCreditItemId(director))
     }
 
-    // ── C5: word-bounded talk/variety demotion ───────────────────────────
+    // ── C5/H1: shared BYW talk/self demotion ────────────────────────────
 
     @Test
     fun `a dramatic show is not demoted by a substring of its name`() {
@@ -358,17 +358,30 @@ class ActorFilmographyRulesTest {
 
     @Test
     fun `an actual talk or variety appearance still demotes`() {
-        assertTrue(talk("tv", "The Tonight Show", "Self"))
-        assertTrue(talk("tv", "Late Night with Seth Meyers", "Self"))
-        assertTrue(talk("tv", "The Daily Show", "Guest"))
-        assertTrue("a whole-word \"host\" still reads as a hosting credit", talk("tv", "Great Host", "Himself"))
+        assertTrue(
+            "BYW's unscripted TV genre gate marks a talk-show guest",
+            talk("tv", "The Tonight Show", "Guest", listOf(10767))
+        )
+        assertTrue(
+            "a Self role is demoted even when the genre list is absent",
+            talk("tv", "Late Night with Seth Meyers", "Self")
+        )
+        assertTrue(
+            "a news genre is part of the same unscripted gate",
+            talk("tv", "The Daily Show", "Guest", listOf(10763))
+        )
+        assertTrue("Himself is the shared self-appearance rule", talk("tv", "Great Host", "Himself"))
     }
 
     @Test
-    fun `the demotion is TV-only`() {
+    fun `self appearances demote films while an acted film is untouched`() {
         assertFalse(
-            "the rule exists to bury talk/variety TV work; a film named \"The Host\" is a film",
-            talk("movie", "The Host", "Self")
+            "a film named The Host with a played role is acting work",
+            talk("movie", "The Host", "Hero")
+        )
+        assertTrue(
+            "a film credit where the person plays Himself is a self appearance",
+            talk("movie", "The Host", "Himself")
         )
     }
 
@@ -692,8 +705,14 @@ class ActorFilmographyRulesTest {
         combinedCredits = TmdbCombinedCredits(cast = cast, crew = crew)
     )
 
-    private fun talk(mediaType: String, title: String, character: String): Boolean =
+    private fun talk(
+        mediaType: String,
+        title: String,
+        character: String,
+        genreIds: List<Int>? = null
+    ): Boolean =
         credit(id = 1, title = title, mediaType = mediaType, character = character)
+            .copy(genreIds = genreIds)
             .isTalkOrVarietyCredit()
 
     private fun credit(

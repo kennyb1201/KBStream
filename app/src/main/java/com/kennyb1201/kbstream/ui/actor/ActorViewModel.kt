@@ -9,8 +9,11 @@ import com.kennyb1201.kbstream.data.crew.canonicalFilmographyCrewJob
 import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
+import com.kennyb1201.kbstream.data.tmdb.TmdbHeroArtworkRepository
 import com.kennyb1201.kbstream.data.tmdb.TmdbLanguage
 import com.kennyb1201.kbstream.data.tmdb.browseLanguageAllowsOriginal
+import com.kennyb1201.kbstream.data.tmdb.canonicalPersonCreditMediaType
+import com.kennyb1201.kbstream.data.tmdb.isTalkOrSelfCredit
 import com.kennyb1201.kbstream.data.tmdb.TmdbPersonCredit
 import com.kennyb1201.kbstream.data.tmdb.TmdbPersonDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
@@ -36,15 +39,6 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * The words that demote a TV credit as a talk/variety appearance, matched on
- * WORD boundaries (see [isTalkOrVarietyCredit]). Compiled once at file scope
- * because the filmography sort compares with this test on every step, so a
- * per-call `Regex(...)` would be paid for thousands of times.
- *
- * "guest" is deliberately absent: a dramatic role credited as "Guest" is
- * acting work, not a talk-show cameo.
- */
-/**
  * Actor Batch G: the longest a credit tap waits on the IMDb-id resolution
  * leg before navigating by the TMDB id Detail can resolve itself. Pending
  * state paints while this runs, and the cap keeps a dead network from leaving
@@ -54,16 +48,6 @@ internal const val ACTOR_NAVIGATE_RESOLVE_CAP_MS = 4_000L
 
 /** Actor Batch G4: how many credits one badge-resolution pass may resolve. */
 internal const val ACTOR_RESOLVE_BATCH_CAP = 60
-
-private val TALK_VARIETY_KEYWORDS: Regex = Regex(
-    "\\b(" +
-        listOf(
-            "talk show", "late night", "tonight show", "daily show",
-            "news", "host", "interview", "panel", "variety", "reality",
-            "game show"
-        ).joinToString("|") { Regex.escape(it) } +
-        ")\\b"
-)
 
 /**
  * What a retained ActorViewModel load belongs to: the person, the active
@@ -84,7 +68,9 @@ class ActorViewModel @Inject constructor(
     // The graph hands out the instance the legacy accessor owns (see
     // LegacySingletonsModule), so this class and every screen that has not moved
     // yet still share one repository and one cache.
-    private val tmdbRepository: TmdbRepository
+    private val tmdbRepository: TmdbRepository,
+    // Actor Batch H3: the corrected, language-ranked hero backdrop resolver.
+    private val heroArtworkRepository: TmdbHeroArtworkRepository
 ) : AndroidViewModel(application) {
     private val watchedStatusRepository = WatchedStatusRepository(application)
 
@@ -334,11 +320,34 @@ class ActorViewModel @Inject constructor(
             return
         }
         _headerBackdropCreditKey.value = key
-        val normalizedType = normalizeMediaType(credit.mediaType)
-        if (normalizedType == null) return
-        // Batch G4: the person credit payload already carries backdrop_path; no
-        // serial detail fetch is needed just to paint the header still.
-        _headerBackdropUrl.value = credit.backdropPath
+        if (normalizeMediaType(credit.mediaType) == null) return
+        // Actor Batch H3: ranked textless/language hero art through the same
+        // resolver Detail/Home use; the payload path is only a fallback when
+        // no ranked artwork can be resolved.
+        val actorId = loadGenerationIdentity?.actorId ?: return
+        val generation = loadGeneration
+        viewModelScope.launch {
+            val url = rankedBackdropUrl(credit)
+            if (headerBackdropKey == key && ownsIdentity(generation, actorId)) {
+                _headerBackdropUrl.value = url
+            }
+        }
+    }
+
+    /** Actor Batch H3: ranked hero backdrop, never a foreign burned-text pick. */
+    private suspend fun rankedBackdropUrl(credit: TmdbPersonCredit): String? {
+        val normalizedType = normalizeMediaType(credit.mediaType) ?: return null
+        val ranked = runCatchingCancellable {
+            heroArtworkRepository.resolve(
+                id = "tmdb:${credit.id}",
+                type = normalizedType,
+                tmdbId = credit.id
+            )
+        }.getOrNull()
+            ?.backdropUrl
+            ?.takeIf { it.isNotBlank() }
+        if (ranked != null) return ranked
+        return credit.backdropPath
             ?.takeIf { it.isNotBlank() }
             ?.let { TmdbRepository.BACKDROP_BASE + it }
     }
@@ -387,18 +396,16 @@ class ActorViewModel @Inject constructor(
             return
         }
 
-        val normalizedType = normalizeMediaType(topCredit.mediaType)
-        if (normalizedType == null) {
+        if (normalizeMediaType(topCredit.mediaType) == null) {
             if (ownsIdentity(generation, personId)) _topWorkBackdropUrl.value = null
             return
         }
 
-        // Batch G4: the backdrop is already on the person credit payload; one
-        // serial detail fetch per page open was the cost being removed.
+        // Actor Batch H3: same ranked textless/language selection as Detail,
+        // from the filtered top-work input; the payload path is a last resort.
+        val rankedUrl = rankedBackdropUrl(topCredit)
         if (!ownsIdentity(generation, personId)) return
-        _topWorkBackdropUrl.value = topCredit.backdropPath
-            ?.takeIf { it.isNotBlank() }
-            ?.let { TmdbRepository.BACKDROP_BASE + it }
+        _topWorkBackdropUrl.value = rankedUrl
     }
 
     @Synchronized
@@ -725,19 +732,13 @@ internal fun TmdbPersonCredit.filmographyDate(): String =
     }
 
 /**
- * Whether a TV credit reads as a talk/variety appearance, and so is demoted
- * below acting work.
- *
- * WORD-BOUNDED, not a substring test: the old `keyword in text` rule sank whole
- * dramatic casts, because "Ghosts" contains "host" and "The Newsroom" and
- * "NewsRadio" contain "news". "guest" is deliberately absent from the list - a
- * dramatic role credited as "Guest" is acting work, not a talk-show cameo.
+ * Whether a credit is a demoted talk/news/self appearance (Actor Batch H1 /
+ * Decision 4). The rule is the one shared BYW definition
+ * ([isTalkOrSelfCredit]): the unscripted TV genre gate plus the Self /
+ * Himself / Herself character check - never a second keyword list here.
  */
-internal fun TmdbPersonCredit.isTalkOrVarietyCredit(): Boolean {
-    if (mediaType?.lowercase() != "tv") return false
-    val text = "${filmographyTitle()} ${character.orEmpty()}".lowercase()
-    return TALK_VARIETY_KEYWORDS.containsMatchIn(text)
-}
+internal fun TmdbPersonCredit.isTalkOrVarietyCredit(): Boolean =
+    isTalkOrSelfCredit(genreIds, character)
 
 /** The credit's popularity rank within a filmography; talk/variety demoted. */
 internal fun TmdbPersonCredit.filmographyRankScore(): Int {
@@ -764,10 +765,10 @@ internal fun TmdbPersonCredit.filmographyRankScore(): Int {
 
 /** Credits this page can draw: a real TMDB id and a movie/series type. */
 internal fun List<TmdbPersonCredit>.eligibleCredits(): List<TmdbPersonCredit> =
-    filter { credit ->
-        credit.id > 0 &&
-            !credit.mediaType.isNullOrBlank() &&
-            (credit.mediaType == "movie" || credit.mediaType == "tv")
+    mapNotNull { credit ->
+        if (credit.id <= 0) return@mapNotNull null
+        val canonical = canonicalPersonCreditMediaType(credit.mediaType) ?: return@mapNotNull null
+        if (credit.mediaType == canonical) credit else credit.copy(mediaType = canonical)
     }
 
 /** Canonical Actor crew jobs this credit carries (payload raw job or merged copy). */
@@ -991,10 +992,10 @@ internal fun filmographyRanking(): Comparator<TmdbPersonCredit> =
         .thenByDescending { it.voteAverage ?: 0.0 }
         .thenByDescending { it.filmographyDate() }
         .thenBy { it.filmographyTitle() }
-        // The same title's several roles tie on every field above (one score,
-        // one vote count, one popularity, one date). Order them by role so the
-        // survivor of the cast collapse is deterministic rather than whatever
-        // order TMDB happened to deliver the payload in.
+        // Actor Batch H2: the same title's several roles tie on every field
+        // above; the main role (most episodes) wins before alphabetical order
+        // is used as the deterministic final tiebreak.
+        .thenByDescending { it.episodeCount ?: 0 }
         .thenBy { it.character.orEmpty() }
 
 private data class ActorRankKey(
@@ -1005,6 +1006,7 @@ private data class ActorRankKey(
     val average: Double,
     val date: String,
     val title: String,
+    val episodeCount: Int,
     val character: String
 )
 
@@ -1015,6 +1017,7 @@ private val ACTOR_RANK_KEY_COMPARATOR: Comparator<ActorRankKey> =
         .thenByDescending { it.average }
         .thenByDescending { it.date }
         .thenBy { it.title }
+        .thenByDescending { it.episodeCount }
         .thenBy { it.character }
 
 /** Computes the expensive rank score/title once per credit, not per comparison. */
@@ -1028,6 +1031,7 @@ private fun List<TmdbPersonCredit>.rankKeys(): List<ActorRankKey> =
             average = credit.voteAverage ?: 0.0,
             date = credit.filmographyDate(),
             title = credit.filmographyTitle(),
+            episodeCount = credit.episodeCount ?: 0,
             character = credit.character.orEmpty()
         )
     }
@@ -1102,15 +1106,27 @@ internal fun sortedCrewFilmography(crew: List<TmdbPersonCredit>): List<TmdbPerso
  * this, so they cannot drift again.
  *
  * Cast first, deliberately: a director with one cameo keeps the cameo, exactly
- * as before. Crew fills the slot only where it is EMPTY - the pure
- * director/writer whose page used to show a bare header while the DIRECTING &
- * WRITING rail below their name proved the work (decision D-1, spec 2026-11-30).
- * Both lists are ranked by the same rule, so "best" means the same thing on
- * either side.
+ * as before. Crew fills the slot where cast is EMPTY, or where the best cast
+ * credit is only a demoted talk/self appearance and real directing work exists
+ * (Actor Batch H1 / Decision 4). Both lists are ranked by the same rule, so
+ * "best" means the same thing on either side.
  */
 internal fun topWorkCreditFor(person: TmdbPersonDetail?): TmdbPersonCredit? =
-    sortedCastFilmography(person?.combinedCredits?.cast.orEmpty()).firstOrNull()
-        ?: sortedCrewFilmography(person?.combinedCredits?.crew.orEmpty()).firstOrNull()
+    actorTopWorkWinner(
+        sortedCastFilmography(person?.combinedCredits?.cast.orEmpty()).firstOrNull(),
+        sortedCrewFilmography(person?.combinedCredits?.crew.orEmpty()).firstOrNull()
+    )
+
+/** Actor Batch H1: a talk/self cast appearance never beats real crew work. */
+internal fun actorTopWorkWinner(
+    castTop: TmdbPersonCredit?,
+    crewTop: TmdbPersonCredit?
+): TmdbPersonCredit? {
+    if (castTop == null) return crewTop
+    if (crewTop == null) return castTop
+    if (castTop.isTalkOrVarietyCredit() && !crewTop.isTalkOrVarietyCredit()) return crewTop
+    return castTop
+}
 
 /**
  * Known-for/backdrop selection from the SAME filtered rails Actor paints
@@ -1120,8 +1136,10 @@ internal fun actorVisibleTopWorkCredit(
     visibleCast: List<TmdbPersonCredit>,
     visibleCrew: List<TmdbPersonCredit>
 ): TmdbPersonCredit? =
-    visibleCast.rankedFirstForTopWork()
-        ?: visibleCrew.rankedFirstForTopWork()
+    actorTopWorkWinner(
+        visibleCast.rankedFirstForTopWork(),
+        visibleCrew.rankedFirstForTopWork()
+    )
 
 /**
  * Only-show-language gate for Actor credits (Actor Batch C3). Delegate to the

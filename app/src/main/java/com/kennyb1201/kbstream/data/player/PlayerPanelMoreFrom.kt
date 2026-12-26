@@ -6,6 +6,7 @@ import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.tmdb.TmdbPersonCredit
 import com.kennyb1201.kbstream.data.tmdb.TmdbPersonDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
+import com.kennyb1201.kbstream.data.tmdb.personCreditIdentityKey
 import com.kennyb1201.kbstream.ui.actor.eligibleCredits
 import com.kennyb1201.kbstream.ui.actor.filmographyDate
 import com.kennyb1201.kbstream.ui.actor.filmographyRanking
@@ -122,8 +123,8 @@ internal fun selectMoreFromCrew(
 
     val grouped = LinkedHashMap<String, MutableList<MoreFromContribution>>()
     for (contribution in contributions) {
-        val key = contribution.credit.mediaType.orEmpty().lowercase(Locale.US) +
-            ":" + contribution.credit.id
+        // Actor Batch H5: identity is the shared canonical mediaType + id key.
+        val key = contribution.credit.personCreditIdentityKey()
         grouped.getOrPut(key) { mutableListOf() }.add(contribution)
     }
 

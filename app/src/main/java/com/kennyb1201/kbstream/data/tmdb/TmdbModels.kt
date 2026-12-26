@@ -443,6 +443,10 @@ data class TmdbPersonCredit(
     @Json(name = "backdrop_path") val backdropPath: String? = null,
     @Json(name = "media_type") val mediaType: String? = null,
     val character: String? = null,
+    // Actor Batch H2: role winner inside a multi-role series credit. TMDB
+    // already sends this on combined_credits; it is parsed so the main role
+    // (most episodes) wins the card instead of the alphabetically first one.
+    @Json(name = "episode_count") val episodeCount: Int? = null,
     val job: String? = null,
     val department: String? = null,
     @Json(name = "release_date") val releaseDate: String? = null,

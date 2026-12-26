@@ -58,6 +58,7 @@ import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import java.time.LocalDate
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -252,11 +253,75 @@ internal fun mergePersonBiographyFallback(
     return localized.copy(biography = englishBio)
 }
 
+/**
+ * Actor Batch H4: one canonical media type for a person credit, parsed
+ * case-insensitively. TMDB spells the two combined_credits types "movie" and
+ * "tv"; historical fixtures/tests also use "series" for television. Any other
+ * value is unknown and must be excluded at the person boundary, never painted
+ * under a guessed media type.
+ */
+internal fun canonicalPersonCreditMediaType(raw: String?): String? =
+    when (raw?.trim()?.lowercase(Locale.US)) {
+        "movie" -> "movie"
+        "tv", "series", "show" -> "tv"
+        else -> null
+    }
+
+/** The shared one-card-per-title identity: canonical mediaType + TMDB id. */
+internal fun TmdbPersonCredit.personCreditIdentityKey(): String =
+    "${canonicalPersonCreditMediaType(mediaType) ?: mediaType?.trim()?.lowercase(Locale.US).orEmpty()}:$id"
+
+/** Result of the person boundary check (Actor Batch H4). */
+internal data class PersonPayloadBoundaryResult(
+    val person: TmdbPersonDetail?,
+    val idMismatch: Boolean,
+    val excludedCredits: Int
+)
+
+/**
+ * Actor Batch H4: validate a person payload against the id that was requested
+ * and canonicalize/exclude malformed credits at parse. A mismatched payload is
+ * rejected whole so it can never paint under the wrong identity; credits with
+ * an unknown media type or a non-positive id are dropped and counted. The raw
+ * cached payload is the sanitized copy, never mutated in place.
+ */
+internal fun sanitizePersonPayload(
+    requestedPersonId: Int,
+    payload: TmdbPersonDetail
+): PersonPayloadBoundaryResult {
+    if (payload.id != requestedPersonId) {
+        return PersonPayloadBoundaryResult(null, idMismatch = true, excludedCredits = 0)
+    }
+    val credits = payload.combinedCredits
+        ?: return PersonPayloadBoundaryResult(payload, idMismatch = false, excludedCredits = 0)
+    var excluded = 0
+    fun clean(list: List<TmdbPersonCredit>): List<TmdbPersonCredit> = list.mapNotNull { credit ->
+        val canonical = canonicalPersonCreditMediaType(credit.mediaType)
+        if (credit.id <= 0 || canonical == null) {
+            excluded += 1
+            null
+        } else if (credit.mediaType == canonical) {
+            credit
+        } else {
+            credit.copy(mediaType = canonical)
+        }
+    }
+    val cast = clean(credits.cast)
+    val crew = clean(credits.crew)
+    val changed = excluded > 0 || cast != credits.cast || crew != credits.crew
+    val cleaned = if (changed) {
+        payload.copy(combinedCredits = TmdbCombinedCredits(cast = cast, crew = crew))
+    } else {
+        payload
+    }
+    return PersonPayloadBoundaryResult(cleaned, idMismatch = false, excludedCredits = excluded)
+}
+
 /** One credit's ceiling identity: mediaType + id, independent of job/role. */
 internal fun personCreditCeilingKey(credit: TmdbPersonCredit): String? {
-    val type = when (credit.mediaType?.trim()?.lowercase()) {
+    val type = when (canonicalPersonCreditMediaType(credit.mediaType)) {
         "movie" -> "movie"
-        "tv", "series" -> "series"
+        "tv" -> "series"
         else -> return null
     }
     return "$type:${credit.id}"
@@ -2944,7 +3009,16 @@ class TmdbRepository private constructor(context: Context) :
         val deferred = CompletableDeferred<TmdbPersonDetail?>()
         personInFlight.putIfAbsent(cacheKey, deferred)?.let { pending -> return pending.await() }
         try {
-            val loaded = api.getPerson(personId, apiKey, language = language)
+            val fetched = api.getPerson(personId, apiKey, language = language)
+            val boundary = sanitizePersonPayload(personId, fetched)
+            if (boundary.idMismatch || boundary.excludedCredits > 0) {
+                Log.w(
+                    "ACTOR_PERSON_BOUNDARY",
+                    "personId=$personId idMismatch=${if (boundary.idMismatch) 1 else 0} " +
+                        "excludedCredits=${boundary.excludedCredits}"
+                )
+            }
+            val loaded = boundary.person
             if (loaded != null) {
                 personCache[cacheKey] = now to loaded
                 evictOldest(personCache, { it.first }, MAX_PERSON_ENTRIES)
