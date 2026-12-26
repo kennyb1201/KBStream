@@ -241,11 +241,12 @@ class ImageOverrideSurfacesContractTest {
             "the actor page's header is the surface nobody listed: it offers no " +
                 "backdrop row, so the all-screens choice is what reaches it",
             actor.contains("screen = ImageOverrides.SCREEN_ALL,") &&
-                actor.contains("tmdbId = topWorkCredit?.id,")
+                actor.contains("tmdbId = visibleTopWorkCredit?.id,")
         )
         assertTrue(
-            "and it keeps the top work's own TMDB still as the last fallback",
-            actor.contains("fallbackUrl = topWorkBackdropUrl")
+            "and it keeps the filtered top work's own TMDB still as the last fallback",
+            actor.contains("vmTopMatchesVisible -> topWorkBackdropUrl") &&
+                actor.contains("headerBackdropKey == visibleTopKey -> headerBackdropUrl")
         )
     }
 

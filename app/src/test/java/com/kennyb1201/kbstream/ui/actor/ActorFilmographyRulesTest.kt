@@ -3,6 +3,8 @@ package com.kennyb1201.kbstream.ui.actor
 import com.kennyb1201.kbstream.data.tmdb.TmdbCombinedCredits
 import com.kennyb1201.kbstream.data.tmdb.TmdbPersonCredit
 import com.kennyb1201.kbstream.data.tmdb.TmdbPersonDetail
+import com.kennyb1201.kbstream.data.tmdb.personCreditCeilingKey
+import com.kennyb1201.kbstream.data.tmdb.personCreditKeptByCeiling
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -492,6 +494,66 @@ class ActorFilmographyRulesTest {
             "Known for Top work",
             actorKnownForLine(credit(id = 3, mediaType = "tv"))
         )
+    }
+
+    // ── Batch C: filtered header, only-show language, shared ceiling keys ──
+
+    @Test
+    fun `the visible header top work comes from the filtered rails`() {
+        val english = credit(
+            id = 1,
+            title = "Arrival",
+            mediaType = "movie",
+            character = "Louise Banks"
+        ).copy(originalLanguage = "en")
+        val spanish = credit(
+            id = 2,
+            title = "El secreto",
+            mediaType = "movie",
+            character = "Alguien"
+        ).copy(originalLanguage = "es")
+        val director = credit(
+            id = 3,
+            title = "Dune",
+            mediaType = "movie",
+            department = "Directing",
+            job = "Director"
+        ).copy(originalLanguage = "en")
+
+        assertEquals(
+            "the header names the first surviving cast credit, not a hidden/filtered one",
+            1,
+            actorVisibleTopWorkCredit(listOf(english), listOf(director))?.id
+        )
+        assertNull(
+            "when hidden/only-show empties every rail, both header line and backdrop go empty",
+            actorVisibleTopWorkCredit(emptyList(), emptyList())
+        )
+        assertTrue("a Spanish-only credit is dropped while only-show is on",
+            !actorCreditAllowedByOnlyShowLanguage(spanish, "en"))
+        assertTrue("an English credit passes an English only-show gate",
+            actorCreditAllowedByOnlyShowLanguage(english, "en"))
+        assertTrue("only-show off keeps every language",
+            actorCreditAllowedByOnlyShowLanguage(spanish, null))
+        assertTrue("an unknown original language stays fail-open as today",
+            actorCreditAllowedByOnlyShowLanguage(credit(id = 4, mediaType = "movie"), "es"))
+    }
+
+    @Test
+    fun `person ceiling keys dedupe by media type and id not raw job`() {
+        val movieCast = credit(id = 550, title = "Fight Club", mediaType = "movie", character = "Tyler")
+        val movieCrew = credit(id = 550, title = "Fight Club", mediaType = "movie", job = "Writer")
+        val seriesSameId = credit(id = 550, title = "Other Show", mediaType = "tv", character = "Guest")
+        val unknownType = credit(id = 550, title = "Unknown", mediaType = null)
+
+        assertEquals("movie 550 and series 550 are distinct titles",
+            "movie:550" to "series:550",
+            personCreditCeilingKey(movieCast) to personCreditCeilingKey(seriesSameId))
+        assertEquals("cast and crew on one title share one certification key",
+            personCreditCeilingKey(movieCast), personCreditCeilingKey(movieCrew))
+        assertNull("a credit with no media type has no fetch key", personCreditCeilingKey(unknownType))
+        assertFalse("unknown-type credits stay fail-closed on strict kids ceilings",
+            personCreditKeptByCeiling(unknownType, setOf("movie:550"), keepUnknown = false))
     }
 
     // ── helpers ──────────────────────────────────────────────────────────

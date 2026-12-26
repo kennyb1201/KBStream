@@ -226,6 +226,45 @@ internal fun browseLanguageAllowsOriginal(
         originalLanguage == null ||
         originalLanguage.equals(browseLanguage, ignoreCase = true)
 
+/** Ceiling on one person-credit certification fetch (Actor Batch C1). */
+internal const val PERSON_CREDIT_CERT_TIMEOUT_MS = 4_000L
+
+/** Parallel person-credit certification permits (Actor Batch C1). */
+private const val PERSON_CREDIT_CERT_PERMITS = 4
+
+/** One credit's ceiling identity: mediaType + id, independent of job/role. */
+internal fun personCreditCeilingKey(credit: TmdbPersonCredit): String? {
+    val type = when (credit.mediaType?.trim()?.lowercase()) {
+        "movie" -> "movie"
+        "tv", "series" -> "series"
+        else -> return null
+    }
+    return "$type:${credit.id}"
+}
+
+/** Unknown media types stay fail-open only outside strict ceilings. */
+internal fun personCreditKeptByCeiling(
+    credit: TmdbPersonCredit,
+    allowedKeys: Set<String>,
+    keepUnknown: Boolean
+): Boolean = personCreditCeilingKey(credit)?.let { it in allowedKeys } ?: keepUnknown
+
+/** Progressive Actor load result: final person plus whether a cert timed out. */
+internal data class PersonProgressiveResult(
+    val person: TmdbPersonDetail?,
+    val certificationTimedOut: Boolean
+)
+
+private sealed interface PersonCertOutcome {
+    data class Resolved(val rating: String?) : PersonCertOutcome
+    object Failed : PersonCertOutcome
+}
+
+private data class PersonCertificationOutcome(
+    val allowedKeys: Set<String>,
+    val timedOut: Boolean
+)
+
 internal fun TmdbDetail.railProjection(): TmdbDetail = copy(
     credits = null,
     videos = null,
@@ -1365,6 +1404,9 @@ class TmdbRepository private constructor(context: Context) :
     private val personCache =
         ConcurrentHashMap<String, Pair<Long, TmdbPersonDetail>>()
     private val personCacheTtlMs = 12L * 60L * 60L * 1000L
+    private val personInFlight =
+        ConcurrentHashMap<String, CompletableDeferred<TmdbPersonDetail?>>()
+    private val personCertSemaphore = Semaphore(permits = PERSON_CREDIT_CERT_PERMITS)
 
     /**
      * Keeps all four in-memory caches bounded.
@@ -2804,39 +2846,19 @@ class TmdbRepository private constructor(context: Context) :
     }
 
     suspend fun getPerson(personId: Int): TmdbPersonDetail? {
-        if (apiKey.isBlank()) return null
-        val now = System.currentTimeMillis()
-        // Partition the raw person payload by the exact metadata language sent
-        // as `language=`. The default English/Auto key stays the bare id, so
-        // that path is byte-identical to before; foreign profiles never share
-        // an entry with English or with each other. Kids/release filtering
-        // below still works on a copy at read time.
-        val language = TmdbLanguage.metadataLanguage()
-        val cacheKey = if (language == null) {
-            personId.toString()
-        } else {
-            "$personId:language=$language"
-        }
-        val cached = personCache[cacheKey]
-            ?.takeIf { (cachedAt, _) -> now - cachedAt < personCacheTtlMs }
-            ?.second
-        val loaded = cached ?: api.getPerson(personId, apiKey, language = language) ?: return null
-        if (cached == null) {
-            personCache[cacheKey] = now to loaded
-            evictOldest(personCache, { it.first }, MAX_PERSON_ENTRIES)
-        }
+        val loaded = fetchPersonPayload(personId) ?: return null
         // Kids Mode: trim the combined filmography to the active ceiling at
         // the source. One chokepoint covers every consumer — the actor
         // screen, detail person chips, and KB PERSON/DIRECTOR/WRITER
         // rails (which read combinedCredits straight off this payload).
+        // Cast and crew certify together, deduped by mediaType+id, bounded
+        // and time-limited (Actor Batch C1).
         val ceiling = kidsMaxAge()
         val credits = loaded.combinedCredits
         val afterCeiling =
             if (ceiling != null && credits != null) {
-                TmdbCombinedCredits(
-                    cast = kidsFilterPersonCredits(credits.cast),
-                    crew = kidsFilterPersonCredits(credits.crew)
-                )
+                val filtered = kidsFilterPersonCredits(credits)
+                TmdbCombinedCredits(cast = filtered.cast, crew = filtered.crew)
             } else {
                 credits
             }
@@ -2857,27 +2879,187 @@ class TmdbRepository private constructor(context: Context) :
         // holds, so mutating it would make the switch one-way for the rest of the
         // session (and for a second profile). Identity is kept when nothing was
         // dropped, so the no-toggle path allocates nothing.
-        val afterRelease =
-            if (isDigitalFilterEnabled() && afterCeiling != null) {
-                val today = LocalDate.now()
-                val cast = afterCeiling.cast.filterNot { it.isUnairedCredit(today) }
-                val crew = afterCeiling.crew.filterNot { it.isUnairedCredit(today) }
-                if (cast.size == afterCeiling.cast.size &&
-                    crew.size == afterCeiling.crew.size
-                ) {
-                    afterCeiling
-                } else {
-                    TmdbCombinedCredits(cast = cast, crew = crew)
-                }
-            } else {
-                afterCeiling
-            }
+        val afterRelease = if (afterCeiling != null) {
+            releasedPersonCredits(afterCeiling)
+        } else {
+            afterCeiling
+        }
 
         return if (afterRelease === credits) {
             loaded
         } else {
             loaded.copy(combinedCredits = afterRelease)
         }
+    }
+
+    /**
+     * Raw person payload, partitioned by metadata language and single-flighted
+     * so two rapid opens coalesce into one network call (Actor Batch C4).
+     * Never filtered in place: kids/unreleased copies are made at read time.
+     */
+    private suspend fun fetchPersonPayload(personId: Int): TmdbPersonDetail? {
+        if (apiKey.isBlank()) return null
+        val now = System.currentTimeMillis()
+        val language = TmdbLanguage.metadataLanguage()
+        val cacheKey = if (language == null) {
+            personId.toString()
+        } else {
+            "$personId:language=$language"
+        }
+        personCache[cacheKey]
+            ?.takeIf { (cachedAt, _) -> now - cachedAt < personCacheTtlMs }
+            ?.let { return it.second }
+        personInFlight[cacheKey]?.let { pending -> return pending.await() }
+        val deferred = CompletableDeferred<TmdbPersonDetail?>()
+        personInFlight.putIfAbsent(cacheKey, deferred)?.let { pending -> return pending.await() }
+        try {
+            val loaded = api.getPerson(personId, apiKey, language = language)
+            if (loaded != null) {
+                personCache[cacheKey] = now to loaded
+                evictOldest(personCache, { it.first }, MAX_PERSON_ENTRIES)
+            }
+            deferred.complete(loaded)
+            return loaded
+        } catch (e: Throwable) {
+            deferred.complete(null)
+            throw e
+        } finally {
+            personInFlight.remove(cacheKey, deferred)
+        }
+    }
+
+    /**
+     * Release-date copy shared by the normal and progressive person reads.
+     * Kept next to [getPerson] so the existing source contract still sees the
+     * same cast+crew release rule at this choke point.
+     */
+    private fun releasedPersonCredits(
+        afterCeiling: TmdbCombinedCredits
+    ): TmdbCombinedCredits =
+        if (isDigitalFilterEnabled()) {
+            val today = LocalDate.now()
+            val cast = afterCeiling.cast.filterNot { it.isUnairedCredit(today) }
+            val crew = afterCeiling.crew.filterNot { it.isUnairedCredit(today) }
+            if (cast.size == afterCeiling.cast.size &&
+                crew.size == afterCeiling.crew.size
+            ) {
+                afterCeiling
+            } else {
+                TmdbCombinedCredits(cast = cast, crew = crew)
+            }
+        } else {
+            afterCeiling
+        }
+
+    /**
+     * Actor page load (Actor Batch C1): emits progressively certified copies
+     * as credits clear, certifies unique (mediaType,id) titles together,
+     * bounds concurrency, and times out one hanging credit without blocking
+     * the page or painting it before its verdict.
+     */
+    internal suspend fun getPersonForActor(
+        personId: Int,
+        onProgress: suspend (TmdbPersonDetail) -> Unit
+    ): PersonProgressiveResult {
+        val loaded = fetchPersonPayload(personId) ?: return PersonProgressiveResult(null, false)
+        val rawCredits = loaded.combinedCredits
+        val base = if (rawCredits != null) {
+            val released = releasedPersonCredits(rawCredits)
+            if (released === rawCredits) loaded else loaded.copy(combinedCredits = released)
+        } else {
+            loaded
+        }
+        val ceiling = kidsMaxAge()
+        val credits = base.combinedCredits
+        if (ceiling == null || credits == null ||
+            (credits.cast.isEmpty() && credits.crew.isEmpty())
+        ) {
+            onProgress(base)
+            return PersonProgressiveResult(base, false)
+        }
+
+        val keepUnknown = !isKidsModeStrict()
+        val all = credits.cast + credits.crew
+        val allowedKeys = ConcurrentHashMap.newKeySet<String>()
+        val publishLock = Mutex()
+        suspend fun publish() = publishLock.withLock {
+            onProgress(personCreditsForCeiling(base, allowedKeys, keepUnknown))
+        }
+
+        // A credit with no usable media type needs no fetch; keep it only where
+        // the known-unknown rule allows it, and paint it with the first copy.
+        if (keepUnknown && all.any { personCreditCeilingKey(it) == null }) {
+            publish()
+        }
+
+        val outcome = certifyPersonCredits(all, ceiling) { key, allowed ->
+            if (allowed) {
+                allowedKeys += key
+                publish()
+            }
+        }
+        val finalPerson = personCreditsForCeiling(base, allowedKeys, keepUnknown)
+        publishLock.withLock { onProgress(finalPerson) }
+        return PersonProgressiveResult(finalPerson, outcome.timedOut)
+    }
+
+    private fun personCreditsForCeiling(
+        base: TmdbPersonDetail,
+        allowedKeys: Set<String>,
+        keepUnknown: Boolean
+    ): TmdbPersonDetail {
+        val credits = base.combinedCredits ?: return base
+        val cast = credits.cast.filter {
+            personCreditKeptByCeiling(it, allowedKeys, keepUnknown)
+        }
+        val crew = credits.crew.filter {
+            personCreditKeptByCeiling(it, allowedKeys, keepUnknown)
+        }
+        return base.copy(combinedCredits = TmdbCombinedCredits(cast = cast, crew = crew))
+    }
+
+    private suspend fun certifyPersonCredits(
+        credits: List<TmdbPersonCredit>,
+        ceiling: Int,
+        onKeyCertified: suspend (String, Boolean) -> Unit = { _, _ -> }
+    ): PersonCertificationOutcome = coroutineScope {
+        val keys = credits.mapNotNull { personCreditCeilingKey(it) }.distinct()
+        if (keys.isEmpty()) return@coroutineScope PersonCertificationOutcome(emptySet(), false)
+        val allowed = ConcurrentHashMap.newKeySet<String>()
+        val timedOut = AtomicBoolean(false)
+        keys.map { key ->
+            async(Dispatchers.IO) {
+                val mediaType = key.substringBefore(':')
+                val tmdbId = key.substringAfter(':').toIntOrNull()
+                val outcome = if (tmdbId == null) {
+                    PersonCertOutcome.Failed
+                } else {
+                    personCertSemaphore.withPermit {
+                        withTimeoutOrNull(PERSON_CREDIT_CERT_TIMEOUT_MS) {
+                            runCatchingCancellable {
+                                PersonCertOutcome.Resolved(
+                                    usCertification(tmdbId, mediaType)
+                                )
+                            }.getOrElse { PersonCertOutcome.Failed }
+                        }
+                    }
+                }
+                val ok = when (outcome) {
+                    null -> {
+                        timedOut.set(true)
+                        false
+                    }
+                    PersonCertOutcome.Failed -> false
+                    is PersonCertOutcome.Resolved ->
+                        KidsMode.allowed(ceiling, outcome.rating)
+                }
+                if (ok) {
+                    allowed += key
+                    onKeyCertified(key, true)
+                }
+            }
+        }.awaitAll()
+        PersonCertificationOutcome(allowed, timedOut.get())
     }
 
     /**
@@ -6510,19 +6692,30 @@ class TmdbRepository private constructor(context: Context) :
      * unknowns), matching the known-unknown rule elsewhere.
      */
     suspend fun kidsFilterPersonCredits(credits: List<TmdbPersonCredit>): List<TmdbPersonCredit> {
-        if (credits.isEmpty() || kidsMaxAge() == null) return credits
-        return coroutineScope {
-            credits.map { credit ->
-                async {
-                    val mediaType = when (credit.mediaType?.lowercase()) {
-                        "movie" -> "movie"
-                        "tv", "series" -> "series"
-                        else -> return@async if (isKidsModeStrict()) null else credit
-                    }
-                    if (kidsAllowed(credit.id, mediaType)) credit else null
-                }
-            }.awaitAll().filterNotNull()
-        }
+        if (credits.isEmpty()) return credits
+        val ceiling = kidsMaxAge() ?: return credits
+        val keepUnknown = !isKidsModeStrict()
+        val allowed = certifyPersonCredits(credits, ceiling).allowedKeys
+        return credits.filter { personCreditKeptByCeiling(it, allowed, keepUnknown) }
+    }
+
+    /**
+     * Cast+crew person filter as one pass (Actor Batch C1): dedupes by
+     * (mediaType, id) before certifying, runs bounded and time-limited, and
+     * filters on copies so the cached raw payload stays untouched.
+     */
+    internal suspend fun kidsFilterPersonCredits(
+        credits: TmdbCombinedCredits
+    ): TmdbCombinedCredits {
+        val ceiling = kidsMaxAge() ?: return credits
+        val all = credits.cast + credits.crew
+        if (all.isEmpty()) return credits
+        val keepUnknown = !isKidsModeStrict()
+        val allowed = certifyPersonCredits(all, ceiling).allowedKeys
+        val cast = credits.cast.filter { personCreditKeptByCeiling(it, allowed, keepUnknown) }
+        val crew = credits.crew.filter { personCreditKeptByCeiling(it, allowed, keepUnknown) }
+        if (cast.size == credits.cast.size && crew.size == credits.crew.size) return credits
+        return TmdbCombinedCredits(cast = cast, crew = crew)
     }
 
     /** Kids filter keyed on the discover item itself. */

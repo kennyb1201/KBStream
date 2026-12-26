@@ -64,6 +64,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
@@ -347,6 +350,26 @@ private fun creditHidden(
     resolvedCreditIds[viewModel.creditLookupKey(credit.id, normalizedType)]
 )
 
+/**
+ * The active only-show-language filter, re-read when this page resumes so a
+ * toggle changed in Settings while Actor sat in the back stack re-derives the
+ * filmography on return without a refetch (Actor Batch C3).
+ */
+@Composable
+internal fun rememberActorOnlyShowLanguage(localeTick: Long): String? {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var resumeTick by remember { mutableStateOf(0) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) resumeTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    return remember(localeTick, resumeTick) { AppLanguage.browseFilter(context) }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ActorScreen(
@@ -397,6 +420,9 @@ fun ActorScreen(
     val storedError by viewModel.error.collectAsStateWithLifecycle()
     val storedTopWorkBackdropUrl by viewModel.topWorkBackdropUrl.collectAsStateWithLifecycle()
     val storedTopWorkCredit by viewModel.topWorkCredit.collectAsStateWithLifecycle()
+    val storedCertificationTimedOut by viewModel.certificationTimedOut.collectAsStateWithLifecycle()
+    val storedHeaderBackdropUrl by viewModel.headerBackdropUrl.collectAsStateWithLifecycle()
+    val storedHeaderBackdropKey by viewModel.headerBackdropCreditKey.collectAsStateWithLifecycle()
     val person = storedPerson.takeIf { identityMatches }
     val resolvedCreditIds = storedResolvedCreditIds.takeIf { identityMatches } ?: emptyMap()
     val watchedKeys = storedWatchedKeys.takeIf { identityMatches } ?: emptySet()
@@ -405,6 +431,10 @@ fun ActorScreen(
     val error = storedError.takeIf { identityMatches }
     val topWorkBackdropUrl = storedTopWorkBackdropUrl.takeIf { identityMatches }
     val topWorkCredit = storedTopWorkCredit.takeIf { identityMatches }
+    val certificationTimedOut = storedCertificationTimedOut.takeIf { identityMatches } == true
+    val headerBackdropUrl = storedHeaderBackdropUrl.takeIf { identityMatches }
+    val headerBackdropKey = storedHeaderBackdropKey.takeIf { identityMatches }
+    val onlyShowLanguage = rememberActorOnlyShowLanguage(localeTick)
 
     // The viewer's image choices, read as state so a still picked for the
     // top-billed work repaints this page's header on the next frame (see
@@ -452,6 +482,8 @@ fun ActorScreen(
     val emptyRecoveryFocusRequester = remember { FocusRequester() }
     val statusRecoveryFocusRequester = remember { FocusRequester() }
     val creditFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
+
+    val emptyRetryAction: () -> Unit = { viewModel.load(actorId) }
 
     LaunchedEffect(expectedLoadIdentity) {
         viewModel.load(actorId)
@@ -527,7 +559,9 @@ fun ActorScreen(
         // Poster-shaped placeholders, like every other browse page. The
         // actor's rails then arrive at their real size instead of a lone
         // centered spinner that shifts the whole layout when the credits land.
-        isLoading -> KBSkeletonRailStack(
+        // Only before the first person copy arrives: kids certification emits
+        // progressive persons while isLoading is still true (Batch C1).
+        isLoading && loadedPerson == null -> KBSkeletonRailStack(
             posterWidth = posterSize.width,
             posterHeight = posterSize.height,
             modifier = Modifier
@@ -553,58 +587,82 @@ fun ActorScreen(
             val p = loadedPerson
             val context = androidx.compose.ui.platform.LocalContext.current
             val sortedCredits = remember(p) { viewModel.sortedCredits(p) }
-            // The header's still, through the chain every backdrop surface
-            // walks (see ImageOverrides.backdropPathFor). This page offers no
-            // backdrop row of its own, so what the chain buys it is the
-            // all-screens choice: a viewer who sets one still for a title sees
-            // it behind that title's lead's filmography too, and the top work's
-            // own TMDB still is what is left when they have set none.
-            val backdropUrl = imageOverrideBackdropUrl(
-                paths = overridePaths,
-                tmdbId = topWorkCredit?.id,
-                screen = ImageOverrides.SCREEN_ALL,
-                fallbackUrl = topWorkBackdropUrl
-            )
             val headerPortraitUrl = remember(p) {
                 p.profilePath?.let { TmdbRepository.PROFILE_BASE + it }
             }
 
-            // Hidden titles are filtered out of the credits as they are read,
-            // so the long-press Hide takes the poster it was pressed on off the
-            // rail - the one place in the app where hiding a title recorded the
-            // choice and left the card sitting there (see [creditHidden]). A
-            // rail it empties is dropped with the credit, which is what the
-            // guards below already do.
+            // Hidden titles and only-show language are filtered out of the
+            // credits as they are read, so Hide and the language switch take
+            // the card off the rail and the header without a refetch. A rail
+            // the filters empty is dropped, which is what the guards below do.
             val hiddenTitleKeys = rememberHiddenTitleKeys()
-            val movies = remember(sortedCredits, hiddenTitleKeys, resolvedCreditIds) {
+            val movies = remember(
+                sortedCredits, hiddenTitleKeys, resolvedCreditIds, onlyShowLanguage
+            ) {
                 sortedCredits.filter {
                     it.mediaType == "movie" &&
+                        actorCreditAllowedByOnlyShowLanguage(it, onlyShowLanguage) &&
                         !creditHidden(
                             it, "movie", hiddenTitleKeys, resolvedCreditIds, viewModel
                         )
                 }
             }
-            val tvShows = remember(sortedCredits, hiddenTitleKeys, resolvedCreditIds) {
+            val tvShows = remember(
+                sortedCredits, hiddenTitleKeys, resolvedCreditIds, onlyShowLanguage
+            ) {
                 sortedCredits.filter {
                     it.mediaType == "tv" &&
+                        actorCreditAllowedByOnlyShowLanguage(it, onlyShowLanguage) &&
                         !creditHidden(
                             it, "series", hiddenTitleKeys, resolvedCreditIds, viewModel
                         )
                 }
             }
-            // The directing/writing work, hidden-filtered exactly like the cast
-            // rails (so Hide takes the card it was pressed on off this rail
-            // too). This is the section a director or writer tapped from
-            // Detail's people rail was missing entirely.
-            val crewCredits = remember(p, hiddenTitleKeys, resolvedCreditIds) {
+            // The directing/writing work, filtered exactly like the cast rails:
+            // hidden, kids ceiling and only-show all apply here too.
+            val crewCredits = remember(
+                p, hiddenTitleKeys, resolvedCreditIds, onlyShowLanguage
+            ) {
                 viewModel.sortedCrewCredits(p).filter { credit ->
                     val normalizedType =
                         if (credit.mediaType == "tv") "series" else "movie"
-                    !creditHidden(
-                        credit, normalizedType, hiddenTitleKeys, resolvedCreditIds, viewModel
-                    )
+                    actorCreditAllowedByOnlyShowLanguage(credit, onlyShowLanguage) &&
+                        !creditHidden(
+                            credit, normalizedType, hiddenTitleKeys, resolvedCreditIds, viewModel
+                        )
                 }
             }
+            // Known-for and backdrop come from the same filtered set as the
+            // rails; when it is empty both go empty with the page (Batch C2).
+            val visibleTopWorkCredit = remember(movies, tvShows, crewCredits) {
+                actorVisibleTopWorkCredit(movies + tvShows, crewCredits)
+            }
+            val visibleTopKey = visibleTopWorkCredit?.let {
+                actorTitleEntryKey(it.mediaType.orEmpty(), it.id)
+            }
+            val vmTopMatchesVisible = visibleTopKey != null &&
+                visibleTopKey == topWorkCredit?.let {
+                    actorTitleEntryKey(it.mediaType.orEmpty(), it.id)
+                }
+            LaunchedEffect(visibleTopKey) {
+                viewModel.requestHeaderBackdrop(visibleTopWorkCredit)
+            }
+            // The header's still, through the chain every backdrop surface
+            // walks (see ImageOverrides.backdropPathFor). The VM's own still is
+            // used only when it belongs to the currently visible top work;
+            // otherwise the filtered-top request supplies it (or nothing).
+            val backdropFallbackUrl = when {
+                visibleTopKey == null -> null
+                vmTopMatchesVisible -> topWorkBackdropUrl
+                headerBackdropKey == visibleTopKey -> headerBackdropUrl
+                else -> null
+            }
+            val backdropUrl = imageOverrideBackdropUrl(
+                paths = overridePaths,
+                tmdbId = visibleTopWorkCredit?.id,
+                screen = ImageOverrides.SCREEN_ALL,
+                fallbackUrl = backdropFallbackUrl
+            )
             // Hoisted so the landing fallback knows whether the biography pill
             // exists; keyed by the identity so a profile/language switch starts
             // with a clean overflow latch.
@@ -932,7 +990,9 @@ fun ActorScreen(
                                     .allowRgb565(false)
                                     .build()
                             },
-                            contentDescription = topWorkCredit?.title ?: topWorkCredit?.name ?: p.name,
+                            contentDescription = visibleTopWorkCredit?.title
+                                ?: visibleTopWorkCredit?.name
+                                ?: p.name,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -1047,7 +1107,7 @@ fun ActorScreen(
                                         )
                                     }
 
-                                    topWorkCredit?.let { credit ->
+                                    visibleTopWorkCredit?.let { credit ->
                                         Text(
                                             // Shared with the phone header, and it names
                                             // the JOB for a crew credit (decision D-2).
@@ -1537,8 +1597,15 @@ fun ActorScreen(
                                     KBStatusMessage(
                                         message = stringResource(R.string.actor_no_credits),
                                         icon = KB_STATUS_ICON_EMPTY,
-                                        actionLabel = stringResource(R.string.action_back),
-                                        onRetry = onBack,
+                                        actionLabel = stringResource(
+                                            if (certificationTimedOut) R.string.action_try_again
+                                            else R.string.action_back
+                                        ),
+                                        onRetry = if (certificationTimedOut) {
+                                            emptyRetryAction
+                                        } else {
+                                            onBack
+                                        },
                                         retryFocusRequester = emptyRecoveryFocusRequester,
                                         modifier = Modifier
                                             .fillMaxWidth()

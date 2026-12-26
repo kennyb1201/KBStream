@@ -9,6 +9,7 @@ import com.kennyb1201.kbstream.data.crew.canonicalFilmographyCrewJob
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.data.tmdb.TmdbLanguage
+import com.kennyb1201.kbstream.data.tmdb.browseLanguageAllowsOriginal
 import com.kennyb1201.kbstream.data.tmdb.TmdbPersonCredit
 import com.kennyb1201.kbstream.data.tmdb.TmdbPersonDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
@@ -94,6 +95,7 @@ class ActorViewModel @Inject constructor(
     val loadIdentity: StateFlow<ActorLoadIdentity?> = _loadIdentity.asStateFlow()
 
     private var loadJob: Job? = null
+    private var loadInFlight = false
     private var loadGenerationIdentity: ActorLoadIdentity? = null
 
     private val _topWorkBackdropUrl = MutableStateFlow<String?>(null)
@@ -101,6 +103,18 @@ class ActorViewModel @Inject constructor(
 
     private val _topWorkCredit = MutableStateFlow<TmdbPersonCredit?>(null)
     val topWorkCredit: StateFlow<TmdbPersonCredit?> = _topWorkCredit.asStateFlow()
+
+    /** True when a kids certification timed out and excluding credits may retry. */
+    private val _certificationTimedOut = MutableStateFlow(false)
+    val certificationTimedOut: StateFlow<Boolean> = _certificationTimedOut.asStateFlow()
+
+    /** Backdrop for the header's currently visible (filtered) top work. */
+    private val _headerBackdropUrl = MutableStateFlow<String?>(null)
+    val headerBackdropUrl: StateFlow<String?> = _headerBackdropUrl.asStateFlow()
+    private val _headerBackdropCreditKey = MutableStateFlow<String?>(null)
+    val headerBackdropCreditKey: StateFlow<String?> = _headerBackdropCreditKey.asStateFlow()
+    private var headerBackdropKey: String? = null
+    private var headerBackdropJob: Job? = null
 
     val watchedKeys: StateFlow<Set<String>> = combine(
         _person,
@@ -206,20 +220,41 @@ class ActorViewModel @Inject constructor(
 
     fun load(personId: Int) {
         val identity = currentLoadIdentity(personId)
+        // Two rapid opens (or a recomposition-triggered load) coalesce onto the
+        // one in-flight fetch for the same person + profile + language + kids.
+        // The flag clears when the fetch finishes, not when its badge/backdrop
+        // follow-ups do, so an error or timeout Retry is never swallowed.
+        if (loadJob?.isActive == true && loadInFlight && _error.value == null &&
+            loadGenerationIdentity == identity
+        ) return
         val generation = ++loadGeneration
         loadGenerationIdentity = identity
+        loadInFlight = true
         _loadIdentity.value = identity
         loadJob?.cancel()
+        headerBackdropJob?.cancel()
+        headerBackdropKey = null
+        _headerBackdropCreditKey.value = null
+        _headerBackdropUrl.value = null
         loadJob = viewModelScope.launch {
             _isLoading.value = true
             _topWorkBackdropUrl.value = null
             _topWorkCredit.value = null
+            _certificationTimedOut.value = false
             _error.value = null
             _person.value = null
             _resolvedCreditIds.value = emptyMap()
 
             try {
-                val result = tmdbRepository.getPerson(personId)
+                var sawProgress = false
+                val onProgress: suspend (TmdbPersonDetail) -> Unit = { partial ->
+                    if (ownsPage(generation) && identity == currentLoadIdentity(personId)) {
+                        sawProgress = true
+                        _person.value = partial
+                        _topWorkCredit.value = topWorkCreditFor(partial)
+                    }
+                }
+                val progressive = tmdbRepository.getPersonForActor(personId, onProgress)
                 // A newer load or a different live profile/language/kids
                 // identity owns the page now: publish nothing. Everything below
                 // - the error line, the spinner and the two follow-up launches
@@ -229,16 +264,13 @@ class ActorViewModel @Inject constructor(
                 if (!ownsPage(generation) || identity != currentLoadIdentity(personId)) {
                     return@launch
                 }
-                _person.value = result
-                _topWorkCredit.value = result?.let { topWorkCreditFor(it) }
-
-                // A person with ONLY crew credits is not a failure: the page
-                // draws their directing/writing work (see [sortedCrewCredits]),
-                // so the gate is the sections actually drawn - cast AND crew -
-                // rather than the cast list alone.
-                if (result != null && drawnCredits(result).isEmpty()) {
-                    _error.value = "TMDB returned this person but with zero credits"
+                val result = progressive.person
+                if (!sawProgress || _person.value !== result) {
+                    _person.value = result
+                    _topWorkCredit.value = result?.let { topWorkCreditFor(it) }
                 }
+                _certificationTimedOut.value = progressive.certificationTimedOut
+                // Filtered-empty is the empty state, not a load error (Batch C4).
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -249,6 +281,7 @@ class ActorViewModel @Inject constructor(
                 Log.e("ACTOR_LOAD", "load failed for personId=$personId", e)
             } finally {
                 if (ownsPage(generation) && identity == currentLoadIdentity(personId)) {
+                    loadInFlight = false
                     _isLoading.value = false
                 }
             }
@@ -263,6 +296,38 @@ class ActorViewModel @Inject constructor(
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Loads the backdrop for the header's visible top work after hidden/kids/
+     * only-show filtering. A null credit clears the header art immediately.
+     */
+    fun requestHeaderBackdrop(credit: TmdbPersonCredit?) {
+        val key = credit?.let {
+            actorTitleEntryKey(it.mediaType.orEmpty(), it.id)
+        }.orEmpty()
+        if (key == headerBackdropKey) return
+        headerBackdropKey = key
+        headerBackdropJob?.cancel()
+        _headerBackdropUrl.value = null
+        if (credit == null || key.isBlank()) {
+            _headerBackdropCreditKey.value = null
+            return
+        }
+        _headerBackdropCreditKey.value = key
+        val normalizedType = normalizeMediaType(credit.mediaType)
+        if (normalizedType == null) return
+        val identity = loadIdentity.value
+        val creditId = credit.id
+        headerBackdropJob = viewModelScope.launch {
+            val detail = runCatchingCancellable {
+                tmdbRepository.getDetailByTmdbId(creditId, normalizedType)
+            }.getOrNull()
+            if (loadIdentity.value != identity || headerBackdropKey != key) return@launch
+            _headerBackdropUrl.value = detail?.backdropPath
+                ?.takeIf { it.isNotBlank() }
+                ?.let { TmdbRepository.BACKDROP_BASE + it }
         }
     }
 
@@ -739,6 +804,30 @@ internal fun sortedCrewFilmography(crew: List<TmdbPersonCredit>): List<TmdbPerso
 internal fun topWorkCreditFor(person: TmdbPersonDetail?): TmdbPersonCredit? =
     sortedCastFilmography(person?.combinedCredits?.cast.orEmpty()).firstOrNull()
         ?: sortedCrewFilmography(person?.combinedCredits?.crew.orEmpty()).firstOrNull()
+
+/**
+ * Known-for/backdrop selection from the SAME filtered rails Actor paints
+ * (Actor Batch C2). Cast wins while any survives; crew fills an empty slot.
+ */
+internal fun actorVisibleTopWorkCredit(
+    visibleCast: List<TmdbPersonCredit>,
+    visibleCrew: List<TmdbPersonCredit>
+): TmdbPersonCredit? =
+    sortedCastFilmography(visibleCast).firstOrNull()
+        ?: sortedCrewFilmography(visibleCrew).firstOrNull()
+
+/**
+ * Only-show-language gate for Actor credits (Actor Batch C3). Delegate to the
+ * shared browse rule: off (null) passes everything; an unknown/null original
+ * language stays fail-open as today; a known foreign original is dropped.
+ */
+internal fun actorCreditAllowedByOnlyShowLanguage(
+    credit: TmdbPersonCredit,
+    onlyShowLanguage: String?
+): Boolean = browseLanguageAllowsOriginal(
+    credit.originalLanguage,
+    onlyShowLanguage?.takeIf { it.isNotBlank() }
+)
 
 /**
  * The title a header's "Known for" line names, in both surfaces' words.

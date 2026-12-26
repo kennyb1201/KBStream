@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.ui.actor
 
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -85,10 +86,15 @@ class ActorDeepDiveContractTest {
     // ── C2: the zero-credits error consults cast AND crew ────────────────
 
     @Test
-    fun `the zero-credits error is gated on the sections actually drawn`() {
+    fun `filtered-empty is the empty state, not a load error`() {
+        assertFalse(
+            "a person whose credits were all filtered must not carry a load error",
+            viewModel().contains("TMDB returned this person but with zero credits")
+        )
         assertTrue(
-            "the error must not fire for a crew-only person whose page has work to draw",
-            viewModel().contains("if (result != null && drawnCredits(result).isEmpty()) {")
+            "the empty state still paints on both surfaces",
+            tv().contains("stringResource(R.string.actor_no_credits)") &&
+                mobile().contains("stringResource(R.string.actor_no_credits)")
         )
     }
 
@@ -242,12 +248,54 @@ class ActorDeepDiveContractTest {
             tv().contains("text = actorKnownForLine(credit)")
         )
         assertTrue(
-            "and the phone passes the shared title, so the two cannot drift",
-            mobile().contains("knownFor = topWorkCredit?.let { actorKnownForTitle(it) }")
+            "and the phone passes the shared title from the filtered top work, so the two cannot drift",
+            mobile().contains(
+                "knownFor = visibleTopWorkCredit?.let { actorKnownForTitle(it) }"
+            )
         )
         assertTrue(
             "with the job suffix written once",
             viewModel().contains("return \"\$title \\u2014 \$job\"")
+        )
+    }
+
+    @Test
+    fun `actor batch c wires bounded progressive kids, only-show and filtered header`() {
+        val vm = viewModel()
+        assertTrue(
+            "same-identity rapid loads coalesce onto the in-flight fetch",
+            vm.contains(
+                "if (loadJob?.isActive == true && loadInFlight && _error.value == null &&"
+            )
+        )
+        assertTrue(
+            "the Actor page uses the progressive kids certification read",
+            vm.contains("tmdbRepository.getPersonForActor(personId, onProgress)")
+        )
+        assertTrue(
+            "the filtered header loads its own backdrop",
+            vm.contains("fun requestHeaderBackdrop(credit: TmdbPersonCredit?)")
+        )
+        assertTrue(
+            "both surfaces gate the filmography through the only-show language rule",
+            tv().contains("actorCreditAllowedByOnlyShowLanguage") &&
+                mobile().contains("actorCreditAllowedByOnlyShowLanguage")
+        )
+        assertTrue(
+            "the TV skeleton yields to the first progressive certified person",
+            tv().contains("isLoading && loadedPerson == null -> KBSkeletonRailStack(")
+        )
+        val repo = source("com/kennyb1201/kbstream/data/tmdb/TmdbRepository.kt")
+        assertTrue(
+            "person certification is deduped, bounded and time-limited",
+            repo.contains("val keys = credits.mapNotNull { personCreditCeilingKey(it) }.distinct()") &&
+                repo.contains("personCertSemaphore.withPermit") &&
+                repo.contains("withTimeoutOrNull(PERSON_CREDIT_CERT_TIMEOUT_MS)")
+        )
+        assertTrue(
+            "cast and crew certify together through the progressive reader",
+            repo.contains("internal suspend fun getPersonForActor(") &&
+                repo.contains("personInFlight.putIfAbsent(cacheKey, deferred)")
         )
     }
 

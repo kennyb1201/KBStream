@@ -55,11 +55,15 @@ import com.kennyb1201.kbstream.ui.actor.ACTOR_TV_RAIL
 import com.kennyb1201.kbstream.ui.actor.ActorEntryRole
 import com.kennyb1201.kbstream.ui.actor.ActorViewModel
 import com.kennyb1201.kbstream.ui.actor.actorBrowseScreenKey
+import com.kennyb1201.kbstream.ui.actor.actorCreditAllowedByOnlyShowLanguage
 import com.kennyb1201.kbstream.ui.actor.actorCreditCaption
 import com.kennyb1201.kbstream.ui.actor.actorCreditContentDescription
 import com.kennyb1201.kbstream.ui.actor.actorCreditEntryKeyMatches
 import com.kennyb1201.kbstream.ui.actor.actorCreditMenuTitle
 import com.kennyb1201.kbstream.ui.actor.actorKnownForTitle
+import com.kennyb1201.kbstream.ui.actor.actorTitleEntryKey
+import com.kennyb1201.kbstream.ui.actor.actorVisibleTopWorkCredit
+import com.kennyb1201.kbstream.ui.actor.rememberActorOnlyShowLanguage
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnFocus
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnTarget
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
@@ -143,6 +147,9 @@ fun ActorScreenMobile(
     val storedError by viewModel.error.collectAsStateWithLifecycle()
     val storedTopWorkBackdropUrl by viewModel.topWorkBackdropUrl.collectAsStateWithLifecycle()
     val storedTopWorkCredit by viewModel.topWorkCredit.collectAsStateWithLifecycle()
+    val storedCertificationTimedOut by viewModel.certificationTimedOut.collectAsStateWithLifecycle()
+    val storedHeaderBackdropUrl by viewModel.headerBackdropUrl.collectAsStateWithLifecycle()
+    val storedHeaderBackdropKey by viewModel.headerBackdropCreditKey.collectAsStateWithLifecycle()
     val person = storedPerson.takeIf { identityMatches }
     val resolvedCreditIds = storedResolvedCreditIds.takeIf { identityMatches } ?: emptyMap()
     val watchedKeys = storedWatchedKeys.takeIf { identityMatches } ?: emptySet()
@@ -151,6 +158,10 @@ fun ActorScreenMobile(
     val error = storedError.takeIf { identityMatches }
     val topWorkBackdropUrl = storedTopWorkBackdropUrl.takeIf { identityMatches }
     val topWorkCredit = storedTopWorkCredit.takeIf { identityMatches }
+    val certificationTimedOut = storedCertificationTimedOut.takeIf { identityMatches } == true
+    val headerBackdropUrl = storedHeaderBackdropUrl.takeIf { identityMatches }
+    val headerBackdropKey = storedHeaderBackdropKey.takeIf { identityMatches }
+    val onlyShowLanguage = rememberActorOnlyShowLanguage(localeTick)
 
     val overridePaths = rememberImageOverridePaths()
     val hiddenTitleKeys = rememberHiddenTitleKeys()
@@ -177,24 +188,53 @@ fun ActorScreenMobile(
             resolvedCreditIds[viewModel.creditLookupKey(credit.id, normalizedType)]
         )
 
-    val movies = remember(person, resolvedCreditIds, hiddenTitleKeys) {
+    val movies = remember(person, resolvedCreditIds, hiddenTitleKeys, onlyShowLanguage) {
         val sorted = viewModel.sortedCredits(person)
-        sorted.filter { it.mediaType == "movie" && !creditHidden(it, "movie") }
-    }
-    val tvShows = remember(person, resolvedCreditIds, hiddenTitleKeys) {
-        val sorted = viewModel.sortedCredits(person)
-        sorted.filter { it.mediaType == "tv" && !creditHidden(it, "series") }
-    }
-    // The directing/writing work, hidden-filtered like the cast rails. A
-    // director or writer tapped from Detail's people rail used to land on a
-    // cast-only page; this is the section that shows the work they were
-    // tapped for.
-    val crewCredits = remember(person, resolvedCreditIds, hiddenTitleKeys) {
-        viewModel.sortedCrewCredits(person).filter { credit ->
-            val normalizedType = if (credit.mediaType == "tv") "series" else "movie"
-            !creditHidden(credit, normalizedType)
+        sorted.filter {
+            it.mediaType == "movie" &&
+                actorCreditAllowedByOnlyShowLanguage(it, onlyShowLanguage) &&
+                !creditHidden(it, "movie")
         }
     }
+    val tvShows = remember(person, resolvedCreditIds, hiddenTitleKeys, onlyShowLanguage) {
+        val sorted = viewModel.sortedCredits(person)
+        sorted.filter {
+            it.mediaType == "tv" &&
+                actorCreditAllowedByOnlyShowLanguage(it, onlyShowLanguage) &&
+                !creditHidden(it, "series")
+        }
+    }
+    // The directing/writing work, filtered like the cast rails. A director or
+    // writer tapped from Detail's people rail used to land on a cast-only page;
+    // this is the section that shows the work they were tapped for.
+    val crewCredits = remember(person, resolvedCreditIds, hiddenTitleKeys, onlyShowLanguage) {
+        viewModel.sortedCrewCredits(person).filter { credit ->
+            val normalizedType = if (credit.mediaType == "tv") "series" else "movie"
+            actorCreditAllowedByOnlyShowLanguage(credit, onlyShowLanguage) &&
+                !creditHidden(credit, normalizedType)
+        }
+    }
+    // Known-for and backdrop obey the same filtered set as the rails (C2).
+    val visibleTopWorkCredit = remember(movies, tvShows, crewCredits) {
+        actorVisibleTopWorkCredit(movies + tvShows, crewCredits)
+    }
+    val visibleTopKey = visibleTopWorkCredit?.let {
+        actorTitleEntryKey(it.mediaType.orEmpty(), it.id)
+    }
+    val vmTopMatchesVisible = visibleTopKey != null &&
+        visibleTopKey == topWorkCredit?.let {
+            actorTitleEntryKey(it.mediaType.orEmpty(), it.id)
+        }
+    LaunchedEffect(visibleTopKey) {
+        viewModel.requestHeaderBackdrop(visibleTopWorkCredit)
+    }
+    val backdropFallbackUrl = when {
+        visibleTopKey == null -> null
+        vmTopMatchesVisible -> topWorkBackdropUrl
+        headerBackdropKey == visibleTopKey -> headerBackdropUrl
+        else -> null
+    }
+    val emptyRetryAction: () -> Unit = { viewModel.load(actorId) }
 
     LaunchedEffect(expectedLoadIdentity) {
         viewModel.load(actorId)
@@ -343,14 +383,14 @@ fun ActorScreenMobile(
                             // The shared title rule, so the phone's line reads
                             // exactly like the TV's - job included for a crew credit
                             // (decision D-2, spec 2026-11-30).
-                            knownFor = topWorkCredit?.let { actorKnownForTitle(it) },
+                            knownFor = visibleTopWorkCredit?.let { actorKnownForTitle(it) },
                             portraitUrl = loaded?.profilePath
                                 ?.let { TmdbRepository.PROFILE_BASE + it },
                             backdropUrl = imageOverrideBackdropUrl(
                                 paths = overridePaths,
-                                tmdbId = topWorkCredit?.id,
+                                tmdbId = visibleTopWorkCredit?.id,
                                 screen = ImageOverrides.SCREEN_ALL,
-                                fallbackUrl = topWorkBackdropUrl
+                                fallbackUrl = backdropFallbackUrl
                             )
                         )
                     }
@@ -562,8 +602,15 @@ fun ActorScreenMobile(
                             item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
                                 MobileStatus(
                                     message = stringResource(R.string.actor_no_credits),
-                                    actionLabel = stringResource(R.string.action_back),
-                                    onAction = onBack
+                                    actionLabel = stringResource(
+                                        if (certificationTimedOut) R.string.action_try_again
+                                        else R.string.action_back
+                                    ),
+                                    onAction = if (certificationTimedOut) {
+                                        emptyRetryAction
+                                    } else {
+                                        onBack
+                                    }
                                 )
                             }
                         }
