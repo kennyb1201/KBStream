@@ -24,6 +24,7 @@ import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.addon.AddonManager
 import com.kennyb1201.kbstream.data.addon.AddonRepository
 import com.kennyb1201.kbstream.data.addon.Stream
+import com.kennyb1201.kbstream.data.download.DownloadsManager
 import com.kennyb1201.kbstream.data.addon.SubtitleEntry
 import com.kennyb1201.kbstream.data.bingecat.BingeCatRepository
 import com.kennyb1201.kbstream.ui.components.clipToPosterEdge
@@ -136,6 +137,8 @@ class ExternalPlayerActivity : ComponentActivity() {
     // ── Session: the same fields every engine carries ────────────────────────
 
     private var currentUrl = ""
+    /** Non-null when this session is a DOWNLOAD; External cannot read its cache. */
+    private var downloadId: String? = null
     private var sourceOrigin = com.kennyb1201.kbstream.data.player.AudioLanguageGuard.MANUAL
     private var parentId = ""
     private var parentType = ""
@@ -450,6 +453,13 @@ class ExternalPlayerActivity : ComponentActivity() {
         // custom global accent and the AMOLED / pure-black toggles both have to
         // be re-applied over the whole tree.
         retintPlayerChrome(findViewById(android.R.id.content), this)
+        // A downloaded session cannot be handed to another app: the bytes live
+        // in Media3's download cache. Refuse BEFORE scheme/history/network setup,
+        // offering the in-app Exo playback from the download instead.
+        if (downloadId != null) {
+            refuseDownloadedSession()
+            return
+        }
         // The scheme a previous session detected for this show, if any. The
         // session's own episode id answers it here, since the season listing
         // files every episode id - and the scheme it reads - under that root
@@ -643,6 +653,8 @@ class ExternalPlayerActivity : ComponentActivity() {
     private fun readIntent() {
         val intent = intent ?: return
         currentUrl = intent.getStringExtra("stream_url").orEmpty()
+        downloadId = intent.getStringExtra(DownloadsManager.EXTRA_DOWNLOAD_ID)
+            ?.takeIf { it.isNotBlank() }
         sourceOrigin = com.kennyb1201.kbstream.data.player.AudioLanguageGuard.originOf(
             intent.getStringExtra("source_origin")
         )
@@ -1551,6 +1563,18 @@ class ExternalPlayerActivity : ComponentActivity() {
         errorSwitch?.requestFocus()
     }
 
+    /** Honest early refusal for a download, offering Exo-from-download only. */
+    private fun refuseDownloadedSession() {
+        showRefused(
+            getString(R.string.player_error_playback_failed),
+            getString(R.string.player_external_hint_switch_back)
+        )
+        errorRetry?.visibility = View.GONE
+        errorSwitch?.visibility = View.VISIBLE
+        errorSwitch?.text = getString(R.string.player_play_in_kbstream)
+        errorSwitch?.requestFocus()
+    }
+
     private fun retryHandoff() {
         errorCard?.visibility = View.GONE
         concluded = false
@@ -1568,7 +1592,14 @@ class ExternalPlayerActivity : ComponentActivity() {
         if (switchStarted) return
         switchStarted = true
         val launch = Intent(this, NativePlayerActivity::class.java).apply {
-            putExtra("stream_url", currentUrl)
+            if (downloadId == null) {
+                putExtra("stream_url", currentUrl)
+            } else {
+                // Native resolves the URL from the owning record and reads only
+                // the download cache; never hand it a source URL to replay.
+                removeExtra("stream_url")
+                putExtra(DownloadsManager.EXTRA_DOWNLOAD_ID, downloadId)
+            }
             putExtra("source_origin", sourceOrigin)
             putExtra("parent_id", parentId)
             putExtra("parent_type", parentType)
@@ -1595,7 +1626,7 @@ class ExternalPlayerActivity : ComponentActivity() {
             // Session settings the in-app engine reads from its own extras: a
             // random-mode binge that fell back in kept chaining in order.
             putExtra("random_episodes", randomEpisodes)
-            if (streamHeaders.isNotEmpty()) {
+            if (downloadId == null && streamHeaders.isNotEmpty()) {
                 putExtra(
                     "stream_headers",
                     streamHeaders.entries.joinToString("\n") { "${it.key}: ${it.value}" }
@@ -1608,13 +1639,15 @@ class ExternalPlayerActivity : ComponentActivity() {
         // payload helper rather than copied back as raw extras, so a hand-off
         // of a 1.5 MB list cannot blow the binder transaction either
         // (ANDROID-12).
-        launch.putPlayerPayloads(
-            this,
-            listOfNotNull(
-                sourcesJsonRaw?.let { "sources_json" to it },
-                sourceAddonsJsonRaw?.let { "source_addons" to it }
-            ).toMap()
-        )
+        if (downloadId == null) {
+            launch.putPlayerPayloads(
+                this,
+                listOfNotNull(
+                    sourcesJsonRaw?.let { "sources_json" to it },
+                    sourceAddonsJsonRaw?.let { "source_addons" to it }
+                ).toMap()
+            )
+        }
         inAppLauncher.launch(launch)
     }
 

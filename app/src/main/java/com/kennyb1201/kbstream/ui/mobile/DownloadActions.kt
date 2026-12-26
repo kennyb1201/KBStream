@@ -29,6 +29,10 @@ import com.kennyb1201.kbstream.domain.streamengine.AutoplayPick
 import com.kennyb1201.kbstream.domain.streamengine.DebridAddons
 import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
 import com.kennyb1201.kbstream.ui.components.touch.MobileFilterChip
+import com.kennyb1201.kbstream.data.player.PlayerEngine
+import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.ui.player.ExternalPlayerActivity
+import com.kennyb1201.kbstream.ui.player.MpvPlayerActivity
 import com.kennyb1201.kbstream.ui.player.NativePlayerActivity
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBShapePanel
@@ -236,8 +240,21 @@ internal fun playDownloaded(context: Context, record: DownloadRecord) {
         )
         return
     }
-    val intent = Intent(context, NativePlayerActivity::class.java).apply {
-        putExtra("stream_url", record.sourceUrl)
+    // Play honors the profile's engine preference. Only ExoPlayer can read the
+    // Media3 download cache; MPV and External are launched with the download
+    // identity and refuse honestly before any network use, offering Exo-from-
+    // download. Passing no source URL to those two is deliberate: even a missed
+    // refusal must not become a silent streaming replay.
+    val engine = PlayerEngine.selected(context)
+    val target = when (engine) {
+        AppPreferences.PLAYER_ENGINE_MPV -> MpvPlayerActivity::class.java
+        AppPreferences.PLAYER_ENGINE_EXTERNAL -> ExternalPlayerActivity::class.java
+        else -> NativePlayerActivity::class.java
+    }
+    val intent = Intent(context, target).apply {
+        if (target == NativePlayerActivity::class.java) {
+            putExtra("stream_url", record.sourceUrl)
+        }
         putExtra(DownloadsManager.EXTRA_DOWNLOAD_ID, record.id)
         putExtra("parent_id", record.parentId)
         putExtra("parent_type", record.parentType)

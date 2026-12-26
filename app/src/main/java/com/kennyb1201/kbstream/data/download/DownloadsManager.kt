@@ -142,8 +142,15 @@ object DownloadsManager {
                 OkHttpDataSource.Factory(downloadClient(app)).setUserAgent(downloadUserAgent),
                 executor
             )
+            cache = downloadCache
+            manager = downloadManager
             downloadManager.addListener(object : DownloadManager.Listener {
                 override fun onInitialized(downloadManager: DownloadManager) {
+                    // Manager init is one of the two automatic orphan-sweep
+                    // points (decision 4). A live index entry with no record in
+                    // any profile is a transfer nobody owns; remove it before
+                    // it spends more data or space.
+                    sweepOrphansInternal(app, downloadManager)
                     refresh(app, persist = false)
                 }
 
@@ -156,21 +163,29 @@ object DownloadsManager {
                         Log.w(TAG, "download ${download.request.id} reported ${it.javaClass.simpleName}")
                     }
                     // Progress is in-memory; a terminal state is worth a write,
-                    // because it is what has to survive the process.
+                    // because it is what has to survive the process. Write the
+                    // OWNING profile captured from the record, not whichever
+                    // profile happens to be active at this tick.
                     val terminal = download.state == Download.STATE_COMPLETED ||
                         download.state == Download.STATE_FAILED
-                    refresh(app, persist = terminal)
+                    val located = DownloadsStore.locate(app, download.request.id)
+                    if (located != null) {
+                        refreshProfile(app, located.profileId, persist = terminal)
+                    }
+                    refresh(app, persist = false)
                 }
 
                 override fun onDownloadRemoved(
                     downloadManager: DownloadManager,
                     download: Download
                 ) {
-                    refresh(app, persist = true)
+                    val located = DownloadsStore.locate(app, download.request.id)
+                    if (located != null) {
+                        refreshProfile(app, located.profileId, persist = true)
+                    }
+                    refresh(app, persist = false)
                 }
             })
-            cache = downloadCache
-            manager = downloadManager
             downloadManager
         }.onFailure {
             Log.w(TAG, "download manager could not start: ${it.message}")
@@ -225,11 +240,15 @@ object DownloadsManager {
         val downloadManager = ensure(app)
         val now = System.currentTimeMillis()
         val active = runCatching { downloadManager?.currentDownloads.orEmpty() }.getOrDefault(emptyList())
+        val owners = LinkedHashSet<String?>()
         active.forEach { download ->
             runCatching {
                 downloadManager?.setStopReason(download.request.id, DownloadBudget.STOP_REASON)
             }.onFailure { Log.w(TAG, "budget stop ${download.request.id} failed: ${it.message}") }
-            markLocally(app, download.request.id) {
+            val located = DownloadsStore.locate(app, download.request.id)
+            val owner = located?.profileId
+            owners += owner
+            markLocally(app, owner, download.request.id) {
                 it.copy(
                     state = DownloadState.PAUSED,
                     percent = null,
@@ -237,13 +256,25 @@ object DownloadsManager {
                 )
             }
         }
-        DownloadsStore.markBudgetExhausted(app, now)
+        if (owners.isEmpty()) {
+            DownloadsStore.markBudgetExhausted(app, now)
+        } else {
+            owners.forEach { owner ->
+                DownloadsStore.markBudgetExhaustedForProfile(app, owner, now)
+            }
+        }
         refresh(app, persist = true)
         Log.w(TAG, "downloads paused by the platform budget active=${active.size}")
     }
 
     /**
-     * Re-reads the records and merges them with the downloader's own state.
+     * Re-reads the ACTIVE profile's records and merges them with the downloader's
+     * own state.
+     *
+     * The profile is captured ONCE, at the start. A profile switch that races
+     * this refresh cannot make the outgoing profile's rows overwrite the
+     * incoming profile's store; the captured store is written and the visible
+     * list is only published while that profile is still active.
      *
      * @param persist whether the durable store should take the merged result.
      *   False for a progress tick or a first read; true whenever a state could
@@ -252,18 +283,46 @@ object DownloadsManager {
      */
     fun refresh(context: Context, persist: Boolean = true) {
         val app = context.applicationContext
-        val stored = DownloadsStore.records(app)
+        val profileId = com.kennyb1201.kbstream.data.sync.ProfileStorage.activeProfileId(app)
+        refreshProfile(app, profileId, persist = persist, publish = true)
+    }
+
+    private fun refreshProfile(
+        context: Context,
+        profileId: String?,
+        persist: Boolean,
+        publish: Boolean = true
+    ) {
+        val app = context.applicationContext
         val downloadManager = manager
         val live = readLive(downloadManager)
         val lowOnSpace = isLowOnSpace(app)
         val now = System.currentTimeMillis()
 
-        val merged = stored.mapNotNull { record ->
-            // `live.readOk` rather than "the map is not empty": an empty map is
-            // also what a device with no downloads in flight looks like, and a
-            // failed read must never be read as "the downloader forgot every
-            // download" - it would fail every row on a device that hiccuped.
-            reconcile(record, live.byId[record.id], live.readOk, lowOnSpace, now)
+        fun merge(stored: List<DownloadRecord>): List<DownloadRecord> =
+            stored.mapNotNull { record ->
+                // `live.readOk` rather than "the map is not empty": an empty map is
+                // also what a device with no downloads in flight looks like, and a
+                // failed read must never be read as "the downloader forgot every
+                // download" - it would fail every row on a device that hiccuped.
+                reconcile(record, live.byId[record.id], live.readOk, lowOnSpace, now)
+            }
+
+        val merged: List<DownloadRecord>
+        if (persist) {
+            var computed: List<DownloadRecord> = emptyList()
+            val written = DownloadsStore.mutateForProfile(app, profileId) { stored ->
+                computed = merge(stored)
+                computed
+            }
+            if (written) {
+                merged = computed
+            } else {
+                Log.w(TAG, "could not persist download records for captured profile store")
+                merged = merge(DownloadsStore.recordsForProfile(app, profileId))
+            }
+        } else {
+            merged = merge(DownloadsStore.recordsForProfile(app, profileId))
         }
 
         // A download that failed because the device ran out of room must not
@@ -278,14 +337,14 @@ object DownloadsManager {
                 }
         }
 
-        _records.value = merged
-        if (persist) {
-            // The store ends up as what the app is showing: a record the
-            // downloader has dropped is gone from the store as well, so the
-            // header's total and the empty state are written from live rows and
-            // never from a tombstone.
-            runCatching { DownloadsStore.putAll(app, merged) }
-                .onFailure { Log.w(TAG, "could not persist download records: ${it.message}") }
+        if (!publish) return
+        val activeNow = com.kennyb1201.kbstream.data.sync.ProfileStorage.activeProfileId(app)
+        if (activeNow == profileId) {
+            _records.value = merged
+        } else {
+            // A switch landed mid-refresh: the outgoing store was written
+            // correctly, and the list on screen must show the incoming profile.
+            refresh(app, persist = false)
         }
     }
 
@@ -295,6 +354,10 @@ object DownloadsManager {
     /**
      * Starts a download for one picked row (spec §2.3: the row IS the choice -
      * nothing here re-picks or re-ranks).
+     *
+     * The owning profile is captured BEFORE any suspend work (resolve, probe),
+     * so a profile switch during those calls cannot file the queue entry or its
+     * record under the incoming profile.
      */
     suspend fun enqueue(
         context: Context,
@@ -303,17 +366,76 @@ object DownloadsManager {
     ): DownloadEnqueueResult {
         val app = context.applicationContext
         if (FormFactor.isTv) return DownloadEnqueueResult.Refused(TV_REFUSED)
-        val downloadManager = ensure(app) ?: return DownloadEnqueueResult.Refused(NO_STORAGE)
+        val profileId = com.kennyb1201.kbstream.data.sync.ProfileStorage.activeProfileId(app)
+        return when (val prep = prepareEnqueue(app, stream, target, profileId)) {
+            is EnqueuePreparation.Existing -> DownloadEnqueueResult.Started(prep.id)
+            is EnqueuePreparation.Refused -> DownloadEnqueueResult.Refused(prep.reason)
+            is EnqueuePreparation.Ready -> {
+                val persisted = DownloadsStore.mutateForProfile(app, profileId) { current ->
+                    if (current.any { it.id == prep.record.id }) {
+                        current.map { if (it.id == prep.record.id) prep.record else it }
+                    } else {
+                        current + prep.record
+                    }
+                }
+                if (!persisted) {
+                    Log.w(TAG, "enqueue refused: record write did not commit")
+                    return DownloadEnqueueResult.Refused(NO_STORAGE)
+                }
+                val sent = runCatching {
+                    ensure(app)?.let { applyNetworkRequirement(app, it) }
+                    DownloadService.sendAddDownload(
+                        app,
+                        DownloadsService::class.java,
+                        prep.request,
+                        false
+                    )
+                }.isSuccess
+                if (!sent) {
+                    DownloadsStore.removeForProfile(app, profileId, prep.record.id)
+                    Log.w(TAG, "enqueue refused: downloader did not accept the request")
+                    return DownloadEnqueueResult.Refused(NO_STORAGE)
+                }
+                refreshProfile(app, profileId, persist = true)
+                if (com.kennyb1201.kbstream.data.sync.ProfileStorage.activeProfileId(app) != profileId) {
+                    refresh(app, persist = false)
+                }
+                Log.i(TAG, "enqueued ${prep.record.id} (${prep.record.qualityLabel})")
+                DownloadEnqueueResult.Started(prep.record.id)
+            }
+        }
+    }
 
+    /** The validated result of resolving/probing one enqueue or retry. */
+    private sealed interface EnqueuePreparation {
+        data class Ready(val record: DownloadRecord, val request: DownloadRequest) : EnqueuePreparation
+        data class Existing(val id: String) : EnqueuePreparation
+        data class Refused(val reason: String) : EnqueuePreparation
+    }
+
+    /**
+     * Validates and resolves a row without touching the record store or the
+     * downloader index. Retry calls this BEFORE swapping anything, which is what
+     * keeps a refused retry non-destructive: the old record and its partial
+     * bytes are still exactly where they were.
+     */
+    private suspend fun prepareEnqueue(
+        app: Context,
+        stream: Stream,
+        target: DownloadTarget,
+        profileId: String?,
+        retryOf: DownloadRecord? = null
+    ): EnqueuePreparation {
+        ensure(app) ?: return EnqueuePreparation.Refused(NO_STORAGE)
         val gate = DownloadGates.evaluate(
             stream = stream,
             isLiveChannel = target.parentType == "channel",
             online = isOnline(app)
         )
         when (gate) {
-            DownloadGate.Hidden -> return DownloadEnqueueResult.Refused(LIVE_REFUSED)
-            is DownloadGate.Disabled -> return DownloadEnqueueResult.Refused(gate.reason)
-            DownloadGate.Offline -> return DownloadEnqueueResult.Refused(DownloadGates.CONNECT_TO_DOWNLOAD)
+            DownloadGate.Hidden -> return EnqueuePreparation.Refused(LIVE_REFUSED)
+            is DownloadGate.Disabled -> return EnqueuePreparation.Refused(gate.reason)
+            DownloadGate.Offline -> return EnqueuePreparation.Refused(DownloadGates.CONNECT_TO_DOWNLOAD)
             is DownloadGate.Allowed -> Unit
         }
 
@@ -328,15 +450,14 @@ object DownloadsManager {
                 parentId = target.parentId.takeIf { it.isNotBlank() }
             )
             runCatching { TorBoxResolve.playableStream(app, stream, request) }.getOrNull()
-                ?: return DownloadEnqueueResult.Refused(DownloadFailureReasons.RESOLVE_FAILED)
+                ?: return EnqueuePreparation.Refused(DownloadFailureReasons.RESOLVE_FAILED)
         } else {
             stream
         }
         val url = resolved.url?.trim().orEmpty()
         if (url.isBlank()) {
-            return DownloadEnqueueResult.Refused(DownloadFailureReasons.NO_SOURCE)
+            return EnqueuePreparation.Refused(DownloadFailureReasons.NO_SOURCE)
         }
-        val profileId = com.kennyb1201.kbstream.data.sync.ProfileStorage.activeProfileId(app)
         val mediaKey = DownloadIdentity.mediaKey(target.parentId, target.parentId)
         val rowKey = DownloadIdentity.rowKey(stream)
         val key = DownloadIdentity.key(profileId, mediaKey, target.season, target.episode, rowKey)
@@ -344,12 +465,17 @@ object DownloadsManager {
 
         // Identity is the dedup: the same row asked for twice is one download
         // (spec §3), and the second ask is told so rather than starting a second
-        // transfer of the same bytes.
-        DownloadsStore.records(app).firstOrNull { it.key == key }?.let { existing ->
-            return when {
-                existing.state.isComplete -> DownloadEnqueueResult.Refused(ALREADY_DOWNLOADED)
-                else -> DownloadEnqueueResult.Started(existing.id)
-            }
+        // transfer of the same bytes. Retry opts out: it is replacing this very
+        // record only after validation succeeds.
+        if (retryOf == null) {
+            DownloadsStore.recordsForProfile(app, profileId).firstOrNull { it.key == key }
+                ?.let { existing ->
+                    return when {
+                        existing.state.isComplete ->
+                            EnqueuePreparation.Refused(ALREADY_DOWNLOADED)
+                        else -> EnqueuePreparation.Existing(existing.id)
+                    }
+                }
         }
 
         // Known length is refused BEFORE a byte is written; unknown length
@@ -358,7 +484,7 @@ object DownloadsManager {
         val length = probeLength(url, resolved.requestHeaders, mimeType)
         val free = DownloadsFiles.directory(app)?.usableSpace ?: 0L
         if (!DownloadSpace.hasRoomFor(free, length)) {
-            return DownloadEnqueueResult.Refused(DownloadSpace.NOT_ENOUGH_SPACE)
+            return EnqueuePreparation.Refused(DownloadSpace.NOT_ENOUGH_SPACE)
         }
 
         val customCacheKey = if (isAdaptive(mimeType, url)) null else id
@@ -394,20 +520,19 @@ object DownloadsManager {
             infoHash = stream.infoHash,
             fileIdx = stream.fileIdx,
             state = DownloadState.QUEUED,
-            totalBytes = length ?: DownloadSpace.UNKNOWN_LENGTH,
-            addedAt = now,
+            totalBytes = length ?: retryOf?.totalBytes?.takeIf { it > 0L }
+                ?: DownloadSpace.UNKNOWN_LENGTH,
+            bytesDownloaded = retryOf?.bytesDownloaded?.coerceAtLeast(0L) ?: 0L,
+            addedAt = retryOf?.addedAt ?: now,
             updatedAt = now
         )
-        DownloadsStore.put(app, record)
-        runCatching { applyNetworkRequirement(app, downloadManager) }
-        DownloadService.sendAddDownload(app, DownloadsService::class.java, request, false)
-        refresh(app, persist = true)
-        Log.i(TAG, "enqueued ${record.id} (${record.qualityLabel})")
-        return DownloadEnqueueResult.Started(id)
+        return EnqueuePreparation.Ready(record, request)
     }
 
     fun pause(context: Context, id: String) {
         val app = context.applicationContext
+        val located = DownloadsStore.locate(app, id)
+        val profileId = located?.profileId
         runCatching {
             DownloadService.sendSetStopReason(
                 app,
@@ -417,11 +542,18 @@ object DownloadsManager {
                 false
             )
         }.onFailure { Log.w(TAG, "pause $id failed: ${it.message}") }
-        markLocally(app, id) { it.copy(state = DownloadState.PAUSED, percent = null) }
-        // Persisted even though the downloader records the stop itself: a paused
-        // row is what the list shows between now and the next merge, and a
-        // process that dies in that window should come back to the same picture.
-        refresh(app, persist = true)
+        if (located != null) {
+            markLocally(app, profileId, id) { it.copy(state = DownloadState.PAUSED, percent = null) }
+            // Persisted even though the downloader records the stop itself: a
+            // paused row is what the list shows between now and the next merge,
+            // and a process that dies in that window should come back to it.
+            refreshProfile(app, profileId, persist = true)
+            if (com.kennyb1201.kbstream.data.sync.ProfileStorage.activeProfileId(app) != profileId) {
+                refresh(app, persist = false)
+            }
+        } else {
+            refresh(app, persist = false)
+        }
     }
 
     fun resume(context: Context, id: String) {
@@ -429,6 +561,16 @@ object DownloadsManager {
         // A press is intent: it overrides the quiet window a platform timeout
         // left behind, so the next launch starts transfers again too.
         DownloadsStore.clearBudgetExhausted(app)
+        val located = DownloadsStore.locate(app, id) ?: return
+        val profileId = located.profileId
+        DownloadsStore.clearBudgetExhaustedForProfile(app, profileId)
+        if (!located.record.infoHash.isNullOrBlank()) {
+            // A hash row's signed URL may have expired while it was stopped.
+            // Re-resolve once before resuming so the expired link cannot only
+            // fail into a destructive retry.
+            scope.launch { resumeByReResolving(app, profileId, id) }
+            return
+        }
         runCatching {
             DownloadService.sendSetStopReason(
                 app,
@@ -438,40 +580,213 @@ object DownloadsManager {
                 false
             )
         }.onFailure { Log.w(TAG, "resume $id failed: ${it.message}") }
-        markLocally(app, id) { it.copy(state = DownloadState.QUEUED, reason = null) }
-        refresh(app, persist = true)
+        markLocally(app, profileId, id) { it.copy(state = DownloadState.QUEUED, reason = null) }
+        refreshProfile(app, profileId, persist = true)
+        if (com.kennyb1201.kbstream.data.sync.ProfileStorage.activeProfileId(app) != profileId) {
+            refresh(app, persist = false)
+        }
+    }
+
+    /** Re-resolves once and resumes; a refusal keeps the record and partials. */
+    private suspend fun resumeByReResolving(app: Context, profileId: String?, id: String) {
+        val located = DownloadsStore.locate(app, id) ?: return
+        val old = located.record
+        if (old.infoHash.isNullOrBlank()) return
+        when (val prep = prepareEnqueue(
+            app = app,
+            stream = old.retrySource(),
+            target = old.downloadTarget(),
+            profileId = profileId,
+            retryOf = old
+        )) {
+            is EnqueuePreparation.Refused -> {
+                paintRetryRefusal(app, profileId, old, prep.reason)
+            }
+
+            is EnqueuePreparation.Existing -> Unit
+
+            is EnqueuePreparation.Ready -> {
+                val updated = prep.record.copy(state = DownloadState.QUEUED, reason = null)
+                val persisted = DownloadsStore.mutateForProfile(app, profileId) { current ->
+                    current.map { if (it.id == old.id) updated else it }
+                }
+                if (!persisted) {
+                    paintRetryRefusal(app, profileId, old, NO_STORAGE)
+                    return
+                }
+                val sent = runCatching {
+                    ensure(app)?.let { applyNetworkRequirement(app, it) }
+                    DownloadService.sendAddDownload(
+                        app,
+                        DownloadsService::class.java,
+                        prep.request,
+                        false
+                    )
+                    DownloadService.sendSetStopReason(
+                        app,
+                        DownloadsService::class.java,
+                        old.id,
+                        Download.STOP_REASON_NONE,
+                        false
+                    )
+                }.isSuccess
+                if (!sent) {
+                    DownloadsStore.mutateForProfile(app, profileId) { current ->
+                        current.map { if (it.id == old.id) old else it }
+                    }
+                    paintRetryRefusal(app, profileId, old, DownloadFailureReasons.FAILED)
+                    return
+                }
+                refreshProfile(app, profileId, persist = true)
+                if (com.kennyb1201.kbstream.data.sync.ProfileStorage.activeProfileId(app) != profileId) {
+                    refresh(app, persist = false)
+                }
+            }
+        }
     }
 
     /**
      * Deletes one download: its bytes go with its record.
      *
-     * `sendRemoveDownload` is what frees the cache entry, so the space a viewer
-     * reclaims is exactly that download's bytes and the header total drops by
-     * exactly its size (spec §9).
+     * The record is removed first, under its owning profile's lock; if that
+     * write is refused the bytes are left alone. Once it commits, removing the
+     * downloader entry frees the cache entry, and a process death between the
+     * two leaves an orphan the sweep can reclaim safely.
      */
     fun delete(context: Context, id: String) {
         val app = context.applicationContext
+        val located = DownloadsStore.locate(app, id)
+        val profileId = located?.profileId
+        if (located != null) {
+            val removed = DownloadsStore.removeForProfile(app, profileId, id)
+            if (!removed) {
+                Log.w(TAG, "delete refused: record removal did not commit")
+                return
+            }
+        }
         manager?.let { removeFromDownloader(app, it, id) }
-        DownloadsStore.remove(app, id)
-        refresh(app, persist = true)
+        if (located != null) {
+            refreshProfile(app, profileId, persist = false)
+            if (com.kennyb1201.kbstream.data.sync.ProfileStorage.activeProfileId(app) != profileId) {
+                refresh(app, persist = false)
+            }
+        } else {
+            refresh(app, persist = false)
+        }
+    }
+
+    /**
+     * Notification-cancel cleanup: removes ONE download's record from the
+     * notification's owning profile only. Called after the service removed the
+     * downloader entry; a record in another profile (or a missing record) is
+     * never touched.
+     */
+    fun purgeCancelledNotificationRecord(
+        context: Context,
+        downloadId: String,
+        owningProfileId: String?
+    ) {
+        val app = context.applicationContext
+        val located = DownloadsStore.locate(app, downloadId) ?: return
+        if (located.profileId != owningProfileId) return
+        if (!DownloadsStore.removeForProfile(app, located.profileId, downloadId)) return
+        if (com.kennyb1201.kbstream.data.sync.ProfileStorage.activeProfileId(app) == located.profileId) {
+            refresh(app, persist = false)
+        }
     }
 
     /**
      * Retry, which is a RE-RESOLVE and not a retry of a dead URL (spec §7).
      *
-     * The old record and its partial bytes go first, then the row is enqueued
-     * again from what it was - so a fresh debrid link is what the new attempt
-     * fetches, and a row that no longer resolves anywhere stays Failed with the
-     * resolver's reason and no bytes.
+     * Validation/re-resolution happens BEFORE the record or downloader entry is
+     * touched. A refusal (offline, no space, resolve failure, no source) paints
+     * the reason on the existing record and leaves the record and partial bytes
+     * intact. Only a validated replacement swaps the record, and direct-URL rows
+     * can retry because [DownloadRecord.retrySource] keeps their own URL.
      */
     suspend fun retry(context: Context, id: String): DownloadEnqueueResult {
         val app = context.applicationContext
-        val record = DownloadsStore.records(app).firstOrNull { it.id == id }
+        if (FormFactor.isTv) return DownloadEnqueueResult.Refused(TV_REFUSED)
+        val located = DownloadsStore.locate(app, id)
             ?: return DownloadEnqueueResult.Refused(NOT_FOUND)
-        manager?.let { removeFromDownloader(app, it, id) }
-        DownloadsStore.remove(app, id)
-        refresh(app, persist = true)
-        return enqueue(app, record.retrySource(), record.downloadTarget())
+        val old = located.record
+        val profileId = located.profileId
+        return when (val prep = prepareEnqueue(
+            app = app,
+            stream = old.retrySource(),
+            target = old.downloadTarget(),
+            profileId = profileId,
+            retryOf = old
+        )) {
+            is EnqueuePreparation.Refused -> {
+                paintRetryRefusal(app, profileId, old, prep.reason)
+                DownloadEnqueueResult.Refused(prep.reason)
+            }
+
+            is EnqueuePreparation.Existing -> DownloadEnqueueResult.Started(prep.id)
+
+            is EnqueuePreparation.Ready -> {
+                val persisted = DownloadsStore.mutateForProfile(app, profileId) { current ->
+                    if (current.any { it.id == prep.record.id }) {
+                        current.map { if (it.id == prep.record.id) prep.record else it }
+                    } else {
+                        current + prep.record
+                    }
+                }
+                if (!persisted) {
+                    paintRetryRefusal(app, profileId, old, NO_STORAGE)
+                    return DownloadEnqueueResult.Refused(NO_STORAGE)
+                }
+                val sent = runCatching {
+                    ensure(app)?.let { applyNetworkRequirement(app, it) }
+                    DownloadService.sendAddDownload(
+                        app,
+                        DownloadsService::class.java,
+                        prep.request,
+                        false
+                    )
+                }.isSuccess
+                if (!sent) {
+                    // Restore the old record: same index id, partial bytes never
+                    // left the cache, so the failed retry changed nothing.
+                    DownloadsStore.mutateForProfile(app, profileId) { current ->
+                        current.map { if (it.id == old.id) old else it }
+                    }
+                    paintRetryRefusal(app, profileId, old, DownloadFailureReasons.FAILED)
+                    return DownloadEnqueueResult.Refused(DownloadFailureReasons.FAILED)
+                }
+                refreshProfile(app, profileId, persist = true)
+                if (com.kennyb1201.kbstream.data.sync.ProfileStorage.activeProfileId(app) != profileId) {
+                    refresh(app, persist = false)
+                }
+                DownloadEnqueueResult.Started(prep.record.id)
+            }
+        }
+    }
+
+    /** Paints a retry/resume refusal on the existing record without deleting bytes. */
+    private fun paintRetryRefusal(
+        app: Context,
+        profileId: String?,
+        old: DownloadRecord,
+        reason: String
+    ) {
+        val now = System.currentTimeMillis()
+        DownloadsStore.mutateForProfile(app, profileId) { current ->
+            current.map { record ->
+                if (record.id != old.id) record
+                else record.copy(
+                    state = DownloadState.FAILED,
+                    reason = reason,
+                    percent = null,
+                    updatedAt = now
+                )
+            }
+        }
+        refreshProfile(app, profileId, persist = true)
+        if (com.kennyb1201.kbstream.data.sync.ProfileStorage.activeProfileId(app) != profileId) {
+            refresh(app, persist = false)
+        }
     }
 
     /**
@@ -534,9 +849,17 @@ object DownloadsManager {
      */
     fun onTitleCompleted(context: Context, downloadId: String) {
         val app = context.applicationContext
-        if (!DownloadsStore.getDeleteAfterFinish(app)) return
-        finishedDownloadIds(DownloadsStore.records(app), downloadId)
-            .forEach { delete(app, it) }
+        val located = DownloadsStore.locate(app, downloadId)
+        if (!DownloadsStore.getDeleteAfterFinishForProfile(app, located?.profileId)) return
+        val activeMatches = finishedDownloadIds(DownloadsStore.records(app), downloadId)
+        val ids = if (activeMatches.isNotEmpty()) {
+            activeMatches
+        } else if (located != null) {
+            finishedDownloadIds(listOf(located.record), downloadId)
+        } else {
+            emptyList()
+        }
+        ids.forEach { delete(app, it) }
     }
 
     /**
@@ -546,7 +869,9 @@ object DownloadsManager {
      * The records live in a preference namespace the profile wipe already clears,
      * so this exists for the BYTES: each download has to leave the downloader's
      * index, which is what frees its cache entry. Called before the wipe, while
-     * the records can still be read.
+     * the records can still be read. Removal is synchronous (not a fire-and-
+     * forget coroutine), so the wipe cannot race the byte removal, and the
+     * profile-blind sweep runs after it to reclaim anything left behind.
      */
     fun deleteAllForProfile(context: Context, profileId: String) {
         if (profileId.isBlank()) return
@@ -555,12 +880,72 @@ object DownloadsManager {
         // while another is on screen still has downloads to remove, and the
         // active profile's records are not its own.
         val mine = DownloadsStore.recordsFor(app, profileId)
-        if (mine.isEmpty()) return
-        scope.launch {
-            val downloadManager = ensure(app) ?: return@launch
-            mine.forEach { removeFromDownloader(app, downloadManager, it.id) }
-            refresh(app, persist = true)
+        val downloadManager = ensure(app) ?: return
+        mine.forEach { record ->
+            removeFromDownloader(app, downloadManager, record.id)
+            // A profile's completed/partial bytes are owned by its record; drop
+            // the record's cache key explicitly as well as through Media3 so the
+            // awaited removal cannot leave spans behind if the service is slow.
+            val cacheKey = record.customCacheKey ?: record.sourceUrl
+            if (cacheKey.isNotBlank()) {
+                runCatching { cache?.removeResource(cacheKey) }
+                    .onFailure { Log.w(TAG, "profile delete cache cleanup failed: ${it.message}") }
+            }
         }
+        sweepOrphansInternal(app, downloadManager)
+        refresh(app, persist = false)
+    }
+
+    /**
+     * Bytes the orphan-sweep can reclaim right now: live index entries that no
+     * record in ANY profile owns. Same profile-blind ownership rule as the
+     * sweep itself; never reads or reports a title.
+     */
+    fun reclaimableBytes(context: Context): Long {
+        val app = context.applicationContext
+        val downloadManager = manager ?: ensure(app) ?: return 0L
+        val live = readLive(downloadManager)
+        if (!live.readOk) return 0L
+        val owned = DownloadsStore.allRecords(app).mapTo(HashSet()) { it.id }
+        return reclaimableOrphanBytes(owned, live.byId)
+    }
+
+    /**
+     * Force-sweeps orphan index entries and returns the bytes that were
+     * reclaimable when it started. The automatic sweep runs on manager init and
+     * after profile delete; this is the same operation for a caller that wants
+     * to reclaim immediately.
+     */
+    fun sweepOrphans(context: Context): Long {
+        val app = context.applicationContext
+        val downloadManager = ensure(app) ?: return 0L
+        val reclaimed = sweepOrphansInternal(app, downloadManager)
+        if (reclaimed > 0L) refresh(app, persist = false)
+        return reclaimed
+    }
+
+    private fun sweepOrphansInternal(app: Context, downloadManager: DownloadManager): Long {
+        val live = readLive(downloadManager)
+        if (!live.readOk) return 0L
+        // Ownership is profile-blind: a record in ANY profile protects its own
+        // bytes. Only live index entries with no record at all are swept.
+        val owned = DownloadsStore.allRecords(app).mapTo(HashSet()) { it.id }
+        val orphans = orphanDownloadIds(owned, live.byId.keys)
+        if (orphans.isEmpty()) return 0L
+        val reclaimable = reclaimableOrphanBytes(owned, live.byId)
+        orphans.forEach { id ->
+            val request = runCatching { downloadManager.downloadIndex.getDownload(id)?.request }
+                .getOrNull()
+            removeFromDownloader(app, downloadManager, id)
+            // Belt and braces for the bytes: removal through the service is
+            // asynchronous, so also drop the orphan request's own cache key.
+            request?.let { req ->
+                val key = req.customCacheKey ?: req.uri.toString()
+                if (key.isNotBlank()) runCatching { cache?.removeResource(key) }
+            }
+        }
+        Log.i(TAG, "orphan sweep removed=${orphans.size} reclaimable=$reclaimable")
+        return reclaimable
     }
 
     // ── Playback of a download ────────────────────────────────────────────────
@@ -568,7 +953,7 @@ object DownloadsManager {
     /** The record a playback launch names, or null when this phone no longer has it. */
     fun playbackRecord(context: Context, downloadId: String?): DownloadRecord? =
         downloadId?.takeIf { it.isNotBlank() }
-            ?.let { id -> DownloadsStore.records(context.applicationContext).firstOrNull { it.id == id } }
+            ?.let { id -> DownloadsStore.locate(context.applicationContext, id)?.record }
 
     /**
      * Whether the bytes are here to play.
@@ -596,14 +981,19 @@ object DownloadsManager {
     /** Marks a record whose bytes have gone, so the list offers a Retry rather than a Play. */
     fun markMissing(context: Context, downloadId: String) {
         val app = context.applicationContext
-        markLocally(app, downloadId) {
+        val located = DownloadsStore.locate(app, downloadId) ?: return
+        val profileId = located.profileId
+        markLocally(app, profileId, downloadId) {
             it.copy(
                 state = DownloadState.FAILED,
                 reason = DownloadFailureReasons.MISSING,
                 percent = null
             )
         }
-        refresh(app, persist = true)
+        refreshProfile(app, profileId, persist = true)
+        if (com.kennyb1201.kbstream.data.sync.ProfileStorage.activeProfileId(app) != profileId) {
+            refresh(app, persist = false)
+        }
     }
 
     /**
@@ -630,6 +1020,14 @@ object DownloadsManager {
             // the download's byte accounting stops matching what is on disk.
             .setCacheWriteDataSinkFactory(null)
     }
+
+    /**
+     * A data source that refuses every upstream request. Used as the last
+     * resort for a downloaded session when its cache or record is unavailable,
+     * so a download can fail but never silently become a stream.
+     */
+    fun offlinePlaybackDataSourceFactory(): DataSource.Factory =
+        OkHttpDataSource.Factory(offlineClient()).setUserAgent(downloadUserAgent)
 
     /** The MediaItem cache key a downloaded session must carry, or null for adaptive rows. */
     fun playbackCacheKey(record: DownloadRecord): String? = record.customCacheKey
@@ -703,12 +1101,24 @@ object DownloadsManager {
         }
     }
 
-    /** Writes one record's change through to the store, when it is there to change. */
-    private fun markLocally(context: Context, id: String, change: (DownloadRecord) -> DownloadRecord) {
-        val current = DownloadsStore.records(context)
-        val record = current.firstOrNull { it.id == id } ?: return
-        DownloadsStore.put(context, change(record).copy(updatedAt = System.currentTimeMillis()))
-        refresh(context, persist = false)
+    /**
+     * Writes one record's change through to its OWNING profile store, when it
+     * is there to change. Callers refresh the owning/profile view explicitly, so
+     * a loop over several downloads does not re-read the whole index per row.
+     */
+    private fun markLocally(
+        context: Context,
+        profileId: String?,
+        id: String,
+        change: (DownloadRecord) -> DownloadRecord
+    ): Boolean {
+        val now = System.currentTimeMillis()
+        return DownloadsStore.mutateForProfile(context, profileId) { current ->
+            if (current.none { it.id == id }) current
+            else current.map { record ->
+                if (record.id == id) change(record).copy(updatedAt = now) else record
+            }
+        }
     }
 
     /**
@@ -758,7 +1168,10 @@ object DownloadsManager {
      * a deleted download keeps fetching.
      */
     private fun recordHeaders(context: Context, url: String): Map<String, String> {
-        val records = DownloadsStore.records(context)
+        // Deliberately profile-blind: the request belongs to a download started
+        // under its owning profile, and a mid-transfer profile switch must not
+        // strip its headers by making the incoming profile the only store read.
+        val records = DownloadsStore.allRecords(context)
         records.firstOrNull { it.sourceUrl == url }?.let { return it.sourceHeaders }
         // An HLS segment: the playlist's own directory is the shared signal.
         val prefixMatch = records

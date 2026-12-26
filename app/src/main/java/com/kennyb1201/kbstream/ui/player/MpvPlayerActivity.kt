@@ -49,6 +49,7 @@ import com.kennyb1201.kbstream.ui.theme.themeAccentColor
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import com.kennyb1201.kbstream.data.addon.Stream
+import com.kennyb1201.kbstream.data.download.DownloadsManager
 import com.kennyb1201.kbstream.data.addon.SubtitleEntry
 import com.kennyb1201.kbstream.data.badges.StreamBadge
 import com.kennyb1201.kbstream.data.badges.StreamBadgeEngine
@@ -232,7 +233,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         val blocked = when {
             playerSwitchStarted -> getString(R.string.player_switch_exo_pending)
 
-            currentUrl.isBlank() ->
+            currentUrl.isBlank() && downloadId == null ->
                 getString(R.string.player_switch_nothing_playing)
 
             intent == null || isFinishing || isDestroyed ->
@@ -1336,6 +1337,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     // --- Session state, read from the launch intent -------------------------
     private var currentUrl = ""
+    /** Non-null when this session was launched for a DOWNLOAD (cache-only Exo). */
+    private var downloadId: String? = null
     private var currentAudioUrl: String? = null
     private var parentId = ""
     private var parentType = ""
@@ -1568,6 +1571,13 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
         readIntent(savedInstanceState)
         bindViews()
+        // MPV cannot read the Media3 download cache. Refuse BEFORE scheme,
+        // title prefs, artwork lookup or any player load/network use, and offer
+        // the Exo-from-download route instead of replaying the source URL.
+        if (downloadId != null) {
+            refuseDownloadedSession()
+            return
+        }
         initBingeScheme()
         // The stream id names the FILE; the scheme maps the file to its TMDB
         // episode(s). When the intent's s/e disagree with that mapping, the file
@@ -2314,6 +2324,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private fun readIntent(savedInstanceState: Bundle?) {
         val intent = intent ?: return
         currentUrl = intent.getStringExtra(EXTRA_STREAM_URL).orEmpty()
+        downloadId = intent.getStringExtra(DownloadsManager.EXTRA_DOWNLOAD_ID)
+            ?.takeIf { it.isNotBlank() }
         sourceOrigin = AudioLanguageGuard.originOf(intent.getStringExtra("source_origin"))
         currentAudioUrl = intent.getStringExtra("audio_url")
         parentId = intent.getStringExtra("parent_id").orEmpty()
@@ -2375,7 +2387,12 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         }
         // Read through playerPayload: an oversized list arrives spooled beside
         // the intent rather than on it (ANDROID-12).
-        val parsedSources = parseSourcesJson(intent.playerPayload(this, "sources_json"))
+        // A downloaded session has no streaming source list to replay.
+        val parsedSources = if (downloadId != null) {
+            emptyList()
+        } else {
+            parseSourcesJson(intent.playerPayload(this, "sources_json"))
+        }
         // The add-on behind each parsed row, parallel to sources_json. Absent
         // or short reads as "unknown" for the missing entries, which are never
         // skipped and never demoted.
@@ -8182,7 +8199,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private fun switchToExoPlayer() {
         if (playerSwitchStarted) return
         if (isFinishing || isDestroyed) return
-        if (currentUrl.isBlank()) return
+        if (currentUrl.isBlank() && downloadId == null) return
         val baseIntent = intent ?: return
         playerSwitchStarted = true
         // The other half of the handoff note (spec I15): NSPlayer writes the
@@ -8199,8 +8216,16 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             // only mislabel the new session's notices.
             removeExtra(EXTRA_MPV_FALLBACK)
             removeExtra(EXTRA_MPV_FALLBACK_REASON)
-            putExtra("stream_url", currentUrl)
-            putExtra("audio_url", currentAudioUrl)
+            if (downloadId == null) {
+                putExtra("stream_url", currentUrl)
+                putExtra("audio_url", currentAudioUrl)
+            } else {
+                // Exo resolves the URL from the owning record; keep identity
+                // only, never a source URL to replay.
+                removeExtra("stream_url")
+                removeExtra("audio_url")
+                putExtra(DownloadsManager.EXTRA_DOWNLOAD_ID, downloadId)
+            }
             putExtra("start_position_ms", position)
             // Resume, never restart: the file is already part-way through -
             // except for a from-the-beginning launch that never played a frame,
@@ -8208,10 +8233,12 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             // let the successor's own watch-history resume start the title the
             // viewer asked to start over. See PlaybackResume.
             putExtra("from_beginning", position <= 0L && startFromBeginning)
-            putExtra(
-                "stream_headers",
-                streamHeaders.entries.joinToString("\n") { "${it.key}: ${it.value}" }
-            )
+            if (downloadId == null) {
+                putExtra(
+                    "stream_headers",
+                    streamHeaders.entries.joinToString("\n") { "${it.key}: ${it.value}" }
+                )
+            }
             // m9: pin the successor to THIS session's profile, exactly as the
             // Native -> MPV handoff does. Without it the new session re-resolves
             // whichever profile is active when it starts, so a switch made
@@ -9023,6 +9050,18 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         java.net.URI(currentUrl).host?.takeIf { it.isNotBlank() }
     }.getOrNull()
 
+    /** Honest early refusal for a download, offering Exo-from-download only. */
+    private fun refuseDownloadedSession() {
+        showError(
+            getString(R.string.player_error_playback_failed),
+            getString(R.string.player_external_hint_switch_back)
+        )
+        errorRetryButton?.visibility = View.GONE
+        errorNextSourceButton?.visibility = View.GONE
+        errorSwitchButton?.visibility = View.VISIBLE
+        errorSwitchButton?.text = getString(R.string.player_play_in_kbstream)
+    }
+
     private fun showError(message: String, hint: String) {
         // The card is the moment the viewer SAW the failure, so this is where it
         // enters the diagnostics export - the same rule the main player's
@@ -9064,6 +9103,13 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // player's copy of this button there is no case where a press could not
         // land - and it takes focus, since the card is the only thing on screen.
         errorSwitchButton?.visibility = View.VISIBLE
+        if (downloadId != null) {
+            // Downloaded session: no retry against a URL MPV cannot play, no
+            // next-source list (none exists), only Exo-from-download.
+            errorRetryButton?.visibility = View.GONE
+            errorNextSourceButton?.visibility = View.GONE
+            errorSwitchButton?.text = getString(R.string.player_play_in_kbstream)
+        }
         // "TRY NEXT SOURCE" only where the ranked list actually has one left:
         // a dead-end button is worse than none. Kept the secondary action -
         // SWITCH PLAYER stays the card's default focus.
@@ -9075,7 +9121,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // tryNextSource), and a press with nothing left in the tab opens the
         // SOURCES picker rather than switching.
         errorNextSourceButton?.visibility =
-            if (nextSourceOrNull(tab = null) != null) View.VISIBLE else View.GONE
+            if (downloadId == null && nextSourceOrNull(tab = null) != null) View.VISIBLE else View.GONE
         errorSwitchButton?.post {
             // The card may have gone (a retry took, the source switched) and
             // focus moved on: requesting on a hidden button only takes the

@@ -138,14 +138,21 @@ data class DownloadRecord(
     }
 
     /**
-     * The row to re-resolve for a Retry - the picked row as it was, with its URL
-     * deliberately dropped, so the retry cannot reuse a link that may be dead.
+     * The row to re-resolve for a Retry - the picked row as it was.
+     *
+     * A hash row drops its URL so TorBox resolves a fresh signed link. A direct
+     * URL row has no resolver to ask again, so its own resolved URL is the only
+     * source identity it has; keeping it here is what stops a failed direct
+     * download from being refused `NO_SOURCE` on every Retry. The record already
+     * holds [sourceUrl] and [sourceHeaders]; retry persists nothing new and no
+     * credential beyond what the record already stores.
      */
     fun retrySource(): com.kennyb1201.kbstream.data.addon.Stream =
         com.kennyb1201.kbstream.data.addon.Stream(
             name = sourceName,
             title = sourceTitle,
             description = sourceDescription,
+            url = sourceUrl.takeIf { infoHash.isNullOrBlank() && it.isNotBlank() },
             infoHash = infoHash,
             fileIdx = fileIdx,
             headers = sourceHeaders.takeIf { it.isNotEmpty() }

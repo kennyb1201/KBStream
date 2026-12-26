@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
@@ -35,6 +36,16 @@ import com.kennyb1201.kbstream.data.settings.prefs.Prefs
  * (ProfileManager's wipe clears every preference namespace it owns). "Device
  * local" here means "not synced", exactly as it does for the device-local
  * display prefs beside it in Settings.
+ *
+ * ## Writes are locked and profile-captured
+ *
+ * Every public entry point resolves the owning profile ONCE at its start and
+ * then reads, merges and writes only that profile's file under one lock per
+ * store. A progress tick or a refresh that was started on one profile therefore
+ * cannot overwrite the profile that became active while it was working, and two
+ * concurrent read-modify-writes cannot lose each other's records. Durability
+ * writes use [SharedPreferences.Editor.commit] and report refusal; callers that
+ * care retry or surface it instead of ignoring a failed write.
  */
 object DownloadsStore {
 
@@ -77,11 +88,40 @@ object DownloadsStore {
 
     private val serializer = ListSerializer(DownloadRecord.serializer())
 
-    private fun prefs(context: Context): SharedPreferences =
-        Prefs.file(context, ProfileStorage.prefsName(context, PREFS_NAME))
+    /** One lock per preference file, so read-modify-write is atomic per profile. */
+    private val locks = ConcurrentHashMap<String, Any>()
+
+    private fun lockFor(prefsName: String): Any = locks.getOrPut(prefsName) { Any() }
+
+    private fun prefsNameFor(profileId: String?): String =
+        if (profileId.isNullOrBlank()) PREFS_NAME
+        else ProfileStorage.prefsName(profileId, PREFS_NAME)
+
+    private fun prefsFor(context: Context, profileId: String?): SharedPreferences =
+        Prefs.file(context, prefsNameFor(profileId))
+
+    /** Profile id encoded in a download-store preference name, or null for legacy. */
+    private fun profileIdOfPrefsName(name: String): String? = when {
+        name == PREFS_NAME -> null
+        name.endsWith(".$PREFS_NAME") -> name.removeSuffix(".$PREFS_NAME").takeIf { it.isNotBlank() }
+        else -> null
+    }
+
+    private fun isDownloadStoreName(name: String): Boolean =
+        name == PREFS_NAME || name.endsWith(".$PREFS_NAME")
+
+    /** A record together with the namespace that owns it. */
+    data class LocatedDownload(
+        /** The store's owning profile id; null is the legacy/global store. */
+        val profileId: String?,
+        val record: DownloadRecord
+    )
 
     /** Every record for the active profile, newest enqueue first. */
-    fun records(context: Context): List<DownloadRecord> = read(prefs(context))
+    fun records(context: Context): List<DownloadRecord> {
+        val profileId = ProfileStorage.activeProfileId(context)
+        return recordsForProfile(context, profileId)
+    }
 
     /**
      * Every record for ONE NAMED profile, whoever is active.
@@ -92,8 +132,49 @@ object DownloadsStore {
      */
     fun recordsFor(context: Context, profileId: String): List<DownloadRecord> {
         if (profileId.isBlank()) return emptyList()
-        val scoped = Prefs.file(context, ProfileStorage.prefsName(profileId, PREFS_NAME))
-        return read(scoped)
+        return recordsForProfile(context, profileId)
+    }
+
+    /** Every record for a captured profile namespace (null = legacy/global). */
+    fun recordsForProfile(context: Context, profileId: String?): List<DownloadRecord> {
+        val name = prefsNameFor(profileId)
+        return synchronized(lockFor(name)) {
+            read(Prefs.file(context, name))
+        }
+    }
+
+    /**
+     * Every record across every profile namespace.
+     *
+     * Used by the orphan sweep: ownership is profile-blind there, so a record in
+     * ANY profile protects its bytes. The returned records are only used for ids
+     * and never for a title in a log line.
+     */
+    fun allRecords(context: Context): List<DownloadRecord> {
+        val out = LinkedHashMap<String, DownloadRecord>()
+        val names = Prefs.names(context).filter(::isDownloadStoreName)
+        names.forEach { name ->
+            val records = synchronized(lockFor(name)) {
+                read(Prefs.file(context, name))
+            }
+            records.forEach { record -> out.putIfAbsent(record.id, record) }
+        }
+        return out.values.toList()
+    }
+
+    /** Finds a record by its opaque id across every profile namespace. */
+    fun locate(context: Context, id: String): LocatedDownload? {
+        if (id.isBlank()) return null
+        val names = Prefs.names(context).filter(::isDownloadStoreName)
+        names.forEach { name ->
+            val records = synchronized(lockFor(name)) {
+                read(Prefs.file(context, name))
+            }
+            records.firstOrNull { it.id == id }?.let { record ->
+                return LocatedDownload(profileIdOfPrefsName(name), record)
+            }
+        }
+        return null
     }
 
     private fun read(prefs: SharedPreferences): List<DownloadRecord> {
@@ -195,15 +276,20 @@ object DownloadsStore {
     }
 
     /** Writes one record, replacing the record with the same id when there is one. */
-    fun put(context: Context, record: DownloadRecord) {
-        val current = records(context)
-        val next = if (current.any { it.id == record.id }) {
-            current.map { if (it.id == record.id) record else it }
-        } else {
-            current + record
-        }
-        putAll(context, next)
+    fun put(context: Context, record: DownloadRecord): Boolean {
+        val profileId = ProfileStorage.activeProfileId(context)
+        return putForProfile(context, profileId, record)
     }
+
+    /** Writes one record into a captured profile namespace. */
+    fun putForProfile(context: Context, profileId: String?, record: DownloadRecord): Boolean =
+        mutateForProfile(context, profileId) { current ->
+            if (current.any { it.id == record.id }) {
+                current.map { if (it.id == record.id) record else it }
+            } else {
+                current + record
+            }
+        }
 
     /**
      * Replaces the stored records, keeping an unreadable blob first.
@@ -231,23 +317,75 @@ object DownloadsStore {
         records: List<DownloadRecord>,
         droppedIds: Set<String> = emptySet()
     ): Boolean {
-        val target = prefs(context)
-        // Kept BEFORE the loss guard decides: the copy under
-        // [KEY_RECORDS_UNREADABLE] is what a repair would read, so a REFUSED
-        // write has to leave it behind too - otherwise the one blob a build
-        // that cannot parse it would have needed is the blob this build just
-        // declined to keep.
-        preserveUnreadableBlob(target)
-        if (wouldLoseRecords(target, records, droppedIds)) return false
-        runCatching {
-            target.edit()
-                .putString(KEY_RECORDS, json.encodeToString(serializer, records))
-                .apply()
-        }
-        return true
+        val profileId = ProfileStorage.activeProfileId(context)
+        return putAllForProfile(context, profileId, records, droppedIds)
     }
 
-    /** The loss guard behind [putAll]. Kept separate so it can be tested directly. */
+    /** [putAll] for a captured profile namespace (null = legacy/global). */
+    fun putAllForProfile(
+        context: Context,
+        profileId: String?,
+        records: List<DownloadRecord>,
+        droppedIds: Set<String> = emptySet()
+    ): Boolean {
+        val name = prefsNameFor(profileId)
+        return synchronized(lockFor(name)) {
+            writeLocked(Prefs.file(context, name), records, droppedIds)
+        }
+    }
+
+    /**
+     * Atomic read-modify-write of one profile's records under its store lock.
+     *
+     * The transform receives the CURRENT stored list, never a copy a caller
+     * read earlier, which is what makes interleaved progress ticks and profile
+     * switches unable to drop a record.
+     */
+    fun mutateForProfile(
+        context: Context,
+        profileId: String?,
+        droppedIds: Set<String> = emptySet(),
+        transform: (List<DownloadRecord>) -> List<DownloadRecord>
+    ): Boolean {
+        val name = prefsNameFor(profileId)
+        return synchronized(lockFor(name)) {
+            val target = Prefs.file(context, name)
+            val current = read(target)
+            val next = transform(current)
+            if (next == current && droppedIds.isEmpty()) return true
+            writeLocked(target, next, droppedIds)
+        }
+    }
+
+    /**
+     * The locked write behind [putAllForProfile] and [mutateForProfile].
+     *
+     * The loss guard runs under the same lock as the read that produced the
+     * list, so a concurrent write cannot slip a record between check and write.
+     * `commit()` is used because this is the durability boundary: a record that
+     * only reached `apply()` can be lost if the process dies right after an
+     * enqueue, leaving the downloader index without its owning record (an
+     * orphan).
+     */
+    private fun writeLocked(
+        target: SharedPreferences,
+        records: List<DownloadRecord>,
+        droppedIds: Set<String>
+    ): Boolean {
+        preserveUnreadableBlob(target)
+        if (wouldLoseRecords(target, records, droppedIds)) return false
+        val encoded = json.encodeToString(serializer, records)
+        repeat(2) { attempt ->
+            val ok = runCatching {
+                target.edit().putString(KEY_RECORDS, encoded).commit()
+            }.getOrDefault(false)
+            if (ok) return true
+            Log.w(TAG, "download records write refused (attempt ${attempt + 1})")
+        }
+        return false
+    }
+
+    /** The loss guard behind [writeLocked]. Kept separate so it can be tested directly. */
     internal fun wouldLoseRecords(
         prefs: SharedPreferences,
         records: List<DownloadRecord>,
@@ -283,22 +421,43 @@ object DownloadsStore {
         if (raw.isNullOrBlank()) return
         if (runCatching { json.decodeFromString(serializer, raw) }.isSuccess) return
         if (prefs.getString(KEY_RECORDS_UNREADABLE, null) != null) return
-        runCatching { prefs.edit().putString(KEY_RECORDS_UNREADABLE, raw).apply() }
-            .onFailure { Log.w(TAG, "could not keep the unreadable records blob: ${it.message}") }
+        val kept = runCatching {
+            prefs.edit().putString(KEY_RECORDS_UNREADABLE, raw).commit()
+        }.getOrDefault(false)
+        if (!kept) Log.w(TAG, "could not keep the unreadable records blob")
     }
 
     /** Drops one record. A deleted download leaves no tombstone, see [DownloadState.DELETED]. */
-    fun remove(context: Context, id: String) {
-        val current = records(context)
-        if (current.none { it.id == id }) return
-        // Named as dropped, not merely missing: on a damaged store the guard in
-        // [putAll] would otherwise read a delete as an accidental loss.
-        putAll(context, current.filterNot { it.id == id }, droppedIds = setOf(id))
+    fun remove(context: Context, id: String): Boolean {
+        val profileId = ProfileStorage.activeProfileId(context)
+        return removeForProfile(context, profileId, id)
     }
 
-    /** Drops every record for this profile. The bytes are the manager's business. */
+    /** Drops one record from a captured profile namespace. */
+    fun removeForProfile(context: Context, profileId: String?, id: String): Boolean {
+        val name = prefsNameFor(profileId)
+        return synchronized(lockFor(name)) {
+            val target = Prefs.file(context, name)
+            val current = read(target)
+            if (current.none { it.id == id }) return true
+            // Named as dropped, not merely missing: on a damaged store the guard
+            // in [writeLocked] would otherwise read a delete as an accidental loss.
+            writeLocked(target, current.filterNot { it.id == id }, droppedIds = setOf(id))
+        }
+    }
+
+    /** Drops every record for the active profile. The bytes are the manager's business. */
     fun clear(context: Context) {
-        runCatching { prefs(context).edit().remove(KEY_RECORDS).apply() }
+        val profileId = ProfileStorage.activeProfileId(context)
+        clearForProfile(context, profileId)
+    }
+
+    /** Drops every record for a captured profile namespace. */
+    fun clearForProfile(context: Context, profileId: String?) {
+        val name = prefsNameFor(profileId)
+        synchronized(lockFor(name)) {
+            runCatching { Prefs.file(context, name).edit().remove(KEY_RECORDS).commit() }
+        }
     }
 
     /**
@@ -307,12 +466,31 @@ object DownloadsStore {
      * spend it without being told to, and a download is the single largest thing
      * this app can start spending it on.
      */
-    fun getDownloadOverCellular(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_DOWNLOAD_OVER_CELLULAR, false)
+    fun getDownloadOverCellular(context: Context): Boolean {
+        val profileId = ProfileStorage.activeProfileId(context)
+        return getDownloadOverCellularForProfile(context, profileId)
+    }
+
+    fun getDownloadOverCellularForProfile(context: Context, profileId: String?): Boolean {
+        val name = prefsNameFor(profileId)
+        return synchronized(lockFor(name)) {
+            Prefs.file(context, name).getBoolean(KEY_DOWNLOAD_OVER_CELLULAR, false)
+        }
+    }
 
     fun setDownloadOverCellular(context: Context, enabled: Boolean) {
-        runCatching {
-            prefs(context).edit().putBoolean(KEY_DOWNLOAD_OVER_CELLULAR, enabled).apply()
+        val profileId = ProfileStorage.activeProfileId(context)
+        setDownloadOverCellularForProfile(context, profileId, enabled)
+    }
+
+    fun setDownloadOverCellularForProfile(context: Context, profileId: String?, enabled: Boolean) {
+        val name = prefsNameFor(profileId)
+        synchronized(lockFor(name)) {
+            val ok = runCatching {
+                Prefs.file(context, name).edit()
+                    .putBoolean(KEY_DOWNLOAD_OVER_CELLULAR, enabled).commit()
+            }.getOrDefault(false)
+            if (!ok) Log.w(TAG, "download cellular toggle write refused")
         }
     }
 
@@ -324,22 +502,64 @@ object DownloadsStore {
      * who finishes an episode and immediately wants it again still has it for
      * that moment (spec §4.5).
      */
-    fun getDeleteAfterFinish(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_DELETE_AFTER_FINISH, false)
+    fun getDeleteAfterFinish(context: Context): Boolean {
+        val profileId = ProfileStorage.activeProfileId(context)
+        return getDeleteAfterFinishForProfile(context, profileId)
+    }
+
+    fun getDeleteAfterFinishForProfile(context: Context, profileId: String?): Boolean {
+        val name = prefsNameFor(profileId)
+        return synchronized(lockFor(name)) {
+            Prefs.file(context, name).getBoolean(KEY_DELETE_AFTER_FINISH, false)
+        }
+    }
 
     fun setDeleteAfterFinish(context: Context, enabled: Boolean) {
-        runCatching {
-            prefs(context).edit().putBoolean(KEY_DELETE_AFTER_FINISH, enabled).apply()
+        val profileId = ProfileStorage.activeProfileId(context)
+        setDeleteAfterFinishForProfile(context, profileId, enabled)
+    }
+
+    fun setDeleteAfterFinishForProfile(context: Context, profileId: String?, enabled: Boolean) {
+        val name = prefsNameFor(profileId)
+        synchronized(lockFor(name)) {
+            val ok = runCatching {
+                Prefs.file(context, name).edit()
+                    .putBoolean(KEY_DELETE_AFTER_FINISH, enabled).commit()
+            }.getOrDefault(false)
+            if (!ok) Log.w(TAG, "download delete-after-finish toggle write refused")
         }
     }
 
     /** When the platform's background budget last ran out; 0 for never. */
-    fun budgetExhaustedAt(context: Context): Long =
-        runCatching { prefs(context).getLong(KEY_BUDGET_EXHAUSTED_AT, 0L) }.getOrDefault(0L)
+    fun budgetExhaustedAt(context: Context): Long {
+        val profileId = ProfileStorage.activeProfileId(context)
+        return budgetExhaustedAtForProfile(context, profileId)
+    }
+
+    fun budgetExhaustedAtForProfile(context: Context, profileId: String?): Long {
+        val name = prefsNameFor(profileId)
+        return synchronized(lockFor(name)) {
+            runCatching {
+                Prefs.file(context, name).getLong(KEY_BUDGET_EXHAUSTED_AT, 0L)
+            }.getOrDefault(0L)
+        }
+    }
 
     /** Records that the platform stopped the service for the day. */
     fun markBudgetExhausted(context: Context, atMs: Long) {
-        runCatching { prefs(context).edit().putLong(KEY_BUDGET_EXHAUSTED_AT, atMs).apply() }
+        val profileId = ProfileStorage.activeProfileId(context)
+        markBudgetExhaustedForProfile(context, profileId, atMs)
+    }
+
+    fun markBudgetExhaustedForProfile(context: Context, profileId: String?, atMs: Long) {
+        val name = prefsNameFor(profileId)
+        synchronized(lockFor(name)) {
+            val ok = runCatching {
+                Prefs.file(context, name).edit()
+                    .putLong(KEY_BUDGET_EXHAUSTED_AT, atMs).commit()
+            }.getOrDefault(false)
+            if (!ok) Log.w(TAG, "budget exhausted stamp write refused")
+        }
     }
 
     /**
@@ -349,6 +569,16 @@ object DownloadsStore {
      * after a timeout, and on a launch that is allowed to resume again.
      */
     fun clearBudgetExhausted(context: Context) {
-        runCatching { prefs(context).edit().remove(KEY_BUDGET_EXHAUSTED_AT).apply() }
+        val profileId = ProfileStorage.activeProfileId(context)
+        clearBudgetExhaustedForProfile(context, profileId)
+    }
+
+    fun clearBudgetExhaustedForProfile(context: Context, profileId: String?) {
+        val name = prefsNameFor(profileId)
+        synchronized(lockFor(name)) {
+            runCatching {
+                Prefs.file(context, name).edit().remove(KEY_BUDGET_EXHAUSTED_AT).commit()
+            }
+        }
     }
 }

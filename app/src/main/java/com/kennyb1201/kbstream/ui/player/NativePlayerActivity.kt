@@ -4813,6 +4813,24 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
         // Extract intent data
         currentUrl = intent.getStringExtra("stream_url").orEmpty()
+        // A downloaded session (spec §6) is resolved from its owning record
+        // BEFORE the blank-URL guard: handoffs between engines carry only the
+        // download identity, never a source URL to replay. The check still
+        // happens first, because bytes the app no longer has must never become
+        // a streamed fetch of the source URL.
+        downloadId = intent.getStringExtra(DownloadsManager.EXTRA_DOWNLOAD_ID)
+            ?.takeIf { it.isNotBlank() }
+        if (downloadId != null) {
+            val record = DownloadsManager.playbackRecord(this, downloadId)
+            if (record == null || !DownloadsManager.isPlayable(this, downloadId)) {
+                downloadId?.let { DownloadsManager.markMissing(this, it) }
+                showPillToast(this, getString(R.string.player_toast_download_gone), long = true)
+                finish()
+                return
+            }
+            downloadCacheKey = DownloadsManager.playbackCacheKey(record)
+            currentUrl = record.sourceUrl
+        }
         if (currentUrl.isBlank()) { finish(); return }
         sourceOrigin = AudioLanguageGuard.originOf(intent.getStringExtra("source_origin"))
         currentAudioUrl = intent.getStringExtra("audio_url")
@@ -4916,24 +4934,6 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         streamHeaders = parseHeaders(intent.getStringExtra(EXTRA_HEADERS).orEmpty())
         drmLicenseUrl = intent.getStringExtra(EXTRA_DRM_LICENSE_URL)
         drmHeaders = parseHeaders(intent.getStringExtra(EXTRA_DRM_HEADERS).orEmpty())
-        // A downloaded session (spec §6). The check is HERE, before anything
-        // else is set up, because the failure it guards is the feature's whole
-        // point: bytes the app no longer has must never be replaced by a
-        // streamed fetch of the source url. A session that cannot find them says
-        // so and leaves; the record is marked so the list offers a Retry instead
-        // of offering Play again.
-        downloadId = intent.getStringExtra(DownloadsManager.EXTRA_DOWNLOAD_ID)
-            ?.takeIf { it.isNotBlank() }
-        if (downloadId != null) {
-            val record = DownloadsManager.playbackRecord(this, downloadId)
-            if (record == null || !DownloadsManager.isPlayable(this, downloadId)) {
-                downloadId?.let { DownloadsManager.markMissing(this, it) }
-                showPillToast(this, getString(R.string.player_toast_download_gone), long = true)
-                finish()
-                return
-            }
-            downloadCacheKey = DownloadsManager.playbackCacheKey(record)
-        }
         titleKey = if (isLiveChannel) {
             null
         } else {
@@ -5119,8 +5119,20 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // been added in one. `withCurrentSource` is the shared form of the
         // prepend this copy did by hand, so a session always has at least the
         // row it is playing.
-        val parsedSources = parseSourcesJson(intent.playerPayload(this, "sources_json"))
+        // A downloaded session has no streaming source list: it plays only its
+        // own cached bytes, so any sources payload from a cloned launch intent
+        // is ignored and CHANGE SOURCE stays absent.
+        val parsedSources = if (downloadId != null) {
+            emptyList()
+        } else {
+            parseSourcesJson(intent.playerPayload(this, "sources_json"))
+        }
         sources = parsedSources.withCurrentSource(selectedStream)
+        // Offer the source controls only where there is more than the playing
+        // row to choose between, and never on a downloaded session.
+        val sourceChoiceAvailable = downloadId == null && sources.size > 1
+        btnSource.visibility = if (sourceChoiceAvailable) View.VISIBLE else View.GONE
+        btnChangeSource.visibility = if (sourceChoiceAvailable) View.VISIBLE else View.GONE
         sourcesWindowed = intent.getBooleanExtra("sources_windowed", false)
         streamBitrate = intent.getIntExtra("stream_bitrate", 0).coerceAtLeast(0)
         // The add-on for each source, parallel to sources_json. Absent or short
@@ -5971,7 +5983,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
         // Change source
         btnChangeSource.setOnClickListener {
-            showPicker(PickerMode.SOURCE)
+            if (changeSourceAvailable()) showPicker(PickerMode.SOURCE)
         }
 
         // Switch player, from the error card: the same press the control bar's
@@ -7378,7 +7390,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             DownloadsManager.playbackDataSourceFactory(this, record)
         }
         val cachedFactory: androidx.media3.datasource.DataSource.Factory =
-            if (downloadSourceFactory != null) {
+            if (downloadId != null) {
+                // Downloaded sessions NEVER fall through to a network source,
+                // even if the cache/record vanished after the launch check.
+                downloadSourceFactory ?: DownloadsManager.offlinePlaybackDataSourceFactory()
+            } else if (downloadSourceFactory != null) {
                 downloadSourceFactory
             } else if (isLiveChannel || isGooglevideoStream) {
                 httpOrYoutubeFactory
@@ -9838,6 +9854,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         else -> error.errorCodeName
     }
 
+    /** Sources are a real alternative only for a streamed session with >1 row. */
+    private fun changeSourceAvailable(): Boolean = downloadId == null && sources.size > 1
+
     private fun updateUIError() {
         hideBufferingSpinner()
         reconnectingContainer.visibility = View.GONE
@@ -9859,7 +9878,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         }
         errorMessage.text = errorMessageStr.orEmpty()
         recordShownFailure()
-        btnChangeSource.visibility = View.VISIBLE
+        btnChangeSource.visibility = if (changeSourceAvailable()) View.VISIBLE else View.GONE
         offerErrorSwitch()
         focusErrorButtons()
     }
@@ -9937,7 +9956,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             // on playerView - whose key listener swallows every press - so the
             // card has to still be up for the move to mean anything.
             if (errorContainer.visibility != View.VISIBLE) return@post
-            val target = if (btnRetry.visibility == View.VISIBLE) btnRetry else btnChangeSource
+            val target = when {
+                btnRetry.visibility == View.VISIBLE -> btnRetry
+                btnChangeSource.visibility == View.VISIBLE -> btnChangeSource
+                btnSwitchPlayer.visibility == View.VISIBLE -> btnSwitchPlayer
+                else -> btnRetry
+            }
             target.requestFocus()
         }
     }
@@ -10298,7 +10322,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 getString(R.string.player_the_stream_never_became_ready_buffered_1, (bufferedMs / 1000).toString()) + failureDiagnostic("the stream never became ready")
             hideSplash()
             errorContainer.visibility = View.VISIBLE
-            btnChangeSource.visibility = View.VISIBLE
+            btnChangeSource.visibility = if (changeSourceAvailable()) View.VISIBLE else View.GONE
             offerErrorSwitch()
             focusErrorButtons()
             return
@@ -10607,7 +10631,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         )
         hideSplash()
         errorContainer.visibility = View.VISIBLE
-        btnChangeSource.visibility = View.VISIBLE
+        btnChangeSource.visibility = if (changeSourceAvailable()) View.VISIBLE else View.GONE
         offerErrorSwitch()
         focusErrorButtons()
     }
@@ -14625,6 +14649,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // A trailer has no subtitle picker: the button is gone, and this refuses
         // the route anyway (F3).
         if (mode == PickerMode.SUBTITLE && isTrailerSession) return
+        if (mode == PickerMode.SOURCE && !changeSourceAvailable()) return
         // The rows are built BEFORE anything becomes visible, and an empty list
         // abandons the whole call. The order used to be the other way round -
         // container and scrim VISIBLE, isPickerShowing up (which is what stops
@@ -18225,6 +18250,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     ): Boolean {
         if (mpvHandoffStarted) return false
         if (isLiveChannel || drmLicenseUrl != null) return false
+        // A downloaded session never falls back to MPV on its own: MPV cannot
+        // read the download cache, and the automatic path must not open a
+        // second engine against a source URL. A manual SWITCH is still allowed
+        // so MPV can refuse honestly and offer Exo-from-download.
+        if (downloadId != null && !manual) return false
         // Engines changing mid-episode is invisible in every other line: the
         // session ring is what connects the two halves of one playback (spec
         // I15), and it is read first when a report says "it played twice".
@@ -18250,8 +18280,18 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         val position = carriedPositionMs()
 
         val launch = Intent(baseIntent).apply {
-            putExtra("stream_url", currentUrl)
-            putExtra("audio_url", currentAudioUrl)
+            if (downloadId == null) {
+                putExtra("stream_url", currentUrl)
+                putExtra("audio_url", currentAudioUrl)
+            } else {
+                // Carry identity only: MPV must refuse from the download id, not
+                // replay the source URL. The successor Exo session resolves the
+                // URL from the owning record.
+                removeExtra("stream_url")
+                removeExtra("audio_url")
+                removeExtra(EXTRA_HEADERS)
+                putExtra(DownloadsManager.EXTRA_DOWNLOAD_ID, downloadId)
+            }
             putExtra("start_position_ms", position)
             // The new session resumes where this one stopped; "from the
             // beginning" would restart the title mid-episode. The one case the
@@ -18261,10 +18301,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             // would let the successor's own watch-history resume start the very
             // title the viewer asked to start over.
             putExtra("from_beginning", position <= 0L && startFromBeginning)
-            putExtra(
-                EXTRA_HEADERS,
-                streamHeaders.entries.joinToString("\n") { "${it.key}: ${it.value}" }
-            )
+            if (downloadId == null) {
+                putExtra(
+                    EXTRA_HEADERS,
+                    streamHeaders.entries.joinToString("\n") { "${it.key}: ${it.value}" }
+                )
+            }
             // Pin the successor to THIS session's profile. Otherwise the MPV
             // session re-resolves whichever profile is active by the time it
             // starts, so a mid-session switch would file history and scrobble to
@@ -18449,7 +18491,17 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             setClass(this@NativePlayerActivity, ExternalPlayerActivity::class.java)
             removeExtra(MpvPlayerActivity.EXTRA_MPV_FALLBACK)
             removeExtra(MpvPlayerActivity.EXTRA_MPV_FALLBACK_REASON)
-            putExtra("stream_url", currentUrl)
+            if (downloadId == null) {
+                putExtra("stream_url", currentUrl)
+            } else {
+                // External cannot read the download cache. Carry only identity
+                // so its refusal is honest and its in-app switch returns to a
+                // downloaded Exo playback.
+                removeExtra("stream_url")
+                removeExtra("audio_url")
+                removeExtra(EXTRA_HEADERS)
+                putExtra(DownloadsManager.EXTRA_DOWNLOAD_ID, downloadId)
+            }
             putExtra("start_position_ms", position)
             // Resume, never restart: the title is already part-way through.
             // Same exception as the MPV handoff above: a from-the-beginning
@@ -18457,10 +18509,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             // watch-history resume would start the title the viewer asked to
             // start over.
             putExtra("from_beginning", position <= 0L && startFromBeginning)
-            putExtra(
-                EXTRA_HEADERS,
-                streamHeaders.entries.joinToString("\n") { "${it.key}: ${it.value}" }
-            )
+            if (downloadId == null) {
+                putExtra(
+                    EXTRA_HEADERS,
+                    streamHeaders.entries.joinToString("\n") { "${it.key}: ${it.value}" }
+                )
+            }
             historyParentIdOverride?.let {
                 putExtra(MpvPlayerActivity.EXTRA_HISTORY_PARENT_ID, it)
             }

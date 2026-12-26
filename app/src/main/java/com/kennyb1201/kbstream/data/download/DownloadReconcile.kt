@@ -80,11 +80,14 @@ internal fun reconcile(
 ): DownloadRecord? {
     if (live == null) {
         if (!indexReady) return stored
-        // The downloader does not know this download at all.
-        val reason = if (stored.state.isComplete) {
-            DownloadFailureReasons.MISSING
-        } else {
-            DownloadFailureReasons.INTERRUPTED
+        // The downloader does not know this download at all. A failed row keeps
+        // the refusal/reason it already painted instead of having it silently
+        // rewritten by the next refresh.
+        val reason = when {
+            stored.state.isComplete -> DownloadFailureReasons.MISSING
+            stored.state == DownloadState.FAILED && !stored.reason.isNullOrBlank() ->
+                stored.reason
+            else -> DownloadFailureReasons.INTERRUPTED
         }
         return stored.copy(
             state = DownloadState.FAILED,
@@ -114,10 +117,13 @@ internal fun reconcile(
 
         LiveDownloadState.FAILED -> stored.copy(
             state = DownloadState.FAILED,
-            reason = if (lowOnSpace) {
-                DownloadSpace.OUT_OF_SPACE_REASON
-            } else {
-                DownloadFailureReasons.FAILED
+            reason = when {
+                lowOnSpace -> DownloadSpace.OUT_OF_SPACE_REASON
+                // A retry refusal is painted before the next refresh and must
+                // survive it: the downloader still says FAILED for the old row.
+                stored.state == DownloadState.FAILED && !stored.reason.isNullOrBlank() ->
+                    stored.reason
+                else -> DownloadFailureReasons.FAILED
             },
             percent = null,
             waitingForNetwork = false,
@@ -189,3 +195,27 @@ internal fun finishedDownloadIds(
 
 /** The waiting line a queued-for-Wi-Fi row shows under its state. */
 internal const val WAITING_FOR_WIFI = "Waiting for Wi-Fi"
+
+/**
+ * Live downloader index entries whose id has no record in ANY profile store.
+ *
+ * The sweep is profile-blind on purpose: a record in another profile protects
+ * its own bytes from being treated as an orphan, while the ids returned here
+ * are safe to cancel and remove without naming any profile's title.
+ */
+internal fun orphanDownloadIds(
+    ownedRecordIds: Set<String>,
+    liveDownloadIds: Collection<String>
+): Set<String> = liveDownloadIds.filterNot { it in ownedRecordIds }.toSet()
+
+/**
+ * Bytes the orphan index entries hold right now, for the reclaimable count.
+ *
+ * Only live entries already known to be orphans are counted; an entry owned by
+ * any profile's record contributes zero, whatever its size.
+ */
+internal fun reclaimableOrphanBytes(
+    ownedRecordIds: Set<String>,
+    live: Map<String, LiveDownload>
+): Long = orphanDownloadIds(ownedRecordIds, live.keys)
+    .sumOf { id -> live[id]?.bytesDownloaded?.coerceAtLeast(0L) ?: 0L }

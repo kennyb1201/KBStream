@@ -93,26 +93,51 @@ class DownloadsService : DownloadService(
                 it.state == Download.STATE_RESTARTING ||
                 it.state == Download.STATE_QUEUED
         }
-        val firstId = running.firstOrNull()?.request?.id
-        val firstTitle = DownloadsManager.currentRecords().firstOrNull { it.id == firstId }?.title
-        val title = when {
-            firstTitle != null && running.size == 1 -> "Downloading $firstTitle"
-            running.size > 1 -> "Downloading ${running.size} items"
-            else -> "Downloads"
+        val owned = running.map { download ->
+            val id = download.request.id
+            id to DownloadsStore.locate(this, id)?.profileId
         }
+        val firstId = running.firstOrNull()?.request?.id
+        val firstLocated = firstId?.let { id -> DownloadsStore.locate(this, id) }
+        val activeId = com.kennyb1201.kbstream.data.sync.ProfileStorage
+            .activeProfileId(this)
+        val activeProfile = com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value
+            ?: activeId?.let {
+                com.kennyb1201.kbstream.data.sync.ProfileManager.profileFor(this, it)
+            }
+        val activeIsKids = activeProfile?.kidsMaxAge != null
+        val firstTitle = firstLocated?.record?.title
+        val title = DownloadNotificationPolicy.title(
+            runningCount = running.size,
+            firstTitle = firstTitle,
+            owningProfileId = firstLocated?.profileId,
+            activeProfileId = activeId,
+            activeProfileIsKids = activeIsKids
+        )
         val percent = running.mapNotNull { it.percentDownloaded.takeIf { p -> p >= 0f } }
             .average()
             .takeIf { percent -> running.isNotEmpty() && percent.isFinite() && percent >= 0.0 }
             ?.toInt()
         val text = when {
-            notMetRequirements != 0 -> "Waiting for Wi-Fi"
+            notMetRequirements != 0 -> WAITING_FOR_WIFI
             percent != null -> "$percent%"
             else -> "Starting…"
+        }
+        // Cancel is scoped to the notification's own owning profile: one
+        // notification never deletes another profile's running downloads.
+        val notificationOwner = owned.firstNotNullOfOrNull { it.second }
+        val cancelIds = if (notificationOwner != null) {
+            owned.filter { it.second == notificationOwner }.map { it.first }
+        } else {
+            owned.map { it.first }
         }
         val cancel = PendingIntent.getService(
             this,
             CANCEL_REQUEST_CODE,
-            Intent(this, DownloadsService::class.java).setAction(ACTION_CANCEL_ALL),
+            Intent(this, DownloadsService::class.java)
+                .setAction(ACTION_CANCEL_ALL)
+                .putExtra(EXTRA_CANCEL_PROFILE_ID, notificationOwner)
+                .putExtra(EXTRA_CANCEL_DOWNLOAD_IDS, cancelIds.toTypedArray()),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         return NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
@@ -122,6 +147,7 @@ class DownloadsService : DownloadService(
             .setProgress(100, percent ?: 0, percent == null)
             .setOngoing(true)
             .setShowWhen(false)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .addAction(0, "Cancel", cancel)
             .build()
     }
@@ -137,8 +163,21 @@ class DownloadsService : DownloadService(
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_CANCEL_ALL) {
             val manager = runCatching { getDownloadManager() }.getOrNull()
-            val running = runCatching { manager?.currentDownloads.orEmpty() }
+            val owningProfile = intent.getStringExtra(EXTRA_CANCEL_PROFILE_ID)
+            val scopedIds = intent.getStringArrayExtra(EXTRA_CANCEL_DOWNLOAD_IDS)?.toSet()
+            val current = runCatching { manager?.currentDownloads.orEmpty() }
                 .getOrDefault(emptyList())
+            val running = if (scopedIds != null) {
+                current.filter { it.request.id in scopedIds }
+            } else {
+                // An older pending intent carries no scope. Never fall back to
+                // "every profile": only ids whose owning store is the named
+                // profile may be removed.
+                current.filter { download ->
+                    owningProfile != null &&
+                        DownloadsStore.locate(this, download.request.id)?.profileId == owningProfile
+                }
+            }
             running.forEach { download ->
                 runCatching {
                     DownloadService.sendRemoveDownload(
@@ -148,6 +187,11 @@ class DownloadsService : DownloadService(
                         false
                     )
                 }.onFailure { Log.w(TAG, "cancel ${download.request.id} failed: ${it.message}") }
+                DownloadsManager.purgeCancelledNotificationRecord(
+                    this,
+                    download.request.id,
+                    owningProfile
+                )
             }
             Log.i(TAG, "notification cancel removed ${running.size} downloads")
             return START_NOT_STICKY
@@ -210,11 +254,15 @@ class DownloadsService : DownloadService(
 
         private const val TAG = "DOWNLOADS"
 
-        /** The notification's Cancel action: remove everything, partials included. */
+        /** The notification's Cancel action: removes this notification's own downloads. */
         private const val ACTION_CANCEL_ALL =
             "com.kennyb1201.kbstream.action.CANCEL_ALL_DOWNLOADS"
 
+        private const val WAITING_FOR_WIFI = "Waiting for Wi-Fi"
+
         private const val CANCEL_REQUEST_CODE = 4302
+        private const val EXTRA_CANCEL_PROFILE_ID = "cancel_profile_id"
+        private const val EXTRA_CANCEL_DOWNLOAD_IDS = "cancel_download_ids"
 
         /**
          * The budget notice's own id, beside the progress notification's so the
@@ -231,5 +279,29 @@ class DownloadsService : DownloadService(
 
         /** One channel for downloads, beside NotificationCenter's three. */
         const val NOTIFICATION_CHANNEL_ID = "downloads"
+    }
+}
+
+/**
+ * Pure notification-title policy for A5: a single running title is named only
+ * while the active profile is the owning profile and is not a kids profile.
+ * Multiple running downloads are counted, never titled; a single download whose
+ * title must stay private is generic "Downloading".
+ */
+internal object DownloadNotificationPolicy {
+    fun title(
+        runningCount: Int,
+        firstTitle: String?,
+        owningProfileId: String?,
+        activeProfileId: String?,
+        activeProfileIsKids: Boolean
+    ): String = when {
+        runningCount > 1 -> "Downloading $runningCount items"
+        runningCount == 1 &&
+            firstTitle != null &&
+            owningProfileId == activeProfileId &&
+            !activeProfileIsKids -> "Downloading $firstTitle"
+        runningCount == 1 -> "Downloading"
+        else -> "Downloads"
     }
 }
