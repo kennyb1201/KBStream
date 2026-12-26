@@ -387,7 +387,10 @@ fun rememberPosterCardMenuActions(
         callers.keys
     ) {
         val liveCallers = latestCallers.value.keys.associateWith { key ->
-            { latestCallers.value[key]?.invoke() }
+            {
+                val action = latestCallers.value[key]
+                if (action != null) action() else Unit
+            }
         }
         posterCardMenuActions(
             context = context,

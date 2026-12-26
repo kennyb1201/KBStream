@@ -23,7 +23,7 @@ data class PlayerPanelPersonScope(
 )
 
 /** One ranked known-for candidate, kept with its id so any current title can be excluded. */
-internal data class PlayerPanelKnownForCandidate(
+data class PlayerPanelKnownForCandidate(
     val tmdbId: Int,
     val title: String
 )
