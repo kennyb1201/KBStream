@@ -264,6 +264,19 @@ internal fun carryUpNextDisplayFields(
             }
         }
 
+    // Counts are a pair: a donor holding only watched or only total is not an
+    // answer (the same rule as carryClusterEpisodeCounts). A winner with its
+    // own complete pair keeps it.
+    val winnerHasCounts =
+        (winner.episodesWatched ?: 0) > 0 && (winner.episodesTotal ?: 0) > 0
+    val countDonor = if (winnerHasCounts) {
+        null
+    } else {
+        episodeDonors.firstOrNull { donor ->
+            (donor.episodesWatched ?: 0) > 0 && (donor.episodesTotal ?: 0) > 0
+        }
+    }
+
     val title =
         if (
             winner.title.isBlank() ||
@@ -303,14 +316,10 @@ internal fun carryUpNextDisplayFields(
             },
         imdbRating =
             positiveDouble(winner.imdbRating, episodeDonors) { it.imdbRating },
-        episodesWatched =
-            positiveInt(winner.episodesWatched, episodeDonors) { it.episodesWatched },
-        episodesTotal =
-            positiveInt(winner.episodesTotal, episodeDonors) { it.episodesTotal },
+        episodesWatched = countDonor?.episodesWatched ?: winner.episodesWatched,
+        episodesTotal = countDonor?.episodesTotal ?: winner.episodesTotal,
         episodesRemaining =
-            positiveInt(winner.episodesRemaining, episodeDonors) {
-                it.episodesRemaining
-            },
+            countDonor?.episodesRemaining ?: winner.episodesRemaining,
         tmdbId = positiveInt(winner.tmdbId, donors) { it.tmdbId },
         nextEpisodeAir =
             winner.nextEpisodeAir

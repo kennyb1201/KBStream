@@ -1512,33 +1512,41 @@ object DownloadsManager {
     /** Removes every cached key of one record, or only its exact legacy key. */
     private fun removeCachedDownload(record: DownloadRecord) {
         val downloadCache = cache ?: return
-        runCatching {
+        val keys = runCatching {
             if (record.cacheNamespace.isNotBlank()) {
-                downloadCache.keys
-                    .filter { DownloadCacheKeys.belongsTo(record, it) }
-                    .forEach { key -> downloadCache.removeResource(key) }
+                downloadCache.keys.filter { DownloadCacheKeys.belongsTo(record, it) }
             } else {
-                val key = DownloadCacheKeys.baseKey(record)
-                if (key.isNotBlank()) downloadCache.removeResource(key)
+                listOf(DownloadCacheKeys.baseKey(record)).filter { it.isNotBlank() }
             }
-        }.onFailure { Log.w(TAG, "cache cleanup failed: ${it.message}") }
+        }.getOrDefault(emptyList())
+        removeCachedKeys(downloadCache, keys)
     }
 
     /** Removes cached keys for a DownloadRequest (namespaced or legacy). */
     private fun removeCachedRequest(request: DownloadRequest) {
         val downloadCache = cache ?: return
-        runCatching {
+        val keys = runCatching {
             val namespace = DownloadCacheKeys.requestNamespace(request)
             if (namespace != null) {
-                downloadCache.keys
-                    .filter { it.startsWith(namespace) }
-                    .forEach { key -> downloadCache.removeResource(key) }
+                downloadCache.keys.filter { it.startsWith(namespace) }
             } else {
                 val key = request.customCacheKey?.takeIf { it.isNotBlank() }
                     ?: request.uri.toString()
-                if (key.isNotBlank()) downloadCache.removeResource(key)
+                listOf(key).filter { it.isNotBlank() }
             }
-        }.onFailure { Log.w(TAG, "cache cleanup failed: ${it.message}") }
+        }.getOrDefault(emptyList())
+        removeCachedKeys(downloadCache, keys)
+    }
+
+    /** Media3's Cache.removeResource is worker-thread annotated. */
+    private fun removeCachedKeys(downloadCache: SimpleCache, keys: List<String>) {
+        if (keys.isEmpty()) return
+        scope.launch {
+            keys.forEach { key ->
+                runCatching { downloadCache.removeResource(key) }
+                    .onFailure { Log.w(TAG, "cache cleanup failed: ${it.message}") }
+            }
+        }
     }
 
     /**
