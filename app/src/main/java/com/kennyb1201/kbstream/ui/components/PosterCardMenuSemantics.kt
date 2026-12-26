@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.ui.components
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.library.HiddenTitles
@@ -251,22 +252,54 @@ fun rememberPosterCardMenuActions(
         },
         reminderOn = reminderOn
     )
-    return posterCardMenuActions(
-        context = context,
-        labels = labels,
-        spec = spec,
-        host = host,
-        feedback = feedback,
-        libraryTarget = libraryTarget,
-        hideTarget = hideTarget,
-        onClick = onClick,
-        onPlayManually = onPlayManually,
-        onPlayFromBeginning = onPlayFromBeginning,
-        onWatched = onWatched,
-        onHide = onHide,
-        onBeforeHide = onBeforeHide,
-        onAfterHide = onAfterHide
-    )
+    // Actor Batch G2: the action list is remembered by the tile's identity and
+    // menu state; callback lambdas are read through rememberUpdatedState so a
+    // recomposition neither rebuilds the list nor pins stale handlers.
+    val latestOnClick = rememberUpdatedState(onClick)
+    val latestOnPlayManually = rememberUpdatedState(onPlayManually)
+    val latestOnPlayFromBeginning = rememberUpdatedState(onPlayFromBeginning)
+    val latestOnWatched = rememberUpdatedState(onWatched)
+    val latestOnHide = rememberUpdatedState(onHide)
+    val latestOnBeforeHide = rememberUpdatedState(onBeforeHide)
+    val latestOnAfterHide = rememberUpdatedState(onAfterHide)
+    return remember(
+        context,
+        labels,
+        spec,
+        host,
+        feedback,
+        libraryTarget,
+        hideTarget
+    ) {
+        posterCardMenuActions(
+            context = context,
+            labels = labels,
+            spec = spec,
+            host = host,
+            feedback = feedback,
+            libraryTarget = libraryTarget,
+            hideTarget = hideTarget,
+            onClick = { latestOnClick.value() },
+            onPlayManually = latestOnPlayManually.value?.let {
+                { latestOnPlayManually.value?.invoke() }
+            },
+            onPlayFromBeginning = latestOnPlayFromBeginning.value?.let {
+                { latestOnPlayFromBeginning.value?.invoke() }
+            },
+            onWatched = latestOnWatched.value?.let {
+                { latestOnWatched.value?.invoke() }
+            },
+            onHide = latestOnHide.value?.let {
+                { latestOnHide.value?.invoke() }
+            },
+            onBeforeHide = latestOnBeforeHide.value?.let {
+                { latestOnBeforeHide.value?.invoke() }
+            },
+            onAfterHide = latestOnAfterHide.value?.let {
+                { latestOnAfterHide.value?.invoke() }
+            }
+        )
+    }
 }
 
 /** Title-target overload for grid/rail cards that only carry title metadata. */
@@ -333,21 +366,57 @@ fun rememberPosterCardMenuActions(
         reminderOn = reminderOn,
         callerRows = callerRows
     )
-    return posterCardMenuActions(
-        context = context,
-        labels = labels,
-        spec = spec,
-        host = host,
-        feedback = feedback,
-        libraryTarget = libraryTarget,
-        hideTarget = hide,
-        callers = callers,
-        onClick = onClick,
-        onPlayManually = onPlayManually,
-        onPlayFromBeginning = onPlayFromBeginning,
-        onWatched = onWatched,
-        onHide = onHide,
-        onBeforeHide = onBeforeHide,
-        onAfterHide = onAfterHide
-    )
+    // Actor Batch G2: remember the list by title identity/state; caller lambdas
+    // come through rememberUpdatedState so the remembered actions stay live.
+    val latestOnClick = rememberUpdatedState(onClick)
+    val latestOnPlayManually = rememberUpdatedState(onPlayManually)
+    val latestOnPlayFromBeginning = rememberUpdatedState(onPlayFromBeginning)
+    val latestOnWatched = rememberUpdatedState(onWatched)
+    val latestOnHide = rememberUpdatedState(onHide)
+    val latestOnBeforeHide = rememberUpdatedState(onBeforeHide)
+    val latestOnAfterHide = rememberUpdatedState(onAfterHide)
+    val latestCallers = rememberUpdatedState(callers)
+    return remember(
+        context,
+        labels,
+        spec,
+        host,
+        feedback,
+        libraryTarget,
+        hide,
+        callers.keys
+    ) {
+        val liveCallers = latestCallers.value.keys.associateWith { key ->
+            { latestCallers.value[key]?.invoke() }
+        }
+        posterCardMenuActions(
+            context = context,
+            labels = labels,
+            spec = spec,
+            host = host,
+            feedback = feedback,
+            libraryTarget = libraryTarget,
+            hideTarget = hide,
+            callers = liveCallers,
+            onClick = { latestOnClick.value() },
+            onPlayManually = latestOnPlayManually.value?.let {
+                { latestOnPlayManually.value?.invoke() }
+            },
+            onPlayFromBeginning = latestOnPlayFromBeginning.value?.let {
+                { latestOnPlayFromBeginning.value?.invoke() }
+            },
+            onWatched = latestOnWatched.value?.let {
+                { latestOnWatched.value?.invoke() }
+            },
+            onHide = latestOnHide.value?.let {
+                { latestOnHide.value?.invoke() }
+            },
+            onBeforeHide = latestOnBeforeHide.value?.let {
+                { latestOnBeforeHide.value?.invoke() }
+            },
+            onAfterHide = latestOnAfterHide.value?.let {
+                { latestOnAfterHide.value?.invoke() }
+            }
+        )
+    }
 }

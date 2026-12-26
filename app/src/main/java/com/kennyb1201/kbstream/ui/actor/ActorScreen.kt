@@ -35,6 +35,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,6 +96,7 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.metaLine
 import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
 import com.kennyb1201.kbstream.ui.components.KBSkeletonRailStack
+import com.kennyb1201.kbstream.ui.components.KBSpinner
 import com.kennyb1201.kbstream.ui.components.kbHeading
 import com.kennyb1201.kbstream.ui.components.RailCardLandingSpec
 import com.kennyb1201.kbstream.ui.mobile.ActorScreenMobile
@@ -158,6 +160,7 @@ import com.kennyb1201.kbstream.ui.theme.KBScreenEdge
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.async
@@ -192,7 +195,7 @@ enum class ActorEntryRole {
  * One television screenful. More would spend TMDB requests on cards the viewer
  * may never reach; fewer would leave the first swipe still resolving.
  */
-private const val ACTOR_ART_PREWARM_COUNT = 12
+internal const val ACTOR_ART_PREWARM_COUNT = 12
 
 /**
  * The Actor page's own key, the only place it is spelled out (see
@@ -570,6 +573,12 @@ fun ActorScreen(
     var pendingHideAnnouncement by remember(actorId) {
         mutableStateOf<String?>(null)
     }
+    var pendingCreditId by remember(actorId) {
+        mutableStateOf<String?>(null)
+    }
+    val creditTapGate = remember(actorId) { ActorCreditTapGate() }
+    val actorLoadFailedLabel = stringResource(R.string.actor_load_failed)
+    val latestCreditTapFailure = rememberUpdatedState(actorLoadFailedLabel)
 
     fun announce(text: String) {
         if (text.isBlank()) return
@@ -601,6 +610,9 @@ fun ActorScreen(
     }
     DisposableEffect(Unit) {
         onDispose { UiFrameTrace.noteGlideActive(false, label = "actor-glide") }
+    }
+    DisposableEffect(actorId) {
+        onDispose { viewModel.cancelResolutionBatch(actorId) }
     }
 
     fun finishCreditHide() {
@@ -1756,6 +1768,10 @@ fun ActorScreen(
                                         partialWatchedKeys = partialWatchedKeys,
                                         viewModel = viewModel,
                                         onNavigateDetail = onNavigateDetail,
+                                        pendingCreditId = pendingCreditId,
+                                        onCreditPending = { pendingCreditId = it },
+                                        onCreditTapFailure = { announce(latestCreditTapFailure.value) },
+                                        creditTapGate = creditTapGate,
                                         onOpenPosterMenu = { credit, requester, target ->
                                             lastCreditFocusRequester = requester
                                             lastCreditDescription = actorCreditContentDescription(p.name, credit)
@@ -1815,6 +1831,10 @@ fun ActorScreen(
                                         partialWatchedKeys = partialWatchedKeys,
                                         viewModel = viewModel,
                                         onNavigateDetail = onNavigateDetail,
+                                        pendingCreditId = pendingCreditId,
+                                        onCreditPending = { pendingCreditId = it },
+                                        onCreditTapFailure = { announce(latestCreditTapFailure.value) },
+                                        creditTapGate = creditTapGate,
                                         onOpenPosterMenu = { credit, requester, target ->
                                             lastCreditFocusRequester = requester
                                             lastCreditDescription = actorCreditContentDescription(p.name, credit)
@@ -1881,6 +1901,10 @@ fun ActorScreen(
                                         partialWatchedKeys = partialWatchedKeys,
                                         viewModel = viewModel,
                                         onNavigateDetail = onNavigateDetail,
+                                        pendingCreditId = pendingCreditId,
+                                        onCreditPending = { pendingCreditId = it },
+                                        onCreditTapFailure = { announce(latestCreditTapFailure.value) },
+                                        creditTapGate = creditTapGate,
                                         onOpenPosterMenu = { credit, requester, target ->
                                             lastCreditFocusRequester = requester
                                             lastCreditDescription = actorCreditContentDescription(p.name, credit)
@@ -2188,6 +2212,10 @@ private fun ActorCreditRail(
     partialWatchedKeys: Set<String>,
     viewModel: ActorViewModel,
     onNavigateDetail: (String, String) -> Unit,
+    pendingCreditId: String?,
+    onCreditPending: (String?) -> Unit,
+    onCreditTapFailure: () -> Unit,
+    creditTapGate: ActorCreditTapGate,
     onOpenPosterMenu: (TmdbPersonCredit, FocusRequester, BrowseReturnTarget) -> Unit,
     onArmCreditHide: (BrowseReturnTarget?) -> Unit,
     onFinishCreditHide: () -> Unit,
@@ -2412,7 +2440,7 @@ private fun ActorCreditRail(
 
             // Both id flavors this credit can be watched under: the resolved
             // IMDB one, then its own raw `tmdb:<n>` id, which is the one a
-            // credit past the `.take(60)` resolution cap still has (see
+            // credit past the bounded resolution batch still has (see
             // [WatchedStatusKeys]). The checkmark wins over the eye.
             //
             // The type is derived per credit rather than taken from the rail:
@@ -2438,14 +2466,28 @@ private fun ActorCreditRail(
                 )
             val actionMediaType = actorCreditMediaType(credit, creditType)
             val openDetail: () -> Unit = {
-                // Remember this card, so backing out of its Detail page
-                // reopens this rail ON it (see [BrowseReturnFocus]).
-                BrowseReturnFocus.record(target)
-                viewModel.resolveAndNavigate(
-                    credit.id,
-                    credit.mediaType ?: normalizedMediaType,
-                    onNavigateDetail
-                )
+                // Batch G5: one in-flight press per card; re-taps are ignored
+                // until navigation or honest failure re-enables the gate.
+                if (creditTapGate.begin(cardKey)) {
+                    onCreditPending(cardKey)
+                    // Remember this card, so backing out of its Detail page
+                    // reopens this rail ON it (see [BrowseReturnFocus]).
+                    BrowseReturnFocus.record(target)
+                    viewModel.resolveAndNavigate(
+                        credit.id,
+                        credit.mediaType ?: normalizedMediaType,
+                        { type, routeId ->
+                            onCreditPending(null)
+                            creditTapGate.finish()
+                            onNavigateDetail(type, routeId)
+                        },
+                        onFailure = {
+                            onCreditPending(null)
+                            creditTapGate.finish()
+                            onCreditTapFailure()
+                        }
+                    )
+                }
             }
             val toggleWatched: () -> Unit = {
                 if (creditWatched) {
@@ -2487,6 +2529,7 @@ private fun ActorCreditRail(
                 // landing; a third requester because the two above are taken by
                 // the entry and return landings.
                 railHeadFocusRequester = landingFocusRequester.takeIf { index == 0 },
+                pending = pendingCreditId == cardKey,
                 onCreditFocused = { onCreditFocused(cardKey) }
             )
         }
@@ -2515,13 +2558,20 @@ private fun ActorCreditCard(
     extraFocusRequester: FocusRequester? = null,
     /** The requester the page column's glide lands this rail's head card with. */
     railHeadFocusRequester: FocusRequester? = null,
+    pending: Boolean = false,
     onCreditFocused: (() -> Unit)? = null,
     isPartiallyWatched: Boolean = false
 ) {
     val posterSize = rememberPosterSize()
+    val density = LocalDensity.current
+    val landscape = rememberGlobalLandscape()
     // Landscape tiles are wider than the poster they replace, so the tile's own
     // container follows the shape the card is about to draw.
     val tileWidth = rememberPosterTileWidth(posterSize.width)
+    val requestWidthPx = with(density) { tileWidth.toPx() }.roundToInt()
+    val requestHeightPx = with(density) {
+        (if (landscape) landscapeTileHeight(posterSize.width) else posterSize.height).toPx()
+    }.roundToInt()
     // The tile's own focus drives the caption marquee below.
     var focused by remember { mutableStateOf(false) }
     Column(
@@ -2562,6 +2612,7 @@ private fun ActorCreditCard(
             onBeforeHide = onBeforeHide,
             onAfterHide = onAfterHide
         )
+        ActorCreditPendingOverlay(visible = pending) {
         GlobalPosterCard(
             posterUrl = remember(credit.posterPath) { credit.posterPath?.let { TmdbRepository.POSTER_BASE + it } },
             contentDescription = actorCreditContentDescription(personName, credit),
@@ -2572,6 +2623,8 @@ private fun ActorCreditCard(
             semanticsActions = menuActions,
             posterWidth = posterSize.width,
             posterHeight = posterSize.height,
+            requestWidthPx = requestWidthPx,
+            requestHeightPx = requestHeightPx,
             // A credit carries only a poster; the shared resolver fills in the
             // backdrop + clearlogo for the landscape shape.
             artId = credit.id.toString(),
@@ -2599,6 +2652,7 @@ private fun ActorCreditCard(
                     }
                 )
         )
+        }
 
         PosterCaptions(
             title = credit.title ?: credit.name,
@@ -2610,5 +2664,29 @@ private fun ActorCreditCard(
             // jobs already read as "Director · Writer".
             role = actorCreditCaption(credit)
         )
+    }
+}
+
+/**
+ * Actor Batch G5: the pending veil over a tapped credit tile. It paints while a
+ * slow IMDb resolution runs, then clears on navigation or honest failure.
+ */
+@Composable
+internal fun ActorCreditPendingOverlay(
+    visible: Boolean,
+    content: @Composable () -> Unit
+) {
+    Box {
+        content()
+        if (visible) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(KBVoid.copy(alpha = 0.55f)),
+                contentAlignment = Alignment.Center
+            ) {
+                KBSpinner(size = 24.dp, strokeWidth = 2.dp)
+            }
+        }
     }
 }

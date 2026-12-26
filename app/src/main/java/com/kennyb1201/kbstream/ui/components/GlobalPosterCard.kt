@@ -92,7 +92,10 @@ fun GlobalPosterCard(
      * "Grid keeps posters" behaviour - while the new global setting does.
      */
     semanticsActions: List<KBCustomAction> = emptyList(),
-    landscape: Boolean? = null
+    landscape: Boolean? = null,
+    /** Actor Batch G3: the tile's drawn box in pixels, when the caller knows it. */
+    requestWidthPx: Int = 0,
+    requestHeightPx: Int = 0
 ) {
     val context = LocalContext.current
     // The global switch is a SYNCED pref, so a change that arrives from the
@@ -153,6 +156,8 @@ fun GlobalPosterCard(
             onClick = onClick,
             onLongClick = onLongClick,
             semanticsActions = semanticsActions,
+            requestWidthPx = requestWidthPx,
+            requestHeightPx = requestHeightPx,
             modifier = modifier
                 .width(landscapeTileWidth(posterWidth))
                 .height(landscapeTileHeight(posterWidth))
@@ -162,7 +167,8 @@ fun GlobalPosterCard(
             posterUrl = imageOverridePosterUrl(
                 paths = overridePaths,
                 rawId = artId,
-                fallbackUrl = posterUrl
+                fallbackUrl = posterUrl,
+                requestWidthPx = requestWidthPx
             ),
             contentDescription = contentDescription,
             isWatched = isWatched,
@@ -171,6 +177,8 @@ fun GlobalPosterCard(
             onLongClick = onLongClick,
             onPosterError = onPosterError,
             semanticsActions = semanticsActions,
+            requestWidthPx = requestWidthPx,
+            requestHeightPx = requestHeightPx,
             modifier = modifier
                 .width(posterWidth)
                 .height(posterHeight)

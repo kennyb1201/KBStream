@@ -438,6 +438,9 @@ data class TmdbPersonCredit(
     val title: String? = null,
     val name: String? = null,
     @Json(name = "poster_path") val posterPath: String? = null,
+    // Actor Batch G4: person credits already carry the backdrop path, so the
+    // Actor header no longer needs a serial detail fetch to paint its still.
+    @Json(name = "backdrop_path") val backdropPath: String? = null,
     @Json(name = "media_type") val mediaType: String? = null,
     val character: String? = null,
     val job: String? = null,

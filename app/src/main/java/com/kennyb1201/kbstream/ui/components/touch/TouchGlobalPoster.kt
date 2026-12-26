@@ -154,7 +154,10 @@ fun TouchGlobalPosterTile(
     onPosterError: ((Throwable?) -> Unit)? = null,
     /** Override for a surface with its own rule; null asks the global pref. */
     semanticsActions: List<KBCustomAction> = emptyList(),
-    landscape: Boolean? = null
+    landscape: Boolean? = null,
+    /** Actor Batch G3: the tile's drawn box in pixels, when the caller knows it. */
+    requestWidthPx: Int = 0,
+    requestHeightPx: Int = 0
 ) {
     val context = LocalContext.current
     val syncedRevision = posterTileRevision()
@@ -199,7 +202,8 @@ fun TouchGlobalPosterTile(
             posterUrl = imageOverridePosterUrl(
                 paths = overridePaths,
                 rawId = artId,
-                fallbackUrl = posterUrl
+                fallbackUrl = posterUrl,
+                requestWidthPx = requestWidthPx
             ),
             contentDescription = contentDescription,
             isWatched = isWatched,

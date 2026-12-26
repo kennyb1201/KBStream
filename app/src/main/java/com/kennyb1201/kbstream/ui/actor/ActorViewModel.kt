@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kennyb1201.kbstream.data.crew.ACTOR_CREW_JOB_ORDER
 import com.kennyb1201.kbstream.data.crew.canonicalFilmographyCrewJob
+import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.data.tmdb.TmdbLanguage
@@ -17,6 +18,7 @@ import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
 import com.kennyb1201.kbstream.data.watched.WatchedStatusRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The words that demote a TV credit as a talk/variety appearance, matched on
@@ -41,6 +44,17 @@ import kotlinx.coroutines.sync.withPermit
  * "guest" is deliberately absent: a dramatic role credited as "Guest" is
  * acting work, not a talk-show cameo.
  */
+/**
+ * Actor Batch G: the longest a credit tap waits on the IMDb-id resolution
+ * leg before navigating by the TMDB id Detail can resolve itself. Pending
+ * state paints while this runs, and the cap keeps a dead network from leaving
+ * a tapped card looking inert.
+ */
+internal const val ACTOR_NAVIGATE_RESOLVE_CAP_MS = 4_000L
+
+/** Actor Batch G4: how many credits one badge-resolution pass may resolve. */
+internal const val ACTOR_RESOLVE_BATCH_CAP = 60
+
 private val TALK_VARIETY_KEYWORDS: Regex = Regex(
     "\\b(" +
         listOf(
@@ -95,8 +109,13 @@ class ActorViewModel @Inject constructor(
     val loadIdentity: StateFlow<ActorLoadIdentity?> = _loadIdentity.asStateFlow()
 
     private var loadJob: Job? = null
+    private var resolveJob: Job? = null
     private var loadInFlight = false
     private var loadGenerationIdentity: ActorLoadIdentity? = null
+    private var castSortedSource: TmdbPersonDetail? = null
+    private var castSortedCache: List<TmdbPersonCredit> = emptyList()
+    private var crewSortedSource: TmdbPersonDetail? = null
+    private var crewSortedCache: List<TmdbPersonCredit> = emptyList()
 
     private val _topWorkBackdropUrl = MutableStateFlow<String?>(null)
     val topWorkBackdropUrl: StateFlow<String?> = _topWorkBackdropUrl.asStateFlow()
@@ -114,7 +133,6 @@ class ActorViewModel @Inject constructor(
     private val _headerBackdropCreditKey = MutableStateFlow<String?>(null)
     val headerBackdropCreditKey: StateFlow<String?> = _headerBackdropCreditKey.asStateFlow()
     private var headerBackdropKey: String? = null
-    private var headerBackdropJob: Job? = null
 
     val watchedKeys: StateFlow<Set<String>> = combine(
         _person,
@@ -232,7 +250,8 @@ class ActorViewModel @Inject constructor(
         loadInFlight = true
         _loadIdentity.value = identity
         loadJob?.cancel()
-        headerBackdropJob?.cancel()
+        resolveJob?.cancel()
+        resolveJob = null
         headerBackdropKey = null
         _headerBackdropCreditKey.value = null
         _headerBackdropUrl.value = null
@@ -288,7 +307,7 @@ class ActorViewModel @Inject constructor(
 
             if (ownsPage(generation) && identity == currentLoadIdentity(personId)) {
                 _person.value?.let { loadedPerson ->
-                    launch {
+                    resolveJob = launch {
                         resolveAndPreloadWatched(loadedPerson, generation)
                     }
                     launch {
@@ -309,7 +328,6 @@ class ActorViewModel @Inject constructor(
         }.orEmpty()
         if (key == headerBackdropKey) return
         headerBackdropKey = key
-        headerBackdropJob?.cancel()
         _headerBackdropUrl.value = null
         if (credit == null || key.isBlank()) {
             _headerBackdropCreditKey.value = null
@@ -318,17 +336,26 @@ class ActorViewModel @Inject constructor(
         _headerBackdropCreditKey.value = key
         val normalizedType = normalizeMediaType(credit.mediaType)
         if (normalizedType == null) return
-        val identity = loadIdentity.value
-        val creditId = credit.id
-        headerBackdropJob = viewModelScope.launch {
-            val detail = runCatchingCancellable {
-                tmdbRepository.getDetailByTmdbId(creditId, normalizedType)
-            }.getOrNull()
-            if (loadIdentity.value != identity || headerBackdropKey != key) return@launch
-            _headerBackdropUrl.value = detail?.backdropPath
-                ?.takeIf { it.isNotBlank() }
-                ?.let { TmdbRepository.BACKDROP_BASE + it }
+        // Batch G4: the person credit payload already carries backdrop_path; no
+        // serial detail fetch is needed just to paint the header still.
+        _headerBackdropUrl.value = credit.backdropPath
+            ?.takeIf { it.isNotBlank() }
+            ?.let { TmdbRepository.BACKDROP_BASE + it }
+    }
+
+    /**
+     * Actor Batch G4: a page exit or profile switch cancels the stale badge
+     * resolution batch so its remaining requests stop instead of running on
+     * under the next page.
+     */
+    fun cancelResolutionBatch(actorId: Int) {
+        if (loadGenerationIdentity?.actorId != actorId) return
+        val job = resolveJob ?: return
+        if (job.isActive) {
+            Log.d("ACTOR_WATCHED", "cancelling resolve batch for personId=$actorId")
+            job.cancel()
         }
+        resolveJob = null
     }
 
     /** Whether [generation] still owns the page - see [loadGeneration]. */
@@ -366,18 +393,23 @@ class ActorViewModel @Inject constructor(
             return
         }
 
-        val detail = runCatchingCancellable {
-            tmdbRepository.getDetailByTmdbId(topCredit.id, normalizedType)
-        }.getOrNull()
-
+        // Batch G4: the backdrop is already on the person credit payload; one
+        // serial detail fetch per page open was the cost being removed.
         if (!ownsIdentity(generation, personId)) return
-        _topWorkBackdropUrl.value = detail?.backdropPath
+        _topWorkBackdropUrl.value = topCredit.backdropPath
             ?.takeIf { it.isNotBlank() }
             ?.let { TmdbRepository.BACKDROP_BASE + it }
     }
 
-    fun sortedCredits(person: TmdbPersonDetail?): List<TmdbPersonCredit> =
-        sortedCastFilmography(person?.combinedCredits?.cast.orEmpty())
+    @Synchronized
+    fun sortedCredits(person: TmdbPersonDetail?): List<TmdbPersonCredit> {
+        if (person == null) return emptyList()
+        if (person === castSortedSource) return castSortedCache
+        return sortedCastFilmography(person.combinedCredits?.cast.orEmpty()).also { credits ->
+            castSortedSource = person
+            castSortedCache = credits
+        }
+    }
 
     /**
      * The person's DIRECTING and WRITING credits, sorted by the same rule as
@@ -389,8 +421,15 @@ class ActorViewModel @Inject constructor(
      * director with no acting credits - so the page hid the very work the
      * viewer tapped to see.
      */
-    fun sortedCrewCredits(person: TmdbPersonDetail?): List<TmdbPersonCredit> =
-        sortedCrewFilmography(person?.combinedCredits?.crew.orEmpty())
+    @Synchronized
+    fun sortedCrewCredits(person: TmdbPersonDetail?): List<TmdbPersonCredit> {
+        if (person == null) return emptyList()
+        if (person === crewSortedSource) return crewSortedCache
+        return sortedCrewFilmography(person.combinedCredits?.crew.orEmpty()).also { credits ->
+            crewSortedSource = person
+            crewSortedCache = credits
+        }
+    }
 
     /**
      * Every credit this page draws, cast and crew, in one list: the badge sets
@@ -437,9 +476,10 @@ class ActorViewModel @Inject constructor(
      */
     private suspend fun resolveAndPreloadWatched(person: TmdbPersonDetail, generation: Int) {
         val personId = loadGenerationIdentity?.actorId ?: -1
+        var batchSize = 0
         try {
             // The badge preload first, and UNCAPPED: every credit's own
-            // `tmdb:<n>` flavor, over the whole list rather than the `.take(60)`
+            // `tmdb:<n>` flavor, over the whole list rather than the bounded
             // resolution batch below. It costs local DB plus the already-cached
             // Simkl snapshot - no network - and it is what lets a credit past
             // the cap, or one whose resolution comes back null, badge at all.
@@ -452,28 +492,36 @@ class ActorViewModel @Inject constructor(
                 .distinct()
             watchedStatusRepository.preload(tmdbPairs)
 
-            val cast = drawnCredits(person)
-                .mapNotNull { credit ->
-                    val mediaType = normalizeMediaType(credit.mediaType) ?: return@mapNotNull null
-                    credit to mediaType
-                }
-                .take(60)
+            val hiddenKeys = HiddenTitles.keys(getApplication<Application>())
+            val batchResult = buildActorResolveBatch(
+                cast = sortedCredits(person),
+                crew = sortedCrewCredits(person),
+                hiddenTitleKeys = hiddenKeys
+            )
+            val batch = batchResult.credits
+            batchSize = batch.size
+            Log.d(
+                "ACTOR_WATCHED",
+                "resolve batch start personId=$personId credits=$batchSize " +
+                    "hiddenSkipped=${batchResult.skippedHidden} " +
+                    "duplicateSkipped=${batchResult.skippedDuplicate}"
+            )
 
-            if (cast.isEmpty()) {
+            if (batch.isEmpty()) {
                 if (ownsIdentity(generation, personId)) _resolvedCreditIds.value = emptyMap()
                 Log.d("ACTOR_WATCHED", "no actor credits eligible for watched preload")
                 return
             }
 
             val resolvedPairs = supervisorScope {
-                cast.map { (credit, mediaType) ->
+                batch.map { item ->
                     async {
                         val imdbId = runCatchingCancellable {
                             imdbResolveSemaphore.withPermit {
-                                tmdbRepository.resolveImdbId(credit.id, mediaType)
+                                tmdbRepository.resolveImdbId(item.credit.id, item.mediaType)
                             }
                         }.getOrNull()
-                        Triple(credit, mediaType, imdbId)
+                        Triple(item.credit, item.mediaType, imdbId)
                     }
                 }.map { it.await() }
             }
@@ -500,12 +548,15 @@ class ActorViewModel @Inject constructor(
 
             Log.d(
                 "ACTOR_WATCHED",
-                "resolveAndPreloadWatched done, credits=${cast.size}, resolved=${preloadItems.size}"
+                "resolveAndPreloadWatched done, credits=${batch.size}, resolved=${preloadItems.size}"
             )
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             // Cancellation is not a failure: rethrow so the scope that was
-            // canceled stops here instead of logging it and clearing state as
-            // if the work had simply failed.
+            // canceled stops here; the count is the exit diagnostics evidence.
+            Log.d(
+                "ACTOR_WATCHED",
+                "resolve batch cancelled personId=$personId credits=$batchSize"
+            )
             throw e
         } catch (e: Exception) {
             // Cleared only for the page that owns the state: a stale failure must
@@ -518,22 +569,37 @@ class ActorViewModel @Inject constructor(
     fun resolveAndNavigate(
         tmdbId: Int,
         mediaType: String,
-        onNavigateDetail: (String, String) -> Unit
+        onNavigateDetail: (String, String) -> Unit,
+        resolveCapMs: Long = ACTOR_NAVIGATE_RESOLVE_CAP_MS,
+        onFailure: (() -> Unit)? = null
     ) {
         viewModelScope.launch {
-            val normalizedType = normalizeMediaType(mediaType) ?: return@launch
-            val imdbId = _resolvedCreditIds.value[creditLookupKey(tmdbId, normalizedType)]
-                ?: runCatchingCancellable {
-                    tmdbRepository.resolveImdbId(tmdbId, normalizedType)
-                }.getOrNull()
+            try {
+                val normalizedType = normalizeMediaType(mediaType)
+                if (normalizedType == null) {
+                    onFailure?.invoke()
+                    return@launch
+                }
+                val imdbId = _resolvedCreditIds.value[creditLookupKey(tmdbId, normalizedType)]
+                    ?: withTimeoutOrNull(resolveCapMs) {
+                        runCatchingCancellable {
+                            tmdbRepository.resolveImdbId(tmdbId, normalizedType)
+                        }.getOrNull()
+                    }
 
-            // The Detail route resolves a TMDB id itself (see
-            // TmdbRepository.fetchEnrichedMeta), so a credit TMDB has no IMDb id
-            // for - or one whose resolution failed offline - still opens its
-            // page instead of dying silently on the press.
-            val routeId = imdbId?.takeIf { it.isNotBlank() }
-                ?: WatchedStatusKeys.tmdbKeyId(tmdbId)
-            onNavigateDetail(normalizedType, routeId)
+                // The Detail route resolves a TMDB id itself (see
+                // TmdbRepository.fetchEnrichedMeta), so a credit TMDB has no IMDb id
+                // for - or one whose resolution failed offline - still opens its
+                // page instead of dying silently on the press.
+                val routeId = imdbId?.takeIf { it.isNotBlank() }
+                    ?: WatchedStatusKeys.tmdbKeyId(tmdbId)
+                onNavigateDetail(normalizedType, routeId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("ACTOR_NAVIGATE", "resolveAndNavigate failed tmdb=$tmdbId", e)
+                onFailure?.invoke()
+            }
         }
     }
 
@@ -730,6 +796,143 @@ internal enum class ActorFilmographySort {
 }
 
 /**
+ * Actor Batch G1: one sort per (payload, sort). The phone derives its whole
+ * grid off the main thread through this memo, so recomposition and filter
+ * changes reuse the sorted list instead of walking the filmography again.
+ */
+internal class ActorFilmographySortMemo {
+    private var source: List<TmdbPersonCredit>? = null
+    private var sort: ActorFilmographySort? = null
+    private var cached: List<TmdbPersonCredit>? = null
+
+    /** Sort passes actually run - the count a test pins against recomposition. */
+    var sortPasses: Int = 0
+        private set
+
+    @Synchronized
+    fun sorted(
+        credits: List<TmdbPersonCredit>,
+        sort: ActorFilmographySort
+    ): List<TmdbPersonCredit> {
+        val previous = cached
+        if (previous != null && source === credits && this.sort == sort) return previous
+        sortPasses += 1
+        return actorSortedFilmography(credits, sort).also { result ->
+            source = credits
+            this.sort = sort
+            cached = result
+        }
+    }
+}
+
+/** Actor Batch G1: the phone grid's one off-main snapshot. */
+internal data class ActorPhoneFilmography(
+    val movies: List<TmdbPersonCredit>,
+    val tvShows: List<TmdbPersonCredit>,
+    val crew: List<TmdbPersonCredit>,
+    val visibleTopWork: TmdbPersonCredit?
+) {
+    val isEmpty: Boolean get() = movies.isEmpty() && tvShows.isEmpty() && crew.isEmpty()
+}
+
+/** Actor Batch G4: one credit queued for the bounded IMDb resolution pass. */
+internal data class ActorResolveCredit(
+    val credit: TmdbPersonCredit,
+    val mediaType: String
+)
+
+/** Actor Batch G4: the fair batch plus the slot-waste counts for diagnostics. */
+internal data class ActorResolveBatchResult(
+    val credits: List<ActorResolveCredit>,
+    val skippedHidden: Int,
+    val skippedDuplicate: Int
+)
+
+/**
+ * Actor Batch G4: interleave cast and crew under one resolution budget so a
+ * crew-heavy or prolific-cast page no longer starves one rail; hidden and
+ * duplicate titles never consume a slot.
+ */
+internal fun buildActorResolveBatch(
+    cast: List<TmdbPersonCredit>,
+    crew: List<TmdbPersonCredit>,
+    hiddenTitleKeys: Set<String> = emptySet(),
+    cap: Int = ACTOR_RESOLVE_BATCH_CAP
+): ActorResolveBatchResult {
+    if (cap <= 0) return ActorResolveBatchResult(emptyList(), 0, 0)
+    val out = ArrayList<ActorResolveCredit>(cap)
+    val seen = HashSet<String>()
+    var skippedHidden = 0
+    var skippedDuplicate = 0
+
+    fun accept(credit: TmdbPersonCredit): ActorResolveCredit? {
+        val mediaType = when (credit.mediaType?.trim()?.lowercase()) {
+            "movie" -> "movie"
+            "tv", "series", "show" -> "series"
+            else -> return null
+        }
+        if (credit.id <= 0) return null
+        val year = (credit.releaseDate ?: credit.firstAirDate)
+            ?.trim()
+            ?.take(4)
+            ?.toIntOrNull()
+        if (HiddenTitles.hides(
+                hiddenTitleKeys,
+                mediaType,
+                credit.title ?: credit.name,
+                year,
+                credit.id.toString()
+            )
+        ) {
+            skippedHidden += 1
+            return null
+        }
+        val key = "$mediaType:${credit.id}"
+        if (!seen.add(key)) {
+            skippedDuplicate += 1
+            return null
+        }
+        return ActorResolveCredit(credit, mediaType)
+    }
+
+    var castIndex = 0
+    var crewIndex = 0
+    while (out.size < cap && (castIndex < cast.size || crewIndex < crew.size)) {
+        if (castIndex < cast.size) {
+            accept(cast[castIndex++])?.let(out::add)
+        }
+        if (out.size >= cap) break
+        if (crewIndex < crew.size) {
+            accept(crew[crewIndex++])?.let(out::add)
+        }
+    }
+    return ActorResolveBatchResult(out, skippedHidden, skippedDuplicate)
+}
+
+/**
+ * Actor Batch G5: one in-flight credit tap. A second tap is ignored until the
+ * first resolves into navigation or fails, then the gate re-enables.
+ */
+internal class ActorCreditTapGate {
+    private var pendingKey: String? = null
+
+    @Synchronized
+    fun begin(key: String): Boolean {
+        if (pendingKey != null) return false
+        pendingKey = key
+        return true
+    }
+
+    @Synchronized
+    fun finish() {
+        pendingKey = null
+    }
+
+    @Synchronized
+    fun pendingKey(): String? = pendingKey
+}
+
+/**
  * Session-scoped per profile: an in-memory choice for this process only, keyed
  * by the active profile so one profile's sort never flips another's page. It
  * is deliberately not persisted (a new session starts at DEFAULT).
@@ -794,6 +997,47 @@ internal fun filmographyRanking(): Comparator<TmdbPersonCredit> =
         // order TMDB happened to deliver the payload in.
         .thenBy { it.character.orEmpty() }
 
+private data class ActorRankKey(
+    val credit: TmdbPersonCredit,
+    val score: Int,
+    val votes: Int,
+    val popularity: Double,
+    val average: Double,
+    val date: String,
+    val title: String,
+    val character: String
+)
+
+private val ACTOR_RANK_KEY_COMPARATOR: Comparator<ActorRankKey> =
+    compareByDescending<ActorRankKey> { it.score }
+        .thenByDescending { it.votes }
+        .thenByDescending { it.popularity }
+        .thenByDescending { it.average }
+        .thenByDescending { it.date }
+        .thenBy { it.title }
+        .thenBy { it.character }
+
+/** Computes the expensive rank score/title once per credit, not per comparison. */
+private fun List<TmdbPersonCredit>.rankKeys(): List<ActorRankKey> =
+    map { credit ->
+        ActorRankKey(
+            credit = credit,
+            score = credit.filmographyRankScore(),
+            votes = credit.voteCount ?: 0,
+            popularity = credit.popularity ?: 0.0,
+            average = credit.voteAverage ?: 0.0,
+            date = credit.filmographyDate(),
+            title = credit.filmographyTitle(),
+            character = credit.character.orEmpty()
+        )
+    }
+
+private fun List<TmdbPersonCredit>.rankedForFilmography(): List<TmdbPersonCredit> =
+    rankKeys().sortedWith(ACTOR_RANK_KEY_COMPARATOR).map { it.credit }
+
+private fun List<TmdbPersonCredit>.rankedFirstForTopWork(): TmdbPersonCredit? =
+    if (isEmpty()) null else rankKeys().minWithOrNull(ACTOR_RANK_KEY_COMPARATOR)?.credit
+
 /**
  * A cast filmography, ready to draw: eligible credits, ONE CARD PER TITLE,
  * ranked.
@@ -807,7 +1051,7 @@ internal fun filmographyRanking(): Comparator<TmdbPersonCredit> =
  */
 internal fun sortedCastFilmography(cast: List<TmdbPersonCredit>): List<TmdbPersonCredit> =
     cast.eligibleCredits()
-        .sortedWith(filmographyRanking())
+        .rankedForFilmography()
         .distinctBy { "${it.mediaType}:${it.id}" }
 
 /**
@@ -823,7 +1067,7 @@ internal fun sortedCastFilmography(cast: List<TmdbPersonCredit>): List<TmdbPerso
 internal fun sortedCrewFilmography(crew: List<TmdbPersonCredit>): List<TmdbPersonCredit> {
     val ranked = crew.eligibleCredits()
         .filter { it.isDirectingOrWritingCrew() }
-        .sortedWith(filmographyRanking())
+        .rankedForFilmography()
     val groups = LinkedHashMap<String, MutableList<TmdbPersonCredit>>()
     ranked.forEach { credit ->
         val type = when (credit.mediaType?.trim()?.lowercase()) {
@@ -876,8 +1120,8 @@ internal fun actorVisibleTopWorkCredit(
     visibleCast: List<TmdbPersonCredit>,
     visibleCrew: List<TmdbPersonCredit>
 ): TmdbPersonCredit? =
-    sortedCastFilmography(visibleCast).firstOrNull()
-        ?: sortedCrewFilmography(visibleCrew).firstOrNull()
+    visibleCast.rankedFirstForTopWork()
+        ?: visibleCrew.rankedFirstForTopWork()
 
 /**
  * Only-show-language gate for Actor credits (Actor Batch C3). Delegate to the

@@ -178,9 +178,10 @@ class ActorBatchFContractTest {
         )
         val phone = flat(phoneActorPath)
         assertTrue(
-            "phone applies the same sort to both lists and renders the touch sort row",
-            phone.contains("actorSortedFilmography(viewModel.sortedCredits(person), filmographySort)") &&
-                phone.contains("actorSortedFilmography(viewModel.sortedCrewCredits(person), filmographySort)") &&
+            "phone applies the same memoized sort to both lists off-main and renders the touch sort row",
+            phone.contains("castSortMemo.sorted(viewModel.sortedCredits(person), filmographySort)") &&
+                phone.contains("crewSortMemo.sorted(viewModel.sortedCrewCredits(person), filmographySort)") &&
+                phone.contains("withContext(Dispatchers.Default)") &&
                 phone.contains("private fun MobileActorSortRow(") &&
                 phone.contains("TouchChoiceChip(")
         )

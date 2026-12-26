@@ -343,7 +343,9 @@ fun hideTarget(
     if (usable.isEmpty()) return null
     return HideTarget(
         title = title.trim(),
-        mediaType = mediaType,
+        // Batch G6: canonical identity for hiding - "tv" and "series" must
+        // record the same key Detail/Home/Library use for the same title.
+        mediaType = HiddenTitles.normalizedType(mediaType),
         posterUrl = posterUrl?.takeIf { it.isNotBlank() },
         ids = ids,
         year = year

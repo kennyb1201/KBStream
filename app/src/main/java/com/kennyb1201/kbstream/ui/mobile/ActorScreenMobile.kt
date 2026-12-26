@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -43,6 +44,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -62,17 +64,23 @@ import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.images.ImageOverrides
 import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.data.settings.AppLanguage
+import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.tmdb.TmdbPersonCredit
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.metaLine
 import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
+import com.kennyb1201.kbstream.ui.actor.ACTOR_ART_PREWARM_COUNT
 import com.kennyb1201.kbstream.ui.actor.ACTOR_CREW_RAIL
 import com.kennyb1201.kbstream.ui.actor.ACTOR_MOVIES_RAIL
 import com.kennyb1201.kbstream.ui.actor.ACTOR_TV_RAIL
+import com.kennyb1201.kbstream.ui.actor.ActorCreditPendingOverlay
+import com.kennyb1201.kbstream.ui.actor.ActorCreditTapGate
 import com.kennyb1201.kbstream.ui.actor.ActorEntryRole
 import com.kennyb1201.kbstream.ui.actor.ActorFilmographySort
+import com.kennyb1201.kbstream.ui.actor.ActorFilmographySortMemo
 import com.kennyb1201.kbstream.ui.actor.ActorFilmographySortSession
+import com.kennyb1201.kbstream.ui.actor.ActorPhoneFilmography
 import com.kennyb1201.kbstream.ui.actor.ActorViewModel
 import com.kennyb1201.kbstream.ui.actor.actorBrowseScreenKey
 import com.kennyb1201.kbstream.ui.actor.actorCreditAllowedByOnlyShowLanguage
@@ -82,12 +90,13 @@ import com.kennyb1201.kbstream.ui.actor.actorCreditEntryKeyMatches
 import com.kennyb1201.kbstream.ui.actor.actorCreditMediaType
 import com.kennyb1201.kbstream.ui.actor.actorCreditMenuTitle
 import com.kennyb1201.kbstream.ui.actor.actorKnownForTitle
-import com.kennyb1201.kbstream.ui.actor.actorSortedFilmography
 import com.kennyb1201.kbstream.ui.actor.actorTitleEntryKey
 import com.kennyb1201.kbstream.ui.actor.actorVisibleTopWorkCredit
 import com.kennyb1201.kbstream.ui.actor.rememberActorOnlyShowLanguage
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnFocus
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnTarget
+import com.kennyb1201.kbstream.ui.components.GlobalLandscapeArtCache
+import com.kennyb1201.kbstream.ui.components.LandscapeArtRequest
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
 import com.kennyb1201.kbstream.ui.components.ManualSourceSelection
 import com.kennyb1201.kbstream.ui.components.PlayFromBeginningSelection
@@ -96,6 +105,7 @@ import com.kennyb1201.kbstream.ui.components.PosterContextAction
 import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
 import com.kennyb1201.kbstream.ui.components.hideTarget
 import com.kennyb1201.kbstream.ui.components.imageOverrideBackdropUrl
+import com.kennyb1201.kbstream.ui.components.landscapeTileHeight
 import com.kennyb1201.kbstream.ui.components.landscapeTileWidth
 import com.kennyb1201.kbstream.ui.components.rememberGlobalLandscape
 import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
@@ -120,7 +130,13 @@ import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
 import com.kennyb1201.kbstream.ui.theme.MobileTheme
 import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * An actor's page, for a finger.
@@ -211,11 +227,21 @@ fun ActorScreenMobile(
     var landingAnnouncementSerial by remember(actorId) {
         mutableStateOf(0)
     }
+    var pendingCreditKey by remember(actorId) {
+        mutableStateOf<String?>(null)
+    }
+    val creditTapGate = remember(actorId) { ActorCreditTapGate() }
+    val actorLoadFailedLabel = stringResource(R.string.actor_load_failed)
+    val latestCreditTapFailure = rememberUpdatedState(actorLoadFailedLabel)
 
     fun announce(text: String) {
         if (text.isBlank()) return
         landingAnnouncementSerial += 1
         landingAnnouncement = text
+    }
+
+    DisposableEffect(actorId) {
+        onDispose { viewModel.cancelResolutionBatch(actorId) }
     }
 
     var filmographySort by remember(actorId, activeProfile?.id) {
@@ -226,6 +252,9 @@ fun ActorScreenMobile(
         filmographySort = next
         ActorFilmographySortSession.remember(activeProfile?.id, next)
     }
+
+    val castSortMemo = remember(actorId) { ActorFilmographySortMemo() }
+    val crewSortMemo = remember(actorId) { ActorFilmographySortMemo() }
 
     // F1: biography state is per person and per bio text, never shared across
     // pages. Returning to a previously opened person starts collapsed by this
@@ -257,37 +286,57 @@ fun ActorScreenMobile(
             resolvedCreditIds[viewModel.creditLookupKey(credit.id, normalizedType)]
         )
 
-    val movies = remember(person, filmographySort, resolvedCreditIds, hiddenTitleKeys, onlyShowLanguage) {
-        val sorted = actorSortedFilmography(viewModel.sortedCredits(person), filmographySort)
-        sorted.filter {
-            it.mediaType == "movie" &&
-                actorCreditAllowedByOnlyShowLanguage(it, onlyShowLanguage) &&
-                !creditHidden(it, "movie")
+    // Batch G1: one memoized sort per (payload, filter, sort), computed off the
+    // main thread; recomposition and scroll do not re-sort. The previous grid
+    // snapshot stays painted while a sort/filter change recomputes.
+    var filmography by remember(actorId, person, expectedLoadIdentity) {
+        mutableStateOf<ActorPhoneFilmography?>(null)
+    }
+    LaunchedEffect(
+        actorId,
+        person,
+        expectedLoadIdentity,
+        filmographySort,
+        resolvedCreditIds,
+        hiddenTitleKeys,
+        onlyShowLanguage
+    ) {
+        filmography = withContext(Dispatchers.Default) {
+            if (person == null) {
+                null
+            } else {
+                val sortedCast = castSortMemo.sorted(viewModel.sortedCredits(person), filmographySort)
+                val moviesSorted = sortedCast.filter {
+                    it.mediaType == "movie" &&
+                        actorCreditAllowedByOnlyShowLanguage(it, onlyShowLanguage) &&
+                        !creditHidden(it, "movie")
+                }
+                val tvSorted = sortedCast.filter {
+                    it.mediaType == "tv" &&
+                        actorCreditAllowedByOnlyShowLanguage(it, onlyShowLanguage) &&
+                        !creditHidden(it, "series")
+                }
+                val crewSorted = crewSortMemo.sorted(viewModel.sortedCrewCredits(person), filmographySort).filter { credit ->
+                    val normalizedType = if (credit.mediaType == "tv") "series" else "movie"
+                    actorCreditAllowedByOnlyShowLanguage(credit, onlyShowLanguage) &&
+                        !creditHidden(credit, normalizedType)
+                }
+                ActorPhoneFilmography(
+                    movies = moviesSorted,
+                    tvShows = tvSorted,
+                    crew = crewSorted,
+                    visibleTopWork = actorVisibleTopWorkCredit(moviesSorted + tvSorted, crewSorted)
+                )
+            }
         }
     }
-    val tvShows = remember(person, filmographySort, resolvedCreditIds, hiddenTitleKeys, onlyShowLanguage) {
-        val sorted = actorSortedFilmography(viewModel.sortedCredits(person), filmographySort)
-        sorted.filter {
-            it.mediaType == "tv" &&
-                actorCreditAllowedByOnlyShowLanguage(it, onlyShowLanguage) &&
-                !creditHidden(it, "series")
-        }
-    }
-    // The directing/writing work, filtered like the cast rails. A director or
-    // writer tapped from Detail's people rail used to land on a cast-only page;
-    // this is the section that shows the work they were tapped for.
-    val crewCredits = remember(person, filmographySort, resolvedCreditIds, hiddenTitleKeys, onlyShowLanguage) {
-        actorSortedFilmography(viewModel.sortedCrewCredits(person), filmographySort).filter { credit ->
-            val normalizedType = if (credit.mediaType == "tv") "series" else "movie"
-            actorCreditAllowedByOnlyShowLanguage(credit, onlyShowLanguage) &&
-                !creditHidden(credit, normalizedType)
-        }
-    }
+    val movies = filmography?.movies.orEmpty()
+    val tvShows = filmography?.tvShows.orEmpty()
+    val crewCredits = filmography?.crew.orEmpty()
+    val filmographyLoading = person != null && filmography == null
     val sortRowPresent = movies.isNotEmpty() || tvShows.isNotEmpty() || crewCredits.isNotEmpty()
     // Known-for and backdrop obey the same filtered set as the rails (C2).
-    val visibleTopWorkCredit = remember(movies, tvShows, crewCredits) {
-        actorVisibleTopWorkCredit(movies + tvShows, crewCredits)
-    }
+    val visibleTopWorkCredit = filmography?.visibleTopWork
     val visibleTopKey = visibleTopWorkCredit?.let {
         actorTitleEntryKey(it.mediaType.orEmpty(), it.id)
     }
@@ -416,11 +465,23 @@ fun ActorScreenMobile(
         target: BrowseReturnTarget,
         onNavigate: (String, String) -> Unit
     ) {
+        val cardKey = viewModel.creditItemId(credit)
+        if (!creditTapGate.begin(cardKey)) return
+        pendingCreditKey = cardKey
         BrowseReturnFocus.record(target)
         viewModel.resolveAndNavigate(
             credit.id,
             credit.mediaType ?: "movie",
-            onNavigate
+            { type, routeId ->
+                pendingCreditKey = null
+                creditTapGate.finish()
+                onNavigate(type, routeId)
+            },
+            onFailure = {
+                pendingCreditKey = null
+                creditTapGate.finish()
+                announce(latestCreditTapFailure.value)
+            }
         )
     }
 
@@ -436,6 +497,27 @@ fun ActorScreenMobile(
             preferredTileWidth = tileWidth,
             landscape = landscape
         )
+        // Batch G4: phone landscape prewarm parity with TV - warm the first
+        // screenful through the same cache the cards read, bounded and
+        // concurrent, so the first scroll does not pay a network round-trip.
+        val prewarmContext = LocalContext.current
+        LaunchedEffect(movies, tvShows, crewCredits) {
+            if (!AppPreferences.landscapePostersActive(prewarmContext)) return@LaunchedEffect
+            val credits = (movies + tvShows + crewCredits).take(ACTOR_ART_PREWARM_COUNT)
+            if (credits.isEmpty()) return@LaunchedEffect
+            coroutineScope {
+                credits.mapNotNull { credit ->
+                    credit.mediaType?.let { type ->
+                        async {
+                            GlobalLandscapeArtCache.resolve(
+                                prewarmContext,
+                                LandscapeArtRequest(id = credit.id.toString(), type = type)
+                            )
+                        }
+                    }
+                }.awaitAll()
+            }
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -472,11 +554,13 @@ fun ActorScreenMobile(
                             knownFor = visibleTopWorkCredit?.let { actorKnownForTitle(it) },
                             portraitUrl = loaded?.profilePath
                                 ?.let { TmdbRepository.PROFILE_BASE + it },
-                            backdropUrl = imageOverrideBackdropUrl(
-                                paths = overridePaths,
-                                tmdbId = visibleTopWorkCredit?.id,
-                                screen = ImageOverrides.SCREEN_ALL,
-                                fallbackUrl = backdropFallbackUrl
+                            backdropUrl = TmdbRepository.cardBackdropUrl(
+                                imageOverrideBackdropUrl(
+                                    paths = overridePaths,
+                                    tmdbId = visibleTopWorkCredit?.id,
+                                    screen = ImageOverrides.SCREEN_ALL,
+                                    fallbackUrl = backdropFallbackUrl
+                                )
                             )
                         )
                     }
@@ -618,6 +702,7 @@ fun ActorScreenMobile(
                                         creditClick()
                                     },
                                     onAnnounce = { announce(it) },
+                                    pending = pendingCreditKey == viewModel.creditItemId(credit),
                                     onClick = creditClick,
                                     onLongClick = creditLongClick
                                 )
@@ -706,6 +791,7 @@ fun ActorScreenMobile(
                                         creditClick()
                                     },
                                     onAnnounce = { announce(it) },
+                                    pending = pendingCreditKey == viewModel.creditItemId(credit),
                                     onClick = creditClick,
                                     onLongClick = creditLongClick
                                 )
@@ -803,12 +889,14 @@ fun ActorScreenMobile(
                                         creditClick()
                                     },
                                     onAnnounce = { announce(it) },
+                                    pending = pendingCreditKey == viewModel.creditItemId(credit),
                                     onClick = creditClick,
                                     onLongClick = creditLongClick
                                 )
                             }
                         }
 
+                        if (!filmographyLoading) {
                         if (movies.isEmpty() && tvShows.isEmpty() && crewCredits.isEmpty()) {
                             item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
                                 MobileStatus(
@@ -824,6 +912,7 @@ fun ActorScreenMobile(
                                     }
                                 )
                             }
+                        }
                         }
                     }
 
@@ -1255,8 +1344,18 @@ private fun CreditTile(
     onAnnounce: (String) -> Unit,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    pending: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val density = LocalDensity.current
+    val landscape = rememberGlobalLandscape()
+    val posterSize = rememberTouchPosterSize()
+    val requestWidthPx = with(density) {
+        (if (landscape) landscapeTileWidth(posterSize.width) else posterSize.width).toPx()
+    }.roundToInt()
+    val requestHeightPx = with(density) {
+        (if (landscape) landscapeTileHeight(posterSize.width) else posterSize.height).toPx()
+    }.roundToInt()
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -1292,6 +1391,7 @@ private fun CreditTile(
         )
         // Shape follows Settings' global landscape switch ("Landscape Posters
         // Everywhere"), like every other catalog surface on the phone.
+        ActorCreditPendingOverlay(visible = pending) {
         TouchGlobalPosterTile(
             posterUrl = credit.posterPath?.let { TmdbRepository.POSTER_BASE + it },
             contentDescription = actorCreditContentDescription(personName, credit),
@@ -1303,8 +1403,11 @@ private fun CreditTile(
             artId = credit.id.toString(),
             artType = credit.mediaType
                 ?: if (credit.firstAirDate != null) "tv" else "movie",
+            requestWidthPx = requestWidthPx,
+            requestHeightPx = requestHeightPx,
             modifier = Modifier.fillMaxWidth()
         )
+        }
         // Shared caption block, so the poster-caption toggles reach a
         // filmography like they reach every other rail.
         TouchPosterCaptions(
