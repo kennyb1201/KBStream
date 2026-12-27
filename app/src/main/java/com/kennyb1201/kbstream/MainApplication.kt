@@ -710,6 +710,16 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
     private val startupScope =
         CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /**
+     * Serializes bitmap-cache trims off the main thread. Coil's own
+     * ComponentCallbacks2 walks the LRU on the calling thread, and that walk
+     * ANR'd an idle Fire TV (ANDROID-38); this executor replaces it.
+     */
+    private val imageTrimExecutor =
+        java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "kbstream-image-trim").apply { isDaemon = true }
+        }
+
     /** F7.8: non-essential startup bookkeeping waits past the first frame. */
     private val STARTUP_DEFER_MS = 1_500L
 
@@ -1233,7 +1243,15 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
     // never do.
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
-        super.onTrimMemory(level)
+        // Do not pass RUNNING_LOW and above to super: Application.onTrimMemory
+        // dispatches to Coil's ComponentCallbacks2, which walks and evicts the
+        // bitmap cache synchronously on this main thread, bypassing the
+        // RUNNING_LOW hint rule and the walk deferral below. That LRU walk
+        // ANR'd the box while idle (ANDROID-38). Below RUNNING_LOW Coil does
+        // nothing, so forwarding those levels is harmless.
+        if (level < ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            super.onTrimMemory(level)
+        }
         runCatching {
             // F1 of the 2026-11-14 scrolling spec: every delivery is recorded
             // with its own name, because the report could not tell "the cache
@@ -1272,24 +1290,20 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
             // RUNNING_CRITICAL (15) is the only mid-scroll case, and only API 33
             // and older deliver it: there the graded LRU trim runs, keeping the
             // rail the viewer is actually looking at (see [trimImageMemoryCache]).
-            when (
-                ImageCacheTrim.releaseFor(
-                    backgrounded = level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND,
-                    critical = level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL,
-                    // 2026-11-26 (art-decode audit, trim eviction): a trim that
-                    // lands mid-walk evicts the cards the walk is about to read,
-                    // because they are the entries nothing has touched yet -
-                    // the paste showed `cardDiskDecodes` rising after the trim
-                    // tag. The rule defers it; see [ImageCacheTrim.releaseFor].
-                    inWalkWindow = UiFrameTrace.inWalkWindow(),
-                )
-            ) {
-                ImageCacheRelease.CLEAR -> releaseImageMemoryCache(this)
-                // The smaller bite (round four F3c): this path runs at rest, so
-                // the deeper reclaim belongs to the backgrounding clear above.
-                ImageCacheRelease.TRIM ->
-                    trimImageMemoryCache(this, ImageCacheTrim.SCROLL_FRACTION)
-                ImageCacheRelease.NONE -> Unit
+            // Decide on main (UiFrameTrace is main-thread only) and run the walk
+            // off it: the LRU walk itself was the ANR.
+            val imageCacheRelease = ImageCacheTrim.releaseFor(
+                backgrounded = level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND,
+                critical = level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL,
+                // 2026-11-26 (art-decode audit, trim eviction): a trim that
+                // lands mid-walk evicts the cards the walk is about to read,
+                // because they are the entries nothing has touched yet -
+                // the paste showed `cardDiskDecodes` rising after the trim
+                // tag. The rule defers it; see [ImageCacheTrim.releaseFor].
+                inWalkWindow = UiFrameTrace.inWalkWindow(),
+            )
+            if (imageCacheRelease != ImageCacheRelease.NONE) {
+                imageTrimExecutor.execute { applyImageCacheRelease(imageCacheRelease) }
             }
             // ANDROID-1Z (F3): the warm page goes at RUNNING_LOW, not only at
             // CRITICAL. A cached token is a string; a warm page is a renderer
@@ -1326,6 +1340,23 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
                     scheduleGuideRewarmIfNeeded()
                 }
             }
+        }
+    }
+
+    /**
+     * The bitmap-cache half of a trim delivery, run off the main thread by
+     * [imageTrimExecutor]. The release was already chosen on main by
+     * [ImageCacheTrim.releaseFor]: BACKGROUND clears, CRITICAL (and UI_HIDDEN)
+     * trims the smaller bite, and a metered walk defers it.
+     */
+    private fun applyImageCacheRelease(release: ImageCacheRelease) {
+        when (release) {
+            ImageCacheRelease.CLEAR -> releaseImageMemoryCache(this)
+            // The smaller bite (round four F3c): this path runs at rest, so
+            // the deeper reclaim belongs to the backgrounding clear above.
+            ImageCacheRelease.TRIM ->
+                trimImageMemoryCache(this, ImageCacheTrim.SCROLL_FRACTION)
+            ImageCacheRelease.NONE -> Unit
         }
     }
 

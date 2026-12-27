@@ -6658,7 +6658,10 @@ class TmdbRepository private constructor(context: Context) :
     private suspend fun filterByBrowseLanguageMetasFor(
         metas: List<com.kennyb1201.kbstream.data.addon.MetaPreview>,
         language: String
-    ): List<com.kennyb1201.kbstream.data.addon.MetaPreview> = coroutineScope {
+    ): List<com.kennyb1201.kbstream.data.addon.MetaPreview> = withContext(Dispatchers.IO) {
+        // ANDROID-37: callers launch this from Main, and fetchEnrichedMetaCached
+        // does blocking disk/DB reads and cache pruning. Inheriting Main made
+        // the filter sort the TMDB caches on the UI thread and ANR the box.
         metas.map { meta ->
             async {
                 val isSeries = meta.type.equals("series", ignoreCase = true) ||
