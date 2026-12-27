@@ -483,7 +483,7 @@ internal object AutoPlayQuality {
     const val CLASS_NONE = "none"
 
     /** `1080p/english/url` - the pick, in words a report can print. */
-    private fun describePick(stream: Stream?, preferredLanguage: String = "en"): String {
+    private fun describePick(stream: Stream?, preferredLanguage: String = ""): String {
         if (stream == null) return "none"
         val resolution = when (StreamRanker.resolutionRank(stream)) {
             5 -> "2160p"
@@ -505,7 +505,7 @@ internal object AutoPlayQuality {
      * row and a foreign-declaring one, which is exactly the distinction a paste
      * needs to answer "why did it play a Polish dub".
      */
-    fun languageWord(stream: Stream, preferredLanguage: String = "en"): String =
+    fun languageWord(stream: Stream, preferredLanguage: String = ""): String =
         when (StreamRanker.languageClass(stream, preferredLanguage)) {
         StreamRanker.LANG_ENGLISH -> if (StreamRanker.normalizePreferredLanguage(preferredLanguage) == "en") {
             "english"
@@ -532,7 +532,7 @@ internal object AutoPlayQuality {
         addonOf: (Stream) -> String? = { null },
         debridAddons: Set<String> = emptySet(),
         cachedHashes: Set<String> = emptySet(),
-        preferredLanguage: String = "en"
+        preferredLanguage: String = ""
     ): Boolean =
         fastClass(head, addonOf, debridAddons, cachedHashes) != CLASS_HTTP &&
             StreamRanker.languageClass(head, preferredLanguage) == StreamRanker.LANG_ENGLISH

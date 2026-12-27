@@ -34,14 +34,14 @@ class StreamRankerTest {
     )
 
     /** Order of the whole list, so a tie is caught as well as a head. */
-    private fun order(vararg streams: Stream): List<Stream> = StreamRanker.rank(streams.toList())
+    private fun order(vararg streams: Stream): List<Stream> = StreamRanker.rank(streams.toList(), preferredLanguage = "en")
 
     /** Order for a series request that named this episode. */
     private fun orderFor(
         season: Int,
         episode: Int,
         vararg streams: Stream
-    ): List<Stream> = StreamRanker.rank(streams.toList(), season to episode)
+    ): List<Stream> = StreamRanker.rank(streams.toList(), season to episode, preferredLanguage = "en")
 
     /**
      * The score the diagnostics line reports, so a scoring test reads the number
@@ -56,7 +56,8 @@ class StreamRankerTest {
         val line = StreamRanker.explain(
             stream,
             dolbyVisionUseful = dolbyVisionUseful,
-            runtimeMinutes = runtimeMinutes
+            runtimeMinutes = runtimeMinutes,
+            preferredLanguage = "en"
         )
         val match = Regex("""score=(-?\d+)""").find(line)
         assertTrue("no score in: $line", match != null)
@@ -103,14 +104,15 @@ class StreamRankerTest {
         val big = stream("Some Film 2024 2160p REMUX", url = "https://host/b.mkv")
 
         assertEquals(listOf(big, small), order(small, big))
-        assertEquals(listOf(big, small), StreamRanker.rank(listOf(small, big), null))
+        assertEquals(listOf(big, small), StreamRanker.rank(listOf(small, big), null, preferredLanguage = "en"))
     }
 
     @Test
     fun `explain names the episode the file declares`() {
         val line = StreamRanker.explain(
             stream("Paw Patrol S03E15 1080p WEB-DL", url = "https://host/a.mkv"),
-            3 to 30
+            3 to 30,
+            preferredLanguage = "en"
         )
 
         assertTrue(line, line.contains("other-episode"))
@@ -121,7 +123,8 @@ class StreamRankerTest {
     fun `explain reports a source that declares the episode asked for`() {
         val line = StreamRanker.explain(
             stream("Paw Patrol S03E30 1080p WEB-DL", url = "https://host/a.mkv"),
-            3 to 30
+            3 to 30,
+            preferredLanguage = "en"
         )
 
         assertTrue(line, line.contains("[S03E30]"))
@@ -138,7 +141,8 @@ class StreamRankerTest {
                 name = "AIOStreams",
                 description = "Paw.Patrol.S03E15.1080p.WEB-DL.mkv",
                 url = "https://host/a.mkv"
-            )
+            ),
+            preferredLanguage = "en"
         )
 
         assertTrue(line, line.contains("Paw.Patrol.S03E15"))
@@ -440,7 +444,8 @@ class StreamRankerTest {
             stream(
                 "Some Film 2024 1080p WEB-DL",
                 url = "https://store-9.torbox.app/download/abc/a.mkv"
-            )
+            ),
+            preferredLanguage = "en"
         )
 
         assertTrue(line, line.contains("debrid-served"))
@@ -464,7 +469,8 @@ class StreamRankerTest {
     ): List<Stream> = StreamRanker.rank(
         streams.toList(),
         addonOf = addonOf,
-        debridAddons = debridAddons
+        debridAddons = debridAddons,
+        preferredLanguage = "en"
     )
 
     @Test
@@ -605,13 +611,14 @@ class StreamRankerTest {
         val line = StreamRanker.explain(
             entry,
             addonOf = { _ -> "AIOStreams" },
-            debridAddons = setOf("aiostreams")
+            debridAddons = setOf("aiostreams"),
+            preferredLanguage = "en"
         )
 
         assertTrue(line, line.contains("debrid-served"))
         // And with no set it is not claimed: the report has to explain the order
         // that was actually built.
-        val without = StreamRanker.explain(entry, addonOf = { _ -> "AIOStreams" })
+        val without = StreamRanker.explain(entry, addonOf = { _ -> "AIOStreams" }, preferredLanguage = "en")
         assertTrue(without, !without.contains("debrid-served"))
     }
 
@@ -680,7 +687,7 @@ class StreamRankerTest {
         // not a low-ranked one.
         val magnet = stream("Some Film 2024 2160p REMUX", url = "magnet:?xt=urn:btih:abcdef")
 
-        assertTrue(StreamRanker.rank(listOf(magnet)).isEmpty())
+        assertTrue(StreamRanker.rank(listOf(magnet), preferredLanguage = "en").isEmpty())
     }
 
     @Test
@@ -774,7 +781,7 @@ class StreamRankerTest {
             "Some Film 2024 1080p WEB-DL [AD+] cached",
             url = "https://debrid.example/download/xyz"
         )
-        val line = StreamRanker.explain(cached)
+        val line = StreamRanker.explain(cached, preferredLanguage = "en")
 
         assertTrue(line, line.startsWith("playable"))
         assertTrue(line, line.contains("instant"))
@@ -785,7 +792,7 @@ class StreamRankerTest {
     @Test
     fun `explain reports an entry this app cannot open at all`() {
         val hashOnly = stream("Some Film 2024 2160p REMUX", infoHash = "0f1e2d3c4b5a")
-        val line = StreamRanker.explain(hashOnly)
+        val line = StreamRanker.explain(hashOnly, preferredLanguage = "en")
 
         assertTrue(line, line.startsWith("hash-only"))
     }
@@ -800,7 +807,7 @@ class StreamRankerTest {
             stream("Some Film 2024 720p HDTV", url = "https://host/hdtv.mkv")
         )
 
-        assertEquals("https://host/web.mkv", StreamRanker.rank(streams).first().url)
+        assertEquals("https://host/web.mkv", StreamRanker.rank(streams, preferredLanguage = "en").first().url)
     }
 
     // ── Resolution is not a device question ──
@@ -843,7 +850,7 @@ class StreamRankerTest {
     private fun orderForDv(
         dolbyVisionUseful: Boolean,
         vararg streams: Stream
-    ): List<Stream> = StreamRanker.rank(streams.toList(), dolbyVisionUseful = dolbyVisionUseful)
+    ): List<Stream> = StreamRanker.rank(streams.toList(), dolbyVisionUseful = dolbyVisionUseful, preferredLanguage = "en")
 
     @Test
     fun `a Dolby Vision copy is not promoted where it cannot be shown`() {
@@ -935,7 +942,7 @@ class StreamRankerTest {
         assertEquals(scoreOf(thirty, runtimeMinutes = 45), scoreOf(hundred, runtimeMinutes = 45))
         assertEquals(
             listOf(thirty, hundred),
-            StreamRanker.rank(listOf(thirty, hundred), runtimeMinutes = 45)
+            StreamRanker.rank(listOf(thirty, hundred), runtimeMinutes = 45, preferredLanguage = "en")
         )
     }
 
@@ -958,7 +965,7 @@ class StreamRankerTest {
         // Sunk like a CAM, not penalized: on labels alone the nuked copy wins
         // every comparison, and no bonus can promise "under every honest source".
         assertEquals(listOf(honest, nuked), order(nuked, honest))
-        assertTrue(StreamRanker.explain(nuked).contains("known-bad"))
+        assertTrue(StreamRanker.explain(nuked, preferredLanguage = "en").contains("known-bad"))
     }
 
     @Test
@@ -979,7 +986,7 @@ class StreamRankerTest {
             name = "Some Show S01E01 1080p WEB-DL"
         )
 
-        val line = StreamRanker.explain(proper)
+        val line = StreamRanker.explain(proper, preferredLanguage = "en")
         assertTrue(line, !line.contains("known-bad"))
         assertEquals(
             "the fix beats the identical original by the fix bonus and no more",
@@ -999,7 +1006,7 @@ class StreamRankerTest {
         // release name in the text, the word is part of a title and pays nothing.
         assertEquals(scoreOf(without), scoreOf(titled))
         assertEquals(scoreOf(same), scoreOf(titled))
-        assertTrue(!StreamRanker.explain(titled).contains("known-bad"))
+        assertTrue(!StreamRanker.explain(titled, preferredLanguage = "en").contains("known-bad"))
     }
 
     @Test
@@ -1110,7 +1117,7 @@ class StreamRankerTest {
             assertEquals("expected $tag to sink its copy", listOf(honest, dubbed), order(dubbed, honest))
             assertTrue(
                 "expected $tag to read as known-bad",
-                StreamRanker.explain(dubbed).contains("known-bad")
+                StreamRanker.explain(dubbed, preferredLanguage = "en").contains("known-bad")
             )
         }
     }
@@ -1140,7 +1147,7 @@ class StreamRankerTest {
         )
         val honest = stream("Paw Patrol S03E15 480p WEB-DL", url = "https://host/b.mkv")
 
-        val line = StreamRanker.explain(dub)
+        val line = StreamRanker.explain(dub, preferredLanguage = "en")
         assertTrue("subtitle English does not exempt a RUS dub: $line", line.contains("known-bad"))
         assertTrue("the subtitle-only signal is named: $line", line.contains("evidence=eng-subs-only"))
         assertEquals(listOf(honest, dub), order(dub, honest))
@@ -1170,7 +1177,7 @@ class StreamRankerTest {
 
             assertFalse(
                 "$title: a release of the title must not sink for its own name",
-                StreamRanker.explain(hd).contains("known-bad")
+                StreamRanker.explain(hd, preferredLanguage = "en").contains("known-bad")
             )
             assertEquals(
                 "$title must order by quality among its own releases",
@@ -1190,7 +1197,7 @@ class StreamRankerTest {
 
         for (marker in listOf("Dual Audio", "Dual-Audio", "Multi Audio", "MULTi")) {
             val multi = stream("Some Film 2024 1080p WEB-DL $marker 4 GB", url = "https://host/b.mkv")
-            val line = StreamRanker.explain(multi)
+            val line = StreamRanker.explain(multi, preferredLanguage = "en")
 
             assertFalse(
                 "$marker must not sink on the assumption alone: $line",
@@ -1226,7 +1233,7 @@ class StreamRankerTest {
         )
         val honest = stream("Some Film 2024 480p WEB-DL", url = "https://host/b.mkv")
 
-        assertTrue(StreamRanker.explain(burn).contains("known-bad"))
+        assertTrue(StreamRanker.explain(burn, preferredLanguage = "en").contains("known-bad"))
         assertEquals(listOf(honest, burn), order(burn, honest))
     }
 
@@ -1287,15 +1294,15 @@ class StreamRankerTest {
         )
 
         assertFalse(
-            "a container extension is not a release tag: ${StreamRanker.explain(ts)}",
-            StreamRanker.explain(ts).contains("known-bad")
+            "a container extension is not a release tag: ${StreamRanker.explain(ts, preferredLanguage = "en")}",
+            StreamRanker.explain(ts, preferredLanguage = "en").contains("known-bad")
         )
         assertEquals(listOf(ts, mkv), order(ts, mkv))
 
         // The tag itself still sinks: an HDTS capture names it before its
         // extension ever enters the text.
         val hdts = stream("Some Film 2024 1080p HDTS", url = "https://host/cam.mkv")
-        assertTrue(StreamRanker.explain(hdts).contains("known-bad"))
+        assertTrue(StreamRanker.explain(hdts, preferredLanguage = "en").contains("known-bad"))
     }
 
     @Test
@@ -1317,15 +1324,15 @@ class StreamRankerTest {
             url = "https://host/cached/instant/f.mkv"
         )
         assertFalse(
-            "the path is not the addon's availability claim: ${StreamRanker.explain(cachedPath)}",
-            StreamRanker.explain(cachedPath).contains("instant")
+            "the path is not the addon's availability claim: ${StreamRanker.explain(cachedPath, preferredLanguage = "en")}",
+            StreamRanker.explain(cachedPath, preferredLanguage = "en").contains("instant")
         )
 
         // ... and an sbs directory used to sink the row as a 3D pair.
         val sbsPath = stream("Some Film 2024 1080p WEB-DL 4 GB", url = "https://host/sbs/f.mkv")
         assertFalse(
-            "a directory is not a release tag: ${StreamRanker.explain(sbsPath)}",
-            StreamRanker.explain(sbsPath).contains("known-bad")
+            "a directory is not a release tag: ${StreamRanker.explain(sbsPath, preferredLanguage = "en")}",
+            StreamRanker.explain(sbsPath, preferredLanguage = "en").contains("known-bad")
         )
     }
 
@@ -1370,8 +1377,8 @@ class StreamRankerTest {
         val plain = stream("Some Show S01E01 720p", url = "https://host/b.mkv")
 
         assertFalse(
-            "a broadcaster tag must not sink the row: ${StreamRanker.explain(broadcaster)}",
-            StreamRanker.explain(broadcaster).contains("known-bad")
+            "a broadcaster tag must not sink the row: ${StreamRanker.explain(broadcaster, preferredLanguage = "en")}",
+            StreamRanker.explain(broadcaster, preferredLanguage = "en").contains("known-bad")
         )
         assertEquals(listOf(broadcaster, plain), order(plain, broadcaster))
 
@@ -1380,7 +1387,7 @@ class StreamRankerTest {
             val threeD = stream("Some Film 2024 1080p $tag", url = "https://host/3d.mkv")
             assertTrue(
                 "expected $tag to read as a 3D pair",
-                StreamRanker.explain(threeD).contains("known-bad")
+                StreamRanker.explain(threeD, preferredLanguage = "en").contains("known-bad")
             )
         }
     }

@@ -2391,12 +2391,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         val parsedSources = if (downloadId != null) {
             emptyList()
         } else {
-            parseSourcesJson(intent.playerPayload(this, "sources_json"))
+            parseSourcesJson(
+                intent.playerPayload(this, "sources_json"),
+                intent.playerPayload(this, "source_addons")
+            )
         }
-        // The add-on behind each parsed row, parallel to sources_json. Absent
-        // or short reads as "unknown" for the missing entries, which are never
-        // skipped and never demoted.
-        val parsedAddons = parseSourceAddonsJson(intent.playerPayload(this, "source_addons"))
         // The picker's tab, when the viewer pressed a row from one: the scope a
         // MANUAL advance stays inside. Absent (All, or a launch with no picker
         // at all) reads as null, which is the merged walk.
@@ -2418,7 +2417,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // Which add-on each parsed row came from, by the same identity the
         // parallel array is resolved with below (addonsFor). The ranker's
         // debrid-backed tier and the add-on memory reorder both read it.
-        val parsedAddonOf = addonLookup(parsedSources, parsedAddons)
+        val parsedAddonOf = addonLookup(parsedSources)
         val orderedSources = if (AppPreferences.getUseStreamRanker(this)) {
             val ranked = StreamRanker.rank(
                 parsedSources,
@@ -2484,7 +2483,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         sourcesWindowed = intent.getBooleanExtra("sources_windowed", false)
         // Resolved by stream identity, so the re-rank above and a prepended
         // current source both keep every name with its own row.
-        sourceAddons = addonsFor(sources, parsedSources, parsedAddons)
+        sourceAddons = addonsFor(sources)
         val playingSource = sources.firstOrNull { it.url == currentUrl }
         currentSourceLabel = playingSource?.sourceLabel()
         currentBadges = playingSource?.badges.orEmpty()
@@ -9458,7 +9457,12 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             val line = buildString {
                 append("source recovery: no honest source left, crossing to ")
                 append('#').append(pickedIndex + 1).append('/').append(sources.size)
-                append(" · ").append(StreamRanker.explain(next))
+                append(" · ").append(
+                    StreamRanker.explain(
+                        next,
+                        preferredLanguage = AppLanguage.preferredContentLanguage(this)
+                    )
+                )
                 if (above.isNotEmpty()) {
                     append(" · above: ").append(above.joinToString(", "))
                 }

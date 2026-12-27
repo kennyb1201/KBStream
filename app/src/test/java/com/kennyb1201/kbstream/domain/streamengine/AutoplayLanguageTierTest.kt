@@ -25,7 +25,7 @@ class AutoplayLanguageTierTest {
     private fun row(title: String, hash: String? = null, url: String? = "https://cdn/f.mp4") =
         Stream(title = title, name = title, url = url, infoHash = hash)
 
-    private fun tier(title: String) = StreamRanker.languageClass(row(title))
+    private fun tier(title: String) = StreamRanker.languageClass(row(title), "en")
 
     @Test
     fun `the truncated dubbin tag is foreign, not silent`() {

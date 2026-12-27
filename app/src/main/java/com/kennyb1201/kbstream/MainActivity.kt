@@ -109,6 +109,8 @@ import com.kennyb1201.kbstream.data.player.EpisodePanelStore
 import com.kennyb1201.kbstream.data.player.buildLaunchPanelJson
 import com.kennyb1201.kbstream.domain.streamengine.BingeGroupResolver
 import com.kennyb1201.kbstream.domain.streamengine.DebridAddons
+import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.domain.streamengine.PlayedLinkDebridRules
 import com.kennyb1201.kbstream.domain.streamengine.SourceAddonPreference
 import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
@@ -2957,6 +2959,7 @@ fun AppRoot(
                 episode = pending.target.episode,
                 runtimeMinutes = pending.target.runtimeMinutes,
                 cap = AppPreferences.getEffectiveAutoPlayQuality(context),
+                preferredLanguage = AppLanguage.preferredContentLanguage(context),
                 context = com.kennyb1201.kbstream.data.player.episodeMatchContext(
                     context = context,
                     streamId = pending.target.streamId,
@@ -3129,20 +3132,53 @@ fun AppRoot(
         val completeAnswer = resolved.complete && resolved.failedAddons.isEmpty()
         // BingeGroupResolver.orderedForNextEpisode is synchronous local list +
         // preference filtering; it performs no suspending work and cannot hang.
-        val orderedRaw =
-            if (pending.bingeGroup.isNullOrBlank() &&
-                pending.addonName.isNullOrBlank() &&
-                continuedFrom == null
-            ) {
-                streams
-            } else {
-                BingeGroupResolver.orderedForNextEpisode(
-                    context = context,
-                    streams = streams,
-                    previousBingeGroup = pending.bingeGroup ?: continuedFrom?.bingeGroup,
-                    previousAddonName = pending.addonName ?: continuedFrom?.addonName
-                )
-            }
+        val bingeGroupWanted = pending.bingeGroup ?: continuedFrom?.bingeGroup
+        val addonWanted = pending.addonName ?: continuedFrom?.addonName
+        val addonOf = addonLookup(resolved.streams)
+        val preferredLanguage = AppLanguage.preferredContentLanguage(context)
+        val debridForBinge = DebridAddons.forDevice(context)
+        val cachedForBinge = com.kennyb1201.kbstream.data.debrid.TorBoxClient
+            .knownCached(streams.map { it.infoHash })
+        val episodeForBinge = pending.target.season?.let { season ->
+            pending.target.episode?.let { ep -> season to ep }
+        }
+        val bingeEpisodeContext = EpisodeMatch.Context(
+            runtimeMinutes = pending.target.runtimeMinutes,
+            preferredLanguage = preferredLanguage
+        )
+        val hasBingeContext = !(bingeGroupWanted.isNullOrBlank() && addonWanted.isNullOrBlank())
+        val bingeOrdered = if (!hasBingeContext) {
+            streams
+        } else {
+            BingeGroupResolver.orderedForNextEpisode(
+                context = context,
+                streams = streams,
+                previousBingeGroup = bingeGroupWanted,
+                previousAddonName = addonWanted,
+                addonOf = addonOf,
+                episode = episodeForBinge,
+                episodeContext = bingeEpisodeContext,
+                debridAddons = debridForBinge,
+                cachedHashes = cachedForBinge
+            )
+        }
+        // Batch A5: fallback OFF stops autoplay but the picker keeps its rows.
+        val bingeAllowsAutoplay = if (!hasBingeContext) {
+            true
+        } else {
+            BingeGroupResolver.autoplayMayStart(
+                context = context,
+                streams = streams,
+                previousBingeGroup = bingeGroupWanted,
+                previousAddonName = addonWanted,
+                addonOf = addonOf,
+                episode = episodeForBinge,
+                episodeContext = bingeEpisodeContext,
+                debridAddons = debridForBinge,
+                cachedHashes = cachedForBinge
+            )
+        }
+        val orderedRaw = bingeOrdered
         // The tapped cloud file, at the HEAD of the walk's candidates: the
         // resolve above only ever answers add-on rows (the cloud question is
         // the picker's - StreamsViewModel.requestCloudRows), so the file the
@@ -3173,9 +3209,6 @@ fun AppRoot(
         // a declared episode ahead of a silent file from that provider. A
         // declared match still wins outright - the identity never crosses a
         // tier (see EpisodeMatch.autoplayPick).
-        val bingeGroupWanted = pending.bingeGroup ?: continuedFrom?.bingeGroup
-        val addonWanted = pending.addonName ?: continuedFrom?.addonName
-        val addonOf = addonLookup(resolved.streams, resolved.addons)
         // F3: binge promotion is re-fenced after it runs here too. The promotion
         // may only move a row inside its language/debrid cell; otherwise a silent
         // binge row could head English rows on the next-episode path.
@@ -3189,15 +3222,17 @@ fun AppRoot(
         val languageAdjusted = SourceAddonPreference.demoteLanguageMismatch(
             streams = orderedRaw,
             addonOf = addonOf,
-            demotedAddons = languageDemotedAddons
+            demotedAddons = languageDemotedAddons,
+            preferredLanguage = preferredLanguage
         )
         val ordered = if (languageAdjusted.size > 1) {
             SourceAddonPreference.fenceByDebridClass(
                 streams = languageAdjusted,
                 addonOf = addonOf,
-                debridAddons = DebridAddons.forDevice(context),
+                debridAddons = debridForBinge,
                 cachedHashes = com.kennyb1201.kbstream.data.debrid.TorBoxClient
-                    .knownCached(languageAdjusted.map { it.infoHash })
+                    .knownCached(languageAdjusted.map { it.infoHash }),
+                preferredLanguage = preferredLanguage
             )
         } else {
             languageAdjusted
@@ -3312,32 +3347,36 @@ fun AppRoot(
         // withTimeoutOrNull(leftMs) (and its race runs under the same slice),
         // with TorBoxResolve's HTTP call timeouts inside that; the total budget
         // is AutoplayWalk.DEFAULT_BUDGET_MS.
-        val start = AutoplayWalk.start(
-            candidates = walkOrdered,
-            pick = autoplayPick,
-            resolve = { row ->
-                val prepared = TorBoxResolve.playableStream(context, row, torBoxRequest)
-                // The tapped file gets a cloud row's preparation, not a hash
-                // one: the walk mints its link through the same `requestdl`
-                // call and counts the attempt against the budget.
-                if (row === tappedRow) {
-                    tappedTried = true
-                    tappedStarted = prepared != null
-                }
-                prepared
-            },
-            // Spec round 2, F2: two hash rows the account already holds, in
-            // the same tier, resolve at the same time and the first link wins.
-            // A press that named a row (a tapped cloud file) never races, and
-            // neither leg may be able to create.
-            canRace = { first, second ->
-                tappedRow == null &&
-                    TorBoxInstantRules.canRace(first, second, walkCached) { row ->
-                        TorBoxResolve.mayCreate(context, row)
+        val start = if (!bingeAllowsAutoplay) {
+            null
+        } else {
+            AutoplayWalk.start(
+                candidates = walkOrdered,
+                pick = autoplayPick,
+                resolve = { row ->
+                    val prepared = TorBoxResolve.playableStream(context, row, torBoxRequest)
+                    // The tapped file gets a cloud row's preparation, not a hash
+                    // one: the walk mints its link through the same `requestdl`
+                    // call and counts the attempt against the budget.
+                    if (row === tappedRow) {
+                        tappedTried = true
+                        tappedStarted = prepared != null
                     }
-            },
-            onRace = TorBoxResolve::noteRace
-        )
+                    prepared
+                },
+                // Spec round 2, F2: two hash rows the account already holds, in
+                // the same tier, resolve at the same time and the first link wins.
+                // A press that named a row (a tapped cloud file) never races, and
+                // neither leg may be able to create.
+                canRace = { first, second ->
+                    tappedRow == null &&
+                        TorBoxInstantRules.canRace(first, second, walkCached, preferredLanguage) { row ->
+                            TorBoxResolve.mayCreate(context, row)
+                        }
+                },
+                onRace = TorBoxResolve::noteRace
+            )
+        }
         val walkSpentMs = System.currentTimeMillis() - walkStartedAt
         // The walk's own attempt boundary is `withTimeoutOrNull`, and a preparer
         // that caught a cancellation answers null - which reads exactly like an
@@ -3434,7 +3473,7 @@ fun AppRoot(
             // them; the prepared row answers null because the payload never
             // described it, which is "unknown add-on" rather than a wrong one.
             val startedSources = start.sources
-            val startedAddons = addonsFor(startedSources, resolved.streams, resolved.addons)
+            val startedAddons = addonsFor(startedSources)
             // The identity this session is now continuing with, stored against
             // the show so a cold Play press starts from the same provider
             // (see BingeGroupMemory and the cold recall above).
@@ -6829,7 +6868,9 @@ fun AppRoot(
                     }
                     // Pass sources as JSON array
                     val sourcesArray = JSONArray()
-                    current.sources.forEach { stream ->
+                    current.sources.forEachIndexed { index, stream ->
+                        val addonName = stream.addonName
+                            ?: current.sourceAddons.getOrNull(index)?.takeIf { it.isNotBlank() }
                         val obj = JSONObject().apply {
                             put("name", stream.name)
                             put("title", stream.title)
@@ -6838,6 +6879,16 @@ fun AppRoot(
                             put("audioUrl", stream.audioUrl)
                             put("infoHash", stream.infoHash)
                             put("fileIdx", stream.fileIdx)
+                            // A1: attribution and stable identity travel on the row.
+                            addonName?.let {
+                                put("addon", it)
+                                put(
+                                    "addonKey",
+                                    stream.addonKey ?: com.kennyb1201.kbstream.domain.streamengine.StreamKey.addonIdentity(it)
+                                )
+                            }
+                            stream.addonKey?.let { put("addonKey", it) }
+                            stream.sourceKey?.let { put("sourceKey", it) }
                             // Per-source HTTP headers, which the payload used to
                             // drop on the floor: a source that needs a Referer
                             // or a token lost it the moment it was anything but
@@ -6855,6 +6906,36 @@ fun AppRoot(
                             stream.behaviorHints?.filename
                                 ?.takeIf { it.isNotBlank() }
                                 ?.let { put("filename", it) }
+                            // A2: every row carries the whole row, not only the
+                            // playing one - link rows, DRM, size and proxy headers.
+                            stream.externalUrl?.takeIf { it.isNotBlank() }?.let { put("externalUrl", it) }
+                            stream.ytId?.takeIf { it.isNotBlank() }?.let { put("ytId", it) }
+                            stream.drm?.let { drm ->
+                                put("drm", JSONObject().apply {
+                                    drm.type?.let { put("type", it) }
+                                    drm.licenseUrl?.let { put("licenseUrl", it) }
+                                    drm.headers?.let { put("headers", JSONObject(it as Map<*, *>)) }
+                                })
+                            }
+                            stream.behaviorHints?.let { hints ->
+                                val hintsObj = JSONObject().apply {
+                                    hints.bingeGroup?.let { put("bingeGroup", it) }
+                                    hints.notWebReady?.let { put("notWebReady", it) }
+                                    hints.filename?.let { put("filename", it) }
+                                    hints.videoSize?.let { put("videoSize", it) }
+                                    hints.proxyHeaders?.let { proxy ->
+                                        put("proxyHeaders", JSONObject().apply {
+                                            proxy.request?.let {
+                                                put("request", JSONObject(it as Map<*, *>))
+                                            }
+                                            proxy.response?.let {
+                                                put("response", JSONObject(it as Map<*, *>))
+                                            }
+                                        })
+                                    }
+                                }
+                                put("behaviorHints", hintsObj)
+                            }
                             if (stream.badges.isNotEmpty()) {
                                 val badgesArray = JSONArray()
                                 stream.badges.forEach { badge ->

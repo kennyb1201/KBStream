@@ -44,6 +44,7 @@ import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
 import com.kennyb1201.kbstream.domain.streamengine.RowMediaType
 import com.kennyb1201.kbstream.domain.streamengine.SourceAddonPreference
 import com.kennyb1201.kbstream.domain.streamengine.StreamDedup
+import com.kennyb1201.kbstream.domain.streamengine.StreamKey
 import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -1723,7 +1724,12 @@ class StreamsViewModel @Inject constructor(
                     context = getApplication(),
                     streams = preferredStreams,
                     previousBingeGroup = bingeGroup,
-                    previousAddonName = bingeAddonName
+                    previousAddonName = bingeAddonName,
+                    addonOf = addonOf,
+                    episode = requestedEpisode,
+                    episodeContext = rankingContext,
+                    debridAddons = debridAddons,
+                    cachedHashes = TorBoxClient.knownCached(preferredStreams.map { it.infoHash })
                 )
             }
         if (
@@ -1753,7 +1759,8 @@ class StreamsViewModel @Inject constructor(
             streams = bingeOrdered,
             addonOf = addonOf,
             debridAddons = debridAddons,
-            cachedHashes = TorBoxClient.knownCached(bingeOrdered.map { it.infoHash })
+            cachedHashes = TorBoxClient.knownCached(bingeOrdered.map { it.infoHash }),
+            preferredLanguage = AppLanguage.preferredContentLanguage(getApplication())
         )
         if (
             debridFenced.size == bingeOrdered.size &&
@@ -1768,7 +1775,8 @@ class StreamsViewModel @Inject constructor(
         val fencedStreams = SourceAddonPreference.demoteLanguageMismatch(
             streams = debridFenced,
             addonOf = addonOf,
-            demotedAddons = languageDemotedAddons
+            demotedAddons = languageDemotedAddons,
+            preferredLanguage = AppLanguage.preferredContentLanguage(getApplication())
         )
         val deduped = StreamDedup.collapse(fencedStreams)
 
@@ -2399,7 +2407,10 @@ class StreamsViewModel @Inject constructor(
     private fun publishEffective() {
         val merge = AppPreferences.getTorboxCloudRows(getApplication()) && cloudMatches.isNotEmpty()
         val index = if (merge) TorBoxCloudPicker.insertIndex(baseStreams) else -1
-        val rows = if (merge) cloudMatches.map { TorBoxCloudPicker.rowStream(it) } else emptyList()
+        val rows = if (merge) cloudMatches.mapIndexed { index, match ->
+            val row = TorBoxCloudPicker.rowStream(match)
+            row.copy(sourceKey = row.sourceKey ?: StreamKey.of(row, StreamKey.UNKNOWN_ADDON, index))
+        } else emptyList()
         val streams =
             if (index < 0) {
                 baseStreams
@@ -2619,7 +2630,21 @@ class StreamsViewModel @Inject constructor(
             // autoplay's own pick all read the same kept hand. A guard on the
             // merged list alone would flash the film and would not reach the
             // resolve path that actually played it.
-            val guarded = RowMediaType.guard(result, contentType, streamId, runtimeMinutes)
+            val addonKey = StreamKey.addonIdentity(addon.manifestUrl)
+            val guarded = RowMediaType.guard(result, contentType, streamId, runtimeMinutes).let { guard ->
+                val seen = HashMap<String, Int>()
+                guard.copy(
+                    kept = guard.kept.map { stream ->
+                        val base = StreamKey.baseOf(stream, addonKey)
+                        val ordinal = seen.merge(base, 1, Int::plus)!! - 1
+                        stream.copy(
+                            addonName = addon.name,
+                            addonKey = addonKey,
+                            sourceKey = StreamKey.of(stream, addonKey, ordinal)
+                        )
+                    }
+                )
+            }
             if (guarded.dropped > 0) {
                 val guardMsg =
                     "${addon.name}: hidden " + guarded.dropped +
@@ -2728,9 +2753,13 @@ class StreamsViewModel @Inject constructor(
         }
     }
 
-    /** A stream's identity for the report: the link it plays, or its hash. */
-    private fun streamKey(stream: Stream): String =
-        stream.url ?: stream.infoHash ?: stream.title ?: stream.name ?: ""
+    /**
+     * A row's structured identity (SourcePicker Batch A6): the add-on install
+     * identity + normalized hash + fileIdx + URL (+ ordinal), assigned when the
+     * row arrived and stored on it. Never a shared `""` and never flipped by a
+     * later publish.
+     */
+    private fun streamKey(stream: Stream): String = StreamKey.of(stream)
 
     /**
      * One-line identity for the stream that was picked, for both the log and

@@ -36,7 +36,8 @@ class SourceAddonPreferenceTest {
             worked = worked.map { SourceAddonPreference.normalize(it) }.toSet(),
             failed = failed.map { SourceAddonPreference.normalize(it) }.toSet(),
             slow = slow.map { SourceAddonPreference.normalize(it) }.toSet()
-        )
+        ),
+        preferredLanguage = "en"
     )
 
     @Test

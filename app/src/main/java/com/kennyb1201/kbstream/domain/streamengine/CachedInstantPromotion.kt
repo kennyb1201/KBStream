@@ -41,7 +41,7 @@ internal object CachedInstantPromotion {
     fun promote(
         streams: List<Stream>,
         cachedHashes: Set<String>,
-        preferredLanguage: String = "en"
+        preferredLanguage: String
     ): List<Stream> {
         if (cachedHashes.isEmpty() || streams.size < 2) return streams
         val out = ArrayList<Stream>(streams.size)
@@ -76,7 +76,7 @@ internal object CachedInstantPromotion {
      * The facts a promotion may not cross: declared resolution, the language
      * class the ranker scores, and the known-bad verdict.
      */
-    fun tierOf(stream: Stream, preferredLanguage: String = "en"): List<Int> = listOf(
+    fun tierOf(stream: Stream, preferredLanguage: String): List<Int> = listOf(
         StreamRanker.resolutionRank(stream),
         StreamRanker.languageClass(stream, preferredLanguage),
         if (StreamRanker.isKnownBadStream(stream, preferredLanguage)) 1 else 0

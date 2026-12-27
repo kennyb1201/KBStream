@@ -3,6 +3,10 @@ package com.kennyb1201.kbstream.ui.player
 import android.util.Log
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.addon.StreamBehaviorHints
+import com.kennyb1201.kbstream.data.addon.StreamDrm
+import com.kennyb1201.kbstream.data.addon.StreamProxyHeaders
+import com.kennyb1201.kbstream.domain.streamengine.StreamKey
+import java.util.IdentityHashMap
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -77,18 +81,53 @@ internal fun currentSourceStream(
 /**
  * Parses the `sources_json` extra into the ranked stream list.
  *
+ * Batch A1: blank-URL rows are kept. A cached TorBox row has an infoHash and
+ * no URL, and filtering it here is what removed it from the in-player picker
+ * and from the engines' hash-switch path. Add-on attribution also travels on
+ * each row (not a parallel array), and the legacy `source_addons` array is used
+ * only at parse time for a payload written before this change, before any row
+ * can be dropped.
+ *
  * A blank or malformed payload yields an empty list rather than an exception:
  * the session still has the stream it was launched with, and [withCurrentSource]
  * puts that one back at the front.
  */
-internal fun parseSourcesJson(raw: String?): List<Stream> {
+internal fun parseSourcesJson(
+    raw: String?,
+    legacyAddonsRaw: String? = null
+): List<Stream> {
     if (raw.isNullOrBlank()) return emptyList()
+    val legacyAddonsAll = parseSourceAddonsJson(legacyAddonsRaw)
     return try {
         val arr = JSONArray(raw)
-        (0 until arr.length()).mapNotNull { i ->
+        // A legacy parallel array is safe to consult only while its length
+        // still matches the row array; after any row was dropped it is a
+        // shifted list, and zipping it by index would hand a survivor another
+        // row's add-on. New payloads embed attribution on each row.
+        val legacyAddons = if (legacyAddonsAll.size == arr.length()) legacyAddonsAll else emptyList()
+        val parsed = (0 until arr.length()).mapNotNull { i ->
             val obj = arr.optJSONObject(i) ?: return@mapNotNull null
-            obj.toStream()
-        }.filter { !it.url.isNullOrBlank() }
+            obj.toStream().let { stream ->
+                if (stream.addonName == null) {
+                    legacyAddons.getOrNull(i)?.let { stream.copy(addonName = it) } ?: stream
+                } else {
+                    stream
+                }
+            }
+        }
+        // Assign keys only where the payload did not already carry one. The
+        // ordinal is per add-on + address shape, so two blank rows are distinct.
+        val seen = HashMap<String, Int>()
+        parsed.map { stream ->
+            if (!stream.sourceKey.isNullOrBlank()) {
+                stream
+            } else {
+                val addonKey = stream.addonKey ?: stream.addonName
+                val base = StreamKey.baseOf(stream, addonKey)
+                val ordinal = seen.merge(base, 1, Int::plus)!! - 1
+                stream.copy(sourceKey = StreamKey.of(stream, addonKey, ordinal))
+            }
+        }
     } catch (e: Exception) {
         Log.w("PLAYER_SOURCES", "Failed to parse sources_json", e)
         emptyList()
@@ -177,45 +216,38 @@ internal fun parseSourceAddonsJson(raw: String?): List<String?> {
 internal const val EXTRA_PLAYBACK_SPEED = "playback_speed"
 
 /**
- * The addon name for each stream in [streams], given the payload the list
- * arrived with.
+ * The addon name for each stream in [streams].
  *
- * [parsed] is the list as read from `sources_json` and [addons] the parallel
- * `source_addons` array. A player may re-rank the parsed list (stable, so the
- * order usually survives) and may prepend the playing stream when the payload
- * did not carry it; resolving by stream identity rather than by index keeps the
- * names attached to the right rows either way. A stream the payload did not
- * describe, or an absent/short array, answers null - unknown, never skipped.
+ * Batch A1: attribution travels with the row ([Stream.addonName]), so a
+ * re-rank, a prepared-row substitution, a prepended current source or any
+ * dropped row cannot shift another row's add-on. A row with no attribution
+ * answers null - unknown, never skipped and never demoted.
  */
-internal fun addonsFor(
-    streams: List<Stream>,
-    parsed: List<Stream>,
-    addons: List<String?>
-): List<String?> {
-    val lookup = addonLookup(parsed, addons)
-    return streams.map(lookup)
-}
+internal fun addonsFor(streams: List<Stream>): List<String?> =
+    streams.map { it.addonName }
 
 /**
  * [addonsFor]'s lookup as a function, for a caller that needs the add-on
  * *while* ordering the list rather than beside it.
  *
- * The player re-ranks the payload it was handed, and the ranker reads the
- * add-on behind each row for its debrid-backed tier (see
- * [com.kennyb1201.kbstream.domain.streamengine.StreamRanker.rank]). Reading it
- * from the same map the parallel array is resolved with is what keeps "whose
- * row is this" one answer.
+ * The stored per-row attribution is always the first answer; the keyed map is
+ * only a fallback for a copied row that lost its metadata. No index-based
+ * parallel array is consulted.
  */
-internal fun addonLookup(
-    parsed: List<Stream>,
-    addons: List<String?>
-): (Stream) -> String? {
-    if (addons.isEmpty()) return { null }
-    val byStream = HashMap<Stream, String?>()
-    parsed.forEachIndexed { index, stream ->
-        if (!byStream.containsKey(stream)) byStream[stream] = addons.getOrNull(index)
+internal fun addonLookup(parsed: List<Stream>): (Stream) -> String? {
+    val byKey = HashMap<String, String?>()
+    val byIdentity = IdentityHashMap<Stream, String?>()
+    parsed.forEach { stream ->
+        byIdentity[stream] = stream.addonName
+        stream.sourceKey?.takeIf { it.isNotBlank() }?.let { key ->
+            byKey.putIfAbsent(key, stream.addonName)
+        }
     }
-    return { stream -> byStream[stream] }
+    return { stream ->
+        stream.addonName
+            ?: byIdentity[stream]
+            ?: stream.sourceKey?.takeIf { it.isNotBlank() }?.let(byKey::get)
+    }
 }
 
 /**
@@ -225,34 +257,78 @@ internal fun addonLookup(
  * JSONObject's fallback parameter is @NonNull, so a null fallback makes Kotlin
  * infer a non-null result while a missing key / JSON null actually yields null.
  */
-private fun JSONObject.toStream(): Stream = Stream(
-    name = optString("name", "").ifBlank { null },
-    title = optString("title", "").ifBlank { null },
-    description = optString("description", "").ifBlank { null },
-    url = optString("url", "").ifBlank { null },
-    audioUrl = optString("audioUrl", "").ifBlank { null },
-    infoHash = optString("infoHash", "").ifBlank { null },
-    // This source's own HTTP headers. Absent for every payload written before
-    // the field existed, and absent is the empty map the player already treats
-    // as "no headers" - so an older tree's extras still parse to what they did.
-    headers = optJSONObject("headers")
-        ?.let { obj -> obj.keys().asSequence().associateWith { key -> obj.optString(key, "") } }
-        ?.takeIf { it.isNotEmpty() },
-    fileIdx = optInt("fileIdx", -1).takeIf { it >= 0 },
-    behaviorHints = StreamBehaviorHints(
-        bingeGroup = optString("bingeGroup", "").ifBlank { null },
-        // The release name, carried since spec 2026-12-14 (F3): a TorBox
-        // Instant row has no other release text once its link is a CDN
-        // address, and the overlay's badge catch-up matches the pack against
-        // this row. Absent for every payload written before the field existed,
-        // which reads back as "no filename hint" - the state it had then.
-        filename = optString("filename", "").ifBlank { null }
-    ),
-    // The one badge parser (audit of the 2026-12-14 spec, item 5): this file
-    // carried a copy of [parseStreamBadges] field for field, so a chip field
-    // added to one would have been silently dropped by the other.
-    badges = parseStreamBadges(optJSONArray("badges"))
-)
+private fun JSONObject.toStream(): Stream {
+    val legacyBinge = optString("bingeGroup", "").ifBlank { null }
+    // The release name, carried since spec 2026-12-14 (F3) and kept top-level
+    // for older payloads. Absent reads back as "no filename hint".
+    val filename = optString("filename", "").ifBlank { null }
+    val hintsObj = optJSONObject("behaviorHints")
+    val legacyVideoSize = optLong("videoSize", -1L).takeIf { it >= 0L && has("videoSize") }
+    val videoSizeValue = hintsObj?.let { obj ->
+        obj.optLong("videoSize", -1L).takeIf { it >= 0L && obj.has("videoSize") }
+    } ?: legacyVideoSize
+    val proxyObj = hintsObj?.optJSONObject("proxyHeaders") ?: optJSONObject("proxyHeaders")
+    val proxyHeaders = proxyObj?.let { obj ->
+        StreamProxyHeaders(
+            request = obj.optJSONObject("request")?.toStringMap(),
+            response = obj.optJSONObject("response")?.toStringMap()
+        )
+    }
+    val hints = StreamBehaviorHints(
+        bingeGroup = hintsObj?.optString("bingeGroup", "")?.ifBlank { null } ?: legacyBinge,
+        notWebReady = hintsObj?.let { obj ->
+            if (obj.has("notWebReady") && !obj.isNull("notWebReady")) obj.optBoolean("notWebReady") else null
+        },
+        filename = hintsObj?.optString("filename", "")?.ifBlank { null } ?: filename,
+        videoSize = videoSizeValue,
+        proxyHeaders = proxyHeaders
+    )
+    val drmObj = optJSONObject("drm")
+    val drm = drmObj?.let { obj ->
+        StreamDrm(
+            type = obj.optString("type", "").ifBlank { null },
+            licenseUrl = obj.optString("licenseUrl", "").ifBlank { null },
+            headers = obj.optJSONObject("headers")?.toStringMap()
+        )
+    }
+    return Stream(
+        name = optString("name", "").ifBlank { null },
+        title = optString("title", "").ifBlank { null },
+        description = optString("description", "").ifBlank { null },
+        url = optString("url", "").ifBlank { null },
+        audioUrl = optString("audioUrl", "").ifBlank { null },
+        infoHash = optString("infoHash", "").ifBlank { null },
+        // This source's own HTTP headers. Absent for every payload written before
+        // the field existed, and absent is the empty map the player already treats
+        // as "no headers" - so an older tree's extras still parse to what they did.
+        headers = optJSONObject("headers")?.toStringMap(),
+        fileIdx = optInt("fileIdx", -1).takeIf { it >= 0 },
+        behaviorHints = if (
+            hintsObj != null || hints.bingeGroup != null || hints.notWebReady != null ||
+            hints.filename != null || hints.videoSize != null || hints.proxyHeaders != null
+        ) {
+            hints
+        } else {
+            null
+        },
+        drm = drm,
+        // A2: link-only and DRM rows carry the whole row through the launch.
+        externalUrl = optString("externalUrl", "").ifBlank { null },
+        ytId = optString("ytId", "").ifBlank { null },
+        // A1: attribution and stable identity travel ON the row.
+        addonName = optString("addon", "").ifBlank { null }
+            ?: optString("addonName", "").ifBlank { null },
+        addonKey = optString("addonKey", "").ifBlank { null },
+        sourceKey = optString("sourceKey", "").ifBlank { null },
+        // The one badge parser (audit of the 2026-12-14 spec, item 5): this file
+        // carried a copy of [parseStreamBadges] field for field, so a chip field
+        // added to one would have been silently dropped by the other.
+        badges = parseStreamBadges(optJSONArray("badges"))
+    )
+}
+
+private fun JSONObject.toStringMap(): Map<String, String> =
+    keys().asSequence().associateWith { key -> optString(key, "") }.takeIf { it.isNotEmpty() } ?: emptyMap()
 
 /**
  * Parses the `cast_json` extra into the cast band's members.

@@ -5202,14 +5202,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         btnChangeSource.visibility = if (sourceChoiceAvailable) View.VISIBLE else View.GONE
         sourcesWindowed = intent.getBooleanExtra("sources_windowed", false)
         streamBitrate = intent.getIntExtra("stream_bitrate", 0).coerceAtLeast(0)
-        // The add-on for each source, parallel to sources_json. Absent or short
-        // reads as "unknown" for the missing entries, which are never skipped
-        // and never demoted.
-        sourceAddons = addonsFor(
-            streams = sources,
-            parsed = selectedSources,
-            addons = parseSourceAddonsJson(intent.playerPayload(this, "source_addons"))
-        )
+        // Batch A1: each row carries its own add-on attribution, so a dropped
+        // or prepared row cannot shift another row's name.
+        sourceAddons = addonsFor(sources)
         // The picker's tab, when there was one. Read so the session keeps it
         // across an engine handoff; no call site below consults it (see
         // [selectedAddon]).
@@ -20443,7 +20438,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             append("source recovery: ")
             if (crossing) append("no honest source left, crossing to ") else append("pick ")
             append('#').append(index + 1).append('/').append(sources.size)
-            append(" · ").append(StreamRanker.explain(picked))
+            append(" · ").append(
+                StreamRanker.explain(
+                    picked,
+                    preferredLanguage = AppLanguage.preferredContentLanguage(this)
+                )
+            )
             if (downshiftReference != null) {
                 val fromRank = StreamRanker.resolutionRank(downshiftReference)
                 val toRank = StreamRanker.resolutionRank(picked)

@@ -341,7 +341,7 @@ class StreamsDeepDiveContractTest {
             )
             assertTrue(
                 "$which: the press path forwards it to its direct launch",
-                screen.contains("onStreamSelected(selected, allSources, addons, selectedAddon)")
+                screen.contains("onStreamSelected(selected, allSources, addonsFor(allSources), selectedAddon)")
             )
             assertTrue(
                 "$which: and to the launch that resolved a hash row first - past the " +

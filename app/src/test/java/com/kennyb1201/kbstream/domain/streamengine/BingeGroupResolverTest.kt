@@ -39,6 +39,7 @@ class BingeGroupResolverTest {
         name = "$addon\n1080p",
         title = "Show S2E5 1080p",
         url = url,
+        addonName = addon,
         behaviorHints = group?.let { StreamBehaviorHints(bingeGroup = it) }
     )
 

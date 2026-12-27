@@ -145,7 +145,7 @@ internal object SourceAddonPreference {
         streams: List<Stream>,
         addonOf: (Stream) -> String?,
         outcomes: Outcomes,
-        preferredLanguage: String = "en"
+        preferredLanguage: String
     ): List<Stream> {
         if (outcomes.isEmpty || streams.size < 2) return streams
 
@@ -215,7 +215,7 @@ internal object SourceAddonPreference {
         streams: List<Stream>,
         addonOf: (Stream) -> String?,
         demotedAddons: Set<String>,
-        preferredLanguage: String = "en"
+        preferredLanguage: String
     ): List<Stream> {
         if (streams.size < 2 || demotedAddons.isEmpty()) return streams
         val demoted = demotedAddons.map { normalize(it) }.filter { it.isNotEmpty() }.toSet()
@@ -237,7 +237,7 @@ internal object SourceAddonPreference {
         addonOf: (Stream) -> String?,
         debridAddons: Set<String>,
         cachedHashes: Set<String> = emptySet(),
-        preferredLanguage: String = "en"
+        preferredLanguage: String
     ): List<Stream> {
         if (streams.size < 2) return streams
         fun isDebridClass(stream: Stream): Boolean {

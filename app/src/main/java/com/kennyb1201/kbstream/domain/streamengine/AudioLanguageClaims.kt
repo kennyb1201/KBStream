@@ -21,7 +21,7 @@ internal data class AudioLanguageClaim(
     val evidence: String,
     val languageClass: Int,
     /** Preferred language this claim was classified against (default en). */
-    val preferredLanguage: String = "en"
+    val preferredLanguage: String = ""
 ) {
     /** Explicit preferred audio (field name kept for source compatibility). */
     val explicitPreferred: Boolean
@@ -141,7 +141,7 @@ internal object AudioLanguageClaims {
     fun analyze(
         listingText: String,
         filenameText: String,
-        preferredLanguage: String = "en"
+        preferredLanguage: String = ""
     ): AudioLanguageClaim {
         val preferred = normalizePreferredLanguage(preferredLanguage)
         val listing = parse(listingText, filenameContext = false, preferred = preferred)

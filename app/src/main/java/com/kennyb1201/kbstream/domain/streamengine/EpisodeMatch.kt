@@ -72,7 +72,7 @@ object EpisodeMatch {
         val orderActive: Boolean = false,
         val seasonDeclarations: List<Int> = emptyList(),
         /** App language when explicit, otherwise en (Auto stays byte-identical). */
-        val preferredLanguage: String = "en"
+        val preferredLanguage: String = ""
     ) {
         /**
          * Adds the same-season declarations from [streams] when the caller did

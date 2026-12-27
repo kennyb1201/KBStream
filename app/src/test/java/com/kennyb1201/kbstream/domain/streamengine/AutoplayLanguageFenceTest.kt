@@ -35,7 +35,8 @@ class AutoplayLanguageFenceTest {
             streams = listOf(silentDebrid, englishHttp),
             addonOf = { stream -> if (stream === silentDebrid) "aiostreams" else "http-addon" },
             debridAddons = DebridAddons.normalizedIds(),
-            cachedHashes = setOf(hash)
+            cachedHashes = setOf(hash),
+            preferredLanguage = "en"
         )
         assertEquals("the English row heads the list", englishHttp, fenced.first())
         assertSame(silentDebrid, fenced.last())
@@ -48,7 +49,8 @@ class AutoplayLanguageFenceTest {
         val fenced = SourceAddonPreference.fenceByDebridClass(
             streams = listOf(dub, english),
             addonOf = { null },
-            debridAddons = emptySet()
+            debridAddons = emptySet(),
+            preferredLanguage = "en"
         )
         assertEquals(english, fenced.first())
         assertEquals(dub, fenced.last())

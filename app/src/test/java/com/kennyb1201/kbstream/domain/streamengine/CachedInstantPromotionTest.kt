@@ -35,7 +35,8 @@ class CachedInstantPromotionTest {
         val cached = row("Movie 1080p WEB-DL", hash = cachedHash)
         val ordered = CachedInstantPromotion.promote(
             listOf(uncached, cached),
-            setOf(cachedHash)
+            setOf(cachedHash),
+            "en"
         )
         assertSame("the same objects, reordered", cached, ordered.first())
         assertSame(uncached, ordered[1])
@@ -45,7 +46,7 @@ class CachedInstantPromotionTest {
     fun `a cached row never passes a better quality`() {
         val better = row("Movie 2160p WEB-DL", url = "https://cdn/4k.mkv")
         val cached = row("Movie 1080p WEB-DL", hash = cachedHash)
-        val ordered = CachedInstantPromotion.promote(listOf(better, cached), setOf(cachedHash))
+        val ordered = CachedInstantPromotion.promote(listOf(better, cached), setOf(cachedHash), "en")
         assertSame("a cached 1080p must not jump an uncached 4K", better, ordered.first())
     }
 
@@ -53,7 +54,7 @@ class CachedInstantPromotionTest {
     fun `a cached row never passes a row that declares English`() {
         val english = row("Movie 1080p English WEB-DL", url = "https://cdn/en.mkv")
         val silent = row("Movie 1080p WEB-DL", hash = cachedHash)
-        val ordered = CachedInstantPromotion.promote(listOf(english, silent), setOf(cachedHash))
+        val ordered = CachedInstantPromotion.promote(listOf(english, silent), setOf(cachedHash), "en")
         assertSame(
             "a language class is not a tie, whatever the account holds",
             english,
@@ -65,7 +66,7 @@ class CachedInstantPromotionTest {
     fun `a url-bearing row is never promoted on a hash it also carries`() {
         val direct = row("Movie 1080p WEB-DL", hash = cachedHash, url = "https://cdn/f.mp4")
         val hashRow = row("Movie 1080p WEB-DL", hash = otherHash)
-        val ordered = CachedInstantPromotion.promote(listOf(direct, hashRow), setOf(cachedHash))
+        val ordered = CachedInstantPromotion.promote(listOf(direct, hashRow), setOf(cachedHash), "en")
         assertSame(
             "a row with its own link has nothing to wait for; its hash is not the reason " +
                 "it would have started faster",
@@ -80,7 +81,7 @@ class CachedInstantPromotionTest {
         val unknown = row("Movie 1080p WEB-DL", hash = otherHash)
         val cached = row("Movie 1080p WEB-DL", hash = cachedHash)
         val input = listOf(unknown, cached)
-        val ordered = CachedInstantPromotion.promote(input, emptySet())
+        val ordered = CachedInstantPromotion.promote(input, emptySet(), "en")
         assertSame("no verdict, no move", unknown, ordered.first())
         assertSame("and the list it was given is the list it answered", input, ordered)
     }
@@ -93,7 +94,7 @@ class CachedInstantPromotionTest {
         val b = row("Movie 1080p WEB-DL", hash = cachedHash)
         val c = row("Movie 2160p WEB-DL", hash = otherHash)
         val d = row("Movie 2160p WEB-DL", hash = cachedHash)
-        val ordered = CachedInstantPromotion.promote(listOf(a, b, c, d), setOf(cachedHash))
+        val ordered = CachedInstantPromotion.promote(listOf(a, b, c, d), setOf(cachedHash), "en")
         assertEquals(listOf(b, a, d, c), ordered)
         assertEquals(3, StreamRanker.resolutionRank(a))
         assertEquals(5, StreamRanker.resolutionRank(c))
@@ -107,7 +108,7 @@ class CachedInstantPromotionTest {
         assertSame(
             "a list that needs no move is not copied; callers keep the object they passed",
             same,
-            CachedInstantPromotion.promote(same, setOf(cachedHash))
+            CachedInstantPromotion.promote(same, setOf(cachedHash), "en")
         )
     }
 
@@ -116,13 +117,13 @@ class CachedInstantPromotionTest {
         val plain = row("Movie 1080p WEB-DL")
         val english = row("Movie 1080p English WEB-DL")
         val cam = row("Movie 1080p CAM")
-        assertTrue(CachedInstantPromotion.tierOf(plain) != CachedInstantPromotion.tierOf(english))
-        assertTrue(CachedInstantPromotion.tierOf(plain) != CachedInstantPromotion.tierOf(cam))
+        assertTrue(CachedInstantPromotion.tierOf(plain, "en") != CachedInstantPromotion.tierOf(english, "en"))
+        assertTrue(CachedInstantPromotion.tierOf(plain, "en") != CachedInstantPromotion.tierOf(cam, "en"))
         // A row that says nothing about audio is the SILENT tier. It used to
         // share 0 with a foreign-declaring row (6918, F2).
         assertEquals(
             listOf(3, StreamRanker.LANG_SILENT, 0),
-            CachedInstantPromotion.tierOf(plain)
+            CachedInstantPromotion.tierOf(plain, "en")
         )
     }
 }

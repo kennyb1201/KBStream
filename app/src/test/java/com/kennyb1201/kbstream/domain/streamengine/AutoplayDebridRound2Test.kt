@@ -262,7 +262,8 @@ class AutoplayDebridRound2Test {
         val fenced = SourceAddonPreference.fenceByDebridClass(
             streams = listOf(httpA, debridA, httpB, debridB),
             addonOf = { row -> row.name },
-            debridAddons = DebridAddons.normalizedIds()
+            debridAddons = DebridAddons.normalizedIds(),
+            preferredLanguage = "en"
         )
         assertEquals(
             "the class order is debrid first, and each class keeps the order it had",
@@ -279,7 +280,8 @@ class AutoplayDebridRound2Test {
             SourceAddonPreference.fenceByDebridClass(
                 streams = rows,
                 addonOf = { row -> row.name },
-                debridAddons = DebridAddons.normalizedIds()
+                debridAddons = DebridAddons.normalizedIds(),
+                preferredLanguage = "en"
             )
         )
     }
@@ -293,7 +295,8 @@ class AutoplayDebridRound2Test {
         val uncached = hashRow("unknownhash", "1080p English")
         val ranked = StreamRanker.rank(
             streams = listOf(http, cached, uncached),
-            cachedHashes = setOf("cachedhash")
+            cachedHashes = setOf("cachedhash"),
+            preferredLanguage = "en"
         )
         assertEquals(
             "the cached hash starts now, so it is not under a hoster link",
@@ -311,7 +314,7 @@ class AutoplayDebridRound2Test {
     fun `without the memo the order is exactly the old one`() {
         val http = httpRow("https://hoster.example/film.mkv", "1080p English")
         val hash = hashRow("cachedhash", "1080p English")
-        val ranked = StreamRanker.rank(streams = listOf(hash, http))
+        val ranked = StreamRanker.rank(streams = listOf(hash, http), preferredLanguage = "en")
         assertEquals(
             "no cached set handed in: playable still leads, as before",
             http,

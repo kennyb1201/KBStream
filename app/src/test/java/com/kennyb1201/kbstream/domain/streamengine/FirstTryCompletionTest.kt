@@ -27,13 +27,13 @@ class FirstTryCompletionTest {
         HostFailureMemory.noteFailure("cdn.bad.example", null, 0L)
         val failed = row("https://cdn.bad.example/a.mkv")
         val good = row("https://good.example/b.mkv")
-        val englishRs = StreamRanker.rank(listOf(failed, good))
+        val englishRs = StreamRanker.rank(listOf(failed, good), preferredLanguage = "en")
         assertEquals("good.example", englishRs.first().urlHostForTest())
 
         // A foreign row never jumps above an English failed row: the language
         // tier is above the failure demotion.
         val foreign = Stream(url = "https://foreign.example/c.mkv", title = "1080p DUBBED", name = "HDHub")
-        val withForeign = StreamRanker.rank(listOf(failed, foreign))
+        val withForeign = StreamRanker.rank(listOf(failed, foreign), preferredLanguage = "en")
         assertEquals(
             "demotion never crosses the language tier",
             "cdn.bad.example",

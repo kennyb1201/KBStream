@@ -59,7 +59,8 @@ class StreamDedupTest {
             addonOf = { it.name },
             outcomes = SourceAddonPreference.Outcomes(
                 worked = setOf(SourceAddonPreference.normalize("FlixStreams"))
-            )
+            ),
+            preferredLanguage = "en"
         )
 
         assertEquals(listOf(flix), StreamDedup.collapse(ordered))

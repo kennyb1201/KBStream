@@ -382,7 +382,7 @@ object StreamRanker {
 
     internal fun declaresPreferredAudio(
         text: String,
-        preferredLanguage: String = "en"
+        preferredLanguage: String
     ): Boolean {
         val claim = AudioLanguageClaims.analyze(text, "", preferredLanguage)
         return claim.explicitEnglish || claim.englishAssumed
@@ -399,7 +399,7 @@ object StreamRanker {
 
     internal fun isPreferredBearingDub(
         text: String,
-        preferredLanguage: String = "en"
+        preferredLanguage: String
     ): Boolean {
         val claim = AudioLanguageClaims.analyze(text, "", preferredLanguage)
         return claim.foreign.isNotEmpty() && claim.explicitEnglish
@@ -411,7 +411,7 @@ object StreamRanker {
 
     internal fun isPreferredBearing(
         stream: Stream,
-        preferredLanguage: String = "en"
+        preferredLanguage: String
     ): Boolean {
         val claim = audioClaim(stream, preferredLanguage)
         return claim.explicitEnglish || claim.englishAssumed
@@ -426,12 +426,12 @@ object StreamRanker {
      * good-enough head (see [AutoPlayQuality]): both move or start a row past its
      * neighbours, and "same language class" has to mean one thing on both paths.
      */
-    internal fun languageClass(stream: Stream, preferredLanguage: String = "en"): Int =
+    internal fun languageClass(stream: Stream, preferredLanguage: String): Int =
         audioClaim(stream, preferredLanguage).languageClass
 
     private fun audioClaim(
         stream: Stream,
-        preferredLanguage: String = "en"
+        preferredLanguage: String
     ): AudioLanguageClaim =
         AudioLanguageClaims.analyze(
             listingText(stream),
@@ -446,7 +446,7 @@ object StreamRanker {
      * The tier alone says what the rule decided; this says why, so a paste can
      * answer "you called that English" with the tag that did it.
      */
-    internal fun languageEvidence(stream: Stream, preferredLanguage: String = "en"): String =
+    internal fun languageEvidence(stream: Stream, preferredLanguage: String): String =
         audioClaim(stream, preferredLanguage).evidence
 
     /**
@@ -687,7 +687,7 @@ object StreamRanker {
         cachedHashes: Set<String> = emptySet(),
         context: EpisodeMatch.Context = EpisodeMatch.Context(),
         /** App language when explicit, otherwise en (Auto stays byte-identical). */
-        preferredLanguage: String = "en"
+        preferredLanguage: String
     ): List<Prepared> {
         val preferred = normalizePreferredLanguage(preferredLanguage)
         val effectiveContext = context
@@ -768,7 +768,7 @@ object StreamRanker {
         stream: Stream,
         addonOf: (Stream) -> String?,
         debridAddons: Set<String>,
-        preferredLanguage: String = "en"
+        preferredLanguage: String
     ): Int {
         val text = searchableText(stream)
         val proven = stream.url.isNullOrBlank() &&
@@ -861,7 +861,7 @@ object StreamRanker {
         cachedHashes: Set<String> = emptySet(),
         context: EpisodeMatch.Context = EpisodeMatch.Context(),
         /** App language when explicit, otherwise en (Auto stays byte-identical). */
-        preferredLanguage: String = "en"
+        preferredLanguage: String
     ): List<Stream> =
         rankPrepared(
             prepared = prepare(
@@ -899,7 +899,7 @@ object StreamRanker {
         addonOf: (Stream) -> String? = { null },
         debridAddons: Set<String> = emptySet(),
         context: EpisodeMatch.Context = EpisodeMatch.Context(),
-        preferredLanguage: String = "en"
+        preferredLanguage: String
     ): String {
         val preferred = normalizePreferredLanguage(preferredLanguage)
         val text = searchableText(stream)
@@ -1183,7 +1183,7 @@ object StreamRanker {
         text: String,
         dolbyVisionUseful: Boolean,
         runtimeMinutes: Int?,
-        preferredLanguage: String = "en"
+        preferredLanguage: String
     ): Int {
         var score = 0
 

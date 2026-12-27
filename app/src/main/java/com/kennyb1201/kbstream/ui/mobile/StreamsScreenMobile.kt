@@ -69,6 +69,7 @@ import com.kennyb1201.kbstream.domain.streamengine.AutoplayWalk
 import com.kennyb1201.kbstream.domain.streamengine.CachedInstantPromotion
 import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
 import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
+import com.kennyb1201.kbstream.ui.player.addonsFor
 import com.kennyb1201.kbstream.ui.components.ManualSourceSelection
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
 import com.kennyb1201.kbstream.ui.components.StreamBadgeRow
@@ -263,7 +264,7 @@ fun StreamsScreenMobile(
             // is minted from the account on the press) - see TorBoxResolve.
             if (!TorBoxResolve.needsPreparation(selected)) {
                 rememberManualPick(selected)
-                onStreamSelected(selected, allSources, addons, selectedAddon)
+                onStreamSelected(selected, allSources, addonsFor(allSources), selectedAddon)
                 return
             }
             resolveScope.launch {
@@ -282,14 +283,15 @@ fun StreamsScreenMobile(
                     return@launch
                 }
                 rememberManualPick(selected)
+                val handedSources = TorBoxCloudPicker.forPlayer(
+                    allSources.map { if (it === selected) resolved else it }
+                )
                 onStreamSelected(
                     resolved,
                     // Unpressed cloud rows keep their reference out of the
                     // player's hand-off (see TorBoxCloudPicker.forPlayer).
-                    TorBoxCloudPicker.forPlayer(
-                        allSources.map { if (it === selected) resolved else it }
-                    ),
-                    addons,
+                    handedSources,
+                    addonsFor(handedSources),
                     selectedAddon
                 )
             }
@@ -334,7 +336,7 @@ fun StreamsScreenMobile(
                 runtimeMinutes = runtimeMinutes,
                 binge = bingeIdentity,
                 addonOf = { stream ->
-                    sourceAddons.getOrNull(streams.indexOfFirst { it === stream })
+                    stream.addonName ?: sourceAddons.getOrNull(streams.indexOfFirst { it === stream })
                 },
                 // The show, for the viewer's remembered pick (spec 2026-11-15).
                 parentId = parentId,
@@ -349,7 +351,7 @@ fun StreamsScreenMobile(
          * the next candidate - bounded. A press on a card still takes
          * selectSource's one attempt and its message.
          */
-        fun autoplayStart(sources: List<Stream>, addons: List<String?>) {
+        fun autoplayStart(sources: List<Stream>) {
             resolveScope.launch {
                 // m19: the phone's half of the TV warm - one batched cached
                 // check before the walk, so its own rows are memo hits.
@@ -370,7 +372,12 @@ fun StreamsScreenMobile(
                     resolve = { TorBoxResolve.playableStream(context, it, torBoxRequest) },
                     // Spec round 2, F2: the phone's half of the race rule.
                     canRace = { first, second ->
-                        TorBoxInstantRules.canRace(first, second, walkCached) { row ->
+                        TorBoxInstantRules.canRace(
+                            first,
+                            second,
+                            walkCached,
+                            com.kennyb1201.kbstream.data.settings.AppLanguage.preferredContentLanguage(context)
+                        ) { row ->
                             TorBoxResolve.mayCreate(context, row)
                         }
                     },
@@ -393,7 +400,7 @@ fun StreamsScreenMobile(
                 // Auto-play carries no tab: it is not a tab selection at all,
                 // so the player's manual advance must stay merged if the viewer
                 // reaches for it.
-                start?.let { onStreamSelected(it.stream, it.sources, addons, null) }
+                start?.let { onStreamSelected(it.stream, it.sources, addonsFor(it.sources), null) }
             }
         }
 
@@ -419,7 +426,7 @@ fun StreamsScreenMobile(
                             "(episode length ${runtimeMinutes?.let { "$it min" } ?: "unknown"})"
                     )
                 } else {
-                    autoplayStart(streams, sourceAddons)
+                    autoplayStart(streams)
                 }
             }
         }

@@ -90,6 +90,7 @@ import com.kennyb1201.kbstream.domain.streamengine.CachedInstantPromotion
 import com.kennyb1201.kbstream.domain.streamengine.DebridAddons
 import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
 import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
+import com.kennyb1201.kbstream.ui.player.addonsFor
 import com.kennyb1201.kbstream.data.images.ImageOverrides
 import com.kennyb1201.kbstream.data.player.PlayerEngine
 import com.kennyb1201.kbstream.data.player.episodeMatchContext
@@ -325,7 +326,7 @@ fun StreamsScreen(
         // minted from the account on the press) - see TorBoxResolve.
         if (!TorBoxResolve.needsPreparation(selected)) {
             rememberManualPick(selected)
-            onStreamSelected(selected, allSources, addons, selectedAddon)
+            onStreamSelected(selected, allSources, addonsFor(allSources), selectedAddon)
             return
         }
         resolveScope.launch {
@@ -346,15 +347,16 @@ fun StreamsScreen(
             // The row the viewer PRESSED, not the link it resolved to: the next
             // resolve returns the row, and that is what the match looks for.
             rememberManualPick(selected)
+            val handedSources = TorBoxCloudPicker.forPlayer(
+                allSources.map { if (it === selected) resolved else it }
+            )
             onStreamSelected(
                 resolved,
                 // Unpressed cloud rows keep their reference out of the player's
                 // hand-off: its own "next source" walk would treat that address
                 // as a link (see TorBoxCloudPicker.forPlayer).
-                TorBoxCloudPicker.forPlayer(
-                    allSources.map { if (it === selected) resolved else it }
-                ),
-                addons,
+                handedSources,
+                addonsFor(handedSources),
                 selectedAddon
             )
         }
@@ -386,7 +388,7 @@ fun StreamsScreen(
     // than the list, and a row served by two add-ons must read as the one this
     // surface shows.
     fun addonOfStream(stream: Stream): String? =
-        sourceAddons.getOrNull(streams.indexOfFirst { it === stream })
+        stream.addonName ?: sourceAddons.getOrNull(streams.indexOfFirst { it === stream })
 
     fun autoplayPickFrom(remaining: List<Stream>): Stream? =
         AutoplayPick.pick(
@@ -416,7 +418,7 @@ fun StreamsScreen(
      * the AUTO route only; a press on a card keeps selectSource's one attempt
      * and its message.
      */
-    fun autoplayStart(sources: List<Stream>, addons: List<String?>) {
+    fun autoplayStart(sources: List<Stream>) {
         resolveScope.launch {
             // m19: one batched cached check for the whole walk before it starts,
             // so the per-row calls the walk makes are memo hits instead of serial
@@ -441,7 +443,12 @@ fun StreamsScreen(
                 // Spec round 2, F2: two cached hash rows in the same tier
                 // resolve together, and neither leg may create.
                 canRace = { first, second ->
-                    TorBoxInstantRules.canRace(first, second, walkCached) { row ->
+                    TorBoxInstantRules.canRace(
+                        first,
+                        second,
+                        walkCached,
+                        com.kennyb1201.kbstream.data.settings.AppLanguage.preferredContentLanguage(context)
+                    ) { row ->
                         TorBoxResolve.mayCreate(context, row)
                     }
                 },
@@ -466,7 +473,7 @@ fun StreamsScreen(
             // Auto-play carries no tab: it is not a tab selection at all, so the
             // player's manual advance must stay merged if the viewer reaches
             // for it.
-            start?.let { onStreamSelected(it.stream, it.sources, addons, null) }
+            start?.let { onStreamSelected(it.stream, it.sources, addonsFor(it.sources), null) }
         }
     }
 
@@ -529,7 +536,7 @@ fun StreamsScreen(
                         "(episode length ${runtimeMinutes?.let { "$it min" } ?: "unknown"})"
                 )
             } else {
-                autoplayStart(streams, sourceAddons)
+                autoplayStart(streams)
             }
         }
     }

@@ -54,7 +54,8 @@ class SourceRecoveryTraceContractTest {
         assertTrue(
             "and the ranker's own words for the row, so a paste shows why it " +
                 "ranked where it did",
-            native.contains("StreamRanker.explain(picked)")
+            native.contains("StreamRanker.explain(") &&
+                native.contains("preferredLanguage = AppLanguage.preferredContentLanguage(this)")
         )
     }
 

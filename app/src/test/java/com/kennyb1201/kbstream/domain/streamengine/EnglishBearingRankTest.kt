@@ -40,7 +40,7 @@ class EnglishBearingRankTest {
         behaviorHints = bingeGroup?.let { StreamBehaviorHints(bingeGroup = it) }
     )
 
-    private fun order(vararg rows: Stream): List<Stream> = StreamRanker.rank(rows.toList())
+    private fun order(vararg rows: Stream): List<Stream> = StreamRanker.rank(rows.toList(), preferredLanguage = "en")
 
     /** The photo's two rows, as the add-on sent them. */
     private val polishOnly = stream(
@@ -59,8 +59,8 @@ class EnglishBearingRankTest {
 
     @Test
     fun `the Hindi-and-English dual leads the Polish-only dub`() {
-        val polishLine = StreamRanker.explain(polishOnly)
-        val dualLine = StreamRanker.explain(hindiEnglishDual)
+        val polishLine = StreamRanker.explain(polishOnly, preferredLanguage = "en")
+        val dualLine = StreamRanker.explain(hindiEnglishDual, preferredLanguage = "en")
         assertTrue("the Polish-only dub is still sunk: $polishLine", polishLine.contains("known-bad"))
         assertFalse("the dual declares English, so it is honest: $dualLine", dualLine.contains("known-bad"))
         assertTrue("and the exemption is named: $dualLine", dualLine.contains("english-bearing"))
@@ -83,8 +83,8 @@ class EnglishBearingRankTest {
             "Some Film 2024 720p WEB-DL Dual Audio 4 GB",
             url = "https://host/dual.mkv"
         )
-        assertTrue(StreamRanker.explain(pol).contains("known-bad"))
-        assertFalse(StreamRanker.explain(dual).contains("known-bad"))
+        assertTrue(StreamRanker.explain(pol, preferredLanguage = "en").contains("known-bad"))
+        assertFalse(StreamRanker.explain(dual, preferredLanguage = "en").contains("known-bad"))
         assertEquals(
             "a 720p honest copy beats a 1080p foreign-only one",
             listOf(dual, pol),
@@ -100,7 +100,7 @@ class EnglishBearingRankTest {
             "Some Film 2024 1080p WEB-DL POL en el camino 4 GB",
             url = "https://host/pl.mkv"
         )
-        val line = StreamRanker.explain(prose)
+        val line = StreamRanker.explain(prose, preferredLanguage = "en")
         assertTrue("a preposition is not an audio declaration: $line", line.contains("known-bad"))
         assertFalse(line.contains("english-bearing"))
         // A preposition declares nothing, in either case, with no language list
@@ -139,7 +139,7 @@ class EnglishBearingRankTest {
             url = "https://host/hc.mkv"
         )
         listOf("CAM" to cam, "HARDCODED" to burned).forEach { (what, row) ->
-            val line = StreamRanker.explain(row)
+            val line = StreamRanker.explain(row, preferredLanguage = "en")
             assertTrue("$what is not a dub, and English does not save it: $line", line.contains("known-bad"))
         }
         val honest = stream("Some Film 2024 480p WEB-DL", url = "https://host/ok.mkv")
@@ -164,8 +164,8 @@ class EnglishBearingRankTest {
     fun `an unlabeled honest row and an English-bearing dual share the honest tier`() {
         val plain = stream("Some Film 2024 1080p WEB-DL", url = "https://host/a.mkv")
         val dual = stream("Some Film 2024 1080p WEB-DL Dual Audio", url = "https://host/b.mkv")
-        assertFalse(StreamRanker.explain(plain).contains("known-bad"))
-        assertFalse(StreamRanker.explain(dual).contains("known-bad"))
+        assertFalse(StreamRanker.explain(plain, preferredLanguage = "en").contains("known-bad"))
+        assertFalse(StreamRanker.explain(dual, preferredLanguage = "en").contains("known-bad"))
         // Both are still honest (neither is known-bad). Since 6918 F3 they are
         // not the same language tier: a dual-audio row counts as English-bearing
         // (dub) and a row that says nothing counts as silent, so the dub heads
@@ -211,7 +211,8 @@ class EnglishBearingRankTest {
             outcomes = SourceAddonPreference.Outcomes(
                 worked = setOf("PolAddon"),
                 failed = setOf("EnAddon")
-            )
+            ),
+            preferredLanguage = "en"
         )
         assertEquals(listOf(english, foreign), reordered)
     }

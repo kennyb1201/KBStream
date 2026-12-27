@@ -701,13 +701,9 @@ class ExternalPlayerActivity : ComponentActivity() {
         // the intent rather than on it (ANDROID-12).
         sourcesJsonRaw = intent.playerPayload(this, "sources_json")
         sourceAddonsJsonRaw = intent.playerPayload(this, "source_addons")
-        val parsedSources = parseSourcesJson(sourcesJsonRaw)
+        val parsedSources = parseSourcesJson(sourcesJsonRaw, sourceAddonsJsonRaw)
         sources = parsedSources.withCurrentSource(Stream(url = currentUrl))
-        sourceAddons = addonsFor(
-            streams = sources,
-            parsed = parsedSources,
-            addons = parseSourceAddonsJson(sourceAddonsJsonRaw)
-        )
+        sourceAddons = addonsFor(sources)
         val playingIndex = sources.indexOfFirst { it.url == currentUrl }
         currentBingeGroup = sources.getOrNull(playingIndex)?.bingeGroup
         currentAddonName = sourceAddons.getOrNull(playingIndex)?.takeIf { it.isNotBlank() }

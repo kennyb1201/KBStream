@@ -30,14 +30,14 @@ class LanguageSelectorBatchCContractTest {
             row("dub", "Show.S01E01.1080p.DUBBED.PL"),
             row("dual", "Show S01E01 [Hindi & English] Dual Audio")
         )
-        val legacy = StreamRanker.rank(streams)
         val auto = StreamRanker.rank(streams, preferredLanguage = "")
+        val legacy = StreamRanker.rank(streams, preferredLanguage = "en")
         val english = StreamRanker.rank(streams, preferredLanguage = "en")
         assertEquals(legacy.map { it.url }, auto.map { it.url })
         assertEquals(legacy.map { it.url }, english.map { it.url })
 
         val englishRow = streams.first { it.name == "english" }
-        assertEquals(StreamRanker.LANG_ENGLISH, StreamRanker.languageClass(englishRow))
+        assertEquals(StreamRanker.LANG_ENGLISH, StreamRanker.languageClass(englishRow, ""))
         assertEquals(StreamRanker.LANG_ENGLISH, StreamRanker.languageClass(englishRow, "en"))
         assertEquals("eng", StreamRanker.languageEvidence(englishRow, "en"))
         assertFalse(StreamRanker.isKnownBadStream(englishRow, "en"))
@@ -90,14 +90,19 @@ class LanguageSelectorBatchCContractTest {
     @Test
     fun `ranker language parameters and call-site wiring are present`() {
         val ranker = read("domain/streamengine/StreamRanker.kt")
-        assertTrue(ranker.contains("preferredLanguage: String = \"en\""))
+        // Batch A4: no ranker entry point defaults the profile language to en.
+        assertFalse(ranker.contains("preferredLanguage: String = \"en\""))
         assertTrue(ranker.contains("fun declaresPreferredAudio("))
-        assertTrue(ranker.contains("fun languageClass(stream: Stream, preferredLanguage: String = \"en\")"))
+        assertTrue(ranker.contains("fun languageClass(stream: Stream, preferredLanguage: String)"))
         assertTrue(ranker.contains("fun normalizePreferredLanguage"))
         assertTrue(ranker.contains("PREFERRED_AUDIO_ALIASES"))
         val claims = read("domain/streamengine/AudioLanguageClaims.kt")
-        assertTrue(claims.contains("preferredLanguage: String = \"en\""))
+        assertFalse(claims.contains("preferredLanguage: String = \"en\""))
         assertTrue(claims.contains("canonical != preferred"))
+        val preference = read("domain/streamengine/SourceAddonPreference.kt")
+        assertFalse(preference.contains("preferredLanguage: String = \"en\""))
+        val cachePromotion = read("domain/streamengine/CachedInstantPromotion.kt")
+        assertFalse(cachePromotion.contains("preferredLanguage: String = \"en\""))
         val vm = read("ui/streams/StreamsViewModel.kt")
         assertTrue(vm.contains("preferredLanguage = AppLanguage.preferredContentLanguage(getApplication())"))
         val context = read("data/player/EpisodeSchemeStore.kt")

@@ -684,7 +684,8 @@ class EpisodeMatchTest {
             file,
             episode = 3 to 30,
             runtimeMinutes = 12,
-            context = context
+            context = context,
+            preferredLanguage = "en"
         )
         assertTrue(line, line.contains("[S03E15 = S03E29+E30]"))
 
@@ -693,7 +694,8 @@ class EpisodeMatchTest {
             wrong,
             episode = 3 to 30,
             runtimeMinutes = 12,
-            context = context
+            context = context,
+            preferredLanguage = "en"
         )
         assertTrue(wrongLine, wrongLine.contains("[S03E16 != S03E30]"))
 

@@ -65,12 +65,15 @@ internal object TorBoxInstantRules {
         first: Stream?,
         second: Stream?,
         cachedHashes: Set<String>,
+        preferredLanguage: String,
         mayCreate: (Stream) -> Boolean
     ): Boolean {
         if (first == null || second == null || first === second) return false
         if (!CachedInstantPromotion.isCachedHash(first, cachedHashes)) return false
         if (!CachedInstantPromotion.isCachedHash(second, cachedHashes)) return false
-        if (CachedInstantPromotion.tierOf(first) != CachedInstantPromotion.tierOf(second)) {
+        if (CachedInstantPromotion.tierOf(first, preferredLanguage) !=
+            CachedInstantPromotion.tierOf(second, preferredLanguage)
+        ) {
             return false
         }
         return !mayCreate(first) && !mayCreate(second)

@@ -167,7 +167,21 @@ data class Stream(
     val externalUrl: String? = null,
 
     /** Stremio's `ytId`: a YouTube video id, opened through [externalTargetUrl]. */
-    val ytId: String? = null
+    val ytId: String? = null,
+
+    /**
+     * SourcePicker Batch A: the add-on that produced this row, carried WITH the
+     * row so no surface has to zip a parallel array by index. Filled at arrival
+     * by the picker and read back from the launch payload; null for a cloud or
+     * otherwise unattributed row.
+     */
+    val addonName: String? = null,
+
+    /** Credential-free URL identity of [addonName]'s install (Addons B). */
+    val addonKey: String? = null,
+
+    /** Structured arrival identity: addon + hash + fileIdx + URL (+ ordinal). */
+    val sourceKey: String? = null
 ) {
     /**
      * The link to open in another app when this row is a LINK rather than a

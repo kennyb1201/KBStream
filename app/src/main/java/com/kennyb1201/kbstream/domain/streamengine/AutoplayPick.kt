@@ -304,7 +304,7 @@ internal object AutoplayPick {
         why: String,
         addonOf: (Stream) -> String?,
         debridAddons: Set<String>,
-        preferredLanguage: String = "en"
+        preferredLanguage: String = ""
     ) {
         val index = if (picked == null) -1 else rows.indexOfFirst { it === picked }
         val addon = picked?.let(addonOf)
@@ -330,7 +330,7 @@ internal object AutoplayPick {
     }
 
     /** `1080p/english/url`, the same shape `autoplay.start` prints. */
-    private fun describe(stream: Stream?, preferredLanguage: String = "en"): String {
+    private fun describe(stream: Stream?, preferredLanguage: String = ""): String {
         if (stream == null) return "none"
         val resolution = when (StreamRanker.resolutionRank(stream)) {
             5 -> "2160p"

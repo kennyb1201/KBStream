@@ -68,6 +68,7 @@ class TorBoxInstantRulesTest {
                 hashRow("Show S01E02 1080p English WEB-DL", one),
                 hashRow("Show S01E02 1080p English BluRay", two),
                 setOf(one, two),
+                "en",
                 neverCreates
             )
         )
@@ -81,6 +82,7 @@ class TorBoxInstantRulesTest {
                 hashRow("Show S01E02 1080p English WEB-DL", one),
                 hashRow("Show S01E02 720p English WEB-DL", two),
                 setOf(one, two),
+                "en",
                 neverCreates
             )
         )
@@ -93,6 +95,7 @@ class TorBoxInstantRulesTest {
                 linkRow(),
                 hashRow(hash = two),
                 setOf(one, two),
+                "en",
                 neverCreates
             )
         )
@@ -101,7 +104,7 @@ class TorBoxInstantRulesTest {
     @Test
     fun `a hash without a cached verdict never races`() {
         assertFalse(
-            TorBoxInstantRules.canRace(hashRow(), hashRow(hash = two), setOf(one), neverCreates)
+            TorBoxInstantRules.canRace(hashRow(), hashRow(hash = two), setOf(one), "en", neverCreates)
         )
     }
 
@@ -111,15 +114,15 @@ class TorBoxInstantRulesTest {
         val second = hashRow(hash = two)
         assertFalse(
             "no create may be spent by either leg",
-            TorBoxInstantRules.canRace(first, second, setOf(one, two)) { row -> row === second }
+            TorBoxInstantRules.canRace(first, second, setOf(one, two), "en") { row -> row === second }
         )
     }
 
     @Test
     fun `a row cannot race itself`() {
         val row = hashRow()
-        assertFalse(TorBoxInstantRules.canRace(row, row, setOf(one), neverCreates))
-        assertFalse(TorBoxInstantRules.canRace(null, row, setOf(one), neverCreates))
+        assertFalse(TorBoxInstantRules.canRace(row, row, setOf(one), "en", neverCreates))
+        assertFalse(TorBoxInstantRules.canRace(null, row, setOf(one), "en", neverCreates))
     }
 
     // ── F3: the per-answer check ────────────────────────────────────────────
