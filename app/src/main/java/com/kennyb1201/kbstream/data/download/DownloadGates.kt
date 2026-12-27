@@ -57,9 +57,12 @@ object DownloadGates {
     fun evaluate(
         stream: Stream?,
         isLiveChannel: Boolean,
-        online: Boolean
+        online: Boolean,
+        kidsProfile: Boolean = false
     ): DownloadGate {
         if (isLiveChannel || stream == null) return DownloadGate.Hidden
+        // SourcePicker Batch B: download is never offered on a kids profile.
+        if (kidsProfile) return DownloadGate.Hidden
         if (!stream.drm?.licenseUrl.isNullOrBlank()) {
             return DownloadGate.Disabled(DRM_REASON)
         }

@@ -593,6 +593,12 @@ object DownloadsManager {
         val app = context.applicationContext
         if (FormFactor.isTv) return DownloadEnqueueResult.Refused(TV_REFUSED)
         val profileId = com.kennyb1201.kbstream.data.sync.ProfileStorage.activeProfileId(app)
+        // SourcePicker Batch B: a kids profile never enqueues a download. The
+        // active profile is captured before any suspend work, so a switch from
+        // an adult menu to a kids profile cannot sneak the press through.
+        if (kidsCeilingForProfile(app, profileId) != null) {
+            return DownloadEnqueueResult.Refused(DownloadFailureCode.KIDS_REFUSED)
+        }
         // Double-tap safe (Batch C4): the same enqueue key is refused while it
         // is already resolving/probing, so a second tap cannot start a second
         // transfer or a second resolve.
@@ -673,10 +679,13 @@ object DownloadsManager {
         retryOf: DownloadRecord? = null
     ): EnqueuePreparation {
         ensure(app) ?: return EnqueuePreparation.Refused(NO_STORAGE)
+        val kidsProfile = kidsCeilingForProfile(app, profileId) != null
+        if (kidsProfile) return EnqueuePreparation.Refused(DownloadFailureCode.KIDS_REFUSED)
         val gate = DownloadGates.evaluate(
             stream = stream,
             isLiveChannel = target.parentType == "channel",
-            online = isOnline(app)
+            online = isOnline(app),
+            kidsProfile = kidsProfile
         )
         when (gate) {
             DownloadGate.Hidden -> return EnqueuePreparation.Refused(LIVE_REFUSED)

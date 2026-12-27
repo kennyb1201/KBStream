@@ -80,6 +80,8 @@ internal object DownloadFailureCode {
     const val LIVE_REFUSED = "live_refused"
     /** Enqueue refused for a DRM-protected source. */
     const val DRM_REFUSED = "drm_refused"
+    /** Enqueue refused because the active profile is a kids profile (SourcePicker B). */
+    const val KIDS_REFUSED = "kids_refused"
 
     private val ALL = setOf(
         NETWORK,
@@ -99,7 +101,8 @@ internal object DownloadFailureCode {
         BUDGET,
         TV_REFUSED,
         LIVE_REFUSED,
-        DRM_REFUSED
+        DRM_REFUSED,
+        KIDS_REFUSED
     )
 
     /** Maps an existing enqueue/retry refusal message to its persisted code. */

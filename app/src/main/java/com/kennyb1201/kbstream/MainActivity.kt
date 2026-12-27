@@ -6043,6 +6043,27 @@ fun AppRoot(
                     // the player could never have started.
                     val externalTarget = stream.externalTargetUrl
                     if (externalTarget != null) {
+                        // Batch B: kids never open another app from a link row;
+                        // adult profiles only hand http/https (or the encoded
+                        // YouTube arm) to the OS. Both refusals say so.
+                        val kidsMaxAge = com.kennyb1201.kbstream.data.sync.ProfileManager
+                            .activeProfile.value?.kidsMaxAge
+                        val allowedTarget = if (kidsMaxAge == null) {
+                            com.kennyb1201.kbstream.data.addon.allowedExternalTargetUrl(externalTarget)
+                        } else {
+                            null
+                        }
+                        if (allowedTarget == null) {
+                            showPillToast(
+                                context,
+                                if (kidsMaxAge != null) {
+                                    context.getString(R.string.detail_kids_blocked)
+                                } else {
+                                    "No app can open this source"
+                                }
+                            )
+                            return@streamPick
+                        }
                         val opened = runCatching {
                             context.startActivity(
                                 Intent(Intent.ACTION_VIEW, Uri.parse(externalTarget))
@@ -6054,6 +6075,26 @@ fun AppRoot(
                             // no-source answers follow.
                             showPillToast(context, "No app can open this source")
                         }
+                        return@streamPick
+                    }
+                    if (
+                        com.kennyb1201.kbstream.data.addon.externalTargetRefusedOf(
+                            stream.url,
+                            stream.infoHash,
+                            stream.externalUrl,
+                            stream.ytId
+                        )
+                    ) {
+                        val kidsMaxAge = com.kennyb1201.kbstream.data.sync.ProfileManager
+                            .activeProfile.value?.kidsMaxAge
+                        showPillToast(
+                            context,
+                            if (kidsMaxAge != null) {
+                                context.getString(R.string.detail_kids_blocked)
+                            } else {
+                                "No app can open this source"
+                            }
+                        )
                         return@streamPick
                     }
 

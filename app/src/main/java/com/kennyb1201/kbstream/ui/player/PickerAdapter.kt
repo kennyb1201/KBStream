@@ -82,6 +82,8 @@ data class PickerItem(
      * season: the number travels with the item.
      */
     val season: Int? = null,
+    /** Batch B: false on kids source rows; no badge-pack image is fetched. */
+    val allowBadgeImages: Boolean = true,
     val onClick: () -> Unit
 )
 
@@ -217,7 +219,8 @@ class PickerAdapter(
                         before.rating == after.rating &&
                         before.watched == after.watched &&
                         before.unavailable == after.unavailable &&
-                        before.nowPlaying == after.nowPlaying
+                        before.nowPlaying == after.nowPlaying &&
+                        before.allowBadgeImages == after.allowBadgeImages
                 }
             }
         )
@@ -281,7 +284,7 @@ class PickerAdapter(
         // chips) and, for an episode the episode list marks unavailable, the
         // UNAVAILABLE chip Detail's cards wear. Bodies of both kinds never mix:
         // no other row is ever unavailable.
-        bindBadgeRow(holder.badges, item.badges)
+        bindBadgeRow(holder.badges, item.badges, item.allowBadgeImages)
         // One fixed order for the three chips (F5): rating, then NOW PLAYING,
         // then UNAVAILABLE. Rating first because it is the number a viewer scans
         // a season for; NOW PLAYING next to the label it belongs to; UNAVAILABLE
@@ -598,7 +601,11 @@ class PickerAdapter(
          * Fills a horizontal LinearLayout with badge chips (hosted image art,
          * KB-style), mirroring the Compose StreamBadgeChip visuals.
          */
-        fun bindBadgeRow(row: LinearLayout, badges: List<StreamBadge>) {
+        fun bindBadgeRow(
+            row: LinearLayout,
+            badges: List<StreamBadge>,
+            allowRemoteImages: Boolean = true
+        ) {
             row.removeAllViews()
             if (badges.isEmpty()) {
                 row.visibility = View.GONE
@@ -644,7 +651,7 @@ class PickerAdapter(
                     // the outline comes from the background set just above.
                     clipToOutline = true
                 }
-                if (badge.imageURL.isNotBlank()) {
+                if (badge.imageURL.isNotBlank() && allowRemoteImages) {
                     val text = chipLabel(badge.name, labelColor).apply {
                         visibility = View.GONE
                     }

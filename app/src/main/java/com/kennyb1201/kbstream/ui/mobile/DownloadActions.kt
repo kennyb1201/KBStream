@@ -112,11 +112,13 @@ internal fun downloadActionLabel(record: DownloadRecord): String {
 internal fun downloadGate(
     context: Context,
     stream: Stream?,
-    isLiveChannel: Boolean
+    isLiveChannel: Boolean,
+    kidsProfile: Boolean = false
 ) = com.kennyb1201.kbstream.data.download.DownloadGates.evaluate(
     stream = stream,
     isLiveChannel = isLiveChannel,
-    online = DownloadsManager.isOnline(context)
+    online = DownloadsManager.isOnline(context),
+    kidsProfile = kidsProfile
 )
 
 /**
@@ -176,6 +178,12 @@ internal fun downloadPress(
     record: DownloadRecord?,
     target: DownloadTarget
 ) {
+    // SourcePicker Batch B: the menu is omitted on kids, and this second gate
+    // catches a profile switch between opening the menu and pressing a row.
+    if (ProfileManager.activeProfile.value?.kidsMaxAge != null) {
+        showPillToast(context.applicationContext, context.getString(R.string.detail_kids_blocked))
+        return
+    }
     val retrying = record?.state == DownloadState.FAILED
     showPillToast(
         context.applicationContext,

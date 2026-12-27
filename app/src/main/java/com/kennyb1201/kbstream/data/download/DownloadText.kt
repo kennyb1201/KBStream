@@ -157,6 +157,8 @@ internal object DownloadText {
             string(R.string.download_reason_live_refused, legacyLiveRefused())
         DownloadFailureCode.DRM_REFUSED ->
             string(R.string.download_gate_drm, legacyDrmReason())
+        DownloadFailureCode.KIDS_REFUSED ->
+            string(R.string.detail_kids_blocked, "This title isn't available on this profile.")
         else -> null
     }
 

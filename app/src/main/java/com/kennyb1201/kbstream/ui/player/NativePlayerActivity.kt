@@ -78,6 +78,7 @@ import com.kennyb1201.kbstream.ui.detail.DetailTrailerLaunch
 import com.kennyb1201.kbstream.ui.detail.isEpisodeUnavailable
 import com.kennyb1201.kbstream.ui.home.looksLikeRawMediaId
 import com.kennyb1201.kbstream.ui.theme.themeAccentColor
+import com.kennyb1201.kbstream.data.addon.KidsStreamSanitizer
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.badges.StreamBadge
 import com.kennyb1201.kbstream.data.badges.StreamBadgeEngine
@@ -14736,36 +14737,75 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         val items = when (mode) {
             PickerMode.SOURCE -> {
                 pickerTitle.text = getString(R.string.search_sources)
+                val isKids = activeKidsMaxAge() != null
                 sources.mapIndexed { index, stream ->
+                    val painted = KidsStreamSanitizer.sanitizeForPaint(stream, isKids)
                     PickerItem(
-                        label = stream.displayLabel(),
+                        label = if (isKids) KidsStreamSanitizer.rowLabel(stream, true)
+                        else stream.displayLabel(),
                         // E4: index, not URL, so duplicate URLs select one row.
                         isSelected = index == currentSourceIndex,
-                        badges = stream.badges,
+                        badges = painted.badges,
+                        allowBadgeImages = !isKids,
                         onClick = {
-                            // A hash row has no direct URL, so switchToSource
-                            // answers `url ?: return` and the picker used to
-                            // close over a player that had not changed - a press
-                            // with no effect and no word about it (audit S-F2,
-                            // 2026-10-27). It now does what the streams screen
-                            // does with the same row: asks TorBox for the CDN
-                            // link (see TorBoxResolve) and switches to THAT,
-                            // which is the whole reason the row is in the list.
-                            // Every refusal keeps the picker open and says why,
-                            // so a failed resolve is not a press that did
-                            // nothing.
-                            // A press here is the viewer's own choice, exactly
-                            // as a press on the streams picker's row is - so it
-                            // is written down (spec 2026-11-15), together with
-                            // dropping the three-hour replay entry for this
-                            // episode. Auto recovery and the error walk reach
-                            // switchToSource too; neither writes.
-                            rememberManualSourcePick(stream)
-                            if (stream.url.isNullOrBlank()) {
-                                resolveAndSwitch(stream)
+                            val externalTarget = stream.externalTargetUrl
+                            val externalRefused =
+                                com.kennyb1201.kbstream.data.addon.externalTargetRefusedOf(
+                                    stream.url,
+                                    stream.infoHash,
+                                    stream.externalUrl,
+                                    stream.ytId
+                                )
+                            if (externalTarget != null || externalRefused) {
+                                val kidsMaxAge = activeKidsMaxAge()
+                                val allowedTarget = if (kidsMaxAge == null && externalTarget != null) {
+                                    com.kennyb1201.kbstream.data.addon.allowedExternalTargetUrl(externalTarget)
+                                } else {
+                                    null
+                                }
+                                if (allowedTarget == null) {
+                                    showPillToast(
+                                        this@NativePlayerActivity,
+                                        if (kidsMaxAge != null) getString(R.string.detail_kids_blocked)
+                                        else "No app can open this source"
+                                    )
+                                } else {
+                                    val opened = runCatching {
+                                        startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse(allowedTarget))
+                                        )
+                                    }.isSuccess
+                                    if (opened) dismissPicker()
+                                    else showPillToast(
+                                        this@NativePlayerActivity,
+                                        "No app can open this source"
+                                    )
+                                }
                             } else {
-                                switchToSource(stream)
-                                dismissPicker()
+                                // A hash row has no direct URL, so switchToSource
+                                // answers `url ?: return` and the picker used to
+                                // close over a player that had not changed - a press
+                                // with no effect and no word about it (audit S-F2,
+                                // 2026-10-27). It now does what the streams screen
+                                // does with the same row: asks TorBox for the CDN
+                                // link (see TorBoxResolve) and switches to THAT,
+                                // which is the whole reason the row is in the list.
+                                // Every refusal keeps the picker open and says why,
+                                // so a failed resolve is not a press that did
+                                // nothing.
+                                // A press here is the viewer's own choice, exactly
+                                // as a press on the streams picker's row is - so it
+                                // is written down (spec 2026-11-15), together with
+                                // dropping the three-hour replay entry for this
+                                // episode. Auto recovery and the error walk reach
+                                // switchToSource too; neither writes.
+                                rememberManualSourcePick(stream)
+                                if (stream.url.isNullOrBlank()) {
+                                    resolveAndSwitch(stream)
+                                } else {
+                                    switchToSource(stream)
+                                    dismissPicker()
+                                }
                             }
                         }
                     )

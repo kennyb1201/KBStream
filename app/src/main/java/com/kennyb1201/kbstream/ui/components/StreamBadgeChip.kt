@@ -50,7 +50,8 @@ private fun String.toBadgeColorOrNull(): Color? {
 fun StreamBadgeChip(
     badge: StreamBadge,
     modifier: Modifier = Modifier,
-    imageHeight: Int = 16
+    imageHeight: Int = 16,
+    allowRemoteImages: Boolean = true
 ) {
     val filled = badge.tagStyle.equals("filled", ignoreCase = true)
     val background = if (filled) badge.tagColor.toBadgeColorOrNull() else null
@@ -77,7 +78,7 @@ fun StreamBadgeChip(
             .padding(horizontal = 3.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center
     ) {
-        if (badge.imageURL.isNotBlank()) {
+        if (badge.imageURL.isNotBlank() && allowRemoteImages) {
             // A failed image load (dead URL, unsupported format) must never
             // collapse into an invisible empty chip — fall back to a text
             // pill so the badge pack's name is always visible.
@@ -134,7 +135,8 @@ private fun BadgeTextPill(badge: StreamBadge) {
 fun StreamBadgeRow(
     badges: List<StreamBadge>,
     modifier: Modifier = Modifier,
-    imageHeight: Int = 16
+    imageHeight: Int = 16,
+    allowRemoteImages: Boolean = true
 ) {
     if (badges.isEmpty()) return
     Row(
@@ -143,7 +145,11 @@ fun StreamBadgeRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         badges.forEach { badge ->
-            StreamBadgeChip(badge = badge, imageHeight = imageHeight)
+            StreamBadgeChip(
+                badge = badge,
+                imageHeight = imageHeight,
+                allowRemoteImages = allowRemoteImages
+            )
         }
     }
 }

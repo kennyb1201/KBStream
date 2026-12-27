@@ -72,6 +72,7 @@ import coil3.request.ImageRequest
 import coil3.request.allowRgb565
 import coil3.request.crossfade
 import com.kennyb1201.kbstream.FormFactor
+import com.kennyb1201.kbstream.data.addon.KidsStreamSanitizer
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.network.ConnectionWarmer
 import com.kennyb1201.kbstream.data.debrid.TorBoxClient
@@ -217,6 +218,12 @@ fun StreamsScreen(
     // The one discreet row that says a TorBox cloud file exists for this
     // episode while the feature is switched off (spec F4c).
     val cloudOffer by viewModel.cloudOffer.collectAsStateWithLifecycle()
+    // SourcePicker Batch B: kids paint goes through the one sanitizer; a
+    // profile switch mid-picker repaints the rows immediately.
+    val activeProfile by com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile
+        .collectAsStateWithLifecycle()
+    val kidsProfile = activeProfile?.kidsMaxAge != null
+    val addonTabFallback = stringResource(R.string.player_current_source)
 
     // Warm the sockets Play is about to need, while the list is on screen
     // (spec 2026-12-08, F2). Handshake only - DNS + TCP + TLS, then stop, no
@@ -889,7 +896,14 @@ fun StreamsScreen(
             // refresh control alone.
             AddonTabs(
                 addonNames = if (addonGroups.size > 1) {
-                    addonGroups.map { it.addonName }
+                    val names = addonGroups.map { it.addonName }
+                    if (kidsProfile) {
+                        names.map { name ->
+                            KidsStreamSanitizer.safeLabel(name, true) ?: addonTabFallback
+                        }
+                    } else {
+                        names
+                    }
                 } else {
                     emptyList()
                 },
@@ -1023,6 +1037,7 @@ fun StreamsScreen(
                         ) { index, stream ->
                             StreamCard(
                                 stream = stream,
+                                kids = kidsProfile,
                                 // A refresh or a filter re-lists this column;
                                 // the rows fade and slide into their new places
                                 // instead of the list teleporting under the
@@ -1255,6 +1270,7 @@ private fun StreamsHeader(
 @Composable
 private fun StreamCard(
     stream: Stream,
+    kids: Boolean,
     badgesAbove: Boolean,
     declaredLabel: String?,
     onClick: () -> Unit,
@@ -1264,6 +1280,7 @@ private fun StreamCard(
     focusRequester: FocusRequester? = null
 ) {
     var isFocused by remember { mutableStateOf(false) }
+    val paint = remember(stream, kids) { KidsStreamSanitizer.sanitizeForPaint(stream, kids) }
 
     // Batch E (fifth sweep): the 0.97 -> 1.0 idle alpha fade put every stream
     // row in its own graphics layer for a 3% difference. Focus already reads
@@ -1309,12 +1326,13 @@ private fun StreamCard(
         ) {
             if (badgesAbove) {
                 StreamBadgeRow(
-                    badges = stream.badges,
-                    modifier = Modifier.padding(bottom = if (stream.badges.isEmpty()) 0.dp else 6.dp)
+                    badges = paint.badges,
+                    allowRemoteImages = !kids,
+                    modifier = Modifier.padding(bottom = if (paint.badges.isEmpty()) 0.dp else 6.dp)
                 )
             }
 
-            stream.name
+            paint.name
                 ?.takeIf { it.isNotBlank() }
                 ?.let { name ->
                     Text(
@@ -1340,20 +1358,20 @@ private fun StreamCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(
-                        top = if (stream.name.isNullOrBlank()) 0.dp else 5.dp
+                        top = if (paint.name.isNullOrBlank()) 0.dp else 5.dp
                     )
                 )
             }
 
             Text(
-                text = stream.displayText(),
+                text = KidsStreamSanitizer.displayText(stream, kids),
                 color = if (isFocused) KBAccent else KBTextHi,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
                 maxLines = 5,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(
-                    top = if (stream.name.isNullOrBlank() && declaredLabel == null) 0.dp else 5.dp
+                    top = if (paint.name.isNullOrBlank() && declaredLabel == null) 0.dp else 5.dp
                 )
             )
 
@@ -1370,8 +1388,9 @@ private fun StreamCard(
 
             if (!badgesAbove) {
                 StreamBadgeRow(
-                    badges = stream.badges,
-                    modifier = Modifier.padding(top = if (stream.badges.isEmpty()) 0.dp else 6.dp)
+                    badges = paint.badges,
+                    allowRemoteImages = !kids,
+                    modifier = Modifier.padding(top = if (paint.badges.isEmpty()) 0.dp else 6.dp)
                 )
             }
         }

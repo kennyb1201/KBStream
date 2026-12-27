@@ -44,6 +44,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.allowRgb565
 import coil3.request.crossfade
+import com.kennyb1201.kbstream.data.addon.KidsStreamSanitizer
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.debrid.TorBoxClient
 import com.kennyb1201.kbstream.data.debrid.TorBoxCloudPicker
@@ -180,6 +181,12 @@ fun StreamsScreenMobile(
         // The one discreet row that says a TorBox cloud file exists for this
         // episode while the feature is switched off (spec F4c).
         val cloudOffer by viewModel.cloudOffer.collectAsStateWithLifecycle()
+        // SourcePicker Batch B: the active profile's kids state drives both
+        // the row paint sanitizer and the download menu gate.
+        val activeProfile by com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile
+            .collectAsStateWithLifecycle()
+        val kidsProfile = activeProfile?.kidsMaxAge != null
+        val addonTabFallback = stringResource(R.string.player_current_source)
         val context = LocalContext.current
         val kbResources = androidx.compose.ui.platform.LocalResources.current
         val matchContext = remember(
@@ -576,7 +583,12 @@ fun StreamsScreenMobile(
                                 key = { index, group -> "addon:" + index + ":" + group.addonName }
                             ) { index, group ->
                                 MobileAddonChip(
-                                    label = group.addonName,
+                                    label = if (kidsProfile) {
+                                        KidsStreamSanitizer.safeLabel(group.addonName, true)
+                                            ?: addonTabFallback
+                                    } else {
+                                        group.addonName
+                                    },
                                     selected = selectedAddonIndex == index,
                                     onClick = { selectedAddonName = group.addonName }
                                 )
@@ -682,7 +694,12 @@ fun StreamsScreenMobile(
                         val route = CurrentStreamsRoute.current(routeKey)
                         val parentId = route?.parentId?.takeIf { it.isNotBlank() } ?: streamId
                         val parentType = route?.parentType?.takeIf { it.isNotBlank() } ?: contentType
-                        val gate = downloadGate(context, stream, isLiveChannel = false)
+                        val gate = downloadGate(
+                            context,
+                            stream,
+                            isLiveChannel = false,
+                            kidsProfile = kidsProfile
+                        )
                         val target = downloadTargetFor(
                             parentId = parentId,
                             parentType = parentType,
@@ -751,6 +768,7 @@ fun StreamsScreenMobile(
                         MobileStreamCard(
                             semanticsActions = streamActions,
                             stream = stream,
+                            kids = kidsProfile,
                             badgesAbove = AppPreferences.getBadgesAboveFile(context),
                             declaredLabel = declaredLabelFor(
                                 stream,
@@ -831,7 +849,8 @@ fun StreamsScreenMobile(
         // and its rows are [downloadPlan]'s, the state machine the chip used to
         // draw, so a state cannot mean one thing here and another in the
         // Downloads screen.
-        menuRow?.let { row ->
+        val activeMenuRow = menuRow?.takeIf { !kidsProfile }
+        activeMenuRow?.let { row ->
             // Read live, not at press time: the menu is open while the
             // download it started changes state, and it must say what is true
             // now rather than what was true when the finger went down.
@@ -1131,12 +1150,14 @@ private fun MobileAddonChip(label: String, selected: Boolean, onClick: () -> Uni
 @Composable
 private fun MobileStreamCard(
     stream: Stream,
+    kids: Boolean,
     badgesAbove: Boolean,
     declaredLabel: String?,
     onLongClick: (() -> Unit)?,
     onClick: () -> Unit,
     semanticsActions: List<KBCustomAction> = emptyList()
 ) {
+    val paint = remember(stream, kids) { KidsStreamSanitizer.sanitizeForPaint(stream, kids) }
     KBCard(
         onClick = onClick,
         onLongClick = onLongClick,
@@ -1153,14 +1174,15 @@ private fun MobileStreamCard(
         ) {
             if (badgesAbove) {
                 StreamBadgeRow(
-                    badges = stream.badges,
+                    badges = paint.badges,
+                    allowRemoteImages = !kids,
                     modifier = Modifier.padding(
-                        bottom = if (stream.badges.isEmpty()) 0.dp else 6.dp
+                        bottom = if (paint.badges.isEmpty()) 0.dp else 6.dp
                     )
                 )
             }
 
-            stream.name?.takeIf { it.isNotBlank() }?.let { name ->
+            paint.name?.takeIf { it.isNotBlank() }?.let { name ->
                 Text(
                     text = name,
                     color = KBTextHi,
@@ -1180,19 +1202,19 @@ private fun MobileStreamCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(
-                        top = if (stream.name.isNullOrBlank()) 0.dp else 5.dp
+                        top = if (paint.name.isNullOrBlank()) 0.dp else 5.dp
                     )
                 )
             }
 
             Text(
-                text = stream.displayText(),
+                text = KidsStreamSanitizer.displayText(stream, kids),
                 color = KBTextHi,
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 5,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(
-                    top = if (stream.name.isNullOrBlank() && declaredLabel == null) 0.dp else 5.dp
+                    top = if (paint.name.isNullOrBlank() && declaredLabel == null) 0.dp else 5.dp
                 )
             )
 
@@ -1209,9 +1231,10 @@ private fun MobileStreamCard(
 
             if (!badgesAbove) {
                 StreamBadgeRow(
-                    badges = stream.badges,
+                    badges = paint.badges,
+                    allowRemoteImages = !kids,
                     modifier = Modifier.padding(
-                        top = if (stream.badges.isEmpty()) 0.dp else 6.dp
+                        top = if (paint.badges.isEmpty()) 0.dp else 6.dp
                     )
                 )
             }
