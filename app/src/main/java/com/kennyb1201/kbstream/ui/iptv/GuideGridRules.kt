@@ -1463,7 +1463,9 @@ internal fun reorderableGroupLabels(labels: List<String>): List<String> =
 /** One row of the TV/phone group manager. */
 internal data class GroupManagerRow(
     val label: String,
-    val reorderable: Boolean
+    val reorderable: Boolean,
+    /** Batch C6: channels painted in this group (0 when the group has none). */
+    val channelCount: Int = 0
 )
 
 /** Trimmed, non-blank, distinct playlist group titles in encounter order. */
@@ -1496,7 +1498,8 @@ internal fun orderedPlaylistGroupLabels(
 internal fun buildGroupManagerRows(
     labels: List<String>,
     hiddenGroups: Set<String>,
-    savedOrder: List<String>
+    savedOrder: List<String>,
+    groupCounts: Map<String, Int> = emptyMap()
 ): List<GroupManagerRow> {
     val all = playlistGroupLabels(labels + hiddenGroups.toList())
     val reorderable = applyGroupOrder(
@@ -1504,8 +1507,11 @@ internal fun buildGroupManagerRows(
         savedOrder
     )
     val collisions = all.filter { it in GRID_PINNED_GROUPS }
-    return reorderable.map { GroupManagerRow(it, reorderable = true) } +
-        collisions.map { GroupManagerRow(it, reorderable = false) }
+    return reorderable.map {
+        GroupManagerRow(it, reorderable = true, channelCount = groupCounts[it] ?: 0)
+    } + collisions.map {
+        GroupManagerRow(it, reorderable = false, channelCount = groupCounts[it] ?: 0)
+    }
 }
 
 /** A5: a pinned label may only be hidden when a playlist group actually has it. */

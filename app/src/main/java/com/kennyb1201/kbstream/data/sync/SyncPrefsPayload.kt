@@ -1709,6 +1709,17 @@ object PrefsPayloadBuilder {
             putJsonArray("favorites") {
                 guidePrefs.getStringSet("favorites", emptySet()).orEmpty().forEach { add(it) }
             }
+            // Batch C3: disabled sources travel as a set; order as a list.
+            putJsonArray("disabled_source_urls") {
+                guidePrefs.getStringSet("disabled_source_urls", emptySet()).orEmpty().forEach { add(it) }
+            }
+            putJsonArray("source_order") {
+                guidePrefs.getString("source_order", "").orEmpty()
+                    .split('\n')
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .forEach { add(it) }
+            }
             // H2: per-item edit times ride beside the sets so a merge never
             // turns a stale full replace into a resurrection or a wipe.
             IptvSelectionSync.SET_KEYS.forEach { key ->
@@ -4379,6 +4390,14 @@ object PrefsPayloadApplier {
         // reminder state is written here.
         val guideEditor = guidePrefs.edit()
         var guideChanged = false
+        (payload["source_order"] as? kotlinx.serialization.json.JsonArray)
+            ?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+            ?.joinToString("\n")
+            ?.takeIf { it != guidePrefs.getString("source_order", "").orEmpty() }
+            ?.let { order ->
+                guideEditor.putString("source_order", order)
+                guideChanged = true
+            }
         (payload["programme_reminders_json"] as? kotlinx.serialization.json.JsonPrimitive)
             ?.content
             ?.takeIf { it.isNotBlank() }

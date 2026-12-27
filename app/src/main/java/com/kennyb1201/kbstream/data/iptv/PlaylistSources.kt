@@ -30,7 +30,9 @@ object PlaylistSources {
     data class Source(
         val url: String,
         val label: String,
-        val isMain: Boolean
+        val isMain: Boolean,
+        /** Batch C3: disabled sources keep config, fetch nothing, paint nothing. */
+        val enabled: Boolean = true
     )
 
     /**
@@ -42,7 +44,9 @@ object PlaylistSources {
     fun rows(
         playlistUrl: String,
         playlistName: String,
-        extraPlaylistUrls: String
+        extraPlaylistUrls: String,
+        disabledUrls: Set<String> = emptySet(),
+        sourceOrder: List<String> = emptyList()
     ): List<Source> {
         val primaryUrl = playlistUrl.trim()
         val rows = ArrayList<Source>()
@@ -51,18 +55,30 @@ object PlaylistSources {
             rows += Source(
                 url = primaryUrl,
                 label = name.ifEmpty { GuideRefreshStatus.sourceLabel(primaryUrl) },
-                isMain = true
+                isMain = true,
+                enabled = !IptvSetupRules.isDisabled(primaryUrl, disabledUrls)
             )
         }
-        entries(extraPlaylistUrls).forEach { entry ->
-            if (FreeLineup.isFreeLineupEntry(entry)) return@forEach
-            val url = urlOf(entry)
-            if (url.isEmpty()) return@forEach
-            val name = nameOf(entry)
+        val extras = entries(extraPlaylistUrls)
+            .filterNot(FreeLineup::isFreeLineupEntry)
+            .mapNotNull { entry ->
+                val url = urlOf(entry)
+                if (url.isEmpty()) null else url to nameOf(entry)
+            }
+        val ordered = if (sourceOrder.isEmpty()) {
+            extras
+        } else {
+            val rank = sourceOrder.withIndex().associate { (index, url) ->
+                url.trim().lowercase() to index
+            }
+            extras.sortedBy { (url, _) -> rank[url.trim().lowercase()] ?: Int.MAX_VALUE }
+        }
+        ordered.forEach { (url, name) ->
             rows += Source(
                 url = url,
                 label = name ?: GuideRefreshStatus.sourceLabel(url),
-                isMain = false
+                isMain = false,
+                enabled = !IptvSetupRules.isDisabled(url, disabledUrls)
             )
         }
         return rows

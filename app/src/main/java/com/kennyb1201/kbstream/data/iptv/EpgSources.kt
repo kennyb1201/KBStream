@@ -15,13 +15,17 @@ object EpgSources {
         val label: String,
         val isPrimary: Boolean,
         /** True for the built-in Free TV Xumo adapter (not a typed line). */
-        val isManaged: Boolean = false
+        val isManaged: Boolean = false,
+        /** Batch C3: disabled guide sources keep config, fetch nothing. */
+        val enabled: Boolean = true
     )
 
     fun rows(
         epgUrl: String,
         extraEpgUrls: String,
-        xumoApplied: Boolean = false
+        xumoApplied: Boolean = false,
+        disabledUrls: Set<String> = emptySet(),
+        sourceOrder: List<String> = emptyList()
     ): List<Source> {
         val rows = ArrayList<Source>()
         val seen = HashSet<String>()
@@ -37,11 +41,23 @@ object EpgSources {
                     GuideRefreshStatus.sourceLabel(trimmed)
                 },
                 isPrimary = primary,
-                isManaged = managed
+                isManaged = managed,
+                enabled = !IptvSetupRules.isDisabled(trimmed, disabledUrls)
             )
         }
         add(epgUrl, primary = true)
-        entries(extraEpgUrls).forEach { add(it, primary = false) }
+        val extras = entries(extraEpgUrls).distinctBy { it.lowercase() }
+        val ordered = if (sourceOrder.isEmpty()) {
+            extras
+        } else {
+            val rank = sourceOrder.withIndex().associate { (index, url) ->
+                url.trim().lowercase() to index
+            }
+            extras.sortedBy { url -> rank[url.lowercase()] ?: Int.MAX_VALUE }
+        }
+        ordered.forEach { url ->
+            add(url, primary = false, managed = FreeLineup.isFreeLineupEpgEntry(url))
+        }
         if (xumoApplied) add(XumoGuide.SOURCE_KEY, primary = false, managed = true)
         return rows
     }

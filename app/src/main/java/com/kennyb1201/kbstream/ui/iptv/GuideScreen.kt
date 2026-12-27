@@ -335,6 +335,18 @@ fun GuideScreen(
     val extraPlaylistUrls by viewModel.extraPlaylistUrls.collectAsStateWithLifecycle()
     val extraEpgUrls by viewModel.extraEpgUrls.collectAsStateWithLifecycle()
     val xumoGuideApplied by viewModel.xumoGuideApplied.collectAsStateWithLifecycle()
+    // Batch C: draft fields, per-source state, and Free TV repair state.
+    val draftPlaylistUrl by viewModel.draftPlaylistUrl.collectAsStateWithLifecycle()
+    val draftEpgUrl by viewModel.draftEpgUrl.collectAsStateWithLifecycle()
+    val draftPlaylistName by viewModel.draftPlaylistName.collectAsStateWithLifecycle()
+    val draftExtraPlaylistUrls by viewModel.draftExtraPlaylistUrls.collectAsStateWithLifecycle()
+    val draftExtraEpgUrls by viewModel.draftExtraEpgUrls.collectAsStateWithLifecycle()
+    val draftDirty by viewModel.draftDirty.collectAsStateWithLifecycle()
+    val draftWarning by viewModel.draftWarning.collectAsStateWithLifecycle()
+    val disabledSourceUrls by viewModel.disabledSourceUrls.collectAsStateWithLifecycle()
+    val sourceOrder by viewModel.sourceOrder.collectAsStateWithLifecycle()
+    val extraPlaylistFailures by viewModel.extraPlaylistFailures.collectAsStateWithLifecycle()
+    val freeLineupRepair by viewModel.freeLineupRepair.collectAsStateWithLifecycle()
     // The built-in free lineup: whether this profile has it, whether a tap is
     // still fetching it, and whether the last attempt failed (see FreeLineup).
     val freeLineupInstalled by viewModel.freeLineupInstalled.collectAsStateWithLifecycle()
@@ -924,6 +936,26 @@ fun GuideScreen(
         if (pruned != groupOrder) saveGroupOrder(pruned)
     }
 
+    // C6: renamed/removed groups and stale favorite/recent keys prune to the
+    // current playlist so counts stay honest and sync stops carrying ghosts.
+    LaunchedEffect(playlist, hiddenGroups, favorites, recentChannelKeys) {
+        val current = playlist ?: return@LaunchedEffect
+        val liveGroups = current.channels.mapNotNull { it.groupTitle?.trim()?.takeIf(String::isNotEmpty) }
+        val prunedHidden = GuideMembershipRules.pruneGroupLabels(hiddenGroups, liveGroups)
+        if (prunedHidden != hiddenGroups) {
+            hiddenGroups = prunedHidden
+            saveSet("hidden_groups", prunedHidden)
+        }
+        val validKeys = current.channels.mapTo(HashSet()) { it.id.ifBlank { it.streamUrl } }
+        val prunedFavorites = GuideMembershipRules.pruneKeys(favorites, validKeys)
+        if (prunedFavorites != favorites) {
+            favorites = prunedFavorites
+            saveSet("favorites", prunedFavorites)
+        }
+        val prunedRecent = GuideMembershipRules.pruneList(recentChannelKeys, validKeys)
+        if (prunedRecent != recentChannelKeys) recentChannelKeys = prunedRecent
+    }
+
     /**
      * The playlist groups in the order the dialog shows them, hidden ones
      * included. Moving one writes the whole order (an explicit overlay, not a
@@ -1231,6 +1263,9 @@ fun GuideScreen(
     // flag now means only what its name says - the viewer asked for the panel.
     var showSetup by remember { mutableStateOf(false) }
     var showHiddenManager by remember { mutableStateOf(false) }
+    // C1: leaving with a dirty draft offers Apply / Discard / Stay.
+    var showDirtyLeave by remember { mutableStateOf(false) }
+    var dirtyLeaveExit by remember { mutableStateOf(false) }
     LaunchedEffect(guideSetupLocked) {
         if (guideSetupLocked) {
             showSetup = false
@@ -1343,13 +1378,23 @@ fun GuideScreen(
             // Before a playlist exists the setup form IS this screen, so Back
             // is the only way out of it.
             playlist == null -> {
-                onBack()
+                if (draftDirty) {
+                    dirtyLeaveExit = true
+                    showDirtyLeave = true
+                } else {
+                    onBack()
+                }
                 true
             }
             // Playlist loaded: the form is an overlay over the guide, so Back
             // closes the overlay and stays here.
             showSetup -> {
-                dismissSetup()
+                if (draftDirty) {
+                    dirtyLeaveExit = false
+                    showDirtyLeave = true
+                } else {
+                    dismissSetup()
+                }
                 true
             }
             else -> {
@@ -1888,11 +1933,11 @@ LaunchedEffect(channelListState, groupedChannelIds) {
     // setup form share identical wiring - only the surrounding modifier differs.
     val renderSetupPanel: @Composable (Modifier, Boolean) -> Unit = { panelModifier, containFocus ->
         SetupPanel(
-            playlistUrl = playlistUrl,
-            epgUrl = epgUrl,
-            playlistName = playlistName,
-            extraPlaylistUrls = extraPlaylistUrls,
-            extraEpgUrls = extraEpgUrls,
+            playlistUrl = draftPlaylistUrl,
+            epgUrl = draftEpgUrl,
+            playlistName = draftPlaylistName,
+            extraPlaylistUrls = draftExtraPlaylistUrls,
+            extraEpgUrls = draftExtraEpgUrls,
             isLoading = isLoading,
             isImportingGuide = isImportingGuide,
             guideImportLabel = GuideImportProgress.label(
@@ -1911,6 +1956,11 @@ LaunchedEffect(channelListState, groupedChannelIds) {
             onExtraPlaylistUrlsChanged = viewModel::onExtraPlaylistUrlsChanged,
             onExtraEpgUrlsChanged = viewModel::onExtraEpgUrlsChanged,
             onLoad = { viewModel.load() },
+            // C2: Apply writes the validated draft once without loading.
+            onApplyDraft = { viewModel.applyDraft() },
+            draftWarning = draftWarning,
+            onConfirmDraftWarning = { viewModel.confirmDraftWarning() },
+            onDismissDraftWarning = { viewModel.dismissDraftWarning() },
             // RELOAD is not LOAD under a second name: it also re-imports the
             // guide whatever the freshness window says, which is the only thing
             // that helps when the guide itself is what has gone stale.
@@ -1931,6 +1981,14 @@ LaunchedEffect(channelListState, groupedChannelIds) {
             freeLineupFailed = freeLineupFailed,
             onInstallFreeLineup = { viewModel.installFreeLineup() },
             onRemoveFreeLineup = { viewModel.removeFreeLineup() },
+            freeLineupRepair = freeLineupRepair,
+            onRepairFreeLineup = { viewModel.repairFreeLineup() },
+            disabledSourceUrls = disabledSourceUrls,
+            extraPlaylistFailures = extraPlaylistFailures,
+            onToggleSource = { source, enabled -> viewModel.setSourceEnabled(source.url, enabled) },
+            onMoveSource = { source, direction -> viewModel.moveSource(source.url, direction) },
+            onToggleEpgSource = { source, enabled -> viewModel.setSourceEnabled(source.url, enabled) },
+            onMoveEpgSource = { source, direction -> viewModel.moveSource(source.url, direction) },
             // The installed sources as rows: a view over the fields above them,
             // so a viewer can see what is in the lineup and take one out without
             // hand-editing a blob. The free lineup is not among them - its own
@@ -1938,7 +1996,9 @@ LaunchedEffect(channelListState, groupedChannelIds) {
             sources = PlaylistSources.rows(
                 playlistUrl = playlistUrl,
                 playlistName = playlistName,
-                extraPlaylistUrls = extraPlaylistUrls
+                extraPlaylistUrls = extraPlaylistUrls,
+                disabledUrls = disabledSourceUrls,
+                sourceOrder = sourceOrder
             ),
             onRemoveSource = { source ->
                 if (source.isMain) viewModel.removeMainPlaylist()
@@ -1947,7 +2007,9 @@ LaunchedEffect(channelListState, groupedChannelIds) {
             epgSources = EpgSources.rows(
                 epgUrl = epgUrl,
                 extraEpgUrls = extraEpgUrls,
-                xumoApplied = xumoGuideApplied
+                xumoApplied = xumoGuideApplied,
+                disabledUrls = disabledSourceUrls,
+                sourceOrder = sourceOrder
             ),
             onRemoveEpgSource = { source -> viewModel.removeEpgSource(source.url) },
             containFocus = containFocus,
@@ -2912,13 +2974,32 @@ Spacer(modifier = Modifier.height(14.dp))
                     )
                 }
 
+                                if (showDirtyLeave) {
+                    DraftLeaveDialog(
+                        onApply = {
+                            showDirtyLeave = false
+                            val applied = viewModel.applyDraftFromLeave()
+                            if (applied) {
+                                if (dirtyLeaveExit) onBack() else dismissSetup()
+                            }
+                        },
+                        onDiscard = {
+                            showDirtyLeave = false
+                            viewModel.discardDraft()
+                            if (dirtyLeaveExit) onBack() else dismissSetup()
+                        },
+                        onStay = { showDirtyLeave = false }
+                    )
+                }
+
                 if (showHiddenManager) {
                     HiddenItemsDialog(
-    playlist = playlist,
-    hiddenChannels = hiddenChannelIds,
-    hiddenGroups = hiddenGroups,
+                    playlist = playlist,
+                    hiddenChannels = hiddenChannelIds,
+                    hiddenGroups = hiddenGroups,
                         channelKey = ::channelKey,
                         groupOrder = groupOrder,
+                        groupCounts = GuideMembershipRules.groupChannelCounts(unhiddenChannels),
                         onMoveGroup = { group, direction -> moveGroup(group, direction) },
                         onDismiss = { showHiddenManager = false },
                         onHideGroup = { group ->
@@ -3081,6 +3162,10 @@ private fun SetupPanel(
     onExtraPlaylistUrlsChanged: (String) -> Unit,
     onExtraEpgUrlsChanged: (String) -> Unit,
     onLoad: () -> Unit,
+    onApplyDraft: () -> Unit = {},
+    draftWarning: Boolean = false,
+    onConfirmDraftWarning: () -> Unit = {},
+    onDismissDraftWarning: () -> Unit = {},
     onReload: () -> Unit,
     onImportGuide: () -> Unit,
     onCancelGuideImport: () -> Unit = {},
@@ -3091,6 +3176,14 @@ private fun SetupPanel(
     freeLineupFailed: Boolean = false,
     onInstallFreeLineup: () -> Unit = {},
     onRemoveFreeLineup: () -> Unit = {},
+    freeLineupRepair: FreeLineup.RepairPlan? = null,
+    onRepairFreeLineup: () -> Unit = {},
+    disabledSourceUrls: Set<String> = emptySet(),
+    extraPlaylistFailures: Set<String> = emptySet(),
+    onToggleSource: (PlaylistSources.Source, Boolean) -> Unit = { _, _ -> },
+    onMoveSource: (PlaylistSources.Source, Int) -> Unit = { _, _ -> },
+    onToggleEpgSource: (EpgSources.Source, Boolean) -> Unit = { _, _ -> },
+    onMoveEpgSource: (EpgSources.Source, Int) -> Unit = { _, _ -> },
     /**
      * The installed sources, one row each (see [PlaylistSources]). Empty when the
      * profile has nothing installed - which is the offer's state, not an error.
@@ -3263,6 +3356,8 @@ private fun SetupPanel(
             installing = freeLineupInstalling,
             failed = freeLineupFailed,
             noPlaylist = playlist == null,
+            repair = freeLineupRepair,
+            onRepair = onRepairFreeLineup,
             onInstall = onInstallFreeLineup,
             onRemove = { pendingRemoveFree = true },
             onAddPlaylist = {
@@ -3283,13 +3378,26 @@ private fun SetupPanel(
         // source, now behind a named confirm + undo (A2; confirm lives in
         // PlaylistSourceRows so this exact wiring line stays the one call).
         PlaylistSourceRows(sources = sources, onRemove = onRemoveSource)
+        if (sources.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            PlaylistSourceStateRows(
+                sources = sources,
+                disabledUrls = disabledSourceUrls,
+                failures = extraPlaylistFailures,
+                onToggle = onToggleSource,
+                onMove = onMoveSource
+            )
+        }
         if (epgSources.isNotEmpty()) {
             Spacer(modifier = Modifier.height(10.dp))
             EpgSourceRows(
                 sources = epgSources,
                 onRemove = onRemoveEpgSource,
                 guideStatus = guideStatus,
-                use24Hour = use24Hour
+                use24Hour = use24Hour,
+                disabledUrls = disabledSourceUrls,
+                onToggle = onToggleEpgSource,
+                onMove = onMoveEpgSource
             )
         }
 
@@ -3512,6 +3620,15 @@ private fun SetupPanel(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            KBCard(onClick = onApplyDraft) {
+                Text(
+                    text = stringResource(R.string.addons_apply),
+                    color = KBTextHi,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)
+                )
+            }
+
             // Carries the recovery requester: this card is where focus lands
             // when the panel has lost it entirely (see the recovery block).
             KBCard(onClick = onLoad, modifier = Modifier.focusRequester(recoveryFocusRequester)) {
@@ -3610,6 +3727,49 @@ private fun SetupPanel(
                 onDismiss = { pendingClear = false }
             )
         }
+        if (draftWarning) {
+            GuideConfirmDialog(
+                title = stringResource(R.string.addons_url_warning_title),
+                body = stringResource(R.string.addons_url_warning_body),
+                confirmLabel = stringResource(R.string.addons_apply),
+                onConfirm = onConfirmDraftWarning,
+                onDismiss = onDismissDraftWarning
+            )
+        }
+    }
+}
+
+/** C1: dirty-draft leave choice: Apply / Discard / Stay. */
+@Composable
+private fun DraftLeaveDialog(
+    onApply: () -> Unit,
+    onDiscard: () -> Unit,
+    onStay: () -> Unit
+) {
+    Dialog(onDismissRequest = onStay) {
+        KBDialogPanel(title = stringResource(R.string.profile_edit_unsaved_changes), width = 480.dp) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                com.kennyb1201.kbstream.ui.components.KBButton(
+                    label = stringResource(R.string.addons_apply),
+                    onClick = onApply,
+                    modifier = Modifier.weight(1f)
+                )
+                com.kennyb1201.kbstream.ui.components.KBButton(
+                    label = stringResource(R.string.profile_edit_discard),
+                    onClick = onDiscard,
+                    danger = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            com.kennyb1201.kbstream.ui.components.KBButton(
+                label = stringResource(R.string.profile_edit_keep_editing),
+                onClick = onStay,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 }
 
@@ -3691,6 +3851,8 @@ private fun FreeLineupSetupBlock(
     installing: Boolean,
     failed: Boolean,
     noPlaylist: Boolean,
+    repair: FreeLineup.RepairPlan? = null,
+    onRepair: () -> Unit = {},
     onInstall: () -> Unit,
     onRemove: () -> Unit,
     onAddPlaylist: () -> Unit
@@ -3729,13 +3891,24 @@ private fun FreeLineupSetupBlock(
                     onClick = onRemove
                 )
             }
-            if (failed && noPlaylist) {
+            if (failed) {
                 Text(
                     text = stringResource(R.string.guide_the_free_lineup_didnt_load_check_the),
                     color = KBDanger,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 8.dp)
                 )
+            }
+            if (repair?.needsRepair == true) {
+                Spacer(modifier = Modifier.height(8.dp))
+                KBCard(onClick = onRepair) {
+                    Text(
+                        text = stringResource(R.string.guide_import_guide),
+                        color = KBTextHi,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    )
+                }
             }
         } else if (FreeLineup.builtInOfferAllowed) {
             KBCard(
@@ -3777,6 +3950,24 @@ private fun FreeLineupSetupBlock(
                         color = KBDanger,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
+            } else if (failed) {
+                Text(
+                    text = stringResource(R.string.guide_the_free_lineup_didnt_load_check_the),
+                    color = KBDanger,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
+            if (repair?.needsRepair == true) {
+                Spacer(modifier = Modifier.height(8.dp))
+                KBCard(onClick = onRepair) {
+                    Text(
+                        text = stringResource(R.string.guide_import_guide),
+                        color = KBTextHi,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                     )
                 }
             }
@@ -3862,12 +4053,77 @@ private fun PlaylistSourceRows(
     }
 }
 
+/** C3/C4: per-source enable/disable, reorder and per-source failure status. */
+@Composable
+private fun PlaylistSourceStateRows(
+    sources: List<PlaylistSources.Source>,
+    disabledUrls: Set<String>,
+    failures: Set<String>,
+    onToggle: (PlaylistSources.Source, Boolean) -> Unit,
+    onMove: (PlaylistSources.Source, Int) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        sources.forEachIndexed { index, source ->
+            val disabled = disabledUrls.any { it.trim().equals(source.url.trim(), ignoreCase = true) }
+            val failed = failures.any { it.trim().equals(source.url.trim(), ignoreCase = true) }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .kbPillPanel()
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = source.label,
+                        color = if (disabled) KBTextLo else KBTextHi,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (failed) {
+                        Text(
+                            text = stringResource(R.string.addons_refresh_failed),
+                            color = KBDanger,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+                com.kennyb1201.kbstream.ui.components.KBButton(
+                    label = stringResource(if (disabled) R.string.settings_show else R.string.guide_hide),
+                    onClick = { onToggle(source, disabled) }
+                )
+                if (!source.isMain) {
+                    val extraIndex = sources.take(index).count { !it.isMain }
+                    val extraCount = sources.count { !it.isMain }
+                    com.kennyb1201.kbstream.ui.components.KBButton(
+                        label = "▲",
+                        enabled = extraIndex > 0,
+                        onClick = { onMove(source, -1) }
+                    )
+                    com.kennyb1201.kbstream.ui.components.KBButton(
+                        label = "▼",
+                        enabled = extraIndex < extraCount - 1,
+                        onClick = { onMove(source, 1) }
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun EpgSourceRows(
     sources: List<EpgSources.Source>,
     onRemove: (EpgSources.Source) -> Unit,
     guideStatus: GuideRefreshStatus,
-    use24Hour: Boolean
+    use24Hour: Boolean,
+    disabledUrls: Set<String> = emptySet(),
+    onToggle: (EpgSources.Source, Boolean) -> Unit = { _, _ -> },
+    onMove: (EpgSources.Source, Int) -> Unit = { _, _ -> }
 ) {
     if (sources.isEmpty()) return
     var pendingRemove by remember { mutableStateOf<EpgSources.Source?>(null) }
@@ -3887,13 +4143,15 @@ private fun EpgSourceRows(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = source.label,
-                        color = KBTextHi,
+                        color = if (source.enabled) KBTextHi else KBTextLo,
                         style = MaterialTheme.typography.bodySmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = if (source.isPrimary) {
+                        text = if (source.isManaged) {
+                            FreeLineup.installedLabel
+                        } else if (source.isPrimary) {
                             stringResource(R.string.guide_epg_url)
                         } else {
                             stringResource(R.string.guide_extra_epg_sources_optional)
@@ -3913,6 +4171,25 @@ private fun EpgSourceRows(
                     }
                 }
                 Spacer(modifier = Modifier.width(10.dp))
+                com.kennyb1201.kbstream.ui.components.KBButton(
+                    label = stringResource(if (source.enabled) R.string.guide_hide else R.string.settings_show),
+                    onClick = { onToggle(source, !source.enabled) }
+                )
+                if (!source.isPrimary && !source.isManaged) {
+                    val sourceIndex = sources.indexOf(source)
+                    val extraIndex = sources.take(sourceIndex).count { !it.isPrimary && !it.isManaged }
+                    val extraCount = sources.count { !it.isPrimary && !it.isManaged }
+                    com.kennyb1201.kbstream.ui.components.KBButton(
+                        label = "▲",
+                        enabled = extraIndex > 0,
+                        onClick = { onMove(source, -1) }
+                    )
+                    com.kennyb1201.kbstream.ui.components.KBButton(
+                        label = "▼",
+                        enabled = extraIndex < extraCount - 1,
+                        onClick = { onMove(source, 1) }
+                    )
+                }
                 com.kennyb1201.kbstream.ui.components.KBButton(
                     label = stringResource(R.string.action_remove),
                     onClick = { pendingRemove = source }
@@ -5657,6 +5934,8 @@ private fun HiddenItemsDialog(
     channelKey: (IptvChannelWithEpg) -> String,
     /** The saved group order (F2k-g); the dialog is where it is edited. */
     groupOrder: List<String>,
+    /** C6: per-group painted-channel counts. */
+    groupCounts: Map<String, Int> = emptyMap(),
     onMoveGroup: (String, Int) -> Unit,
     onDismiss: () -> Unit,
     onHideGroup: (String) -> Unit,
@@ -5667,13 +5946,10 @@ private fun HiddenItemsDialog(
     onUnhideAll: () -> Unit
 ) {
     val allGroups = remember(playlist) {
-        playlist?.channels
-            ?.asSequence()
-            ?.mapNotNull { it.groupTitle?.trim()?.takeIf(String::isNotBlank) }
-            ?.distinct()
-            ?.sorted()
-            ?.toList()
-            .orEmpty()
+        // C6: encounter order = playlist/sidebar order, never alphabetical.
+        playlistGroupLabels(
+            playlist?.channels.orEmpty().mapNotNull { it.groupTitle }
+        )
     }
     val hiddenChannelItems = remember(playlist, hiddenChannels) {
         playlist?.channels
@@ -5794,6 +6070,7 @@ private fun HiddenItemsDialog(
                     allGroups = allGroups,
                     groupOrder = groupOrder,
                     hiddenGroups = hiddenGroups,
+                    groupCounts = groupCounts,
                     onHideGroup = { group ->
                         dialogConfirm = HiddenDialogConfirm.HideGroup(group)
                     },
@@ -5883,6 +6160,7 @@ private fun HiddenGroupsTab(
     allGroups: List<String>,
     groupOrder: List<String>,
     hiddenGroups: Set<String>,
+    groupCounts: Map<String, Int> = emptyMap(),
     onHideGroup: (String) -> Unit,
     onUnhideGroup: (String) -> Unit,
     onHideAllGroups: (Set<String>) -> Unit,
@@ -5897,9 +6175,10 @@ private fun HiddenGroupsTab(
     // A5: manager rows carry reorderable playlist groups and non-reorderable
     // pinned collisions (a group literally named All/Recent/Favorites), so a
     // hidden collision can always be unhidden without Show All.
-    val managerRows = remember(allGroups, groupOrder, hiddenGroups) {
+    val managerRows = remember(allGroups, groupOrder, hiddenGroups, groupCounts) {
         buildGroupManagerRows(
             labels = allGroups,
+            groupCounts = groupCounts,
             hiddenGroups = hiddenGroups,
             savedOrder = groupOrder
         )
@@ -5948,7 +6227,8 @@ private fun HiddenGroupsTab(
                     val reorderIndex = managerRows.take(index).count { it.reorderable }
                     HiddenManagerRow(
                         title = group,
-                        subtitle = if (isHidden) stringResource(R.string.guide_hidden_from_guide) else stringResource(R.string.guide_shown_in_guide),
+                        subtitle = (if (isHidden) stringResource(R.string.guide_hidden_from_guide) else stringResource(R.string.guide_shown_in_guide)) +
+                            " · " + stringResource(R.string.guide_n_channels, row.channelCount),
                         actionLabel = if (isHidden) stringResource(R.string.settings_show) else stringResource(R.string.guide_hide),
                         onAction = {
                             if (isHidden) onUnhideGroup(group) else onHideGroup(group)

@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.db.retryOnDatabaseSwap
 import com.kennyb1201.kbstream.data.db.DB_SWAP_RETRY_LONG_ATTEMPTS
 import com.kennyb1201.kbstream.data.db.isTransientDatabaseError
@@ -41,6 +42,7 @@ import com.kennyb1201.kbstream.data.iptv.GuideEntryTrace
 import com.kennyb1201.kbstream.data.iptv.GuideImportState
 import com.kennyb1201.kbstream.data.iptv.GuideMatchKey
 import com.kennyb1201.kbstream.data.iptv.IptvRepository
+import com.kennyb1201.kbstream.data.iptv.IptvSetupRules
 import com.kennyb1201.kbstream.data.iptv.IptvUndoRules
 import com.kennyb1201.kbstream.data.iptv.guideWindowFingerprint
 import com.kennyb1201.kbstream.data.iptv.landed
@@ -116,6 +118,15 @@ class IptvViewModel @Inject constructor(
     private val prefs
         get() = Prefs.file(app, com.kennyb1201.kbstream.data.sync.ProfileStorage.prefsName(app, PREFS_NAME))
 
+    private val guidePrefs
+        get() = Prefs.file(
+            app,
+            com.kennyb1201.kbstream.data.sync.ProfileStorage.prefsName(
+                app,
+                "iptv_guide_preferences"
+            )
+        )
+
     private val _playlistUrl = MutableStateFlow(prefs.getString(KEY_PLAYLIST_URL, "").orEmpty())
     val playlistUrl: StateFlow<String> = _playlistUrl.asStateFlow()
 
@@ -147,8 +158,18 @@ class IptvViewModel @Inject constructor(
     /** Primary + extras, in order, trimmed, no blanks. */
     private fun allEpgUrls(): List<String> =
         (_epgUrl.value.trim().takeIf(String::isNotEmpty)?.let(::listOf).orEmpty() +
-            extraEpgUrlList() +
-            adapterGuideUrls()).distinct()
+            orderedExtraEpgUrls() +
+            adapterGuideUrls())
+            .filterNot { IptvSetupRules.isDisabled(it, _disabledSourceUrls.value) }
+            .distinct()
+
+    private fun orderedExtraEpgUrls(): List<String> {
+        val extras = extraEpgUrlList()
+        val order = _sourceOrder.value
+        if (order.isEmpty()) return extras
+        val rank = order.withIndex().associate { (index, url) -> url.trim().lowercase() to index }
+        return extras.sortedBy { url -> rank[url.trim().lowercase()] ?: Int.MAX_VALUE }
+    }
 
     /**
      * The installed guide ADAPTERS, always LAST in source order.
@@ -185,6 +206,81 @@ class IptvViewModel @Inject constructor(
         prefs.getString(KEY_EXTRA_PLAYLIST_URLS, "").orEmpty()
     )
     val extraPlaylistUrls: StateFlow<String> = _extraPlaylistUrls.asStateFlow()
+
+    // ── Batch C1: setup edits a draft; nothing persists until Apply/LOAD ──
+    private val _draftPlaylistUrl = MutableStateFlow(_playlistUrl.value)
+    val draftPlaylistUrl: StateFlow<String> = _draftPlaylistUrl.asStateFlow()
+    private val _draftEpgUrl = MutableStateFlow(_epgUrl.value)
+    val draftEpgUrl: StateFlow<String> = _draftEpgUrl.asStateFlow()
+    private val _draftPlaylistName = MutableStateFlow(_playlistName.value)
+    val draftPlaylistName: StateFlow<String> = _draftPlaylistName.asStateFlow()
+    private val _draftExtraPlaylistUrls = MutableStateFlow(
+        IptvSetupRules.manualPlaylistExtras(_extraPlaylistUrls.value)
+    )
+    val draftExtraPlaylistUrls: StateFlow<String> = _draftExtraPlaylistUrls.asStateFlow()
+    private val _draftExtraEpgUrls = MutableStateFlow(
+        IptvSetupRules.manualGuideExtras(_extraEpgUrls.value)
+    )
+    val draftExtraEpgUrls: StateFlow<String> = _draftExtraEpgUrls.asStateFlow()
+    private val _draftDirty = MutableStateFlow(false)
+    val draftDirty: StateFlow<Boolean> = _draftDirty.asStateFlow()
+    private val _draftError = MutableStateFlow<String?>(null)
+    val draftError: StateFlow<String?> = _draftError.asStateFlow()
+    private val _draftWarning = MutableStateFlow(false)
+    val draftWarning: StateFlow<Boolean> = _draftWarning.asStateFlow()
+    private var pendingDraftLoad = false
+    private var pendingDraftForceGuide = false
+
+    // ── Batch C3: per-source enable/disable + order, synced per profile ──
+    private val _disabledSourceUrls = MutableStateFlow(readDisabledSources())
+    val disabledSourceUrls: StateFlow<Set<String>> = _disabledSourceUrls.asStateFlow()
+    private val _sourceOrder = MutableStateFlow(readSourceOrder())
+    val sourceOrder: StateFlow<List<String>> = _sourceOrder.asStateFlow()
+    private val _extraPlaylistFailures = MutableStateFlow<Set<String>>(emptySet())
+    val extraPlaylistFailures: StateFlow<Set<String>> = _extraPlaylistFailures.asStateFlow()
+
+    // ── Batch C4: Free TV repair/orphan offer ────────────────────────────
+    private val _freeLineupRepair = MutableStateFlow(
+        FreeLineup.repairPlan(
+            extraPlaylistUrls = _extraPlaylistUrls.value,
+            extraEpgUrls = _extraEpgUrls.value,
+            xumoApplied = _xumoGuideApplied.value
+        )
+    )
+    val freeLineupRepair: StateFlow<FreeLineup.RepairPlan> = _freeLineupRepair.asStateFlow()
+
+    private fun readDisabledSources(): Set<String> =
+        guidePrefs.getStringSet(KEY_DISABLED_SOURCES, emptySet()).orEmpty().toSet()
+
+    private fun readSourceOrder(): List<String> =
+        guidePrefs.getString(KEY_SOURCE_ORDER, "").orEmpty()
+            .split('\n')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+
+    private val sourceStatePrefListener =
+        SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == KEY_DISABLED_SOURCES || key == KEY_SOURCE_ORDER) {
+                reloadSourceStateFromPrefs()
+            }
+        }
+    private var sourceStatePrefsBound: SharedPreferences? = null
+
+    private fun reloadSourceStateFromPrefs() {
+        var changed = false
+        val disabled = readDisabledSources()
+        if (disabled != _disabledSourceUrls.value) {
+            _disabledSourceUrls.value = disabled
+            changed = true
+        }
+        val order = readSourceOrder()
+        if (order != _sourceOrder.value) {
+            _sourceOrder.value = order
+            changed = true
+        }
+        if (changed && effectiveLineupUrl().isNotBlank()) startLoad(forceGuide = false)
+    }
 
     // ── Batch A2: confirm-then-undo for destructive setup actions ───────
     private val _pendingUndo = MutableStateFlow<PendingSetupUndo?>(null)
@@ -236,6 +332,8 @@ class IptvViewModel @Inject constructor(
                     scheduleOrphanCleanup()
                 }
             }
+            if (!_draftDirty.value) resetDraftFromApplied()
+            refreshFreeLineupRepair()
         }
 
     /** Store the source listener is bound to; re-bound on profile switch. */
@@ -243,10 +341,17 @@ class IptvViewModel @Inject constructor(
 
     private fun observeSourcePrefs() {
         val current = prefs
-        if (sourcePrefsBound === current) return
-        sourcePrefsBound?.unregisterOnSharedPreferenceChangeListener(sourcePrefListener)
-        current.registerOnSharedPreferenceChangeListener(sourcePrefListener)
-        sourcePrefsBound = current
+        if (sourcePrefsBound !== current) {
+            sourcePrefsBound?.unregisterOnSharedPreferenceChangeListener(sourcePrefListener)
+            current.registerOnSharedPreferenceChangeListener(sourcePrefListener)
+            sourcePrefsBound = current
+        }
+        val currentGuide = guidePrefs
+        if (sourceStatePrefsBound !== currentGuide) {
+            sourceStatePrefsBound?.unregisterOnSharedPreferenceChangeListener(sourceStatePrefListener)
+            currentGuide.registerOnSharedPreferenceChangeListener(sourceStatePrefListener)
+            sourceStatePrefsBound = currentGuide
+        }
     }
 
     // ── Guide-wide program search ─────────────────────────────────
@@ -318,17 +423,8 @@ class IptvViewModel @Inject constructor(
     }
 
     fun onExtraPlaylistUrlsChanged(value: String) {
-        val previous = extraPlaylistEntries().map { it.first }
-        _extraPlaylistUrls.value = value
-        saveInputs()
-        val current = GuideFiles.playlistUrls(app, activeProfileId())
-        previous.forEach { old ->
-            if (GuideOrphanCleanup.isReferenced(old, current)) return@forEach
-            PlaylistContentFingerprint.clear(app, old)
-        }
-        if (previous.any { old -> !GuideOrphanCleanup.isReferenced(old, current) }) {
-            scheduleOrphanCleanup()
-        }
+        _draftExtraPlaylistUrls.value = value
+        refreshDraftDirty()
     }
 
     // ── The free lineup (see FreeLineup) ──────────────────────────────────
@@ -412,6 +508,10 @@ class IptvViewModel @Inject constructor(
                     // re-install.
                     markFreeLineupLocalsEpgApplied()
                     markFreeLineupFastEpgApplied()
+                    // C4: a fresh install registers and paints Xumo in this
+                    // first session, never waiting for a later migration.
+                    val xumoAdded = migrateFreeLineupXumoEpg()
+                    if (xumoAdded) importXumoAdapterOnly()
                 }
                 // An in-flight import is not a failure for the install either:
                 // the load below reads the live guide and the pass refreshes the
@@ -1027,16 +1127,19 @@ class IptvViewModel @Inject constructor(
         runCatching { EpgRefreshScheduler.schedule(app) }
     }
 
-    /** `<url>|<name>` extras, trimmed, blanks dropped. */
+    /** `<url>|<name>` extras, trimmed, blanks dropped, disabled removed, in source order. */
     private fun extraPlaylistEntries(): List<Pair<String, String?>> =
-        _extraPlaylistUrls.value
-            .split('\n', ';')
-            .mapNotNull { raw -> raw.trim().takeIf { it.isNotEmpty() } }
-            .map { entry ->
-                val parts = entry.split('|', limit = 2)
-                parts[0].trim() to parts.getOrNull(1)?.trim()?.takeIf { it.isNotBlank() }
-            }
-            .filter { (url, _) -> url.isNotBlank() }
+        IptvSetupRules.effectiveExtraEntries(
+            raw = _extraPlaylistUrls.value,
+            disabledUrls = _disabledSourceUrls.value,
+            sourceOrder = _sourceOrder.value
+        )
+
+    private fun enabledPrimaryPlaylistUrl(): String {
+        val primary = _playlistUrl.value.trim()
+        if (primary.isEmpty()) return ""
+        return if (IptvSetupRules.isDisabled(primary, _disabledSourceUrls.value)) "" else primary
+    }
 
     /**
      * The URL a load should read.
@@ -1047,7 +1150,7 @@ class IptvViewModel @Inject constructor(
      * ever written back to `playlist_url`.
      */
     private fun effectiveLineupUrl(): String =
-        _playlistUrl.value.trim().ifBlank {
+        enabledPrimaryPlaylistUrl().ifBlank {
             extraPlaylistEntries().firstOrNull()?.first.orEmpty()
         }
 
@@ -1055,7 +1158,7 @@ class IptvViewModel @Inject constructor(
     private fun lineupLoadName(): String? {
         val typed = _playlistName.value.trim()
         if (typed.isNotEmpty()) return typed
-        if (_playlistUrl.value.isNotBlank()) return null
+        if (enabledPrimaryPlaylistUrl().isNotBlank()) return null
         return extraPlaylistEntries().firstOrNull()?.second ?: FreeLineup.NAME
     }
 
@@ -1165,6 +1268,8 @@ class IptvViewModel @Inject constructor(
         hiddenIdsPrefs = null
         sourcePrefsBound?.unregisterOnSharedPreferenceChangeListener(sourcePrefListener)
         sourcePrefsBound = null
+        sourceStatePrefsBound?.unregisterOnSharedPreferenceChangeListener(sourceStatePrefListener)
+        sourceStatePrefsBound = null
         undoJob?.cancel()
         super.onCleared()
     }
@@ -2580,6 +2685,17 @@ class IptvViewModel @Inject constructor(
                     // Re-bind: the listeners have to follow the new profile's store.
                     observeHiddenChannelIdsPref()
                     observeSourcePrefs()
+                    // C1/C3/C4: incoming profile gets its own draft and source
+                    // state; nothing typed or disabled in the outgoing profile
+                    // can bleed across.
+                    _disabledSourceUrls.value = readDisabledSources()
+                    _sourceOrder.value = readSourceOrder()
+                    _extraPlaylistFailures.value = emptySet()
+                    _draftWarning.value = false
+                    pendingDraftLoad = false
+                    pendingDraftForceGuide = false
+                    resetDraftFromApplied()
+                    refreshFreeLineupRepair()
 
                     // Drop the previous profile's in-memory content.
                     repository.clearProfileMemoryCaches()
@@ -2695,19 +2811,228 @@ class IptvViewModel @Inject constructor(
     }
 
     fun onPlaylistUrlChanged(value: String) {
-        val previous = _playlistUrl.value.trim()
-        _playlistUrl.value = value
-        saveInputs()
-        // Batch B3: an edit that stops naming the old URL orphans its cache
-        // and matches; the sweep checks every profile first, so a shared
-        // source is kept (B4).
-        if (previous.isNotEmpty() && !previous.equals(value.trim(), ignoreCase = true)) {
-            val current = GuideFiles.playlistUrls(app, activeProfileId())
-            if (!GuideOrphanCleanup.isReferenced(previous, current)) {
-                PlaylistContentFingerprint.clear(app, previous)
-            }
-            scheduleOrphanCleanup()
+        _draftPlaylistUrl.value = value
+        refreshDraftDirty()
+    }
+
+    // ── Batch C1/C2: draft validation and Apply ──────────────────────────
+
+    private fun appliedFields(): IptvSetupRules.Fields = IptvSetupRules.Fields(
+        playlistUrl = _playlistUrl.value,
+        playlistName = _playlistName.value,
+        epgUrl = _epgUrl.value,
+        extraPlaylistUrls = _extraPlaylistUrls.value,
+        extraEpgUrls = _extraEpgUrls.value
+    )
+
+    private fun draftFields(): IptvSetupRules.Fields = IptvSetupRules.Fields(
+        playlistUrl = _draftPlaylistUrl.value,
+        playlistName = _draftPlaylistName.value,
+        epgUrl = _draftEpgUrl.value,
+        extraPlaylistUrls = _draftExtraPlaylistUrls.value,
+        extraEpgUrls = _draftExtraEpgUrls.value
+    )
+
+    private fun resetDraftFromApplied() {
+        val shown = IptvSetupRules.displayed(appliedFields())
+        _draftPlaylistUrl.value = shown.playlistUrl
+        _draftEpgUrl.value = shown.epgUrl
+        _draftPlaylistName.value = shown.playlistName
+        _draftExtraPlaylistUrls.value = shown.extraPlaylistUrls
+        _draftExtraEpgUrls.value = shown.extraEpgUrls
+        _draftDirty.value = false
+        _draftError.value = null
+    }
+
+    private fun refreshDraftDirty() {
+        _draftDirty.value = IptvSetupRules.isDirty(
+            IptvSetupRules.displayed(appliedFields()),
+            draftFields()
+        )
+    }
+
+    private fun setAppliedFields(fields: IptvSetupRules.Fields) {
+        _playlistUrl.value = fields.playlistUrl
+        _epgUrl.value = fields.epgUrl
+        _playlistName.value = fields.playlistName
+        _extraPlaylistUrls.value = fields.extraPlaylistUrls
+        _extraEpgUrls.value = fields.extraEpgUrls
+    }
+
+    private fun validationMessage(error: IptvSetupRules.Error): String = when (error) {
+        IptvSetupRules.Error.MISSING_SOURCE ->
+            app.getString(R.string.guide_enter_an_m3u_url_to_load_channels)
+        IptvSetupRules.Error.MALFORMED_URL ->
+            app.getString(R.string.addons_enter_https_url)
+        IptvSetupRules.Error.DUPLICATE_SOURCE ->
+            app.getString(R.string.addons_already_installed)
+        IptvSetupRules.Error.TOO_MANY_SOURCES ->
+            app.getString(R.string.addons_builder_limit, IptvSetupRules.MAX_SOURCES)
+    }
+
+    fun discardDraft() {
+        _draftWarning.value = false
+        pendingDraftLoad = false
+        pendingDraftForceGuide = false
+        _error.value = null
+        resetDraftFromApplied()
+    }
+
+    /** C2: validates the draft and, when clean, writes once without loading. */
+    fun applyDraft() {
+        applyDraftInternal(loadAfter = false, forceGuide = false, allowInsecure = false)
+    }
+
+    /** C1: the dirty-leave Apply answer; false keeps the viewer on the form. */
+    fun applyDraftFromLeave(): Boolean =
+        applyDraftInternal(loadAfter = false, forceGuide = false, allowInsecure = false)
+
+    /** Decision 4: the http/private warning was accepted; continue the action. */
+    fun confirmDraftWarning() {
+        if (!_draftWarning.value) return
+        val loadAfter = pendingDraftLoad
+        val forceGuide = pendingDraftForceGuide
+        _draftWarning.value = false
+        pendingDraftLoad = false
+        pendingDraftForceGuide = false
+        applyDraftInternal(loadAfter = loadAfter, forceGuide = forceGuide, allowInsecure = true)
+    }
+
+    fun dismissDraftWarning() {
+        _draftWarning.value = false
+        pendingDraftLoad = false
+        pendingDraftForceGuide = false
+    }
+
+    fun acceptSuggestedEpg() {
+        val url = _suggestedEpgUrl.value?.trim().orEmpty()
+        _suggestedEpgUrl.value = null
+        suggestedEpgSourceUrl = null
+        if (url.isBlank()) return
+        if (allEpgUrls().any { it.trim().equals(url, ignoreCase = true) }) return
+        // An explicit header-EPG Add is an applied edit, not draft typing.
+        if (_epgUrl.value.isBlank()) {
+            _epgUrl.value = url
+            _draftEpgUrl.value = url
+        } else {
+            val joined = (_extraEpgUrls.value.trim() + "\n" + url).trim()
+            _extraEpgUrls.value = joined
+            _draftExtraEpgUrls.value = IptvSetupRules.manualGuideExtras(joined)
         }
+        saveInputs()
+        refreshEpgSchedule()
+        publishGuideStatus(_guideStatus.value.endsAtMs)
+        val playlist = _playlist.value
+        if (playlist != null) {
+            clearGuideMemory(
+                buildGuideSourceKey(
+                    playlist = playlist,
+                    guideUrls = allEpgUrls(),
+                    refreshTick = _guideRefreshTick.value + 1
+                )
+            )
+        } else {
+            clearGuideMemory()
+        }
+        _guideRefreshTick.value += 1
+    }
+
+    private fun applyDraftInternal(loadAfter: Boolean, forceGuide: Boolean, allowInsecure: Boolean): Boolean {
+        val applied = appliedFields()
+        val draft = draftFields()
+        val dirty = IptvSetupRules.isDirty(IptvSetupRules.displayed(applied), draft)
+        if (!dirty && !loadAfter) return true
+        val composed = IptvSetupRules.composed(applied, draft)
+        val validation = IptvSetupRules.validate(composed)
+        if (!validation.ok) {
+            val message = validationMessage(validation.error!!)
+            _draftError.value = message
+            _error.value = message
+            return false
+        }
+        // Only a changed draft needs the http/private warning; an already
+        // applied config (e.g. cold-restore auto-load) proceeds untouched.
+        if (validation.insecure && !allowInsecure && dirty) {
+            pendingDraftLoad = loadAfter
+            pendingDraftForceGuide = forceGuide
+            _draftWarning.value = true
+            return false
+        }
+        _draftWarning.value = false
+        _draftError.value = null
+        if (loadAfter) {
+            if (!dirty) {
+                startLoad(forceGuide)
+                return true
+            }
+            val ownerProfileId = activeProfileId()
+            val previous = applied
+            setAppliedFields(composed)
+            loadJob?.cancel()
+            loadJob = viewModelScope.launch {
+                val outcome = loadLineup(forceGuideRefresh = forceGuide)
+                if (activeProfileId() != ownerProfileId) return@launch
+                if (outcome == LoadOutcome.LOADED) {
+                    saveInputs()
+                    finishDraftCommit(previous, clearGuideOnEpgChange = false)
+                } else {
+                    // C1: a failed LOAD leaves the working config intact.
+                    setAppliedFields(previous)
+                    _draftDirty.value = true
+                    refreshFreeLineupRepair()
+                }
+            }
+            return true
+        }
+        if (!dirty) return true
+        val previous = applied
+        setAppliedFields(composed)
+        saveInputs()
+        finishDraftCommit(previous, clearGuideOnEpgChange = true)
+        return true
+    }
+
+    private fun finishDraftCommit(previous: IptvSetupRules.Fields, clearGuideOnEpgChange: Boolean) {
+        val current = appliedFields()
+        val epgChanged = previous.epgUrl.trim() != current.epgUrl.trim() ||
+            previous.extraEpgUrls != current.extraEpgUrls
+        val beforeUrls = listOf(previous.playlistUrl) +
+            IptvSetupRules.splitEntries(previous.extraPlaylistUrls).map(IptvSetupRules::urlOf)
+        val afterUrls = listOf(current.playlistUrl) +
+            IptvSetupRules.splitEntries(current.extraPlaylistUrls).map(IptvSetupRules::urlOf)
+        beforeUrls.filter { it.isNotBlank() }.forEach { old ->
+            if (afterUrls.none { it.trim().equals(old.trim(), ignoreCase = true) }) {
+                if (!GuideOrphanCleanup.isReferenced(old, GuideFiles.playlistUrls(app, activeProfileId()))) {
+                    PlaylistContentFingerprint.clear(app, old)
+                }
+            }
+        }
+        if (epgChanged) {
+            refreshEpgSchedule()
+            publishGuideStatus(_guideStatus.value.endsAtMs)
+            if (clearGuideOnEpgChange) {
+                val playlist = _playlist.value
+                if (playlist != null) {
+                    clearGuideMemory(
+                        buildGuideSourceKey(
+                            playlist = playlist,
+                            guideUrls = allEpgUrls(),
+                            refreshTick = _guideRefreshTick.value + 1
+                        )
+                    )
+                } else {
+                    clearGuideMemory()
+                }
+                _guideRefreshTick.value += 1
+            }
+        }
+        scheduleOrphanCleanup()
+        refreshFreeLineupRepair()
+    }
+
+    private fun startLoad(forceGuide: Boolean) {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch { loadLineup(forceGuideRefresh = forceGuide) }
     }
 
     /** C7: offer a playlist header's EPG source; never fetch before Add. */
@@ -2728,19 +3053,7 @@ class IptvViewModel @Inject constructor(
         _suggestedEpgUrl.value = suggested
     }
 
-    fun acceptSuggestedEpg() {
-        val url = _suggestedEpgUrl.value?.trim().orEmpty()
-        _suggestedEpgUrl.value = null
-        suggestedEpgSourceUrl = null
-        if (url.isBlank()) return
-        if (allEpgUrls().any { it.trim().equals(url, ignoreCase = true) }) return
-        if (_epgUrl.value.isBlank()) {
-            onEpgUrlChanged(url)
-        } else {
-            val joined = (_extraEpgUrls.value.trim() + "\n" + url).trim()
-            onExtraEpgUrlsChanged(joined)
-        }
-    }
+
 
     fun declineSuggestedEpg() {
         val source = suggestedEpgSourceUrl
@@ -2752,28 +3065,10 @@ class IptvViewModel @Inject constructor(
     }
 
     fun onEpgUrlChanged(value: String) {
-        val previous = _epgUrl.value.trim()
-        _epgUrl.value = value
-        saveInputs()
-        refreshEpgSchedule()
-        if (previous.isNotEmpty() && !previous.equals(value.trim(), ignoreCase = true)) {
-            scheduleOrphanCleanup()
-        }
-        publishGuideStatus(_guideStatus.value.endsAtMs)
-
-        val playlist = _playlist.value
-        if (playlist != null) {
-            clearGuideMemory(
-                buildGuideSourceKey(
-                    playlist = playlist,
-                    guideUrls = allEpgUrls(),
-                    refreshTick = _guideRefreshTick.value + 1
-                )
-            )
-        } else {
-            clearGuideMemory()
-        }
-        _guideRefreshTick.value += 1
+        // C1: EPG typing is draft-only; it never nukes the painted guide or
+        // reschedules the worker until Apply/LOAD.
+        _draftEpgUrl.value = value
+        refreshDraftDirty()
     }
 
     /** Parsed extra-EPG textarea: trimmed, one URL per line or ';'. */
@@ -2783,29 +3078,8 @@ class IptvViewModel @Inject constructor(
             .mapNotNull { it.trim().takeIf(String::isNotEmpty) }
 
     fun onExtraEpgUrlsChanged(value: String) {
-        val previous = extraEpgUrlList()
-        _extraEpgUrls.value = value
-        saveInputs()
-        refreshEpgSchedule()
-        val remaining = extraEpgUrlList()
-        if (previous.any { old -> remaining.none { it.trim().equals(old.trim(), ignoreCase = true) } }) {
-            scheduleOrphanCleanup()
-        }
-        publishGuideStatus(_guideStatus.value.endsAtMs)
-
-        val playlist = _playlist.value
-        if (playlist != null) {
-            clearGuideMemory(
-                buildGuideSourceKey(
-                    playlist = playlist,
-                    guideUrls = allEpgUrls(),
-                    refreshTick = _guideRefreshTick.value + 1
-                )
-            )
-        } else {
-            clearGuideMemory()
-        }
-        _guideRefreshTick.value += 1
+        _draftExtraEpgUrls.value = value
+        refreshDraftDirty()
     }
 
     /**
@@ -2859,8 +3133,165 @@ class IptvViewModel @Inject constructor(
     }
 
     fun onPlaylistNameChanged(value: String) {
-        _playlistName.value = value
-        saveInputs()
+        _draftPlaylistName.value = value
+        refreshDraftDirty()
+    }
+
+    private fun refreshFreeLineupRepair() {
+        val next = FreeLineup.repairPlan(
+            extraPlaylistUrls = _extraPlaylistUrls.value,
+            extraEpgUrls = _extraEpgUrls.value,
+            xumoApplied = _xumoGuideApplied.value
+        )
+        if (next != _freeLineupRepair.value) _freeLineupRepair.value = next
+    }
+
+    /** C3: disables/enables one configured source without dropping its config line. */
+    fun setSourceEnabled(url: String, enabled: Boolean) {
+        val wanted = url.trim()
+        if (wanted.isEmpty()) return
+        val before = _disabledSourceUrls.value
+        val after = if (enabled) {
+            before.filterNot { it.trim().equals(wanted, ignoreCase = true) }.toSet()
+        } else {
+            before + wanted
+        }
+        if (after == before) return
+        _disabledSourceUrls.value = after
+        guidePrefs.edit().putStringSet(KEY_DISABLED_SOURCES, after).apply()
+        com.kennyb1201.kbstream.data.sync.IptvSelectionSync.recordEdit(
+            guidePrefs,
+            "disabled_source_urls",
+            before,
+            after
+        )
+        enqueueIptvPrefs()
+        dropDisabledChannelsFromCurrentLineup()
+        refreshFreeLineupRepair()
+        val epgChanged = _epgUrl.value.trim().equals(wanted, ignoreCase = true) ||
+            extraEpgUrlList().any { it.equals(wanted, ignoreCase = true) } ||
+            wanted.equals(XumoGuide.SOURCE_KEY, ignoreCase = true)
+        if (epgChanged) {
+            clearGuideMemory()
+            _guideRefreshTick.value += 1
+            publishGuideStatus(_guideStatus.value.endsAtMs)
+        }
+        if (enabled || effectiveLineupUrl().isNotBlank()) startLoad(forceGuide = false)
+    }
+
+    /** C3: moves one source relative to the others; primary-first stays fixed. */
+    fun moveSource(url: String, direction: Int) {
+        val wanted = url.trim()
+        if (wanted.isEmpty() || direction == 0) return
+        val primary = _playlistUrl.value.trim()
+        if (wanted.equals(primary, ignoreCase = true)) return
+        val extras = IptvSetupRules.splitEntries(_extraPlaylistUrls.value)
+            .filterNot(FreeLineup::isFreeLineupEntry)
+            .map(IptvSetupRules::urlOf)
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }
+        val epgExtras = IptvSetupRules.splitEntries(_extraEpgUrls.value)
+            .filterNot(FreeLineup::isFreeLineupEpgEntry)
+            .map(IptvSetupRules::urlOf)
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }
+        val isPlaylistExtra = extras.any { it.equals(wanted, ignoreCase = true) }
+        val isEpgExtra = epgExtras.any { it.equals(wanted, ignoreCase = true) }
+        val pool = when {
+            isPlaylistExtra -> extras
+            isEpgExtra -> epgExtras
+            else -> return
+        }
+        val saved = _sourceOrder.value
+        val current = (saved.filter { old -> pool.any { it.equals(old, ignoreCase = true) } } +
+            pool.filter { url2 -> saved.none { it.equals(url2, ignoreCase = true) } })
+            .distinctBy { it.lowercase() }
+        val next = IptvSetupRules.moveSource(current, wanted, direction)
+        if (next == current) return
+        _sourceOrder.value = next
+        guidePrefs.edit().putString(KEY_SOURCE_ORDER, next.joinToString("\n")).apply()
+        prefs.edit().putLong("iptv_config_edited_at", System.currentTimeMillis()).apply()
+        enqueueIptvPrefs()
+        if (!isPlaylistExtra && isEpgExtra) {
+            clearGuideMemory()
+            _guideRefreshTick.value += 1
+            publishGuideStatus(_guideStatus.value.endsAtMs)
+        } else {
+            startLoad(forceGuide = false)
+        }
+    }
+
+    private fun enqueueIptvPrefs() {
+        val appCtx = app.applicationContext
+        com.kennyb1201.kbstream.data.sync.SupabaseSync.enqueuePrefs(
+            appCtx,
+            com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder.KEY_IPTV,
+            com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder.buildIptv(appCtx)
+        )
+    }
+
+    private fun dropDisabledChannelsFromCurrentLineup() {
+        val playlist = _playlist.value ?: return
+        val disabled = _disabledSourceUrls.value
+        if (disabled.isEmpty()) return
+        val primary = _playlistUrl.value.trim()
+        val primaryDisabled = disabled.any { it.trim().equals(primary, ignoreCase = true) && primary.isNotEmpty() }
+        val prefixes = disabled.map { url ->
+            val ns = (url.hashCode().toUInt() and 0xFFFFFFu).toString(16)
+            "x$ns:"
+        }
+        val remaining = playlist.channels.filterNot { channel ->
+            prefixes.any { prefix -> channel.id.startsWith(prefix) } ||
+                (primaryDisabled && !channel.id.startsWith("x"))
+        }
+        if (remaining.size == playlist.channels.size) return
+        _playlist.value = playlist.copy(channels = remaining)
+        removeMissingHiddenChannelIds(playlist.copy(channels = remaining))
+        _guideChannelIds.value = _guideChannelIds.value - _hiddenChannelIds.value
+        _pendingGuideChannelIds.value = _pendingGuideChannelIds.value - _hiddenChannelIds.value
+    }
+
+    /** C4: repairs hand-deleted managed Free TV lines (or sweeps stale managed state). */
+    fun repairFreeLineup() {
+        val plan = FreeLineup.repairPlan(
+            extraPlaylistUrls = _extraPlaylistUrls.value,
+            extraEpgUrls = _extraEpgUrls.value,
+            xumoApplied = _xumoGuideApplied.value
+        )
+        if (!plan.needsRepair) return
+        val ownerProfileId = activeProfileId()
+        if (plan.installed) {
+            val (playlists, guides) = FreeLineup.install(
+                extraPlaylistUrls = _extraPlaylistUrls.value,
+                extraEpgUrls = _extraEpgUrls.value
+            )
+            writeSources(playlists, guides)
+            markFreeLineupLocalsEpgApplied()
+            markFreeLineupFastEpgApplied()
+            val xumoAdded = migrateFreeLineupXumoEpg()
+            if (xumoAdded) importXumoAdapterOnly()
+            if (activeProfileId() == ownerProfileId) loadWithGuideRefresh()
+        } else {
+            val removedGuides = extraEpgUrlList().filter(FreeLineup::isFreeLineupEpgEntry)
+            val (playlists, guides) = FreeLineup.remove(
+                extraPlaylistUrls = _extraPlaylistUrls.value,
+                extraEpgUrls = _extraEpgUrls.value
+            )
+            _extraPlaylistUrls.value = playlists
+            _extraEpgUrls.value = guides
+            saveInputs()
+            refreshEpgSchedule()
+            removedGuides.forEach { guideUrl ->
+                GuideSourceStamps.remove(prefs, guideUrl)
+                if (activeProfileId() == ownerProfileId) forgetGuideSourceRows(guideUrl)
+            }
+            if (_xumoGuideApplied.value) forgetXumoGuideAdapter()
+            clearGuideMemory()
+            _guideRefreshTick.value += 1
+            publishGuideStatus(_guideStatus.value.endsAtMs)
+            scheduleOrphanCleanup()
+            refreshFreeLineupRepair()
+        }
     }
 
     fun hideChannel(channelId: String) {
@@ -3024,7 +3455,7 @@ class IptvViewModel @Inject constructor(
                 migrateFreeLineupUsFilter()
                 // No primary playlist means the extras ARE the lineup, so the
                 // cache read is the extras' own (see loadCachedExtrasLineup).
-                val cachedPlaylist = if (_playlistUrl.value.isBlank()) {
+                val cachedPlaylist = if (enabledPrimaryPlaylistUrl().isBlank()) {
                     loadCachedExtrasLineup()
                 } else {
                     repository.loadCachedPlaylist(url, name)
@@ -3100,8 +3531,7 @@ class IptvViewModel @Inject constructor(
         // instead left Playlist Setup as a dead end: the viewer could not reach
         // the guide whose progress line would have told them the import was
         // healthy, and LOAD was the only way out of the screen.
-        loadJob?.cancel()
-        loadJob = viewModelScope.launch { loadLineup() }
+        applyDraftInternal(loadAfter = true, forceGuide = false, allowInsecure = false)
     }
 
     /**
@@ -3110,8 +3540,7 @@ class IptvViewModel @Inject constructor(
      * (see [startGuideImportForNewSource]).
      */
     private fun loadWithGuideRefresh() {
-        loadJob?.cancel()
-        loadJob = viewModelScope.launch { loadLineup(forceGuideRefresh = true) }
+        applyDraftInternal(loadAfter = true, forceGuide = true, allowInsecure = false)
     }
 
     /**
@@ -3138,7 +3567,7 @@ class IptvViewModel @Inject constructor(
             // With no primary playlist the extras ARE the lineup (see
             // [effectiveLineupUrl]): they are loaded and namespaced here, and
             // not merged a second time by [applyPlaylist].
-            val loadedPlaylist = if (_playlistUrl.value.isBlank()) {
+            val loadedPlaylist = if (enabledPrimaryPlaylistUrl().isBlank()) {
                 loadExtrasOnlyLineup()
             } else {
                 loadPlaylistResilient(url, name)
@@ -3207,13 +3636,30 @@ class IptvViewModel @Inject constructor(
         val channels = ArrayList<IptvChannel>()
         var fetched = 0
         var keptLive = false
+        var lastError: Throwable? = null
+        val failures = mutableSetOf<String>()
         entries.forEach { (url, name) ->
-            val loaded = repository.loadPlaylist(url, name)
-            fetched += loaded.channels.size
-            keptLive = keptLive || loaded.shrinkGuardKeptLive
-            channels += namespacedExtraChannels(url, loaded.channels)
+            try {
+                val loaded = repository.loadPlaylist(url, name)
+                fetched += loaded.channels.size
+                keptLive = keptLive || loaded.shrinkGuardKeptLive
+                channels += namespacedExtraChannels(url, loaded.channels)
+                if (FreeLineup.isFreeLineupEntry(url)) _freeLineupFailed.value = false
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                failures += url
+                lastError = t
+                if (FreeLineup.isFreeLineupEntry(url)) _freeLineupFailed.value = true
+                Log.w(
+                    TAG,
+                    "EXTRA PLAYLIST FAILED source=${Redaction.url(url)} error=${Redaction.text(t.message)}"
+                )
+            }
         }
-        check(fetched > 0) { "The playlist sources returned no channels" }
+        _extraPlaylistFailures.value = failures
+        if (fetched == 0) {
+            throw lastError ?: IllegalStateException("The playlist sources returned no channels")
+        }
         return IptvPlaylist(
             name = entries.firstOrNull()?.second ?: FreeLineup.NAME,
             sourceUrl = entries.first().first,
@@ -3262,11 +3708,15 @@ class IptvViewModel @Inject constructor(
         cachedOnly: Boolean = false
     ): IptvPlaylist {
         val entries = extraPlaylistEntries()
-        if (entries.isEmpty()) return primary
+        if (entries.isEmpty()) {
+            _extraPlaylistFailures.value = emptySet()
+            return primary
+        }
 
         var added = 0
         var extraKeptLive = false
         val extraChannelLists = mutableListOf<List<IptvChannel>>()
+        val failures = mutableSetOf<String>()
         for ((extraUrl, extraName) in entries) {
             if (extraUrl.equals(primary.sourceUrl?.trim(), ignoreCase = true)) {
                 continue
@@ -3283,9 +3733,19 @@ class IptvViewModel @Inject constructor(
                 extraKeptLive = extraKeptLive || extra.shrinkGuardKeptLive
                 extraChannelLists += namespacedExtraChannels(extraUrl, extra.channels)
                 added += extra.channels.size
+                if (!cachedOnly && FreeLineup.isFreeLineupEntry(extraUrl)) {
+                    _freeLineupFailed.value = false
+                }
             } catch (t: Throwable) {
-                // Failures are non-fatal: the primary playlist still loads.
+                // Failures are non-fatal: the primary playlist still loads,
+                // but each failed source surfaces its own failure (C4).
                 if (t is CancellationException) throw t
+                if (!cachedOnly) {
+                    failures += extraUrl
+                    if (FreeLineup.isFreeLineupEntry(extraUrl)) {
+                        _freeLineupFailed.value = true
+                    }
+                }
                 Log.w(
                     TAG,
                     "EXTRA PLAYLIST SKIPPED source=${Redaction.url(extraUrl)} " +
@@ -3293,6 +3753,7 @@ class IptvViewModel @Inject constructor(
                 )
             }
         }
+        if (!cachedOnly) _extraPlaylistFailures.value = failures
         if (added == 0) return primary
 
         Log.d(TAG, "EXTRA PLAYLIST MERGE added=$added sources=${extraChannelLists.size}")
@@ -3663,7 +4124,7 @@ class IptvViewModel @Inject constructor(
         // switch while the fetch is in flight drops the completion instead of
         // applying the outgoing playlist on top of the incoming profile.
         val ownerProfileId = activeProfileId()
-        val refreshedPlaylist = if (_playlistUrl.value.isBlank()) {
+        val refreshedPlaylist = if (enabledPrimaryPlaylistUrl().isBlank()) {
             loadExtrasOnlyLineup()
         } else {
             loadPlaylistResilient(url, name)
@@ -3955,6 +4416,9 @@ class IptvViewModel @Inject constructor(
             // channels are ALREADY namespaced, so merging again would fetch
             // them a second time and namespace the prefix twice.
             val merged = if (_playlistUrl.value.isBlank()) {
+                newPlaylist
+            } else if (enabledPrimaryPlaylistUrl().isBlank()) {
+                // Primary is disabled: the enabled extras ARE the lineup.
                 newPlaylist
             } else {
                 mergeWithExtraPlaylists(newPlaylist, cachedOnly = cachedExtrasOnly)
@@ -4257,6 +4721,8 @@ class IptvViewModel @Inject constructor(
             .putString(KEY_PLAYLIST_NAME, _playlistName.value)
             .putString(KEY_EXTRA_PLAYLIST_URLS, _extraPlaylistUrls.value)
             .apply()
+        resetDraftFromApplied()
+        refreshFreeLineupRepair()
 
         // Cross-device sync: share the IPTV source config.
         com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext?.let { appContext ->
@@ -4299,6 +4765,8 @@ class IptvViewModel @Inject constructor(
         const val KEY_EXTRA_EPG_URLS = "extra_epg_urls"
         const val KEY_PLAYLIST_NAME = "playlist_name"
         const val KEY_EXTRA_PLAYLIST_URLS = "extra_playlist_urls"
+        const val KEY_DISABLED_SOURCES = "disabled_source_urls"
+        const val KEY_SOURCE_ORDER = "source_order"
         const val KEY_PLAYLIST_APPLIED_URL = "playlist_applied_url"
         const val KEY_HIDDEN_CHANNEL_IDS = "hidden_channel_ids"
         const val KEY_PLAYLIST_UPDATED_AT = "playlist_updated_at"

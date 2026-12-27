@@ -468,6 +468,48 @@ object FreeLineup {
     }
 
     /**
+     * Batch C4: what a Free TV install is missing (or what stale managed state
+     * remains when the lineup itself is gone). Used to offer repair instead of
+     * silently orphaning managed guide lines or the Xumo flag.
+     */
+    data class RepairPlan(
+        val installed: Boolean,
+        val needsRepair: Boolean,
+        val missingGuides: List<String>,
+        val needsXumo: Boolean,
+        val orphaned: Boolean
+    )
+
+    fun repairPlan(
+        extraPlaylistUrls: String,
+        extraEpgUrls: String,
+        xumoApplied: Boolean
+    ): RepairPlan {
+        if (!isInstalled(extraPlaylistUrls)) {
+            val orphaned = entries(extraEpgUrls).any(::isFreeLineupEpgEntry) || xumoApplied
+            return RepairPlan(
+                installed = false,
+                needsRepair = orphaned,
+                missingGuides = emptyList(),
+                needsXumo = false,
+                orphaned = orphaned
+            )
+        }
+        val hasLegacy = hasGuide(extraEpgUrls, LEGACY_EPG_URL)
+        val missing = INSTALLED_GUIDES.filterNot { url ->
+            if (url == EPG_URL && hasLegacy) true else hasGuide(extraEpgUrls, url)
+        }
+        val needsXumo = !xumoApplied
+        return RepairPlan(
+            installed = true,
+            needsRepair = missing.isNotEmpty() || needsXumo,
+            missingGuides = missing,
+            needsXumo = needsXumo,
+            orphaned = false
+        )
+    }
+
+    /**
      * Both prefs after removal.
      *
      * Removes the playlist entry AND every guide entry together (kanya, the

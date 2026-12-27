@@ -16,7 +16,13 @@ import kotlinx.serialization.json.longOrNull
  * a timestamp as tombstones, and a pull chooses each item independently.
  */
 object IptvSelectionSync {
-    val SET_KEYS = listOf("favorites", "hidden_channel_ids", "hidden_groups")
+    val SET_KEYS = listOf(
+        "favorites",
+        "hidden_channel_ids",
+        "hidden_groups",
+        // Batch C3: per-source enable/disable syncs per profile item-by-item.
+        "disabled_source_urls"
+    )
 
     /** Prefix of the SharedPreferences string that stores an item->time map. */
     const val META_PREFIX = "sync_item_times_"
