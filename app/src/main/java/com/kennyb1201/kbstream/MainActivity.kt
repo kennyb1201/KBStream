@@ -276,7 +276,9 @@ import com.kennyb1201.kbstream.ui.components.screenTransitionMs
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import com.kennyb1201.kbstream.data.sports.SportsPrewarm
 import kotlinx.coroutines.ensureActive
@@ -1191,6 +1193,9 @@ class MainActivity : ComponentActivity() {
     /// all windows (including dialogs), unlike Compose modifier guards.
     @Volatile
     private var exitGuardLatched = false
+
+    /** SourcePicker Batch I5: Back from the Settings door opened by the picker. */
+    private var settingsReturnTo: Screen? = null
 
     fun latchExitGuard() {
         exitGuardLatched = true
@@ -4935,7 +4940,11 @@ fun AppRoot(
             val bingecatPublicListsVm: com.kennyb1201.kbstream.ui.bingecat.BingeCatPublicListsViewModel =
                 hiltViewModel()
             SettingsScreen(
-                onBack = { screen = Screen.Home },
+                onBack = {
+                    val back = this@MainActivity.settingsReturnTo
+                    this@MainActivity.settingsReturnTo = null
+                    screen = back ?: Screen.Home
+                },
                 onOpenAddons = {
                     // Kids Mode "Lock add-ons": a kids profile with the
                     // lock on cannot reach addon management (defense in
@@ -6050,6 +6059,26 @@ fun AppRoot(
                 bingeAddonName = current.target.bingeAddonName,
                 parentId = current.parentId,
                 seasonCount = current.target.totalEpisodesInSeason,
+                // SourcePicker Batch I5: empty-state doors return to this picker.
+                onOpenSettings = {
+                    this@MainActivity.settingsReturnTo = screen
+                    screen = Screen.Settings
+                },
+                onOpenAddons = {
+                    val active =
+                        com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value
+                    if (active?.kidsMaxAge == null || !active.kidsHideAddons) {
+                        screen = Screen.Addons(returnTo = screen)
+                    }
+                },
+                onOpenTorBoxKey = {
+                    this@MainActivity.settingsReturnTo = screen
+                    com.kennyb1201.kbstream.data.settings.AppPreferences.setLastSettingsPane(
+                        context,
+                        "INTEGRATIONS"
+                    )
+                    screen = Screen.Settings
+                },
 
                 onStreamSelected = streamPick@{
                         stream,
@@ -6892,6 +6921,15 @@ fun AppRoot(
                 // would not fit in it (ANDROID-12: 1.5 MB of extras made every
                 // Play from a busy title a `TransactionTooLargeException`). See
                 // PlayerLaunchPayload.
+                // SourcePicker Batch I2: the source-list JSON is the large
+                // per-launch payload; serialize it off Main before building
+                // the intent so a busy title does not freeze the frame.
+                val sourcesJsonPayload = withContext(Dispatchers.Default) {
+                    com.kennyb1201.kbstream.ui.player.sourcesJsonForLaunch(
+                        current.sources,
+                        current.sourceAddons
+                    )
+                }
                 val launchPayloads = mutableMapOf<String, String>()
                 val intent = Intent(context, playerActivity).apply {
                     putExtra("stream_url", current.url)
@@ -6945,97 +6983,9 @@ fun AppRoot(
                     if (current.drmHeaders.isNotEmpty()) {
                         putExtra("drm_headers", current.drmHeaders.entries.joinToString("\n") { "${it.key}: ${it.value}" })
                     }
-                    // Pass sources as JSON array
-                    val sourcesArray = JSONArray()
-                    current.sources.forEachIndexed { index, stream ->
-                        val addonName = stream.addonName
-                            ?: current.sourceAddons.getOrNull(index)?.takeIf { it.isNotBlank() }
-                        val obj = JSONObject().apply {
-                            put("name", stream.name)
-                            put("title", stream.title)
-                            put("description", stream.description)
-                            put("url", stream.url)
-                            put("audioUrl", stream.audioUrl)
-                            put("infoHash", stream.infoHash)
-                            put("fileIdx", stream.fileIdx)
-                            // A1: attribution and stable identity travel on the row.
-                            addonName?.let {
-                                put("addon", it)
-                                put(
-                                    "addonKey",
-                                    stream.addonKey ?: com.kennyb1201.kbstream.domain.streamengine.StreamKey.addonIdentity(it)
-                                )
-                            }
-                            stream.addonKey?.let { put("addonKey", it) }
-                            stream.sourceKey?.let { put("sourceKey", it) }
-                            // Per-source HTTP headers, which the payload used to
-                            // drop on the floor: a source that needs a Referer
-                            // or a token lost it the moment it was anything but
-                            // the one playing (see Stream.requestHeaders).
-                            stream.headers?.takeIf { it.isNotEmpty() }?.let { headers ->
-                                put("headers", JSONObject(headers as Map<*, *>))
-                            }
-                            stream.bingeGroup?.let { put("bingeGroup", it) }
-                            // The release name the add-on sent (spec 2026-12-14,
-                            // F3). A TorBox Instant row's only release text is
-                            // this file name, and the overlay's badge catch-up
-                            // matches the pack against the row it is handed - so
-                            // dropping it here left the chips in the picker and
-                            // nowhere in the player.
-                            stream.behaviorHints?.filename
-                                ?.takeIf { it.isNotBlank() }
-                                ?.let { put("filename", it) }
-                            // A2: every row carries the whole row, not only the
-                            // playing one - link rows, DRM, size and proxy headers.
-                            stream.externalUrl?.takeIf { it.isNotBlank() }?.let { put("externalUrl", it) }
-                            stream.ytId?.takeIf { it.isNotBlank() }?.let { put("ytId", it) }
-                            stream.drm?.let { drm ->
-                                put("drm", JSONObject().apply {
-                                    drm.type?.let { put("type", it) }
-                                    drm.licenseUrl?.let { put("licenseUrl", it) }
-                                    drm.headers?.let { put("headers", JSONObject(it as Map<*, *>)) }
-                                })
-                            }
-                            stream.behaviorHints?.let { hints ->
-                                val hintsObj = JSONObject().apply {
-                                    hints.bingeGroup?.let { put("bingeGroup", it) }
-                                    hints.notWebReady?.let { put("notWebReady", it) }
-                                    hints.filename?.let { put("filename", it) }
-                                    hints.videoSize?.let { put("videoSize", it) }
-                                    hints.proxyHeaders?.let { proxy ->
-                                        put("proxyHeaders", JSONObject().apply {
-                                            proxy.request?.let {
-                                                put("request", JSONObject(it as Map<*, *>))
-                                            }
-                                            proxy.response?.let {
-                                                put("response", JSONObject(it as Map<*, *>))
-                                            }
-                                        })
-                                    }
-                                }
-                                put("behaviorHints", hintsObj)
-                            }
-                            if (stream.badges.isNotEmpty()) {
-                                val badgesArray = JSONArray()
-                                stream.badges.forEach { badge ->
-                                    badgesArray.put(
-                                        JSONObject().apply {
-                                            put("name", badge.name)
-                                            put("imageURL", badge.imageURL)
-                                            put("tagColor", badge.tagColor)
-                                            put("tagStyle", badge.tagStyle)
-                                            put("textColor", badge.textColor)
-                                            put("borderColor", badge.borderColor)
-                                            put("proven", badge.proven)
-                                        }
-                                    )
-                                }
-                                put("badges", badgesArray)
-                            }
-                        }
-                        sourcesArray.put(obj)
-                    }
-                    launchPayloads["sources_json"] = sourcesArray.toString()
+                    // Batch I2: serialized above off Main; still assigned on
+                    // the collected payload map, never directly on the intent.
+                    launchPayloads["sources_json"] = sourcesJsonPayload
                     // The add-on behind each source, parallel to sources_json:
                     // the players skip an add-on whose links are dead for the
                     // session when the viewer (or the open-failure ladder) asks

@@ -108,6 +108,7 @@ import com.kennyb1201.kbstream.data.youtube.TrailerPlayerLauncher
 import com.kennyb1201.kbstream.data.youtube.TrailerPlayerPool
 import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.ui.streams.SourcePickerFilterState
+import com.kennyb1201.kbstream.ui.streams.SourceRowMenuRules
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -413,6 +414,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private var pickerContainer: View? = null
     private var pickerTitle: TextView? = null
     private var pickerList: RecyclerView? = null
+    /** SourcePicker Batch I3/I4: in-flight mint cancel guard and row menu. */
+    private var pendingSourceSwitchJob: Job? = null
+    private var pendingSourceSwitchKey: String? = null
+    private var pendingSourceSwitchToken = 0
+    private var sourceRowMenu: PickerEpisodeMenu? = null
     // SourcePicker Batch F4: in-player compact filter / sort / search bar.
     private var sourceFilterBar: PlayerSourceFilterBar? = null
     private var sourceFilterState = SourcePickerFilterState()
@@ -3519,32 +3525,57 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * dismisses, a failure says so and leaves the list where it was.
      */
     private fun resolveAndSwitch(stream: Stream) {
-        lifecycleScope.launch {
-            val torBoxRequest = TorBoxResolve.TorBoxRequest(
-                season = season,
-                episode = episode,
-                runtimeMinutes = currentEpisodeRuntimeMinutes ?: launchRuntimeMinutes,
-                parentId = parentId.takeIf { it.isNotBlank() }
-            )
-            val result = runCatching {
-                TorBoxResolve.playableResult(this@MpvPlayerActivity, stream, torBoxRequest)
-            }.getOrNull()
-            val resolved = result?.stream
-            if (resolved == null || resolved.url.isNullOrBlank()) {
-                val message = if (result?.noFileMatch == true && torBoxRequest.isEpisode) {
-                    "That source's pack doesn't contain ${torBoxRequest.seasonEpisodeLabel}"
-                } else {
-                    "This source needs TorBox \u2014 it could not be prepared from its hash"
+        // SourcePicker Batch I3: double-OK is one resolve; a Back during the
+        // resolve cancels it so the source never changes after backing out.
+        if (pendingSourceSwitchKey != null) return
+        val key = SourceRowMenuRules.rowKeyOf(stream)
+        val token = ++pendingSourceSwitchToken
+        pendingSourceSwitchKey = key
+        pendingSourceSwitchJob = lifecycleScope.launch {
+            try {
+                if (pickerOpen) showPicker(PickerMode.SOURCE)
+                val torBoxRequest = TorBoxResolve.TorBoxRequest(
+                    season = season,
+                    episode = episode,
+                    runtimeMinutes = currentEpisodeRuntimeMinutes ?: launchRuntimeMinutes,
+                    parentId = parentId.takeIf { it.isNotBlank() }
+                )
+                val result = try {
+                    TorBoxResolve.playableResult(this@MpvPlayerActivity, stream, torBoxRequest)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    return@launch
+                } catch (_: Exception) {
+                    null
                 }
-                showToast(message)
-                return@launch
+                if (token != pendingSourceSwitchToken || pendingSourceSwitchKey != key) {
+                    return@launch
+                }
+                val resolved = result?.stream
+                if (resolved == null || resolved.url.isNullOrBlank()) {
+                    val message = if (result?.noFileMatch == true && torBoxRequest.isEpisode) {
+                        "That source's pack doesn't contain ${torBoxRequest.seasonEpisodeLabel}"
+                    } else {
+                        "This source needs TorBox \u2014 it could not be prepared from its hash"
+                    }
+                    showToast(message)
+                    return@launch
+                }
+                val index = sources.indexOfFirst { TorBoxResolve.isUnresolved(it) && it == stream }
+                if (index >= 0) {
+                    sources = sources.toMutableList().also { it[index] = resolved }
+                }
+                pendingSourceSwitchKey = null
+                pendingSourceSwitchJob = null
+                pendingSourceSwitchToken++
+                dismissPicker()
+                switchToSource(resolved)
+            } finally {
+                if (pendingSourceSwitchKey == key) pendingSourceSwitchKey = null
+                if (token == pendingSourceSwitchToken) {
+                    pendingSourceSwitchJob = null
+                    if (pickerOpen) showPicker(PickerMode.SOURCE)
+                }
             }
-            val index = sources.indexOfFirst { TorBoxResolve.isUnresolved(it) && it == stream }
-            if (index >= 0) {
-                sources = sources.toMutableList().also { it[index] = resolved }
-            }
-            dismissPicker()
-            switchToSource(resolved)
         }
     }
 
@@ -3614,10 +3645,15 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         val items = when (mode) {
             PickerMode.SOURCE -> {
                 val preferredLanguage = AppLanguage.preferredContentLanguage(this)
+                val sourceIndexByStream = java.util.IdentityHashMap<Stream, Int>()
+                sources.forEachIndexed { index, row ->
+                    if (!sourceIndexByStream.containsKey(row)) sourceIndexByStream[row] = index
+                }
                 val addonOfSource: (Stream) -> String? = { row ->
-                    row.addonName ?: sourceAddons.getOrNull(sources.indexOfFirst { it === row })
+                    row.addonName ?: sourceAddons.getOrNull(sourceIndexByStream[row] ?: -1)
                 }
                 val isKids = activeKidsMaxAge() != null
+                val downloadRecords = DownloadsManager.currentRecords()
                 val lastPicked = PlayerSourcePicker.lastPickedIdentity(
                     this, parentId, season, episode
                 )
@@ -3653,7 +3689,17 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                     PickerItem(
                         label = if (isKids) KidsStreamSanitizer.rowLabel(stream, true, context = this@MpvPlayerActivity)
                         else stream.sourceLabel(),
-                        description = PlayerSourcePicker.addonLabel(stream, sourceAddons.getOrNull(index), isKids),
+                        description = PlayerSourcePicker.addonLabel(stream, addonOfSource(stream), isKids),
+                        busy = pendingSourceSwitchKey == SourceRowMenuRules.rowKeyOf(stream),
+                        downloadState = PlayerSourceRowMenu.downloadStateFor(
+                            stream = stream,
+                            records = downloadRecords,
+                            parentId = parentId,
+                            title = itemName,
+                            season = season,
+                            episode = episode
+                        ),
+                        menuAffordance = true,
                         // E4: index, not URL, so duplicate URLs select one row.
                         isSelected = index == currentSourceIndex,
                         badges = PlayerSourcePicker.badgesFor(
@@ -3672,6 +3718,32 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                             context = this@MpvPlayerActivity
                         ),
                         allowBadgeImages = !isKids,
+                        onLongClick = {
+                            val menu = sourceRowMenu ?: PickerEpisodeMenu(this@MpvPlayerActivity) {
+                                if (pickerOpen) pickerList?.requestFocus()
+                            }.also { sourceRowMenu = it }
+                            PlayerSourceRowMenu.show(
+                                activity = this@MpvPlayerActivity,
+                                scope = lifecycleScope,
+                                menu = menu,
+                                stream = stream,
+                                addonLabel = addonOfSource(stream),
+                                isLiveChannel = isLiveContent,
+                                isKids = isKids,
+                                season = season,
+                                episode = episode,
+                                runtimeMinutes = currentEpisodeRuntimeMinutes ?: launchRuntimeMinutes,
+                                parentId = parentId,
+                                parentType = parentType,
+                                title = itemName,
+                                posterUrl = itemPoster,
+                                episodeStreamId = episodeStreamId,
+                                preferredLanguage = preferredLanguage,
+                                onRepaint = {
+                                    if (pickerOpen) showPicker(PickerMode.SOURCE)
+                                }
+                            )
+                        },
                         onClick = {
                             val externalTarget = stream.externalTargetUrl
                             val externalRefused =
@@ -4106,6 +4178,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // The menu is an overlay on this panel and goes with it, with no focus
         // hand-back (there is no row left to hand it to).
         pickerEpisodeMenu?.dismiss(restoreFocus = false)
+        sourceRowMenu?.dismiss(restoreFocus = false)
+        pendingSourceSwitchJob?.cancel()
+        pendingSourceSwitchJob = null
+        pendingSourceSwitchKey = null
+        pendingSourceSwitchToken++
         settingsOpen = false
         pickerLastFocus = null
         // The marks belong to a panel that is up: a hidden container delivers no

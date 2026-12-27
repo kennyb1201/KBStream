@@ -58,11 +58,23 @@ object DownloadGates {
         stream: Stream?,
         isLiveChannel: Boolean,
         online: Boolean,
-        kidsProfile: Boolean = false
+        kidsProfile: Boolean = false,
+        // Batch I4: a remembered/painted row that cannot be downloaded never
+        // grows an offer: wrong episode, known-bad class, or a row with no
+        // playable file behind it.
+        wrongEpisode: Boolean = false,
+        knownBad: Boolean = false
     ): DownloadGate {
         if (isLiveChannel || stream == null) return DownloadGate.Hidden
         // SourcePicker Batch B: download is never offered on a kids profile.
         if (kidsProfile) return DownloadGate.Hidden
+        // Batch I4 gates: blank rows, external links and refused shape rows
+        // have no file to enqueue.
+        if (wrongEpisode || knownBad) return DownloadGate.Hidden
+        if (stream.externalTargetUrl != null) return DownloadGate.Hidden
+        if (stream.url.isNullOrBlank() && stream.infoHash.isNullOrBlank()) {
+            return DownloadGate.Hidden
+        }
         if (!stream.drm?.licenseUrl.isNullOrBlank()) {
             return DownloadGate.Disabled(DRM_REASON)
         }

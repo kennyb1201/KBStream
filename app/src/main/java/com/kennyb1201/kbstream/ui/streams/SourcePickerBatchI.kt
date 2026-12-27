@@ -1,0 +1,212 @@
+package com.kennyb1201.kbstream.ui.streams
+
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.SystemClock
+import com.kennyb1201.kbstream.R
+import com.kennyb1201.kbstream.data.addon.KidsStreamSanitizer
+import com.kennyb1201.kbstream.data.addon.Stream
+import com.kennyb1201.kbstream.data.addon.hostOfUrl
+import com.kennyb1201.kbstream.data.download.DownloadGates
+import com.kennyb1201.kbstream.data.player.HostFailureMemory
+import com.kennyb1201.kbstream.data.reporting.Redaction
+import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
+import com.kennyb1201.kbstream.domain.streamengine.StreamKey
+import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
+import com.kennyb1201.kbstream.ui.components.showPillToast
+
+/**
+ * SourcePicker Batch I: picker performance, row menu records and presentation
+ * snapshot shared by TV, phone and both in-player pickers.
+ *
+ * Every piece here is either pure or a small Android side-effect helper so the
+ * row menu on all three surfaces names the SAME pressed row (identity, heading,
+ * Retry target) and the screens do not rebuild derived presentation on Main.
+ */
+
+/**
+ * Per-load cache for progressive publishes (Batch I2): each arriving stream is
+ * prepared once, not every merged row on every add-on arrival.
+ */
+internal class ProgressivePreparedCache {
+    private val seen = java.util.IdentityHashMap<Stream, Boolean>()
+    val prepared = mutableListOf<StreamRanker.Prepared>()
+
+    fun fresh(merged: List<Stream>): List<Stream> = merged.filter { stream ->
+        seen.put(stream, true) == null
+    }
+}
+
+/**
+ * Derived presentation computed once per publish off Main (Batch I2). The
+ * screens read these values rather than recomputing episode context, notices
+ * and lazy-list keys across every stream on every recomposition.
+ */
+internal data class PickerPresentation(
+    val matchContext: EpisodeMatch.Context = EpisodeMatch.Context(),
+    val mismatchNotice: String? = null,
+    val ceilingNotice: String? = null,
+    val rowKeys: List<String> = emptyList(),
+    /** The published row count this snapshot was derived from. */
+    val rowCount: Int = 0
+)
+
+internal data class SourceRowMenuRecord(
+    val rowKey: String,
+    val stream: Stream,
+    val addonLabel: String?,
+    val heading: String,
+    val label: String,
+    val isLiveChannel: Boolean,
+    val kidsProfile: Boolean,
+    val wrongEpisode: Boolean,
+    val knownBad: Boolean
+)
+
+internal object SourceRowMenuRules {
+
+    /** The pressed row's identity, never a title-level key. */
+    fun rowKeyOf(stream: Stream): String = StreamKey.of(stream)
+
+    fun recordOf(
+        stream: Stream,
+        addonLabel: String?,
+        isLiveChannel: Boolean,
+        kidsProfile: Boolean,
+        season: Int? = null,
+        episode: Int? = null,
+        context: EpisodeMatch.Context? = null,
+        preferredLanguage: String = "en"
+    ): SourceRowMenuRecord {
+        val rawLabel = StreamRanker.labelOf(stream)
+        val rawHeading = stream.name?.takeIf { it.isNotBlank() } ?: rawLabel
+        val label = if (kidsProfile) KidsStreamSanitizer.safeLabel(rawLabel, true).orEmpty() else rawLabel
+        val heading = if (kidsProfile) {
+            KidsStreamSanitizer.safeLabel(rawHeading, true).orEmpty().ifBlank { label }
+        } else {
+            rawHeading
+        }
+        val safeAddon = if (kidsProfile) {
+            addonLabel?.let { KidsStreamSanitizer.safeLabel(it, true) }
+        } else {
+            addonLabel
+        }
+        val wrongEpisode = season != null && episode != null && context != null &&
+            EpisodeMatch.isOtherEpisode(stream, season, episode, context)
+        return SourceRowMenuRecord(
+            rowKey = rowKeyOf(stream),
+            stream = stream,
+            addonLabel = safeAddon,
+            heading = heading,
+            label = label,
+            isLiveChannel = isLiveChannel,
+            kidsProfile = kidsProfile,
+            wrongEpisode = wrongEpisode,
+            knownBad = StreamRanker.isKnownBadStream(stream, preferredLanguage)
+        )
+    }
+
+    /** Retry resolves the pressed row, not whichever row is now at its index. */
+    fun retryTarget(record: SourceRowMenuRecord): Stream = record.stream
+
+    /**
+     * Whether a stored download record belongs to this source row (not just
+     * the title/episode): a retry or state for another row's failed transfer
+     * must never be painted on, or re-run from, the pressed row.
+     */
+    fun recordMatchesStream(record: com.kennyb1201.kbstream.data.download.DownloadRecord, stream: Stream): Boolean {
+        val rowHash = stream.infoHash?.trim()?.lowercase().orEmpty()
+        val recHash = record.infoHash?.trim()?.lowercase().orEmpty()
+        if (rowHash.isNotEmpty() || recHash.isNotEmpty()) {
+            return rowHash == recHash && record.fileIdx == stream.fileIdx
+        }
+        val rowUrl = stream.url?.trim().orEmpty()
+        if (rowUrl.isNotEmpty() && record.sourceUrl.trim() == rowUrl) return true
+        return record.sourceName == stream.name && record.sourceTitle == stream.title
+    }
+
+    fun isAllowedForDownload(
+        record: SourceRowMenuRecord,
+        online: Boolean
+    ) = DownloadGates.evaluate(
+        stream = record.stream,
+        isLiveChannel = record.isLiveChannel,
+        online = online,
+        kidsProfile = record.kidsProfile,
+        wrongEpisode = record.wrongEpisode,
+        knownBad = record.knownBad
+    )
+
+    fun canCopyLink(record: SourceRowMenuRecord): Boolean =
+        !record.kidsProfile && !record.isLiveChannel && !record.wrongEpisode &&
+            !record.knownBad && record.stream.externalTargetUrl == null &&
+            copyLinkText(record.stream) != null
+
+    fun copyLinkText(stream: Stream): String? {
+        val url = stream.url?.trim().orEmpty()
+        if (url.startsWith("http://", ignoreCase = true) ||
+            url.startsWith("https://", ignoreCase = true)
+        ) {
+            return url
+        }
+        val hash = stream.infoHash?.trim().orEmpty()
+        return if (hash.isNotEmpty()) "magnet:?xt=urn:btih:$hash" else null
+    }
+
+    /** Marking dead feeds the same host-failure demotion the picker paints. */
+    fun markDead(stream: Stream): Boolean {
+        val host = hostOfUrl(stream.url.orEmpty()) ?: return false
+        HostFailureMemory.noteFailure(host, "manual", SystemClock.elapsedRealtime())
+        return true
+    }
+
+    fun detailsText(
+        record: SourceRowMenuRecord,
+        context: Context
+    ): String {
+        val localized = pickerLocalizedContext(context)
+        val lines = mutableListOf<String>()
+        record.addonLabel?.takeIf { it.isNotBlank() }?.let { addon ->
+            lines += if (record.kidsProfile) {
+                KidsStreamSanitizer.safeLabel(addon, true) ?: addon
+            } else {
+                addon
+            }
+        }
+        record.label.takeIf { it.isNotBlank() }?.let { lines += it }
+        // Never print a URL/host/token in the details sheet (Diagnostics A
+        // redaction depth): the painted description is sanitized for kids and
+        // has any credential-bearing link removed on every profile.
+        val described = Redaction.label(
+            KidsStreamSanitizer.displayText(record.stream, record.kidsProfile, context)
+        )
+        if (described.isNotBlank()) lines += described
+        if (record.isLiveChannel) lines += localized.getString(R.string.streams_live_tv)
+        return lines.joinToString("\n")
+    }
+}
+
+internal object SourceRowMenuActions {
+
+    fun copyLink(context: Context, stream: Stream): Boolean {
+        val text = SourceRowMenuRules.copyLinkText(stream) ?: return false
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            ?: return false
+        clipboard.setPrimaryClip(ClipData.newPlainText("source", text))
+        showPillToast(context, context.getString(R.string.public_lists_copied))
+        return true
+    }
+
+    fun showDetails(context: Context, record: SourceRowMenuRecord) {
+        val message = SourceRowMenuRules.detailsText(record, context)
+        AlertDialog.Builder(context)
+            .setTitle(record.heading)
+            .setMessage(message)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
+    }
+
+    fun markDead(stream: Stream): Boolean = SourceRowMenuRules.markDead(stream)
+}

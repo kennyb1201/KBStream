@@ -115,6 +115,12 @@ import com.kennyb1201.kbstream.ui.player.addonsFor
 import com.kennyb1201.kbstream.data.images.ImageOverrides
 import com.kennyb1201.kbstream.data.player.PlayerEngine
 import com.kennyb1201.kbstream.data.player.episodeMatchContext
+import com.kennyb1201.kbstream.data.download.DownloadGate
+import com.kennyb1201.kbstream.data.download.DownloadIdentity
+import com.kennyb1201.kbstream.data.download.DownloadText
+import com.kennyb1201.kbstream.data.download.DownloadsManager
+import com.kennyb1201.kbstream.data.download.DownloadTarget
+import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.ui.components.GlideRowRegistry
 import com.kennyb1201.kbstream.ui.components.KBButton
 import com.kennyb1201.kbstream.ui.components.KBCard
@@ -129,8 +135,20 @@ import com.kennyb1201.kbstream.ui.settings.rememberProfileRowKey
 import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
 import com.kennyb1201.kbstream.ui.mobile.StreamsScreenMobile
 import com.kennyb1201.kbstream.ui.components.ManualSourceSelection
+import com.kennyb1201.kbstream.ui.components.PosterContextAction
+import com.kennyb1201.kbstream.ui.components.PosterContextMenu
 import com.kennyb1201.kbstream.ui.components.StreamBadgeRow
 import com.kennyb1201.kbstream.ui.components.formatRuntimeMinutes
+import com.kennyb1201.kbstream.ui.mobile.DownloadActionKind
+import com.kennyb1201.kbstream.ui.mobile.downloadActionLabel
+import com.kennyb1201.kbstream.ui.mobile.downloadFor
+import com.kennyb1201.kbstream.ui.mobile.downloadGate
+import com.kennyb1201.kbstream.ui.mobile.downloadPlan
+import com.kennyb1201.kbstream.ui.mobile.downloadPress
+import com.kennyb1201.kbstream.ui.mobile.downloadTargetFor
+import com.kennyb1201.kbstream.ui.mobile.playDownloaded
+import com.kennyb1201.kbstream.ui.mobile.rememberDownloadRecords
+import com.kennyb1201.kbstream.ui.player.PlaybackContentKind
 import com.kennyb1201.kbstream.ui.components.imageOverrideBackdropUrl
 import com.kennyb1201.kbstream.ui.components.rememberImageOverridePaths
 import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
@@ -205,8 +223,17 @@ fun StreamsScreen(
         // StreamsViewModel.addonGroups).
         selectedAddon: String?
     ) -> Unit,
+    /** SourcePicker Batch I5: empty-state doors (Settings/add-ons/TorBox key). */
+    onOpenSettings: () -> Unit = {},
+    onOpenAddons: () -> Unit = {},
+    onOpenTorBoxKey: () -> Unit = {},
     viewModel: StreamsViewModel = hiltViewModel()
 ) {
+    // SourcePicker Batch I3: leaving the picker stops every load leg that
+    // spends network or TorBox quota.
+    DisposableEffect(viewModel) {
+        onDispose { viewModel.cancelActiveLoad() }
+    }
     // Phase 2's screen rule: one branch at the entry, the phone layout in a
     // separate tv-free file, the same ViewModel and the same auto-play rules
     // behind both. The D-pad picker below is untouched by the port.
@@ -228,6 +255,9 @@ fun StreamsScreen(
             parentId = parentId,
             seasonCount = seasonCount,
             onStreamSelected = onStreamSelected,
+            onOpenSettings = onOpenSettings,
+            onOpenAddons = onOpenAddons,
+            onOpenTorBoxKey = onOpenTorBoxKey,
             viewModel = viewModel
         )
         return
@@ -254,6 +284,10 @@ fun StreamsScreen(
     // The one discreet row that says a TorBox cloud file exists for this
     // episode while the feature is switched off (spec F4c).
     val cloudOffer by viewModel.cloudOffer.collectAsStateWithLifecycle()
+    // SourcePicker Batch I2: derived presentation (context, notices, keys) is
+    // published once per publish off Main by the ViewModel.
+    val presentation by viewModel.presentation.collectAsStateWithLifecycle()
+    val presentationReady = presentation.rowCount == streams.size
     // SourcePicker Batch B: kids paint goes through the one sanitizer; a
     // profile switch mid-picker repaints the rows immediately.
     val activeProfile by com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile
@@ -279,27 +313,7 @@ fun StreamsScreen(
     var lastPickedIdentity by remember(loadedKey, parentId, season, episode) {
         mutableStateOf(SourcePickMemory.lastPickedIdentity(context, parentId, season, episode))
     }
-    val matchContext = remember(
-        context,
-        streams,
-        streamId,
-        parentId,
-        tmdbId,
-        runtimeMinutes,
-        season,
-        seasonCount
-    ) {
-        episodeMatchContext(
-            context = context,
-            streamId = streamId,
-            parentId = parentId,
-            tmdbId = tmdbId,
-            runtimeMinutes = runtimeMinutes,
-            season = season,
-            seasonCount = seasonCount,
-            streams = streams
-        )
-    }
+    val matchContext = presentation.matchContext
     val torBoxRequest = remember(season, episode, runtimeMinutes, parentId, tmdbId, streamId) {
         TorBoxResolve.TorBoxRequest(
             season = season,
@@ -333,6 +347,16 @@ fun StreamsScreen(
      * message so the press is not silent.
      */
     val resolveScope = rememberCoroutineScope()
+    val downloads = rememberDownloadRecords()
+    val tvParentId = parentId?.takeIf { it.isNotBlank() } ?: streamId
+    val tvParentType = if (contentType == "series") "series" else "movie"
+    // SourcePicker Batch I4: the player's own live truth, never hardcoded.
+    val tvIsLiveChannel = PlaybackContentKind.isLive(contentType)
+    var mintingRowKey by remember(loadedKey, pickerProfileId) { mutableStateOf<String?>(null) }
+    var menuRecord by remember(loadedKey, pickerProfileId) {
+        mutableStateOf<SourceRowMenuRecord?>(null)
+    }
+    var menuActionTick by remember(loadedKey, pickerProfileId) { mutableStateOf(0) }
 
     /**
      * Writes down the row the viewer pressed, and drops the played-link replay
@@ -365,6 +389,9 @@ fun StreamsScreen(
         addons: List<String?>,
         selectedAddon: String?
     ) {
+        // SourcePicker Batch I3: a second OK while the mint is in flight is the
+        // same press, never a second resolve or a second onStreamSelected.
+        if (mintingRowKey != null) return
         // A picker press is a Play press for the report's purposes, and it is
         // stamped HERE, before the TorBox mint below: the mint is part of the
         // wait the viewer is watching (spec 2026-11-15, Play-to-first-frame F1).
@@ -382,36 +409,42 @@ fun StreamsScreen(
             onStreamSelected(selected, handedSources, addonsFor(handedSources), selectedAddon)
             return
         }
+        val pressedKey = SourceRowMenuRules.rowKeyOf(selected)
+        mintingRowKey = pressedKey
         resolveScope.launch {
-            val result = TorBoxResolve.playableResult(context, selected, torBoxRequest)
-            val resolved = result.stream
-            if (resolved == null) {
-                val message = if (result.noFileMatch && torBoxRequest.isEpisode) {
-                    kbResources.getString(
-                        R.string.app_that_source_s_pack_doesn_t_contain,
-                        torBoxRequest.seasonEpisodeLabel
-                    )
-                } else {
-                    kbResources.getString(R.string.app_torbox_could_not_prepare_this_source)
+            try {
+                val result = TorBoxResolve.playableResult(context, selected, torBoxRequest)
+                val resolved = result.stream
+                if (resolved == null) {
+                    val message = if (result.noFileMatch && torBoxRequest.isEpisode) {
+                        kbResources.getString(
+                            R.string.app_that_source_s_pack_doesn_t_contain,
+                            torBoxRequest.seasonEpisodeLabel
+                        )
+                    } else {
+                        kbResources.getString(R.string.app_torbox_could_not_prepare_this_source)
+                    }
+                    showPillToast(context, message)
+                    return@launch
                 }
-                showPillToast(context, message)
-                return@launch
+                // The row the viewer PRESSED, not the link it resolved to: the next
+                // resolve returns the row, and that is what the match looks for.
+                rememberManualPick(selected)
+                val handedSources = TorBoxCloudPicker.forPlayer(
+                    allSources.map { if (it === selected) resolved else it }
+                )
+                onStreamSelected(
+                    resolved,
+                    // Unpressed cloud rows keep their reference out of the player's
+                    // hand-off: its own "next source" walk would treat that address
+                    // as a link (see TorBoxCloudPicker.forPlayer).
+                    handedSources,
+                    addonsFor(handedSources),
+                    selectedAddon
+                )
+            } finally {
+                if (mintingRowKey == pressedKey) mintingRowKey = null
             }
-            // The row the viewer PRESSED, not the link it resolved to: the next
-            // resolve returns the row, and that is what the match looks for.
-            rememberManualPick(selected)
-            val handedSources = TorBoxCloudPicker.forPlayer(
-                allSources.map { if (it === selected) resolved else it }
-            )
-            onStreamSelected(
-                resolved,
-                // Unpressed cloud rows keep their reference out of the player's
-                // hand-off: its own "next source" walk would treat that address
-                // as a link (see TorBoxCloudPicker.forPlayer).
-                handedSources,
-                addonsFor(handedSources),
-                selectedAddon
-            )
         }
     }
 
@@ -439,9 +472,19 @@ fun StreamsScreen(
 
     // The add-on behind each row, by identity: the parallel array can be shorter
     // than the list, and a row served by two add-ons must read as the one this
-    // surface shows.
+    // surface shows. SourcePicker Batch I2: keyed identity map, never an O(N²)
+    // indexOfFirst scan per row/publish.
+    val sourceAddonByStream = remember(streams, sourceAddons) {
+        val map = java.util.IdentityHashMap<Stream, String?>()
+        streams.forEachIndexed { index, row ->
+            if (!map.containsKey(row)) {
+                map[row] = sourceAddons.getOrNull(index) ?: row.addonName
+            }
+        }
+        map
+    }
     fun addonOfStream(stream: Stream): String? =
-        stream.addonName ?: sourceAddons.getOrNull(streams.indexOfFirst { it === stream })
+        stream.addonName ?: sourceAddonByStream[stream]
 
     fun autoplayPickFrom(remaining: List<Stream>): Stream? =
         AutoplayPick.pick(
@@ -556,8 +599,9 @@ fun StreamsScreen(
     // calls (the hash walk), so a stream update landing mid-walk - the cached-badge
     // pass folding chips in - must not start a second one.
     var autoplayHandled by remember(loadedKey) { mutableStateOf(false) }
-    LaunchedEffect(isLoading, streams, manualPick) {
+    LaunchedEffect(isLoading, streams, manualPick, presentationReady) {
         if (!isLoading && streams.isNotEmpty() && !autoSelectSuppressed && !manualPick && AppPreferences.getAutoSelectStream(context)) {
+            if (!presentationReady) return@LaunchedEffect
             if (autoplayHandled) return@LaunchedEffect
             autoplayHandled = true
             // Skip dead placeholder streams (blank URLs, and hashes nothing can
@@ -695,9 +739,14 @@ fun StreamsScreen(
     // SourcePicker Batch F6: the row autoplay would start now, marked apart
     // from the list head when remembered/ceiling rules move it.
     val autoplayPickMark = remember(
-        streams, season, episode, runtimeMinutes, matchContext, bingeIdentity, loadedKey
+        streams, season, episode, runtimeMinutes, matchContext, bingeIdentity, loadedKey,
+        presentationReady
     ) {
-        if (streams.isEmpty()) null else runCatching { autoplayPickFrom(streams) }.getOrNull()
+        if (!presentationReady || streams.isEmpty()) {
+            null
+        } else {
+            runCatching { autoplayPickFrom(streams) }.getOrNull()
+        }
     }
 
     // What an empty picker says, in the order of what the viewer can act on.
@@ -764,11 +813,24 @@ fun StreamsScreen(
         }
     }
 
-    // One lazy-list key per source, built from the whole list so it is unique
-    // even when two sources share every field (two blank placeholders are the
-    // same key "||||" - see StreamItemKeys) and stable across recompositions,
-    // which is what keeps focus on a card through a rank reorder.
-    val streamKeys = remember(visibleStreams) { StreamItemKeys.of(visibleStreams) }
+    // One lazy-list key per source. SourcePicker Batch I2: the keys are built
+    // once per publish off Main by the ViewModel; the screen maps the published
+    // rows by identity instead of rescanning the whole list per recomposition.
+    val streamKeys = remember(visibleStreams, presentation.rowKeys) {
+        val byIdentity = java.util.IdentityHashMap<Stream, String>()
+        streams.forEachIndexed { index, row ->
+            presentation.rowKeys.getOrNull(index)?.let { key -> byIdentity[row] = key }
+        }
+        val fallbackSeen = HashMap<String, Int>()
+        visibleStreams.mapIndexed { index, row ->
+            byIdentity[row] ?: run {
+                val base = StreamItemKeys.base(row)
+                val count = (fallbackSeen[base] ?: 0) + 1
+                fallbackSeen[base] = count
+                if (count == 1) base else "$base#$count"
+            }
+        }
+    }
 
     // The list's own scroll position, owned here so a provider switch can put
     // the new list back at its first source. The chips are a filter over ONE
@@ -815,6 +877,7 @@ fun StreamsScreen(
     val firstStreamFocusRequester = remember { FocusRequester() }
     val refreshFocusRequester = remember { FocusRequester() }
     val cloudOfferFocusRequester = remember { FocusRequester() }
+    val emptyDoorFocusRequester = remember { FocusRequester() }
     // SourcePicker Batch G1/G2/G3: every row can be named for return, neighbour
     // landing and page jumps; firstStreamFocusRequester remains row 0's name.
     val rowFocusRequesters = remember(loadedKey, pickerProfileId) {
@@ -875,6 +938,7 @@ fun StreamsScreen(
         val target = when {
             cloudOffer -> cloudOfferFocusRequester
             visibleStreams.isNotEmpty() -> firstStreamFocusRequester
+            !isLoading -> emptyDoorFocusRequester
             else -> refreshFocusRequester
         }
         // The request's RETURN VALUE is the test - an unattached requester
@@ -990,39 +1054,12 @@ fun StreamsScreen(
         true
     }
 
-    // The one case where auto-play deliberately starts nothing: every playable
-    // source declares another episode of this season. Said in words, because a
-    // picker that opens for no visible reason reads as a bug of its own.
-    val mismatchNotice = remember(streams, season, episode, matchContext, localizedContext) {
-        if (
-            season != null && episode != null &&
-            EpisodeMatch.onlyOtherEpisodes(streams, season, episode, matchContext)
-        ) {
-            localizedContext.getString(
-                R.string.streams_wrong_episode_notice,
-                pickerPaddedNumber(context, season),
-                pickerPaddedNumber(context, episode)
-            )
-        } else {
-            null
-        }
-    }
-
-    // The other case auto-play starts nothing on purpose: every source is
-    // taller than the viewer's auto-play ceiling (see AutoPlayQuality). Said in
-    // words for the mismatch notice's reason - the picker opening instead of
-    // the player reads as a bug unless the screen says why.
-    val ceilingNotice = remember(streams, season, episode, matchContext, localizedContext) {
-        AutoPlayQuality.ceilingNotice(
-            streams = streams,
-            season = season,
-            episode = episode,
-            runtimeMinutes = runtimeMinutes,
-            cap = AppPreferences.getEffectiveAutoPlayQuality(context),
-            context = matchContext,
-            uiContext = context
-        )
-    }
+    // SourcePicker Batch I2: these two notices are recomputed once per publish
+    // off Main by StreamsViewModel.schedulePresentation (EpisodeMatch.
+    // onlyOtherEpisodes(streams, ...) / AutoPlayQuality.ceilingNotice(streams, ...)),
+    // never over every stream on Main during composition.
+    val mismatchNotice = presentation.mismatchNotice
+    val ceilingNotice = presentation.ceilingNotice
 
     // The still the viewer chose for THIS screen, when they chose one: the
     // backdrop the route carried is TMDB's own primary still, and a viewer who
@@ -1397,6 +1434,29 @@ fun StreamsScreen(
                                         }
                                     )
                                 }
+                                // SourcePicker Batch I5: the empty copy's
+                                // pointers become focusable doors beside
+                                // Refresh/Back, and Back from each returns here.
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .padding(top = 14.dp)
+                                        .focusGroup()
+                                ) {
+                                    KBButton(
+                                        label = stringResource(R.string.settings_settings),
+                                        modifier = Modifier.focusRequester(emptyDoorFocusRequester)
+                                    ) { onOpenSettings() }
+                                    if (!(kidsProfile && activeProfile?.kidsHideAddons == true)) {
+                                        KBButton(
+                                            label = stringResource(R.string.addons_title)
+                                        ) { onOpenAddons() }
+                                    }
+                                    KBButton(
+                                        label = stringResource(R.string.settings_torbox_api_key)
+                                    ) { onOpenTorBoxKey() }
+                                }
                             }
                         }
                     }
@@ -1409,9 +1469,28 @@ fun StreamsScreen(
                             val rowKey = streamKeys[index]
                             val rowRequester = rowRequesterFor(rowKey, index)
                             val rowIsFocused = focusedRowKey == rowKey
+                            val rowMenu = remember(stream, addonOfStream(stream), tvIsLiveChannel, kidsProfile, season, episode, matchContext, preferredLanguage) {
+                                SourceRowMenuRules.recordOf(
+                                    stream = stream,
+                                    addonLabel = addonOfStream(stream),
+                                    isLiveChannel = tvIsLiveChannel,
+                                    kidsProfile = kidsProfile,
+                                    season = season,
+                                    episode = episode,
+                                    context = matchContext,
+                                    preferredLanguage = preferredLanguage
+                                )
+                            }
+                            val rowMediaKey = DownloadIdentity.mediaKey(tvParentId, tvParentId)
+                            val rowDownloadRecord = downloadFor(downloads, rowMediaKey, season, episode)
+                                ?.takeIf { SourceRowMenuRules.recordMatchesStream(it, stream) }
                             StreamCard(
                                 stream = stream,
                                 kids = kidsProfile,
+                                busy = mintingRowKey == rowKey,
+                                downloadState = rowDownloadRecord?.let { downloadActionLabel(it) },
+                                repaintTick = menuActionTick,
+                                onLongClick = { menuRecord = rowMenu },
                                 // A refresh or a filter re-lists this column;
                                 // the rows fade and slide into their new places
                                 // instead of the list teleporting under the
@@ -1468,7 +1547,7 @@ fun StreamsScreen(
                                 },
                                 addonLabel = SourcePickerDerived.addonLabel(
                                     stream,
-                                    sourceAddons.getOrNull(streams.indexOfFirst { it === stream })
+                                    addonOfStream(stream)
                                 ),
                                 autoplayPick = SourcePickerDerived.sameRow(autoplayPickMark, stream),
                                 lastPicked = lastPickedIdentity != null &&
@@ -1517,6 +1596,111 @@ fun StreamsScreen(
                 }
             }
             }
+        }
+
+        // SourcePicker Batch I4: long-press parity menu on the pressed row's
+        // identity (download / details / mark-dead / copy-link), kids-gated
+        // and never offering a download for live, blank, external, wrong-episode
+        // or known-bad rows.
+        menuRecord?.let { pressed ->
+            val rowMediaKey = DownloadIdentity.mediaKey(tvParentId, tvParentId)
+            val stored = downloadFor(downloads, rowMediaKey, season, episode)
+                ?.takeIf { SourceRowMenuRules.recordMatchesStream(it, pressed.stream) }
+            val gate = SourceRowMenuRules.isAllowedForDownload(
+                pressed,
+                DownloadsManager.isOnline(context)
+            )
+            val plan = when (gate) {
+                DownloadGate.Hidden -> emptyList()
+                is DownloadGate.Disabled -> downloadPlan(
+                    record = stored,
+                    idleLabel = DownloadText.downloadLabel(),
+                    disabledReason = DownloadText.gateReason(gate.reason),
+                    inert = false
+                )
+                DownloadGate.Offline -> downloadPlan(
+                    record = stored,
+                    idleLabel = DownloadText.gateOffline(),
+                    disabledReason = null,
+                    inert = true
+                )
+                is DownloadGate.Allowed -> downloadPlan(
+                    record = stored,
+                    idleLabel = DownloadText.downloadLabel(),
+                    disabledReason = null,
+                    inert = false
+                )
+            }
+            val target = downloadTargetFor(
+                parentId = tvParentId,
+                parentType = tvParentType,
+                title = displayName,
+                qualityLabel = StreamRanker.labelOf(pressed.stream),
+                episodeLabel = episodeLabel,
+                season = season,
+                episode = episode,
+                posterUrl = backdropUrl,
+                episodeStreamId = streamId,
+                runtimeMinutes = runtimeMinutes,
+                declaredSizeBytes = pressed.stream.behaviorHints?.videoSize
+            )
+            val actions = mutableListOf<PosterContextAction>()
+            plan.forEach { item ->
+                actions += PosterContextAction(
+                    description = item.reason,
+                    label = item.label,
+                    isDestructive = item.kind == DownloadActionKind.DELETE,
+                    isEnabled = item.enabled,
+                    onClick = {
+                        menuRecord = null
+                        when (item.kind) {
+                            DownloadActionKind.DOWNLOAD -> downloadPress(
+                                context = context,
+                                scope = resolveScope,
+                                stream = SourceRowMenuRules.retryTarget(pressed),
+                                record = stored,
+                                target = target
+                            )
+                            DownloadActionKind.PLAY -> stored?.let { playDownloaded(context, it) }
+                            DownloadActionKind.PAUSE -> stored?.let { DownloadsManager.pause(context, it.id) }
+                            DownloadActionKind.RESUME -> stored?.let { DownloadsManager.resume(context, it.id) }
+                            DownloadActionKind.DELETE -> stored?.let { DownloadsManager.delete(context, it.id) }
+                            DownloadActionKind.STATE -> Unit
+                        }
+                    }
+                )
+            }
+            actions += PosterContextAction(
+                label = DownloadText.menuDetails(),
+                onClick = {
+                    menuRecord = null
+                    SourceRowMenuActions.showDetails(context, pressed)
+                }
+            )
+            if (SourceRowMenuRules.canCopyLink(pressed)) {
+                actions += PosterContextAction(
+                    label = DownloadText.menuCopyLink(),
+                    onClick = {
+                        menuRecord = null
+                        SourceRowMenuActions.copyLink(context, pressed.stream)
+                    }
+                )
+            }
+            actions += PosterContextAction(
+                label = DownloadText.menuMarkDead(),
+                onClick = {
+                    menuRecord = null
+                    if (SourceRowMenuActions.markDead(pressed.stream)) {
+                        menuActionTick++
+                    }
+                }
+            )
+            PosterContextMenu(
+                title = pressed.heading,
+                subtitle = pressed.label.takeIf { it != pressed.heading },
+                actions = actions,
+                onDismiss = { menuRecord = null }
+            )
         }
     }
 }
@@ -1926,6 +2110,10 @@ private fun StreamCard(
     addonLabel: String? = null,
     autoplayPick: Boolean = false,
     lastPicked: Boolean = false,
+    busy: Boolean = false,
+    downloadState: String? = null,
+    onLongClick: (() -> Unit)? = null,
+    repaintTick: Int = 0,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     // The named requester for this row (entry, Back return, page jump and
@@ -1936,7 +2124,10 @@ private fun StreamCard(
     var isFocused by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val localized = pickerLocalizedContext(context)
-    val paint = remember(stream, kids) { KidsStreamSanitizer.sanitizeForPaint(stream, kids) }
+    val paint = remember(stream, kids, repaintTick) { KidsStreamSanitizer.sanitizeForPaint(stream, kids) }
+    val hostFailed = remember(stream.url, repaintTick) {
+        HostFailureMemory.recentlyFailedUrl(stream.url)
+    }
     val cardBadges = remember(stream, kids, paint, autoplayPick, lastPicked, localized) {
         SourcePickerDerived.badgesFor(
             stream = stream,
@@ -1962,6 +2153,7 @@ private fun StreamCard(
     // layer is gone.
     KBCard(
         onClick = onClick,
+        onLongClick = onLongClick,
         modifier = modifier
             .fillMaxWidth()
             .then(
@@ -2067,13 +2259,49 @@ private fun StreamCard(
                 )
             )
 
-            if (HostFailureMemory.recentlyFailedUrl(stream.url)) {
+            if (hostFailed) {
                 Text(
                     text = stringResource(R.string.menu_action_unavailable_suffix),
                     color = KBAccentText,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(top = 5.dp)
+                )
+            }
+
+            // SourcePicker Batch I4: painted menu affordance and download state
+            // (queued/downloading/downloaded) on the row, plus busy paint while
+            // a hash/cloud mint is in flight.
+            if (busy) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(top = 5.dp)
+                ) {
+                    KBSpinner(modifier = Modifier, size = 12.dp)
+                    Text(
+                        text = stringResource(R.string.download_toast_preparing),
+                        color = KBAccent,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+            downloadState?.takeIf { it.isNotBlank() }?.let { state ->
+                Text(
+                    text = state,
+                    color = KBAccent,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 5.dp)
+                )
+            }
+            if (onLongClick != null) {
+                Text(
+                    text = "\u22EE",
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(top = 2.dp)
                 )
             }
 

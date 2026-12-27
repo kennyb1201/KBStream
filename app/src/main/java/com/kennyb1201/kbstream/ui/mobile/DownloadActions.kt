@@ -113,12 +113,16 @@ internal fun downloadGate(
     context: Context,
     stream: Stream?,
     isLiveChannel: Boolean,
-    kidsProfile: Boolean = false
+    kidsProfile: Boolean = false,
+    wrongEpisode: Boolean = false,
+    knownBad: Boolean = false
 ) = com.kennyb1201.kbstream.data.download.DownloadGates.evaluate(
     stream = stream,
     isLiveChannel = isLiveChannel,
     online = DownloadsManager.isOnline(context),
-    kidsProfile = kidsProfile
+    kidsProfile = kidsProfile,
+    wrongEpisode = wrongEpisode,
+    knownBad = knownBad
 )
 
 /**

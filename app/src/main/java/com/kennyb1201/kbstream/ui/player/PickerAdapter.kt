@@ -86,6 +86,12 @@ data class PickerItem(
     val season: Int? = null,
     /** Batch B: false on kids source rows; no badge-pack image is fetched. */
     val allowBadgeImages: Boolean = true,
+    /** SourcePicker Batch I3: painted busy state while a mint is in flight. */
+    val busy: Boolean = false,
+    /** SourcePicker Batch I4: queued/downloading/downloaded state on the row. */
+    val downloadState: String? = null,
+    /** SourcePicker Batch I4: painted long-press affordance on a source row. */
+    val menuAffordance: Boolean = false,
     val onClick: () -> Unit
 )
 
@@ -227,7 +233,10 @@ class PickerAdapter(
                         before.watched == after.watched &&
                         before.unavailable == after.unavailable &&
                         before.nowPlaying == after.nowPlaying &&
-                        before.allowBadgeImages == after.allowBadgeImages
+                        before.allowBadgeImages == after.allowBadgeImages &&
+                        before.busy == after.busy &&
+                        before.downloadState == after.downloadState &&
+                        before.menuAffordance == after.menuAffordance
                 }
             }
         )
@@ -261,7 +270,13 @@ class PickerAdapter(
         }
         // The watched mark rides the label: one row, one line, and the check
         // reads before the episode's own name rather than after it.
-        holder.label.text = if (item.watched) "\u2713 ${bidiIsolate(item.label)}" else bidiIsolate(item.label)
+        val paintedLabel = if (item.watched) "\u2713 ${bidiIsolate(item.label)}" else bidiIsolate(item.label)
+        holder.label.text = if (item.busy) {
+            "$paintedLabel \u00b7 " + context.getString(R.string.download_toast_preparing)
+        } else {
+            paintedLabel
+        }
+        holder.itemView.alpha = if (item.busy) 0.62f else 1f
         holder.itemView.isSelected = item.isSelected
         holder.label.isSelected = item.isSelected
         holder.label.setTextColor(
@@ -292,6 +307,10 @@ class PickerAdapter(
         // UNAVAILABLE chip Detail's cards wear. Bodies of both kinds never mix:
         // no other row is ever unavailable.
         bindBadgeRow(holder.badges, item.badges, item.allowBadgeImages)
+        // SourcePicker Batch I2: when bindBadgeRow reused the existing chip
+        // views, only the extra chips are refreshed (no duplicate rating /
+        // NOW PLAYING / UNAVAILABLE views across rebinds).
+        clearExtraBadgeChips(holder.badges)
         // One fixed order for the three chips (F5): rating, then NOW PLAYING,
         // then UNAVAILABLE. Rating first because it is the number a viewer scans
         // a season for; NOW PLAYING next to the label it belongs to; UNAVAILABLE
@@ -303,7 +322,14 @@ class PickerAdapter(
         bindUnavailableChip(holder.badges, item.unavailable)
         bindStill(holder, item)
         bindDate(holder.date, item.date)
-        bindDescription(holder.description, item.description)
+        bindDescription(
+            holder.description,
+            listOfNotNull(
+                item.description?.takeIf { it.isNotBlank() },
+                item.downloadState?.takeIf { it.isNotBlank() },
+                "\u22EE".takeIf { item.menuAffordance }
+            ).joinToString(" \u00b7 ").takeIf { it.isNotBlank() }
+        )
         bindAccessibility(holder, item)
         retintPlayerChrome(holder.itemView, context)
     }
@@ -386,11 +412,31 @@ class PickerAdapter(
      * state is the app's own word about an unaired episode, not a provider's
      * tag with its own colours and art.
      */
+    private fun clearExtraBadgeChips(row: LinearLayout) {
+        fun isExtra(view: View) = view.tag == EXTRA_RATING_CHIP_TAG ||
+            view.tag == EXTRA_NOW_CHIP_TAG ||
+            view.tag == EXTRA_UNAVAILABLE_CHIP_TAG
+        if (row.orientation != LinearLayout.VERTICAL) {
+            for (index in row.childCount - 1 downTo 0) {
+                if (isExtra(row.getChildAt(index))) row.removeViewAt(index)
+            }
+            return
+        }
+        for (lineIndex in 0 until row.childCount) {
+            val line = row.getChildAt(lineIndex) as? LinearLayout ?: continue
+            if (line.tag != BADGE_LINE_TAG) continue
+            for (index in line.childCount - 1 downTo 0) {
+                if (isExtra(line.getChildAt(index))) line.removeViewAt(index)
+            }
+        }
+    }
+
     private fun bindUnavailableChip(row: LinearLayout, unavailable: Boolean) {
         if (!unavailable) return
         val context = row.context
         val density = context.resources.displayMetrics.density
         val chip = TextView(context).apply {
+            tag = EXTRA_UNAVAILABLE_CHIP_TAG
             text = context.getString(R.string.player_picker_unavailable)
             textSize = 11f
             setTextColor(ContextCompat.getColor(context, R.color.kb_text_lo))
@@ -431,6 +477,7 @@ class PickerAdapter(
         val context = row.context
         val density = context.resources.displayMetrics.density
         val chip = TextView(context).apply {
+            tag = EXTRA_NOW_CHIP_TAG
             text = context.getString(R.string.player_picker_now_playing)
             textSize = 11f
             setTextColor(ContextCompat.getColor(context, R.color.kb_void))
@@ -533,6 +580,7 @@ class PickerAdapter(
                 }.getOrNull()
             }
             val chip = LinearLayout(context).apply {
+                tag = EXTRA_RATING_CHIP_TAG
                 orientation = LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
             }
@@ -572,6 +620,11 @@ class PickerAdapter(
 
         /** Identifier for a wrapped horizontal line inside the vertical badge row. */
         private const val BADGE_LINE_TAG = "picker_badge_line"
+
+        /** SourcePicker Batch I2: extra-chip tags so rebinds reuse the badge row. */
+        private const val EXTRA_RATING_CHIP_TAG = "picker_extra_rating"
+        private const val EXTRA_NOW_CHIP_TAG = "picker_extra_now_playing"
+        private const val EXTRA_UNAVAILABLE_CHIP_TAG = "picker_extra_unavailable"
 
         /**
          * SourcePicker Batch G4: the in-player twin of Compose's FlowRow. The
@@ -666,6 +719,34 @@ class PickerAdapter(
             badges: List<StreamBadge>,
             allowRemoteImages: Boolean = true
         ) {
+            val ordered = SourcePickerDerived.orderedForPaint(badges)
+            val maxLineWidth = badgeLineMaxWidthPx(row)
+            // SourcePicker Batch I2: a rebind with the same badges, width and
+            // image permission reuses the chip views (and therefore their Coil
+            // loads) instead of rebuilding and re-requesting on every bind.
+            val signature = buildString {
+                append(allowRemoteImages)
+                append('|').append(maxLineWidth)
+                append('|').append(row.orientation)
+                ordered.forEach { badge ->
+                    append('|').append(badge.name)
+                    append('~').append(badge.imageURL)
+                    append('~').append(badge.tagStyle)
+                    append('~').append(badge.tagColor)
+                    append('~').append(badge.textColor)
+                    append('~').append(badge.borderColor)
+                    append('~').append(badge.proven)
+                }
+            }
+            if (row.tag == signature) {
+                row.visibility = if (badges.isEmpty() && row.childCount == 0) {
+                    View.GONE
+                } else {
+                    View.VISIBLE
+                }
+                return
+            }
+            row.tag = signature
             row.removeAllViews()
             if (badges.isEmpty()) {
                 row.visibility = View.GONE
@@ -674,8 +755,6 @@ class PickerAdapter(
             row.visibility = View.VISIBLE
             val context = row.context
             val density = context.resources.displayMetrics.density
-            val ordered = SourcePickerDerived.orderedForPaint(badges)
-            val maxLineWidth = badgeLineMaxWidthPx(row)
             val gapPx = (BADGE_CHIP_GAP_DP * density).toInt()
             val hPad = (3 * density).toInt()
             val vPad = (2 * density).toInt()

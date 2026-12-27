@@ -490,6 +490,15 @@ class StreamsViewModel @Inject constructor(
     val loadedKey: StateFlow<String?> = _loadedKey.asStateFlow()
 
     /**
+     * SourcePicker Batch I2: derived presentation (episode context, notices and
+     * row keys) computed once per publish off Main. The pickers read this
+     * snapshot instead of rescanning every stream on recomposition.
+     */
+    private val _presentation = MutableStateFlow(PickerPresentation())
+    val presentation: StateFlow<PickerPresentation> = _presentation.asStateFlow()
+    private var presentationAsk = 0
+
+    /**
      * The request this ViewModel last served - stamped by BOTH publish paths
      * ([load] and [resolve]) through [noteRequest], so it cannot disagree with
      * [_loadedKey].
@@ -535,6 +544,9 @@ class StreamsViewModel @Inject constructor(
 
     /** The in-flight [load], so a second one supersedes it instead of racing it. */
     private var loadJob: Job? = null
+    /** SourcePicker Batch I3: background legs cancelled when the picker leaves. */
+    private var prefetchJob: Job? = null
+    private var cloudJob: Job? = null
 
     /** Off-Main pool for the retry merge, shared so it is not a new allocation. */
     private val backgroundDispatcher = Dispatchers.Default
@@ -634,6 +646,10 @@ class StreamsViewModel @Inject constructor(
         // per-add-on callback, the list could end up showing a mix of the two
         // requests' sources.
         loadJob?.cancel()
+        prefetchJob?.cancel()
+        prefetchJob = null
+        cloudJob?.cancel()
+        cloudJob = null
         noteRequest(
             contentType,
             streamId,
@@ -691,6 +707,7 @@ class StreamsViewModel @Inject constructor(
                 // them per answer would make a burst of arrivals pay for the same
                 // disk reads six times.
                 val progressive = mutableListOf<AddonLanding>()
+                val progressiveCache = ProgressivePreparedCache()
                 var progressiveArrivals = 0
                 // The tabs' own order, read once: the finished answer publishes the
                 // groups in the manager's settings order, and a progressive row set
@@ -728,7 +745,8 @@ class StreamsViewModel @Inject constructor(
                                 useRanker = useRankerNow,
                                 requestedEpisode = requestedEpisodeNow,
                                 addonOutcomes = addonOutcomesNow,
-                                debridAddons = debridAddonsNow
+                                debridAddons = debridAddonsNow,
+                                cache = progressiveCache
                             )
                         }
                     },
@@ -929,11 +947,33 @@ class StreamsViewModel @Inject constructor(
      * unconditionally at its end and would re-stamp the cleared state with the
      * pre-switch title - it checks [fetchGeneration] for exactly this.
      */
+    /**
+     * SourcePicker Batch I3: leaving the picker stops every load leg that
+     * spends network or TorBox quota. The retained list stays as it is; a
+     * re-open reloads when its stamp is no longer reusable.
+     */
+    fun cancelActiveLoad() {
+        loadJob?.cancel()
+        loadJob = null
+        prefetchJob?.cancel()
+        prefetchJob = null
+        cloudJob?.cancel()
+        cloudJob = null
+        cloudAsk++
+        cloudTargetKey = null
+    }
+
     fun resetForProfileChange() {
         loadJob?.cancel()
         loadJob = null
+        prefetchJob?.cancel()
+        prefetchJob = null
+        cloudJob?.cancel()
+        cloudJob = null
         stateGeneration++
         fetchGeneration++
+        presentationAsk++
+        _presentation.value = PickerPresentation()
         publishStreams(emptyList(), emptyList())
         publishGroups(emptyList())
         _debug.value = emptyList()
@@ -2021,7 +2061,8 @@ class StreamsViewModel @Inject constructor(
         // its press cost ONE batch, not two. Cancellable with the screen: this
         // runs in the view model's scope, so leaving the picker ends it.
         if (badgesAwaited) {
-            viewModelScope.launch {
+            prefetchJob?.cancel()
+            prefetchJob = viewModelScope.launch {
                 TorBoxResolve.prefetchCached(getApplication(), withBadges)
             }
         }
@@ -2528,6 +2569,12 @@ class StreamsViewModel @Inject constructor(
      * Runs off Main for the same reason the final rank does: every stream's whole
      * text is read, and this runs on arrival (see the ANR note in [fetch]).
      */
+    private data class ProgressivePublish(
+        val streams: List<Stream>,
+        val addons: List<String?>,
+        val groups: List<StreamAddonGroup>
+    )
+
     private suspend fun publishProgressive(
         isLatest: () -> Boolean,
         landings: List<AddonLanding>,
@@ -2536,63 +2583,99 @@ class StreamsViewModel @Inject constructor(
         useRanker: Boolean,
         requestedEpisode: Pair<Int, Int>?,
         addonOutcomes: SourceAddonPreference.Outcomes,
-        debridAddons: Set<String>
+        debridAddons: Set<String>,
+        cache: ProgressivePreparedCache
     ) {
-        val addonByKey = HashMap<String, String?>(landings.sumOf { it.streams.size })
-        landings.forEach { landing ->
-            landing.streams.forEach { stream ->
-                addonByKey.putIfAbsent(streamKey(stream), landing.addonName)
-            }
-        }
-        val addonOf: (Stream) -> String? = { stream -> addonByKey[streamKey(stream)] }
-        val merged = landings.flatMap { it.streams }
-        val rankingContext = currentMatchContext(
-            streamId = lastRequest?.streamId,
-            runtimeMinutes = runtimeMinutes,
-            streams = merged,
-            season = requestedEpisode?.first
-        )
-        val ordered = withContext(Dispatchers.Default) {
-            val ranked = if (useRanker) {
-                StreamRanker.rankPrepared(
+        // SourcePicker Batch I2: every arrival prepares ONLY the rows that have
+        // not been seen in this load; the merged list is not regex-prepared
+        // again. All of it runs off Main, and derived presentation is published
+        // once the snapshot lands.
+        val snapshot = landings.toList()
+        val result = withContext(Dispatchers.Default) {
+            synchronized(cache) {
+                val addonByKey = HashMap<String, String?>(snapshot.sumOf { it.streams.size })
+                snapshot.forEach { landing ->
+                    landing.streams.forEach { stream ->
+                        addonByKey.putIfAbsent(streamKey(stream), landing.addonName)
+                    }
+                }
+                val addonOf: (Stream) -> String? = { stream -> addonByKey[streamKey(stream)] }
+                val merged = snapshot.flatMap { it.streams }
+                val rankingContext = currentMatchContext(
+                    streamId = lastRequest?.streamId,
+                    runtimeMinutes = runtimeMinutes,
+                    streams = merged,
+                    season = requestedEpisode?.first
+                )
+                val preferredLanguage = AppLanguage.preferredContentLanguage(getApplication())
+                val fresh = cache.fresh(merged)
+                val newPrepared = if (useRanker) {
                     StreamRanker.prepare(
-                        merged,
+                        fresh,
                         requestedEpisode,
                         dolbyVisionUseful,
                         runtimeMinutes,
                         context = rankingContext,
-                        preferredLanguage = AppLanguage.preferredContentLanguage(getApplication())
-                    ),
-                    addonOf = { stream -> stream.addonKey ?: addonOf(stream) },
-                    debridAddons = debridAddons
+                        preferredLanguage = preferredLanguage
+                    ).also { cache.prepared += it }
+                } else {
+                    emptyList()
+                }
+                val ranked = if (useRanker && cache.prepared.isNotEmpty()) {
+                    StreamRanker.rankPrepared(
+                        cache.prepared,
+                        addonOf = { stream -> stream.addonKey ?: addonOf(stream) },
+                        debridAddons = debridAddons
+                    )
+                } else if (useRanker) {
+                    merged
+                } else {
+                    merged
+                }
+                val ordered = SourceAddonPreference.ordered(
+                    streams = ranked,
+                    addonOf = addonOf,
+                    outcomes = addonOutcomes,
+                    preferredLanguage = preferredLanguage
                 )
-            } else {
-                merged
+                val deduped = StreamDedup.collapse(ordered)
+                val dedupedAddons = deduped.map(addonOf)
+                val progressiveOrder = snapshot
+                    // Settings order, the same one the finished answer uses: a
+                    // tab must not move when a later add-on lands. Unknown
+                    // names keep the order they arrived in, after the known
+                    // ones.
+                    .sortedBy { landing ->
+                        addonOrder.indexOf(landing.addonName)
+                            .let { if (it < 0) Int.MAX_VALUE else it }
+                    }
+                    .map { it.addonName }
+                val cappedDeduped = if (deduped.size > SourcePickerFilters.MAX_ROWS) {
+                    deduped.take(SourcePickerFilters.MAX_ROWS)
+                } else {
+                    deduped
+                }
+                val cappedAddons = if (dedupedAddons.size > SourcePickerFilters.MAX_ROWS) {
+                    dedupedAddons.take(SourcePickerFilters.MAX_ROWS)
+                } else {
+                    dedupedAddons
+                }
+                ProgressivePublish(
+                    streams = deduped,
+                    addons = dedupedAddons,
+                    // SourcePicker Batch I1: tabs are derived from the capped
+                    // set too, so a 1000-row arrival cannot paint 1000 rows in
+                    // a tab while All paints 200.
+                    groups = groupsFromAll(cappedDeduped, progressiveOrder, cappedAddons)
+                        .filter { it.streams.isNotEmpty() }
+                )
             }
-            SourceAddonPreference.ordered(
-                streams = ranked,
-                addonOf = addonOf,
-                outcomes = addonOutcomes,
-                preferredLanguage = AppLanguage.preferredContentLanguage(getApplication())
-            )
         }
         // A newer answer landed while this one was ranking: its pass owns the
         // paint, and this snapshot is already stale.
         if (!isLatest()) return
-        val deduped = StreamDedup.collapse(ordered)
-        publishStreams(deduped, deduped.map(addonOf))
-        val progressiveOrder = landings
-            // Settings order, the same one the finished answer uses: a tab
-            // must not move when a later add-on lands. Unknown names keep
-            // the order they arrived in, after the known ones.
-            .sortedBy { landing ->
-                addonOrder.indexOf(landing.addonName).let { if (it < 0) Int.MAX_VALUE else it }
-            }
-            .map { it.addonName }
-        publishGroups(
-            groupsFromAll(deduped, progressiveOrder, deduped.map(addonOf))
-                .filter { it.streams.isNotEmpty() }
-        )
+        publishStreams(result.streams, result.addons)
+        publishGroups(result.groups)
     }
 
     /**
@@ -2716,6 +2799,65 @@ class StreamsViewModel @Inject constructor(
             hidden = if (kept == null || failOpen) 0 else cappedStreams.size - kept.size,
             nothingProven = failOpen
         )
+        schedulePresentation(_streams.value)
+    }
+
+    /**
+     * SourcePicker Batch I2: episode context, localized notices and lazy-list
+     * keys are computed once per publish, off Main. Every input is captured
+     * before the hop so a newer request cannot leak into an older snapshot.
+     */
+    private fun schedulePresentation(streams: List<Stream>) {
+        val snapshot = streams.toList()
+        val request = lastRequest
+        val ask = ++presentationAsk
+        val app = getApplication<Application>()
+        val requested = EpisodeMatch.requestedFrom(request?.streamId)
+        val season = requested?.first
+        val episode = requested?.second
+        viewModelScope.launch(backgroundDispatcher) {
+            val localized = pickerLocalizedContext(app)
+            val matchContext = episodeMatchContext(
+                context = app,
+                streamId = request?.streamId,
+                tmdbId = request?.tmdbId,
+                runtimeMinutes = request?.runtimeMinutes,
+                season = season,
+                seasonCount = request?.seasonCount,
+                streams = snapshot
+            )
+            val mismatchNotice = if (
+                season != null && episode != null &&
+                EpisodeMatch.onlyOtherEpisodes(snapshot, season, episode, matchContext)
+            ) {
+                localized.getString(
+                    R.string.streams_wrong_episode_notice,
+                    pickerPaddedNumber(app, season),
+                    pickerPaddedNumber(app, episode)
+                )
+            } else {
+                null
+            }
+            val ceilingNotice = AutoPlayQuality.ceilingNotice(
+                streams = snapshot,
+                season = season,
+                episode = episode,
+                runtimeMinutes = request?.runtimeMinutes,
+                cap = AppPreferences.getEffectiveAutoPlayQuality(app),
+                context = matchContext,
+                uiContext = localized
+            )
+            val keys = StreamItemKeys.of(snapshot)
+            if (ask == presentationAsk) {
+                _presentation.value = PickerPresentation(
+                    matchContext = matchContext,
+                    mismatchNotice = mismatchNotice,
+                    ceilingNotice = ceilingNotice,
+                    rowKeys = keys,
+                    rowCount = snapshot.size
+                )
+            }
+        }
     }
 
     /**
@@ -2783,7 +2925,8 @@ class StreamsViewModel @Inject constructor(
         // the autoselect path, which never ran a load to issue one.
         val ask = ++cloudAsk
         val episode = EpisodeMatch.requestedFrom(streamId)
-        viewModelScope.launch {
+        cloudJob?.cancel()
+        cloudJob = viewModelScope.launch {
             val torrents = TorBoxCloudCache.fresh(getApplication())
             val webDownloads = TorBoxCloudCache.freshWebDownloads(getApplication())
             if (ask != cloudAsk || cloudTargetKey != key) return@launch
@@ -3000,6 +3143,14 @@ class StreamsViewModel @Inject constructor(
                 droppedEpisode = guarded.droppedEpisode
             )
         } catch (e: Exception) {
+            // SourcePicker Batch I3: a cancelled load leg is not an add-on
+            // failure. TimeoutCancellationException stays a Failure (withTimeout
+            // is the add-on's own timeout); every other cancellation rethrows.
+            if (e is CancellationException &&
+                e !is kotlinx.coroutines.TimeoutCancellationException
+            ) {
+                throw e
+            }
             val failMsg = "$safeAddonName: FAILED -- ${Redaction.label(e.message)}"
             Log.e(TAG, failMsg, Redaction.throwable(e))
             debugLines.add(failMsg)

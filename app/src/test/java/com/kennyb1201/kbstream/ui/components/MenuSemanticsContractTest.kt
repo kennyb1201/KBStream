@@ -304,6 +304,14 @@ class MenuSemanticsContractTest {
             "MobileStreamCard(", "semanticsActions = streamActions",
             family = Family.CONTROL_SITE
         ),
+        // SourcePicker Batch I4: TV stream rows now open the same long-press
+        // menu as the phone, on the pressed row's own record.
+        Entry(
+            "ui/streams/StreamsScreen.kt", "TV streams row menu",
+            "TV stream rows (StreamCard long-press)",
+            "menuRecord?.let { pressed ->", "SourceRowMenuRules.isAllowedForDownload(",
+            family = Family.CONTROL_SITE
+        ),
         Entry(
             "ui/search/PickerScreen.kt", "picker card menu",
             "Picker tiles (PickerTile)",

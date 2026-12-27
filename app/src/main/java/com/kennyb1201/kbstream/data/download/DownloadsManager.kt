@@ -681,6 +681,13 @@ object DownloadsManager {
         ensure(app) ?: return EnqueuePreparation.Refused(NO_STORAGE)
         val kidsProfile = kidsCeilingForProfile(app, profileId) != null
         if (kidsProfile) return EnqueuePreparation.Refused(DownloadFailureCode.KIDS_REFUSED)
+        // SourcePicker Batch I4: the gate now hides blank/external rows too, so
+        // keep their enqueue refusal word (no playable source), not live's.
+        if (stream.externalTargetUrl != null ||
+            (stream.url.isNullOrBlank() && stream.infoHash.isNullOrBlank())
+        ) {
+            return EnqueuePreparation.Refused(DownloadFailureCode.NO_SOURCE)
+        }
         val gate = DownloadGates.evaluate(
             stream = stream,
             isLiveChannel = target.parentType == "channel",

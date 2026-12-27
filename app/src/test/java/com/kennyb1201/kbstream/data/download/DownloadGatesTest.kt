@@ -101,15 +101,15 @@ class DownloadGatesTest {
     }
 
     @Test
-    fun `a row with neither url nor hash needs no resolve and has nothing to download`() {
-        // The enqueue path refuses it with its own words (no playable link); the
-        // gate's job is only to say the action may be offered.
+    fun `a blank row offers no download action`() {
+        // SourcePicker Batch I4: a row with neither url nor hash has no file to
+        // enqueue, so the menu never offers one.
         val gate = DownloadGates.evaluate(
             stream = stream(url = null, infoHash = null),
             isLiveChannel = false,
             online = true
         )
-        assertEquals(DownloadGate.Allowed(needsResolve = false), gate)
+        assertEquals(DownloadGate.Hidden, gate)
     }
 
     @Test

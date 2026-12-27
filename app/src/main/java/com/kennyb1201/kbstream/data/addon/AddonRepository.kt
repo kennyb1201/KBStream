@@ -1216,9 +1216,13 @@ class AddonRepository private constructor() : MemoryPressure.Releasable {
                     // Batch C item 4: an empty stream answer is not cached into
                     // the prewarm handoff.
                     if (streams.isNotEmpty() || cacheTtlMs != PREWARM_TTL_MS) {
+                        // SourcePicker Batch I1: the repository cache obeys the
+                        // same per-title cap the publisher paints (top ranked
+                        // rows), while the caller still receives the full
+                        // current answer for its own ranking pass.
                         streamsCache[cacheKey] =
                             CachedStreams(
-                                streams = streams,
+                                streams = streams.take(STREAM_CACHE_MAX_ROWS),
                                 cachedAtMs =
                                     System.currentTimeMillis(),
                                 ttlMs = cacheTtlMs
@@ -1596,6 +1600,9 @@ class AddonRepository private constructor() : MemoryPressure.Releasable {
         // of the same title, not long enough to hand out a dead link.
         private const val STREAMS_CACHE_TTL_MS =
             2 * 60 * 1000L
+
+        /** SourcePicker Batch I1: cap one cached stream-list entry at the publish cap. */
+        const val STREAM_CACHE_MAX_ROWS = 200
 
         private const val MAX_STREAMS_CACHE_ENTRIES =
             200

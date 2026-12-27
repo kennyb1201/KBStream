@@ -87,6 +87,97 @@ internal fun currentSourceStream(
 )
 
 /**
+ * SourcePicker Batch I2: serializes the launch's source list off Main.
+ *
+ * The writer used to build the whole JSON array inside the intent builder on
+ * the composition thread; a busy title's hundreds of rows froze a frame before
+ * playback started. MainActivity now calls this on Dispatchers.Default and
+ * puts the string into the launch payload map.
+ */
+internal fun sourcesJsonForLaunch(
+    sources: List<Stream>,
+    sourceAddons: List<String?>
+): String {
+    val sourcesArray = JSONArray()
+    sources.forEachIndexed { index, stream ->
+        val addonName = stream.addonName
+            ?: sourceAddons.getOrNull(index)?.takeIf { it.isNotBlank() }
+        val obj = JSONObject().apply {
+            put("name", stream.name)
+            put("title", stream.title)
+            put("description", stream.description)
+            put("url", stream.url)
+            put("audioUrl", stream.audioUrl)
+            put("infoHash", stream.infoHash)
+            put("fileIdx", stream.fileIdx)
+            addonName?.let {
+                put("addon", it)
+                put(
+                    "addonKey",
+                    stream.addonKey ?: StreamKey.addonIdentity(it)
+                )
+            }
+            stream.addonKey?.let { put("addonKey", it) }
+            stream.sourceKey?.let { put("sourceKey", it) }
+            stream.headers?.takeIf { it.isNotEmpty() }?.let { headers ->
+                put("headers", JSONObject(headers as Map<*, *>))
+            }
+            stream.bingeGroup?.let { put("bingeGroup", it) }
+            stream.behaviorHints?.filename
+                ?.takeIf { it.isNotBlank() }
+                ?.let { put("filename", it) }
+            stream.externalUrl?.takeIf { it.isNotBlank() }?.let { put("externalUrl", it) }
+            stream.ytId?.takeIf { it.isNotBlank() }?.let { put("ytId", it) }
+            stream.drm?.let { drm ->
+                put("drm", JSONObject().apply {
+                    drm.type?.let { put("type", it) }
+                    drm.licenseUrl?.let { put("licenseUrl", it) }
+                    drm.headers?.let { put("headers", JSONObject(it as Map<*, *>)) }
+                })
+            }
+            stream.behaviorHints?.let { hints ->
+                val hintsObj = JSONObject().apply {
+                    hints.bingeGroup?.let { put("bingeGroup", it) }
+                    hints.notWebReady?.let { put("notWebReady", it) }
+                    hints.filename?.let { put("filename", it) }
+                    hints.videoSize?.let { put("videoSize", it) }
+                    hints.proxyHeaders?.let { proxy ->
+                        put("proxyHeaders", JSONObject().apply {
+                            proxy.request?.let {
+                                put("request", JSONObject(it as Map<*, *>))
+                            }
+                            proxy.response?.let {
+                                put("response", JSONObject(it as Map<*, *>))
+                            }
+                        })
+                    }
+                }
+                put("behaviorHints", hintsObj)
+            }
+            if (stream.badges.isNotEmpty()) {
+                val badgesArray = JSONArray()
+                stream.badges.forEach { badge ->
+                    badgesArray.put(
+                        JSONObject().apply {
+                            put("name", badge.name)
+                            put("imageURL", badge.imageURL)
+                            put("tagColor", badge.tagColor)
+                            put("tagStyle", badge.tagStyle)
+                            put("textColor", badge.textColor)
+                            put("borderColor", badge.borderColor)
+                            put("proven", badge.proven)
+                        }
+                    )
+                }
+                put("badges", badgesArray)
+            }
+        }
+        sourcesArray.put(obj)
+    }
+    return sourcesArray.toString()
+}
+
+/**
  * Parses the `sources_json` extra into the ranked stream list.
  *
  * Batch A1: blank-URL rows are kept. A cached TorBox row has an infoHash and
