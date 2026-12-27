@@ -37,6 +37,7 @@ import com.kennyb1201.kbstream.data.iptv.GuideEntryTrace
 import com.kennyb1201.kbstream.data.iptv.GuideImportState
 import com.kennyb1201.kbstream.data.iptv.GuideMatchKey
 import com.kennyb1201.kbstream.data.iptv.IptvRepository
+import com.kennyb1201.kbstream.data.iptv.IptvUndoRules
 import com.kennyb1201.kbstream.data.iptv.guideWindowFingerprint
 import com.kennyb1201.kbstream.data.iptv.landed
 import com.kennyb1201.kbstream.data.reporting.GuideTrace
@@ -77,6 +78,26 @@ import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+
+/**
+ * Batch A2: the snapshot a destructive setup action leaves behind so UNDO can
+ * put the config and the in-memory lineup back inside [IptvUndoRules.WINDOW_MS].
+ * [forgetUrls] are the cached playlist rows/matches only forgotten once the
+ * window expires, so an undo does not have to re-download the source.
+ */
+data class PendingSetupUndo(
+    val id: Long,
+    val ownerProfileId: String?,
+    val takenAtMs: Long,
+    val playlistUrl: String,
+    val epgUrl: String,
+    val playlistName: String,
+    val extraPlaylistUrls: String,
+    val extraEpgUrls: String,
+    val playlist: IptvPlaylist?,
+    val forgetUrls: List<String>,
+    val forgetXumo: Boolean = false
+)
 
 @HiltViewModel
 class IptvViewModel @Inject constructor(
@@ -153,6 +174,50 @@ class IptvViewModel @Inject constructor(
         prefs.getString(KEY_EXTRA_PLAYLIST_URLS, "").orEmpty()
     )
     val extraPlaylistUrls: StateFlow<String> = _extraPlaylistUrls.asStateFlow()
+
+    // ── Batch A2: confirm-then-undo for destructive setup actions ───────
+    private val _pendingUndo = MutableStateFlow<PendingSetupUndo?>(null)
+    val pendingUndo: StateFlow<PendingSetupUndo?> = _pendingUndo.asStateFlow()
+    private var undoJob: Job? = null
+    private var undoId = 0L
+
+    /** A3: keep the setup fields in step when sync applies a removed source. */
+    private val sourcePrefListener =
+        SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            when (key) {
+                KEY_PLAYLIST_URL -> {
+                    val stored = prefs.getString(KEY_PLAYLIST_URL, "").orEmpty()
+                    if (stored != _playlistUrl.value) _playlistUrl.value = stored
+                }
+                KEY_EPG_URL -> {
+                    val stored = prefs.getString(KEY_EPG_URL, "").orEmpty()
+                    if (stored != _epgUrl.value) _epgUrl.value = stored
+                }
+                KEY_PLAYLIST_NAME -> {
+                    val stored = prefs.getString(KEY_PLAYLIST_NAME, "").orEmpty()
+                    if (stored != _playlistName.value) _playlistName.value = stored
+                }
+                KEY_EXTRA_PLAYLIST_URLS -> {
+                    val stored = prefs.getString(KEY_EXTRA_PLAYLIST_URLS, "").orEmpty()
+                    if (stored != _extraPlaylistUrls.value) _extraPlaylistUrls.value = stored
+                }
+                KEY_EXTRA_EPG_URLS -> {
+                    val stored = prefs.getString(KEY_EXTRA_EPG_URLS, "").orEmpty()
+                    if (stored != _extraEpgUrls.value) _extraEpgUrls.value = stored
+                }
+            }
+        }
+
+    /** Store the source listener is bound to; re-bound on profile switch. */
+    private var sourcePrefsBound: SharedPreferences? = null
+
+    private fun observeSourcePrefs() {
+        val current = prefs
+        if (sourcePrefsBound === current) return
+        sourcePrefsBound?.unregisterOnSharedPreferenceChangeListener(sourcePrefListener)
+        current.registerOnSharedPreferenceChangeListener(sourcePrefListener)
+        sourcePrefsBound = current
+    }
 
     // ── Guide-wide program search ─────────────────────────────────
     // Debounced: typing on a TV remote fires a keystroke per D-pad press, and
@@ -279,13 +344,19 @@ class IptvViewModel @Inject constructor(
         // a path that reaches here anyway must not add the lineup to a profile.
         if (!FreeLineup.builtInOfferAllowed) return
         if (installJob?.isActive == true) return
+        // A6: the install belongs to the profile that tapped it. If a switch
+        // lands before or during the job, its completion writes nothing into
+        // the incoming profile (no sources, no stamps, no failure flag).
+        val ownerProfileId = activeProfileId()
         installJob = viewModelScope.launch {
+            if (activeProfileId() != ownerProfileId) return@launch
             _freeLineupInstalling.value = true
             // A tap that wrote a guide line must import it: the opt-in is a
             // source-list edit PLUS the import behind it (§3.4), or the new
             // feeds' channels stay blank until somebody presses IMPORT GUIDE.
             var guideLineWritten = false
             try {
+                if (activeProfileId() != ownerProfileId) return@launch
                 if (!FreeLineup.isInstalled(_extraPlaylistUrls.value)) {
                     val guidesBefore = _extraEpgUrls.value
                     val (playlists, guides) = FreeLineup.install(
@@ -307,13 +378,19 @@ class IptvViewModel @Inject constructor(
                 // the load below reads the live guide and the pass refreshes the
                 // lineup when it lands, so the install stays and the next load is
                 // not a retry of anything.
-                _freeLineupFailed.value =
-                    loadLineup(forceGuideRefresh = guideLineWritten) == LoadOutcome.FAILED
+                val outcome = loadLineup(forceGuideRefresh = guideLineWritten)
+                if (activeProfileId() != ownerProfileId) {
+                    Log.i(TAG, "FREE LINEUP install result dropped: profile changed")
+                    return@launch
+                }
+                _freeLineupFailed.value = outcome == LoadOutcome.FAILED
                 // The load this install just ran wrote the filtered cache, so
                 // the one-time migration has nothing to do for this profile.
                 if (!_freeLineupFailed.value) markFreeLineupUsFilterApplied()
             } finally {
-                _freeLineupInstalling.value = false
+                if (activeProfileId() == ownerProfileId) {
+                    _freeLineupInstalling.value = false
+                }
                 withContext(NonCancellable) {
                     Log.i(
                         TAG,
@@ -336,11 +413,16 @@ class IptvViewModel @Inject constructor(
             extraEpgUrls = _extraEpgUrls.value
         )
         if (playlists == _extraPlaylistUrls.value && guides == _extraEpgUrls.value) return
+        val snapshot = snapshotSetup(
+            forgetUrls = listOf(FreeLineup.PLAYLIST_URL),
+            forgetXumo = prefs.getBoolean(KEY_FREE_TV_XUMO_EPG_APPLIED, false)
+        )
         writeSources(playlists, guides)
         _freeLineupFailed.value = false
-        forgetPlaylistRows(FreeLineup.PLAYLIST_URL)
-        forgetXumoGuideAdapter()
+        // A2: the free lineup's rows and Xumo adapter are only forgotten when
+        // the undo window closes; UNDO puts the sources back inside it.
         afterSourceRemoval()
+        beginUndo(snapshot)
     }
 
     /**
@@ -352,11 +434,20 @@ class IptvViewModel @Inject constructor(
      * removal is remembered beyond the fact that it happened.
      */
     private fun forgetXumoGuideAdapter() {
-        if (!prefs.getBoolean(KEY_FREE_TV_XUMO_EPG_APPLIED, false)) return
-        prefs.edit().putBoolean(KEY_FREE_TV_XUMO_EPG_APPLIED, false).apply()
+        // A6: pin the owning profile and its store before writing anything, so
+        // a switch cannot clear the incoming profile's flag or database rows.
+        val ownerProfileId = activeProfileId()
+        val ownerPrefs = prefs
+        if (activeProfileId() != ownerProfileId) return
+        if (!ownerPrefs.getBoolean(KEY_FREE_TV_XUMO_EPG_APPLIED, false)) return
+        ownerPrefs.edit().putBoolean(KEY_FREE_TV_XUMO_EPG_APPLIED, false).apply()
         viewModelScope.launch {
+            if (activeProfileId() != ownerProfileId) {
+                Log.i(TAG, "FREE LINEUP XUMO FORGET dropped: profile changed")
+                return@launch
+            }
             runCatchingCancellable { repository.forgetGuideSource(XumoGuide.SOURCE_KEY) }
-            _guideRefreshTick.value += 1
+            if (activeProfileId() == ownerProfileId) _guideRefreshTick.value += 1
         }
         Log.i(TAG, "FREE LINEUP XUMO EPG adapter removed with the lineup")
     }
@@ -623,11 +714,14 @@ class IptvViewModel @Inject constructor(
     fun removeMainPlaylist() {
         if (_playlistUrl.value.isBlank() && _playlistName.value.isBlank()) return
         val removedUrl = _playlistUrl.value.trim()
+        val snapshot = snapshotSetup(
+            forgetUrls = listOf(removedUrl).filter { it.isNotBlank() }
+        )
         _playlistUrl.value = ""
         _playlistName.value = ""
         saveInputs()
-        forgetPlaylistRows(removedUrl)
         afterSourceRemoval()
+        beginUndo(snapshot)
     }
 
     /**
@@ -646,11 +740,54 @@ class IptvViewModel @Inject constructor(
         if (wanted.isEmpty()) return
         val remaining = PlaylistSources.removeEntry(_extraPlaylistUrls.value, wanted)
         if (remaining == _extraPlaylistUrls.value) return
+        val snapshot = snapshotSetup(forgetUrls = listOf(wanted))
         // One edit, and the EPG blob is passed through untouched: guide sources
         // are not playlists.
         writeSources(remaining, _extraEpgUrls.value)
-        forgetPlaylistRows(wanted)
         afterSourceRemoval()
+        beginUndo(snapshot)
+    }
+
+    /**
+     * A2/A3: CLEAR is the whole-form reset, not just the extras blob.
+     *
+     * It cancels any in-flight load/restore/refresh, blanks all five fields,
+     * drops the painted lineup/guide/errors immediately (so Back out after
+     * CLEAR paints no lineup), publishes the blank config as clear-all, and
+     * records an undo snapshot. Cached rows/matches for the cleared URLs are
+     * forgotten when the undo window expires.
+     */
+    fun clearAll() {
+        val urls = buildList {
+            _playlistUrl.value.trim().takeIf(String::isNotEmpty)?.let(::add)
+            addAll(extraPlaylistEntries().map { it.first })
+        }.distinct()
+        val snapshot = snapshotSetup(
+            forgetUrls = urls,
+            forgetXumo = prefs.getBoolean(KEY_FREE_TV_XUMO_EPG_APPLIED, false)
+        )
+        loadJob?.cancel()
+        restoreJob?.cancel()
+        refreshJob?.cancel()
+        if (guideImportJob?.isActive == true) cancelGuideImport()
+        _playlistUrl.value = ""
+        _epgUrl.value = ""
+        _playlistName.value = ""
+        _extraPlaylistUrls.value = ""
+        _extraEpgUrls.value = ""
+        _suggestedEpgUrl.value = null
+        suggestedEpgSourceUrl = null
+        saveInputs()
+        refreshEpgSchedule()
+        _isLoading.value = false
+        _error.value = null
+        _guideError.value = null
+        _freeLineupFailed.value = false
+        _playlist.value = null
+        clearGuideMemory()
+        com.kennyb1201.kbstream.data.iptv.LiveChannelZapRegistry.clear()
+        _guideRefreshTick.value += 1
+        beginUndo(snapshot)
     }
 
     /**
@@ -664,10 +801,95 @@ class IptvViewModel @Inject constructor(
     private fun forgetPlaylistRows(url: String) {
         val wanted = url.trim()
         if (wanted.isEmpty()) return
+        // A6: the forget belongs to the profile that removed the source. If a
+        // switch lands first, it writes nothing into the incoming profile's
+        // database and publishes no tick there.
+        val ownerProfileId = activeProfileId()
         viewModelScope.launch {
+            if (activeProfileId() != ownerProfileId) {
+                Log.i(TAG, "PLAYLIST FORGET dropped: profile changed")
+                return@launch
+            }
             runCatchingCancellable { repository.forgetPlaylist(wanted) }
-            _guideRefreshTick.value += 1
+            if (activeProfileId() == ownerProfileId) _guideRefreshTick.value += 1
         }
+    }
+
+    private fun activeProfileId(): String? =
+        com.kennyb1201.kbstream.data.sync.ProfileStorage.activeProfileId(app)
+
+    private fun snapshotSetup(
+        forgetUrls: List<String>,
+        forgetXumo: Boolean = false
+    ): PendingSetupUndo = PendingSetupUndo(
+        id = ++undoId,
+        ownerProfileId = activeProfileId(),
+        takenAtMs = System.currentTimeMillis(),
+        playlistUrl = _playlistUrl.value,
+        epgUrl = _epgUrl.value,
+        playlistName = _playlistName.value,
+        extraPlaylistUrls = _extraPlaylistUrls.value,
+        extraEpgUrls = _extraEpgUrls.value,
+        playlist = _playlist.value,
+        forgetUrls = forgetUrls,
+        forgetXumo = forgetXumo
+    )
+
+    /** Starts the A2 undo window; a previous pending undo finalizes now. */
+    private fun beginUndo(snapshot: PendingSetupUndo) {
+        val previous = _pendingUndo.value
+        if (previous != null) {
+            undoJob?.cancel()
+            finalizeUndo(previous)
+        }
+        _pendingUndo.value = snapshot
+        undoJob = viewModelScope.launch {
+            delay(IptvUndoRules.WINDOW_MS)
+            finalizeUndo(snapshot)
+        }
+    }
+
+    private fun finalizeUndo(snapshot: PendingSetupUndo) {
+        if (_pendingUndo.value?.id == snapshot.id) _pendingUndo.value = null
+        if (snapshot.ownerProfileId != activeProfileId()) {
+            Log.i(TAG, "UNDO cleanup dropped: profile changed")
+            return
+        }
+        snapshot.forgetUrls.forEach(::forgetPlaylistRows)
+        if (snapshot.forgetXumo) forgetXumoGuideAdapter()
+    }
+
+    /**
+     * A2: UNDO for the last destructive setup action, within the window.
+     * Restores the config fields + in-memory lineup and cancels deferred
+     * cache/matches cleanup. Past the window it is a no-op (and finalizes).
+     */
+    fun undoLastAction() {
+        val snapshot = _pendingUndo.value ?: return
+        if (!IptvUndoRules.withinWindow(snapshot.takenAtMs, System.currentTimeMillis())) {
+            undoJob?.cancel()
+            finalizeUndo(snapshot)
+            return
+        }
+        undoJob?.cancel()
+        _pendingUndo.value = null
+        if (snapshot.ownerProfileId != activeProfileId()) return
+        _playlistUrl.value = snapshot.playlistUrl
+        _epgUrl.value = snapshot.epgUrl
+        _playlistName.value = snapshot.playlistName
+        _extraPlaylistUrls.value = snapshot.extraPlaylistUrls
+        _extraEpgUrls.value = snapshot.extraEpgUrls
+        saveInputs()
+        refreshEpgSchedule()
+        loadJob?.cancel()
+        restoreJob?.cancel()
+        _isLoading.value = false
+        _error.value = null
+        _guideError.value = null
+        _playlist.value = snapshot.playlist
+        clearGuideMemory()
+        _guideRefreshTick.value += 1
+        if (snapshot.playlist != null) requestInitialGuideWindow()
     }
 
     /**
@@ -846,6 +1068,9 @@ class IptvViewModel @Inject constructor(
         repository.removeGuidePromotionListener(guidePromotionListener)
         hiddenIdsPrefs?.unregisterOnSharedPreferenceChangeListener(hiddenIdsPrefListener)
         hiddenIdsPrefs = null
+        sourcePrefsBound?.unregisterOnSharedPreferenceChangeListener(sourcePrefListener)
+        sourcePrefsBound = null
+        undoJob?.cancel()
         super.onCleared()
     }
 
@@ -2093,6 +2318,7 @@ class IptvViewModel @Inject constructor(
             }
         }
         observeHiddenChannelIdsPref()
+        observeSourcePrefs()
         startGuideClockRefresh()
         restoreCachedPlaylist()
         observeProfileSwitches()
@@ -2217,6 +2443,9 @@ class IptvViewModel @Inject constructor(
                     refreshJob?.cancel()
                     restoreJob?.cancel()
                     catchupJob?.cancel()
+                    installJob?.cancel()
+                    undoJob?.cancel()
+                    _pendingUndo.value = null
                     PendingChannelTune.set(null)
                     // A5: drop the outgoing profile's search, catch-up, status and
                     // error state before the incoming profile paints anything.
@@ -2248,8 +2477,9 @@ class IptvViewModel @Inject constructor(
                     repairFreeLineupGuideEntry()
                     _hiddenChannelIds.value =
                         prefs.getStringSet(KEY_HIDDEN_CHANNEL_IDS, emptySet()).orEmpty().toSet()
-                    // Re-bind: the listener has to follow the new profile's store.
+                    // Re-bind: the listeners have to follow the new profile's store.
                     observeHiddenChannelIdsPref()
+                    observeSourcePrefs()
 
                     // Drop the previous profile's in-memory content.
                     repository.clearProfileMemoryCaches()
@@ -2481,6 +2711,13 @@ class IptvViewModel @Inject constructor(
         saveHiddenChannelIds()
     }
 
+    /** A2 undo for bulk hide / Show All: put an exact hidden-channel set back. */
+    fun restoreHiddenChannels(ids: Set<String>) {
+        if (ids == _hiddenChannelIds.value) return
+        _hiddenChannelIds.value = ids
+        saveHiddenChannelIds()
+    }
+
     /** The playlist [knownChannelIdsCache] was built from, by identity. */
     private var knownChannelIdsOwner: IptvPlaylist? = null
 
@@ -2584,11 +2821,14 @@ class IptvViewModel @Inject constructor(
         }
         restoreJob?.cancel()
         _isLoading.value = true
+        // A6: the restore belongs to the profile that owns this source list.
+        val ownerProfileId = activeProfileId()
         // Playlist URLs go through Redaction.url: Xtream-style providers put
         // the account username and password in the query string.
         Log.w(TAG, "CACHE RESTORE START source=${Redaction.url(url)}")
         restoreJob = viewModelScope.launch {
             try {
+                if (activeProfileId() != ownerProfileId) return@launch
                 // An install from before the locals guide carries only kanya:
                 // add the second source first, so the guide machinery (and the
                 // import the viewer may hit next) already sees it.
@@ -2620,7 +2860,7 @@ class IptvViewModel @Inject constructor(
                 // its own restore is the one that owns the state now. Applying
                 // here would put the PREVIOUS profile's lineup under the new
                 // profile - the reported cross-profile guide.
-                if (effectiveLineupUrl() != url) {
+                if (effectiveLineupUrl() != url || activeProfileId() != ownerProfileId) {
                     Log.w(TAG, "CACHE RESTORE DROPPED: profile/URL changed mid-read")
                     return@launch
                 }
@@ -2650,14 +2890,16 @@ class IptvViewModel @Inject constructor(
                 }
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
-                if (effectiveLineupUrl() != url) return@launch
+                if (effectiveLineupUrl() != url || activeProfileId() != ownerProfileId) return@launch
                 reportFailure(_error, t)
                 Log.e(TAG, "CACHE RESTORE FAILED source=${Redaction.url(url)}", Redaction.throwable(t))
             } finally {
                 // Only the restore that still owns the page may stop its
                 // spinner: clearing it here for a superseded one stopped the
                 // new profile's restore mid-flight.
-                if (effectiveLineupUrl() == url) _isLoading.value = false
+                if (effectiveLineupUrl() == url && activeProfileId() == ownerProfileId) {
+                    _isLoading.value = false
+                }
             }
         }
     }
@@ -2714,7 +2956,9 @@ class IptvViewModel @Inject constructor(
             _error.value = "Playlist URL is required"
             return LoadOutcome.FAILED
         }
+        val ownerProfileId = activeProfileId()
         val hasPlaylist = _playlist.value != null
+        if (activeProfileId() != ownerProfileId) return LoadOutcome.FAILED
         _isLoading.value = !hasPlaylist
         _error.value = null
         return try {
@@ -2725,6 +2969,10 @@ class IptvViewModel @Inject constructor(
                 loadExtrasOnlyLineup()
             } else {
                 loadPlaylistResilient(url, name)
+            }
+            if (activeProfileId() != ownerProfileId) {
+                Log.w(TAG, "PLAYLIST LOAD DROPPED: profile changed mid-load")
+                return LoadOutcome.FAILED
             }
             applyPlaylist(loadedPlaylist)
             maybeSuggestHeaderEpg(loadedPlaylist)
@@ -2744,12 +2992,16 @@ class IptvViewModel @Inject constructor(
             LoadOutcome.LOADED
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
+            if (activeProfileId() != ownerProfileId) {
+                Log.w(TAG, "PLAYLIST LOAD FAILURE dropped: profile changed mid-load")
+                return LoadOutcome.FAILED
+            }
             reportFailure(_error, t)
             Log.e(TAG, "PLAYLIST LOAD FAILED source=${Redaction.url(url)}", Redaction.throwable(t))
             if (!hasPlaylist) _playlist.value = null
             LoadOutcome.FAILED
         } finally {
-            _isLoading.value = false
+            if (activeProfileId() == ownerProfileId) _isLoading.value = false
         }
     }
 
@@ -3216,10 +3468,18 @@ class IptvViewModel @Inject constructor(
         val url = effectiveLineupUrl()
         val name = lineupLoadName()
         if (url.isBlank() || _isImportingGuide.value) return
+        // A6: a background refresh belongs to the profile that started it; a
+        // switch while the fetch is in flight drops the completion instead of
+        // applying the outgoing playlist on top of the incoming profile.
+        val ownerProfileId = activeProfileId()
         val refreshedPlaylist = if (_playlistUrl.value.isBlank()) {
             loadExtrasOnlyLineup()
         } else {
             loadPlaylistResilient(url, name)
+        }
+        if (activeProfileId() != ownerProfileId) {
+            Log.w(TAG, "BACKGROUND PLAYLIST REFRESH DROPPED: profile changed")
+            return
         }
         applyPlaylist(refreshedPlaylist)
         markUpdated(KEY_PLAYLIST_UPDATED_AT)

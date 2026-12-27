@@ -503,7 +503,29 @@ object BackupManager {
             else -> " Your API keys and profiles came with it; tracker logins and the " +
                 "Supabase account did not."
         }
-        return sentence + notCarried
+        return sentence + notCarried + iptvRestoreNote(parsed)
+    }
+
+    /**
+     * A3: never claim a clean restore of an IPTV setup the file did not carry.
+     *
+     * A file with no `iptv_config` section leaves Live TV exactly as it was, and
+     * an older IPTV section without the newer source fields leaves those fields
+     * alone. Both are named in the restore summary instead of reading as a
+     * silent success. Copy debt is tracked into Batch E.
+     */
+    private fun iptvRestoreNote(parsed: BackupDocument.Parsed): String {
+        val iptv = parsed.sections.firstOrNull {
+            it.first == PrefsPayloadBuilder.KEY_IPTV
+        }?.second ?: return " This backup carries no IPTV setup, so Live TV sources were left as they are."
+        val missingExtraPlaylists = !iptv.has("extra_playlist_urls")
+        val missingExtraEpg = !iptv.has("extra_epg_urls")
+        val missingStamp = iptv.optString("updatedAt", "").isBlank()
+        return when {
+            missingExtraPlaylists || missingExtraEpg || missingStamp ->
+                " This backup's IPTV setup is from an older build; its missing source fields were left as they are."
+            else -> ""
+        }
     }
 
     private fun addonCount(addonsJson: String?): Int {

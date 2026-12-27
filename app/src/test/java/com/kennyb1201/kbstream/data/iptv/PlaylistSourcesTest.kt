@@ -36,9 +36,23 @@ class PlaylistSourcesTest {
             extraPlaylistUrls = ""
         )
         assertEquals(
-            "an unnamed source is still a source: the URL is its label",
-            "http://host/main.m3u",
+            "an unnamed source is still a source: the host is its safe label (A1)",
+            "host",
             unnamed[0].label
+        )
+        assertEquals(
+            "and the row keeps the full URL for actions, never for paint",
+            "http://host/main.m3u",
+            unnamed[0].url
+        )
+        assertEquals(
+            "credential path/query never reaches an unnamed row label",
+            "provider.example",
+            PlaylistSources.rows(
+                playlistUrl = "http://provider.example/live/alice/s3cret/1.ts?token=abc",
+                playlistName = "",
+                extraPlaylistUrls = ""
+            )[0].label
         )
     }
 
@@ -51,7 +65,7 @@ class PlaylistSourcesTest {
         )
         assertEquals(listOf(true, false, false), rows.map { it.isMain })
         assertEquals(
-            listOf("http://host/main.m3u", "Provider A", "http://host/b.m3u"),
+            listOf("host", "Provider A", "host"),
             rows.map { it.label }
         )
         assertEquals(

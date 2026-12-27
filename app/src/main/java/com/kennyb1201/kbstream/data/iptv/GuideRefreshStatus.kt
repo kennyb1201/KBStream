@@ -44,9 +44,12 @@ internal data class GuideRefreshStatus(
         sourceCount == 0 -> ""
         lastGoodSource.isNullOrBlank() || lastGoodAtMs == null || lastGoodAtMs <= 0L ->
             "Guide not imported on this device yet"
-        else ->
-            "Guide last imported from ${sourceLabel(lastGoodSource)} " +
+        else -> {
+            val label = sourceLabel(lastGoodSource)
+            if (label.isBlank()) ""
+            else "Guide last imported from $label " +
                 DateFormats.time(lastGoodAtMs, DateFormats.monthDayClock(use24Hour))
+        }
     }
 
     /** The [sourceLabel] of the last good source, or blank when there is none. */
@@ -64,21 +67,21 @@ internal data class GuideRefreshStatus(
         const val FAILING_LABEL = "Guide refresh failing — IMPORT GUIDE retries now"
 
         /**
-         * The URL as much of it as a setup row can show.
+         * The URL as much of it as a setup row can show: the HOST ONLY.
          *
-         * Scheme, credentials and query are dropped: Xtream-style providers put
-         * the account's username and password in the query, and a status line is
-         * the last place those belong. The length is capped so a long path cannot
-         * push the date off the row.
+         * Batch A1: scheme, userinfo, path, query and fragment are all dropped.
+         * Xtream-style providers carry the account's username and password in
+         * the `/live/<user>/<pass>/` path or the query string, so the path is
+         * credential material too. The host is the one safe label every setup
+         * paint (rows, subtitle, refresh status, confirm copy) reuses, and the
+         * length is capped so it cannot push other text off a row.
          */
         fun sourceLabel(url: String): String {
-            val bare = url.trim().substringAfter("://").substringBefore('?')
-            val slash = bare.indexOf('/')
-            val authority = if (slash >= 0) bare.substring(0, slash) else bare
-            val path = if (slash >= 0) bare.substring(slash) else ""
+            val bare = url.trim().substringAfter("://", missingDelimiterValue = url.trim())
+            val authority = bare.substringBefore('/').substringBefore('?').substringBefore('#')
             // `user:pass@host` - the credentials are not part of the host.
-            val label = authority.substringAfterLast('@') + path
-            return label.ifEmpty { url.trim() }.take(SOURCE_LABEL_MAX_CHARS)
+            val host = authority.substringAfterLast('@').trim()
+            return host.take(SOURCE_LABEL_MAX_CHARS)
         }
 
         /** Capped length of a [sourceLabel]; visible for the tests that pin it. */

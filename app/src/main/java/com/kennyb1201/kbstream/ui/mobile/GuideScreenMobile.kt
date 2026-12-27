@@ -39,6 +39,8 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,6 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -110,15 +113,22 @@ import com.kennyb1201.kbstream.ui.components.touch.KBSheetContent
 import com.kennyb1201.kbstream.ui.components.touch.KBSheetRow
 import com.kennyb1201.kbstream.ui.components.touch.KBTextField
 import com.kennyb1201.kbstream.ui.components.touch.MobileFilterChip
+import com.kennyb1201.kbstream.ui.components.secretFieldTransformation
+import com.kennyb1201.kbstream.ui.iptv.GRID_PINNED_GROUPS
 import com.kennyb1201.kbstream.ui.iptv.GuideGrid
 import com.kennyb1201.kbstream.ui.iptv.GuideViewMode
 import com.kennyb1201.kbstream.ui.iptv.IptvViewModel
+import com.kennyb1201.kbstream.data.iptv.IptvUndoRules
 import com.kennyb1201.kbstream.ui.iptv.ProgramHitPress
 import com.kennyb1201.kbstream.ui.iptv.applyGroupOrder
 import com.kennyb1201.kbstream.ui.iptv.decodeGroupOrder
 import com.kennyb1201.kbstream.ui.iptv.encodeGroupOrder
 import com.kennyb1201.kbstream.ui.iptv.moveGroupOrder
 import com.kennyb1201.kbstream.ui.iptv.reorderableGroupLabels
+import com.kennyb1201.kbstream.ui.iptv.buildGroupManagerRows
+import com.kennyb1201.kbstream.ui.iptv.isHideableGroupLabel
+import com.kennyb1201.kbstream.ui.iptv.orderedPlaylistGroupLabels
+import com.kennyb1201.kbstream.ui.iptv.playlistGroupLabels
 import com.kennyb1201.kbstream.ui.iptv.formatTimeRange
 import com.kennyb1201.kbstream.ui.iptv.guideGroupDisplayLabel
 import com.kennyb1201.kbstream.ui.iptv.programHitActionLabel
@@ -191,6 +201,25 @@ import com.kennyb1201.kbstream.data.settings.prefs.Prefs
  * (it matches a channel's number exactly). Tracked, with the rest of the port,
  * in `docs/mobile_port.md`.
  */
+/** Batch A2: phone screen-level confirm (group hide from the channel sheet). */
+private sealed interface PhoneSetupConfirm {
+    data class HideGroup(val group: String) : PhoneSetupConfirm
+}
+
+/** Batch A2: phone hidden-state snapshot for UNDO. */
+private data class PhoneHiddenUndo(
+    val id: Long,
+    val hiddenGroups: Set<String>,
+    val hiddenChannels: Set<String>
+)
+
+/** Batch A2: confirmations owned by the phone groups manager. */
+private sealed interface MobileGroupsConfirm {
+    data class HideGroup(val group: String) : MobileGroupsConfirm
+    data class HideAll(val groups: Set<String>) : MobileGroupsConfirm
+    data object ShowAll : MobileGroupsConfirm
+}
+
 @Composable
 fun GuideScreenMobile(
     onBack: () -> Unit,
@@ -229,6 +258,7 @@ fun GuideScreenMobile(
         val freeLineupInstalled by viewModel.freeLineupInstalled.collectAsStateWithLifecycle()
         val freeLineupInstalling by viewModel.freeLineupInstalling.collectAsStateWithLifecycle()
         val freeLineupFailed by viewModel.freeLineupFailed.collectAsStateWithLifecycle()
+        val pendingUndo by viewModel.pendingUndo.collectAsStateWithLifecycle()
         val programSearchRows by viewModel.programSearchResults.collectAsStateWithLifecycle()
         val programSearchChannelIds by viewModel.programSearchChannelIds.collectAsStateWithLifecycle()
 
@@ -482,25 +512,28 @@ fun GuideScreenMobile(
             guideGroupLabels(unhiddenChannels, favorites, recentKeys, groupOrder)
         }
 
-        // A saved label that is no longer a group is pruned on read (F2k-g).
-        LaunchedEffect(groups) {
-            val pruned = groupOrder.filter { it in groups }
+        // Every group title the playlist holds, hidden ones included - the
+        // groups manager needs the hidden ones to be able to restore them, and
+        // A5 needs them so hiding never erases a group's saved place.
+        val allGroupTitles = remember(visibleChannels) {
+            playlistGroupLabels(
+                visibleChannels.mapNotNull { it.channel.groupTitle }
+            )
+        }
+        // A saved label that is no longer a playlist group is pruned on read
+        // (F2k-g). Hidden groups stay because they are in allGroupTitles.
+        LaunchedEffect(allGroupTitles, playlist) {
+            if (playlist == null) return@LaunchedEffect
+            val pruned = groupOrder.filter { it in allGroupTitles }
             if (pruned != groupOrder) saveGroupOrder(pruned)
         }
 
         fun moveGroup(label: String, direction: Int) {
-            val playlistGroups = reorderableGroupLabels(groups)
-            val ordered = applyGroupOrder(playlistGroups, groupOrder).filter { it in playlistGroups }
+            if (label in GRID_PINNED_GROUPS) return
+            val ordered = orderedPlaylistGroupLabels(allGroupTitles, groupOrder)
             val index = ordered.indexOf(label)
             if (index < 0) return
             saveGroupOrder(moveGroupOrder(ordered, index, direction))
-        }
-        // Every group title the playlist holds, hidden ones included - the
-        // groups manager needs the hidden ones to be able to restore them.
-        val allGroupTitles = remember(visibleChannels) {
-            visibleChannels
-                .mapNotNull { it.channel.groupTitle?.trim()?.takeIf(String::isNotBlank) }
-                .distinct()
         }
         // A saved group the lineup no longer has (removed, hidden, or left by
         // another profile) falls back to All rather than to an empty screen.
@@ -526,7 +559,7 @@ fun GuideScreenMobile(
                 )
             }
         }
-        var showSetup by remember { mutableStateOf(false) }
+        var showSetup by remember(activeProfileId) { mutableStateOf(false) }
         LaunchedEffect(guideSetupLocked) {
             if (guideSetupLocked) {
                 showSetup = false
@@ -538,13 +571,37 @@ fun GuideScreenMobile(
         // program list is open (the sheet closes as it opens).
         var actionsChannel by remember { mutableStateOf<IptvChannelWithEpg?>(null) }
         var catchupChannel by remember { mutableStateOf<IptvChannelWithEpg?>(null) }
-        var showHidden by remember { mutableStateOf(false) }
-        var showGroups by remember { mutableStateOf(false) }
+        var showHidden by remember(activeProfileId) { mutableStateOf(false) }
+        var showGroups by remember(activeProfileId) { mutableStateOf(false) }
         val hiddenChannelIds by viewModel.hiddenChannelIds.collectAsStateWithLifecycle()
+        // A2: hidden-state undo (8 s window), same rule as TV.
+        var hiddenUndo by remember(activeProfileId) { mutableStateOf<PhoneHiddenUndo?>(null) }
+        var hiddenUndoCounter by remember { mutableLongStateOf(0L) }
+        var phoneConfirm by remember(activeProfileId) {
+            mutableStateOf<PhoneSetupConfirm?>(null)
+        }
         // The undo for hiding a channel: hidden ids resolved to names from the
         // playlist, so the setup page can offer each one back.
         val hiddenChannels = remember(playlist, hiddenChannelIds) {
             playlist?.channels.orEmpty().filter { it.id in hiddenChannelIds }
+        }
+        fun rememberHiddenUndo() {
+            hiddenUndo = PhoneHiddenUndo(
+                id = ++hiddenUndoCounter,
+                hiddenGroups = hiddenGroups,
+                hiddenChannels = hiddenChannelIds
+            )
+        }
+        fun undoHidden() {
+            val snapshot = hiddenUndo ?: return
+            hiddenUndo = null
+            setHiddenGroups(snapshot.hiddenGroups)
+            viewModel.restoreHiddenChannels(snapshot.hiddenChannels)
+        }
+        LaunchedEffect(hiddenUndo?.id) {
+            val snapshot = hiddenUndo ?: return@LaunchedEffect
+            delay(IptvUndoRules.WINDOW_MS)
+            if (hiddenUndo?.id == snapshot.id) hiddenUndo = null
         }
 
         // A configured default playlist comes up without the viewer typing it -
@@ -649,6 +706,14 @@ fun GuideScreenMobile(
         }
 
         val setupVisible = !overlayMode && (playlist == null || showSetup)
+        // A4: leaving the setup flow closes its manager dialogs so nothing can
+        // surface over the guide after Back.
+        LaunchedEffect(setupVisible) {
+            if (!setupVisible) {
+                showHidden = false
+                showGroups = false
+            }
+        }
         if (setupVisible) {
             if (guideSetupLocked) {
                 BackHandler { onBack() }
@@ -708,8 +773,84 @@ fun GuideScreenMobile(
                 onLoad = { viewModel.load() },
                 onImportGuide = { viewModel.importGuide() },
                 onCancelGuideImport = { viewModel.cancelGuideImport() },
+                onClear = {
+                    // A2/A3: same whole-form reset contract as TV.
+                    viewModel.clearAll()
+                    showSetup = true
+                },
+                profileKey = activeProfileId?.id.orEmpty(),
                 onBack = { if (playlist == null) onBack() else showSetup = false }
             )
+            // A4: manager dialogs compose inside the setup flow that opens them,
+            // before the early return - so Manage paints, Back returns to setup,
+            // and nothing leaks over the guide.
+            if (showGroups) {
+                MobileGroupsDialog(
+                    groupTitles = allGroupTitles,
+                    groupLabel = { label ->
+                        guideGroupDisplayLabel(
+                            label,
+                            allGroupLabel,
+                            recentGroupLabel,
+                            favoritesGroupLabel
+                        )
+                    },
+                    groupOrder = groupOrder,
+                    hiddenGroups = hiddenGroups,
+                    onMoveGroup = { group, direction -> moveGroup(group, direction) },
+                    onToggle = { group ->
+                        if (group in hiddenGroups) {
+                            setHiddenGroups(hiddenGroups - group)
+                        } else {
+                            rememberHiddenUndo()
+                            setHiddenGroups(hiddenGroups + group)
+                        }
+                    },
+                    onHideAll = { groups ->
+                        rememberHiddenUndo()
+                        setHiddenGroups(groups)
+                    },
+                    onShowAll = {
+                        rememberHiddenUndo()
+                        setHiddenGroups(emptySet())
+                        viewModel.unhideAllChannels()
+                    },
+                    onDismiss = { showGroups = false }
+                )
+            }
+            if (showHidden) {
+                MobileHiddenChannelsDialog(
+                    channels = hiddenChannels,
+                    onUnhide = { id -> viewModel.unhideChannel(id) },
+                    onUnhideAll = {
+                        rememberHiddenUndo()
+                        viewModel.unhideAllChannels()
+                        showHidden = false
+                    },
+                    onDismiss = { showHidden = false }
+                )
+            }
+            if (pendingUndo != null || hiddenUndo != null) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    if (pendingUndo != null) {
+                        KBButton(
+                            label = stringResource(R.string.app_undo),
+                            modifier = Modifier.weight(1f)
+                        ) { viewModel.undoLastAction() }
+                    }
+                    if (hiddenUndo != null) {
+                        KBButton(
+                            label = stringResource(R.string.app_undo),
+                            modifier = Modifier.weight(1f)
+                        ) { undoHidden() }
+                    }
+                }
+            }
             return@MobileTheme
         }
 
@@ -1310,11 +1451,18 @@ fun GuideScreenMobile(
                 onToggleGroup = {
                     val group = item.channel.groupTitle?.trim()?.takeIf { it.isNotBlank() }
                     if (group != null) {
-                        setHiddenGroups(hiddenGroups + group)
+                        if (group in hiddenGroups) {
+                            setHiddenGroups(hiddenGroups - group)
+                        } else if (isHideableGroupLabel(group, allGroupTitles)) {
+                            // A2: hiding a group asks first; undo is the same
+                            // 8 s hidden-state snapshot as TV.
+                            phoneConfirm = PhoneSetupConfirm.HideGroup(group)
+                        }
                     }
                     actionsChannel = null
                 },
                 onHide = {
+                    rememberHiddenUndo()
                     viewModel.hideChannel(item.channel.id)
                     actionsChannel = null
                 },
@@ -1327,50 +1475,40 @@ fun GuideScreenMobile(
             )
         }
 
-        if (showGroups) {
-            MobileGroupsDialog(
-                groupTitles = allGroupTitles,
-                groupLabel = { label ->
-                    guideGroupDisplayLabel(
-                        label,
-                        allGroupLabel,
-                        recentGroupLabel,
-                        favoritesGroupLabel
-                    )
-                },
-                groupOrder = groupOrder,
-                hiddenGroups = hiddenGroups,
-                onMoveGroup = { group, direction -> moveGroup(group, direction) },
-                onToggle = { group ->
-                    setHiddenGroups(
-                        if (group in hiddenGroups) hiddenGroups - group
-                        else hiddenGroups + group
-                    )
-                },
-                // SHOW ALL means ALL (spec audit 2026-11-18, Live TV M3). The
-                // phone's version cleared hidden GROUPS and left hidden
-                // CHANNELS hidden - the same label the TV gives to a button that
-                // clears both (GuideScreen's onUnhideAll). A viewer who had
-                // hidden a group and a channel tapped this, saw the groups come
-                // back, and had no cue that one channel was still missing.
-                onShowAll = {
-                    setHiddenGroups(emptySet())
-                    viewModel.unhideAllChannels()
-                },
-                onDismiss = { showGroups = false }
-            )
+        // A4: the group/hidden dialogs live in the setup branch above; leaving
+        // setup closes them, so nothing renders here over the guide.
+        if (hiddenUndo != null) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                KBButton(
+                    label = stringResource(R.string.app_undo),
+                    modifier = Modifier.weight(1f)
+                ) { undoHidden() }
+            }
         }
-
-        if (showHidden) {
-            MobileHiddenChannelsDialog(
-                channels = hiddenChannels,
-                onUnhide = { id -> viewModel.unhideChannel(id) },
-                onUnhideAll = {
-                    viewModel.unhideAllChannels()
-                    showHidden = false
-                },
-                onDismiss = { showHidden = false }
-            )
+        phoneConfirm?.let { confirm ->
+            when (confirm) {
+                is PhoneSetupConfirm.HideGroup -> MobileConfirmDialog(
+                    title = stringResource(
+                        R.string.guide_hide_group_title,
+                        confirm.group
+                    ),
+                    body = stringResource(
+                        R.string.guide_removes_every_channel_in_this_group_from
+                    ),
+                    confirmLabel = stringResource(R.string.guide_hide),
+                    onConfirm = {
+                        rememberHiddenUndo()
+                        setHiddenGroups(hiddenGroups + confirm.group)
+                        phoneConfirm = null
+                    },
+                    onDismiss = { phoneConfirm = null }
+                )
+            }
         }
 
         catchupChannel?.let { item ->
@@ -1912,16 +2050,21 @@ private fun MobileGroupsDialog(
     hiddenGroups: Set<String>,
     onToggle: (String) -> Unit,
     onMoveGroup: (String, Int) -> Unit,
+    onHideAll: (Set<String>) -> Unit,
     onShowAll: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    // The playlist groups in the guide's own order (F2k-g). This dialog is the
-    // only place the order is edited on either form; the drawer and the chips
-    // just display it.
-    val ordered = remember(groupTitles, groupOrder) {
-        applyGroupOrder(groupTitles, groupOrder)
-            .filter { it in groupTitles }
+    // A5: full playlist groups (hidden included) plus non-reorderable pinned
+    // collisions, identical to the TV manager's rows.
+    val managerRows = remember(groupTitles, groupOrder, hiddenGroups) {
+        buildGroupManagerRows(
+            labels = groupTitles,
+            hiddenGroups = hiddenGroups,
+            savedOrder = groupOrder
+        )
     }
+    val reorderableCount = managerRows.count { it.reorderable }
+    var pendingConfirm by remember { mutableStateOf<MobileGroupsConfirm?>(null) }
     Dialog(onDismissRequest = onDismiss) {
         KBDialogPanel(
             title = stringResource(R.string.guide_groups_2),
@@ -1933,8 +2076,10 @@ private fun MobileGroupsDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                ordered.forEachIndexed { index, group ->
+                managerRows.forEachIndexed { index, row ->
+                    val group = row.label
                     val hidden = group in hiddenGroups
+                    val reorderIndex = managerRows.take(index).count { it.reorderable }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1948,37 +2093,110 @@ private fun MobileGroupsDialog(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        // ▲ / ▼ move the group one slot and persist at once. At
-                        // either end the press is a defined no-op.
+                        // ▲ / ▼ move the group one slot and persist at once. A
+                        // pinned collision row cannot move; at either end the
+                        // press is a defined no-op.
                         KBButton(
                             label = "",
                             leadingIcon = Icons.Filled.KeyboardArrowUp,
                             contentDescription = stringResource(R.string.guide_move_group_up),
-                            enabled = index > 0
+                            enabled = row.reorderable && reorderIndex > 0
                         ) { onMoveGroup(group, -1) }
                         KBButton(
                             label = "",
                             leadingIcon = Icons.Filled.KeyboardArrowDown,
                             contentDescription = stringResource(R.string.guide_move_group_down),
-                            enabled = index < ordered.lastIndex
+                            enabled = row.reorderable && reorderIndex < reorderableCount - 1
                         ) { onMoveGroup(group, 1) }
                         KBButton(label = if (hidden) stringResource(R.string.settings_show) else stringResource(R.string.guide_hide)) {
-                            onToggle(group)
+                            if (hidden) onToggle(group)
+                            else pendingConfirm = MobileGroupsConfirm.HideGroup(group)
                         }
                     }
                 }
             }
 
+            if (groupTitles.isNotEmpty()) {
+                KBButton(
+                    label = stringResource(R.string.guide_hide_all_groups),
+                    modifier = Modifier.fillMaxWidth()
+                ) { pendingConfirm = MobileGroupsConfirm.HideAll(groupTitles.toSet()) }
+            }
             if (hiddenGroups.isNotEmpty()) {
                 KBButton(
                     label = stringResource(R.string.guide_show_all),
                     modifier = Modifier.fillMaxWidth()
-                ) { onShowAll() }
+                ) { pendingConfirm = MobileGroupsConfirm.ShowAll }
             }
             KBButton(
                 label = stringResource(R.string.action_close),
                 modifier = Modifier.fillMaxWidth()
             ) { onDismiss() }
+        }
+    }
+    pendingConfirm?.let { pending ->
+        when (pending) {
+            is MobileGroupsConfirm.HideGroup -> MobileConfirmDialog(
+                title = stringResource(R.string.guide_hide_group_title, pending.group),
+                body = stringResource(R.string.guide_removes_every_channel_in_this_group_from),
+                confirmLabel = stringResource(R.string.guide_hide),
+                onConfirm = {
+                    pendingConfirm = null
+                    onToggle(pending.group)
+                },
+                onDismiss = { pendingConfirm = null }
+            )
+            is MobileGroupsConfirm.HideAll -> MobileConfirmDialog(
+                title = stringResource(R.string.guide_hide_all_groups),
+                body = stringResource(R.string.guide_n_hidden, pending.groups.size),
+                confirmLabel = stringResource(R.string.guide_hide),
+                onConfirm = {
+                    pendingConfirm = null
+                    onHideAll(pending.groups)
+                },
+                onDismiss = { pendingConfirm = null }
+            )
+            MobileGroupsConfirm.ShowAll -> MobileConfirmDialog(
+                title = stringResource(R.string.guide_show_all),
+                body = stringResource(R.string.guide_n_hidden, hiddenGroups.size),
+                confirmLabel = stringResource(R.string.guide_show_all),
+                onConfirm = {
+                    pendingConfirm = null
+                    onShowAll()
+                },
+                onDismiss = { pendingConfirm = null }
+            )
+        }
+    }
+}
+
+/** A2: phone confirm dialog, reusing existing copy keys only. */
+@Composable
+private fun MobileConfirmDialog(
+    title: String,
+    body: String,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        KBDialogPanel(title = title) {
+            Text(
+                text = body,
+                color = KBTextLo,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            KBButton(
+                label = stringResource(R.string.action_cancel),
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onDismiss
+            )
+            KBButton(
+                label = confirmLabel,
+                danger = true,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onConfirm
+            )
         }
     }
 }
@@ -2077,8 +2295,22 @@ private fun MobileGuideSetup(
     onLoad: () -> Unit,
     onImportGuide: () -> Unit,
     onCancelGuideImport: () -> Unit = {},
+    onClear: () -> Unit = {},
+    profileKey: String = "",
     onBack: () -> Unit
 ) {
+    // A1: every field is masked by default; only the tapped one reveals, and
+    // a profile switch re-masks all.
+    var revealedField by remember(profileKey) { mutableStateOf<String?>(null) }
+    fun toggleReveal(field: String) {
+        revealedField = if (revealedField == field) null else field
+    }
+    // A2: destructive setup actions confirm first.
+    var pendingRemoveSource by remember(profileKey) {
+        mutableStateOf<PlaylistSources.Source?>(null)
+    }
+    var pendingRemoveFree by remember(profileKey) { mutableStateOf(false) }
+    var pendingClear by remember(profileKey) { mutableStateOf(false) }
     // The clock the last-good status line reports its import time in.
     val use24Hour = rememberUse24HourClock()
     Column(
@@ -2139,8 +2371,9 @@ private fun MobileGuideSetup(
                 }
                 KBButton(
                     label = stringResource(R.string.guide_remove_free_tv),
+                    danger = true,
                     modifier = Modifier.fillMaxWidth()
-                ) { onRemoveFreeLineup() }
+                ) { pendingRemoveFree = true }
                 if (freeLineupFailed && playlist == null) {
                     MobileGuideErrorLine(
                         stringResource(R.string.guide_the_free_lineup_didnt_load_check_the)
@@ -2217,7 +2450,7 @@ private fun MobileGuideSetup(
                                 )
                             }
                             KBButton(label = stringResource(R.string.action_remove), danger = true) {
-                                onRemoveSource(source)
+                                pendingRemoveSource = source
                             }
                         }
                     }
@@ -2229,6 +2462,8 @@ private fun MobileGuideSetup(
                 value = playlistUrl,
                 placeholder = stringResource(R.string.guide_https_example_com_playlist_m3u),
                 keyboardType = KeyboardType.Uri,
+                revealed = revealedField == "playlistUrl",
+                onToggleReveal = { toggleReveal("playlistUrl") },
                 onValueChange = onPlaylistUrlChanged
             )
 
@@ -2237,6 +2472,8 @@ private fun MobileGuideSetup(
                 value = playlistName,
                 placeholder = stringResource(R.string.guide_my_provider),
                 keyboardType = KeyboardType.Text,
+                revealed = revealedField == "playlistName",
+                onToggleReveal = { toggleReveal("playlistName") },
                 onValueChange = onPlaylistNameChanged
             )
 
@@ -2245,6 +2482,8 @@ private fun MobileGuideSetup(
                 value = epgUrl,
                 placeholder = stringResource(R.string.guide_https_example_com_guide_xml),
                 keyboardType = KeyboardType.Uri,
+                revealed = revealedField == "epgUrl",
+                onToggleReveal = { toggleReveal("epgUrl") },
                 onValueChange = onEpgUrlChanged
             )
 
@@ -2260,6 +2499,8 @@ private fun MobileGuideSetup(
                 placeholder = stringResource(R.string.guide_one_url_per_line),
                 keyboardType = KeyboardType.Uri,
                 multiline = true,
+                revealed = revealedField == "extraPlaylistUrls",
+                onToggleReveal = { toggleReveal("extraPlaylistUrls") },
                 onValueChange = onExtraPlaylistUrlsChanged
             )
 
@@ -2269,6 +2510,8 @@ private fun MobileGuideSetup(
                 placeholder = stringResource(R.string.guide_one_url_per_line),
                 keyboardType = KeyboardType.Uri,
                 multiline = true,
+                revealed = revealedField == "extraEpgUrls",
+                onToggleReveal = { toggleReveal("extraEpgUrls") },
                 onValueChange = onExtraEpgUrlsChanged
             )
 
@@ -2297,6 +2540,15 @@ private fun MobileGuideSetup(
                     modifier = Modifier.fillMaxWidth()
                 ) { onCancelGuideImport() }
             }
+
+            // A2/A3: phone gains CLEAR with the same contract as TV: confirm,
+            // whole-form reset, cancels in-flight load, propagates clear-all,
+            // and an 8 s undo window.
+            KBButton(
+                label = stringResource(R.string.addons_clear),
+                danger = true,
+                modifier = Modifier.fillMaxWidth()
+            ) { pendingClear = true }
 
             // F1a: the two PERSISTENT status lines live beside the button that
             // fixes them - which source last landed, and whether the background
@@ -2415,6 +2667,52 @@ private fun MobileGuideSetup(
             Spacer(modifier = Modifier.height(24.dp))
         }
     }
+
+    // A2 confirmations, inside the setup composition so they close with it.
+    pendingRemoveSource?.let { source ->
+        MobileConfirmDialog(
+            title = stringResource(R.string.action_remove),
+            body = stringResource(
+                R.string.addons_remove_body,
+                GuideRefreshStatus.sourceLabel(source.url)
+                    .ifBlank { stringResource(R.string.guide_playlist_setup_2) }
+            ),
+            confirmLabel = stringResource(R.string.action_remove),
+            onConfirm = {
+                val chosen = source
+                pendingRemoveSource = null
+                onRemoveSource(chosen)
+            },
+            onDismiss = { pendingRemoveSource = null }
+        )
+    }
+    if (pendingRemoveFree) {
+        MobileConfirmDialog(
+            title = stringResource(R.string.guide_remove_free_tv),
+            body = stringResource(R.string.addons_remove_body, FreeLineup.NAME),
+            confirmLabel = stringResource(R.string.action_remove),
+            onConfirm = {
+                pendingRemoveFree = false
+                onRemoveFreeLineup()
+            },
+            onDismiss = { pendingRemoveFree = false }
+        )
+    }
+    if (pendingClear) {
+        MobileConfirmDialog(
+            title = stringResource(R.string.addons_clear),
+            body = stringResource(
+                R.string.addons_remove_body,
+                stringResource(R.string.guide_playlist_setup_2)
+            ),
+            confirmLabel = stringResource(R.string.addons_clear),
+            onConfirm = {
+                pendingClear = false
+                onClear()
+            },
+            onDismiss = { pendingClear = false }
+        )
+    }
 }
 
 /** One labelled URL field, with the paste shortcut a phone form still wants. */
@@ -2426,7 +2724,9 @@ private fun SetupField(
     keyboardType: KeyboardType,
     onValueChange: (String) -> Unit,
     /** True for the two "one per line" list fields; single-value fields stay one line. */
-    multiline: Boolean = false
+    multiline: Boolean = false,
+    revealed: Boolean = false,
+    onToggleReveal: (() -> Unit)? = null
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
@@ -2445,9 +2745,21 @@ private fun SetupField(
                 placeholder = placeholder,
                 keyboardType = keyboardType,
                 multiline = multiline,
+                visualTransformation = secretFieldTransformation(revealed),
                 modifier = Modifier.weight(1f)
             )
             KBPasteChip(onPaste = onValueChange)
+            if (onToggleReveal != null) {
+                IconButton(onClick = onToggleReveal) {
+                    Icon(
+                        imageVector = if (revealed) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                        contentDescription = stringResource(
+                            if (revealed) R.string.guide_hide else R.string.settings_show
+                        ),
+                        tint = KBTextHi
+                    )
+                }
+            }
         }
     }
 }
@@ -2662,6 +2974,7 @@ private fun MobileHiddenChannelsDialog(
     onUnhideAll: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    var pendingUnhideAll by remember { mutableStateOf(false) }
     Dialog(onDismissRequest = onDismiss) {
         KBDialogPanel(
             title = stringResource(R.string.guide_hidden_channels),
@@ -2695,11 +3008,23 @@ private fun MobileHiddenChannelsDialog(
             KBButton(
                 label = stringResource(R.string.guide_unhide_all),
                 modifier = Modifier.fillMaxWidth()
-            ) { onUnhideAll() }
+            ) { pendingUnhideAll = true }
             KBButton(
                 label = stringResource(R.string.action_close),
                 modifier = Modifier.fillMaxWidth()
             ) { onDismiss() }
         }
+    }
+    if (pendingUnhideAll) {
+        MobileConfirmDialog(
+            title = stringResource(R.string.guide_show_all),
+            body = stringResource(R.string.guide_n_hidden, channels.size),
+            confirmLabel = stringResource(R.string.guide_show_all),
+            onConfirm = {
+                pendingUnhideAll = false
+                onUnhideAll()
+            },
+            onDismiss = { pendingUnhideAll = false }
+        )
     }
 }

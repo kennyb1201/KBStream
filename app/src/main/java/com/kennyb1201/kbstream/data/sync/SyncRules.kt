@@ -2112,6 +2112,44 @@ internal object IptvConfigRules {
      */
     fun shouldApply(remoteUpdated: Long?, localEditedAt: Long): Boolean =
         remoteUpdated == null || remoteConfigWins(remoteUpdated, localEditedAt)
+
+    /**
+     * A3: the config fields a pulled blob carries.
+     *
+     * Null means the key was ABSENT - an older payload keeps the local value.
+     * A present-but-blank scalar, or a present empty list, is a deliberate
+     * REMOVAL and must be written as blank (the device that removed a source
+     * or pressed CLEAR needs the other device to drop the credential URL and
+     * stop refreshing it).
+     */
+    data class RemoteConfig(
+        val playlistUrl: String?,
+        val playlistName: String?,
+        val epgUrl: String?,
+        val extraPlaylistUrls: List<String>?,
+        val extraEpgUrls: List<String>?
+    )
+
+    fun readConfig(payload: JsonObject): RemoteConfig {
+        fun scalar(key: String): String? =
+            if (!payload.containsKey(key)) null
+            else (payload[key] as? JsonPrimitive)?.content.orEmpty()
+
+        fun list(key: String): List<String>? =
+            if (!payload.containsKey(key)) null
+            else (payload[key] as? kotlinx.serialization.json.JsonArray)
+                ?.mapNotNull { (it as? JsonPrimitive)?.content }
+                .orEmpty()
+                .filter { it.isNotBlank() }
+
+        return RemoteConfig(
+            playlistUrl = scalar("playlist_url"),
+            playlistName = scalar("playlist_name"),
+            epgUrl = scalar("epg_url"),
+            extraPlaylistUrls = list("extra_playlist_urls"),
+            extraEpgUrls = list("extra_epg_urls")
+        )
+    }
 }
 
 /**

@@ -102,10 +102,20 @@ class FreeLineupWiringContractTest {
 
     @Test
     fun `a failure is honest and stays removable`() {
+        val install = viewModel
+            .substringAfter("fun installFreeLineup(")
+            .substringBefore("fun removeFreeLineup(")
         assertTrue(
             "the install reports its own outcome instead of assuming success",
             viewModel.contains("_freeLineupFailed.value =") &&
-                viewModel.contains("loadLineup(forceGuideRefresh = guideLineWritten) == LoadOutcome.FAILED")
+                viewModel.contains("val outcome = loadLineup(forceGuideRefresh = guideLineWritten)") &&
+                viewModel.contains("_freeLineupFailed.value = outcome == LoadOutcome.FAILED")
+        )
+        assertTrue(
+            "A6: an install completion after a profile switch writes nothing",
+            install.contains("val ownerProfileId = activeProfileId()") &&
+                install.contains("if (activeProfileId() != ownerProfileId)") &&
+                install.contains("FREE LINEUP install result dropped: profile changed")
         )
         assertTrue(
             "a failed load caches nothing, so the lineup stays MISSING",

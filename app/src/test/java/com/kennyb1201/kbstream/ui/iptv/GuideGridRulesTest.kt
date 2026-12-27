@@ -811,6 +811,32 @@ class GuideGridRulesTest {
         assertEquals("Sky · On now · 20 min left", gridDetailMeta("Sky", cell, now, use24Hour = false))
     }
 
+    @Test
+    fun `A5 manager rows keep hidden groups in order and list pinned collisions once`() {
+        val labels = listOf("Sports", "All", "News", "Sports", "")
+        assertEquals(listOf("Sports", "All", "News"), playlistGroupLabels(labels))
+        val ordered = orderedPlaylistGroupLabels(labels, listOf("News", "Sports"))
+        assertEquals(
+            "hidden groups are still in the full reorder list",
+            listOf("News", "Sports"),
+            ordered
+        )
+        assertEquals(
+            "moving keeps the hidden group in the order",
+            listOf("Sports", "News"),
+            moveGroupOrder(ordered, 0, 1)
+        )
+        val rows = buildGroupManagerRows(
+            labels = listOf("Sports", "News", "All"),
+            hiddenGroups = setOf("Sports", "All"),
+            savedOrder = listOf("News", "Sports")
+        )
+        assertEquals(listOf("News", "Sports", "All"), rows.map { it.label })
+        assertEquals(listOf(true, true, false), rows.map { it.reorderable })
+        assertTrue(isHideableGroupLabel("All", listOf("Sports", "All")))
+        assertTrue(!isHideableGroupLabel("All", listOf("Sports", "News")))
+    }
+
     private fun channel(id: String, group: String?): IptvChannelWithEpg = IptvChannelWithEpg(
         channel = IptvChannel(
             id = id,

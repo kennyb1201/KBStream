@@ -4341,34 +4341,40 @@ object PrefsPayloadApplier {
             return
         }
 
-        fun str(key: String): String =
-            (payload[key] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
-
-        val playlistUrl = str("playlist_url")
-        val playlistName = str("playlist_name")
-        val epgUrl = str("epg_url")
-        val extraEpgUrls = (payload["extra_epg_urls"] as? kotlinx.serialization.json.JsonArray)
-            ?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
-            .orEmpty()
-            .filter { it.isNotBlank() }
-        val extraPlaylistUrls = (payload["extra_playlist_urls"] as? kotlinx.serialization.json.JsonArray)
-            ?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
-            .orEmpty()
-            .filter { it.isNotBlank() }
+        // A3: read through the pure rule so absence (older payload) keeps the
+        // local value while present-but-blank is a REMOVAL. Before this, a
+        // blank scalar was skipped, so removing the main playlist / EPG URL /
+        // name on one device never removed it on its siblings, and CLEAR only
+        // propagated the extras half.
+        val remote = IptvConfigRules.readConfig(payload)
+        val beforePlaylistUrl = prefs.getString("playlist_url", "").orEmpty()
+        val beforePlaylistName = prefs.getString("playlist_name", "").orEmpty()
+        val beforeEpgUrl = prefs.getString("epg_url", "").orEmpty()
+        val beforeExtraPlaylistUrl = prefs.getString("extra_playlist_urls", "").orEmpty()
+        val beforeExtraEpgUrl = prefs.getString("extra_epg_urls", "").orEmpty()
+        val nextPlaylistUrl = remote.playlistUrl ?: beforePlaylistUrl
+        val nextPlaylistName = remote.playlistName ?: beforePlaylistName
+        val nextEpgUrl = remote.epgUrl ?: beforeEpgUrl
+        val nextExtraPlaylistUrl = remote.extraPlaylistUrls?.joinToString("\n")
+            ?: beforeExtraPlaylistUrl
+        val nextExtraEpgUrl = remote.extraEpgUrls?.joinToString("\n") ?: beforeExtraEpgUrl
 
         val editor = prefs.edit()
-        if (playlistUrl.isNotBlank()) editor.putString("playlist_url", playlistUrl)
-        if (playlistName.isNotBlank()) editor.putString("playlist_name", playlistName)
-        if (epgUrl.isNotBlank()) editor.putString("epg_url", epgUrl)
-        // Extra sources: the array replaces the local list wholesale (a
-        // device that removed a source should propagate the removal), but
-        // only when the key is present — older payloads keep local edits.
-        if (payload.containsKey("extra_playlist_urls")) {
-            editor.putString("extra_playlist_urls", extraPlaylistUrls.joinToString("\n"))
+        if (remote.playlistUrl != null) editor.putString("playlist_url", nextPlaylistUrl)
+        if (remote.playlistName != null) editor.putString("playlist_name", nextPlaylistName)
+        if (remote.epgUrl != null) editor.putString("epg_url", nextEpgUrl)
+        if (remote.extraPlaylistUrls != null) {
+            editor.putString("extra_playlist_urls", nextExtraPlaylistUrl)
         }
-        if (payload.containsKey("extra_epg_urls")) {
-            editor.putString("extra_epg_urls", extraEpgUrls.joinToString("\n"))
+        if (remote.extraEpgUrls != null) {
+            editor.putString("extra_epg_urls", nextExtraEpgUrl)
         }
+        val configChanged =
+            nextPlaylistUrl != beforePlaylistUrl ||
+                nextPlaylistName != beforePlaylistName ||
+                nextEpgUrl != beforeEpgUrl ||
+                nextExtraPlaylistUrl != beforeExtraPlaylistUrl ||
+                nextExtraEpgUrl != beforeExtraEpgUrl
         // Selection sets were merged per item above; only the remaining guide
         // reminder state is written here.
         val guideEditor = guidePrefs.edit()
@@ -4391,14 +4397,22 @@ object PrefsPayloadApplier {
         // (the same "adopt, do not echo" rule the addons blob follows).
         prefs.edit().putString(IPTV_SNAPSHOT_KEY, iptvSignature(context, profileId)).apply()
 
-        // Trigger IPTV reload if the source actually changed. The re-schedule is
-        // the on-screen profile's EPG: a sibling profile's config write waits
-        // for that profile's own activation to schedule its guide.
+        // Trigger IPTV reload / refresh scheduling when ANY part of the source
+        // config changed - including a removal that leaves the primary blank
+        // and a CLEAR that empties every source. The worker reads the same
+        // profile-scoped prefs, so a removed EPG URL is no longer in its
+        // refresh set, and schedule() cancels/keeps work from the live set.
         if (live &&
-            playlistUrl.isNotBlank() &&
-            playlistUrl != prefs.getString("playlist_applied_url", null)
+            configChanged &&
+            nextPlaylistUrl != prefs.getString("playlist_applied_url", null)
         ) {
-            prefs.edit().putString("playlist_applied_url", playlistUrl).apply()
+            prefs.edit().putString("playlist_applied_url", nextPlaylistUrl).apply()
+            runCatching {
+                com.kennyb1201.kbstream.data.iptv.EpgRefreshScheduler.schedule(context)
+            }
+        } else if (live && configChanged) {
+            // EPG/extras-only change or a same-URL CLEAR: still re-schedule,
+            // because the URL list the worker reads may have just shrunk.
             runCatching {
                 com.kennyb1201.kbstream.data.iptv.EpgRefreshScheduler.schedule(context)
             }

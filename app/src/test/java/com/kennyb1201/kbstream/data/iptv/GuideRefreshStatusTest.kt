@@ -52,8 +52,8 @@ class GuideRefreshStatusTest {
         ).lastGoodLabel(use24Hour = false)
 
         assertTrue(
-            "the source it came from, without the scheme: $label",
-            label.contains("epg.kanya.io/us/guide.xml.gz")
+            "the source it came from, host only (A1): $label",
+            label.contains("epg.kanya.io") && !label.contains("/us/")
         )
         assertTrue(
             "and when: $label",
@@ -65,16 +65,24 @@ class GuideRefreshStatusTest {
     }
 
     @Test
-    fun `a source label drops the scheme and the query`() {
-        // Xtream-style providers put the account's credentials in the query -
-        // a status line must not put them on screen.
+    fun `a source label is the host only, never credentials`() {
+        // A1: Xtream-style providers put credentials in the path or query; the
+        // host is the one safe label every setup paint reuses.
         assertEquals(
-            "host/guide.xml.gz",
+            "host",
             GuideRefreshStatus.sourceLabel("https://host/guide.xml.gz?username=a&password=b")
         )
         assertEquals(
-            "host/g.xml",
+            "host",
             GuideRefreshStatus.sourceLabel("http://user:pass@host/g.xml")
+        )
+        assertEquals(
+            "live.example",
+            GuideRefreshStatus.sourceLabel("http://live.example/live/alice/s3cret/1.ts")
+        )
+        assertEquals(
+            "",
+            GuideRefreshStatus.sourceLabel("")
         )
         assertEquals(
             "a label is capped so the date cannot be pushed off the row",

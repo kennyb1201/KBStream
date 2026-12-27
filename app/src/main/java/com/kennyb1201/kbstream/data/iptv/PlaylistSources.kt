@@ -24,7 +24,7 @@ object PlaylistSources {
      * @property url what the load path keys off - the primary's URL, or the
      * extras entry's URL.
      * @property label what the row says: the typed name when there is one,
-     * else the URL (a source with no name is still a source).
+     * else the safe host-only label (Batch A1 - never the raw credential URL).
      * @property isMain true for the primary slot, false for an extra.
      */
     data class Source(
@@ -50,7 +50,7 @@ object PlaylistSources {
             val name = playlistName.trim()
             rows += Source(
                 url = primaryUrl,
-                label = name.ifEmpty { primaryUrl },
+                label = name.ifEmpty { GuideRefreshStatus.sourceLabel(primaryUrl) },
                 isMain = true
             )
         }
@@ -61,7 +61,7 @@ object PlaylistSources {
             val name = nameOf(entry)
             rows += Source(
                 url = url,
-                label = name ?: url,
+                label = name ?: GuideRefreshStatus.sourceLabel(url),
                 isMain = false
             )
         }

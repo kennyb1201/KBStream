@@ -176,14 +176,57 @@ class PlaylistSourceRemovalWiringContractTest {
     }
 
     @Test
-    fun `CLEAR is still the whole-form reset`() {
+    fun `CLEAR is the whole-form reset, confirmed and shared by both forms`() {
         assertTrue(
             "untouched: it blanks every field at once, which is why the per-source " +
                 "Remove exists instead of the viewer using CLEAR",
-            tvGuide.contains("viewModel.onPlaylistUrlChanged(\"\")") &&
-                tvGuide.contains("viewModel.onExtraPlaylistUrlsChanged(\"\")") &&
-                tvGuide.contains("viewModel.onExtraEpgUrlsChanged(\"\")")
+            viewModel.contains("fun clearAll()")
         )
+        assertTrue(
+            "both forms route CLEAR to the same whole-form reset",
+            tvGuide.contains("viewModel.clearAll()") &&
+                mobileGuide.contains("viewModel.clearAll()")
+        )
+        assertTrue(
+            "phone gains CLEAR with the same existing label",
+            mobileGuide.contains("R.string.addons_clear")
+        )
+        assertTrue(
+            "CLEAR cancels in-flight load/restore/refresh and drops the painted lineup",
+            viewModel.substringAfter("fun clearAll()")
+                .substringBefore("private fun forgetPlaylistRows(")
+                .let { clear ->
+                    clear.contains("loadJob?.cancel()") &&
+                        clear.contains("restoreJob?.cancel()") &&
+                        clear.contains("_playlist.value = null") &&
+                        clear.contains("_error.value = null") &&
+                        clear.contains("_guideError.value = null")
+                }
+        )
+    }
+
+    @Test
+    fun `destructive setup actions confirm first and offer an 8 s undo`() {
+        assertTrue(
+            "the undo window is named",
+            viewModel.contains("WINDOW_MS = 8_000L") ||
+                read("com/kennyb1201/kbstream/data/iptv/IptvUndoRules.kt")
+                    .contains("WINDOW_MS = 8_000L")
+        )
+        assertTrue(
+            "the view model exposes pendingUndo and undoLastAction",
+            viewModel.contains("val pendingUndo: StateFlow<PendingSetupUndo?>") &&
+                viewModel.contains("fun undoLastAction()")
+        )
+        listOf("the TV form" to tvGuide, "the phone form" to mobileGuide).forEach { (form, src) ->
+            val dialog = src.contains("GuideConfirmDialog(") || src.contains("MobileConfirmDialog(")
+            assertTrue(
+                "$form confirms remove/free/clear and renders UNDO",
+                src.contains("addons_remove_body") &&
+                    src.contains("R.string.app_undo") &&
+                    dialog
+            )
+        }
     }
 
     private fun read(relative: String): String {

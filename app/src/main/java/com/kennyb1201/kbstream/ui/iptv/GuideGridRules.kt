@@ -1460,6 +1460,58 @@ internal fun mergeWindowPrograms(
 internal fun reorderableGroupLabels(labels: List<String>): List<String> =
     labels.filterNot { it in GRID_PINNED_GROUPS }
 
+/** One row of the TV/phone group manager. */
+internal data class GroupManagerRow(
+    val label: String,
+    val reorderable: Boolean
+)
+
+/** Trimmed, non-blank, distinct playlist group titles in encounter order. */
+internal fun playlistGroupLabels(labels: List<String>): List<String> =
+    labels.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+
+/**
+ * A5: the full playlist group order used by reorder, hidden groups included.
+ *
+ * Before this, moving a group used only the visible `groups` list, so a hidden
+ * group was absent from the "whole order" rewrite and its place was lost (or
+ * the move of a visible neighbour silently rewrote the order without it).
+ * Pinned collision labels (a playlist group literally named All/Recent/
+ * Favorites) are not reorderable; they are listed by [buildGroupManagerRows].
+ */
+internal fun orderedPlaylistGroupLabels(
+    labels: List<String>,
+    savedOrder: List<String>
+): List<String> {
+    val reorderable = playlistGroupLabels(labels).filterNot { it in GRID_PINNED_GROUPS }
+    val ordered = applyGroupOrder(reorderable, savedOrder).filter { it in reorderable }
+    return ordered
+}
+
+/**
+ * A5: rows the group manager lists - full playlist groups (hidden included)
+ * in guide order, plus pinned-label collisions with a non-reorderable row so
+ * a hidden collision label can always be unhidden without Show All.
+ */
+internal fun buildGroupManagerRows(
+    labels: List<String>,
+    hiddenGroups: Set<String>,
+    savedOrder: List<String>
+): List<GroupManagerRow> {
+    val all = playlistGroupLabels(labels + hiddenGroups.toList())
+    val reorderable = applyGroupOrder(
+        all.filterNot { it in GRID_PINNED_GROUPS },
+        savedOrder
+    )
+    val collisions = all.filter { it in GRID_PINNED_GROUPS }
+    return reorderable.map { GroupManagerRow(it, reorderable = true) } +
+        collisions.map { GroupManagerRow(it, reorderable = false) }
+}
+
+/** A5: a pinned label may only be hidden when a playlist group actually has it. */
+internal fun isHideableGroupLabel(label: String, playlistGroups: List<String>): Boolean =
+    label !in GRID_PINNED_GROUPS || label in playlistGroups
+
 /**
  * [labels] with the group at [index] moved one slot in [direction].
  *

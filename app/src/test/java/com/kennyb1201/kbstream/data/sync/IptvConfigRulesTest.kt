@@ -137,4 +137,28 @@ class IptvConfigRulesTest {
     fun `a blob from a build that predates the stamp is still applied`() {
         assertTrue(IptvConfigRules.shouldApply(remoteUpdated = null, localEditedAt = 7L))
     }
+
+    @Test
+    fun `A3 absent keys keep local values and present blanks remove them`() {
+        val older = kotlinx.serialization.json.Json.parseToJsonElement(
+            "{\"playlist_url\":\"https://a.example/x.m3u\"}"
+        ).let { it as kotlinx.serialization.json.JsonObject }
+        val olderRead = IptvConfigRules.readConfig(older)
+        assertEquals("https://a.example/x.m3u", olderRead.playlistUrl)
+        assertEquals(null, olderRead.playlistName)
+        assertEquals(null, olderRead.epgUrl)
+        assertEquals(null, olderRead.extraPlaylistUrls)
+        assertEquals(null, olderRead.extraEpgUrls)
+
+        val cleared = kotlinx.serialization.json.Json.parseToJsonElement(
+            "{\"playlist_url\":\"\",\"playlist_name\":\"\",\"epg_url\":\"\"," +
+                "\"extra_playlist_urls\":[],\"extra_epg_urls\":[]}"
+        ).let { it as kotlinx.serialization.json.JsonObject }
+        val clearedRead = IptvConfigRules.readConfig(cleared)
+        assertEquals("", clearedRead.playlistUrl)
+        assertEquals("", clearedRead.playlistName)
+        assertEquals("", clearedRead.epgUrl)
+        assertEquals(emptyList<String>(), clearedRead.extraPlaylistUrls)
+        assertEquals(emptyList<String>(), clearedRead.extraEpgUrls)
+    }
 }
