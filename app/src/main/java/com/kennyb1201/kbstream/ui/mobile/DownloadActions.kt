@@ -181,7 +181,7 @@ internal fun downloadPress(
     // SourcePicker Batch B: the menu is omitted on kids, and this second gate
     // catches a profile switch between opening the menu and pressing a row.
     if (ProfileManager.activeProfile.value?.kidsMaxAge != null) {
-        showPillToast(context.applicationContext, context.getString(R.string.detail_kids_blocked))
+        showPillToast(context.applicationContext, context.getString(R.string.streams_kids_download_blocked))
         return
     }
     val retrying = record?.state == DownloadState.FAILED

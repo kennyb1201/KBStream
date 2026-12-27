@@ -8830,7 +8830,7 @@ fun HomeScreen(
                             if (failedAddons.isNotEmpty()) {
                                 item(key = "failed_addons", contentType = "status") {
                                     KBStatusMessage(
-                                        message = failedAddonsMessage(failedAddons),
+                                        message = failedAddonsMessage(failedAddons, context = LocalContext.current),
                                         modifier = Modifier.padding(horizontal = 24.dp)
                                     )
                                 }

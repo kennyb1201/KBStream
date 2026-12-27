@@ -1,10 +1,13 @@
 package com.kennyb1201.kbstream.ui.player
 
 import android.util.Log
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.addon.StreamBehaviorHints
 import com.kennyb1201.kbstream.data.addon.StreamDrm
 import com.kennyb1201.kbstream.data.addon.StreamProxyHeaders
+import com.kennyb1201.kbstream.data.reporting.Redaction
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.domain.streamengine.StreamKey
 import java.util.IdentityHashMap
 import org.json.JSONArray
@@ -27,14 +30,19 @@ import org.json.JSONObject
  * is file-private to that activity; the two must produce the same string, and
  * the shape below is that one verbatim.
  */
-internal fun Stream.sourceLabel(): String = listOfNotNull(
-    name?.takeIf { it.isNotBlank() },
-    title?.takeIf { it.isNotBlank() },
-    description?.takeIf { it.isNotBlank() }
-).distinct().joinToString(" • ").ifBlank {
-    url?.substringAfterLast('/').orEmpty().substringBefore('?').takeIf { it.isNotBlank() }
-        ?: "Current source"
+internal fun currentSourceFallback(): String {
+    val context = AppLanguage.configuredContext() ?: return "Current source"
+    return AppLanguage.localizedContext(context).getString(R.string.player_current_source)
 }
+
+internal fun Stream.sourceLabel(): String = listOfNotNull(
+    name?.let { Redaction.label(it) },
+    title?.let { Redaction.label(it) },
+    description?.let { Redaction.label(it) }
+).filter { it.isNotBlank() && it != Redaction.MASK }
+    .distinct()
+    .joinToString(" • ")
+    .ifBlank { currentSourceFallback() }
 
 /**
  * The file name this stream is named by, as the episode-scheme detector reads
@@ -72,7 +80,7 @@ internal fun currentSourceStream(
     audioUrl: String?,
     label: String? = null
 ): Stream = Stream(
-    name = label?.takeIf { it.isNotBlank() } ?: "Current source",
+    name = label?.let { Redaction.label(it) }?.takeIf { it.isNotBlank() } ?: currentSourceFallback(),
     title = null,
     url = url,
     audioUrl = audioUrl

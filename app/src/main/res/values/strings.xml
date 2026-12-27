@@ -3730,4 +3730,81 @@
     <string name="settings_guide_refresh_metered_desc">Allow playlist and guide downloads while on a metered connection. Off, they wait for Wi-Fi.</string>
     <string name="settings_app_update_metered">App updates on metered networks</string>
     <string name="settings_app_update_metered_desc">Allow app update downloads while on a metered connection. Off, updates wait for Wi-Fi.</string>
+    <!-- SourcePicker Batch H: shared picker copy, en/es/de/ja same commit. -->
+    <plurals name="streams_sources_found">
+        <item quantity="one">%1$s source found</item>
+        <item quantity="other">%1$s sources found</item>
+    </plurals>
+    <plurals name="streams_sources_so_far">
+        <item quantity="one">%1$s source so far</item>
+        <item quantity="other">%1$s sources so far</item>
+    </plurals>
+    <plurals name="streams_sources_count">
+        <item quantity="one">%1$s source</item>
+        <item quantity="other">%1$s sources</item>
+    </plurals>
+    <plurals name="streams_hidden_type_guard">
+        <item quantity="one">%1$s source was hidden because it did not match this title.</item>
+        <item quantity="other">%1$s sources were hidden because they did not match this title.</item>
+    </plurals>
+    <plurals name="streams_cached_only_hidden">
+        <item quantity="one">No cached sources. Cached sources only is hiding %1$s source your TorBox account does not hold yet - turn it off in Settings to see them.</item>
+        <item quantity="other">No cached sources. Cached sources only is hiding %1$s sources your TorBox account does not hold yet - turn it off in Settings to see them.</item>
+    </plurals>
+    <string name="streams_count_detail">%1$s of %2$s shown · %3$s hidden</string>
+    <string name="streams_filter_shown_total">%1$s / %2$s</string>
+    <string name="streams_tab_sum">%1$s across tabs · %2$s unique · duplicates merged</string>
+    <string name="streams_tab_label">%1$s · %2$s</string>
+    <string name="streams_autoplay_starts_here">Autoplay starts here</string>
+    <string name="streams_last_picked">Last picked</string>
+    <string name="streams_quality_uhd">2160p</string>
+    <string name="streams_quality_fhd">1080p</string>
+    <string name="streams_quality_hd">720p</string>
+    <string name="streams_quality_sd">480p</string>
+    <string name="streams_sort_seeders">Seeders</string>
+    <string name="streams_language_other">Other</string>
+    <string name="streams_empty_mismatch_numbering">Sources were hidden because they did not match this episode, or this show\'s saved episode numbering is wrong.</string>
+    <string name="streams_empty_cached_key_missing">Cached sources only is on, but no TorBox key is set, so nothing can be checked. Add a key in Settings, or turn the setting off.</string>
+    <string name="streams_empty_provider_hint">Try another add-on or check that the provider is online.</string>
+    <string name="streams_file_says">The file says %1$s</string>
+    <string name="streams_covers_episode">Covers S%1$sE%2$s</string>
+    <string name="streams_covers_range">Covers S%1$sE%2$s–S%3$sE%4$s</string>
+    <string name="streams_episode_short">S%1$s · E%2$s</string>
+    <string name="streams_wrong_episode_notice">None of these sources holds S%1$sE%2$s - each says it holds a different episode of this season.</string>
+    <string name="streams_ceiling_notice">Every source for this %1$s is above your %2$s auto-play ceiling, so none was started. Pick one below, or raise Maximum auto-play quality in Settings.</string>
+    <string name="streams_ceiling_subject_title">title</string>
+    <string name="streams_ceiling_subject_episode">episode</string>
+    <string name="streams_failed_addons_one">%1$s didn\'t answer - its rows are missing from %2$s.</string>
+    <string name="streams_failed_addons_many">%1$s didn\'t answer - their rows are missing from %2$s.</string>
+    <string name="streams_failed_addons_pair">%1$s and %2$s</string>
+    <string name="streams_failed_addons_separator">", "</string>
+    <string name="streams_surface_this_list">this list</string>
+    <string name="streams_surface_home">Home</string>
+    <string name="streams_kids_link_blocked">Links aren\'t available on this profile.</string>
+    <string name="streams_kids_download_blocked">Downloads aren\'t available on this profile.</string>
+    <string name="streams_menu_details">Details</string>
+    <string name="streams_menu_copy_link">Copy link</string>
+    <string name="streams_menu_mark_dead">Mark as dead</string>
+    <string name="streams_torbox_cloud_offer">Show TorBox cloud file</string>
+    <string name="streams_torbox_cloud_row">TorBox Cloud</string>
+    <string name="streams_audio_no_english">This source has no English audio (%1$s)</string>
+    <string name="streams_audio_no_tagged">no tagged audio</string>
+    <string name="streams_audio_only_one">%1$s only</string>
+    <string name="streams_audio_only_two">%1$s and %2$s only</string>
+    <string name="streams_audio_only_many">%1$s only</string>
+    <string name="streams_runtime_hm">%1$dh %2$dm</string>
+    <string name="streams_runtime_h">%1$dh</string>
+    <string name="streams_runtime_m">%1$dm</string>
+    <string name="streams_no_app_can_open">No app can open this source</string>
+    <string name="streams_seeders_badge">%1$s seeders</string>
+    <string name="streams_filter_cached">Cached</string>
+    <string name="streams_sort_default">Default order</string>
+    <string name="streams_sort_quality">Resolution</string>
+    <string name="streams_sort_size">Size</string>
+    <string name="streams_sort_name">A-Z</string>
+    <string name="streams_size_small">Small</string>
+    <string name="streams_size_large">Large</string>
+    <string name="streams_stream_details_unavailable">Stream details unavailable</string>
+    <string name="streams_declared_episode">S%1$sE%2$s</string>
+    <string name="streams_declared_episode_only">E%1$s</string>
 </resources>

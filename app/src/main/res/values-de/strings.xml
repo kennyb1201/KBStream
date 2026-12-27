@@ -3525,4 +3525,81 @@
     <string name="settings_guide_refresh_metered_desc">Erlaubt das Herunterladen von Playlists und Guides in einer getakteten Verbindung. Ausgeschaltet warten sie auf WLAN.</string>
     <string name="settings_app_update_metered">App-Updates in getakteten Netzwerken</string>
     <string name="settings_app_update_metered_desc">Erlaubt das Herunterladen von App-Updates in einer getakteten Verbindung. Ausgeschaltet warten sie auf WLAN.</string>
+    <!-- SourcePicker Batch H: shared picker copy, en/es/de/ja same commit. -->
+    <plurals name="streams_sources_found">
+        <item quantity="one">%1$s Quelle gefunden</item>
+        <item quantity="other">%1$s Quellen gefunden</item>
+    </plurals>
+    <plurals name="streams_sources_so_far">
+        <item quantity="one">%1$s Quelle bisher</item>
+        <item quantity="other">%1$s Quellen bisher</item>
+    </plurals>
+    <plurals name="streams_sources_count">
+        <item quantity="one">%1$s Quelle</item>
+        <item quantity="other">%1$s Quellen</item>
+    </plurals>
+    <plurals name="streams_hidden_type_guard">
+        <item quantity="one">%1$s Quelle wurde ausgeblendet, weil sie nicht zu diesem Titel passte.</item>
+        <item quantity="other">%1$s Quellen wurden ausgeblendet, weil sie nicht zu diesem Titel passten.</item>
+    </plurals>
+    <plurals name="streams_cached_only_hidden">
+        <item quantity="one">Keine Quellen im Cache. „Nur Cache-Quellen“ blendet %1$s Quelle aus, die dein TorBox-Konto noch nicht enthält – schalte es in den Einstellungen aus, um sie zu sehen.</item>
+        <item quantity="other">Keine Quellen im Cache. „Nur Cache-Quellen“ blendet %1$s Quellen aus, die dein TorBox-Konto noch nicht enthält – schalte es in den Einstellungen aus, um sie zu sehen.</item>
+    </plurals>
+    <string name="streams_count_detail">%1$s von %2$s angezeigt · %3$s ausgeblendet</string>
+    <string name="streams_filter_shown_total">%1$s / %2$s</string>
+    <string name="streams_tab_sum">%1$s in Tabs · %2$s eindeutig · Duplikate zusammengeführt</string>
+    <string name="streams_tab_label">%1$s · %2$s</string>
+    <string name="streams_autoplay_starts_here">Autoplay beginnt hier</string>
+    <string name="streams_last_picked">Zuletzt gewählt</string>
+    <string name="streams_quality_uhd">2160p</string>
+    <string name="streams_quality_fhd">1080p</string>
+    <string name="streams_quality_hd">720p</string>
+    <string name="streams_quality_sd">480p</string>
+    <string name="streams_sort_seeders">Seeders</string>
+    <string name="streams_language_other">Andere</string>
+    <string name="streams_empty_mismatch_numbering">Quellen wurden ausgeblendet, weil sie nicht zu dieser Folge passten, oder die gespeicherte Folgennummerierung dieser Serie ist falsch.</string>
+    <string name="streams_empty_cached_key_missing">„Nur Cache-Quellen“ ist an, aber es ist kein TorBox-Schlüssel gesetzt, daher kann nichts geprüft werden. Füge einen Schlüssel in den Einstellungen hinzu oder schalte die Option aus.</string>
+    <string name="streams_empty_provider_hint">Versuche ein anderes Add-on oder prüfe, ob der Anbieter online ist.</string>
+    <string name="streams_file_says">Die Datei sagt %1$s</string>
+    <string name="streams_covers_episode">Deckt S%1$sE%2$s ab</string>
+    <string name="streams_covers_range">Deckt S%1$sE%2$s–S%3$sE%4$s ab</string>
+    <string name="streams_episode_short">S%1$s · E%2$s</string>
+    <string name="streams_wrong_episode_notice">Keine dieser Quellen enthält S%1$sE%2$s – jede sagt, sie enthalte eine andere Folge dieser Staffel.</string>
+    <string name="streams_ceiling_notice">Jede Quelle für diesen %1$s liegt über deiner Autoplay-Grenze (%2$s), daher wurde keine gestartet. Wähle unten eine aus oder erhöhe die maximale Autoplay-Qualität in den Einstellungen.</string>
+    <string name="streams_ceiling_subject_title">Titel</string>
+    <string name="streams_ceiling_subject_episode">Folge</string>
+    <string name="streams_failed_addons_one">%1$s hat nicht geantwortet – seine Zeilen fehlen in %2$s.</string>
+    <string name="streams_failed_addons_many">%1$s haben nicht geantwortet – ihre Zeilen fehlen in %2$s.</string>
+    <string name="streams_failed_addons_pair">%1$s und %2$s</string>
+    <string name="streams_failed_addons_separator">", "</string>
+    <string name="streams_surface_this_list">diese Liste</string>
+    <string name="streams_surface_home">Start</string>
+    <string name="streams_kids_link_blocked">Links sind in diesem Profil nicht verfügbar.</string>
+    <string name="streams_kids_download_blocked">Downloads sind in diesem Profil nicht verfügbar.</string>
+    <string name="streams_menu_details">Details</string>
+    <string name="streams_menu_copy_link">Link kopieren</string>
+    <string name="streams_menu_mark_dead">Als tot markieren</string>
+    <string name="streams_torbox_cloud_offer">TorBox-Clouddatei anzeigen</string>
+    <string name="streams_torbox_cloud_row">TorBox Cloud</string>
+    <string name="streams_audio_no_english">Diese Quelle hat kein englisches Audio (%1$s)</string>
+    <string name="streams_audio_no_tagged">kein markiertes Audio</string>
+    <string name="streams_audio_only_one">nur %1$s</string>
+    <string name="streams_audio_only_two">nur %1$s und %2$s</string>
+    <string name="streams_audio_only_many">nur %1$s</string>
+    <string name="streams_runtime_hm">%1$d Std. %2$d Min.</string>
+    <string name="streams_runtime_h">%1$d Std.</string>
+    <string name="streams_runtime_m">%1$d Min.</string>
+    <string name="streams_no_app_can_open">Keine App kann diese Quelle öffnen</string>
+    <string name="streams_seeders_badge">%1$s Seeders</string>
+    <string name="streams_filter_cached">Im Cache</string>
+    <string name="streams_sort_default">Standardreihenfolge</string>
+    <string name="streams_sort_quality">Auflösung</string>
+    <string name="streams_sort_size">Größe</string>
+    <string name="streams_sort_name">A-Z</string>
+    <string name="streams_size_small">Klein</string>
+    <string name="streams_size_large">Groß</string>
+    <string name="streams_stream_details_unavailable">Stream-Details nicht verfügbar</string>
+    <string name="streams_declared_episode">S%1$sE%2$s</string>
+    <string name="streams_declared_episode_only">E%1$s</string>
 </resources>

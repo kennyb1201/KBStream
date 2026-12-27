@@ -95,6 +95,12 @@ import com.kennyb1201.kbstream.ui.components.touch.MobileFilterChip
 import com.kennyb1201.kbstream.ui.components.touch.PosterContextMenu
 import com.kennyb1201.kbstream.ui.components.touch.KBCard
 import com.kennyb1201.kbstream.ui.streams.PickerReturnState
+import com.kennyb1201.kbstream.ui.streams.bidiIsolate
+import com.kennyb1201.kbstream.ui.streams.pickerCount
+import com.kennyb1201.kbstream.ui.streams.pickerDeclaredLabel
+import com.kennyb1201.kbstream.ui.streams.pickerLanguageName
+import com.kennyb1201.kbstream.ui.streams.pickerLocalizedContext
+import com.kennyb1201.kbstream.ui.streams.pickerPaddedNumber
 import com.kennyb1201.kbstream.ui.streams.SourcePickerFocusRules
 import com.kennyb1201.kbstream.ui.streams.SourcePickerReturnMemory
 import com.kennyb1201.kbstream.ui.streams.StreamItemKeys
@@ -538,29 +544,45 @@ fun StreamsScreenMobile(
         // The count follows the list on screen: on a tab it counts that add-on's
         // rows, not All's - the merged count read as a miscount of the rows
         // below it.
+        val localizedContext = pickerLocalizedContext(context)
         var sourceLabel = when {
-            isLoading -> if (visibleStreams.isNotEmpty()) "${visibleStreams.size} so far" else "Finding sources"
-            visibleStreams.isNotEmpty() -> "${visibleStreams.size} sources found"
+            isLoading -> if (visibleStreams.isNotEmpty()) {
+                localizedContext.resources.getQuantityString(
+                    R.plurals.streams_sources_so_far,
+                    visibleStreams.size,
+                    pickerCount(context, visibleStreams.size)
+                )
+            } else {
+                localizedContext.getString(R.string.app_finding_sources)
+            }
+            visibleStreams.isNotEmpty() -> localizedContext.resources.getQuantityString(
+                R.plurals.streams_sources_found,
+                visibleStreams.size,
+                pickerCount(context, visibleStreams.size)
+            )
             // SourcePicker Batch C5: a playable cloud file is not "no sources".
             cloudOffer -> TorBoxCloudPicker.OFFER_LABEL
-            else -> "No sources found"
+            else -> localizedContext.getString(R.string.app_no_sources_found)
         }
         val hiddenCount = (tabStreams.size - visibleStreams.size).coerceAtLeast(0) +
             sourceOverflow + droppedByRanker + cachedOnly.hidden
         if (!isLoading && visibleStreams.isNotEmpty()) {
-            SourcePickerDerived.countDetail(visibleStreams.size, hiddenCount)?.let { detail ->
+            SourcePickerDerived.countDetail(visibleStreams.size, hiddenCount, context)?.let { detail ->
                 sourceLabel = "$sourceLabel \u00b7 $detail"
             }
         }
 
         // The one case where auto-play deliberately starts nothing.
-        val mismatchNotice = remember(streams, season, episode, matchContext) {
+        val mismatchNotice = remember(streams, season, episode, matchContext, localizedContext) {
             if (
                 season != null && episode != null &&
                 EpisodeMatch.onlyOtherEpisodes(streams, season, episode, matchContext)
             ) {
-                "None of these sources holds S%02dE%02d - each says it holds a "
-                    .format(season, episode) + "different episode of this season."
+                localizedContext.getString(
+                    R.string.streams_wrong_episode_notice,
+                    pickerPaddedNumber(context, season),
+                    pickerPaddedNumber(context, episode)
+                )
             } else {
                 null
             }
@@ -570,14 +592,15 @@ fun StreamsScreenMobile(
         // taller than the viewer's auto-play ceiling (see AutoPlayQuality), so
         // the list opens instead of the player. The same words the TV picker
         // uses, from the same rule.
-        val ceilingNotice = remember(streams, season, episode, matchContext) {
+        val ceilingNotice = remember(streams, season, episode, matchContext, localizedContext) {
             AutoPlayQuality.ceilingNotice(
                 streams = streams,
                 season = season,
                 episode = episode,
                 runtimeMinutes = runtimeMinutes,
                 cap = AppPreferences.getEffectiveAutoPlayQuality(context),
-                context = matchContext
+                context = matchContext,
+                uiContext = context
             )
         }
 
@@ -684,7 +707,11 @@ fun StreamsScreenMobile(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = failedAddonsMessage(addonFailures, surface = "this list"),
+                            text = failedAddonsMessage(addonFailures,
+                                surface = localizedContext.getString(R.string.streams_surface_this_list),
+                                context = context,
+                                localizedSurface = localizedContext.getString(R.string.streams_surface_this_list)
+                            ),
                             color = KBTextLo,
                             style = MaterialTheme.typography.bodyMedium
                         )
@@ -743,7 +770,11 @@ fun StreamsScreenMobile(
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             item(key = "all") {
                                 MobileAddonChip(
-                                    label = "${stringResource(R.string.app_all)} \u00b7 ${streams.size}",
+                                    label = localizedContext.getString(
+                                        R.string.streams_tab_label,
+                                        localizedContext.getString(R.string.app_all),
+                                        pickerCount(context, streams.size)
+                                    ),
                                     selected = selectedAddonIndex < 0,
                                     onClick = { selectedAddonName = null }
                                 )
@@ -753,12 +784,18 @@ fun StreamsScreenMobile(
                                 key = { index, group -> "addon:" + index + ":" + group.addonName }
                             ) { index, group ->
                                 MobileAddonChip(
-                                    label = "${if (kidsProfile) {
-                                        KidsStreamSanitizer.safeLabel(group.addonName, true)
-                                            ?: addonTabFallback
-                                    } else {
-                                        group.addonName
-                                    }} \u00b7 ${group.streams.size}",
+                                    label = localizedContext.getString(
+                                        R.string.streams_tab_label,
+                                        bidiIsolate(
+                                            if (kidsProfile) {
+                                                KidsStreamSanitizer.safeLabel(group.addonName, true)
+                                                    ?: addonTabFallback
+                                            } else {
+                                                group.addonName
+                                            }
+                                        ),
+                                        pickerCount(context, group.streams.size)
+                                    ),
                                     selected = selectedAddonIndex == index,
                                     onClick = { selectedAddonName = group.addonName }
                                 )
@@ -773,7 +810,11 @@ fun StreamsScreenMobile(
             if (addonGroups.size > 1 && phoneTabSum > streams.size) {
                 item(key = "tab-sum") {
                     Text(
-                        text = "$phoneTabSum across tabs \u00b7 ${streams.size} unique \u00b7 duplicates merged",
+                        text = localizedContext.getString(
+                            R.string.streams_tab_sum,
+                            pickerCount(context, phoneTabSum),
+                            pickerCount(context, streams.size)
+                        ),
                         color = KBTextLo,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp)
@@ -801,7 +842,7 @@ fun StreamsScreenMobile(
             if (cloudOffer) {
                 item(key = "torbox-cloud-offer") {
                     KBButton(
-                        label = TorBoxCloudPicker.OFFER_LABEL.uppercase(),
+                        label = TorBoxCloudPicker.OFFER_LABEL,
                         modifier = Modifier.padding(
                             start = 16.dp,
                             end = 16.dp,
@@ -833,26 +874,29 @@ fun StreamsScreenMobile(
                     // applies.
                     val emptyMessage = when {
                         schemeResetOffer != null ->
-                            "Sources were hidden because they did not match this episode, or " +
-                                "this show's saved episode numbering is wrong."
+                            localizedContext.getString(R.string.streams_empty_mismatch_numbering)
 
                         droppedByTypeGuard > 0 ->
-                            "$droppedByTypeGuard source(s) were hidden because they did not " +
-                                "match this title."
+                            localizedContext.resources.getQuantityString(
+                                R.plurals.streams_hidden_type_guard,
+                                droppedByTypeGuard,
+                                pickerCount(context, droppedByTypeGuard)
+                            )
 
                         // The Cached-only filter emptied the list: a setting the
                         // viewer can act on, named as such rather than the
                         // generic provider hint (spec F4).
                         cachedOnly.hidden > 0 ->
-                            "No cached sources. Cached sources only is hiding " +
-                                "${cachedOnly.hidden} source(s) your TorBox account does not " +
-                                "hold yet - turn it off in Settings to see them."
+                            localizedContext.resources.getQuantityString(
+                                R.plurals.streams_cached_only_hidden,
+                                cachedOnly.hidden,
+                                pickerCount(context, cachedOnly.hidden)
+                            )
 
                         cachedOnly.keyMissing ->
-                            "Cached sources only is on, but no TorBox key is set, so nothing " +
-                                "can be checked. Add a key in Settings, or turn the setting off."
+                            localizedContext.getString(R.string.streams_empty_cached_key_missing)
 
-                        else -> "Try another add-on or check that the provider is online."
+                        else -> localizedContext.getString(R.string.streams_empty_provider_hint)
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         MobileStreamsHeroState(
@@ -975,7 +1019,8 @@ fun StreamsScreenMobile(
                                 stream,
                                 season,
                                 episode,
-                                matchContext
+                                matchContext,
+                                context
                             ),
                             addonLabel = SourcePickerDerived.addonLabel(
                                 stream,
@@ -1162,15 +1207,16 @@ private fun declaredLabelFor(
     stream: Stream,
     season: Int?,
     episode: Int?,
-    context: EpisodeMatch.Context
+    context: EpisodeMatch.Context,
+    uiContext: android.content.Context
 ): String? {
     if (season == null || episode == null) return null
     EpisodeMatch.equivalence(stream, season, episode, context)?.let { equivalence ->
-        return EpisodeMatch.coversLabel(equivalence, season)
+        return EpisodeMatch.coversLabel(equivalence, season, uiContext)
     }
-    val declared = EpisodeMatch.declaredLabel(stream) ?: return null
+    val declared = pickerDeclaredLabel(uiContext, stream) ?: return null
     return if (EpisodeMatch.isOtherEpisode(stream, season, episode, context)) {
-        "The file says $declared"
+        pickerLocalizedContext(uiContext).getString(R.string.streams_file_says, declared)
     } else {
         null
     }
@@ -1317,7 +1363,7 @@ private fun MobileStreamsHeader(
                     text = buildString {
                         append(label)
                         episodeTitle?.let { append(" · $it") }
-                        runtimeMinutes?.let { append(" · ${formatRuntimeMinutes(it)}") }
+                        runtimeMinutes?.let { append(" · ${formatRuntimeMinutes(context, it)}") }
                     },
                     color = KBAccent,
                     style = MaterialTheme.typography.titleSmall,
@@ -1347,7 +1393,7 @@ private fun MobileStreamsHeader(
                     sourceLabel
                 } else {
                     listOfNotNull(
-                        runtimeMinutes?.let(::formatRuntimeMinutes),
+                        runtimeMinutes?.let { formatRuntimeMinutes(context, it) },
                         sourceLabel
                     ).joinToString(" · ")
                 },
@@ -1374,25 +1420,26 @@ private fun MobileStreamFilterBar(
     shown: Int,
     total: Int
 ) {
-    val allLabel = stringResource(R.string.app_all)
-    val cachedLabel = stringResource(R.string.settings_cached_sources_only)
-    val resolutionLabel = stringResource(R.string.player_info_label_resolution)
-    val languageLabel = stringResource(R.string.player_info_label_language)
-    val sizeLabel = stringResource(R.string.player_sub_size)
-    val sortPrefix = stringResource(R.string.settings_sort_label, "")
-    val searchHint = stringResource(R.string.settings_search_files)
-    val clearLabel = stringResource(R.string.app_clear)
-    val defaultSortLabel = stringResource(R.string.drilldown_tools_sort_default)
-    val smallLabel = stringResource(R.string.player_sub_small)
-    val largeLabel = stringResource(R.string.player_sub_large)
-    val preferredLabel = com.kennyb1201.kbstream.data.settings.AppLanguage
-        .filterLanguageName(preferredLanguage)
+    val context = LocalContext.current
+    val localized = pickerLocalizedContext(context)
+    val allLabel = localized.getString(R.string.app_all)
+    val cachedLabel = localized.getString(R.string.settings_cached_sources_only)
+    val resolutionLabel = localized.getString(R.string.player_info_label_resolution)
+    val languageLabel = localized.getString(R.string.player_info_label_language)
+    val sizeLabel = localized.getString(R.string.player_sub_size)
+    val sortPrefix = localized.getString(R.string.settings_sort_label, "")
+    val searchHint = localized.getString(R.string.settings_search_files)
+    val clearLabel = localized.getString(R.string.app_clear)
+    val defaultSortLabel = localized.getString(R.string.streams_sort_default)
+    val smallLabel = localized.getString(R.string.streams_size_small)
+    val largeLabel = localized.getString(R.string.streams_size_large)
+    val preferredLabel = pickerLanguageName(context, preferredLanguage)
     val sortValue = when (state.sort) {
         PickerSortFilter.RANKED -> defaultSortLabel
         PickerSortFilter.QUALITY -> resolutionLabel
         PickerSortFilter.SIZE -> sizeLabel
-        PickerSortFilter.SEEDERS -> "Seeders"
-        PickerSortFilter.NAME -> "A-Z"
+        PickerSortFilter.SEEDERS -> localized.getString(R.string.streams_sort_seeders)
+        PickerSortFilter.NAME -> localized.getString(R.string.streams_sort_name)
     }
     val sizeValue = when (state.size) {
         PickerSizeFilter.ALL -> allLabel
@@ -1402,7 +1449,7 @@ private fun MobileStreamFilterBar(
     val languageValue = when (state.language) {
         PickerLanguageFilter.ALL -> allLabel
         PickerLanguageFilter.PREFERRED -> preferredLabel
-        PickerLanguageFilter.OTHER -> "Other"
+        PickerLanguageFilter.OTHER -> localized.getString(R.string.streams_language_other)
     }
     Column(
         modifier = Modifier
@@ -1442,7 +1489,8 @@ private fun MobileStreamFilterBar(
         ) {
             MobileFilterChip(
                 label = "$resolutionLabel: ${
-                    if (state.quality == PickerQualityFilter.ALL) allLabel else state.quality.label
+                    if (state.quality == PickerQualityFilter.ALL) allLabel
+                    else localized.getString(state.quality.labelRes)
                 }",
                 selected = state.quality != PickerQualityFilter.ALL,
                 onClick = {
@@ -1496,13 +1544,17 @@ private fun MobileStreamFilterBar(
                 )
             }
         }
-        val summary = state.summary(preferredLanguage)
+        val summary = state.summary(preferredLanguage, context)
         if (cachedOnlySetting || summary.isNotBlank() || shown != total) {
             Text(
                 text = listOfNotNull(
                     cachedLabel.takeIf { cachedOnlySetting },
                     summary.takeIf { it.isNotBlank() },
-                    if (shown != total) "$shown / $total" else null
+                    if (shown != total) localized.getString(
+                        R.string.streams_filter_shown_total,
+                        pickerCount(context, shown),
+                        pickerCount(context, total)
+                    ) else null
                 ).joinToString(" \u00b7 "),
                 color = KBAccent,
                 style = MaterialTheme.typography.labelSmall,
@@ -1536,9 +1588,19 @@ private fun MobileStreamCard(
     onClick: () -> Unit,
     semanticsActions: List<KBCustomAction> = emptyList()
 ) {
+    val context = LocalContext.current
+    val localized = pickerLocalizedContext(context)
     val paint = remember(stream, kids) { KidsStreamSanitizer.sanitizeForPaint(stream, kids) }
-    val cardBadges = remember(stream, kids, paint, autoplayPick, lastPicked) {
-        SourcePickerDerived.badgesFor(stream, paint.badges, autoplayPick, lastPicked)
+    val cardBadges = remember(stream, kids, paint, autoplayPick, lastPicked, localized) {
+        SourcePickerDerived.badgesFor(
+            stream = stream,
+            base = paint.badges,
+            autoplayPick = autoplayPick,
+            lastPicked = lastPicked,
+            autoplayLabel = localized.getString(R.string.streams_autoplay_starts_here),
+            lastPickedLabel = localized.getString(R.string.streams_last_picked),
+            seedersLabel = { peers -> com.kennyb1201.kbstream.ui.streams.pickerSeedersLabel(context, peers) }
+        )
     }
     val paintedAddon = remember(addonLabel, kids) {
         if (kids) {
@@ -1573,7 +1635,7 @@ private fun MobileStreamCard(
 
             paint.name?.takeIf { it.isNotBlank() }?.let { name ->
                 Text(
-                    text = name,
+                    text = bidiIsolate(name),
                     color = KBTextHi,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
@@ -1585,7 +1647,7 @@ private fun MobileStreamCard(
             // SourcePicker Batch F3: every row names its add-on, All included.
             paintedAddon?.takeIf { it.isNotBlank() }?.let { addon ->
                 Text(
-                    text = addon,
+                    text = bidiIsolate(addon),
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Medium,
@@ -1599,7 +1661,7 @@ private fun MobileStreamCard(
 
             declaredLabel?.let { label ->
                 Text(
-                    text = label,
+                    text = bidiIsolate(label),
                     color = KBAccent,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
@@ -1612,7 +1674,7 @@ private fun MobileStreamCard(
             }
 
             Text(
-                text = KidsStreamSanitizer.displayText(stream, kids),
+                text = bidiIsolate(KidsStreamSanitizer.displayText(stream, kids, context)),
                 color = KBTextHi,
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 5,
@@ -1667,15 +1729,6 @@ private data class MobileStreamMenuRow(
     val target: DownloadTarget,
     val mediaKey: String
 )
-
-private fun Stream.displayText(): String =
-    listOfNotNull(
-        title?.takeIf { it.isNotBlank() },
-        description?.takeIf { it.isNotBlank() }
-    )
-        .distinct()
-        .joinToString(separator = "\n")
-        .ifBlank { "Stream details unavailable" }
 
 @Composable
 private fun MobileStreamsHeroState(title: String, message: String, loading: Boolean = false) {

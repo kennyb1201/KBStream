@@ -31,6 +31,7 @@ import com.kennyb1201.kbstream.data.player.episodeMatchContext
 import com.kennyb1201.kbstream.data.reporting.AutoplayGraceTrace
 import com.kennyb1201.kbstream.data.reporting.BadgeTrace
 import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
+import com.kennyb1201.kbstream.data.reporting.Redaction
 import com.kennyb1201.kbstream.data.reporting.StreamRankReport
 import com.kennyb1201.kbstream.data.reporting.TorBoxFunnel
 import com.kennyb1201.kbstream.data.reporting.TorBoxTrace
@@ -1094,7 +1095,7 @@ class StreamsViewModel @Inject constructor(
             Log.e(TAG, directMsg)
             debugLines.add(directMsg)
             debugLines.add("contentType=channel")
-            debugLines.add("streamUrl=$streamId")
+            debugLines.add("streamUrl=${redactedStreamRef(streamId)}")
             return ResolvedSources(streams = listOf(directStream), addons = listOf(null))
         }
 
@@ -1166,7 +1167,7 @@ class StreamsViewModel @Inject constructor(
         }
         if (streamAddons.isEmpty()) {
             debugLines.add(
-                "No stream add-on declares $contentType/$streamId -- skipping undeclared requests"
+                "No stream add-on declares $contentType/${redactedStreamRef(streamId)} -- skipping undeclared requests"
             )
             return ResolvedSources(streams = emptyList(), addons = emptyList())
         }
@@ -1660,11 +1661,16 @@ class StreamsViewModel @Inject constructor(
         results.forEach { result ->
             when (result) {
                 is AddonLoadResult.Success -> {
-                    debugLines.add("${result.addonName}: ${result.streams.size} result(s) for $contentType/$streamId")
+                    debugLines.add(
+                        "${Redaction.label(result.addonName)}: ${result.streams.size} result(s) for " +
+                            "$contentType/${redactedStreamRef(streamId)}"
+                    )
                     allStreams += result.streams
                 }
                 is AddonLoadResult.Failure -> {
-                    debugLines.add("${result.addonName}: FAILED -- ${result.message}")
+                    debugLines.add(
+                        "${Redaction.label(result.addonName)}: FAILED -- ${Redaction.label(result.message)}"
+                    )
                 }
             }
         }
@@ -2926,9 +2932,11 @@ class StreamsViewModel @Inject constructor(
         val forceRefresh = forceRefreshOverride
             ?: coroutineContext[ForceRefreshElement.Key]?.value
             ?: false
+        val safeAddonName = Redaction.label(addon.name).ifBlank { Redaction.MASK }
         return try {
             val baseUrl = addon.manifestUrl.removeSuffix("/manifest.json")
-            val requestMsg = "${addon.name}: requesting $contentType/$streamId"
+            val safeStreamRef = redactedStreamRef(streamId)
+            val requestMsg = "$safeAddonName: requesting $contentType/$safeStreamRef"
             Log.e(TAG, requestMsg)
             debugLines.add(requestMsg)
 
@@ -2945,7 +2953,7 @@ class StreamsViewModel @Inject constructor(
             // after this line, so a capture can still tell "the add-on sent
             // nothing" from "the guard dropped what it sent" (see the guard's
             // own line in [fetch]).
-            val returnedMsg = "${addon.name}: returned ${result.size} streams"
+            val returnedMsg = "$safeAddonName: returned ${result.size} streams"
             Log.e(TAG, returnedMsg)
             debugLines.add(returnedMsg)
 
@@ -2992,11 +3000,11 @@ class StreamsViewModel @Inject constructor(
                 droppedEpisode = guarded.droppedEpisode
             )
         } catch (e: Exception) {
-            val failMsg = "${addon.name}: FAILED -- ${e.message}"
-            Log.e(TAG, failMsg, e)
+            val failMsg = "$safeAddonName: FAILED -- ${Redaction.label(e.message)}"
+            Log.e(TAG, failMsg, Redaction.throwable(e))
             debugLines.add(failMsg)
 
-            AddonLoadResult.Failure(addon.name, e.message)
+            AddonLoadResult.Failure(addon.name, e.message?.let { Redaction.label(it) })
         }
     }
 
@@ -3224,6 +3232,13 @@ class StreamsViewModel @Inject constructor(
      */
     private fun streamKey(stream: Stream): String = StreamKey.of(stream)
 
+    /** Batch H5: a stream/channel reference safe for logs and debug lines. */
+    private fun redactedStreamRef(value: String?): String {
+        val text = value.orEmpty()
+        if (text.isEmpty()) return ""
+        return if (text.contains("://")) Redaction.MASK else Redaction.label(text)
+    }
+
     /**
      * One-line identity for the stream that was picked, for both the log and
      * the on-screen debug lines.
@@ -3238,23 +3253,26 @@ class StreamsViewModel @Inject constructor(
      * info-hash cover the cases where the addon sends no name at all.
      */
     private fun describeStream(stream: Stream): String {
-        val label = stream.name?.takeIf { it.isNotBlank() }
-            ?: stream.title?.takeIf { it.isNotBlank() }
-            ?: stream.behaviorHints?.filename?.takeIf { it.isNotBlank() }
-            ?: stream.url?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
-            ?: "(unnamed)"
-
-        val host = stream.url
-            ?.takeIf { it.startsWith("http") }
-            ?.let { android.net.Uri.parse(it).host }
+        val label = listOfNotNull(
+            stream.name?.takeIf { it.isNotBlank() },
+            stream.title?.takeIf { it.isNotBlank() },
+            stream.behaviorHints?.filename?.takeIf { it.isNotBlank() }
+        ).map { Redaction.label(it) }
+            .filter { it.isNotBlank() && it != Redaction.MASK }
+            .distinct()
+            .joinToString(" • ")
+            .ifBlank { "(unnamed)" }
 
         return listOfNotNull(
             label.take(DESCRIBE_MAX_LABEL),
-            host,
-            stream.infoHash?.take(DESCRIBE_MAX_HASH)?.let { "hash=$it" },
+            stream.url?.takeIf { it.isNotBlank() }?.let { "host=${Redaction.MASK}" },
+            stream.infoHash?.takeIf { it.isNotBlank() }?.let { "hash=${Redaction.MASK}" },
             stream.badges
                 .takeIf { it.isNotEmpty() }
-                ?.joinToString("/") { it.name.take(20) }
+                ?.map { Redaction.label(it.name).take(20) }
+                ?.filter { it.isNotBlank() }
+                ?.takeIf { it.isNotEmpty() }
+                ?.joinToString("/")
         ).joinToString(" | ")
     }
 }

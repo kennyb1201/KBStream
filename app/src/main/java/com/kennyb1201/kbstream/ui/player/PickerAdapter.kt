@@ -16,6 +16,7 @@ import coil3.load
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.theme.themeAccentColor
 import com.kennyb1201.kbstream.ui.streams.SourcePickerDerived
+import com.kennyb1201.kbstream.ui.streams.bidiIsolate
 import com.kennyb1201.kbstream.data.badges.StreamBadge
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 
@@ -260,7 +261,7 @@ class PickerAdapter(
         }
         // The watched mark rides the label: one row, one line, and the check
         // reads before the episode's own name rather than after it.
-        holder.label.text = if (item.watched) "\u2713 ${item.label}" else item.label
+        holder.label.text = if (item.watched) "\u2713 ${bidiIsolate(item.label)}" else bidiIsolate(item.label)
         holder.itemView.isSelected = item.isSelected
         holder.label.isSelected = item.isSelected
         holder.label.setTextColor(
@@ -375,7 +376,7 @@ class PickerAdapter(
     private fun bindDescription(view: TextView, description: String?) {
         val text = description?.trim().orEmpty()
         view.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
-        view.text = text
+        view.text = bidiIsolate(text)
     }
 
     /**

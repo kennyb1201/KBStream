@@ -27,6 +27,10 @@ import com.kennyb1201.kbstream.ui.streams.PickerSortFilter
 import com.kennyb1201.kbstream.ui.streams.SourcePickerDerived
 import com.kennyb1201.kbstream.ui.streams.SourcePickerFilterState
 import com.kennyb1201.kbstream.ui.streams.SourcePickerFilters
+import com.kennyb1201.kbstream.ui.streams.pickerCount
+import com.kennyb1201.kbstream.ui.streams.pickerLanguageName
+import com.kennyb1201.kbstream.ui.streams.pickerLocalizedContext
+import com.kennyb1201.kbstream.ui.streams.pickerSeedersLabel
 import com.kennyb1201.kbstream.ui.theme.themeAccentColor
 
 /**
@@ -52,17 +56,26 @@ internal object PlayerSourcePicker {
         cachedOnlySetting: Boolean,
         preferredLanguage: String
     ): String {
+        val localized = pickerLocalizedContext(context)
         val parts = mutableListOf(base)
         if (shown == total) {
-            parts += "$shown sources"
+            parts += localized.resources.getQuantityString(
+                R.plurals.streams_sources_count,
+                shown,
+                pickerCount(context, shown)
+            )
         } else {
-            parts += context.getString(R.string.sports_search_showing_capped, shown, total)
-            parts += "${(total - shown).coerceAtLeast(0)} hidden"
+            parts += localized.getString(
+                R.string.streams_count_detail,
+                pickerCount(context, shown),
+                pickerCount(context, total),
+                pickerCount(context, (total - shown).coerceAtLeast(0))
+            )
         }
-        val summary = state.summary(preferredLanguage)
+        val summary = state.summary(preferredLanguage, context)
         if (summary.isNotBlank()) parts += summary
         if (cachedOnlySetting) {
-            parts += context.getString(R.string.settings_cached_sources_only)
+            parts += localized.getString(R.string.settings_cached_sources_only)
         }
         return parts.joinToString(" \u00b7 ")
     }
@@ -83,8 +96,23 @@ internal object PlayerSourcePicker {
         stream: Stream,
         base: List<com.kennyb1201.kbstream.data.badges.StreamBadge>,
         autoplayPick: Boolean,
-        lastPicked: Boolean
-    ) = SourcePickerDerived.badgesFor(stream, base, autoplayPick, lastPicked)
+        lastPicked: Boolean,
+        context: Context? = null
+    ): List<com.kennyb1201.kbstream.data.badges.StreamBadge> {
+        if (context == null) {
+            return SourcePickerDerived.badgesFor(stream, base, autoplayPick, lastPicked)
+        }
+        val localized = pickerLocalizedContext(context)
+        return SourcePickerDerived.badgesFor(
+            stream = stream,
+            base = base,
+            autoplayPick = autoplayPick,
+            lastPicked = lastPicked,
+            autoplayLabel = localized.getString(R.string.streams_autoplay_starts_here),
+            lastPickedLabel = localized.getString(R.string.streams_last_picked),
+            seedersLabel = { peers -> pickerSeedersLabel(context, peers) }
+        )
+    }
 
     fun lastPickedIdentity(
         context: Context,
@@ -155,8 +183,9 @@ internal class PlayerSourceFilterBar(
         visibility = View.GONE
         setPadding(0, 0, 0, dp(6))
     }
+    private val localized = pickerLocalizedContext(context)
     private val search = EditText(context).apply {
-        hint = context.getString(R.string.settings_search_files)
+        hint = localized.getString(R.string.settings_search_files)
         setSingleLine(true)
         textSize = 13f
         setTextColor(ContextCompat.getColor(context, R.color.kb_text_hi))
@@ -228,18 +257,19 @@ internal class PlayerSourceFilterBar(
 
     private fun rebuildChips() {
         chips.removeAllViews()
-        val all = context.getString(R.string.app_all)
-        val cached = context.getString(R.string.settings_cached_sources_only)
-        val resolution = context.getString(R.string.player_info_label_resolution)
-        val language = context.getString(R.string.player_info_label_language)
-        val size = context.getString(R.string.player_sub_size)
-        val small = context.getString(R.string.player_sub_small)
-        val large = context.getString(R.string.player_sub_large)
-        val defaultSort = context.getString(R.string.drilldown_tools_sort_default)
-        val preferred = AppLanguage.filterLanguageName(preferredLanguage)
+        val all = localized.getString(R.string.app_all)
+        val cached = localized.getString(R.string.settings_cached_sources_only)
+        val resolution = localized.getString(R.string.player_info_label_resolution)
+        val language = localized.getString(R.string.player_info_label_language)
+        val size = localized.getString(R.string.player_sub_size)
+        val small = localized.getString(R.string.streams_size_small)
+        val large = localized.getString(R.string.streams_size_large)
+        val defaultSort = localized.getString(R.string.streams_sort_default)
+        val preferred = pickerLanguageName(context, preferredLanguage)
         addChip(
             label = "$resolution: ${
-                if (state.quality == PickerQualityFilter.ALL) all else state.quality.label
+                if (state.quality == PickerQualityFilter.ALL) all
+                else localized.getString(state.quality.labelRes)
             }",
             selected = state.quality != PickerQualityFilter.ALL
         ) {
@@ -251,7 +281,7 @@ internal class PlayerSourceFilterBar(
                 when (state.language) {
                     PickerLanguageFilter.ALL -> all
                     PickerLanguageFilter.PREFERRED -> preferred
-                    PickerLanguageFilter.OTHER -> "Other"
+                    PickerLanguageFilter.OTHER -> localized.getString(R.string.streams_language_other)
                 }
             }",
             selected = state.language != PickerLanguageFilter.ALL
@@ -279,8 +309,8 @@ internal class PlayerSourceFilterBar(
             PickerSortFilter.RANKED -> defaultSort
             PickerSortFilter.QUALITY -> resolution
             PickerSortFilter.SIZE -> size
-            PickerSortFilter.SEEDERS -> "Seeders"
-            PickerSortFilter.NAME -> "A-Z"
+            PickerSortFilter.SEEDERS -> localized.getString(R.string.streams_sort_seeders)
+            PickerSortFilter.NAME -> localized.getString(R.string.streams_sort_name)
         }
         addChip(
             label = context.getString(R.string.settings_sort_label, sortValue),

@@ -1,5 +1,9 @@
 package com.kennyb1201.kbstream.ui.components
 
+import android.content.Context
+import com.kennyb1201.kbstream.R
+import com.kennyb1201.kbstream.data.settings.AppLanguage
+
 /**
  * The app's one spelling of a duration: the short `1h 42m` / `42m` form the
  * stream picker, the episode cards and the continue-watching rows all use, so
@@ -12,6 +16,18 @@ fun formatRuntimeMinutes(minutes: Int): String {
         hours > 0 && mins > 0 -> "${hours}h ${mins}m"
         hours > 0 -> "${hours}h"
         else -> "${mins}m"
+    }
+}
+
+/** Locale-correct runtime label (SourcePicker Batch H1). */
+fun formatRuntimeMinutes(context: Context, minutes: Int): String {
+    val hours = minutes / 60
+    val mins = minutes % 60
+    val res = AppLanguage.localizedContext(context)
+    return when {
+        hours > 0 && mins > 0 -> res.getString(R.string.streams_runtime_hm, hours, mins)
+        hours > 0 -> res.getString(R.string.streams_runtime_h, hours)
+        else -> res.getString(R.string.streams_runtime_m, mins)
     }
 }
 
@@ -39,9 +55,13 @@ private val MINUTES_ONLY =
  */
 fun formatRuntimeLabel(
     tmdbMinutes: Int?,
-    addonRuntime: String?
+    addonRuntime: String?,
+    context: Context? = null
 ): String? {
-    tmdbMinutes?.takeIf { it > 0 }?.let { return formatRuntimeMinutes(it) }
+    fun format(minutes: Int): String =
+        if (context != null) formatRuntimeMinutes(context, minutes)
+        else formatRuntimeMinutes(minutes)
+    tmdbMinutes?.takeIf { it > 0 }?.let { return format(it) }
     val raw = addonRuntime?.trim().orEmpty()
     val minutes =
         MINUTES_ONLY.find(raw)
@@ -49,7 +69,7 @@ fun formatRuntimeLabel(
             ?.get(1)
             ?.toIntOrNull()
     return when {
-        minutes != null && minutes > 0 -> formatRuntimeMinutes(minutes)
+        minutes != null && minutes > 0 -> format(minutes)
         // A "0" or a "0 min" is an absent runtime, not a zero-length one, so
         // it drops out of the line rather than rendering as "0m".
         minutes != null -> null

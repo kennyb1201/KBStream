@@ -194,6 +194,13 @@ internal object DownloadText {
 
     fun downloadLabel(): String = string(R.string.download_action_download, "Download")
 
+    /** SourcePicker Batch H3: long-press menu vocabulary consumed by Batch I. */
+    fun menuDetails(): String = string(R.string.streams_menu_details, "Details")
+
+    fun menuCopyLink(): String = string(R.string.streams_menu_copy_link, "Copy link")
+
+    fun menuMarkDead(): String = string(R.string.streams_menu_mark_dead, "Mark as dead")
+
     fun actionPlayDownloaded(): String =
         string(R.string.download_action_play_downloaded, "Play downloaded")
 

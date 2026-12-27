@@ -1,7 +1,10 @@
 package com.kennyb1201.kbstream.data.addon
 
+import android.content.Context
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.badges.StreamBadge
 import com.kennyb1201.kbstream.data.reporting.Redaction
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.domain.streamengine.AudioLanguageClaims
 import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
@@ -205,29 +208,44 @@ internal object KidsStreamSanitizer {
         )
     }
 
+    private fun localizedFallback(context: Context?, resId: Int, english: String): String {
+        val ctx = context ?: AppLanguage.configuredContext() ?: return english
+        return AppLanguage.localizedContext(ctx).getString(resId)
+    }
+
     /** The release text a picker card paints for [stream], kid-safe when asked. */
-    fun displayText(stream: Stream, kids: Boolean): String {
+    fun displayText(stream: Stream, kids: Boolean, context: Context? = null): String {
         val paint = sanitizeForPaint(stream, kids)
         val joined = listOfNotNull(
             paint.title?.takeIf { it.isNotBlank() },
             paint.description?.takeIf { it.isNotBlank() }
         ).distinct().joinToString(separator = "\n")
         if (joined.isNotBlank()) return joined
-        return if (kids) derivedFactsLabel(stream).ifBlank { "Stream details unavailable" }
-        else "Stream details unavailable"
+        if (kids) {
+            return derivedFactsLabel(stream).ifBlank {
+                localizedFallback(context, R.string.streams_stream_details_unavailable, "Stream details unavailable")
+            }
+        }
+        return localizedFallback(context, R.string.streams_stream_details_unavailable, "Stream details unavailable")
     }
 
     /** In-player/one-line row label, kid-safe when asked. */
-    fun rowLabel(stream: Stream, kids: Boolean, separator: String = " • "): String {
+    fun rowLabel(
+        stream: Stream,
+        kids: Boolean,
+        separator: String = " • ",
+        context: Context? = null
+    ): String {
+        val fallback = localizedFallback(context, R.string.player_current_source, "Current source")
         if (!kids) {
             return listOfNotNull(
-                stream.name?.takeIf { it.isNotBlank() },
-                stream.title?.takeIf { it.isNotBlank() },
-                stream.description?.takeIf { it.isNotBlank() }
-            ).distinct().joinToString(separator).ifBlank {
-                stream.url?.substringAfterLast('/').orEmpty().substringBefore('?')
-                    .takeIf { it.isNotBlank() } ?: "Current source"
-            }
+                stream.name?.let { Redaction.label(it) },
+                stream.title?.let { Redaction.label(it) },
+                stream.description?.let { Redaction.label(it) }
+            ).filter { it.isNotBlank() }
+                .distinct()
+                .joinToString(separator)
+                .ifBlank { fallback }
         }
         val paint = sanitizeForPaint(stream, true)
         return listOfNotNull(
@@ -235,7 +253,7 @@ internal object KidsStreamSanitizer {
             paint.title?.takeIf { it.isNotBlank() },
             paint.description?.takeIf { it.isNotBlank() }
         ).distinct().joinToString(separator).ifBlank {
-            derivedFactsLabel(stream).ifBlank { "Current source" }
+            derivedFactsLabel(stream).ifBlank { fallback }
         }
     }
 }

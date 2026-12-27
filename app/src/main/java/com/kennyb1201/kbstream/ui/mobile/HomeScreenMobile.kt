@@ -1686,7 +1686,7 @@ fun HomeScreenMobile(
                 if (failedAddons.isNotEmpty()) {
                     item(key = "failed_addons", contentType = "status") {
                         Text(
-                            text = failedAddonsMessage(failedAddons),
+                            text = failedAddonsMessage(failedAddons, context = LocalContext.current),
                             color = KBTextLo,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier

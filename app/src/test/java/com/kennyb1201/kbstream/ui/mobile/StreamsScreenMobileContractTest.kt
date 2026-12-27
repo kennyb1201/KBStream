@@ -187,8 +187,8 @@ class StreamsScreenMobileContractTest {
         )
         assertTrue(
             "a source declaring another episode must say so on its card",
-            mobile.contains("EpisodeMatch.declaredLabel(") &&
-                mobile.contains("The file says ")
+                            mobile.contains("pickerDeclaredLabel(") &&
+                mobile.contains("R.string.streams_file_says")
         )
         assertTrue(
             "the badge-order preference must be honoured",

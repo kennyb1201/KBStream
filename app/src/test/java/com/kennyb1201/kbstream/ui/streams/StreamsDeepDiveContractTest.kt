@@ -296,7 +296,8 @@ class StreamsDeepDiveContractTest {
         listOf("tv" to tv, "mobile" to mobile).forEach { (which, screen) ->
             assertTrue(
                 "$which: the count follows the visible list",
-                screen.contains("visibleStreams.isNotEmpty() -> \"${'$'}{visibleStreams.size} sources found\"")
+                screen.contains("R.plurals.streams_sources_found") &&
+                    screen.contains("visibleStreams.isNotEmpty() ->")
             )
             assertFalse(
                 "$which: and no longer the merged list behind a tab",

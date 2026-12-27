@@ -75,7 +75,7 @@ class StreamsRefreshContractTest {
     @Test
     fun `the chip row's inset is inside the scroll, or the first chip is cut flat again`() {
         val tabs = body(screen, "private fun AddonTabs(")
-        val offset = tabs.indexOf(".offset(x = -KBFocusChipInset)")
+        val offset = tabs.indexOf(".offset(x = if (rtl) KBFocusChipInset else -KBFocusChipInset)")
         val scroll = tabs.indexOf(".horizontalScroll(rememberScrollState())")
         val inset = tabs.indexOf(".padding(horizontal = KBFocusChipInset)")
         assertTrue("the cancel-outside offset must be on the row", offset >= 0)
@@ -87,8 +87,8 @@ class StreamsRefreshContractTest {
             inset > scroll
         )
         assertTrue(
-            "and the negative offset must come BEFORE the scroll, so the row's left alignment " +
-                "is exactly what it was while the room is available inside",
+            "and the direction-aware start offset must come BEFORE the scroll, so the row's " +
+                "start alignment is exactly what it was while the room is available inside",
             offset < scroll
         )
     }

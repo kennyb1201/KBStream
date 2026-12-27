@@ -6080,9 +6080,9 @@ fun AppRoot(
                             showPillToast(
                                 context,
                                 if (kidsMaxAge != null) {
-                                    context.getString(R.string.detail_kids_blocked)
+                                    context.getString(R.string.streams_kids_link_blocked)
                                 } else {
-                                    "No app can open this source"
+                                    context.getString(R.string.streams_no_app_can_open)
                                 }
                             )
                             return@streamPick
@@ -6096,7 +6096,7 @@ fun AppRoot(
                             // Nothing on the box can open it: say so rather than
                             // swallow the press, the same rule the picker's own
                             // no-source answers follow.
-                            showPillToast(context, "No app can open this source")
+                            showPillToast(context, context.getString(R.string.streams_no_app_can_open))
                         }
                         return@streamPick
                     }
@@ -6113,9 +6113,9 @@ fun AppRoot(
                         showPillToast(
                             context,
                             if (kidsMaxAge != null) {
-                                context.getString(R.string.detail_kids_blocked)
+                                context.getString(R.string.streams_kids_link_blocked)
                             } else {
-                                "No app can open this source"
+                                context.getString(R.string.streams_no_app_can_open)
                             }
                         )
                         return@streamPick

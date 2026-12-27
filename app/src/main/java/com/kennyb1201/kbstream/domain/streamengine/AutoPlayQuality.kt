@@ -581,7 +581,8 @@ internal object AutoPlayQuality {
         episode: Int?,
         runtimeMinutes: Int?,
         cap: Int,
-        context: EpisodeMatch.Context = EpisodeMatch.Context()
+        context: EpisodeMatch.Context = EpisodeMatch.Context(),
+        uiContext: android.content.Context? = null
     ): String? {
         if (cap == CAP_AUTO || streams.isEmpty()) return null
         val effectiveContext = context
@@ -597,7 +598,22 @@ internal object AutoPlayQuality {
             StreamRanker.resolutionRank(stream).let { rank -> rank != 0 && rank > limit }
         }
         if (!everyCandidateTaller) return null
-        val subject = if (season == null || episode == null) "title" else "episode"
+        val isTitle = season == null || episode == null
+        val localized = uiContext?.let {
+            com.kennyb1201.kbstream.data.settings.AppLanguage.localizedContext(it)
+        }
+        if (localized != null) {
+            val subjectText = localized.getString(
+                if (isTitle) com.kennyb1201.kbstream.R.string.streams_ceiling_subject_title
+                else com.kennyb1201.kbstream.R.string.streams_ceiling_subject_episode
+            )
+            return localized.getString(
+                com.kennyb1201.kbstream.R.string.streams_ceiling_notice,
+                subjectText,
+                name(cap)
+            )
+        }
+        val subject = if (isTitle) "title" else "episode"
         return "Every source for this $subject is above your ${name(cap)} auto-play " +
             "ceiling, so none was started. Pick one below, or raise Maximum " +
             "auto-play quality in Settings."

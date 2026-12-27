@@ -3,6 +3,8 @@ package com.kennyb1201.kbstream.data.player
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import com.kennyb1201.kbstream.R
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
@@ -43,21 +45,53 @@ object AudioLanguageGuard {
         }
     }
 
-    fun onlyLabels(trackLanguages: List<String?>): String {
-        val names = trackLanguages
+    fun onlyLabels(trackLanguages: List<String?>, context: Context? = null): String {
+        val codes = trackLanguages
             .mapNotNull { LanguageMatch.canonical(it) }
             .distinct()
-            .map { LanguageMatch.displayName(it) }
+        val res = context?.let { AppLanguage.localizedContext(it) }
+        if (res == null) {
+            val names = codes.map { LanguageMatch.displayName(it) }
+            return when (names.size) {
+                0 -> "no tagged audio"
+                1 -> "${names[0]} only"
+                2 -> "${names[0]} and ${names[1]} only"
+                else -> names.dropLast(1).joinToString(", ") + " and " + names.last() + " only"
+            }
+        }
+        val locale = AppLanguage.displayLocale(res)
+        val names = codes.map { code ->
+            runCatching { java.util.Locale.forLanguageTag(code).getDisplayLanguage(locale) }
+                .getOrNull()
+                ?.takeIf { it.isNotBlank() && !it.equals(code, ignoreCase = true) }
+                ?: LanguageMatch.displayName(code)
+        }
         return when (names.size) {
-            0 -> "no tagged audio"
-            1 -> "${names[0]} only"
-            2 -> "${names[0]} and ${names[1]} only"
-            else -> names.dropLast(1).joinToString(", ") + " and " + names.last() + " only"
+            0 -> res.getString(R.string.streams_audio_no_tagged)
+            1 -> res.getString(R.string.streams_audio_only_one, names[0])
+            2 -> res.getString(R.string.streams_audio_only_two, names[0], names[1])
+            else -> {
+                val separator = res.getString(R.string.streams_failed_addons_separator)
+                val joined = res.getString(
+                    R.string.streams_failed_addons_pair,
+                    names.dropLast(1).joinToString(separator),
+                    names.last()
+                )
+                res.getString(R.string.streams_audio_only_many, joined)
+            }
         }
     }
 
-    fun noEnglishMessage(trackLanguages: List<String?>): String =
-        "This source has no English audio (${onlyLabels(trackLanguages)})"
+    fun noEnglishMessage(trackLanguages: List<String?>, context: Context? = null): String {
+        val res = context?.let { AppLanguage.localizedContext(it) }
+        if (res == null) {
+            return "This source has no English audio (${onlyLabels(trackLanguages)})"
+        }
+        return res.getString(
+            R.string.streams_audio_no_english,
+            onlyLabels(trackLanguages, context)
+        )
+    }
 
     /**
      * Whether an autoplay source with the known-wrong verdict may be left for a

@@ -81,14 +81,7 @@ internal fun formatMillis(ms: Long): String {
     else String.format(java.util.Locale.US, "%02d:%02d", minutes, seconds)
 }
 
-internal fun Stream.displayLabel(): String = listOfNotNull(
-    name?.takeIf { it.isNotBlank() },
-    title?.takeIf { it.isNotBlank() },
-    description?.takeIf { it.isNotBlank() }
-).distinct().joinToString(" • ").ifBlank {
-    url?.substringAfterLast('/').orEmpty().substringBefore('?').takeIf { it.isNotBlank() }
-        ?: "Current source"
-}
+internal fun Stream.displayLabel(): String = sourceLabel()
 
 /** Badge chips for one stream, from the sources_json payload. */
 internal fun parseStreamBadges(array: org.json.JSONArray?): List<StreamBadge> {

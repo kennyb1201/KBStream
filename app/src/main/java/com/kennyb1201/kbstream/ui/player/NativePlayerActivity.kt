@@ -11737,7 +11737,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             return
         }
 
-        val warning = AudioLanguageGuard.noEnglishMessage(trackLanguages)
+        val warning = AudioLanguageGuard.noEnglishMessage(trackLanguages, this)
         AudioLanguageVerdictCache.remember(currentUrl, warning)
         val nextIndex = nextHonestSourceAfterCurrent()
         val atStart = !firstFrameRendered ||
@@ -14779,7 +14779,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     val stream = sources[index]
                     val painted = KidsStreamSanitizer.sanitizeForPaint(stream, isKids)
                     PickerItem(
-                        label = if (isKids) KidsStreamSanitizer.rowLabel(stream, true)
+                        label = if (isKids) KidsStreamSanitizer.rowLabel(stream, true, context = this@NativePlayerActivity)
                         else stream.displayLabel(),
                         description = PlayerSourcePicker.addonLabel(stream, sourceAddons.getOrNull(index), isKids),
                         // E4: index, not URL, so duplicate URLs select one row.
@@ -14796,7 +14796,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                             autoplayPick = autoplayPick != null &&
                                 SourcePickMemory.identityOf(stream) == autoplayPick,
                             lastPicked = lastPicked != null &&
-                                SourcePickMemory.identityOf(stream) == lastPicked
+                                SourcePickMemory.identityOf(stream) == lastPicked,
+                            context = this@NativePlayerActivity
                         ),
                         allowBadgeImages = !isKids,
                         onClick = {
@@ -14818,8 +14819,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                                 if (allowedTarget == null) {
                                     showPillToast(
                                         this@NativePlayerActivity,
-                                        if (kidsMaxAge != null) getString(R.string.detail_kids_blocked)
-                                        else "No app can open this source"
+                                        if (kidsMaxAge != null) getString(R.string.streams_kids_link_blocked)
+                                        else getString(R.string.streams_no_app_can_open)
                                     )
                                 } else {
                                     val opened = runCatching {
@@ -14830,7 +14831,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                                     if (opened) dismissPicker()
                                     else showPillToast(
                                         this@NativePlayerActivity,
-                                        "No app can open this source"
+                                        getString(R.string.streams_no_app_can_open)
                                     )
                                 }
                             } else {

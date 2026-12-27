@@ -3651,7 +3651,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                     val stream = sources[index]
                     val painted = KidsStreamSanitizer.sanitizeForPaint(stream, isKids)
                     PickerItem(
-                        label = if (isKids) KidsStreamSanitizer.rowLabel(stream, true)
+                        label = if (isKids) KidsStreamSanitizer.rowLabel(stream, true, context = this@MpvPlayerActivity)
                         else stream.sourceLabel(),
                         description = PlayerSourcePicker.addonLabel(stream, sourceAddons.getOrNull(index), isKids),
                         // E4: index, not URL, so duplicate URLs select one row.
@@ -3668,7 +3668,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                             autoplayPick = autoplayPick != null &&
                                 SourcePickMemory.identityOf(stream) == autoplayPick,
                             lastPicked = lastPicked != null &&
-                                SourcePickMemory.identityOf(stream) == lastPicked
+                                SourcePickMemory.identityOf(stream) == lastPicked,
+                            context = this@MpvPlayerActivity
                         ),
                         allowBadgeImages = !isKids,
                         onClick = {
@@ -3690,8 +3691,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                                 if (allowedTarget == null) {
                                     showPillToast(
                                         this@MpvPlayerActivity,
-                                        if (kidsMaxAge != null) getString(R.string.detail_kids_blocked)
-                                        else "No app can open this source"
+                                        if (kidsMaxAge != null) getString(R.string.streams_kids_link_blocked)
+                                        else getString(R.string.streams_no_app_can_open)
                                     )
                                 } else {
                                     val opened = runCatching {
@@ -3702,7 +3703,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                                     if (opened) dismissPicker()
                                     else showPillToast(
                                         this@MpvPlayerActivity,
-                                        "No app can open this source"
+                                        getString(R.string.streams_no_app_can_open)
                                     )
                                 }
                             } else {
@@ -5821,7 +5822,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             rememberWorkedIfAudioPasses(view)
             return
         }
-        val warning = AudioLanguageGuard.noEnglishMessage(languages)
+        val warning = AudioLanguageGuard.noEnglishMessage(languages, this)
         AudioLanguageVerdictCache.remember(currentUrl, warning)
         val currentIndex = sources.indexOfFirst { it.url == currentUrl }
         val nextIndex = nextHonestSourceAfterCurrent(currentIndex)

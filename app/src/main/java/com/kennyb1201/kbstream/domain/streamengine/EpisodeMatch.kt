@@ -396,9 +396,42 @@ object EpisodeMatch {
      * The picker line for an equivalent source: "Covers S03E29–S03E30".
      * Clamped to the known season count by [Equivalence.coveredEpisodes].
      */
-    fun coversLabel(equivalence: Equivalence, season: Int): String {
+    fun coversLabel(
+        equivalence: Equivalence,
+        season: Int,
+        context: android.content.Context? = null
+    ): String {
         val episodes = equivalence.coveredEpisodes
         if (episodes.isEmpty()) return ""
+        val res = context?.let {
+            com.kennyb1201.kbstream.data.settings.AppLanguage.localizedContext(it)
+        }
+        if (res != null) {
+            fun padded(value: Int): String {
+                val format = java.text.NumberFormat.getIntegerInstance(
+                    com.kennyb1201.kbstream.data.settings.AppLanguage.displayLocale(res)
+                )
+                format.isGroupingUsed = false
+                format.minimumIntegerDigits = 2
+                format.maximumFractionDigits = 0
+                return format.format(value)
+            }
+            return if (episodes.size == 1) {
+                res.getString(
+                    com.kennyb1201.kbstream.R.string.streams_covers_episode,
+                    padded(season),
+                    padded(episodes.first())
+                )
+            } else {
+                res.getString(
+                    com.kennyb1201.kbstream.R.string.streams_covers_range,
+                    padded(season),
+                    padded(episodes.first()),
+                    padded(season),
+                    padded(episodes.last())
+                )
+            }
+        }
         if (episodes.size == 1) return "Covers S%02dE%02d".format(season, episodes.first())
         return "Covers S%02dE%02d\u2013S%02dE%02d".format(
             season,

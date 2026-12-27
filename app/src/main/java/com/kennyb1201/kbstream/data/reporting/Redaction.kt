@@ -66,6 +66,22 @@ object Redaction {
     /** Redacts a URL for logging/display. Same rules, named for intent. */
     fun url(input: String?): String = text(input)
 
+    /** A URL token embedded in free text (source labels, diagnostics). */
+    private val URL_TOKEN = Regex("(?i)\\b(?:[a-z][a-z0-9+.\\-]*://|www\\.)[^\\s<>\"']+")
+
+    /**
+     * SourcePicker Batch H5: a label safe to paint or log. URL tokens are
+     * removed completely (never shortened to a host or path token), and any
+     * credential-shaped value is masked by [text].
+     */
+    fun label(input: String?): String {
+        val value = text(input).trim()
+        if (value.isEmpty()) return ""
+        return URL_TOKEN.replace(value, " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+
     /**
      * A STREAM URL reduced to what a log line can be diagnosed from: its host,
      * the shape of its path, and the file it names.

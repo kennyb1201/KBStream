@@ -1,9 +1,12 @@
 package com.kennyb1201.kbstream.ui.streams
 
+import android.content.Context
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.addon.KidsStreamSanitizer
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.badges.StreamBadge
 import com.kennyb1201.kbstream.data.debrid.TorBoxCachedBadges
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.domain.streamengine.StreamKey
 import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
 
@@ -16,12 +19,12 @@ import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
  * focused row's key survive filtering and arrival churn. Clearing restores the
  * input order unchanged.
  */
-internal enum class PickerQualityFilter(val label: String) {
+internal enum class PickerQualityFilter(val label: String, val labelRes: Int = 0) {
     ALL(""),
-    UHD("2160p"),
-    FHD("1080p"),
-    HD("720p"),
-    SD("480p");
+    UHD("2160p", R.string.streams_quality_uhd),
+    FHD("1080p", R.string.streams_quality_fhd),
+    HD("720p", R.string.streams_quality_hd),
+    SD("480p", R.string.streams_quality_sd);
 
     fun matches(stream: Stream): Boolean {
         val rank = StreamRanker.resolutionRank(stream)
@@ -35,10 +38,10 @@ internal enum class PickerQualityFilter(val label: String) {
     }
 }
 
-internal enum class PickerLanguageFilter {
+internal enum class PickerLanguageFilter(val labelRes: Int = 0) {
     ALL,
     PREFERRED,
-    OTHER;
+    OTHER(R.string.streams_language_other);
 
     fun matches(stream: Stream, preferredLanguage: String): Boolean {
         val tier = StreamRanker.languageClass(stream, preferredLanguage)
@@ -50,10 +53,10 @@ internal enum class PickerLanguageFilter {
     }
 }
 
-internal enum class PickerSizeFilter(val label: String) {
+internal enum class PickerSizeFilter(val label: String, val labelRes: Int = 0) {
     ALL(""),
-    SMALL("Small"),
-    LARGE("Large");
+    SMALL("Small", R.string.streams_size_small),
+    LARGE("Large", R.string.streams_size_large);
 
     fun matches(stream: Stream): Boolean {
         val gb = StreamRanker.sizeGb(stream) ?: return false
@@ -65,12 +68,12 @@ internal enum class PickerSizeFilter(val label: String) {
     }
 }
 
-internal enum class PickerSortFilter(val label: String) {
-    RANKED("Default order"),
-    QUALITY("Resolution"),
-    SIZE("Size"),
-    SEEDERS("Seeders"),
-    NAME("A-Z")
+internal enum class PickerSortFilter(val label: String, val labelRes: Int = 0) {
+    RANKED("Default order", R.string.streams_sort_default),
+    QUALITY("Resolution", R.string.streams_sort_quality),
+    SIZE("Size", R.string.streams_sort_size),
+    SEEDERS("Seeders", R.string.streams_sort_seeders),
+    NAME("A-Z", R.string.streams_sort_name)
 }
 
 internal data class SourcePickerFilterState(
@@ -92,21 +95,30 @@ internal data class SourcePickerFilterState(
     val isActive: Boolean
         get() = hasFilters || sort != PickerSortFilter.RANKED || reverse
 
-    fun summary(preferredLanguage: String): String {
+    fun summary(preferredLanguage: String, context: Context? = null): String {
+        val res = context?.let { AppLanguage.localizedContext(it) }
         val parts = mutableListOf<String>()
         if (query.isNotBlank()) parts += query.trim()
-        if (quality != PickerQualityFilter.ALL) parts += quality.label
+        if (quality != PickerQualityFilter.ALL) {
+            parts += res?.getString(quality.labelRes) ?: quality.label
+        }
         if (language != PickerLanguageFilter.ALL) {
             parts += if (language == PickerLanguageFilter.PREFERRED) {
-                com.kennyb1201.kbstream.data.settings.AppLanguage
-                    .filterLanguageName(preferredLanguage)
+                if (context != null) pickerLanguageName(context, preferredLanguage)
+                else AppLanguage.filterLanguageName(preferredLanguage)
             } else {
-                "Other"
+                res?.getString(language.labelRes) ?: "Other"
             }
         }
-        if (cachedOnly) parts += TorBoxCachedBadges.BADGE_NAME
-        if (size != PickerSizeFilter.ALL) parts += size.label
-        if (sort != PickerSortFilter.RANKED) parts += sort.label
+        if (cachedOnly) {
+            parts += res?.getString(R.string.streams_filter_cached) ?: TorBoxCachedBadges.BADGE_NAME
+        }
+        if (size != PickerSizeFilter.ALL) {
+            parts += res?.getString(size.labelRes) ?: size.label
+        }
+        if (sort != PickerSortFilter.RANKED) {
+            parts += res?.getString(sort.labelRes) ?: sort.label
+        }
         if (reverse) parts += "\u2193"
         return parts.joinToString(" \u00b7 ")
     }
@@ -219,10 +231,13 @@ internal object SourcePickerDerived {
 
     fun identityOf(stream: Stream): String? = StreamKey.of(stream)
 
-    fun derivedBadges(stream: Stream): List<StreamBadge> {
+    fun derivedBadges(
+        stream: Stream,
+        seedersLabel: (Int) -> String = { peers -> "$peers seeders" }
+    ): List<StreamBadge> {
         val facts = KidsStreamSanitizer.derivedFacts(stream).toMutableList()
         StreamRanker.seeders(stream)?.takeIf { it > 0 }?.let { peers ->
-            val label = "$peers seeders"
+            val label = seedersLabel(peers)
             if (facts.none { it.equals(label, ignoreCase = true) }) facts.add(label)
         }
         return facts.map { fact ->
@@ -255,15 +270,18 @@ internal object SourcePickerDerived {
         stream: Stream,
         base: List<StreamBadge>,
         autoplayPick: Boolean,
-        lastPicked: Boolean
+        lastPicked: Boolean,
+        autoplayLabel: String = AUTOPLAY_MARK_LABEL,
+        lastPickedLabel: String = LAST_PICKED_MARK_LABEL,
+        seedersLabel: (Int) -> String = { peers -> "$peers seeders" }
     ): List<StreamBadge> {
         val combined = buildList {
             addAll(base)
-            addAll(derivedBadges(stream))
+            addAll(derivedBadges(stream, seedersLabel))
             if (autoplayPick) {
                 add(
                     StreamBadge(
-                        name = AUTOPLAY_MARK_LABEL,
+                        name = autoplayLabel,
                         tagStyle = "filled",
                         tagColor = "#33E6B450",
                         textColor = "#FFE6B450",
@@ -274,7 +292,7 @@ internal object SourcePickerDerived {
             if (lastPicked) {
                 add(
                     StreamBadge(
-                        name = LAST_PICKED_MARK_LABEL,
+                        name = lastPickedLabel,
                         tagStyle = "filled",
                         tagColor = "#33E6EAF2",
                         textColor = "#FFE6EAF2",
@@ -291,8 +309,9 @@ internal object SourcePickerDerived {
     }
 
     /** Batch H copy debt: the plain cap/hidden phrase painted beside the count. */
-    fun countDetail(shown: Int, hidden: Int): String? {
+    fun countDetail(shown: Int, hidden: Int, context: Context? = null): String? {
         if (hidden <= 0) return null
+        if (context != null) return pickerCountDetail(context, shown, hidden)
         val total = shown + hidden
         return "$shown of $total shown \u00b7 $hidden hidden"
     }

@@ -88,8 +88,8 @@ class StreamExternalTargetTest {
         )
         assertTrue(
             "an unopenable link says so instead of swallowing the press",
-            activity.contains("Intent(Intent.ACTION_VIEW, Uri.parse(externalTarget))") &&
-                activity.contains("\"No app can open this source\"")
+                            activity.contains("Intent(Intent.ACTION_VIEW, Uri.parse(externalTarget))") &&
+                activity.contains("R.string.streams_no_app_can_open")
         )
     }
 

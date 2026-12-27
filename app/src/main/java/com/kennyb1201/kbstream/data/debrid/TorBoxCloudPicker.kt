@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.data.debrid
 import android.content.Context
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.addon.StreamBehaviorHints
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.TmdbSearchTitleResult
@@ -64,8 +65,17 @@ internal object TorBoxCloudPicker {
     /** The row's label: distinct from an add-on-matched TorBox row (F1b). */
     const val ROW_LABEL = "TorBox Cloud"
 
-    /** What the one discreet offer row says when the feature is switched off. */
-    const val OFFER_LABEL = "Show TorBox cloud file"
+    /**
+     * What the one discreet offer row says when the feature is switched off.
+     * SourcePicker Batch H: localized at the source; English stays the fallback
+     * when no configured context exists (unit tests and JVM helpers).
+     */
+    val OFFER_LABEL: String
+        get() {
+            val context = AppLanguage.configuredContext() ?: return "Show TorBox cloud file"
+            return AppLanguage.localizedContext(context)
+                .getString(com.kennyb1201.kbstream.R.string.streams_torbox_cloud_offer)
+        }
 
     /**
      * The scheme a cloud row's URL carries instead of a link.

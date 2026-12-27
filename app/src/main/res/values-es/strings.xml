@@ -3525,4 +3525,81 @@
     <string name="settings_guide_refresh_metered_desc">Permite descargar listas y guías con una conexión con límite de datos. Desactivado, esperan a Wi-Fi.</string>
     <string name="settings_app_update_metered">Actualizaciones de la aplicación en redes con límite de datos</string>
     <string name="settings_app_update_metered_desc">Permite descargar actualizaciones de la aplicación con una conexión con límite de datos. Desactivado, esperan a Wi-Fi.</string>
+    <!-- SourcePicker Batch H: shared picker copy, en/es/de/ja same commit. -->
+    <plurals name="streams_sources_found">
+        <item quantity="one">%1$s fuente encontrada</item>
+        <item quantity="other">%1$s fuentes encontradas</item>
+    </plurals>
+    <plurals name="streams_sources_so_far">
+        <item quantity="one">%1$s fuente hasta ahora</item>
+        <item quantity="other">%1$s fuentes hasta ahora</item>
+    </plurals>
+    <plurals name="streams_sources_count">
+        <item quantity="one">%1$s fuente</item>
+        <item quantity="other">%1$s fuentes</item>
+    </plurals>
+    <plurals name="streams_hidden_type_guard">
+        <item quantity="one">Se ocultó %1$s fuente porque no coincidía con este título.</item>
+        <item quantity="other">Se ocultaron %1$s fuentes porque no coincidían con este título.</item>
+    </plurals>
+    <plurals name="streams_cached_only_hidden">
+        <item quantity="one">No hay fuentes en caché. «Solo fuentes en caché» está ocultando %1$s fuente que tu cuenta de TorBox aún no tiene: desactívalo en Ajustes para verlas.</item>
+        <item quantity="other">No hay fuentes en caché. «Solo fuentes en caché» está ocultando %1$s fuentes que tu cuenta de TorBox aún no tiene: desactívalo en Ajustes para verlas.</item>
+    </plurals>
+    <string name="streams_count_detail">%1$s de %2$s mostradas · %3$s ocultas</string>
+    <string name="streams_filter_shown_total">%1$s / %2$s</string>
+    <string name="streams_tab_sum">%1$s en las pestañas · %2$s únicas · duplicados combinados</string>
+    <string name="streams_tab_label">%1$s · %2$s</string>
+    <string name="streams_autoplay_starts_here">La reproducción automática empieza aquí</string>
+    <string name="streams_last_picked">Última elección</string>
+    <string name="streams_quality_uhd">2160p</string>
+    <string name="streams_quality_fhd">1080p</string>
+    <string name="streams_quality_hd">720p</string>
+    <string name="streams_quality_sd">480p</string>
+    <string name="streams_sort_seeders">Semillas</string>
+    <string name="streams_language_other">Otro</string>
+    <string name="streams_empty_mismatch_numbering">Se ocultaron fuentes porque no coincidían con este episodio, o la numeración de episodios guardada de esta serie es incorrecta.</string>
+    <string name="streams_empty_cached_key_missing">«Solo fuentes en caché» está activado, pero no hay ninguna clave de TorBox, así que no se puede comprobar nada. Añade una clave en Ajustes o desactiva la opción.</string>
+    <string name="streams_empty_provider_hint">Prueba con otro complemento o comprueba que el proveedor esté conectado.</string>
+    <string name="streams_file_says">El archivo dice %1$s</string>
+    <string name="streams_covers_episode">Cubre T%1$sE%2$s</string>
+    <string name="streams_covers_range">Cubre T%1$sE%2$s–T%3$sE%4$s</string>
+    <string name="streams_episode_short">T%1$s · E%2$s</string>
+    <string name="streams_wrong_episode_notice">Ninguna de estas fuentes contiene T%1$sE%2$s: cada una dice contener un episodio distinto de esta temporada.</string>
+    <string name="streams_ceiling_notice">Todas las fuentes de este %1$s superan tu límite de reproducción automática (%2$s), así que no se inició ninguna. Elige una de abajo o sube Calidad máxima de reproducción automática en Ajustes.</string>
+    <string name="streams_ceiling_subject_title">título</string>
+    <string name="streams_ceiling_subject_episode">episodio</string>
+    <string name="streams_failed_addons_one">%1$s no respondió: faltan sus filas de %2$s.</string>
+    <string name="streams_failed_addons_many">%1$s no respondieron: faltan sus filas de %2$s.</string>
+    <string name="streams_failed_addons_pair">%1$s y %2$s</string>
+    <string name="streams_failed_addons_separator">", "</string>
+    <string name="streams_surface_this_list">esta lista</string>
+    <string name="streams_surface_home">Inicio</string>
+    <string name="streams_kids_link_blocked">Los enlaces no están disponibles en este perfil.</string>
+    <string name="streams_kids_download_blocked">Las descargas no están disponibles en este perfil.</string>
+    <string name="streams_menu_details">Detalles</string>
+    <string name="streams_menu_copy_link">Copiar enlace</string>
+    <string name="streams_menu_mark_dead">Marcar como caída</string>
+    <string name="streams_torbox_cloud_offer">Mostrar archivo de TorBox Cloud</string>
+    <string name="streams_torbox_cloud_row">TorBox Cloud</string>
+    <string name="streams_audio_no_english">Esta fuente no tiene audio en inglés (%1$s)</string>
+    <string name="streams_audio_no_tagged">sin audio etiquetado</string>
+    <string name="streams_audio_only_one">solo %1$s</string>
+    <string name="streams_audio_only_two">solo %1$s y %2$s</string>
+    <string name="streams_audio_only_many">solo %1$s</string>
+    <string name="streams_runtime_hm">%1$dh %2$dm</string>
+    <string name="streams_runtime_h">%1$dh</string>
+    <string name="streams_runtime_m">%1$dm</string>
+    <string name="streams_no_app_can_open">Ninguna aplicación puede abrir esta fuente</string>
+    <string name="streams_seeders_badge">%1$s semillas</string>
+    <string name="streams_filter_cached">En caché</string>
+    <string name="streams_sort_default">Orden predeterminado</string>
+    <string name="streams_sort_quality">Resolución</string>
+    <string name="streams_sort_size">Tamaño</string>
+    <string name="streams_sort_name">A-Z</string>
+    <string name="streams_size_small">Pequeñas</string>
+    <string name="streams_size_large">Grandes</string>
+    <string name="streams_stream_details_unavailable">Detalles de la fuente no disponibles</string>
+    <string name="streams_declared_episode">T%1$sE%2$s</string>
+    <string name="streams_declared_episode_only">E%1$s</string>
 </resources>

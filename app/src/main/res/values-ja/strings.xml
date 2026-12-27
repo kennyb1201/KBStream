@@ -3498,4 +3498,76 @@
     <string name="settings_guide_refresh_metered_desc">従量制の接続でプレイリストとガイドのダウンロードを許可します。オフの場合は Wi-Fi を待ちます。</string>
     <string name="settings_app_update_metered">従量制ネットワークでのアプリ更新</string>
     <string name="settings_app_update_metered_desc">従量制の接続でアプリ更新のダウンロードを許可します。オフの場合は Wi-Fi を待ちます。</string>
+    <!-- SourcePicker Batch H: shared picker copy, en/es/de/ja same commit. -->
+    <plurals name="streams_sources_found">
+        <item quantity="other">%1$s 件のソースが見つかりました</item>
+    </plurals>
+    <plurals name="streams_sources_so_far">
+        <item quantity="other">%1$s 件のソース（検索中）</item>
+    </plurals>
+    <plurals name="streams_sources_count">
+        <item quantity="other">%1$s 件のソース</item>
+    </plurals>
+    <plurals name="streams_hidden_type_guard">
+        <item quantity="other">このタイトルと一致しないため %1$s 件のソースを非表示にしました。</item>
+    </plurals>
+    <plurals name="streams_cached_only_hidden">
+        <item quantity="other">キャッシュ済みソースはありません。「キャッシュ済みソースのみ」が TorBox アカウントにない %1$s 件のソースを隠しています。設定でオフにすると表示されます。</item>
+    </plurals>
+    <string name="streams_count_detail">%2$s 件中 %1$s 件を表示 · %3$s 件を非表示</string>
+    <string name="streams_filter_shown_total">%1$s / %2$s</string>
+    <string name="streams_tab_sum">タブ合計 %1$s 件 · ユニーク %2$s 件 · 重複を統合</string>
+    <string name="streams_tab_label">%1$s · %2$s</string>
+    <string name="streams_autoplay_starts_here">ここから自動再生</string>
+    <string name="streams_last_picked">最後に選択</string>
+    <string name="streams_quality_uhd">2160p</string>
+    <string name="streams_quality_fhd">1080p</string>
+    <string name="streams_quality_hd">720p</string>
+    <string name="streams_quality_sd">480p</string>
+    <string name="streams_sort_seeders">シード数</string>
+    <string name="streams_language_other">その他</string>
+    <string name="streams_empty_mismatch_numbering">このエピソードと一致しないためソースを非表示にしたか、この番組の保存されたエピソード番号が間違っています。</string>
+    <string name="streams_empty_cached_key_missing">「キャッシュ済みソースのみ」がオンですが、TorBox キーが設定されていないため確認できません。設定でキーを追加するか、この設定をオフにしてください。</string>
+    <string name="streams_empty_provider_hint">別のアドオンを試すか、プロバイダーがオンラインか確認してください。</string>
+    <string name="streams_file_says">ファイルの表記: %1$s</string>
+    <string name="streams_covers_episode">S%1$sE%2$s を収録</string>
+    <string name="streams_covers_range">S%1$sE%2$s–S%3$sE%4$s を収録</string>
+    <string name="streams_episode_short">S%1$s · E%2$s</string>
+    <string name="streams_wrong_episode_notice">これらのソースは S%1$sE%2$s を含みません。どれもこのシーズンの別のエピソードと表記しています。</string>
+    <string name="streams_ceiling_notice">この%1$sのソースはすべて自動再生の上限（%2$s）を超えているため、開始しませんでした。下から選ぶか、設定で自動再生の最大画質を上げてください。</string>
+    <string name="streams_ceiling_subject_title">タイトル</string>
+    <string name="streams_ceiling_subject_episode">エピソード</string>
+    <string name="streams_failed_addons_one">%1$s が応答しませんでした。%2$s から行が欠けています。</string>
+    <string name="streams_failed_addons_many">%1$s が応答しませんでした。%2$s から行が欠けています。</string>
+    <string name="streams_failed_addons_pair">%1$s と %2$s</string>
+    <string name="streams_failed_addons_separator">"、"</string>
+    <string name="streams_surface_this_list">このリスト</string>
+    <string name="streams_surface_home">ホーム</string>
+    <string name="streams_kids_link_blocked">このプロフィールではリンクを利用できません。</string>
+    <string name="streams_kids_download_blocked">このプロフィールではダウンロードを利用できません。</string>
+    <string name="streams_menu_details">詳細</string>
+    <string name="streams_menu_copy_link">リンクをコピー</string>
+    <string name="streams_menu_mark_dead">死んだソースとしてマーク</string>
+    <string name="streams_torbox_cloud_offer">TorBox クラウドファイルを表示</string>
+    <string name="streams_torbox_cloud_row">TorBox Cloud</string>
+    <string name="streams_audio_no_english">このソースには英語音声がありません（%1$s）</string>
+    <string name="streams_audio_no_tagged">タグなし音声</string>
+    <string name="streams_audio_only_one">%1$s のみ</string>
+    <string name="streams_audio_only_two">%1$s と %2$s のみ</string>
+    <string name="streams_audio_only_many">%1$s のみ</string>
+    <string name="streams_runtime_hm">%1$d時間%2$d分</string>
+    <string name="streams_runtime_h">%1$d時間</string>
+    <string name="streams_runtime_m">%1$d分</string>
+    <string name="streams_no_app_can_open">このソースを開けるアプリがありません</string>
+    <string name="streams_seeders_badge">%1$s シード</string>
+    <string name="streams_filter_cached">キャッシュ済み</string>
+    <string name="streams_sort_default">既定の順序</string>
+    <string name="streams_sort_quality">解像度</string>
+    <string name="streams_sort_size">サイズ</string>
+    <string name="streams_sort_name">A-Z</string>
+    <string name="streams_size_small">小</string>
+    <string name="streams_size_large">大</string>
+    <string name="streams_stream_details_unavailable">ソースの詳細はありません</string>
+    <string name="streams_declared_episode">S%1$sE%2$s</string>
+    <string name="streams_declared_episode_only">E%1$s</string>
 </resources>

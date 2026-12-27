@@ -248,13 +248,14 @@ class CachedOnlyPickerContractTest {
         listOf(source(TV_SCREEN), source(MOBILE_SCREEN)).forEach { screen ->
             assertTrue(
                 "an all-uncached title says why the list is empty (spec F4)",
-                screen.contains("No cached sources") &&
+                screen.contains("R.plurals.streams_cached_only_hidden") &&
                     screen.contains("cachedOnly.hidden > 0") &&
                     screen.contains("cachedOnly.keyMissing")
             )
             assertTrue(
                 "and the header counts the rows on screen, filtered or not",
-                screen.contains("\${visibleStreams.size} sources found")
+                screen.contains("R.plurals.streams_sources_found") &&
+                    screen.contains("visibleStreams.isNotEmpty() ->")
             )
         }
     }
