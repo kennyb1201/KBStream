@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -158,6 +159,7 @@ fun KBFolderScreenMobile(
     // The unhide action of the all-hidden state below writes the profile's
     // hidden-title blob, which is context-side.
     val context = LocalContext.current
+    val resources = LocalResources.current
     val feedback = rememberKBFeedback()
     val untitledLabel = stringResource(R.string.media_untitled)
 
@@ -431,7 +433,7 @@ fun KBFolderScreenMobile(
                                             item,
                                             onUnresolvable = {
                                                 feedback.show(
-                                                    text = context.getString(
+                                                    text = resources.getString(
                                                         R.string.library_no_details_page,
                                                         item.title ?: untitledLabel
                                                     )
@@ -698,7 +700,7 @@ fun KBFolderScreenMobile(
                             item,
                             onUnresolvable = {
                                 feedback.show(
-                                    text = context.getString(
+                                    text = resources.getString(
                                         R.string.library_no_details_page,
                                         item.title ?: untitledLabel
                                     )

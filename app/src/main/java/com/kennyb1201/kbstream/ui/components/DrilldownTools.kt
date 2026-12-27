@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -232,7 +233,7 @@ fun DrilldownToolsBar(
         )
         BasicText(
             text = countText,
-            style = TextStyle(color = KBTextLo, fontSize = 13.sp),
+            style = MaterialTheme.typography.bodyMedium.copy(color = KBTextLo),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
@@ -277,9 +278,8 @@ private fun DrilldownToolChip(
     ) {
         BasicText(
             text = label,
-            style = TextStyle(
+            style = MaterialTheme.typography.labelMedium.copy(
                 color = if (selected || focused) KBTextHi else KBTextLo,
-                fontSize = 13.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
             ),
             maxLines = 1,

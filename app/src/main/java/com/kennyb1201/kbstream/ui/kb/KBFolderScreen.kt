@@ -11,6 +11,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -294,6 +295,7 @@ fun KBFolderScreen(
 
     val folder = state.folder
     val menuContext = LocalContext.current
+    val menuResources = LocalResources.current
     val untitledLabel = stringResource(R.string.media_untitled)
     val gridToggleLabel = stringResource(
         if (showAsGrid) R.string.kb_show_as_rails else R.string.library_open_in_grid
@@ -348,7 +350,7 @@ fun KBFolderScreen(
                 item,
                 onUnresolvable = {
                     menuFeedback.show(
-                        text = menuContext.getString(
+                        text = menuResources.getString(
                             R.string.library_no_details_page,
                             item.title ?: untitledLabel
                         )
@@ -422,7 +424,7 @@ fun KBFolderScreen(
                     item,
                     onUnresolvable = {
                         menuFeedback.show(
-                            text = menuContext.getString(
+                            text = menuResources.getString(
                                 R.string.library_no_details_page,
                                 item.title ?: untitledLabel
                             )
@@ -577,7 +579,7 @@ fun KBFolderScreen(
                         item,
                         onUnresolvable = {
                             menuFeedback.show(
-                                text = menuContext.getString(
+                                text = menuResources.getString(
                                     R.string.library_no_details_page,
                                     item.title ?: untitledLabel
                                 )

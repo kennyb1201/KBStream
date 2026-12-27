@@ -240,7 +240,7 @@ class KBFolderDeepDiveContractTest {
             "and the phone page draws it too",
             1,
             mobile.split(
-                "folderAllHidden(state.rails, selectedSourceId, visibleRails)"
+                "folderAllHidden(state.rails, selectedSourceId, hiddenVisibleRails)"
             ).size - 1
         )
         assertTrue(

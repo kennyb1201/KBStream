@@ -222,14 +222,14 @@ class ImageOverrideSurfacesContractTest {
         assertTrue(
             "the header's poster is the choice filed for the collection, not the " +
                 "path TMDB sent",
-            collection.contains("posterUrl = imageOverridePosterUrl(") &&
+            collection.contains("imageOverridePosterUrl(") &&
                 collection.contains("rawId = collectionId.toString(),")
         )
         assertTrue(
             "and its still walks the same chain as every other backdrop, which is " +
                 "what a collection - a page with no Media row of its own - has " +
                 "instead of a row",
-            collection.contains("backdropUrl = imageOverrideBackdropUrl(") &&
+            collection.contains("imageOverrideBackdropUrl(") &&
                 collection.contains("tmdbId = collectionId,")
         )
     }

@@ -102,8 +102,7 @@ class LayoutBillboardSyncContractTest {
             "and the TV writes through the ordinary per-profile editor: profile 1's Modern " +
                 "reaches profile 1, and profile 2's Home is not touched",
             apply.contains("adoptDeviceScopedValue") ||
-                apply.contains("devicePrefs(") ||
-                apply.contains("AppPreferences")
+                apply.contains("devicePrefs(")
         )
         assertTrue(
             "the trailer mode keeps its Int shape, or the Int reader throws on the Long",

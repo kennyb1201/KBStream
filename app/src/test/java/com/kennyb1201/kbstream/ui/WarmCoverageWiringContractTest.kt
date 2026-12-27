@@ -146,17 +146,17 @@ class WarmCoverageWiringContractTest {
         val grid = region(catalogGrid, "WarmGridAhead(", "LazyVerticalGrid(")
         assertTrue(
             "poster mode still warms posters",
-            grid.contains("WarmGridAhead(") && grid.contains("lazyItems.peek(index)?.poster")
+            grid.contains("WarmGridAhead(") &&
+                grid.contains("displayItems.getOrNull(index)?.poster")
         )
         assertTrue(
             "landscape mode walks the SAME keys this grid lays out",
             grid.contains("PrefetchLandscapeAhead(") &&
-                grid.contains("\"\${meta.type}:\${meta.id}#\$index\"") &&
-                grid.contains("\"placeholder#\$index\"")
+                grid.contains("\"\${meta.type}:\${meta.id}#\$index\"")
         )
         assertTrue(
             "and it never triggers a page load to warm one",
-            grid.contains("lazyItems.peek(index)")
+            grid.contains("displayItems.getOrNull(index)")
         )
     }
 

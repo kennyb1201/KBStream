@@ -118,7 +118,8 @@ class CatalogGridMenuFocusReturnContractTest {
         assertTrue(
             "the landing reads the request's answer and retries across frames - " +
                 "the app's one hand-back rule, not a bare requestFocus()",
-            src.contains("landFocusOn(cardFocusRequesters[key])")
+            src.contains("val requester = cardFocusRequesters[key] ?: menuReturnRequester") &&
+                src.contains("landFocusOn(requester)")
         )
         assertTrue(
             "the scrim and Back hand back to the pressed tile",

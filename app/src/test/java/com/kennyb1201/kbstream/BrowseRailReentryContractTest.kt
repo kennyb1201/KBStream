@@ -116,7 +116,7 @@ class BrowseRailReentryContractTest {
         )
         assertTrue(
             "decade: the chip selection is part of the key",
-            decadeVm.contains("BrowseRailCache.keyOf(\"decade\", decadeStart, genreId)")
+            decadeVm.contains("BrowseRailCache.keyOf(\"decade\", decadeStart, canonicalGenre)")
         )
     }
 

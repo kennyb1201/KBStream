@@ -102,8 +102,8 @@ class BrowseFailureSurfacesContractTest {
                 "unreachable rail still leaves the page standing, and a page whose " +
                 "rails answered with no rows is untouched",
             stream.contains(
-                "if (finished.isEmpty() && titles.isNotEmpty() && " +
-                    "failedRails.get() >= titles.size) {"
+                "if (finished.isEmpty() && railTitles.isNotEmpty() && " +
+                    "failedRails.get() >= railTitles.size) {"
             ) &&
                 stream.contains("throw BrowseRailsUnavailableException(")
         )

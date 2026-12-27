@@ -99,8 +99,8 @@ class ArtWarmAheadContractTest {
             site.contains("IntSize(tileWidth.roundToPx(), tileHeight.roundToPx())")
         )
         assertTrue(
-            "peek, so a placeholder is a skip rather than a page load",
-            site.contains("{ index -> lazyItems.peek(index)?.poster }")
+            "the displayed list is read, so a placeholder is a skip rather than a page load",
+            site.contains("{ index -> displayItems.getOrNull(index)?.poster }")
         )
     }
 
@@ -139,7 +139,7 @@ class ArtWarmAheadContractTest {
         val phoneCatalog = source("com/kennyb1201/kbstream/ui/mobile/CatalogGridScreenMobile.kt")
         assertTrue(
             "the paged grid keys its entries exactly as it keys its cells",
-            phoneCatalog.contains("placeholder#\$index") &&
+            phoneCatalog.contains("\"\${meta.type}:\${meta.id}#\$index\"") &&
                 phoneCatalog.contains("PrefetchLandscapeAhead(")
         )
     }

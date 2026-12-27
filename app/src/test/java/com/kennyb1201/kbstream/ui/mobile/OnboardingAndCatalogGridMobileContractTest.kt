@@ -297,7 +297,9 @@ class OnboardingAndCatalogGridMobileContractTest {
         assertTrue(text.contains("viewModel.catalogGridPaging"))
         assertTrue(
             "a title repeated across pages must not produce a duplicate key",
-            text.contains("key = { index ->") && text.contains("lazyItems.peek(index)")
+            text.contains("key = { index ->") &&
+                text.contains("displayItems[index]") &&
+                text.contains("\"\${meta.type}:\${meta.id}#\$index\"")
         )
 
         // The behaviours that must not be lost in the port.

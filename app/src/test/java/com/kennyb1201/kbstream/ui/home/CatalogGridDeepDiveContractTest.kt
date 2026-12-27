@@ -317,7 +317,7 @@ class CatalogGridDeepDiveContractTest {
         assertTrue(
             "the anchor aims at the tile the viewer is looking at, not at tile 0: " +
                 "a return from a title page restores a deep position",
-            tv.contains("items.peek(gridState.firstVisibleItemIndex)")
+            tv.contains("displayItems.getOrNull(gridState.firstVisibleItemIndex)")
         )
         assertTrue(
             "claimed once, and only after the restored position has settled - an " +

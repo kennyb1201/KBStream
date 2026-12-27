@@ -46,13 +46,19 @@ class EntryFocusBatchContractTest {
                         ".getOrDefault(false)"
                 )
             )
+            val flagComesFromLanding = if (path == TAG) {
+                src.contains("focusPlaced = focusFirstCard()")
+            } else {
+                src.contains("focusPlaced = if (keepChipFocus)") &&
+                    src.contains("} else { focusFirstCard() }")
+            }
             assertTrue(
                 "$path: the flag comes FROM the landing. Setting it true first " +
                     "was the bug: this effect restarts whenever another rail " +
                     "streams in, so an attempt cancelled inside its delay left " +
                     "the flag true, the restarted effect skipped the branch, and " +
                     "an ordinary first open had nothing focused and a dead D-pad.",
-                src.contains("focusPlaced = focusFirstCard()")
+                flagComesFromLanding
             )
             assertFalse(
                 "$path: the fixed delay + single unverified request is gone",

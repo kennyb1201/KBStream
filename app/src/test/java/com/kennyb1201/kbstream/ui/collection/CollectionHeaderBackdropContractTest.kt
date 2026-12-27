@@ -166,7 +166,9 @@ class CollectionHeaderBackdropContractTest {
 
                 assertTrue(
                     "$screen must still put the viewer's image choice first",
-                    source.contains("backdropUrl = imageOverrideBackdropUrl(")
+                    source.contains(
+                        "backdropUrl = if (filteredEmpty) null else imageOverrideBackdropUrl("
+                    )
                 )
                 assertTrue(
                     "$screen's fallback is the ranked text-free pick",

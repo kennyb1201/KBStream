@@ -128,8 +128,8 @@ class ActorBatchGContractTest {
         )
         assertTrue(
             "the remember keys include the title/menu identity",
-            menu.contains("libraryTarget, hideTarget )") &&
-                menu.contains("libraryTarget, hide, callers.keys )")
+            menu.contains("libraryTarget, hideTarget,") &&
+                menu.contains("libraryTarget, hide, callers.keys,")
         )
         val tv = flat(tvActorPath)
         val phone = flat(phoneActorPath)

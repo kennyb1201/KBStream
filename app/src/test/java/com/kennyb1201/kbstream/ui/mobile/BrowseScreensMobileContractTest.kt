@@ -260,8 +260,10 @@ class BrowseScreensMobileContractTest {
 
         assertTrue(
             "the tag page keeps its keyword/genre wording and its route key",
-            tagMobile().contains("\"Keyword\"") &&
-                tagMobile().contains("\"Genre\"") &&
+            (tagMobile().contains("R.string.app_keyword") ||
+                tagMobile().contains("\"Keyword\"")) &&
+                (tagMobile().contains("R.string.app_genre") ||
+                    tagMobile().contains("\"Genre\"")) &&
                 tagMobile().contains("tagBrowseScreenKey(")
         )
         assertTrue(
@@ -292,7 +294,10 @@ class BrowseScreensMobileContractTest {
         val mobile = tagMobile()
         assertTrue(
             "the keyword/genre wording stays as the eyebrow",
-            mobile.contains("eyebrow = if (isKeyword) \"Keyword\" else \"Genre\"")
+            mobile.contains(
+                "eyebrow = stringResource( if (isKeyword) R.string.app_keyword " +
+                    "else R.string.app_genre ),"
+            )
         )
         // The page lists BOTH media types - `getByKeyword`/`getByGenre` never
         // filter by the route's `type`, so a "Movies" label sat above a page

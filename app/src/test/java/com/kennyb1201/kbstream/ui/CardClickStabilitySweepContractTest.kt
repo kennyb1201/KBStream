@@ -163,8 +163,8 @@ class CardClickStabilitySweepContractTest {
         assertTrue(
             "the Hide successor is still resolved from the pager as it stands at " +
                 "press time, through the updated indexer",
-            grid.contains("currentItems.value.itemCount") &&
-                grid.contains("currentItems.value.peek(at)")
+            grid.contains("currentItems.value.size") &&
+                grid.contains("currentItems.value.getOrNull(at)")
         )
 
         val kbFolder = stripComments(source(KB_FOLDER))
