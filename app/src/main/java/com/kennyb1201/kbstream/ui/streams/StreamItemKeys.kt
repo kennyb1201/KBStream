@@ -44,11 +44,12 @@ internal object StreamItemKeys {
      * metadata the picker's rows are built from, joined so that two streams
      * with equal fields produce the same string.
      */
-    fun base(stream: Stream): String = listOf(
-        stream.url.orEmpty(),
-        stream.title.orEmpty(),
-        stream.name.orEmpty(),
-        stream.infoHash.orEmpty(),
-        stream.fileIdx?.toString().orEmpty()
-    ).joinToString("|")
+    fun base(stream: Stream): String =
+        stream.sourceKey?.takeIf { it.isNotBlank() } ?: listOf(
+            stream.url.orEmpty(),
+            stream.title.orEmpty(),
+            stream.name.orEmpty(),
+            stream.infoHash.orEmpty(),
+            stream.fileIdx?.toString().orEmpty()
+        ).joinToString("|")
 }

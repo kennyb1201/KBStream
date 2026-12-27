@@ -58,6 +58,12 @@ internal object TorBoxCachedBadges {
         demoted.clear()
     }
 
+    /** SourcePicker Batch F4: true only when this row carries the proven Cached chip. */
+    fun isCachedProven(stream: Stream): Boolean =
+        stream.badges.any { badge ->
+            badge.proven && badge.name.equals(BADGE_NAME, ignoreCase = true)
+        }
+
     private fun hasHash(stream: Stream, cachedHashes: Set<String>): Boolean {
         val hash = StreamDedup.normalizeHash(stream.infoHash) ?: return false
         if (hash in cachedHashes.map { it.trim().lowercase() }) return true

@@ -164,6 +164,7 @@ import javax.inject.Inject
 import com.kennyb1201.kbstream.data.watched.ContinueWatchingRefreshBus
 import com.kennyb1201.kbstream.data.format.DateFormats
 import com.kennyb1201.kbstream.data.settings.AppLanguage
+import com.kennyb1201.kbstream.ui.streams.SourcePickerFilterState
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import coil3.load
 import com.kennyb1201.kbstream.ui.components.logoRequest
@@ -1119,6 +1120,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private lateinit var infoAudio: TextView
     private lateinit var infoSubtitles: TextView
     private lateinit var pickerList: RecyclerView
+    // SourcePicker Batch F4: in-player compact filter / sort / search bar.
+    private var sourceFilterBar: PlayerSourceFilterBar? = null
+    private var sourceFilterState = SourcePickerFilterState()
 
     /** The episode picker's pinned season strip (see [bindEpisodeSeasonStrip]). */
     private lateinit var pickerSeasons: RecyclerView
@@ -14733,25 +14737,67 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // SOURCE mode gets the same empty guard MPV already has (see
         // MpvPlayerActivity.showPicker).
         val tracks = exoPlayer?.currentTracks
+        if (mode != PickerMode.SOURCE) sourceFilterBar?.hide()
 
         val items = when (mode) {
             PickerMode.SOURCE -> {
-                pickerTitle.text = getString(R.string.search_sources)
+                val preferredLanguage = AppLanguage.preferredContentLanguage(this)
+                val addonOfSource: (Stream) -> String? = { row ->
+                    row.addonName ?: sourceAddons.getOrNull(sources.indexOfFirst { it === row })
+                }
                 val isKids = activeKidsMaxAge() != null
-                sources.mapIndexed { index, stream ->
+                val lastPicked = PlayerSourcePicker.lastPickedIdentity(
+                    this, parentId, season, episode
+                )
+                val autoplayPick = PlayerSourcePicker.autoplayPickIdentity(
+                    context = this,
+                    sources = sources,
+                    season = season,
+                    episode = episode,
+                    runtimeMinutes = launchRuntimeMinutes,
+                    parentId = parentId,
+                    preferredLanguage = preferredLanguage,
+                    addonOf = addonOfSource
+                )
+                fun buildSourceItems(state: SourcePickerFilterState): List<PickerItem> {
+                    val orderedIndices = PlayerSourcePicker.orderedIndices(
+                        sources = sources,
+                        state = state,
+                        preferredLanguage = preferredLanguage,
+                        addonOf = addonOfSource
+                    )
+                    pickerTitle.text = PlayerSourcePicker.header(
+                        context = this,
+                        base = getString(R.string.search_sources),
+                        shown = orderedIndices.size,
+                        total = sources.size,
+                        state = state,
+                        cachedOnlySetting = PlayerSourcePicker.cachedOnlySetting(this),
+                        preferredLanguage = preferredLanguage
+                    )
+                    return orderedIndices.map { index ->
+                    val stream = sources[index]
                     val painted = KidsStreamSanitizer.sanitizeForPaint(stream, isKids)
                     PickerItem(
                         label = if (isKids) KidsStreamSanitizer.rowLabel(stream, true)
                         else stream.displayLabel(),
+                        description = PlayerSourcePicker.addonLabel(stream, sourceAddons.getOrNull(index), isKids),
                         // E4: index, not URL, so duplicate URLs select one row.
                         isSelected = index == currentSourceIndex,
-                        badges = if (HostFailureMemory.recentlyFailedUrl(stream.url)) {
-                            painted.badges + StreamBadge(
-                                name = getString(R.string.menu_action_unavailable_suffix)
-                            )
-                        } else {
-                            painted.badges
-                        },
+                        badges = PlayerSourcePicker.badgesFor(
+                            stream = stream,
+                            base = if (HostFailureMemory.recentlyFailedUrl(stream.url)) {
+                                painted.badges + StreamBadge(
+                                    name = getString(R.string.menu_action_unavailable_suffix)
+                                )
+                            } else {
+                                painted.badges
+                            },
+                            autoplayPick = autoplayPick != null &&
+                                SourcePickMemory.identityOf(stream) == autoplayPick,
+                            lastPicked = lastPicked != null &&
+                                SourcePickMemory.identityOf(stream) == lastPicked
+                        ),
                         allowBadgeImages = !isKids,
                         onClick = {
                             val externalTarget = stream.externalTargetUrl
@@ -14815,7 +14861,24 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                             }
                         }
                     )
+                    }
                 }
+                val filterBar = sourceFilterBar ?: PlayerSourceFilterBar(
+                    context = this,
+                    container = pickerContainer,
+                    before = pickerList,
+                    initial = sourceFilterState,
+                    preferredLanguage = preferredLanguage,
+                    onChange = { next ->
+                        sourceFilterState = next
+                        val rebuilt = buildSourceItems(next)
+                        val adapter = pickerList.adapter as? PickerAdapter
+                        if (adapter != null) adapter.submit(rebuilt)
+                        else pickerList.adapter = PickerAdapter(rebuilt)
+                    }
+                ).also { sourceFilterBar = it }
+                filterBar.show(sourceFilterState)
+                buildSourceItems(sourceFilterState)
             }
             PickerMode.AUDIO -> {
                 pickerTitle.text = getString(R.string.search_audio)

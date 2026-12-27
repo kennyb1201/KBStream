@@ -455,6 +455,10 @@ class StreamsViewModel @Inject constructor(
     private val _droppedByRanker = MutableStateFlow(0)
     val droppedByRanker: StateFlow<Int> = _droppedByRanker.asStateFlow()
 
+    /** SourcePicker Batch F5/I1: rows cut by the publish-side cap, named in the count. */
+    private val _sourceOverflow = MutableStateFlow(0)
+    val sourceOverflow: StateFlow<Int> = _sourceOverflow.asStateFlow()
+
     /** SourcePicker Batch C4: failed add-ons currently being retried by name. */
     private val _retryingAddons = MutableStateFlow<Set<String>>(emptySet())
     val retryingAddons: StateFlow<Set<String>> = _retryingAddons.asStateFlow()
@@ -645,6 +649,7 @@ class StreamsViewModel @Inject constructor(
         _schemeResetOffer.value = null
         _droppedByTypeGuard.value = 0
         _droppedByRanker.value = 0
+        _sourceOverflow.value = 0
         // SourcePicker Batch C4: the previous title's failures must never
         // banner over this load. SourcePicker Batch C2: the old retain stamp
         // and age stop licensing a skip while the fresh load runs.
@@ -934,6 +939,7 @@ class StreamsViewModel @Inject constructor(
         _loadedKey.value = null
         _droppedByTypeGuard.value = 0
         _droppedByRanker.value = 0
+        _sourceOverflow.value = 0
         // SourcePicker Batch C4: previous profile's failed add-on names and
         // retry state never cross the boundary. C1/C2: no retained stamp either.
         _addonFailures.value = emptyList()
@@ -984,6 +990,7 @@ class StreamsViewModel @Inject constructor(
         _addonFailures.value = emptyList()
         _retryingAddons.value = emptySet()
         _droppedByRanker.value = 0
+        _sourceOverflow.value = 0
         _loadedStamp.value = null
         _loadedAtMs.value = 0L
         val requestStamp = currentLoadStamp()
@@ -2077,6 +2084,18 @@ class StreamsViewModel @Inject constructor(
                     )
                 }
                 .filter { it.streams.isNotEmpty() }
+        }.let { legacyGroups ->
+            // SourcePicker Batch F1: the tab is the All list filtered by
+            // add-on, in All's own order and with All's own badge objects.
+            if (legacyGroups.isEmpty()) {
+                emptyList()
+            } else {
+                groupsFromAll(
+                    markedStreams,
+                    legacyGroups.map { it.addonName },
+                    markedStreams.map { it.addonName }
+                )
+            }
         }
 
         // Same ticket guard as the streams themselves - see [isCurrentRequest].
@@ -2556,15 +2575,16 @@ class StreamsViewModel @Inject constructor(
         if (!isLatest()) return
         val deduped = StreamDedup.collapse(ordered)
         publishStreams(deduped, deduped.map(addonOf))
+        val progressiveOrder = landings
+            // Settings order, the same one the finished answer uses: a tab
+            // must not move when a later add-on lands. Unknown names keep
+            // the order they arrived in, after the known ones.
+            .sortedBy { landing ->
+                addonOrder.indexOf(landing.addonName).let { if (it < 0) Int.MAX_VALUE else it }
+            }
+            .map { it.addonName }
         publishGroups(
-            landings
-                // Settings order, the same one the finished answer uses: a tab
-                // must not move when a later add-on lands. Unknown names keep
-                // the order they arrived in, after the known ones.
-                .sortedBy { landing ->
-                    addonOrder.indexOf(landing.addonName).let { if (it < 0) Int.MAX_VALUE else it }
-                }
-                .map { StreamAddonGroup(it.addonName, StreamDedup.collapse(it.streams)) }
+            groupsFromAll(deduped, progressiveOrder, deduped.map(addonOf))
                 .filter { it.streams.isNotEmpty() }
         )
     }
@@ -2584,6 +2604,7 @@ class StreamsViewModel @Inject constructor(
      * claim to outrank a row the ranker actually placed (F1c).
      */
     private fun publishEffective() {
+        val addonOrderHint = unfilteredGroups.map { it.addonName }
         val merge = AppPreferences.getTorboxCloudRows(getApplication()) && cloudMatches.isNotEmpty()
         val rows = if (merge) cloudMatches.mapIndexed { index, match ->
             val row = TorBoxCloudPicker.rowStream(match)
@@ -2659,25 +2680,70 @@ class StreamsViewModel @Inject constructor(
             }
         }
 
-        unfilteredStreams = streams
-        unfilteredAddons = addons
+        val overflow = (streams.size - SourcePickerFilters.MAX_ROWS).coerceAtLeast(0)
+        val cappedStreams = if (overflow > 0) streams.take(SourcePickerFilters.MAX_ROWS) else streams
+        val cappedAddons = if (overflow > 0) addons.take(SourcePickerFilters.MAX_ROWS) else addons
+        unfilteredStreams = cappedStreams
+        unfilteredAddons = cappedAddons
+        _sourceOverflow.value = overflow
         val cached = activeCachedSet()
         val files = activeCachedFiles()
-        val kept = cached?.let { CachedOnlyVisible.keptIndices(streams, it, files) }
+        val kept = cached?.let { CachedOnlyVisible.keptIndices(cappedStreams, it, files) }
         val failOpen = cached != null && kept != null &&
-            CachedOnlyVisible.failsOpen(streams.size, kept.size)
+            CachedOnlyVisible.failsOpen(cappedStreams.size, kept.size)
         _streams.value =
-            if (kept == null || failOpen) streams else kept.map { streams[it] }
+            if (kept == null || failOpen) cappedStreams else kept.map { cappedStreams[it] }
         _sourceAddons.value =
             if (kept == null || failOpen) {
-                addons
+                cappedAddons
             } else {
-                CachedOnlyVisible.alongside(addons, streams.size, kept)
+                CachedOnlyVisible.alongside(cappedAddons, cappedStreams.size, kept)
             }
+        publishGroups(
+            groupsFromAll(
+                cappedStreams,
+                addonOrderHint,
+                cappedAddons
+            )
+        )
         publishCachedOnlyState(
-            hidden = if (kept == null || failOpen) 0 else streams.size - kept.size,
+            hidden = if (kept == null || failOpen) 0 else cappedStreams.size - kept.size,
             nothingProven = failOpen
         )
+    }
+
+    /**
+     * SourcePicker Batch F1/F3: one derivation of the add-on tabs from the
+     * already-published All rows. Row order and badges are copied from All, so
+     * a tab can never show a head All demoted or a badge set All did not paint.
+     * Cloud rows join their own tab; a row carrying several add-on
+     * attributions appears under each, which is why the chip sum can exceed
+     * All and the screen paints the reconciliation line.
+     */
+    private fun groupsFromAll(
+        streams: List<Stream>,
+        addonOrder: List<String>,
+        addons: List<String?>
+    ): List<StreamAddonGroup> {
+        if (streams.isEmpty()) return emptyList()
+        val grouped = LinkedHashMap<String, MutableList<Stream>>()
+        addonOrder.filter { it.isNotBlank() }.forEach { name ->
+            grouped.getOrPut(name) { mutableListOf() }
+        }
+        streams.forEachIndexed { index, stream ->
+            val names = LinkedHashSet<String>()
+            stream.addonNames.filter { it.isNotBlank() }.forEach { names.add(it) }
+            stream.addonName?.takeIf { it.isNotBlank() }?.let { names.add(it) }
+            addons.getOrNull(index)?.takeIf { it.isNotBlank() }?.let { names.add(it) }
+            if (names.isEmpty() && TorBoxCloudPicker.isCloudRow(stream)) {
+                names.add(TorBoxCloudPicker.ROW_LABEL)
+            }
+            names.forEach { name ->
+                grouped.getOrPut(name) { mutableListOf() }.add(stream)
+            }
+        }
+        return grouped.map { (name, rows) -> StreamAddonGroup(name, rows) }
+            .filter { it.streams.isNotEmpty() }
     }
 
     /**
@@ -2777,16 +2843,13 @@ class StreamsViewModel @Inject constructor(
     private fun publishGroups(groups: List<StreamAddonGroup>) {
         unfilteredGroups = groups
         val cached = activeCachedSet()
-        if (cached == null) {
-            _addonGroups.value = groups
-            return
-        }
-        val filtered = CachedOnlyVisible.groups(groups, cached, activeCachedFiles())
-        _addonGroups.value = if (filtered.isEmpty() && groups.any { it.streams.isNotEmpty() }) {
+        val next = if (cached == null) {
             groups
         } else {
-            filtered
+            val filtered = CachedOnlyVisible.groups(groups, cached, activeCachedFiles())
+            if (filtered.isEmpty() && groups.any { it.streams.isNotEmpty() }) groups else filtered
         }
+        _addonGroups.value = next
     }
 
     private fun publishCachedOnlyState(hidden: Int, nothingProven: Boolean = false) {

@@ -6208,11 +6208,19 @@ fun AppRoot(
                         // the viewer chose this provider for this show, and the
                         // next cold start should still start with it (audit
                         // S-F5, see BingeGroupMemory).
+                        // SourcePicker Batch F2: an All-tab pick keeps its
+                        // own add-on for binge identity even though the launch
+                        // tab scope stays cleared (manual next-source walks All).
+                        val bingeAddon = selectedAddon?.takeIf { it.isNotBlank() }
+                            ?: stream.addonName?.takeIf { it.isNotBlank() }
+                            ?: sourceAddons.getOrNull(
+                                allSources.indexOfFirst { it === stream }
+                            )?.takeIf { it.isNotBlank() }
                         BingeGroupMemory.remember(
                             context,
                             current.parentId,
                             stream.bingeGroup,
-                            selectedAddon
+                            bingeAddon
                         )
                     } else {
                         // SourcePicker Batch C6: a blank row answers its press

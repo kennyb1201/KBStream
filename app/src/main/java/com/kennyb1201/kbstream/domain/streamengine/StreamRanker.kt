@@ -1584,7 +1584,7 @@ object StreamRanker {
      * seeder tiers are coarse enough (100/30/10/3) that this flipped tiers
      * rather than points.
      */
-    private fun seeders(stream: Stream): Int? {
+    internal fun seeders(stream: Stream): Int? {
         // E1: read the first authoritative field that reports peers; a low
         // number in the title is not out-voted by a stray number in prose.
         for (field in rankedFields(stream)) {

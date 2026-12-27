@@ -6,7 +6,9 @@ import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import com.kennyb1201.kbstream.ui.components.showPillToast
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -33,12 +36,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -176,6 +182,8 @@ fun StreamsScreenMobile(
         val addonFailures by viewModel.addonFailures.collectAsStateWithLifecycle()
         val retryingAddons by viewModel.retryingAddons.collectAsStateWithLifecycle()
         val droppedByTypeGuard by viewModel.droppedByTypeGuard.collectAsStateWithLifecycle()
+        val droppedByRanker by viewModel.droppedByRanker.collectAsStateWithLifecycle()
+        val sourceOverflow by viewModel.sourceOverflow.collectAsStateWithLifecycle()
         val schemeResetOffer by viewModel.schemeResetOffer.collectAsStateWithLifecycle()
         // The same state the television picker reads, from the same ViewModel:
         // the Cached-only filter is applied once, where the list is published.
@@ -191,6 +199,10 @@ fun StreamsScreenMobile(
         val addonTabFallback = stringResource(R.string.player_current_source)
         val context = LocalContext.current
         val kbResources = androidx.compose.ui.platform.LocalResources.current
+        // SourcePicker Batch F6: paint follows the same memory the press writes.
+        var lastPickedIdentity by remember(loadedKey, parentId, season, episode) {
+            mutableStateOf(SourcePickMemory.lastPickedIdentity(context, parentId, season, episode))
+        }
         val matchContext = remember(
             context,
             streams,
@@ -253,6 +265,7 @@ fun StreamsScreenMobile(
          */
         fun rememberManualPick(selected: Stream) {
             SourcePickMemory.remember(context, parentId, season, episode, selected)
+            lastPickedIdentity = SourcePickMemory.identityOf(selected)
             PlayedLinkCache.forget(context, routeKey)
         }
 
@@ -460,23 +473,55 @@ fun StreamsScreenMobile(
         val selectedAddonIndex = selectedAddonName
             ?.let { name -> addonGroups.indexOfFirst { it.addonName == name } }
             ?: -1
-        val visibleStreams =
+        // SourcePicker Batch F2: a stale tab name falls back to All and clears
+        // the launch scope with it.
+        LaunchedEffect(addonGroups, selectedAddonName) {
+            if (selectedAddonName != null && addonGroups.none { it.addonName == selectedAddonName }) {
+                selectedAddonName = null
+            }
+        }
+        var filterState by remember(loadedKey) { mutableStateOf(SourcePickerFilterState()) }
+        val preferredLanguage = remember(context) {
+            com.kennyb1201.kbstream.data.settings.AppLanguage.preferredContentLanguage(context)
+        }
+        val cachedOnlySetting = remember(context, loadedKey) {
+            AppPreferences.getTorboxCachedOnly(context)
+        }
+        val tabStreams =
             if (addonGroups.size > 1 && selectedAddonIndex >= 0) {
                 addonGroups[selectedAddonIndex].streams
             } else {
                 streams
             }
+        val visibleStreams = remember(tabStreams, filterState, preferredLanguage) {
+            SourcePickerFilters.apply(tabStreams, filterState, preferredLanguage) { row ->
+                SourcePickerDerived.addonLabel(row, null)
+            }
+        }
+        // SourcePicker Batch F6: the row autoplay would start now.
+        val autoplayPickMark = remember(
+            streams, season, episode, runtimeMinutes, matchContext, bingeIdentity, loadedKey
+        ) {
+            if (streams.isEmpty()) null else runCatching { autoplayPickFrom(streams) }.getOrNull()
+        }
         val streamKeys = remember(visibleStreams) { StreamItemKeys.of(visibleStreams) }
 
         // The count follows the list on screen: on a tab it counts that add-on's
         // rows, not All's - the merged count read as a miscount of the rows
         // below it.
-        val sourceLabel = when {
-            isLoading -> "Finding sources"
+        var sourceLabel = when {
+            isLoading -> if (visibleStreams.isNotEmpty()) "${visibleStreams.size} so far" else "Finding sources"
             visibleStreams.isNotEmpty() -> "${visibleStreams.size} sources found"
             // SourcePicker Batch C5: a playable cloud file is not "no sources".
             cloudOffer -> TorBoxCloudPicker.OFFER_LABEL
             else -> "No sources found"
+        }
+        val hiddenCount = (tabStreams.size - visibleStreams.size).coerceAtLeast(0) +
+            sourceOverflow + droppedByRanker + cachedOnly.hidden
+        if (!isLoading && visibleStreams.isNotEmpty()) {
+            SourcePickerDerived.countDetail(visibleStreams.size, hiddenCount)?.let { detail ->
+                sourceLabel = "$sourceLabel \u00b7 $detail"
+            }
         }
 
         // The one case where auto-play deliberately starts nothing.
@@ -609,7 +654,7 @@ fun StreamsScreenMobile(
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             item(key = "all") {
                                 MobileAddonChip(
-                                    label = stringResource(R.string.app_all),
+                                    label = "${stringResource(R.string.app_all)} \u00b7 ${streams.size}",
                                     selected = selectedAddonIndex < 0,
                                     onClick = { selectedAddonName = null }
                                 )
@@ -619,12 +664,12 @@ fun StreamsScreenMobile(
                                 key = { index, group -> "addon:" + index + ":" + group.addonName }
                             ) { index, group ->
                                 MobileAddonChip(
-                                    label = if (kidsProfile) {
+                                    label = "${if (kidsProfile) {
                                         KidsStreamSanitizer.safeLabel(group.addonName, true)
                                             ?: addonTabFallback
                                     } else {
                                         group.addonName
-                                    },
+                                    }} \u00b7 ${group.streams.size}",
                                     selected = selectedAddonIndex == index,
                                     onClick = { selectedAddonName = group.addonName }
                                 )
@@ -632,6 +677,30 @@ fun StreamsScreenMobile(
                         }
                     }
                 }
+            }
+
+            // SourcePicker Batch F3: explain when multi-attribution rows put the
+            // tab sum above All's row count. Batch H copy debt.
+            val phoneTabSum = addonGroups.sumOf { it.streams.size }
+            if (addonGroups.size > 1 && phoneTabSum > streams.size) {
+                item(key = "tab-sum") {
+                    Text(
+                        text = "$phoneTabSum across tabs \u00b7 ${streams.size} unique \u00b7 duplicates merged",
+                        color = KBTextLo,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp)
+                    )
+                }
+            }
+            item(key = "stream-filters") {
+                MobileStreamFilterBar(
+                    state = filterState,
+                    onStateChange = { next -> filterState = next },
+                    preferredLanguage = preferredLanguage,
+                    cachedOnlySetting = cachedOnlySetting,
+                    shown = visibleStreams.size,
+                    total = tabStreams.size
+                )
             }
 
             // SourcePicker Batch C5: the cloud offer paints in every state,
@@ -814,6 +883,13 @@ fun StreamsScreenMobile(
                                 episode,
                                 matchContext
                             ),
+                            addonLabel = SourcePickerDerived.addonLabel(
+                                stream,
+                                sourceAddons.getOrNull(streams.indexOfFirst { it === stream })
+                            ),
+                            autoplayPick = SourcePickerDerived.sameRow(autoplayPickMark, stream),
+                            lastPicked = lastPickedIdentity != null &&
+                                SourcePickMemory.identityOf(stream) == lastPickedIdentity,
                             // A tap still plays the row. The hold is the phone's
                             // download menu (spec §2), and a row that has no
                             // download at all (a live channel) has no hold
@@ -1175,6 +1251,155 @@ private fun MobileAddonChip(label: String, selected: Boolean, onClick: () -> Uni
     MobileFilterChip(label = label, selected = selected, onClick = onClick)
 }
 
+/** SourcePicker Batch F4: phone filter / sort / search over the visible tab rows. */
+@Composable
+private fun MobileStreamFilterBar(
+    state: SourcePickerFilterState,
+    onStateChange: (SourcePickerFilterState) -> Unit,
+    preferredLanguage: String,
+    cachedOnlySetting: Boolean,
+    shown: Int,
+    total: Int
+) {
+    val allLabel = stringResource(R.string.app_all)
+    val cachedLabel = stringResource(R.string.settings_cached_sources_only)
+    val resolutionLabel = stringResource(R.string.player_info_label_resolution)
+    val languageLabel = stringResource(R.string.player_info_label_language)
+    val sizeLabel = stringResource(R.string.player_sub_size)
+    val sortPrefix = stringResource(R.string.settings_sort_label, "")
+    val searchHint = stringResource(R.string.settings_search_files)
+    val clearLabel = stringResource(R.string.app_clear)
+    val defaultSortLabel = stringResource(R.string.drilldown_tools_sort_default)
+    val smallLabel = stringResource(R.string.player_sub_small)
+    val largeLabel = stringResource(R.string.player_sub_large)
+    val preferredLabel = com.kennyb1201.kbstream.data.settings.AppLanguage
+        .filterLanguageName(preferredLanguage)
+    val sortValue = when (state.sort) {
+        PickerSortFilter.RANKED -> defaultSortLabel
+        PickerSortFilter.QUALITY -> resolutionLabel
+        PickerSortFilter.SIZE -> sizeLabel
+        PickerSortFilter.SEEDERS -> "Seeders"
+        PickerSortFilter.NAME -> "A-Z"
+    }
+    val sizeValue = when (state.size) {
+        PickerSizeFilter.ALL -> allLabel
+        PickerSizeFilter.SMALL -> smallLabel
+        PickerSizeFilter.LARGE -> largeLabel
+    }
+    val languageValue = when (state.language) {
+        PickerLanguageFilter.ALL -> allLabel
+        PickerLanguageFilter.PREFERRED -> preferredLabel
+        PickerLanguageFilter.OTHER -> "Other"
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp)
+    ) {
+        BasicTextField(
+            value = state.query,
+            onValueChange = { next -> onStateChange(state.copy(query = next)) },
+            singleLine = true,
+            textStyle = TextStyle(color = KBTextHi, fontSize = 14.sp),
+            cursorBrush = SolidColor(KBAccent),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(KBSurface, KBShapeSmall)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            decorationBox = { inner ->
+                Box {
+                    if (state.query.isEmpty()) {
+                        Text(
+                            text = searchHint,
+                            color = KBTextLo,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                    inner()
+                }
+            }
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            MobileFilterChip(
+                label = "$resolutionLabel: ${
+                    if (state.quality == PickerQualityFilter.ALL) allLabel else state.quality.label
+                }",
+                selected = state.quality != PickerQualityFilter.ALL,
+                onClick = {
+                    val values = PickerQualityFilter.values()
+                    val next = values[(state.quality.ordinal + 1) % values.size]
+                    onStateChange(state.copy(quality = next))
+                }
+            )
+            MobileFilterChip(
+                label = "$languageLabel: $languageValue",
+                selected = state.language != PickerLanguageFilter.ALL,
+                onClick = {
+                    val values = PickerLanguageFilter.values()
+                    val next = values[(state.language.ordinal + 1) % values.size]
+                    onStateChange(state.copy(language = next))
+                }
+            )
+            MobileFilterChip(
+                label = cachedLabel,
+                selected = state.cachedOnly,
+                onClick = { onStateChange(state.copy(cachedOnly = !state.cachedOnly)) }
+            )
+            MobileFilterChip(
+                label = "$sizeLabel: $sizeValue",
+                selected = state.size != PickerSizeFilter.ALL,
+                onClick = {
+                    val values = PickerSizeFilter.values()
+                    val next = values[(state.size.ordinal + 1) % values.size]
+                    onStateChange(state.copy(size = next))
+                }
+            )
+            MobileFilterChip(
+                label = "$sortPrefix$sortValue",
+                selected = state.sort != PickerSortFilter.RANKED,
+                onClick = {
+                    val values = PickerSortFilter.values()
+                    val next = values[(state.sort.ordinal + 1) % values.size]
+                    onStateChange(state.copy(sort = next))
+                }
+            )
+            MobileFilterChip(
+                label = if (state.reverse) "\u2193" else "\u2191",
+                selected = state.reverse,
+                onClick = { onStateChange(state.copy(reverse = !state.reverse)) }
+            )
+            if (state.isActive) {
+                MobileFilterChip(
+                    label = clearLabel,
+                    selected = false,
+                    onClick = { onStateChange(SourcePickerFilterState()) }
+                )
+            }
+        }
+        val summary = state.summary(preferredLanguage)
+        if (cachedOnlySetting || summary.isNotBlank() || shown != total) {
+            Text(
+                text = listOfNotNull(
+                    cachedLabel.takeIf { cachedOnlySetting },
+                    summary.takeIf { it.isNotBlank() },
+                    if (shown != total) "$shown / $total" else null
+                ).joinToString(" \u00b7 "),
+                color = KBAccent,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+        }
+    }
+}
+
 /**
  * One source. The same content as the TV card - badges above or below the file
  * name per preference, the release name, the declared-episode warning, and the
@@ -1191,11 +1416,24 @@ private fun MobileStreamCard(
     kids: Boolean,
     badgesAbove: Boolean,
     declaredLabel: String?,
+    addonLabel: String? = null,
+    autoplayPick: Boolean = false,
+    lastPicked: Boolean = false,
     onLongClick: (() -> Unit)?,
     onClick: () -> Unit,
     semanticsActions: List<KBCustomAction> = emptyList()
 ) {
     val paint = remember(stream, kids) { KidsStreamSanitizer.sanitizeForPaint(stream, kids) }
+    val cardBadges = remember(stream, kids, paint, autoplayPick, lastPicked) {
+        SourcePickerDerived.badgesFor(stream, paint.badges, autoplayPick, lastPicked)
+    }
+    val paintedAddon = remember(addonLabel, kids) {
+        if (kids) {
+            addonLabel?.let { KidsStreamSanitizer.safeLabel(it, true) }
+        } else {
+            addonLabel
+        }
+    }
     KBCard(
         onClick = onClick,
         onLongClick = onLongClick,
@@ -1212,10 +1450,10 @@ private fun MobileStreamCard(
         ) {
             if (badgesAbove) {
                 StreamBadgeRow(
-                    badges = paint.badges,
+                    badges = cardBadges,
                     allowRemoteImages = !kids,
                     modifier = Modifier.padding(
-                        bottom = if (paint.badges.isEmpty()) 0.dp else 6.dp
+                        bottom = if (cardBadges.isEmpty()) 0.dp else 6.dp
                     )
                 )
             }
@@ -1228,6 +1466,21 @@ private fun MobileStreamCard(
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            // SourcePicker Batch F3: every row names its add-on, All included.
+            paintedAddon?.takeIf { it.isNotBlank() }?.let { addon ->
+                Text(
+                    text = addon,
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(
+                        top = if (paint.name.isNullOrBlank()) 0.dp else 5.dp
+                    )
                 )
             }
 
@@ -1279,10 +1532,10 @@ private fun MobileStreamCard(
 
             if (!badgesAbove) {
                 StreamBadgeRow(
-                    badges = paint.badges,
+                    badges = cardBadges,
                     allowRemoteImages = !kids,
                     modifier = Modifier.padding(
-                        top = if (paint.badges.isEmpty()) 0.dp else 6.dp
+                        top = if (cardBadges.isEmpty()) 0.dp else 6.dp
                     )
                 )
             }
