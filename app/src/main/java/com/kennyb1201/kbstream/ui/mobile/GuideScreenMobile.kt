@@ -82,7 +82,11 @@ import com.kennyb1201.kbstream.ui.components.rememberLogoRequest
 import com.kennyb1201.kbstream.ui.components.rememberUse24HourClock
 import com.kennyb1201.kbstream.data.format.DateFormats
 import com.kennyb1201.kbstream.data.iptv.CatchupProgram
+import com.kennyb1201.kbstream.data.iptv.ChannelLogos
+import com.kennyb1201.kbstream.data.iptv.ChannelNumberEntry
+import com.kennyb1201.kbstream.data.iptv.ChannelOverrides
 import com.kennyb1201.kbstream.data.iptv.EpgSources
+import com.kennyb1201.kbstream.data.iptv.GuideSelectionStore
 import com.kennyb1201.kbstream.data.notifications.ReminderRules
 import com.kennyb1201.kbstream.data.iptv.GuideImportProgress
 import com.kennyb1201.kbstream.data.iptv.GuideRefreshStatus
@@ -99,6 +103,7 @@ import com.kennyb1201.kbstream.data.iptv.LiveChannelZapRegistry
 import com.kennyb1201.kbstream.data.iptv.PlaylistSources
 import com.kennyb1201.kbstream.data.iptv.XmltvProgram
 import com.kennyb1201.kbstream.data.sync.IptvGroupOrderSync
+import com.kennyb1201.kbstream.data.sync.IptvOrderedSync
 import com.kennyb1201.kbstream.data.sync.IptvSelectionSync
 import com.kennyb1201.kbstream.ui.iptv.GuideSetupRequest
 import com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder
@@ -143,6 +148,7 @@ import com.kennyb1201.kbstream.ui.iptv.programHitPress
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBDanger
+import com.kennyb1201.kbstream.ui.theme.KBRust
 import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBPillSurface
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
@@ -220,6 +226,16 @@ private data class PhoneHiddenUndo(
     val hiddenChannels: Set<String>
 )
 
+/** Batch F1/F2: phone favorites/recents snapshot for clear-all UNDO. */
+private sealed interface PhoneCollectionUndo {
+    data class Favorites(
+        val id: Long,
+        val favorites: Set<String>,
+        val order: List<String>
+    ) : PhoneCollectionUndo
+    data class Recents(val id: Long, val recents: List<String>) : PhoneCollectionUndo
+}
+
 /** Batch A2: confirmations owned by the phone groups manager. */
 private sealed interface MobileGroupsConfirm {
     data class HideGroup(val group: String) : MobileGroupsConfirm
@@ -242,6 +258,7 @@ fun GuideScreenMobile(
 ) {
     MobileTheme {
         val playlist by viewModel.playlist.collectAsStateWithLifecycle()
+        val channelOverrides by viewModel.channelOverrides.collectAsStateWithLifecycle()
         val visibleChannels by viewModel.visibleChannels.collectAsStateWithLifecycle()
         val resolvedGuideIds by viewModel.resolvedGuideChannelIds.collectAsStateWithLifecycle()
         val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
@@ -295,6 +312,10 @@ fun GuideScreenMobile(
                 guidePrefs.getStringSet("favorites", emptySet())?.toSet().orEmpty()
             )
         }
+        // F1: manual favorite order, shared with TV and synced per profile.
+        var favoriteOrder by remember(activeProfileId) {
+            mutableStateOf(GuideSelectionStore.favoriteOrder(guidePrefs))
+        }
         var hiddenGroups by remember(activeProfileId) {
             mutableStateOf(
                 IptvGroupIdentity.canonicalSet(
@@ -302,21 +323,10 @@ fun GuideScreenMobile(
                 )
             )
         }
-        // G6: both surfaces share the same ordered store. The old unordered set
-        // is read once only to migrate an existing install.
+        // G6/F2: both surfaces share the same synced ordered store, with the
+        // ordered string and legacy unordered set as old-install fallbacks.
         var recentKeys by remember(activeProfileId) {
-            mutableStateOf(
-                guidePrefs.getString("recent_channels_ordered", null)
-                    ?.split('\n')
-                    ?.filter { it.isNotBlank() }
-                    .orEmpty()
-                    .distinct()
-                    .ifEmpty {
-                        guidePrefs.getStringSet("recent_channels", emptySet())
-                            ?.toList().orEmpty()
-                    }
-                    .take(GUIDE_RECENT_CAP)
-            )
+            mutableStateOf(GuideSelectionStore.recents(guidePrefs))
         }
         var selectedGroup by remember(activeProfileId) {
             mutableStateOf(
@@ -415,11 +425,12 @@ fun GuideScreenMobile(
                 ReminderRules.reminderKey(it.channelId, it.startUtcMillis)
             }
         }
+        // F1/F2: preserve manual favorite order and the synced recents order
+        // when the store is updated from another device.
         LaunchedEffect(recentKeys) {
-            guidePrefs.edit()
-                .putString("recent_channels_ordered", recentKeys.joinToString("\n"))
-                .remove("recent_channels")
-                .apply()
+            if (recentKeys != GuideSelectionStore.recents(guidePrefs)) {
+                GuideSelectionStore.saveRecents(guidePrefs, appContext, recentKeys)
+            }
         }
         // Favorites and hidden groups are also written by the sync applier, from
         // another thread. Without a listener this screen keeps the set it
@@ -447,6 +458,15 @@ fun GuideScreenMobile(
                         )?.let(IptvGroupOrderSync::applyOrder)
                             ?: decodeGroupOrder(guidePrefs.getString("group_order", null))
                     }
+                    IptvOrderedSync.FAVORITE_ORDER_STATE_KEY,
+                    IptvOrderedSync.FAVORITE_ORDER_LEGACY_KEY -> main.post {
+                        favoriteOrder = GuideSelectionStore.favoriteOrder(guidePrefs)
+                    }
+                    IptvOrderedSync.RECENT_ORDER_STATE_KEY,
+                    GuideSelectionStore.RECENTS_KEY,
+                    GuideSelectionStore.RECENTS_LEGACY_SET_KEY -> main.post {
+                        recentKeys = GuideSelectionStore.recents(guidePrefs)
+                    }
                 }
             }
             guidePrefs.registerOnSharedPreferenceChangeListener(listener)
@@ -473,12 +493,33 @@ fun GuideScreenMobile(
             )
         }
 
-        fun toggleFavorite(item: IptvChannelWithEpg) {
-            val key = item.channelKey()
-            val next = if (key in favorites) favorites - key else favorites + key
+        fun setFavoriteOrder(next: List<String>) {
+            val previous = favoriteOrder
+            if (next == previous) return
+            favoriteOrder = next
+            GuideSelectionStore.writeFavoriteOrder(guidePrefs, appContext, previous, next)
+        }
+        fun savePhoneRecents(next: List<String>) {
+            if (next == recentKeys) return
+            recentKeys = next
+            GuideSelectionStore.saveRecents(guidePrefs, appContext, next)
+        }
+        fun recordPhoneRecent(key: String) {
+            savePhoneRecents(nextRecentKeys(recentKeys, key))
+        }
+        fun toggleFavoriteKey(key: String) {
+            val wasFavorite = key in favorites
+            val next = if (wasFavorite) favorites - key else favorites + key
             val before = guidePrefs.getStringSet("favorites", emptySet()).orEmpty().toSet()
             favorites = next
             writePhoneSet("favorites", before, next)
+            setFavoriteOrder(
+                if (wasFavorite) favoriteOrder.filterNot { it == key }
+                else (favoriteOrder + key).distinct()
+            )
+        }
+        fun toggleFavorite(item: IptvChannelWithEpg) {
+            toggleFavoriteKey(item.channelKey())
         }
 
         // Hidden groups are the TV guide's own set too: same store, same sync
@@ -618,8 +659,10 @@ fun GuideScreenMobile(
             val validKeys = current.channels.mapTo(HashSet()) { it.id.ifBlank { it.streamUrl } }
             val prunedFavorites = GuideMembershipRules.pruneKeys(favorites, validKeys)
             if (prunedFavorites != favorites) setFavorites(prunedFavorites)
+            val prunedOrder = favoriteOrder.filter { it in validKeys }
+            if (prunedOrder != favoriteOrder) setFavoriteOrder(prunedOrder)
             val prunedRecent = GuideMembershipRules.pruneList(recentKeys, validKeys)
-            if (prunedRecent != recentKeys) recentKeys = prunedRecent
+            if (prunedRecent != recentKeys) savePhoneRecents(prunedRecent)
         }
 
         fun moveGroup(label: String, direction: Int) {
@@ -640,8 +683,20 @@ fun GuideScreenMobile(
             if (currentGroup != selectedGroup) selectedGroup = currentGroup
             guidePrefs.edit().putString("last_group", currentGroup).apply()
         }
-        val groupChannels = remember(unhiddenChannels, currentGroup, favorites, recentKeys) {
-            guideGroupChannels(unhiddenChannels, currentGroup, favorites, recentKeys)
+        val groupChannels = remember(
+            unhiddenChannels,
+            currentGroup,
+            favorites,
+            recentKeys,
+            favoriteOrder
+        ) {
+            guideGroupChannels(
+                unhiddenChannels,
+                currentGroup,
+                favorites,
+                recentKeys,
+                favoriteOrder = favoriteOrder
+            )
         }
 
         val guideSetupLocked = activeProfileId?.kidsMaxAge != null
@@ -673,7 +728,15 @@ fun GuideScreenMobile(
         var catchupChannel by remember { mutableStateOf<IptvChannelWithEpg?>(null) }
         var showHidden by remember(activeProfileId) { mutableStateOf(false) }
         var showGroups by remember(activeProfileId) { mutableStateOf(false) }
+        var showFavoritesManager by remember(activeProfileId) { mutableStateOf(false) }
+        var showRecentsManager by remember(activeProfileId) { mutableStateOf(false) }
+        var showOverridesManager by remember(activeProfileId) { mutableStateOf(false) }
         val hiddenChannelIds by viewModel.hiddenChannelIds.collectAsStateWithLifecycle()
+        // F1/F2: clear-all undo (8 s window), same rule as TV.
+        var collectionUndo by remember(activeProfileId) {
+            mutableStateOf<PhoneCollectionUndo?>(null)
+        }
+        var collectionUndoCounter by remember { mutableLongStateOf(0L) }
         // A2: hidden-state undo (8 s window), same rule as TV.
         var hiddenUndo by remember(activeProfileId) { mutableStateOf<PhoneHiddenUndo?>(null) }
         var hiddenUndoCounter by remember { mutableLongStateOf(0L) }
@@ -702,6 +765,38 @@ fun GuideScreenMobile(
             val snapshot = hiddenUndo ?: return@LaunchedEffect
             delay(IptvUndoRules.WINDOW_MS)
             if (hiddenUndo?.id == snapshot.id) hiddenUndo = null
+        }
+        fun undoPhoneCollection() {
+            when (val snapshot = collectionUndo) {
+                is PhoneCollectionUndo.Favorites -> {
+                    collectionUndo = null
+                    val before = guidePrefs.getStringSet("favorites", emptySet())
+                        .orEmpty().toSet()
+                    favorites = snapshot.favorites
+                    writePhoneSet("favorites", before, snapshot.favorites)
+                    setFavoriteOrder(snapshot.order)
+                }
+                is PhoneCollectionUndo.Recents -> {
+                    collectionUndo = null
+                    savePhoneRecents(snapshot.recents)
+                }
+                null -> Unit
+            }
+        }
+        LaunchedEffect(collectionUndo) {
+            val snapshot = collectionUndo ?: return@LaunchedEffect
+            val id = when (snapshot) {
+                is PhoneCollectionUndo.Favorites -> snapshot.id
+                is PhoneCollectionUndo.Recents -> snapshot.id
+            }
+            delay(IptvUndoRules.WINDOW_MS)
+            val current = collectionUndo
+            val currentId = when (current) {
+                is PhoneCollectionUndo.Favorites -> current.id
+                is PhoneCollectionUndo.Recents -> current.id
+                null -> null
+            }
+            if (currentId == id) collectionUndo = null
         }
 
         // A configured default playlist comes up without the viewer typing it -
@@ -819,6 +914,27 @@ fun GuideScreenMobile(
             onPlayChannel?.invoke(item)
         }
 
+        // F1/F2/F3: manager rows paint only visible channels - hiding a group
+        // or channel drops it from Favorites/Recents while the state is kept.
+        val favoriteItems = remember(unhiddenChannels, favorites, favoriteOrder) {
+            val matched = unhiddenChannels.filter { it.channelKey() in favorites }
+            if (favoriteOrder.isEmpty() || matched.size < 2) {
+                matched
+            } else {
+                val orderIndex = HashMap<String, Int>(favoriteOrder.size * 2)
+                favoriteOrder.forEachIndexed { index, key -> orderIndex.putIfAbsent(key, index) }
+                matched.sortedBy { orderIndex[it.channelKey()] ?: Int.MAX_VALUE }
+            }
+        }
+        val recentChannelKeys = remember(unhiddenChannels, recentKeys) {
+            val available = unhiddenChannels.mapTo(HashSet()) { it.channelKey() }
+            recentKeys.filter { it in available }
+        }
+        val recentItems = remember(unhiddenChannels, recentChannelKeys) {
+            val byKey = unhiddenChannels.associateBy { it.channelKey() }
+            recentChannelKeys.mapNotNull { byKey[it] }
+        }
+
         val setupVisible = !overlayMode && (playlist == null || showSetup)
         // A4: leaving the setup flow closes its manager dialogs so nothing can
         // surface over the guide after Back.
@@ -826,6 +942,9 @@ fun GuideScreenMobile(
             if (!setupVisible) {
                 showHidden = false
                 showGroups = false
+                showFavoritesManager = false
+                showRecentsManager = false
+                showOverridesManager = false
             }
         }
         if (setupVisible) {
@@ -862,6 +981,9 @@ fun GuideScreenMobile(
                 groupTitles = allGroupTitles,
                 hiddenGroupCount = hiddenGroups.size,
                 onManageGroups = { showGroups = true },
+                onManageFavorites = { showFavoritesManager = true },
+                onManageRecents = { showRecentsManager = true },
+                onManageOverrides = { showOverridesManager = true },
                 onPlaylistUrlChanged = viewModel::onPlaylistUrlChanged,
                 onEpgUrlChanged = viewModel::onEpgUrlChanged,
                 onPlaylistNameChanged = viewModel::onPlaylistNameChanged,
@@ -997,7 +1119,65 @@ fun GuideScreenMobile(
                     onDismiss = { showHidden = false }
                 )
             }
-            if (pendingUndo != null || hiddenUndo != null) {
+            if (showFavoritesManager) {
+                MobileFavoritesManagerDialog(
+                    items = favoriteItems,
+                    onMove = { key, direction ->
+                        val keys = favoriteItems.map { it.channelKey() }.toMutableList()
+                        val index = keys.indexOf(key)
+                        val target = index + direction
+                        if (index >= 0 && target in keys.indices) {
+                            keys[index] = keys[target]
+                            keys[target] = key
+                            setFavoriteOrder(keys)
+                        }
+                    },
+                    onRemove = { key ->
+                        if (key in favorites) toggleFavoriteKey(key)
+                    },
+                    onClearAll = {
+                        collectionUndo = PhoneCollectionUndo.Favorites(
+                            id = ++collectionUndoCounter,
+                            favorites = favorites,
+                            order = favoriteOrder
+                        )
+                        val before = guidePrefs.getStringSet("favorites", emptySet())
+                            .orEmpty().toSet()
+                        favorites = emptySet()
+                        writePhoneSet("favorites", before, emptySet())
+                        setFavoriteOrder(emptyList())
+                    },
+                    onDismiss = { showFavoritesManager = false }
+                )
+            }
+            if (showRecentsManager) {
+                MobileRecentsManagerDialog(
+                    items = recentItems,
+                    onRemove = { key -> savePhoneRecents(recentChannelKeys - key) },
+                    onClearAll = {
+                        collectionUndo = PhoneCollectionUndo.Recents(
+                            id = ++collectionUndoCounter,
+                            recents = recentChannelKeys
+                        )
+                        savePhoneRecents(emptyList())
+                    },
+                    onDismiss = { showRecentsManager = false }
+                )
+            }
+            if (showOverridesManager) {
+                MobileChannelOverridesManagerDialog(
+                    playlist = playlist,
+                    overrides = channelOverrides,
+                    onRename = { id, name -> viewModel.renameChannel(id, name) },
+                    onRenumber = { id, raw -> viewModel.setChannelNumberOverride(id, raw) },
+                    onLogo = { id, raw -> viewModel.setChannelLogoOverride(id, raw) },
+                    onMove = { id, direction -> viewModel.moveChannelOverride(id, direction) },
+                    onClear = { id -> viewModel.clearChannelOverride(id) },
+                    onClearAll = { viewModel.clearAllChannelOverrides() },
+                    onDismiss = { showOverridesManager = false }
+                )
+            }
+            if (pendingUndo != null || hiddenUndo != null || collectionUndo != null) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier
@@ -1015,6 +1195,12 @@ fun GuideScreenMobile(
                             label = stringResource(R.string.app_undo),
                             modifier = Modifier.weight(1f)
                         ) { undoHidden() }
+                    }
+                    if (collectionUndo != null) {
+                        KBButton(
+                            label = stringResource(R.string.app_undo),
+                            modifier = Modifier.weight(1f)
+                        ) { undoPhoneCollection() }
                     }
                 }
             }
@@ -1056,7 +1242,15 @@ fun GuideScreenMobile(
                 extraEpgUrls.split('\n', ';').mapNotNull { it.trim().takeIf(String::isNotEmpty) })
                 .distinct()
         }
-        LaunchedEffect(groups, currentGroup, unhiddenChannels, favorites, recentKeys, guideSourceUrls) {
+        LaunchedEffect(
+            groups,
+            currentGroup,
+            unhiddenChannels,
+            favorites,
+            favoriteOrder,
+            recentKeys,
+            guideSourceUrls
+        ) {
             // An empty list is transient while the lineup flow restarts;
             // publishing it would blank a lineup that is still correct.
             if (unhiddenChannels.isEmpty()) return@LaunchedEffect
@@ -1089,11 +1283,14 @@ fun GuideScreenMobile(
                             channels = unhiddenChannels,
                             label = label,
                             favorites = favorites,
-                            recentKeys = recentKeys
+                            recentKeys = recentKeys,
+                            favoriteOrder = favoriteOrder
                         ).map(::zapChannelOf)
                     )
                 },
-                selected = currentGroup
+                selected = currentGroup,
+                // F4: typed numbers search the whole visible lineup.
+                numberLineup = unhiddenChannels.map(::zapChannelOf)
             )
         }
 
@@ -1423,7 +1620,8 @@ fun GuideScreenMobile(
                                                         unhiddenChannels,
                                                         label,
                                                         favorites,
-                                                        recentKeys
+                                                        recentKeys,
+                                                        favoriteOrder
                                                     ).size.toString(),
                                                     color = KBTextLo,
                                                     style = MaterialTheme.typography.labelMedium
@@ -1446,7 +1644,7 @@ fun GuideScreenMobile(
                             nowMs = nowMs,
                             scheduleEndMs = guideScheduleEndMs,
                             onPlay = { item ->
-                                recentKeys = nextRecentKeys(recentKeys, item.channelKey())
+                                recordPhoneRecent(item.channelKey())
                                 onPlayChannel?.invoke(item)
                             },
                             landingChannelKey = if (overlayMode) {
@@ -1546,10 +1744,7 @@ fun GuideScreenMobile(
 
                                             ProgramHitPress.WATCH_LIVE,
                                             ProgramHitPress.WATCH_LIVE_ENDED -> {
-                                                recentKeys = nextRecentKeys(
-                                                    recentKeys,
-                                                    hit.item.channelKey()
-                                                )
+                                                recordPhoneRecent(hit.item.channelKey())
                                                 onPlayChannel?.invoke(hit.item)
                                             }
                                         }
@@ -1585,10 +1780,7 @@ fun GuideScreenMobile(
                                         // Tuning feeds the Recent group, the way
                                         // the TV queue is fed on play - never on
                                         // merely scrolling past a row.
-                                        recentKeys = nextRecentKeys(
-                                            recentKeys,
-                                            item.channelKey()
-                                        )
+                                        recordPhoneRecent(item.channelKey())
                                         play(item)
                                     }
                                 },
@@ -1924,7 +2116,7 @@ private fun MobileGuideChannelRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         MobileChannelLogo(
-            logoUrl = channel.logoUrl,
+            logoUrl = ChannelLogos.bestLogoUrl(channel.logoUrl, item.epgChannel?.iconUrl),
             name = channel.displayName.ifBlank { channel.name }
         )
         Column(
@@ -2056,21 +2248,27 @@ private fun MobileProgramProgress(program: XmltvProgram, nowMs: Long) {
 }
 
 @Composable
-private fun MobileChannelLogo(logoUrl: String?, name: String) {
+private fun MobileChannelLogo(
+    logoUrl: String?,
+    name: String,
+    modifier: Modifier = Modifier.size(46.dp)
+) {
+    // F5: the same initials plate rule as TV, including when a logo fails to
+    // load (broken logo -> initials plate, not a blank hole).
     val safeLogoUrl = com.kennyb1201.kbstream.data.iptv.IptvUrlPolicy.autoFetchUrl(
         logoUrl,
         com.kennyb1201.kbstream.data.iptv.IptvUrlPolicy.Kind.LOGO
     )
+    var failedUrl by remember(safeLogoUrl) { mutableStateOf<String?>(null) }
     Box(
-        modifier = Modifier
-            .size(46.dp)
+        modifier = modifier
             .clip(KBShapePill)
             .background(KBSurface),
         contentAlignment = Alignment.Center
     ) {
-        if (safeLogoUrl.isNullOrBlank()) {
+        if (safeLogoUrl.isNullOrBlank() || failedUrl == safeLogoUrl) {
             Text(
-                text = name.take(2).uppercase(),
+                text = ChannelLogos.initials(name),
                 color = KBTextLo,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold
@@ -2080,6 +2278,7 @@ private fun MobileChannelLogo(logoUrl: String?, name: String) {
                 model = rememberLogoRequest(LocalContext.current, safeLogoUrl, 46f, 46f),
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
+                onError = { failedUrl = safeLogoUrl },
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(4.dp)
@@ -2526,6 +2725,9 @@ private fun MobileGuideSetup(
     groupTitles: List<String>,
     hiddenGroupCount: Int,
     onManageGroups: () -> Unit,
+    onManageFavorites: () -> Unit = {},
+    onManageRecents: () -> Unit = {},
+    onManageOverrides: () -> Unit = {},
     onPlaylistUrlChanged: (String) -> Unit,
     onEpgUrlChanged: (String) -> Unit,
     onPlaylistNameChanged: (String) -> Unit,
@@ -3057,6 +3259,22 @@ private fun MobileGuideSetup(
                         modifier = Modifier.fillMaxWidth()
                     ) { onManageGroups() }
                 }
+
+                // F1/F2/F6: favorites, recents and channel overrides managers.
+                if (playlist != null) {
+                    KBButton(
+                        label = stringResource(R.string.guide_favorites_manager),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { onManageFavorites() }
+                    KBButton(
+                        label = stringResource(R.string.guide_recents_manager),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { onManageRecents() }
+                    KBButton(
+                        label = stringResource(R.string.guide_overrides_title),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { onManageOverrides() }
+                }
             }
 
             if (isLoading) {
@@ -3444,20 +3662,33 @@ private fun MobileHiddenChannelsDialog(
                         .heightIn(max = 320.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(filteredChannels, key = { channel -> channel.id }) { channel ->
+                    itemsIndexed(filteredChannels, key = { _, channel -> channel.id }) { _, channel ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text(
-                                text = channel.displayName.ifBlank { channel.name },
-                                color = KBTextHi,
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
+                            // F5: manager rows paint logo + number (SD/HD stay
+                            // distinguishable when unhiding).
+                            MobileChannelLogo(
+                                logoUrl = channel.logoUrl,
+                                name = channel.displayName.ifBlank { channel.name },
+                                modifier = Modifier.size(36.dp)
                             )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = channel.displayName.ifBlank { channel.name },
+                                    color = KBTextHi,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = ChannelNumberEntry.displayNumber(channel.tvgChno, 0),
+                                    color = KBTextLo,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
                             KBButton(label = stringResource(R.string.guide_unhide)) { onUnhide(channel.id) }
                         }
                     }
@@ -3485,5 +3716,550 @@ private fun MobileHiddenChannelsDialog(
             },
             onDismiss = { pendingUnhideAll = false }
         )
+    }
+}
+
+// ── Batch F managers (phone): favorites, recents, channel overrides ─────
+
+@Composable
+private fun MobileManagerChannelRow(
+    title: String,
+    subtitle: String,
+    logoUrl: String?,
+    actionLabel: String,
+    onAction: () -> Unit,
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
+    moveUpEnabled: Boolean = true,
+    moveDownEnabled: Boolean = true
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(KBSurfaceRaised.copy(alpha = 0.82f), KBShapeRow)
+            .border(1.dp, KBTextLo.copy(alpha = 0.18f), KBShapeRow)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        MobileChannelLogo(
+            logoUrl = logoUrl,
+            name = title,
+            modifier = Modifier.size(36.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = KBTextHi,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                color = KBTextLo,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (onMoveUp != null) {
+            KBButton(label = "▲", enabled = moveUpEnabled) { onMoveUp() }
+        }
+        if (onMoveDown != null) {
+            KBButton(label = "▼", enabled = moveDownEnabled) { onMoveDown() }
+        }
+        KBButton(label = actionLabel) { onAction() }
+    }
+}
+
+/** F1: review, manual reorder, remove-one, clear-all (confirm + undo). */
+@Composable
+private fun MobileFavoritesManagerDialog(
+    items: List<IptvChannelWithEpg>,
+    onMove: (String, Int) -> Unit,
+    onRemove: (String) -> Unit,
+    onClearAll: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var pendingClear by remember { mutableStateOf(false) }
+    Dialog(onDismissRequest = onDismiss) {
+        KBDialogPanel(
+            title = stringResource(R.string.guide_favorites_manager),
+            subtitle = stringResource(R.string.guide_favorites_count, items.size)
+        ) {
+            Text(
+                text = stringResource(R.string.guide_favorites_manager_blurb),
+                color = KBTextLo,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            if (items.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.guide_favorites_empty),
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(vertical = 12.dp)
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 300.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    itemsIndexed(items, key = { _, item -> "fav-" + item.channelKey() }) { index, item ->
+                        val key = item.channelKey()
+                        MobileManagerChannelRow(
+                            title = item.channel.displayName,
+                            subtitle = ChannelNumberEntry.displayNumber(item.channel.tvgChno, 0),
+                            logoUrl = ChannelLogos.bestLogoUrl(
+                                item.channel.logoUrl,
+                                item.epgChannel?.iconUrl
+                            ),
+                            actionLabel = stringResource(R.string.guide_remove_from_favorites_2),
+                            onAction = { onRemove(key) },
+                            onMoveUp = { onMove(key, -1) },
+                            onMoveDown = { onMove(key, 1) },
+                            moveUpEnabled = index > 0,
+                            moveDownEnabled = index < items.lastIndex
+                        )
+                    }
+                }
+                KBButton(
+                    label = stringResource(R.string.guide_favorites_clear_all),
+                    modifier = Modifier.fillMaxWidth()
+                ) { pendingClear = true }
+            }
+            KBButton(
+                label = stringResource(R.string.action_close),
+                modifier = Modifier.fillMaxWidth()
+            ) { onDismiss() }
+        }
+    }
+    if (pendingClear) {
+        MobileConfirmDialog(
+            title = stringResource(R.string.guide_favorites_clear_title),
+            body = stringResource(R.string.guide_favorites_clear_body, items.size),
+            confirmLabel = stringResource(R.string.guide_favorites_clear_all),
+            onConfirm = {
+                pendingClear = false
+                onClearAll()
+            },
+            onDismiss = { pendingClear = false }
+        )
+    }
+}
+
+/** F2: review, remove-one, clear-all (confirm + undo). */
+@Composable
+private fun MobileRecentsManagerDialog(
+    items: List<IptvChannelWithEpg>,
+    onRemove: (String) -> Unit,
+    onClearAll: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var pendingClear by remember { mutableStateOf(false) }
+    Dialog(onDismissRequest = onDismiss) {
+        KBDialogPanel(
+            title = stringResource(R.string.guide_recents_manager),
+            subtitle = stringResource(R.string.guide_recents_count, items.size)
+        ) {
+            Text(
+                text = stringResource(R.string.guide_recents_manager_blurb),
+                color = KBTextLo,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            if (items.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.guide_recents_empty),
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(vertical = 12.dp)
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 300.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    itemsIndexed(items, key = { _, item -> "recent-" + item.channelKey() }) { _, item ->
+                        val key = item.channelKey()
+                        MobileManagerChannelRow(
+                            title = item.channel.displayName,
+                            subtitle = ChannelNumberEntry.displayNumber(item.channel.tvgChno, 0),
+                            logoUrl = ChannelLogos.bestLogoUrl(
+                                item.channel.logoUrl,
+                                item.epgChannel?.iconUrl
+                            ),
+                            actionLabel = stringResource(R.string.guide_recents_remove),
+                            onAction = { onRemove(key) }
+                        )
+                    }
+                }
+                KBButton(
+                    label = stringResource(R.string.guide_recents_clear_all),
+                    modifier = Modifier.fillMaxWidth()
+                ) { pendingClear = true }
+            }
+            KBButton(
+                label = stringResource(R.string.action_close),
+                modifier = Modifier.fillMaxWidth()
+            ) { onDismiss() }
+        }
+    }
+    if (pendingClear) {
+        MobileConfirmDialog(
+            title = stringResource(R.string.guide_recents_clear_title),
+            body = stringResource(R.string.guide_recents_clear_body, items.size),
+            confirmLabel = stringResource(R.string.guide_recents_clear_all),
+            onConfirm = {
+                pendingClear = false
+                onClearAll()
+            },
+            onDismiss = { pendingClear = false }
+        )
+    }
+}
+
+/** F6: one phone override edit, shown inside the manager dialog. */
+private sealed interface MobileOverrideEdit {
+    data class Rename(val id: String, val current: String) : MobileOverrideEdit
+    data class Number(val id: String, val current: String) : MobileOverrideEdit
+    data class Logo(val id: String, val current: String) : MobileOverrideEdit
+    data class Clear(val id: String, val name: String) : MobileOverrideEdit
+    data object ClearAll : MobileOverrideEdit
+}
+
+/** F6: rename, renumber, logo override, channel reorder, clear / clear all. */
+@Composable
+private fun MobileChannelOverridesManagerDialog(
+    playlist: IptvPlaylist?,
+    overrides: ChannelOverrides,
+    onRename: (String, String) -> Unit,
+    onRenumber: (String, String) -> Boolean,
+    onLogo: (String, String) -> Boolean,
+    onMove: (String, Int) -> Unit,
+    onClear: (String) -> Unit,
+    onClearAll: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val channels = playlist?.channels.orEmpty()
+    var query by remember { mutableStateOf("") }
+    var edit by remember { mutableStateOf<MobileOverrideEdit?>(null) }
+    val filtered = remember(channels, query) {
+        filterManagerItems(
+            channels,
+            query,
+            { it.displayName },
+            { it.name },
+            { it.groupTitle },
+            { it.tvgChno }
+        )
+    }
+    val duplicates = remember(channels) {
+        ChannelNumberEntry.duplicateNumbers(channels.map { it.tvgChno })
+    }
+    val keys = remember(channels) { channels.map { it.id } }
+
+    Dialog(onDismissRequest = onDismiss) {
+        when (val mode = edit) {
+            null -> KBDialogPanel(
+                title = stringResource(R.string.guide_overrides_title),
+                subtitle = stringResource(R.string.guide_n_channels, channels.size)
+            ) {
+                Text(
+                    text = stringResource(R.string.guide_overrides_blurb),
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                duplicates.forEach { number ->
+                    Text(
+                        text = stringResource(R.string.guide_number_duplicate_disclosure, number),
+                        color = KBRust,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                KBTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = stringResource(R.string.guide_search_channels),
+                    keyboardType = KeyboardType.Text,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (filtered.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.guide_no_channels_or_programs_match),
+                        color = KBTextLo,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 300.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        itemsIndexed(filtered, key = { _, channel -> "override-" + channel.id }) { index, channel ->
+                            val override = overrides.byId[channel.id]
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(KBSurfaceRaised.copy(alpha = 0.82f), KBShapeRow)
+                                    .border(1.dp, KBTextLo.copy(alpha = 0.18f), KBShapeRow)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    MobileChannelLogo(
+                                        logoUrl = channel.logoUrl,
+                                        name = channel.displayName,
+                                        modifier = Modifier.size(36.dp)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = channel.displayName,
+                                            color = KBTextHi,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = ChannelNumberEntry.displayNumber(
+                                                channel.tvgChno,
+                                                keys.indexOf(channel.id).coerceAtLeast(0)
+                                            ) + " · " + (channel.groupTitle?.trim()
+                                                ?.takeIf { it.isNotBlank() }
+                                                ?: stringResource(R.string.guide_group_ungrouped)),
+                                            color = KBTextLo,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    KBButton(label = "▲", enabled = index > 0) {
+                                        onMove(channel.id, -1)
+                                    }
+                                    KBButton(label = "▼", enabled = index < filtered.lastIndex) {
+                                        onMove(channel.id, 1)
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    KBButton(
+                                        label = stringResource(R.string.guide_override_rename),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        edit = MobileOverrideEdit.Rename(
+                                            channel.id,
+                                            override?.name?.takeIf { it.isNotBlank() }
+                                                ?: channel.displayName
+                                        )
+                                    }
+                                    KBButton(
+                                        label = stringResource(R.string.guide_override_renumber),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        edit = MobileOverrideEdit.Number(
+                                            channel.id,
+                                            override?.chno.orEmpty()
+                                        )
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    KBButton(
+                                        label = stringResource(R.string.guide_override_logo),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        edit = MobileOverrideEdit.Logo(
+                                            channel.id,
+                                            override?.logoUrl.orEmpty()
+                                        )
+                                    }
+                                    KBButton(
+                                        label = stringResource(R.string.guide_override_clear),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        edit = MobileOverrideEdit.Clear(channel.id, channel.displayName)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                KBButton(
+                    label = stringResource(R.string.guide_override_clear_all),
+                    modifier = Modifier.fillMaxWidth()
+                ) { edit = MobileOverrideEdit.ClearAll }
+                KBButton(
+                    label = stringResource(R.string.action_close),
+                    modifier = Modifier.fillMaxWidth()
+                ) { onDismiss() }
+            }
+
+            is MobileOverrideEdit.Rename -> {
+                var text by remember(mode) { mutableStateOf(mode.current) }
+                KBDialogPanel(
+                    title = stringResource(R.string.guide_override_rename),
+                    subtitle = stringResource(R.string.guide_override_rename_hint)
+                ) {
+                    KBTextField(
+                        value = text,
+                        onValueChange = { text = it },
+                        placeholder = stringResource(R.string.guide_override_rename_hint),
+                        keyboardType = KeyboardType.Text,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    KBButton(
+                        label = stringResource(R.string.guide_override_rename),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        onRename(mode.id, text)
+                        edit = null
+                    }
+                    KBButton(
+                        label = stringResource(R.string.action_cancel),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { edit = null }
+                }
+            }
+
+            is MobileOverrideEdit.Number -> {
+                var text by remember(mode) { mutableStateOf(mode.current) }
+                var invalid by remember(mode) { mutableStateOf(false) }
+                val normalized = ChannelNumberEntry.normalizedOverride(text)
+                val liveChnos = remember(channels, mode, text) {
+                    channels.map { channel ->
+                        if (channel.id == mode.id) {
+                            normalized ?: channel.tvgChno
+                        } else {
+                            channel.tvgChno
+                        }
+                    }
+                }
+                val duplicate = normalized != null && normalized in
+                    ChannelNumberEntry.duplicateNumbers(liveChnos)
+                KBDialogPanel(
+                    title = stringResource(R.string.guide_override_renumber),
+                    subtitle = stringResource(R.string.guide_override_renumber_hint)
+                ) {
+                    KBTextField(
+                        value = text,
+                        onValueChange = {
+                            text = it
+                            invalid = false
+                        },
+                        placeholder = stringResource(R.string.guide_override_renumber_hint),
+                        keyboardType = KeyboardType.Text,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (invalid) {
+                        Text(
+                            text = stringResource(R.string.guide_override_number_invalid),
+                            color = KBDanger,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    } else if (duplicate && normalized != null) {
+                        Text(
+                            text = stringResource(R.string.guide_override_duplicate_number, normalized),
+                            color = KBRust,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    KBButton(
+                        label = stringResource(R.string.guide_override_renumber),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (onRenumber(mode.id, text)) edit = null else invalid = true
+                    }
+                    KBButton(
+                        label = stringResource(R.string.action_cancel),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { edit = null }
+                }
+            }
+
+            is MobileOverrideEdit.Logo -> {
+                var text by remember(mode) { mutableStateOf(mode.current) }
+                var invalid by remember(mode) { mutableStateOf(false) }
+                KBDialogPanel(
+                    title = stringResource(R.string.guide_override_logo),
+                    subtitle = stringResource(R.string.guide_override_logo_hint)
+                ) {
+                    KBTextField(
+                        value = text,
+                        onValueChange = {
+                            text = it
+                            invalid = false
+                        },
+                        placeholder = stringResource(R.string.guide_override_logo_hint),
+                        keyboardType = KeyboardType.Text,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (invalid) {
+                        Text(
+                            text = stringResource(R.string.guide_override_logo_invalid),
+                            color = KBDanger,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    KBButton(
+                        label = stringResource(R.string.guide_override_logo),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (onLogo(mode.id, text)) edit = null else invalid = true
+                    }
+                    KBButton(
+                        label = stringResource(R.string.action_cancel),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { edit = null }
+                }
+            }
+
+            is MobileOverrideEdit.Clear -> KBDialogPanel(
+                title = stringResource(R.string.guide_override_clear_title),
+                subtitle = mode.name
+            ) {
+                Text(
+                    text = stringResource(R.string.guide_override_clear_body),
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                KBButton(
+                    label = stringResource(R.string.guide_override_clear),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    onClear(mode.id)
+                    edit = null
+                }
+                KBButton(
+                    label = stringResource(R.string.action_cancel),
+                    modifier = Modifier.fillMaxWidth()
+                ) { edit = null }
+            }
+
+            MobileOverrideEdit.ClearAll -> KBDialogPanel(
+                title = stringResource(R.string.guide_override_clear_all_title)
+            ) {
+                Text(
+                    text = stringResource(R.string.guide_override_clear_all_body),
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                KBButton(
+                    label = stringResource(R.string.guide_override_clear_all),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    onClearAll()
+                    edit = null
+                }
+                KBButton(
+                    label = stringResource(R.string.action_cancel),
+                    modifier = Modifier.fillMaxWidth()
+                ) { edit = null }
+            }
+        }
     }
 }

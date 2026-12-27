@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.data.iptv
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -183,7 +184,7 @@ class LiveChannelZapGroupsTest {
     }
 
     @Test
-    fun `a typed channel number resolves inside the browsed group only`() {
+    fun `a typed channel number searches the whole lineup and switches group`() {
         LiveChannelZapRegistry.setGroups(
             groups = listOf(
                 LiveChannelZapRegistry.ZapGroup(
@@ -203,7 +204,11 @@ class LiveChannelZapGroupsTest {
 
         // Inside the browsed group.
         assertEquals(0, LiveChannelZapRegistry.indexOfChannelNumber("7"))
-        // A number from another group's lineup is not reachable from here.
-        assertEquals(-1, LiveChannelZapRegistry.indexOfChannelNumber("1"))
+        // F4: a number from another group is reachable - tuning switches to
+        // the group that owns the channel (same digits, same tune everywhere).
+        val target = LiveChannelZapRegistry.resolveNumberForTune("1")
+        assertNotNull(target)
+        assertEquals("a1", target!!.second.channelId)
+        assertEquals(0, LiveChannelZapRegistry.indexOfChannelNumber("1"))
     }
 }

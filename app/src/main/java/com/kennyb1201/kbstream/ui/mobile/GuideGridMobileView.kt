@@ -403,7 +403,10 @@ internal fun GuideGridMobileView(
             }
         ) { index ->
             rows.getOrNull(index)?.first?.let { row ->
-                row.channel.logoUrl ?: row.epgChannel?.iconUrl
+                com.kennyb1201.kbstream.data.iptv.ChannelLogos.bestLogoUrl(
+                    row.channel.logoUrl,
+                    row.epgChannel?.iconUrl
+                )
             }
         }
 
@@ -607,11 +610,15 @@ private fun MobileChannelCell(
             .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val logoUrl = item.channel.logoUrl ?: item.epgChannel?.iconUrl
+        val logoUrl = com.kennyb1201.kbstream.data.iptv.ChannelLogos.bestLogoUrl(
+            item.channel.logoUrl,
+            item.epgChannel?.iconUrl
+        )
         val safeLogoUrl = com.kennyb1201.kbstream.data.iptv.IptvUrlPolicy.autoFetchUrl(
             logoUrl,
             com.kennyb1201.kbstream.data.iptv.IptvUrlPolicy.Kind.LOGO
         )
+        var failedLogo by remember(safeLogoUrl) { mutableStateOf<String?>(null) }
         Box(
             modifier = Modifier
                 .size(30.dp)
@@ -619,21 +626,21 @@ private fun MobileChannelCell(
                 .background(KBVoid.copy(alpha = 0.6f)),
             contentAlignment = Alignment.Center
         ) {
-            if (!safeLogoUrl.isNullOrBlank()) {
+            if (!safeLogoUrl.isNullOrBlank() && failedLogo != safeLogoUrl) {
                 AsyncImage(
                     model = rememberLogoRequest(LocalContext.current, safeLogoUrl, 30f, 30f),
                     contentDescription = item.channel.displayName,
                     contentScale = ContentScale.Fit,
+                    onError = { failedLogo = safeLogoUrl },
                     modifier = Modifier.fillMaxSize().padding(3.dp)
                 )
             } else {
-                // Name only, never a broken-image box (F2f).
+                // F5: name only, never a broken-image box (F2f); initials come
+                // from the same shared rule as every other surface.
                 Text(
-                    text = item.channel.displayName
-                        .split(" ")
-                        .mapNotNull { it.firstOrNull()?.uppercaseChar() }
-                        .take(2)
-                        .joinToString(""),
+                    text = com.kennyb1201.kbstream.data.iptv.ChannelLogos.initials(
+                        item.channel.displayName
+                    ),
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold

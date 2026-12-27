@@ -58,6 +58,19 @@ class ChannelNumberEntryTest {
         assertEquals(ChannelNumberEntry.MAX_DIGITS, entry.length)
     }
 
+    @Test
+    fun `dot keys type subchannels like 7_1`() {
+        assertTrue(ChannelNumberEntry.isDotKey(KeyEvent.KEYCODE_PERIOD))
+        assertTrue(ChannelNumberEntry.isDotKey(KeyEvent.KEYCODE_NUMPAD_DOT))
+        assertFalse(ChannelNumberEntry.isDotKey(KeyEvent.KEYCODE_7))
+        var entry = ""
+        "7.1".forEach { ch -> entry = ChannelNumberEntry.pushChar(entry, ch) }
+        assertEquals("7.1", entry)
+        // A second dot or a leading dot is refused.
+        assertEquals("7.1", ChannelNumberEntry.pushChar(entry, '.'))
+        assertEquals("", ChannelNumberEntry.pushChar("", '.'))
+    }
+
     // ── matching ────────────────────────────────────────────────────
 
     private val numbered = listOf("101", "102", "1204", null, "  ")
@@ -134,19 +147,51 @@ class ChannelNumberEntryTest {
 
     @Test
     fun `an unnumbered lineup or an empty entry is never a miss`() {
-        // No numbers in the playlist means positions are the fallback, so a
-        // partial number cannot be ruled out - and an empty entry is not a
-        // search at all.
-        assertTrue(ChannelNumberEntry.couldMatch(listOf(null, "", null), "9"))
+        // F4: painted fallback numbers count as numbers, so a partial entry that
+        // can still become a position could match; an empty entry is not a
+        // search at all and an empty lineup can never be called a miss.
+        assertTrue(ChannelNumberEntry.couldMatch(listOf(null, "", null), "2"))
+        assertFalse(ChannelNumberEntry.couldMatch(listOf(null, "", null), "9"))
         assertTrue(ChannelNumberEntry.couldMatch(listOf("12"), ""))
         assertTrue(ChannelNumberEntry.couldMatch(emptyList(), "9"))
     }
 
     @Test
-    fun `a numbered lineup never falls back to positions`() {
-        // Positional matching here would send "2" to the second channel while
-        // the user meant channel 2 — wrong channel, silently.
+    fun `unnumbered channels fall back to position even beside numbered ones`() {
+        // F4: a channel with no number gets its 1-based position painted and is
+        // reachable by digits. A numbered channel at that position is NOT a
+        // positional match: "1" must not land on channel 9.
         val oneNumbered = listOf("9", null, null)
-        assertEquals(-1, ChannelNumberEntry.target(oneNumbered, "2"))
+        assertEquals(1, ChannelNumberEntry.target(oneNumbered, "2"))
+        assertEquals(2, ChannelNumberEntry.target(oneNumbered, "3"))
+        assertEquals(-1, ChannelNumberEntry.target(oneNumbered, "1"))
+        // Explicit numbers still win over positions.
+        assertEquals(0, ChannelNumberEntry.target(listOf(null, "1"), "1"))
+    }
+
+    @Test
+    fun `subchannel numbers are typeable and never positional`() {
+        val locals = listOf("7.1", "7.2", "7")
+        assertEquals(0, ChannelNumberEntry.target(locals, "7.1"))
+        assertEquals(1, ChannelNumberEntry.target(locals, "07.2"))
+        assertEquals(2, ChannelNumberEntry.target(locals, "7"))
+        assertEquals(-1, ChannelNumberEntry.target(locals, "7.3"))
+    }
+
+    @Test
+    fun `duplicates resolve first-in-lineup and are disclosed`() {
+        val chnos = listOf("12", "12", null, "5", "05")
+        assertEquals(0, ChannelNumberEntry.target(chnos, "12"))
+        assertEquals(listOf("12", "5"), ChannelNumberEntry.duplicateNumbers(chnos))
+        assertEquals(listOf("12", "12", "3", "5", "05"), ChannelNumberEntry.paintedNumbers(chnos))
+    }
+
+    @Test
+    fun `override numbers are validated and normalised`() {
+        assertEquals("7.1", ChannelNumberEntry.normalizedOverride(" 07.10 "))
+        assertEquals("12", ChannelNumberEntry.normalizedOverride("012"))
+        assertNull(ChannelNumberEntry.normalizedOverride("abc"))
+        assertNull(ChannelNumberEntry.normalizedOverride("7.1.2"))
+        assertNull(ChannelNumberEntry.normalizedOverride(""))
     }
 }

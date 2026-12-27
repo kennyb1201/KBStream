@@ -116,6 +116,16 @@ object LiveChannelZapRegistry {
     @Volatile
     private var channelNumbers: List<String?> = emptyList()
 
+    /**
+     * F4: the WHOLE visible lineup, not only the browsed group, for typed
+     * channel numbers. A number from another group tunes across group lines.
+     */
+    @Volatile
+    private var numberChannels: List<ZapChannel> = emptyList()
+
+    @Volatile
+    private var numberChannelsNumbers: List<String?> = emptyList()
+
     @Volatile
     private var groups: List<ZapGroup> = emptyList()
 
@@ -152,7 +162,8 @@ object LiveChannelZapRegistry {
     fun set(channels: List<ZapChannel>, browsingGroup: String? = null) {
         setGroups(
             groups = listOf(ZapGroup(browsingGroup?.trim().orEmpty(), channels)),
-            selected = browsingGroup
+            selected = browsingGroup,
+            numberLineup = channels
         )
     }
 
@@ -164,7 +175,12 @@ object LiveChannelZapRegistry {
      * that shows nothing. [selected] names the group to land on; an unknown or
      * blank name falls back to the first group.
      */
-    fun setGroups(groups: List<ZapGroup>, selected: String? = null) {
+    fun setGroups(
+        groups: List<ZapGroup>,
+        selected: String? = null,
+        /** F4: whole visible lineup for typed numbers (defaults to the groups' union). */
+        numberLineup: List<ZapChannel> = emptyList()
+    ) {
         val usable = groups.filter { it.channels.isNotEmpty() }
         this.groups = usable
         if (usable.isEmpty()) {
@@ -172,12 +188,20 @@ object LiveChannelZapRegistry {
             channelIndex = emptyMap()
             streamUrlIndex = emptyMap()
             channelNumbers = emptyList()
+            numberChannels = emptyList()
+            numberChannelsNumbers = emptyList()
             browsingGroupLabel = null
             activeGroupIndex = 0
             publicationCount++
             return
         }
         publicationCount++
+        numberChannels = if (numberLineup.isNotEmpty()) {
+            numberLineup
+        } else {
+            usable.flatMap { it.channels }.distinctBy { it.channelId }
+        }
+        numberChannelsNumbers = numberChannels.map { it.chno }
         val wanted = selected?.trim()?.takeIf { it.isNotBlank() }
         activeGroupIndex =
             usable.indexOfFirst { it.label.trim().equals(wanted, ignoreCase = true) }
@@ -255,8 +279,41 @@ object LiveChannelZapRegistry {
     fun indexOfChannel(channelId: String): Int = channelIndex[channelId] ?: -1
 
     /** Index of the channel a typed number tunes to, or -1 (see [ChannelNumberEntry]). */
-    fun indexOfChannelNumber(entry: String): Int =
-        ChannelNumberEntry.target(channelNumbers, entry)
+    fun indexOfChannelNumber(entry: String): Int {
+        val target = channelForNumber(entry) ?: return -1
+        return indexOfChannel(target.channelId)
+    }
+
+    /**
+     * F4: the channel a typed number means, searched across the WHOLE lineup
+     * (not only the group being browsed).
+     */
+    fun channelForNumber(entry: String): ZapChannel? {
+        val index = ChannelNumberEntry.target(numberChannelsNumbers, entry)
+        return numberChannels.getOrNull(index)
+    }
+
+    /**
+     * F4: resolve a typed number for tuning, switching to the target's group
+     * when it lives outside the browsed group. Returns the active-group index
+     * and channel, or null when nothing matches.
+     */
+    fun resolveNumberForTune(entry: String): Pair<Int, ZapChannel>? {
+        val target = channelForNumber(entry) ?: return null
+        var index = indexOfChannel(target.channelId)
+        if (index < 0) {
+            val groupIndex = groups.indexOfFirst { group ->
+                group.channels.any { it.channelId == target.channelId }
+            }
+            if (groupIndex >= 0) {
+                activeGroupIndex = groupIndex
+                applyActiveGroup()
+                index = indexOfChannel(target.channelId)
+            }
+        }
+        if (index < 0) return null
+        return index to (channelAt(index) ?: target)
+    }
 
     /**
      * First index whose stream URL matches — fallback identity when the
@@ -292,6 +349,8 @@ object LiveChannelZapRegistry {
         channelIndex = emptyMap()
         streamUrlIndex = emptyMap()
         channelNumbers = emptyList()
+        numberChannels = emptyList()
+        numberChannelsNumbers = emptyList()
         groups = emptyList()
         activeGroupIndex = 0
         browsingGroupLabel = null

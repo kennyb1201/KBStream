@@ -2245,7 +2245,10 @@ internal fun GuideGridView(
                     allowRgb565 = false
                 ) { index ->
                     rows.getOrNull(index)?.let { row ->
-                        row.item.channel.logoUrl ?: row.item.epgChannel?.iconUrl
+                        com.kennyb1201.kbstream.data.iptv.ChannelLogos.bestLogoUrl(
+                            row.item.channel.logoUrl,
+                            row.item.epgChannel?.iconUrl
+                        )
                     }
                 }
 
@@ -2741,7 +2744,10 @@ private fun ChannelCell(
             .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            val logoUrl = item.channel.logoUrl ?: item.epgChannel?.iconUrl
+            val logoUrl = com.kennyb1201.kbstream.data.iptv.ChannelLogos.bestLogoUrl(
+                item.channel.logoUrl,
+                item.epgChannel?.iconUrl
+            )
             val safeLogoUrl = com.kennyb1201.kbstream.data.iptv.IptvUrlPolicy
                 .autoFetchUrl(
                     logoUrl,
@@ -2753,6 +2759,7 @@ private fun ChannelCell(
             // no size meant a full-size logo decode for a 20dp mark.
             val logoContext = LocalContext.current
             val logoSizePx = with(LocalDensity.current) { 20.dp.roundToPx() }
+            var failedLogo by remember(safeLogoUrl) { mutableStateOf<String?>(null) }
             Box(
                 // F12b: 28dp, not 34 - the logo and the name line have to fit
                 // 44dp of a 48dp row - a 56dp row now, so it has more room (F4:
@@ -2765,7 +2772,7 @@ private fun ChannelCell(
                     .background(KBVoid.copy(alpha = 0.6f)),
                 contentAlignment = Alignment.Center
             ) {
-                if (!safeLogoUrl.isNullOrBlank()) {
+                if (!safeLogoUrl.isNullOrBlank() && failedLogo != safeLogoUrl) {
                     AsyncImage(
                         model = remember(logoContext, safeLogoUrl, logoSizePx) {
                             ImageRequest.Builder(logoContext)
@@ -2776,17 +2783,16 @@ private fun ChannelCell(
                         },
                         contentDescription = item.channel.displayName,
                         contentScale = ContentScale.Fit,
+                        onError = { failedLogo = safeLogoUrl },
                         modifier = Modifier.fillMaxSize().padding(4.dp)
                     )
                 } else {
-                    // No logo means the NAME only - never a broken-image box
-                    // (F2f). Tile initials are the list card's own fallback.
+                    // F5: no/broken logo means the NAME only - never a
+                    // broken-image box (F2f), same initials rule everywhere.
                     Text(
-                        text = item.channel.displayName
-                            .split(" ")
-                            .mapNotNull { it.firstOrNull()?.uppercaseChar() }
-                            .take(2)
-                            .joinToString(""),
+                        text = com.kennyb1201.kbstream.data.iptv.ChannelLogos.initials(
+                            item.channel.displayName
+                        ),
                         color = KBTextLo,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold
@@ -3519,6 +3525,7 @@ private fun GridPreview(
                     )
                 val logoContext = LocalContext.current
                 val logoSizePx = with(LocalDensity.current) { 64.dp.roundToPx() }
+                var failedLogo by remember(safeLogoUrl) { mutableStateOf<String?>(null) }
                 Box(
                     modifier = Modifier
                         .size(64.dp)
@@ -3526,7 +3533,7 @@ private fun GridPreview(
                         .background(KBVoid.copy(alpha = 0.6f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (!safeLogoUrl.isNullOrBlank()) {
+                    if (!safeLogoUrl.isNullOrBlank() && failedLogo != safeLogoUrl) {
                         AsyncImage(
                             model = remember(logoContext, safeLogoUrl, logoSizePx) {
                                 ImageRequest.Builder(logoContext)
@@ -3537,15 +3544,14 @@ private fun GridPreview(
                             },
                             contentDescription = channel.displayName,
                             contentScale = ContentScale.Fit,
+                            onError = { failedLogo = safeLogoUrl },
                             modifier = Modifier.fillMaxSize().padding(6.dp)
                         )
                     } else {
                         Text(
-                            text = channel.displayName
-                                .split(" ")
-                                .mapNotNull { it.firstOrNull()?.uppercaseChar() }
-                                .take(2)
-                                .joinToString(""),
+                            text = com.kennyb1201.kbstream.data.iptv.ChannelLogos.initials(
+                                channel.displayName
+                            ),
                             color = KBTextLo,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold

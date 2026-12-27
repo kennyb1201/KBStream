@@ -2656,6 +2656,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // previous-channel pair is kept: the channel being left becomes the
         // recall target and this one becomes the channel playing now.
         ChannelRecall.onTuned(channel.channelId)
+        // F2: every tune records a recent (zap, typed number, recall, Sports or
+        // reminder launch all pass through the player).
+        recordRecentTune(channel.channelId)
 
         // The outgoing channel's size is not this channel's. Clear it before
         // the banner paints, or a 1080p -> 720p zap would name the old
@@ -2730,8 +2733,16 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             LiveChannelZapRegistry.zapEnabled()
 
     private fun appendChannelNumberDigit(digit: Int) {
-        val next = com.kennyb1201.kbstream.data.iptv.ChannelNumberEntry.push(
-            channelNumberEntry, digit
+        appendChannelNumberChar(('0' + digit))
+    }
+
+    private fun appendChannelNumberDot() {
+        appendChannelNumberChar('.')
+    }
+
+    private fun appendChannelNumberChar(ch: Char) {
+        val next = com.kennyb1201.kbstream.data.iptv.ChannelNumberEntry.pushChar(
+            channelNumberEntry, ch
         )
         if (next == channelNumberEntry) return
         channelNumberEntry = next
@@ -2739,6 +2750,19 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         channelNumberHud?.visibility = View.VISIBLE
         channelNumberHandler.removeCallbacks(channelNumberCommitRunnable)
         channelNumberHandler.postDelayed(channelNumberCommitRunnable, CHANNEL_NUMBER_COMMIT_MS)
+    }
+
+    /** F2: record one live tune into the active profile's recents queue. */
+    private fun recordRecentTune(channelId: String) {
+        val key = channelId.trim()
+        if (key.isEmpty()) return
+        runCatching {
+            com.kennyb1201.kbstream.data.iptv.GuideSelectionStore.recordRecent(
+                com.kennyb1201.kbstream.data.iptv.IptvReminderStore.prefsFor(applicationContext),
+                applicationContext,
+                key
+            )
+        }
     }
 
     private fun clearChannelNumberEntry() {
@@ -2760,9 +2784,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         channelNumberHandler.removeCallbacks(channelNumberCommitRunnable)
         channelNumberEntry = ""
 
-        val index = LiveChannelZapRegistry.indexOfChannelNumber(entry)
-        val target = LiveChannelZapRegistry.channelAt(index)
-        if (target == null) {
+        // F4: digits search the WHOLE lineup on every surface, not only the
+        // group being browsed; the registry switches group when the channel
+        // lives in another one.
+        val resolved = LiveChannelZapRegistry.resolveNumberForTune(entry)
+        if (resolved == null) {
             channelNumberHud?.text = getString(R.string.player_no_channel_1_value, entry)
             channelNumberHud?.visibility = View.VISIBLE
             channelNumberHandler.removeCallbacks(channelNumberHudHideRunnable)
@@ -2770,7 +2796,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             return
         }
         channelNumberHud?.visibility = View.GONE
-        tuneToChannel(index, target)
+        tuneToChannel(resolved.first, resolved.second)
     }
 
     /**
@@ -4878,6 +4904,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // is the normal way to pick it.
         if (isLiveChannel) {
             ChannelRecall.onTuned(parentId)
+            // F2: a live session opened from Sports, a reminder or a guide tap
+            // records its channel in this profile's recents.
+            recordRecentTune(parentId)
         }
         season = intent.getIntExtra("season", -1).takeIf { it >= 0 }
         // A launch carrying 0 as its episode is carrying "no episode": see
@@ -6437,6 +6466,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     if (event.repeatCount == 0) appendChannelNumberDigit(digit)
                     return@setOnKeyListener true
                 }
+                if (com.kennyb1201.kbstream.data.iptv.ChannelNumberEntry.isDotKey(keyCode)) {
+                    if (event.repeatCount == 0) appendChannelNumberDot()
+                    return@setOnKeyListener true
+                }
                 if (channelNumberEntry.isNotEmpty() && isConfirmKey(keyCode)) {
                     commitChannelNumberEntry()
                     return@setOnKeyListener true
@@ -6673,6 +6706,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             val digit = com.kennyb1201.kbstream.data.iptv.ChannelNumberEntry.digitFor(keyCode)
             if (digit != null) {
                 if ((event?.repeatCount ?: 0) == 0) appendChannelNumberDigit(digit)
+                return true
+            }
+            if (com.kennyb1201.kbstream.data.iptv.ChannelNumberEntry.isDotKey(keyCode)) {
+                if ((event?.repeatCount ?: 0) == 0) appendChannelNumberDot()
                 return true
             }
             if (channelNumberEntry.isNotEmpty() && isConfirmKey(keyCode)) {

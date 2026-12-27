@@ -91,11 +91,26 @@ internal fun guideGroupChannels(
     channels: List<IptvChannelWithEpg>,
     label: String,
     favorites: Set<String>,
-    recentKeys: List<String>
+    recentKeys: List<String>,
+    /** F1: manual favorite order; favorites missing from it follow lineup order. */
+    favoriteOrder: List<String> = emptyList()
 ) : List<IptvChannelWithEpg> {
     return when (IptvGroupIdentity.identity(label)) {
         IptvGroupIdentity.ALL_IDENTITY -> channels
-        IptvGroupIdentity.FAVORITES_IDENTITY -> channels.filter { guideChannelKey(it) in favorites }
+        IptvGroupIdentity.FAVORITES_IDENTITY -> {
+            val preferred = channels.filter { guideChannelKey(it) in favorites }
+            if (favoriteOrder.isEmpty() || preferred.size < 2) {
+                preferred
+            } else {
+                val orderIndex = HashMap<String, Int>(favoriteOrder.size * 2)
+                favoriteOrder.forEachIndexed { index, key -> orderIndex.putIfAbsent(key, index) }
+                preferred.sortedWith(
+                    compareBy<IptvChannelWithEpg> { item ->
+                        orderIndex[guideChannelKey(item)] ?: Int.MAX_VALUE
+                    }
+                )
+            }
+        }
         // Newest-first over the persisted play order; keys that no longer resolve
         // (channel removed or hidden) drop out.
         IptvGroupIdentity.RECENT_IDENTITY -> {

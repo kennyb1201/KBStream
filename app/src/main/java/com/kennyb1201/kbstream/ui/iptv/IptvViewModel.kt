@@ -12,6 +12,11 @@ import com.kennyb1201.kbstream.data.db.isTransientDatabaseError
 import com.kennyb1201.kbstream.data.db.withDatabaseSwapRetry
 import com.kennyb1201.kbstream.data.iptv.EpgMatchType
 import com.kennyb1201.kbstream.data.iptv.EpgSources
+import com.kennyb1201.kbstream.data.iptv.ChannelNumberEntry
+import com.kennyb1201.kbstream.data.iptv.ChannelOverrides
+import com.kennyb1201.kbstream.data.iptv.IptvUrlPolicy
+import com.kennyb1201.kbstream.data.sync.IptvChannelOverrideSync
+import com.kennyb1201.kbstream.data.sync.IptvOrderedSync
 import com.kennyb1201.kbstream.data.iptv.GuideFiles
 import com.kennyb1201.kbstream.data.iptv.GuideOrphanCleanup
 import com.kennyb1201.kbstream.data.iptv.M3uParser
@@ -267,8 +272,18 @@ class IptvViewModel @Inject constructor(
             if (key == KEY_DISABLED_SOURCES || key == KEY_SOURCE_ORDER) {
                 reloadSourceStateFromPrefs()
             }
+            if (key == ChannelOverrides.FIELDS_KEY || key == ChannelOverrides.ORDER_KEY ||
+                key == IptvOrderedSync.CHANNEL_ORDER_STATE_KEY
+            ) {
+                reloadChannelOverridesFromPrefs()
+            }
         }
     private var sourceStatePrefsBound: SharedPreferences? = null
+
+    private fun reloadChannelOverridesFromPrefs() {
+        val next = ChannelOverrides.load(guidePrefs)
+        if (next != _channelOverrides.value) _channelOverrides.value = next
+    }
 
     private fun reloadSourceStateFromPrefs() {
         var changed = false
@@ -1183,8 +1198,21 @@ class IptvViewModel @Inject constructor(
         }
     }
 
+    private val _channelOverrides = MutableStateFlow(ChannelOverrides.load(guidePrefs))
+
+    /** F6: per-profile channel overrides (rename/renumber/logo/order). */
+    val channelOverrides: StateFlow<ChannelOverrides> = _channelOverrides.asStateFlow()
+
     private val _playlist = MutableStateFlow<IptvPlaylist?>(null)
-    val playlist: StateFlow<IptvPlaylist?> = _playlist.asStateFlow()
+
+    /**
+     * The playlist the guide paints: the loaded playlist with this profile's
+     * channel overrides, channel order and F4 fallback numbers applied. The
+     * internal base playlist used for guide matching stays untouched.
+     */
+    val playlist: StateFlow<IptvPlaylist?> = combine(_playlist, _channelOverrides) { p, overrides ->
+        p?.let { applyOverridesForProfile(it, overrides) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
 
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
@@ -1451,7 +1479,12 @@ class IptvViewModel @Inject constructor(
      */
     private val epgImportWatchdog = EpgImportWatchdog()
 
-    private val playlistOnlyLineup: StateFlow<List<IptvChannelWithEpg>> = _playlist
+    private val playlistOnlyLineup: StateFlow<List<IptvChannelWithEpg>> = combine(
+        _playlist,
+        _channelOverrides
+    ) { currentPlaylist, overrides ->
+        currentPlaylist?.let { applyOverridesForProfile(it, overrides) }
+    }
         .map { currentPlaylist ->
             currentPlaylist?.let(::buildPlaylistOnlyLineup).orEmpty()
         }
@@ -1483,9 +1516,11 @@ class IptvViewModel @Inject constructor(
         },
         _guideRefreshTick,
         _pendingGuideChannelIds,
-        _guideClockTick
-    ) { playlistAndGuides, refreshTick, channelIds, clockTick ->
-        val (currentPlaylist, guideUrls) = playlistAndGuides
+        _guideClockTick,
+        _channelOverrides
+    ) { playlistAndGuides, refreshTick, channelIds, clockTick, overrides ->
+        val (basePlaylist, guideUrls) = playlistAndGuides
+        val currentPlaylist = basePlaylist?.let { applyOverridesForProfile(it, overrides) }
         GuideRequest(
             playlist = currentPlaylist,
             guideUrls = guideUrls,
@@ -2491,6 +2526,124 @@ class IptvViewModel @Inject constructor(
         }
     }
 
+    /**
+     * F6: apply this profile's overrides (and F4 fallback numbers) to the lineup.
+     *
+     * A kids profile inherits overrides only where the UPSTREAM channel already
+     * qualifies: the filter runs on upstream names/groups first, then overrides
+     * apply to the survivors, so a renamed adult channel is never a door around
+     * the kids ceiling.
+     */
+    private fun applyOverridesForProfile(
+        playlist: IptvPlaylist,
+        overrides: ChannelOverrides
+    ): IptvPlaylist {
+        val profile = com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value
+        if (profile?.kidsMaxAge == null || !profile.kidsLockLiveTv) {
+            return overrides.applyToPlaylist(playlist)
+        }
+        val upstream = playlist.channels.filter { channel ->
+            com.kennyb1201.kbstream.data.iptv.KidsLiveTvFilter.keep(
+                profile,
+                channel.displayName,
+                channel.groupTitle
+            )
+        }
+        val allowedIds = upstream.mapTo(HashSet()) { it.id }
+        val safe = overrides.copy(
+            byId = overrides.byId.filterKeys { it in allowedIds },
+            order = overrides.order.filter { it in allowedIds }
+        )
+        return safe.applyToPlaylist(playlist.copy(channels = upstream))
+    }
+
+    // ── F6: channel overrides (rename, renumber, logo, reorder) ──────────
+
+    fun renameChannel(channelId: String, name: String) {
+        val current = _channelOverrides.value
+        val next = current.withField(channelId, name = name)
+        if (next != current) publishChannelOverrides(next)
+    }
+
+    /** Returns false when [raw] is not a channel number like 7 or 7.1. */
+    fun setChannelNumberOverride(channelId: String, raw: String): Boolean {
+        if (raw.isBlank()) {
+            val current = _channelOverrides.value
+            val next = current.withField(channelId, chno = null)
+            if (next != current) publishChannelOverrides(next)
+            return true
+        }
+        val normalized = ChannelNumberEntry.normalizedOverride(raw) ?: return false
+        val current = _channelOverrides.value
+        val next = current.withField(channelId, chno = normalized)
+        if (next != current) publishChannelOverrides(next)
+        return true
+    }
+
+    /** Returns false when [raw] is not an http(s) logo URL. */
+    fun setChannelLogoOverride(channelId: String, raw: String): Boolean {
+        if (raw.isBlank()) {
+            val current = _channelOverrides.value
+            val next = current.withField(channelId, logoUrl = null)
+            if (next != current) publishChannelOverrides(next)
+            return true
+        }
+        val trimmed = raw.trim()
+        if (!IptvUrlPolicy.allowsAssetUrl(trimmed)) return false
+        val current = _channelOverrides.value
+        val next = current.withField(channelId, logoUrl = trimmed)
+        if (next != current) publishChannelOverrides(next)
+        return true
+    }
+
+    fun moveChannelOverride(channelId: String, direction: Int) {
+        val channels = _playlist.value?.channels.orEmpty()
+        if (channels.isEmpty()) return
+        val current = _channelOverrides.value
+        val next = current.moved(channelId, direction, channels)
+        if (next != current) publishChannelOverrides(next)
+    }
+
+    fun clearChannelOverride(channelId: String) {
+        val channels = _playlist.value?.channels.orEmpty()
+        val current = _channelOverrides.value
+        val next = current.cleared(channelId, channels)
+        if (next != current) publishChannelOverrides(next)
+    }
+
+    fun clearAllChannelOverrides() {
+        val current = _channelOverrides.value
+        if (current.byId.isEmpty() && current.order.isEmpty()) return
+        publishChannelOverrides(ChannelOverrides())
+    }
+
+    private fun publishChannelOverrides(next: ChannelOverrides) {
+        val now = System.currentTimeMillis()
+        val previousFields = IptvChannelOverrideSync.decode(
+            guidePrefs.getString(IptvChannelOverrideSync.STATE_KEY, null)
+        ) ?: IptvChannelOverrideSync.State()
+        val fieldsState = IptvChannelOverrideSync.fromMap(next.byId, now, previousFields)
+        val previousOrder = IptvOrderedSync.readState(
+            guidePrefs,
+            IptvOrderedSync.CHANNEL_ORDER_STATE_KEY
+        )
+        val orderState = IptvOrderedSync.fromList(next.order, now, previousOrder)
+        guidePrefs.edit()
+            .putString(ChannelOverrides.FIELDS_KEY, ChannelOverrides.encodeFields(next.byId))
+            .putString(ChannelOverrides.ORDER_KEY, ChannelOverrides.encodeOrder(next.order))
+            .putString(
+                IptvChannelOverrideSync.STATE_KEY,
+                IptvChannelOverrideSync.encode(fieldsState)
+            )
+            .putString(
+                IptvOrderedSync.CHANNEL_ORDER_STATE_KEY,
+                IptvOrderedSync.encode(orderState)
+            )
+            .apply()
+        _channelOverrides.value = next
+        enqueueIptvPrefs()
+    }
+
     init {
         repairFreeLineupGuideEntry()
         observeGuideImportPass()
@@ -2688,6 +2841,7 @@ class IptvViewModel @Inject constructor(
                     // Re-bind: the listeners have to follow the new profile's store.
                     observeHiddenChannelIdsPref()
                     observeSourcePrefs()
+                    _channelOverrides.value = ChannelOverrides.load(guidePrefs)
                     // C1/C3/C4: incoming profile gets its own draft and source
                     // state; nothing typed or disabled in the outgoing profile
                     // can bleed across.

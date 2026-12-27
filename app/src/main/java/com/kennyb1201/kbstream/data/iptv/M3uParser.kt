@@ -155,7 +155,10 @@ class M3uParser {
                     val logoUrl = firstNonBlank(
                         attrs["tvg-logo"],
                         attrs["logo"]
-                    )?.takeIf(IptvUrlPolicy::allowsAssetUrl)
+                    )?.let { raw ->
+                        // Batch F5: relative logo URLs resolve against the playlist base.
+                        ChannelLogos.resolveUrl(raw, sourceUrl)
+                    }?.takeIf(IptvUrlPolicy::allowsAssetUrl)
 
                     val tvgChno = firstNonBlank(
                         attrs["tvg-chno"],

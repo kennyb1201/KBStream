@@ -1,6 +1,8 @@
 package com.kennyb1201.kbstream.data.sync
 
 import android.content.Context
+import android.content.SharedPreferences
+import com.kennyb1201.kbstream.data.iptv.ChannelOverrides
 import com.kennyb1201.kbstream.data.anime.AniListToken
 import com.kennyb1201.kbstream.data.anime.AniListTokenStore
 import com.kennyb1201.kbstream.data.simkl.SimklAuthV2Rules
@@ -1687,7 +1689,8 @@ object PrefsPayloadBuilder {
                 IptvSelectionSync.newestTime(store, key)
             },
             // Batch D5: a group reorder is an edit of its own.
-            IptvGroupOrderSync.readState(guidePrefs).newestAt
+            IptvGroupOrderSync.readState(guidePrefs).newestAt,
+            iptvOrderedEditedAt(guidePrefs)
         )
         val editedAt = maxOf(prefs.getLong(IPTV_EDITED_AT_KEY, 0L), selectionEditedAt)
         return buildJsonObject {
@@ -1747,12 +1750,81 @@ object PrefsPayloadBuilder {
                     )
                 )
             }
+            // Batch F: manual favorite order, recents order, channel override
+            // order and the override fields each travel per item (never as a
+            // replaceable whole list) so a reorder or rename on one device
+            // merges item-by-item with a sibling's.
+            favoriteOrderState(guidePrefs).takeIf { it.entries.isNotEmpty() }?.let { state ->
+                put(
+                    IptvOrderedSync.FAVORITE_ORDER_STATE_KEY,
+                    kotlinx.serialization.json.Json.parseToJsonElement(
+                        IptvOrderedSync.encode(state)
+                    )
+                )
+            }
+            recentOrderState(guidePrefs).takeIf { it.entries.isNotEmpty() }?.let { state ->
+                put(
+                    IptvOrderedSync.RECENT_ORDER_STATE_KEY,
+                    kotlinx.serialization.json.Json.parseToJsonElement(
+                        IptvOrderedSync.encode(state)
+                    )
+                )
+            }
+            channelOrderState(guidePrefs).takeIf { it.entries.isNotEmpty() }?.let { state ->
+                put(
+                    IptvOrderedSync.CHANNEL_ORDER_STATE_KEY,
+                    kotlinx.serialization.json.Json.parseToJsonElement(
+                        IptvOrderedSync.encode(state)
+                    )
+                )
+            }
+            IptvChannelOverrideSync.decode(
+                guidePrefs.getString(IptvChannelOverrideSync.STATE_KEY, null)
+            )?.takeIf { it.entries.isNotEmpty() }?.let { state ->
+                put(
+                    IptvChannelOverrideSync.STATE_KEY,
+                    kotlinx.serialization.json.Json.parseToJsonElement(
+                        IptvChannelOverrideSync.encode(state)
+                    )
+                )
+            }
             // H1: reminders sync per profile with the guide prefs they live in.
             guidePrefs.getString("programme_reminders_json", null)
                 ?.takeIf { it.isNotBlank() }
                 ?.let { put("programme_reminders_json", it) }
         }
     }
+
+    private fun favoriteOrderState(guidePrefs: SharedPreferences): IptvOrderedSync.State =
+        IptvOrderedSync.decode(
+            guidePrefs.getString(IptvOrderedSync.FAVORITE_ORDER_STATE_KEY, null)
+        ) ?: IptvOrderedSync.stateFromNewline(
+            guidePrefs.getString(IptvOrderedSync.FAVORITE_ORDER_LEGACY_KEY, null)
+        )
+
+    private fun recentOrderState(guidePrefs: SharedPreferences): IptvOrderedSync.State =
+        IptvOrderedSync.decode(
+            guidePrefs.getString(IptvOrderedSync.RECENT_ORDER_STATE_KEY, null)
+        ) ?: IptvOrderedSync.stateFromNewline(
+            guidePrefs.getString(IptvOrderedSync.RECENT_ORDER_LEGACY_KEY, null)
+        )
+
+    private fun channelOrderState(guidePrefs: SharedPreferences): IptvOrderedSync.State =
+        IptvOrderedSync.decode(
+            guidePrefs.getString(IptvOrderedSync.CHANNEL_ORDER_STATE_KEY, null)
+        ) ?: IptvOrderedSync.stateFromJsonArray(
+            guidePrefs.getString(IptvOrderedSync.CHANNEL_ORDER_LEGACY_KEY, null)
+        )
+
+    /** Newest Batch F selection edit on this device. */
+    private fun iptvOrderedEditedAt(guidePrefs: SharedPreferences): Long = maxOf(
+        favoriteOrderState(guidePrefs).newestAt,
+        recentOrderState(guidePrefs).newestAt,
+        channelOrderState(guidePrefs).newestAt,
+        IptvChannelOverrideSync.decode(
+            guidePrefs.getString(IptvChannelOverrideSync.STATE_KEY, null)
+        )?.newestAt ?: 0L
+    )
 
     /**
      * The IPTV config's own last-change time on this device, and the cloud
@@ -1767,7 +1839,8 @@ object PrefsPayloadBuilder {
                 val store = if (key == "hidden_channel_ids") prefs else guidePrefs
                 IptvSelectionSync.newestTime(store, key)
             },
-            IptvGroupOrderSync.readState(guidePrefs).newestAt
+            IptvGroupOrderSync.readState(guidePrefs).newestAt,
+            iptvOrderedEditedAt(guidePrefs)
         )
         return maxOf(prefs.getLong(IPTV_EDITED_AT_KEY, 0L), selectionEditedAt)
     }
@@ -4320,6 +4393,66 @@ object PrefsPayloadApplier {
         }
     }
 
+    private fun decodeOrderedPayload(
+        payload: JsonObject,
+        key: String
+    ): IptvOrderedSync.State? = when (val raw = payload[key]) {
+        is JsonObject -> IptvOrderedSync.decode(raw.toString())
+        is JsonPrimitive -> IptvOrderedSync.decode(raw.content)
+        else -> null
+    }
+
+    private fun decodeOverridePayload(payload: JsonObject): IptvChannelOverrideSync.State? =
+        when (val raw = payload[IptvChannelOverrideSync.STATE_KEY]) {
+            is JsonObject -> IptvChannelOverrideSync.decode(raw.toString())
+            is JsonPrimitive -> IptvChannelOverrideSync.decode(raw.content)
+            else -> null
+        }
+
+    private fun mergeOrderedState(
+        guidePrefs: SharedPreferences,
+        stateKey: String,
+        legacyKey: String,
+        remote: IptvOrderedSync.State,
+        legacyAsJson: Boolean,
+        legacySetToRemove: String?
+    ) {
+        val local = when (stateKey) {
+            IptvOrderedSync.FAVORITE_ORDER_STATE_KEY ->
+                IptvOrderedSync.decode(guidePrefs.getString(stateKey, null))
+                    ?: IptvOrderedSync.stateFromNewline(guidePrefs.getString(legacyKey, null))
+            IptvOrderedSync.RECENT_ORDER_STATE_KEY ->
+                IptvOrderedSync.decode(guidePrefs.getString(stateKey, null))
+                    ?: IptvOrderedSync.stateFromNewline(guidePrefs.getString(legacyKey, null))
+            else ->
+                IptvOrderedSync.decode(guidePrefs.getString(stateKey, null))
+                    ?: IptvOrderedSync.stateFromJsonArray(guidePrefs.getString(legacyKey, null))
+        }
+        val merged = IptvOrderedSync.merge(local, remote)
+        val order = IptvOrderedSync.applyOrder(merged)
+        val legacy = if (legacyAsJson) {
+            IptvOrderedSync.encodeLegacyJson(order)
+        } else {
+            IptvOrderedSync.encodeLegacyNewline(order)
+        }
+        val encoded = IptvOrderedSync.encode(merged)
+        val editor = guidePrefs.edit()
+        var changed = false
+        if (merged != local || guidePrefs.getString(stateKey, null) != encoded) {
+            editor.putString(stateKey, encoded)
+            changed = true
+        }
+        if (guidePrefs.getString(legacyKey, null) != legacy) {
+            editor.putString(legacyKey, legacy)
+            changed = true
+        }
+        if (legacySetToRemove != null && guidePrefs.contains(legacySetToRemove)) {
+            editor.remove(legacySetToRemove)
+            changed = true
+        }
+        if (changed) editor.apply()
+    }
+
     private fun applyIptv(
         context: Context,
         payload: JsonObject,
@@ -4386,6 +4519,57 @@ object PrefsPayloadApplier {
                         IptvGroupOrderSync.encode(mergedOrderState)
                     )
                     .putString(IptvGroupOrderSync.LEGACY_ORDER_KEY, mergedLegacy)
+                    .apply()
+            }
+        }
+        // Batch F: merge manual favorite order, recents order, channel override
+        // fields and channel order per item (newest wins, tombstones survive)
+        // before the config gate, so a reorder/rename lands even when the
+        // config itself is older.
+        decodeOrderedPayload(payload, IptvOrderedSync.FAVORITE_ORDER_STATE_KEY)?.let { remote ->
+            mergeOrderedState(
+                guidePrefs,
+                IptvOrderedSync.FAVORITE_ORDER_STATE_KEY,
+                IptvOrderedSync.FAVORITE_ORDER_LEGACY_KEY,
+                remote,
+                legacyAsJson = false,
+                legacySetToRemove = null
+            )
+        }
+        decodeOrderedPayload(payload, IptvOrderedSync.RECENT_ORDER_STATE_KEY)?.let { remote ->
+            mergeOrderedState(
+                guidePrefs,
+                IptvOrderedSync.RECENT_ORDER_STATE_KEY,
+                IptvOrderedSync.RECENT_ORDER_LEGACY_KEY,
+                remote,
+                legacyAsJson = false,
+                legacySetToRemove = "recent_channels"
+            )
+        }
+        decodeOrderedPayload(payload, IptvOrderedSync.CHANNEL_ORDER_STATE_KEY)?.let { remote ->
+            mergeOrderedState(
+                guidePrefs,
+                IptvOrderedSync.CHANNEL_ORDER_STATE_KEY,
+                IptvOrderedSync.CHANNEL_ORDER_LEGACY_KEY,
+                remote,
+                legacyAsJson = true,
+                legacySetToRemove = null
+            )
+        }
+        decodeOverridePayload(payload)?.let { remote ->
+            val local = IptvChannelOverrideSync.decode(
+                guidePrefs.getString(IptvChannelOverrideSync.STATE_KEY, null)
+            ) ?: IptvChannelOverrideSync.State()
+            val merged = IptvChannelOverrideSync.merge(local, remote)
+            val fields = ChannelOverrides.encodeFields(IptvChannelOverrideSync.toMap(merged))
+            val encoded = IptvChannelOverrideSync.encode(merged)
+            if (merged != local ||
+                guidePrefs.getString(ChannelOverrides.FIELDS_KEY, null) != fields ||
+                guidePrefs.getString(IptvChannelOverrideSync.STATE_KEY, null) != encoded
+            ) {
+                guidePrefs.edit()
+                    .putString(IptvChannelOverrideSync.STATE_KEY, encoded)
+                    .putString(ChannelOverrides.FIELDS_KEY, fields)
                     .apply()
             }
         }

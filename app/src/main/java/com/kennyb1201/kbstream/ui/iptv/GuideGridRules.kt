@@ -75,6 +75,8 @@ internal fun buildGuideGroupMembership(
     favorites: Set<String>,
     recentChannelKeys: List<String>,
     channelKey: (IptvChannelWithEpg) -> String,
+    /** F1: manual favorite order; favorites missing from it follow in lineup order. */
+    favoriteOrder: List<String> = emptyList(),
 ): LinkedHashMap<String, List<IptvChannelWithEpg>> {
     val favoritesList = ArrayList<IptvChannelWithEpg>()
     val byKey = HashMap<String, IptvChannelWithEpg>(channels.size * 2)
@@ -104,11 +106,20 @@ internal fun buildGuideGroupMembership(
             byPlaylistGroup.getOrPut(canonicalDisplay) { ArrayList() }.add(shown)
         }
     }
+    val orderedFavorites = if (favoriteOrder.isEmpty() || favoritesList.size < 2) {
+        favoritesList
+    } else {
+        val orderIndex = HashMap<String, Int>(favoriteOrder.size * 2)
+        favoriteOrder.forEachIndexed { index, key -> orderIndex.putIfAbsent(key, index) }
+        favoritesList.sortedWith(
+            compareBy<IptvChannelWithEpg> { item -> orderIndex[channelKey(item)] ?: Int.MAX_VALUE }
+        )
+    }
     val grouped = LinkedHashMap<String, List<IptvChannelWithEpg>>(
         byPlaylistGroup.size + 3
     )
     grouped[GRID_GROUP_ALL] = all
-    grouped[GRID_GROUP_FAVORITES] = favoritesList
+    grouped[GRID_GROUP_FAVORITES] = orderedFavorites
     // Newest-first over the persisted play order; keys that no longer
     // resolve (channel removed/hidden) drop out.
     grouped[GRID_GROUP_RECENT] = recentChannelKeys.mapNotNull(byKey::get)
