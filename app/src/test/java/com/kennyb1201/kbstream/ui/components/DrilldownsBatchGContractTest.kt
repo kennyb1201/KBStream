@@ -72,7 +72,7 @@ class DrilldownsBatchGContractTest {
             sortRows(rows, DrilldownTools(sort = DrilldownSort.NEWEST)).map { it.title }
         )
         assertEquals(
-            listOf("alpha", "Charlie"),
+            listOf("alpha", "Charlie", "Bravo"),
             sortRows(rows, DrilldownTools(sort = DrilldownSort.OLDEST)).map { it.title }
         )
         assertEquals(

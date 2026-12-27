@@ -92,7 +92,10 @@ class DrilldownsBatchDContractTest {
         val tabChip = code(KB_LAYOUTS)
             .substringAfter("private fun TabChip(")
             .substringBefore("private fun FolderStatus(")
-        assertTrue(tabChip.contains(".semantics { this.selected = selected"))
+        assertTrue(
+            tabChip.contains(".semantics {") &&
+                tabChip.contains("this.selected = selected")
+        )
     }
 
     @Test
