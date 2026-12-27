@@ -71,6 +71,7 @@ object AppPreferences {
     // playhead with no press is opted into, never assumed.
     private const val KEY_AUTO_SKIP_INTRO = "auto_skip_intro"
     private const val KEY_ALLOW_METERED_UPDATES = "allow_metered_updates"
+    private const val KEY_ALLOW_METERED_GUIDE_UPDATES = "allow_metered_guide_updates"
     private const val KEY_AUTO_SKIP_CREDITS = "auto_skip_credits"
     // Wrong-timing suppressions (spec 2026-12-16, F4): newline-separated
     // (parentId|season|episode|kind|source) keys, per profile and synced.
@@ -636,7 +637,7 @@ object AppPreferences {
         syncDisplayPrefsBlob(context)
     }
 
-    /** Batch C (fifth sweep): user override for metered EPG/update downloads. */
+    /** Batch H3: app-update downloads on metered connections. */
     fun getAllowMeteredUpdates(context: Context): Boolean =
         prefs(context).getBoolean(KEY_ALLOW_METERED_UPDATES, false)
 
@@ -644,9 +645,25 @@ object AppPreferences {
         prefs(context).edit().putBoolean(KEY_ALLOW_METERED_UPDATES, enabled).apply()
     }
 
-    /** Metered guide/update downloads: the phone's choice, never the TV's problem. */
+    /**
+     * Batch H3: the guide/playlist metered toggle is its own setting, default
+     * OFF. The app-update toggle above no longer implies guide megabytes, and
+     * these downloads no longer borrow its answer.
+     */
+    fun getAllowMeteredGuideUpdates(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_ALLOW_METERED_GUIDE_UPDATES, false)
+
+    fun setAllowMeteredGuideUpdates(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_ALLOW_METERED_GUIDE_UPDATES, enabled).apply()
+    }
+
+    /** App updates only: the phone's choice, never the TV's problem. */
     fun meteredUpdatesAllowed(context: Context): Boolean =
         com.kennyb1201.kbstream.FormFactor.isTv || getAllowMeteredUpdates(context)
+
+    /** Playlist/guide downloads: governed only by their own toggle. */
+    fun guideMeteredUpdatesAllowed(context: Context): Boolean =
+        getAllowMeteredGuideUpdates(context)
 
     fun getAutoSkipCredits(context: Context): Boolean =
         prefs(context).getBoolean(KEY_AUTO_SKIP_CREDITS, false)

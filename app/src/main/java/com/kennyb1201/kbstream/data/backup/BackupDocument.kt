@@ -97,7 +97,7 @@ internal object BackupDocument {
         "__torbox_account_for__", "__torbox_account_status__",
         "__torbox_verified_for__", "__tvdb_rejected_for__",
         "__tvdb_unreachable_class__", "__tvdb_unreachable_for__", "__tvdb_verified_for__",
-        "accent_index", "allow_metered_updates", "amoled_black", "anilist_username",
+        "accent_index", "allow_metered_guide_updates", "allow_metered_updates", "amoled_black", "anilist_username",
         "anime_skip_client_id", "aniskip_vote_install_id", "app_language",
         "app_language_defaults_seeded", "app_region", "audio_decoder",
         "audio_dialogue_boost", "audio_downmix_target", "audio_night_mode",

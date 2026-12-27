@@ -191,7 +191,7 @@ class GuidePaintCachedRefreshContractTest {
         )
         assertTrue(
             "metered constraints stay on the worker's guideConstraints",
-            scheduler.contains("AppPreferences\n                    .meteredUpdatesAllowed(context)") &&
+            scheduler.contains("AppPreferences\n                    .guideMeteredUpdatesAllowed(context)") &&
                 scheduler.contains("NetworkType.UNMETERED")
         )
     }

@@ -291,6 +291,37 @@ abstract class IptvDatabase : RoomDatabase() {
             com.kennyb1201.kbstream.data.iptv.GuideFiles.activeName(context)
 
         /**
+         * Batch H2: runs [block] against [profileId]'s guide database without
+         * changing the active profile.
+         *
+         * When the target file is the active one, the shared instance is used
+         * (one connection per file stays true). Any other profile's file gets a
+         * temporary instance that is retired through the same grace window as a
+         * switch, so a quick return to that profile revives it rather than
+         * opening a second connection.
+         */
+        internal suspend fun <T> withProfileDatabase(
+            context: Context,
+            profileId: String,
+            block: suspend (IptvDatabase) -> T
+        ): T {
+            val name = com.kennyb1201.kbstream.data.iptv.GuideFiles
+                .expectedNameByProfile(context)[profileId]
+                ?: activeFileName(context)
+            if (name == activeFileName(context)) {
+                return block(getInstance(context))
+            }
+            val db = synchronized(this) {
+                reviveIfPending(name) ?: build(context, name)
+            }
+            try {
+                return block(db)
+            } finally {
+                retireGracefully(name, db)
+            }
+        }
+
+        /**
          * Whether the PRE-PROFILE guide file is still open in this process.
          *
          * [com.kennyb1201.kbstream.data.iptv.GuideStorage] deletes that file

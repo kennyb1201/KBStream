@@ -268,6 +268,13 @@ object Diagnostics {
         safe("guide-plan") {
             guideQueryPlanLine(app)?.let { report.appendLine(it) }
         }
+        // H6: playlist counts/status/age beside guide freshness. Hosts only.
+        report.begin("playlist")
+        safe("playlist") {
+            runCatching {
+                IptvRepository.shared(app).playlistDiagnosticsLines()
+            }.getOrNull()?.forEach { report.appendLine(it) }
+        }
         // The axis anchor decisions (spec 2026-12-16, F1): one line per entry
         // and sidebar-Right, so a stale axis can be read without a full paste.
         if (GuideAxisTrace.lines().isNotEmpty()) {

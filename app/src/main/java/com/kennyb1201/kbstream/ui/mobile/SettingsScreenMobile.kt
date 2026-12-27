@@ -5981,17 +5981,29 @@ private fun AboutPaneMobile() {
         // permission, so the GitHub-release offer would be a dead end), and
         // every sideloaded install by the release feed. Two flows with
         // different state, so two rows rather than one branched row.
+        var allowMeteredGuide by remember(profileRowKey) {
+            mutableStateOf(AppPreferences.getAllowMeteredGuideUpdates(context))
+        }
+        SettingsToggleMobile(
+            label = stringResource(R.string.settings_guide_refresh_metered),
+            description = stringResource(R.string.settings_guide_refresh_metered_desc),
+            checked = allowMeteredGuide,
+            onChange = { enabled ->
+                allowMeteredGuide = enabled
+                AppPreferences.setAllowMeteredGuideUpdates(context, enabled)
+                com.kennyb1201.kbstream.data.iptv.EpgRefreshScheduler.schedule(context)
+            }
+        )
         var allowMeteredUpdates by remember(profileRowKey) {
             mutableStateOf(AppPreferences.getAllowMeteredUpdates(context))
         }
         SettingsToggleMobile(
-            label = stringResource(R.string.settings_updates_on_mobile_data),
-            description = stringResource(R.string.settings_allow_guide_refreshes_and_app_update_downloads),
+            label = stringResource(R.string.settings_app_update_metered),
+            description = stringResource(R.string.settings_app_update_metered_desc),
             checked = allowMeteredUpdates,
             onChange = { enabled ->
                 allowMeteredUpdates = enabled
                 AppPreferences.setAllowMeteredUpdates(context, enabled)
-                com.kennyb1201.kbstream.data.iptv.EpgRefreshScheduler.schedule(context)
             }
         )
         if (BuildConfig.PLAY_BUILD) {

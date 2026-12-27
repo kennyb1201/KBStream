@@ -1403,6 +1403,19 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     // State
     private val handler = Handler(Looper.getMainLooper())
 
+    /** H4: host lease held by the live tune so preview/prefetch coalesce. */
+    private var tuneLease: com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.Lease? = null
+
+    private fun claimTuneLease(url: String) {
+        tuneLease?.release()
+        tuneLease = if (isLiveChannel) {
+            com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
+                .claimTune(url)
+        } else {
+            null
+        }
+    }
+
     /**
      * The OkHttp client every playback source and the guide prefetcher share.
      *
@@ -1421,6 +1434,13 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             .socketFactory(PlaybackSocketTuning.socketFactory)
             .connectTimeout(30L, TimeUnit.SECONDS)
             .readTimeout(60L, TimeUnit.SECONDS)
+            // H4: manual redirects so playlist headers never ride a
+            // cross-host hop on the tune or prefetch connection.
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .addInterceptor(
+                com.kennyb1201.kbstream.data.iptv.IptvHeaderRedirectInterceptor()
+            )
             .build()
     }
 
@@ -2636,6 +2656,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             Log.w(TAG, "Channel ${channel.channelId} has no stream URL; ignoring zap")
             return
         }
+        claimTuneLease(channel.streamUrl)
         zapChannelIndex = index
         if (isGuideOverlayShowing) guideOverlayPlayingKey.value = channel.channelId
 
@@ -19557,6 +19578,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     override fun onDestroy() {
+        tuneLease?.release()
+        tuneLease = null
         PlaybackEngineBridge.clear(PlaybackEngineBridge.Engine.NATIVE)
         pipActionReceiver?.let { runCatching { unregisterReceiver(it) } }
         pipActionReceiver = null
@@ -19773,6 +19796,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     // --- Source Switching ---
     fun switchToSource(stream: Stream, isAutoRecovery: Boolean = false) {
+        claimTuneLease(stream.url)
         val newUrl = stream.url ?: return
         if (newUrl == currentUrl) return
         // An in-player source press is manual from here on; an automatic

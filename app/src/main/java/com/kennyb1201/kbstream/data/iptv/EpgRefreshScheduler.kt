@@ -106,15 +106,41 @@ object EpgRefreshScheduler {
      */
     const val INPUT_STOP_RETRY = "stop_retry"
 
+    /** Batch H2: the periodic job that covers every profile's sources. */
+    const val ALL_PROFILES_WORK_NAME = "iptv_all_profiles_refresh"
+
     fun schedule(context: Context) {
         val workManager = WorkManager.getInstance(context)
         if (GuideFiles.guideUrls(context).isEmpty()) {
             workManager.cancelUniqueWork(WORK_NAME)
             workManager.cancelUniqueWork(CATCH_UP_WORK_NAME)
             workManager.cancelUniqueWork(STOP_RETRY_WORK_NAME)
+        } else {
+            val request = PeriodicWorkRequestBuilder<EpgRefreshWorker>(
+                REFRESH_INTERVAL_HOURS,
+                TimeUnit.HOURS,
+                1,
+                TimeUnit.HOURS
+            )
+                .setConstraints(guideConstraints(context))
+                .build()
+            workManager.enqueueUniquePeriodicWork(
+                WORK_NAME,
+                ExistingPeriodicWorkPolicy.UPDATE,
+                request
+            )
+        }
+
+        // H2: every profile's playlists and every non-active profile's guide
+        // sources. Scheduled even when the ACTIVE profile has no guide (a kids
+        // profile overnight), so the adult profile is never starved.
+        val anyProfileSources = GuideFiles.allReferencedPlaylistUrls(context).isNotEmpty() ||
+            GuideFiles.allReferencedGuideUrls(context).isNotEmpty()
+        if (!anyProfileSources) {
+            workManager.cancelUniqueWork(ALL_PROFILES_WORK_NAME)
             return
         }
-        val request = PeriodicWorkRequestBuilder<EpgRefreshWorker>(
+        val allRequest = PeriodicWorkRequestBuilder<AllProfilesRefreshWorker>(
             REFRESH_INTERVAL_HOURS,
             TimeUnit.HOURS,
             1,
@@ -122,11 +148,10 @@ object EpgRefreshScheduler {
         )
             .setConstraints(guideConstraints(context))
             .build()
-
         workManager.enqueueUniquePeriodicWork(
-            WORK_NAME,
+            ALL_PROFILES_WORK_NAME,
             ExistingPeriodicWorkPolicy.UPDATE,
-            request
+            allRequest
         )
     }
 
@@ -186,7 +211,7 @@ object EpgRefreshScheduler {
     private fun guideConstraints(context: Context): Constraints = Constraints.Builder()
         .setRequiredNetworkType(
             if (com.kennyb1201.kbstream.data.settings.AppPreferences
-                    .meteredUpdatesAllowed(context)
+                    .guideMeteredUpdatesAllowed(context)
             ) {
                 NetworkType.CONNECTED
             } else {

@@ -67,6 +67,19 @@ object IptvHttpClient {
      * materialized, and validators avoid re-downloading/re-parsing them
      * unchanged.
      */
+    sealed interface PlaylistFetch<out T> {
+        /** The body was streamed through the caller's block. */
+        data class Streamed<T>(
+            val value: T,
+            val etag: String?,
+            val lastModified: String?,
+            val finalUrl: String
+        ) : PlaylistFetch<T>
+
+        /** The server answered 304: the cached lineup is still current. */
+        data object NotModified : PlaylistFetch<Nothing>
+    }
+
     sealed interface XmltvFetch<out T> {
         /** The body was streamed through the caller's block. [etag] and
          *  [lastModified] are the validators to store for next time. */
@@ -108,6 +121,19 @@ object IptvHttpClient {
      * keyed by host, so an HTTP/2 connection another feature opened is never
      * handed to this HTTP/1.1-only client.
      */
+    @Volatile
+    private var sharedStreamClient: OkHttpClient? = null
+
+    /**
+     * Batch H4: the client shared by guide previews so their connection pool
+     * (and manual redirect guard) survives a channel switch instead of
+     * building a fresh socket for every preview.
+     */
+    fun streamClient(): OkHttpClient =
+        sharedStreamClient ?: synchronized(this) {
+            sharedStreamClient ?: create().also { sharedStreamClient = it }
+        }
+
     fun create(): OkHttpClient {
         return BaseHttpClient.derived {
             protocols(listOf(Protocol.HTTP_1_1))
@@ -121,11 +147,20 @@ object IptvHttpClient {
             followRedirects(false)
             followSslRedirects(false)
             addInterceptor { chain ->
-                var request = chain.request().newBuilder()
-                    .header("User-Agent", "VLC/3.0.20 LibVLC/3.0.20")
-                    .header("Accept", "*/*")
-                    .header("Accept-Language", "en-US,en;q=0.9")
-                    .build()
+                val incoming = chain.request()
+                val builder = incoming.newBuilder()
+                // H4: channel/playlist headers win; only fill the VLC
+                // baseline when the request did not name that header.
+                if (incoming.header("User-Agent").isNullOrBlank()) {
+                    builder.header("User-Agent", "VLC/3.0.20 LibVLC/3.0.20")
+                }
+                if (incoming.header("Accept").isNullOrBlank()) {
+                    builder.header("Accept", "*/*")
+                }
+                if (incoming.header("Accept-Language").isNullOrBlank()) {
+                    builder.header("Accept-Language", "en-US,en;q=0.9")
+                }
+                var request = builder.build()
                 var hops = 0
                 var response = chain.proceed(request)
                 while (response.code in 300..399) {
@@ -145,12 +180,36 @@ object IptvHttpClient {
                     if (hops > MAX_REDIRECT_HOPS) {
                         throw java.io.IOException("too many IPTV redirects")
                     }
-                    request = request.newBuilder().url(target).build()
+                    request = redirectRequest(request, target)
                     response = chain.proceed(request)
                 }
                 response
             }
         }
+    }
+
+    /**
+     * Batch H4: the next hop of a manual redirect.
+     *
+     * Same-origin hops keep every header (including validators). A cross-origin
+     * hop keeps only the transport baseline, so a playlist's Cookie, token or
+     * Referer can never ride a redirect to a different host.
+     */
+    internal fun redirectRequest(request: Request, target: okhttp3.HttpUrl): Request {
+        val fromUrl = request.url.toString()
+        val toUrl = target.toString()
+        if (IptvHeaderRules.sameOrigin(fromUrl, toUrl)) {
+            return request.newBuilder().url(target).build()
+        }
+        val kept = IptvHeaderRules.headersAfterRedirect(
+            fromUrl,
+            toUrl,
+            request.headers.map { header -> header.first to header.second }
+        )
+        val builder = request.newBuilder().url(target)
+        request.headers.names().forEach { name -> builder.removeHeader(name) }
+        kept.forEach { (name, value) -> builder.header(name, value) }
+        return builder.build()
     }
 
     /**
@@ -237,6 +296,70 @@ internal suspend fun <T> streamPlaylistWithRetry(
                 } finally {
                     onBytesRead(counted.totalBytes)
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Batch H1: a conditional playlist fetch.
+ *
+ * Sends the stored ETag / Last-Modified (If-None-Match / If-Modified-Since) so
+ * an unchanged playlist costs a 304 with no body. A 200 streams through the
+ * same line-by-line parser as [streamPlaylistWithRetry] and returns the
+ * response validators plus the final URL after redirects; the repository
+ * stores them so signed stream URLs can be healed by the next background
+ * refresh without the viewer opening the Guide.
+ */
+internal suspend fun <T> streamPlaylistConditionalWithRetry(
+    client: OkHttpClient,
+    url: String,
+    validators: GuideCacheValidators? = null,
+    maxAttempts: Int = 4,
+    initialDelayMs: Long = 1_000,
+    maxDelayMs: Long = 8_000,
+    onBytesRead: (Long) -> Unit = {},
+    block: suspend (InputStream) -> T
+): IptvHttpClient.PlaylistFetch<T> = withContext(Dispatchers.IO) {
+    retryWithBackoff(maxAttempts, initialDelayMs, maxDelayMs) {
+        val request = Request.Builder().url(url).get().apply {
+            IptvHttpClient.cacheRequestHeaders(validators).forEach { (name, value) ->
+                header(name, value)
+            }
+        }.build()
+        val call = client.newCall(request)
+        withCancellableCall(call) {
+            call.execute().use { response ->
+                if (response.code == 304) {
+                    return@use IptvHttpClient.PlaylistFetch.NotModified
+                }
+                if (!response.isSuccessful) {
+                    throw httpStatusError(response.code, response.message)
+                }
+                val body = response.body ?: error("Empty response body")
+                val buffered = BufferedInputStream(body.byteStream(), 64 * 1024)
+                buffered.mark(2)
+                val first = buffered.read()
+                val second = buffered.read()
+                buffered.reset()
+                val isGzip = first == 0x1f && second == 0x8b
+                val decoded: InputStream = if (isGzip) {
+                    GZIPInputStream(buffered, 64 * 1024)
+                } else {
+                    buffered
+                }
+                val counted = ByteCountingInputStream(decoded)
+                val value = try {
+                    counted.use { input -> block(input) }
+                } finally {
+                    onBytesRead(counted.totalBytes)
+                }
+                IptvHttpClient.PlaylistFetch.Streamed(
+                    value = value,
+                    etag = response.header("ETag"),
+                    lastModified = response.header("Last-Modified"),
+                    finalUrl = response.request.url.toString()
+                )
             }
         }
     }

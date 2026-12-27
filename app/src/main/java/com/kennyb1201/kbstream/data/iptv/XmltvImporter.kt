@@ -121,7 +121,16 @@ class XmltvImporter(
     private val usableSpaceBytes: (() -> Long?)? = null,
 
     /** Reserve kept free before/after guide writes; see [GUIDE_STORAGE_RESERVE_BYTES]. */
-    private val storageReserveBytes: Long = GUIDE_STORAGE_RESERVE_BYTES
+    private val storageReserveBytes: Long = GUIDE_STORAGE_RESERVE_BYTES,
+
+    /**
+     * Batch H5: current guide database file size (main + WAL/SHM), or null
+     * when the caller cannot measure it (pure JVM tests).
+     */
+    private val dbSizeBytes: (() -> Long?)? = null,
+
+    /** Batch H5: per-profile guide DB ceiling. */
+    private val maxDbBytes: Long = MAX_GUIDE_DB_BYTES
 ) {
 
     private val dao: IptvDao get() = daoProvider()
@@ -347,6 +356,9 @@ class XmltvImporter(
         // from these, after each flush returns.
         var flushedChannels = resume?.stagedChannels ?: 0
         var flushedPrograms = resume?.stagedPrograms ?: 0
+        // H5: FTS costs are paid inside the program staging inserts (the FTS
+        // triggers fire per row), so timing the flush measures the real cost.
+        var stagingMs = 0L
 
         fun recordCheckpoint() {
             checkpoint?.staged(flushedChannels, flushedPrograms, byteCounter.totalBytes)
@@ -360,6 +372,20 @@ class XmltvImporter(
          * this source's checkpoint for [GuideStorageException].
          */
         suspend fun checkStorageGuard(phase: String) {
+            val dbBytes = runCatching { dbSizeBytes?.invoke() }.getOrNull()
+            if (dbBytes != null && dbBytes > maxDbBytes) {
+                val swept = runCatching { dao.clearGuideBySource(stagingUrl) }.isSuccess
+                Log.e(
+                    TAG,
+                    "IMPORT STORAGE GUARD source=${Redaction.url(sourceUrl)} phase=$phase " +
+                        "reason=db-ceiling dbBytes=$dbBytes ceilingBytes=$maxDbBytes " +
+                        "decompressedBytes=${byteCounter.totalBytes} truncatedFields=$truncatedFields " +
+                        "sweptStaged=$swept"
+                )
+                throw GuideStorageException(
+                    "guide database ceiling exceeded dbBytes=$dbBytes ceilingBytes=$maxDbBytes"
+                )
+            }
             val freeBytes = runCatching { usableSpaceBytes?.invoke() }.getOrNull() ?: return
             if (freeBytes >= storageReserveBytes) return
             val swept = runCatching { dao.clearGuideBySource(stagingUrl) }.isSuccess
@@ -383,7 +409,9 @@ class XmltvImporter(
 
         suspend fun flushProgramBatch() {
             if (programBatch.isNotEmpty()) checkStorageGuard("program-flush")
+            val flushStartedMs = System.currentTimeMillis()
             flushedPrograms += flushPrograms(programBatch)
+            stagingMs += System.currentTimeMillis() - flushStartedMs
             // B1: rows move on every batch flush, not only every 10,000 parse
             // hits, so progress never looks frozen between log intervals.
             GuideImportProgress.rows(parsedPrograms)
@@ -584,7 +612,8 @@ class XmltvImporter(
                 shrinkGuardKeptLive = suspiciousShrink,
                 resumed = resumeRows.resumed,
                 bytesRead = byteCounter.totalBytes,
-                truncatedFields = truncatedFields
+                truncatedFields = truncatedFields,
+                stagingMs = stagingMs
             )
             logImportEnd(
                 sourceUrl = sourceUrl,
@@ -644,7 +673,8 @@ class XmltvImporter(
             droppedPrograms = droppedPrograms,
             resumed = resumeRows.resumed,
             bytesRead = byteCounter.totalBytes,
-            truncatedFields = truncatedFields
+            truncatedFields = truncatedFields,
+            stagingMs = stagingMs
         )
         logImportEnd(
             sourceUrl = sourceUrl,
@@ -732,7 +762,7 @@ class XmltvImporter(
                 "droppedPrograms=${stats.droppedPrograms} promoted=$promoted " +
                 "hadLiveGuide=$hadLiveGuide liveProgramsInWindow=$liveProgramsInWindow " +
                 "decompressedBytes=${stats.bytesRead} truncatedFields=${stats.truncatedFields} " +
-                "elapsedMs=$elapsedMs source=${Redaction.url(sourceUrl)}"
+                "stagingMs=${stats.stagingMs} elapsedMs=$elapsedMs source=${Redaction.url(sourceUrl)}"
         )
     }
 
@@ -1143,6 +1173,9 @@ private suspend fun flushPrograms(batch: MutableList<EpgProgramEntity>): Int {
 
         /** Batch B2: decompressed bytes and rows one guide source may consume. */
         const val MAX_GUIDE_DECOMPRESSED_BYTES = 512L * 1024L * 1024L
+
+        /** H5: per-profile guide database ceiling (main + sidecars). */
+        const val MAX_GUIDE_DB_BYTES = 512L * 1024L * 1024L
         const val MAX_GUIDE_CHANNELS = 100_000
         const val MAX_GUIDE_PROGRAMS = 2_000_000
         const val CHANNEL_LOG_INTERVAL = 5_000

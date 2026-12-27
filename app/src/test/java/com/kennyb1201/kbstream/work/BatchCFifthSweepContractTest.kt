@@ -101,11 +101,20 @@ class BatchCFifthSweepContractTest {
         assertEquals(2, Regex(Regex.escape(battery)).findAll(mainApp).count())
         assertFalse(tvSettings.contains("label = \"Updates on mobile data\""))
         assertTrue(
-            mobileSettings.contains("label = \"Updates on mobile data\"") ||
-                mobileSettings.contains("R.string.settings_updates_on_mobile_data")
+            "H3: guide metered toggle has its own row on phone",
+            mobileSettings.contains("R.string.settings_guide_refresh_metered") &&
+                mobileSettings.contains("setAllowMeteredGuideUpdates")
         )
-        assertFalse(tvSettings.contains("AppPreferences.setAllowMeteredUpdates(meteredContext, enabled)"))
-        assertTrue(mobileSettings.contains("AppPreferences.setAllowMeteredUpdates(context, enabled)"))
+        assertTrue(
+            "H3: app-update metered toggle remains on phone",
+            mobileSettings.contains("R.string.settings_app_update_metered") &&
+                mobileSettings.contains("AppPreferences.setAllowMeteredUpdates(context, enabled)")
+        )
+        assertTrue(
+            "H3: TV carries its own guide metered toggle",
+            tvSettings.contains("R.string.settings_guide_refresh_metered") &&
+                tvSettings.contains("setAllowMeteredGuideUpdates")
+        )
     }
 
     @Test
@@ -119,7 +128,7 @@ class BatchCFifthSweepContractTest {
             prefs.contains("fun meteredUpdatesAllowed(context: Context): Boolean =") &&
                 prefs.contains("FormFactor.isTv || getAllowMeteredUpdates(context)")
         )
-        assertTrue(epg.contains(".meteredUpdatesAllowed(context)"))
+        assertTrue(epg.contains(".guideMeteredUpdatesAllowed(context)"))
         assertTrue(update.contains(".meteredUpdatesAllowed(context)"))
         assertTrue(epg.contains("NetworkType.UNMETERED"))
         assertTrue(epg.contains("setRequiresBatteryNotLow(!com.kennyb1201.kbstream.FormFactor.isTv)"))

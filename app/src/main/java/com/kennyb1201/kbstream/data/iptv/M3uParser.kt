@@ -75,6 +75,10 @@ class M3uParser {
                     pendingVlcOpts.putAll(parseVlcOptions(line))
                 }
 
+                line.startsWith("#EXTHTTP", ignoreCase = true) -> {
+                    pendingVlcOpts.putAll(parseExthttpLine(line))
+                }
+
                 line.startsWith("#EXTINF", ignoreCase = true) -> {
                     sawM3uMarker = true
                     // A new entry starts here. If an EXTINF already began one
@@ -306,13 +310,40 @@ class M3uParser {
 
         // Normalize to the keys buildHeaders reads, so the alternate spellings
         // providers use all actually reach the request.
+        val clean = IptvHeaderRules.cleanValue(value) ?: return emptyMap()
         return when (key) {
-            "http-user-agent", "user-agent" -> linkedMapOf("user-agent" to value)
+            "http-user-agent", "user-agent" -> linkedMapOf("user-agent" to clean)
             "http-referrer", "http-referer", "referrer", "referer" ->
-                linkedMapOf("http-referrer" to value)
-            "origin" -> linkedMapOf("origin" to value)
+                linkedMapOf("http-referrer" to clean)
+            "origin" -> linkedMapOf("origin" to clean)
+            "http-cookie", "cookie" -> linkedMapOf("cookie" to clean)
             else -> emptyMap()
         }
+    }
+
+    /**
+     * Batch H4: `#EXTHTTP:{"Cookie":"...","X-Token":"..."}` (also accepts a
+     * `Name=Value` list). Known headers fold into the same slots as their
+     * #EXTVLCOPT twins; any other safe header keeps its canonical name under
+     * an `hdr:` key so buildHeaders can pass it through the same cap and
+     * sanitisation. Malformed rows are dropped here, at parse, never at play.
+     */
+    private fun parseExthttpLine(line: String): Map<String, String> {
+        val body = line.substringAfter(':', "")
+        val out = linkedMapOf<String, String>()
+        IptvHeaderRules.parseExthttp(body).forEach { (rawName, rawValue) ->
+            val canonical = IptvHeaderRules.canonicalName(rawName) ?: return@forEach
+            val clean = IptvHeaderRules.cleanValue(rawValue) ?: return@forEach
+            val key = when (canonical) {
+                "User-Agent" -> "user-agent"
+                "Referer" -> "http-referrer"
+                "Origin" -> "origin"
+                "Cookie" -> "cookie"
+                else -> "hdr:$canonical"
+            }
+            out[key] = clean
+        }
+        return out
     }
 
     private fun parseAttributes(input: String): Map<String, String> {
@@ -341,27 +372,32 @@ class M3uParser {
         // Both spellings: `user-agent` as an #EXTINF attribute, and the
         // canonical `http-user-agent` from an #EXTVLCOPT line.
         firstNonBlank(attrs["user-agent"], attrs["http-user-agent"])
-            ?.let { headers["User-Agent"] = it }
+            ?.let { IptvHeaderRules.put(headers, "User-Agent", it) }
 
         // The #EXTVLCOPT spelling first, then the #EXTINF attribute, so an
         // explicit attribute for the same header wins - the precedence the
         // User-Agent above already has. Written the other way round, a file that
         // gives both sent the player line's Referer to a channel the entry had
         // named its own for, which is a 403 on a provider that checks it.
-        attrs["http-referrer"]
-            ?.trim()
-            ?.takeIf { it.isNotBlank() }
-            ?.let { headers["Referer"] = it }
-
-        attrs["referer"]
-            ?.trim()
-            ?.takeIf { it.isNotBlank() }
-            ?.let { headers["Referer"] = it }
+        firstNonBlank(
+            attrs["referer"],
+            attrs["referrer"],
+            attrs["http-referrer"],
+            attrs["http-referer"]
+        )?.let { IptvHeaderRules.put(headers, "Referer", it) }
 
         attrs["origin"]
-            ?.trim()
-            ?.takeIf { it.isNotBlank() }
-            ?.let { headers["Origin"] = it }
+            ?.let { IptvHeaderRules.put(headers, "Origin", it) }
+
+        firstNonBlank(attrs["cookie"], attrs["http-cookie"])
+            ?.let { IptvHeaderRules.put(headers, "Cookie", it) }
+
+        // Arbitrary #EXTHTTP names keep their own spelling under `hdr:`.
+        attrs.forEach { (key, value) ->
+            if (key.startsWith("hdr:")) {
+                IptvHeaderRules.put(headers, key.removePrefix("hdr:"), value)
+            }
+        }
 
         return headers
     }

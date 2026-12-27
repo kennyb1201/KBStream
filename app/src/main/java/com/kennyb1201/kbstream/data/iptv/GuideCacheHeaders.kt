@@ -1,8 +1,6 @@
 package com.kennyb1201.kbstream.data.iptv
 
 import android.content.Context
-import com.kennyb1201.kbstream.data.sync.ProfileStorage
-import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 
 /**
  * The HTTP validators a guide fetch can be resumed from.
@@ -39,12 +37,16 @@ internal object GuideCacheHeaders {
     private const val ETAG_PREFIX = "guide_etag_"
     private const val LASTMOD_PREFIX = "guide_last_modified_"
 
-    private fun prefs(context: Context) =
-        Prefs.file(context, ProfileStorage.prefsName(context, GuideFiles.PREFS))
+    private fun prefs(context: Context, profileId: String? = null) =
+        GuideFiles.prefsFor(context, profileId)
 
     /** The stored validators for [url], or null when this guide has none yet. */
-    fun get(context: Context, url: String): GuideCacheValidators? {
-        val prefs = prefs(context)
+    fun get(
+        context: Context,
+        url: String,
+        profileId: String? = null
+    ): GuideCacheValidators? {
+        val prefs = prefs(context, profileId)
         val etag = prefs.getString(ETAG_PREFIX + url, null)
         val lastModified = prefs.getString(LASTMOD_PREFIX + url, null)
         if (etag == null && lastModified == null) return null
@@ -58,8 +60,14 @@ internal object GuideCacheHeaders {
      * empty string: a server that stops sending an `ETag` must stop being asked
      * to match it, and an empty `If-None-Match` is a malformed request.
      */
-    fun put(context: Context, url: String, etag: String?, lastModified: String?) {
-        val editor = prefs(context).edit()
+    fun put(
+        context: Context,
+        url: String,
+        etag: String?,
+        lastModified: String?,
+        profileId: String? = null
+    ) {
+        val editor = prefs(context, profileId).edit()
         if (etag.isNullOrBlank()) {
             editor.remove(ETAG_PREFIX + url)
         } else {
@@ -74,8 +82,8 @@ internal object GuideCacheHeaders {
     }
 
     /** Drops [url]'s validators, so the next fetch is unconditional. */
-    fun clear(context: Context, url: String) {
-        prefs(context)
+    fun clear(context: Context, url: String, profileId: String? = null) {
+        prefs(context, profileId)
             .edit()
             .remove(ETAG_PREFIX + url)
             .remove(LASTMOD_PREFIX + url)

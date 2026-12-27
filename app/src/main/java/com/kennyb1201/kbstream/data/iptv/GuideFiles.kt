@@ -151,7 +151,7 @@ internal object GuideFiles {
      * after it directly, which is how a profile-scoped store is read without
      * switching profiles.
      */
-    private fun prefsFor(context: Context, profileId: String?) =
+    internal fun prefsFor(context: Context, profileId: String?) =
         Prefs.file(
             context,
             when {

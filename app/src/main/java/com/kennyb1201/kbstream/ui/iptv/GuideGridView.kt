@@ -104,7 +104,6 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -3387,13 +3386,16 @@ private fun GridPreview(
             null
         } else {
             runCatching {
-                val dataSource = DefaultHttpDataSource.Factory()
-                    .setAllowCrossProtocolRedirects(true)
-                    .apply {
-                        if (channel.headers.isNotEmpty()) {
-                            setDefaultRequestProperties(channel.headers)
-                        }
+                // H4: preview uses the shared IPTV OkHttp client (manual
+                // redirect guard + stripped cross-host headers), not a fresh
+                // HttpURLConnection per channel.
+                val dataSource = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(
+                    com.kennyb1201.kbstream.data.iptv.IptvHttpClient.streamClient()
+                ).apply {
+                    if (channel.headers.isNotEmpty()) {
+                        setDefaultRequestProperties(channel.headers)
                     }
+                }
                 ExoPlayer.Builder(context.applicationContext)
                     .setLoadControl(
                         DefaultLoadControl.Builder()
@@ -3417,6 +3419,10 @@ private fun GridPreview(
     // below before the new effect prepares, so only one preview is prepared.
     DisposableEffect(previewPlayer, previewSource) {
         val player = previewPlayer ?: return@DisposableEffect onDispose { }
+        // H4: hold the host lease while the preview socket is open; the
+        // prefetcher skips this host and a tune supersedes the lease.
+        val previewLease = com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
+            .claimPreview(channel.streamUrl)
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 failed = true
@@ -3450,6 +3456,7 @@ private fun GridPreview(
                 player.stop()
                 player.release()
             }
+            previewLease?.release()
         }
     }
 

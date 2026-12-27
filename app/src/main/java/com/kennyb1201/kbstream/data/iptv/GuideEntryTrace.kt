@@ -300,6 +300,14 @@ internal object GuideEntryTrace {
     private var interactiveNoted = false
     private var interactivePendingNoted = false
 
+    /** H5: used-heap reading when the entry opened, paired with paint-time heap. */
+    private var heapAtEntryKb = 0L
+
+    private fun usedHeapKb(): Long {
+        val runtime = Runtime.getRuntime()
+        return ((runtime.totalMemory() - runtime.freeMemory()) / 1024L).coerceAtLeast(0L)
+    }
+
     /**
      * Writes `guide.entry interactive=` once, when BOTH halves are in (F7).
      *
@@ -313,9 +321,11 @@ internal object GuideEntryTrace {
         val atMs = maxOf(rowsPaintedAtMs, focusLandedAtMs)
         val leg = (atMs - entryAtMs).coerceAtLeast(0L)
         PerfTrace.record("guide.entry.interactive", leg)
+        val focusPart = if (focusSpanMs >= 0L) " focusMs=$focusSpanMs" else ""
         GuideTrace.note(
             "guide.entry interactive=${leg}ms focus=$focusLanding rows=painted" +
-                if (focusSpanMs >= 0L) " focusMs=${focusSpanMs}" else ""
+                focusPart +
+                " heapBeforeKb=$heapAtEntryKb heapAfterKb=${usedHeapKb()}"
         )
     }
 
@@ -497,6 +507,7 @@ internal object GuideEntryTrace {
     fun markEntry(atMs: Long = SystemClock.elapsedRealtime()) {
         synchronized(lock) {
             entryAtMs = atMs
+            heapAtEntryKb = usedHeapKb()
             reported = false
             stalledNoted = false
             rowsPaintedAtMs = 0L

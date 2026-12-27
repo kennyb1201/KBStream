@@ -170,8 +170,18 @@ class IptvRepository(
         playlistMatchKeys = playlistMatchKeys,
         usableSpaceBytes = {
             appContext.getDatabasePath(dbName).parentFile?.usableSpace
-        }
+        },
+        dbSizeBytes = { guideDbBytes(appContext, dbName) }
     )
+
+    private fun guideDbBytes(context: Context, dbName: String): Long {
+        val file = context.getDatabasePath(dbName)
+        return listOf(
+            file,
+            java.io.File(file.path + "-wal"),
+            java.io.File(file.path + "-shm")
+        ).sumOf { if (it.exists()) it.length() else 0L }
+    }
 
     private fun playlistFailureReason(error: Throwable): String = when {
         error is IptvHttpClient.PermanentHttpException -> "permanent-http"
@@ -262,7 +272,21 @@ class IptvRepository(
     // Each entry carries the import revision it was built from, so an import
     // that happened in ANOTHER instance (the background worker owns its own
     // repository) invalidates it too - see GuideRevision.
-    private val guideSnapshots = ConcurrentHashMap<String, CachedGuideSnapshot>()
+    private val guideSnapshots = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, CachedGuideSnapshot>(
+            MAX_CACHED_GUIDE_SNAPSHOTS,
+            0.75f,
+            true
+        ) {
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<String, CachedGuideSnapshot>
+            ): Boolean {
+                if (size <= MAX_CACHED_GUIDE_SNAPSHOTS) return false
+                snapshotTrimDrops++
+                return true
+            }
+        }
+    )
 
     /**
      * What the last [warmGuideSnapshot] did, for the diagnostics dump
@@ -300,6 +324,10 @@ class IptvRepository(
      */
     @Volatile
     private var lastReleaseNote = "none"
+
+    /** H5: last playlist load's stream cost and heap before/after, counts only. */
+    @Volatile
+    private var lastPlaylistLoadNote = "none"
 
     /**
      * True after a low-memory release dropped the channel snapshot. The app
@@ -428,7 +456,7 @@ class IptvRepository(
      * hard cap — printed with the cap so a leak would show as a climb past it.
      */
     override fun cacheStats(): String =
-        "iptv: guideSnapshots=${guideSnapshots.size}" +
+        "iptv: guideSnapshots=${guideSnapshots.size}/$MAX_CACHED_GUIDE_SNAPSHOTS" +
             " guideQueries=${guideQueryCache.size}/$MAX_CACHED_GUIDE_QUERIES" +
             " guideWindows=${guideGridWindowCache.size}/$MAX_CACHED_GUIDE_GRID_WINDOWS" +
             " warm=$lastWarmNote" +
@@ -436,7 +464,8 @@ class IptvRepository(
             " snapTrimDrop=$snapshotTrimDrops" +
             " snapHeapKb=${snapshotHeapEstimateKb()}" +
             " gridRowsRet=$gridRowsReturned gridRowsKept=$gridRowsKept" +
-            " guideRelease=$lastReleaseNote"
+            " guideRelease=$lastReleaseNote" +
+            " playlistLoad=$lastPlaylistLoadNote"
 
     /**
      * Forgets one playlist's own storage: its cached channel list and every
@@ -483,17 +512,22 @@ class IptvRepository(
 
     suspend fun loadPlaylist(
         playlistUrl: String,
-        playlistName: String? = null
+        playlistName: String? = null,
+        forceFresh: Boolean = false
     ): IptvPlaylist = withContext(Dispatchers.IO) {
         val normalizedUrl = playlistUrl.trim()
         var playlistBytesRead = 0L
+        val loadStartedAt = System.currentTimeMillis()
+        val heapBeforeKb = usedHeapKb()
+        var responseEtag: String? = null
+        var responseLastModified: String? = null
 
         // C1: stream the M3U line by line (plain or raw gzip) with bounded
         // lines instead of materializing the whole body as bytes + String.
         // There is no invented total-byte ceiling; stored channels/time hold
         // the bound. Any failure names bytes read and reason class, never the
         // URL or body text.
-        val parsed = if (IptvLocalImportRules.isPlaylistKey(normalizedUrl)) {
+        val parsed: IptvPlaylist = if (IptvLocalImportRules.isPlaylistKey(normalizedUrl)) {
             // Batch G4: an imported local M3U file is read from this profile's
             // app-private store, then parsed by the same M3U parser/policy.
             val bytes = LocalIptvStore.read(appContext, null, normalizedUrl)
@@ -509,21 +543,74 @@ class IptvRepository(
                 }
             }
         } else try {
-            withContext(Dispatchers.Default) {
-                IptvHttpClient.streamPlaylistWithRetry(
-                    client = client,
-                    url = normalizedUrl,
-                    onBytesRead = { bytes -> playlistBytesRead = bytes }
-                ) { stream ->
-                    m3uParser.parse(
-                        input = stream,
-                        sourceUrl = normalizedUrl,
-                        playlistName = playlistName
+            // Batch H1: a conditional refresh sends the stored validators, so
+            // an unchanged playlist answers 304 with no body. Only a caller
+            // that explicitly forces fresh (or a profile with no cached rows)
+            // pays for a full download.
+            val validators = if (forceFresh) null else PlaylistCacheHeaders.get(appContext, normalizedUrl)
+            val first = fetchPlaylistConditional(
+                normalizedUrl = normalizedUrl,
+                playlistName = playlistName,
+                validators = validators,
+                onBytesRead = { bytes -> playlistBytesRead = bytes }
+            )
+            if (first is IptvHttpClient.PlaylistFetch.NotModified) {
+                val cached = loadCachedPlaylist(normalizedUrl, playlistName)
+                if (cached != null) {
+                    val now = System.currentTimeMillis()
+                    PlaylistRefreshStore.record(
+                        appContext,
+                        normalizedUrl,
+                        now,
+                        "not-modified",
+                        cached.channels.size,
+                        playlistBytesRead
                     )
+                    Log.i(
+                        TAG,
+                        "PLAYLIST NOT MODIFIED channels=${cached.channels.size} " +
+                            "source=${Redaction.url(normalizedUrl)}"
+                    )
+                    lastPlaylistLoadNote = "channels=${cached.channels.size} bytes=0 " +
+                        "elapsedMs=${(now - loadStartedAt).coerceAtLeast(0L)} outcome=304 " +
+                        "heapBeforeKb=$heapBeforeKb heapAfterKb=${usedHeapKb()}"
+                    return@withContext cached
                 }
+                // A 304 over an empty cache is not a usable lineup: ask again
+                // unconditionally rather than paint nothing.
+                val second = fetchPlaylistConditional(
+                    normalizedUrl = normalizedUrl,
+                    playlistName = playlistName,
+                    validators = null,
+                    onBytesRead = { bytes -> playlistBytesRead = bytes }
+                )
+                when (second) {
+                    is IptvHttpClient.PlaylistFetch.Streamed -> {
+                        responseEtag = second.etag
+                        responseLastModified = second.lastModified
+                        second.value
+                    }
+                    is IptvHttpClient.PlaylistFetch.NotModified ->
+                        error("Playlist server answered 304 to an unconditional request")
+                }
+            } else {
+                val streamed = first as IptvHttpClient.PlaylistFetch.Streamed
+                responseEtag = streamed.etag
+                responseLastModified = streamed.lastModified
+                streamed.value
             }
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
+            val keptCount = runCatching { dao.countCachedPlaylistChannels(normalizedUrl) }
+                .getOrDefault(0)
+            PlaylistRefreshStore.record(
+                appContext,
+                normalizedUrl,
+                System.currentTimeMillis(),
+                "failed",
+                keptCount,
+                playlistBytesRead
+            )
             Log.w(
                 TAG,
                 "PLAYLIST LOAD FAILED source=${Redaction.url(normalizedUrl)} " +
@@ -533,6 +620,17 @@ class IptvRepository(
         }
         if (!m3uParser.sawM3uMarker) {
             error("Playlist response does not look like M3U")
+        }
+        // Only a body that actually parsed as M3U earns validators: storing a
+        // login page's ETag would let the next refresh receive 304 and keep
+        // serving the cache forever.
+        if (!IptvLocalImportRules.isPlaylistKey(normalizedUrl)) {
+            PlaylistCacheHeaders.put(
+                appContext,
+                normalizedUrl,
+                responseEtag,
+                responseLastModified
+            )
         }
         Log.i(
             TAG,
@@ -578,6 +676,14 @@ class IptvRepository(
                     "cachedChannels=$cachedCount parsedChannels=${playlist.channels.size}"
             )
             if (cached != null) {
+                PlaylistRefreshStore.record(
+                    appContext,
+                    normalizedUrl,
+                    System.currentTimeMillis(),
+                    "guarded",
+                    cached.channels.size,
+                    playlistBytesRead
+                )
                 return@withContext cached.copy(shrinkGuardKeptLive = true)
             }
         }
@@ -602,6 +708,18 @@ class IptvRepository(
             }
         )
         PlaylistContentFingerprint.record(appContext, normalizedUrl, playlist.channels)
+        val finishedAt = System.currentTimeMillis()
+        PlaylistRefreshStore.record(
+            appContext,
+            normalizedUrl,
+            finishedAt,
+            "fresh",
+            playlist.channels.size,
+            playlistBytesRead
+        )
+        lastPlaylistLoadNote = "channels=${playlist.channels.size} bytes=$playlistBytesRead " +
+            "elapsedMs=${(finishedAt - loadStartedAt).coerceAtLeast(0L)} outcome=200 " +
+            "heapBeforeKb=$heapBeforeKb heapAfterKb=${usedHeapKb()}"
 
         Log.d(
             TAG,
@@ -610,6 +728,40 @@ class IptvRepository(
         )
 
         playlist
+    }
+
+    /**
+     * Batch H1: one conditional playlist GET, parsing on the IO stream (the
+     * conditional successor of streamPlaylistWithRetry()). The response
+     * validators are stored on a 200 here so every caller (entry, background
+     * refresh, the all-profile worker) keeps them in step.
+     */
+    private suspend fun fetchPlaylistConditional(
+        normalizedUrl: String,
+        playlistName: String?,
+        validators: GuideCacheValidators?,
+        onBytesRead: (Long) -> Unit
+    ): IptvHttpClient.PlaylistFetch<IptvPlaylist> {
+        val fetch = withContext(Dispatchers.Default) {
+            IptvHttpClient.streamPlaylistConditionalWithRetry(
+                client = client,
+                url = normalizedUrl,
+                validators = validators,
+                onBytesRead = onBytesRead
+            ) { stream ->
+                m3uParser.parse(
+                    input = stream,
+                    sourceUrl = normalizedUrl,
+                    playlistName = playlistName
+                )
+            }
+        }
+        return fetch
+    }
+
+    private fun usedHeapKb(): Long {
+        val runtime = Runtime.getRuntime()
+        return ((runtime.totalMemory() - runtime.freeMemory()) / 1024L).coerceAtLeast(0L)
     }
 
     /**
@@ -1284,6 +1436,40 @@ class IptvRepository(
     suspend fun newestGuideProgramEndMs(): Long? = guideStateRows()
         .mapNotNull { it.newestProgramEndMs }
         .maxOrNull()
+
+    /**
+     * Batch H6: per-playlist-source counts/status/age beside guide freshness.
+     * Reads only cached counts and existing status stamps; no fetch, no URLs
+     * or channel names in the output. Null when this profile has no playlist
+     * configured, so a profile without Live TV keeps the report silent.
+     */
+    suspend fun playlistDiagnosticsLines(): List<String>? = withContext(Dispatchers.IO) {
+        val prefs = iptvPrefs()
+        val urls = playlistUrlsOf(
+            playlistUrl = prefs.getString("playlist_url", ""),
+            extraPlaylistUrls = prefs.getString("extra_playlist_urls", "")
+        )
+        if (urls.isEmpty()) return@withContext null
+        val nowMs = System.currentTimeMillis()
+        val guideStamps = GuideSourceStamps.read(prefs)
+        val guideUpdatedAt = maxOf(
+            prefs.getLong("epg_updated_at", 0L),
+            guideStamps.values.maxOrNull() ?: 0L
+        )
+        val guideAttemptAt = prefs.getLong("epg_attempt_at", 0L)
+        val fallbackLineupAt = prefs.getLong(PlaylistRefreshStore.KEY_PLAYLIST_UPDATED_AT, 0L)
+        val sources = urls.map { url ->
+            val status = PlaylistRefreshStore.status(appContext, url)
+            PlaylistDiagSource(
+                host = PlaylistDiagnostics.hostLabel(url),
+                channels = runCatching { dao.countCachedPlaylistChannels(url) }.getOrDefault(0),
+                outcome = status.outcome,
+                lineupAtMs = status.atMs.takeIf { it > 0L } ?: fallbackLineupAt,
+                hasValidators = PlaylistCacheHeaders.get(appContext, url) != null
+            )
+        }
+        PlaylistDiagnostics.lines(sources, nowMs, guideUpdatedAt, guideAttemptAt)
+    }
 
     /**
      * The hot guide reads' `EXPLAIN QUERY PLAN`, for diagnostics.
@@ -3588,6 +3774,15 @@ class IptvRepository(
         private const val MIN_PROGRAM_SEARCH_LENGTH = 2
 
         /** Bound on memoized lineup windows (the guide paginates 80 at a time). */
+        /**
+         * H5: hard cap on resident guide channel snapshots. The cache used to
+         * be unbounded; a viewer with several EPG sources could keep every
+         * parsed snapshot (~180 B/channel) resident for the session. Profile
+         * switches already clear the map (clearProfileMemoryCaches), and this
+         * bound keeps one profile's many sources honest too.
+         */
+        private const val MAX_CACHED_GUIDE_SNAPSHOTS = 4
+
         private const val MAX_CACHED_GUIDE_QUERIES = 8
 
         /**

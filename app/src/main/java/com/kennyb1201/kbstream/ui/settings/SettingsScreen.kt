@@ -6949,6 +6949,36 @@ private fun AboutSection(
             Spacer(modifier = Modifier.height(10.dp))
             UpdateRow(entryFocus = entryFocus)
         }
+        // H3: guide/playlist metered downloads and app-update downloads are
+        // two independent choices; the guide toggle defaults OFF.
+        val meteredContext = LocalContext.current
+        var guideMetered by remember(profileRowKey) {
+            mutableStateOf(AppPreferences.getAllowMeteredGuideUpdates(meteredContext))
+        }
+        var appMetered by remember(profileRowKey) {
+            mutableStateOf(AppPreferences.getAllowMeteredUpdates(meteredContext))
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        ToggleRow(
+            label = stringResource(R.string.settings_guide_refresh_metered),
+            description = stringResource(R.string.settings_guide_refresh_metered_desc),
+            checked = guideMetered,
+            onToggle = { enabled ->
+                guideMetered = enabled
+                AppPreferences.setAllowMeteredGuideUpdates(meteredContext, enabled)
+                com.kennyb1201.kbstream.data.iptv.EpgRefreshScheduler.schedule(meteredContext)
+            }
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        ToggleRow(
+            label = stringResource(R.string.settings_app_update_metered),
+            description = stringResource(R.string.settings_app_update_metered_desc),
+            checked = appMetered,
+            onToggle = { enabled ->
+                appMetered = enabled
+                AppPreferences.setAllowMeteredUpdates(meteredContext, enabled)
+            }
+        )
         if (changelog.isNotBlank()) {
             Spacer(modifier = Modifier.height(10.dp))
             // This plate IS a D-pad stop - twice over - and that is a change of

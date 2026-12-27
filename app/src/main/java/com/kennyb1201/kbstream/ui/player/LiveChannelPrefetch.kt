@@ -277,11 +277,20 @@ internal class LiveChannelPrefetch(
         // Sitting on a row re-fires focus; a second warm inside the TTL is pure
         // waste, because Media3 fetches the playlist itself either way.
         if (LiveChannelPrefetchRules.isWarm(lastFiredAt[channel.channelId], now)) return
+        if (com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
+                .shouldSkipPrefetch(channel.streamUrl)
+        ) {
+            return
+        }
+        // H4: take the host lease so a prefetch never opens a second socket
+        // beside a preview or tune on a max_connections=1 provider.
+        val lease = com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
+            .tryClaimPrefetch(channel.streamUrl) ?: return
         val headers = resolveHeaders(channel)
         // Stamp the warmth only once the request actually connects. Stamping it
         // up front marked a failed warm as done, so the row was skipped for the
         // whole TTL and the connection it was meant to pay for never happened.
-        warm(channel.streamUrl, headers, deriveMediaPlaylist = true) {
+        warm(channel.streamUrl, headers, deriveMediaPlaylist = true, lease = lease) {
             recordWarm(channel.channelId, now)
         }
     }
@@ -314,16 +323,29 @@ internal class LiveChannelPrefetch(
         url: String,
         headers: Map<String, String>,
         deriveMediaPlaylist: Boolean,
+        lease: com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.Lease? = null,
         onConnected: () -> Unit = {}
     ) {
-        if (!LiveChannelPrefetchRules.isHttpUrl(url)) return
+        if (!LiveChannelPrefetchRules.isHttpUrl(url)) {
+            lease?.release()
+            return
+        }
         transport.get(url, headers) { body ->
-            if (body == null) return@get
+            if (body == null) {
+                lease?.release()
+                return@get
+            }
             onConnected()
-            if (!deriveMediaPlaylist) return@get
-            val media = LiveChannelPrefetchRules.mediaPlaylistUri(body, url) ?: return@get
-            if (media == url) return@get
-            warm(media, headers, deriveMediaPlaylist = false)
+            if (!deriveMediaPlaylist) {
+                lease?.release()
+                return@get
+            }
+            val media = LiveChannelPrefetchRules.mediaPlaylistUri(body, url)
+            if (media == null || media == url) {
+                lease?.release()
+                return@get
+            }
+            warm(media, headers, deriveMediaPlaylist = false, lease = lease)
         }
     }
 
