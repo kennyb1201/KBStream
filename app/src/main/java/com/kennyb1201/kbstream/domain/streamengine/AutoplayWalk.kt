@@ -147,7 +147,11 @@ object AutoplayWalk {
             // race is the caller's.
             val hashCandidate = candidate.url.isNullOrBlank() && !candidate.infoHash.isNullOrBlank()
             val rival = if (hashCandidate) {
-                remaining.without(candidate)?.let { rest -> pick(rest) }
+                remaining.without(candidate)?.let { rest ->
+                    pick(rest)?.takeIf { row ->
+                        row.url.isNullOrBlank() && !TorBoxCloudPicker.isCloudRow(row)
+                    }
+                }
             } else {
                 null
             }

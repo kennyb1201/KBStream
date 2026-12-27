@@ -102,6 +102,35 @@ class TorBoxInstantRulesTest {
     }
 
     @Test
+    fun `a url row with a cached hash still never races`() {
+        val urlWithHash = Stream(
+            title = "Movie 1080p English WEB-DL",
+            name = "Movie 1080p English WEB-DL",
+            url = "https://cdn/f.mp4",
+            infoHash = one
+        )
+        assertFalse(
+            "the TorBox resolver skips a row that already has a URL",
+            TorBoxInstantRules.canRace(
+                hashRow("Movie 1080p English WEB-DL", two),
+                urlWithHash,
+                setOf(one, two),
+                "en",
+                neverCreates
+            )
+        )
+        assertFalse(
+            TorBoxInstantRules.canRace(
+                urlWithHash,
+                hashRow("Movie 1080p English WEB-DL", two),
+                setOf(one, two),
+                "en",
+                neverCreates
+            )
+        )
+    }
+
+    @Test
     fun `a hash without a cached verdict never races`() {
         assertFalse(
             TorBoxInstantRules.canRace(hashRow(), hashRow(hash = two), setOf(one), "en", neverCreates)

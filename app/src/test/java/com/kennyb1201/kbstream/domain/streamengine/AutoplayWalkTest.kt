@@ -232,6 +232,28 @@ class AutoplayWalkTest {
     }
 
     @Test
+    fun `a url rival behind a failed hash is still started`() = runBlocking {
+        val hashRow = hash("first")
+        val free = Stream(
+            name = "free",
+            title = "free",
+            url = "https://host/free",
+            infoHash = "hash-free"
+        )
+        val tried = mutableListOf<Stream>()
+        val start = AutoplayWalk.start(
+            candidates = listOf(hashRow, free),
+            pick = headPick,
+            resolve = { tried += it; null },
+            canRace = { _, _ -> error("a url rival must not be raced") },
+            onRace = { error("no race was allowed") }
+        )
+        assertSame("only the hash was resolved", listOf(hashRow), tried)
+        assertSame("the url row behind it is the answer", free, start?.stream)
+        assertFalse(start!!.resolved)
+    }
+
+    @Test
     fun `a url head never races the hash behind it`() = runBlocking {
         val free = link("free")
         var resolves = 0

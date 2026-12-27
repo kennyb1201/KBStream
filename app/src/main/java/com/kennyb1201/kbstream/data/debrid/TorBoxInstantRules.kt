@@ -69,6 +69,12 @@ internal object TorBoxInstantRules {
         mayCreate: (Stream) -> Boolean
     ): Boolean {
         if (first == null || second == null || first === second) return false
+        // Both legs must be hash-only rows. A row that already carries its own
+        // URL is not something the TorBox resolver can prepare: playableStream
+        // skips it and answers null. Racing such a row against a hash row would
+        // therefore abandon the URL row whenever the hash failed, and the walk
+        // could open the picker while a playable link sat right behind it.
+        if (!first.url.isNullOrBlank() || !second.url.isNullOrBlank()) return false
         if (!CachedInstantPromotion.isCachedHash(first, cachedHashes)) return false
         if (!CachedInstantPromotion.isCachedHash(second, cachedHashes)) return false
         if (CachedInstantPromotion.tierOf(first, preferredLanguage) !=
