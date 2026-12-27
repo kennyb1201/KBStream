@@ -32,7 +32,7 @@ class FirstTryCompletionTest {
 
         // A foreign row never jumps above an English failed row: the language
         // tier is above the failure demotion.
-        val foreign = Stream(url = "https://foreign.example/c.mkv", title = "1080p DUBBED", name = "HDHub")
+        val foreign = Stream(url = "https://foreign.example/c.mkv", title = "1080p DUBBED PL", name = "HDHub")
         val withForeign = StreamRanker.rank(listOf(failed, foreign), preferredLanguage = "en")
         assertEquals(
             "demotion never crosses the language tier",

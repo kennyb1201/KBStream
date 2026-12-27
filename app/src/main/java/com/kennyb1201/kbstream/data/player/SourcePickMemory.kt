@@ -65,8 +65,16 @@ internal object SourcePickMemory {
     /** Bounded: a long binge is 20 episodes, and an install lasts. */
     private const val MAX_ENTRIES = 400
 
-    /** One remembered pick: the row's identity, and when it was chosen. */
-    private data class Stored(val identity: String, val atMs: Long)
+    /**
+     * One remembered pick: the row's identity, when it was chosen, and whether
+     * revalidation marked it stale (Batch E4). A stale row is never auto-started
+     * again, but the identity stays for the last-picked mark.
+     */
+    private data class Stored(
+        val identity: String,
+        val atMs: Long,
+        val stale: Boolean = false
+    )
 
     /**
      * The episode a pick belongs to, or null when the show is unknown (a
@@ -102,7 +110,42 @@ internal object SourcePickMemory {
         val identity = identityOf(stream) ?: return
         val current = read(context).toMutableMap()
         current[key] = Stored(identity, System.currentTimeMillis())
-        val trimmed = current.entries
+        persist(context, current)
+    }
+
+    /**
+     * SourcePicker Batch E4: revalidation refused a remembered row (wrong
+     * episode, season pack, known-bad, or over the ceiling). Mark it stale so
+     * the next auto-start falls through to the ranked pick; the last-picked
+     * mark can still read [lastPickedIdentity].
+     */
+    fun markStale(
+        context: Context,
+        parentId: String?,
+        season: Int?,
+        episode: Int?
+    ) {
+        val key = episodeKey(parentId, season, episode) ?: return
+        val current = read(context).toMutableMap()
+        val stored = current[key] ?: return
+        if (stored.stale) return
+        current[key] = stored.copy(stale = true)
+        persist(context, current)
+    }
+
+    /** The last identity the viewer pressed for this episode, stale or not (Batch F mark). */
+    fun lastPickedIdentity(
+        context: Context,
+        parentId: String?,
+        season: Int?,
+        episode: Int?
+    ): String? {
+        val key = episodeKey(parentId, season, episode) ?: return null
+        return read(context)[key]?.identity
+    }
+
+    private fun persist(context: Context, entries: Map<String, Stored>) {
+        val trimmed = entries.entries
             .sortedByDescending { it.value.atMs }
             .take(MAX_ENTRIES)
             .associate { it.key to it.value }
@@ -131,6 +174,7 @@ internal object SourcePickMemory {
         val key = episodeKey(parentId, season, episode) ?: return null
         if (fresh.isEmpty()) return null
         val stored = read(context)[key] ?: return null
+        if (stored.stale) return null
         if (System.currentTimeMillis() - stored.atMs > TTL_MS) return null
 
         fresh.firstOrNull { identityOf(it) == stored.identity }?.let { return it }
@@ -169,7 +213,7 @@ internal object SourcePickMemory {
                     val key = parts[1]
                     val identity = parts[2]
                     if (key.isBlank() || identity.isBlank()) return@mapNotNull null
-                    key to Stored(identity, at)
+                    key to Stored(identity, at, stale = parts.getOrNull(3) == "stale")
                 }
                 .toMap()
         }.getOrElse {
@@ -186,7 +230,8 @@ internal object SourcePickMemory {
             listOf(
                 value.atMs.toString(),
                 sanitize(key),
-                value.identity.replace('\u001F', ' ').replace('\n', ' ')
+                value.identity.replace('\u001F', ' ').replace('\n', ' '),
+                if (value.stale) "stale" else "fresh"
             ).joinToString("\u001F")
         }
 

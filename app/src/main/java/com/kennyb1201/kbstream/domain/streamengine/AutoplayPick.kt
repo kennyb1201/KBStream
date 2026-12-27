@@ -149,9 +149,29 @@ internal object AutoplayPick {
             episode = episode,
             fresh = remaining
         )
+        // SourcePicker Batch E4: a remembered row is revalidated before it may
+        // auto-start. Episode match, season-pack membership and known-bad class
+        // are re-checked; a failed check falls through to the ranked pick and
+        // marks the memory stale so it is not silently reused next time.
+        val rememberedValid = rememberedPick != null && rememberedPickValid(
+            stream = rememberedPick,
+            season = season,
+            episode = episode,
+            runtimeMinutes = runtimeMinutes ?: matchContext.runtimeMinutes,
+            context = matchContext,
+            preferredLanguage = preferredLanguage
+        )
+        if (rememberedPick != null && !rememberedValid) {
+            SourcePickMemory.markStale(context, parentId, season, episode)
+            com.kennyb1201.kbstream.data.reporting.AutoplayPickTrace.note(
+                "autoplay.pick memory=stale reason=revalidation"
+            )
+        }
         // ... and it is still their ceiling's business (F3): a pick that breaks
         // it falls back to the ranker like any other row above the ceiling.
-        if (rememberedPick != null && AutoPlayQuality.atOrUnderCap(rememberedPick, cap)) {
+        if (rememberedPick != null && rememberedValid &&
+            AutoPlayQuality.atOrUnderCap(rememberedPick, cap)
+        ) {
             val demoted = demoteRecentlyFailed(
                 picked = rememberedPick,
                 rows = remaining,
@@ -246,6 +266,27 @@ internal object AutoplayPick {
         trace(demoted, remaining, season, episode, cap, matchContext)
                     notePick(demoted, remaining, why, addonOf, debridAddons, preferredLanguage)
         return demoted
+    }
+
+    /**
+     * SourcePicker Batch E4: whether a remembered pick still describes this
+     * episode and an honest release. Pure so the rule can be pinned without a
+     * resolver.
+     */
+    internal fun rememberedPickValid(
+        stream: Stream,
+        season: Int?,
+        episode: Int?,
+        runtimeMinutes: Int?,
+        context: EpisodeMatch.Context = EpisodeMatch.Context(),
+        preferredLanguage: String = context.preferredLanguage
+    ): Boolean {
+        if (StreamRanker.isKnownBadStream(stream, preferredLanguage)) return false
+        if (season != null && episode != null) {
+            if (EpisodeMatch.isOtherEpisode(stream, season, episode, context)) return false
+            if (EpisodeMatch.isSeasonPack(stream, runtimeMinutes ?: context.runtimeMinutes)) return false
+        }
+        return true
     }
 
     /**

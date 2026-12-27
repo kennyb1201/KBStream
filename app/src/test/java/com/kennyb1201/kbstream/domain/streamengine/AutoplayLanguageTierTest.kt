@@ -28,13 +28,13 @@ class AutoplayLanguageTierTest {
     private fun tier(title: String) = StreamRanker.languageClass(row(title), "en")
 
     @Test
-    fun `the truncated dubbin tag is foreign, not silent`() {
-        // The pasted #1 row: `[Dubbin…` - no English declaration, a dub marker
-        // the old regex did not know. It used to rank on score alone.
-        assertTrue(tier("[Dubbin…] 1080p") == StreamRanker.LANG_FOREIGN)
+    fun `generic dubbed with no named language is the preferred-language dub`() {
+        // Batch E3: a bare dub marker names no foreign language; it reads as
+        // the preferred-language dub, not a sunk foreign-audio row.
+        assertTrue(tier("[Dubbin…] 1080p") == StreamRanker.LANG_ENGLISH)
         assertTrue(
-            "and a foreign-declaring row is sunk with known-bad",
-            StreamRanker.isKnownBadStream(row("[Dubbin…] 1080p"), "en")
+            "a generic dub is not sunk with known-bad",
+            !StreamRanker.isKnownBadStream(row("[Dubbin…] 1080p"), "en")
         )
     }
 
@@ -109,6 +109,6 @@ class AutoplayLanguageTierTest {
         assertTrue(AutoPlayQuality.languageWord(row("Show 1080p ENG")) == "english")
         assertTrue(AutoPlayQuality.languageWord(row("[ENG-Dubbing PL] 1080p")) == "dub")
         assertTrue(AutoPlayQuality.languageWord(row("Show 1080p")) == "silent")
-        assertTrue(AutoPlayQuality.languageWord(row("[Dubbin…] 1080p")) == "foreign")
+        assertTrue(AutoPlayQuality.languageWord(row("[Dubbin…] 1080p")) == "english")
     }
 }

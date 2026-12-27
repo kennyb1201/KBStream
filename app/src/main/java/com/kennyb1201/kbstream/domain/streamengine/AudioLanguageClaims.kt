@@ -86,16 +86,35 @@ internal object AudioLanguageClaims {
     )
 
     private val GENERIC_DUB_MARKERS: Set<String> = setOf(
-        "dubbed", "dubbing", "dubbin", "dublado", "lektor", "latino", "castellano",
+        "dub", "dubbed", "dubbing", "dubbin", "dublado", "lektor", "latino", "castellano",
         "vostfr", "truefrench", "rudub"
     )
 
+    /**
+     * SourcePicker Batch E3: a "dubbed" claim with no language named reads as
+     * a preferred-language dub, not as a foreign row. Named-language tags
+     * (DUBBED PL, [ENG-Dubbing PL]) still carry their own foreign claim.
+     */
+    private val NEUTRAL_DUB_MARKERS: Set<String> = setOf("dub", "dubbed", "dubbing", "dubbin")
+
+    /** Every language spelling the parser knows, for subtitle-clause masking. */
+    private val LANGUAGE_ALT: String =
+        (FULL_NAMES.keys + CODE3.keys + CODE2.keys)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sortedByDescending { it.length }
+            .joinToString("|") { java.util.regex.Pattern.quote(it) }
+
+    /** Subtitle vocabulary across the shipped locales, not English alone. */
+    private val SUBTITLE_WORD =
+        """(?:subtitles?|subtítulos|subtitulos|untertitel|字幕|sous[-\s]?titres|legendas|subs?|subbed|srt)"""
+
     private val SUBTITLE_AFTER = Regex(
-        """\b(english|eng|en)\s*[-_. ]?(?:subtitles?|subs?|srt|subbed)\b""",
+        """(?<![\p{L}])($LANGUAGE_ALT)[\s._-]?$SUBTITLE_WORD(?![\p{L}])""",
         RegexOption.IGNORE_CASE
     )
     private val SUBTITLE_BEFORE = Regex(
-        """\b(?:subtitles?|subs?|subbed|srt)\s*[:=\-]?\s*(english|eng|en)\b""",
+        """(?<![\p{L}])$SUBTITLE_WORD\s*(?:[:=\-]|in|en|de|mit|with|para)?\s*($LANGUAGE_ALT)(?![\p{L}])""",
         RegexOption.IGNORE_CASE
     )
 
@@ -110,13 +129,21 @@ internal object AudioLanguageClaims {
     private val WORD = Regex("""[\p{L}]+""")
     private val BRACKET_SINGLETON = Regex("""\[\s*([A-Za-z]{2,12})\s*]""")
 
+    /** Release markers that make a following filename token a release tag. */
+    private val FILENAME_RELEASE_BEFORE = Regex(
+        """(?:2160p|1440p|1080p|720p|480p|4k|uhd|web[.\s_-]?dl|webrip|blu[.\s_-]?ray|bdrip|brrip|remux|hdrip|hdtv|dvdrip|x264|x265|h264|h265|hevc|10bit|8bit|hdr|s\d{1,2}e\d{1,2}|\b(?:19|20)\d{2}\b)""",
+        RegexOption.IGNORE_CASE
+    )
+
     private data class Parse(
         val languages: List<String>,
         val foreign: List<String>,
         val explicitEnglish: Boolean,
         val dualMarker: Boolean,
         val subtitleEnglish: Boolean,
-        val bracketForeign: String? = null
+        val bracketForeign: String? = null,
+        /** A neutral "dubbed" was the only language signal (Batch E3). */
+        val genericDubOnly: Boolean = false
     )
 
     private fun languageOfToken(token: String): String? = when {
@@ -154,7 +181,11 @@ internal object AudioLanguageClaims {
         var subtitleEnglish = listing.subtitleEnglish
         var fileForeignOnly = false
 
-        if (file.languages.isNotEmpty()) {
+        val listingHasLanguageClaim =
+            !listing.genericDubOnly &&
+                (listing.languages.isNotEmpty() || listing.explicitEnglish ||
+                    listing.foreign.isNotEmpty() || listing.bracketForeign != null)
+        if (file.languages.isNotEmpty() && !listingHasLanguageClaim) {
             languages = file.languages
             foreign = file.foreign
             explicitEnglish = file.explicitEnglish
@@ -163,7 +194,8 @@ internal object AudioLanguageClaims {
             if (file.foreign.isNotEmpty() && !file.explicitEnglish && file.languages.size == 1) {
                 fileForeignOnly = true
             }
-        } else if (listing.bracketForeign != null &&
+        } else if (listingHasLanguageClaim &&
+            listing.bracketForeign != null &&
             (listing.explicitEnglish || listing.foreign.any { it != listing.bracketForeign })
         ) {
             // A singleton bracketed file tag such as `[uk]` next to a listing's
@@ -193,7 +225,7 @@ internal object AudioLanguageClaims {
             dualMarker && foreign.isNotEmpty() ->
                 "dual+" + foreign.joinToString("+") + "-no-" +
                     (if (preferred == "en") "en" else preferred)
-            subtitleEnglish -> "eng-subs-only"
+            subtitleEnglish -> if (preferred == "en") "eng-subs-only" else "$preferred-subs-only"
             foreign.isNotEmpty() ->
                 if (foreign.size == 1) "${foreign.first()}-only" else foreign.joinToString("+") + "-only"
             dualMarker -> "dual-assumed"
@@ -229,11 +261,24 @@ internal object AudioLanguageClaims {
         }
         SUBTITLE_AFTER.findAll(raw).forEach { m ->
             val g = m.groupValues[1].lowercase()
-            maskMatch(m, g == "english" || g == "eng" || g == "en")
+            maskMatch(m, languageOfToken(g) == preferred)
         }
         SUBTITLE_BEFORE.findAll(raw).forEach { m ->
             val g = m.groupValues[1].lowercase()
-            maskMatch(m, g == "english" || g == "eng" || g == "en")
+            maskMatch(m, languageOfToken(g) == preferred)
+        }
+
+        /**
+         * SourcePicker Batch E3: filename language tokens only count when they
+         * sit after a release marker or beside an audio marker - never because
+         * a title word happens to touch a dot separator.
+         */
+        fun filenameReleaseContext(lower: String, start: Int): Boolean {
+            val before = lower.substring((start - 28).coerceAtLeast(0), start)
+            val after = lower.substring(start.coerceAtMost(lower.length))
+            return AUDIO_MARKER.containsMatchIn(before) ||
+                FILENAME_RELEASE_BEFORE.containsMatchIn(before) ||
+                AUDIO_MARKER.find(after)?.range?.first?.let { it <= 16 } == true
         }
 
         val dualMarker = DUAL_MARKER.containsMatchIn(text)
@@ -243,6 +288,7 @@ internal object AudioLanguageClaims {
         val languages = LinkedHashSet<String>()
         val foreign = LinkedHashSet<String>()
         var genericDubMarker = false
+        var neutralDubMarker = false
 
         for (m in WORD.findAll(raw)) {
             val start = m.range.first
@@ -275,11 +321,13 @@ internal object AudioLanguageClaims {
                     canon = null
                     bareAllowed = false
                     genericDubMarker = true
+                    if (token in NEUTRAL_DUB_MARKERS) neutralDubMarker = true
                 }
                 token.startsWith("dubbin") -> {
                     canon = null
                     bareAllowed = false
                     genericDubMarker = true
+                    neutralDubMarker = true
                 }
                 token in CODE3 -> {
                     canon = CODE3[token]
@@ -292,14 +340,20 @@ internal object AudioLanguageClaims {
                 token in CODE2 -> {
                     canon = CODE2[token]
                     bareAllowed = (token == "en" && rawToken == "EN") ||
-                        inLanguageContext(raw, text, start, end, filenameContext)
+                        (inLanguageContext(raw, text, start, end, filenameContext) &&
+                            (!filenameContext || filenameReleaseContext(text, start)))
                 }
                 token in FULL_NAMES -> {
                     canon = FULL_NAMES[token]
                     // An ALL-CAPS full language name is a release tag
                     // (`Show.S01E01.1080p.WEB-DL.SPANISH`); mixed-case prose
                     // ("The Italian Job") still needs list/marker context.
-                    bareAllowed = inLanguageContext(raw, text, start, end, filenameContext) ||
+                    // In a filename, a title word ("It.2017", "The.French.
+                    // Connection") is not a release tag: it needs an explicit
+                    // release/audio marker before it or ALL CAPS.
+                    val contextual = inLanguageContext(raw, text, start, end, filenameContext) &&
+                        (!filenameContext || filenameReleaseContext(text, start))
+                    bareAllowed = contextual ||
                         (rawToken.length > 1 && rawToken == rawToken.uppercase())
                 }
                 else -> {
@@ -316,8 +370,13 @@ internal object AudioLanguageClaims {
             languages += canonical
             if (canonical != preferred) foreign += canonical
         }
-        val explicitEnglish = preferred in languages
-        if (genericDubMarker && foreign.isEmpty() && !explicitEnglish) {
+        var explicitEnglish = preferred in languages
+        if (neutralDubMarker && foreign.isEmpty() && !explicitEnglish) {
+            // Generic "dubbed" with no language named is the preferred-language
+            // dub (E3), not a foreign-audio row.
+            languages += preferred
+            explicitEnglish = true
+        } else if (genericDubMarker && foreign.isEmpty() && !explicitEnglish) {
             foreign += "dub"
         }
         return Parse(
@@ -326,7 +385,8 @@ internal object AudioLanguageClaims {
             explicitEnglish = explicitEnglish,
             dualMarker = dualMarker,
             subtitleEnglish = subtitleEnglish,
-            bracketForeign = bracketForeign
+            bracketForeign = bracketForeign,
+            genericDubOnly = neutralDubMarker && foreign.isEmpty() && languages.size == 1
         )
     }
 

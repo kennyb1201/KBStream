@@ -1427,24 +1427,23 @@ class StreamRankerTest {
         )
     }
 
-    // ── Peers: the largest count in the row ──
+    // ── Peers: parsed per field (Batch E1) ──
     //
-    // Reported: seeders used first-match while sizes used max, so a title
-    // saying 100 over a description saying 500 scored 100 - enough to flip a
-    // seeder TIER, not just a point or two.
+    // The title's own count is authoritative; a longer number in the prose
+    // description does not out-vote it.
 
     @Test
-    fun `the largest seeder count in the row is the one that counts`() {
+    fun `the title's seeder count wins over a description count`() {
         val conflicting = Stream(
             title = "Some Film 2024 1080p WEB-DL 100 seeders",
             description = "500 seeders",
             url = "https://host/a.mkv"
         )
-        val busy = Stream(
+        val sameTier = Stream(
             title = "Some Film 2024 1080p WEB-DL 240 seeders",
             url = "https://host/b.mkv"
         )
 
-        assertEquals(scoreOf(busy), scoreOf(conflicting))
+        assertEquals(scoreOf(sameTier), scoreOf(conflicting))
     }
 }

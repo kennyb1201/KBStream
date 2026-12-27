@@ -106,8 +106,50 @@ object StreamRanker {
      */
     private val UNWATCHABLE_RELEASE =
         Regex(
-            """\b(cam|hdcam|newcam|webcam|camrip|hdts|telesync|telecine|tc|ts|r5|r6|r7|screener|scr|dvdscr|predvd|pdvd|sample|trailer|teaser)\b"""
+            """\b(hdcam|newcam|webcam|camrip|hdts|telesync|telecine|tc|ts|r5|r6|r7|screener|scr|dvdscr|predvd|pdvd)\b"""
         )
+
+    /**
+     * SourcePicker Batch E2: words that are ordinary film-title words as often
+     * as they are release tags. They sink only in release shape, never merely
+     * because they occur in a title ("Trailer Park Boys" is a show, not a clip).
+     * Rows that omit the title are judged on the fields they do carry, so a
+     * description-only `1080p WEB-DL CAM` still sinks.
+     */
+    private val TITLE_WORD_UNWATCHABLE = Regex("""\b(cam|sample|trailer|teaser)\b""")
+
+    /** Release tokens that may follow a title-word tag without making it a title. */
+    private val CODEC_OR_RELEASE_FOLLOWER = Regex(
+        """^(?:rip|x264|x265|h264|h265|hevc|avc|aac|ac3|eac3|ddp?|dts|10bit|8bit|hdr|dv|multi|dual|audio|internal|proper|repack|rerip|remux|web|webrip|webdl|bluray|bdrip|brrip|hdrip|hdtv|dvdrip|mkv|mp4|cached|instant|torrent|stream|gb|mb|tb|seeders?|peers?|s\d{1,2}e\d{1,2}|english|eng|en|spanish|french|german|japanese|korean|chinese|russian|italian|portuguese|hindi|subs?|subtitles?)$"""
+    )
+
+    private fun hasReleaseShapedClipWord(text: String): Boolean =
+        TITLE_WORD_UNWATCHABLE.findAll(text).any { match ->
+            val before = text.substring(0, match.range.first)
+            val after = text.substring(match.range.last + 1)
+            val beforeSignal = RELEASE_SIGNAL.findAll(before).lastOrNull()?.let { signal ->
+                before.length - signal.range.last <= 24
+            } == true
+            val afterSignal = RELEASE_SIGNAL.find(after)?.let { signal ->
+                signal.range.first <= 24
+            } == true
+            val separatorAdjacent =
+                (before.lastOrNull()?.let { it in "._-" } == true) ||
+                    (after.firstOrNull()?.let { it in "._-" } == true)
+            val nextWord = Regex("""^[\s._-]*([A-Za-z0-9]+)""")
+                .find(after)?.groupValues?.get(1)?.lowercase()
+            // A following ordinary word means the token is part of a title
+            // phrase ("Trailer Park Boys"), even when a resolution follows it.
+            if (nextWord != null &&
+                !nextWord.all { it.isDigit() } &&
+                !CODEC_OR_RELEASE_FOLLOWER.matches(nextWord) &&
+                RELEASE_SIGNAL.find(nextWord) == null
+            ) {
+                return@any false
+            }
+            if (nextWord == null) return@any true
+            beforeSignal || afterSignal || separatorAdjacent
+        }
 
     /**
      * A non-English dub, or a copy whose subtitles are burned into the picture.
@@ -552,12 +594,25 @@ object StreamRanker {
      * `\uD83D\uDC65 42` marker, and plain "42 seeders" / "Seeders: 42".
      */
     private val SEEDERS = Regex(
-        """(?:\uD83D\uDC65\s*(\d+))|(?:(\d+)\s*seeders?\b)|(?:\bseeders?\s*[:=]?\s*(\d+))""",
+        """(?:\uD83D\uDC65\s*(\d{1,3}(?:,\d{3})+|\d+))|(?:(\d{1,3}(?:,\d{3})+|\d+)\s*seeders?\b)|(?:\bseeders?\s*[:=]?\s*(\d{1,3}(?:,\d{3})+|\d+))""",
         RegexOption.IGNORE_CASE
     )
 
     /** A size written into the release name, in whichever unit it used. */
-    private val SIZE_IN_TEXT = Regex("""(\d+(?:\.\d+)?)\s?(mb|gb|tb)\b""")
+    private val SIZE_IN_TEXT = Regex(
+        """(\d+(?:[.,]\d+)?)\s?(mib|mb|gib|gb|tib|tb)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    /** An explicit per-episode size beats a pack total in the same row (E1). */
+    private val PER_EPISODE_AFTER = Regex(
+        """^[\s)\]|,;·/:-]{0,8}(?:per|each|/)\s*(?:episode|ep)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val PER_EPISODE_BEFORE = Regex(
+        """\b(?:per|each)\s*(?:episode|ep)\b[^\d]{0,8}$""",
+        RegexOption.IGNORE_CASE
+    )
 
     /**
      * Smallest plausible AVERAGE bitrate, in Mbps, for a real encode at each
@@ -605,6 +660,13 @@ object StreamRanker {
      * resolution whether or not it mentions its audio at all.
      */
     private const val ENGLISH_AUDIO_BONUS = 10
+
+    /**
+     * SourcePicker Batch E2: an alternate audio track is a tiebreak, never a
+     * quality-tier step. It sits below the 25-point 2160p -> 1440p step (even
+     * beside the English-audio nudge), so it can never lift 1440p over 2160p.
+     */
+    private const val AUDIO_URL_BONUS = 10
 
     /**
      * The size nudge, for a title whose runtime is unknown: its cap and its
@@ -919,7 +981,12 @@ object StreamRanker {
         addonOf: (Stream) -> String? = { null },
         debridAddons: Set<String> = emptySet(),
         context: EpisodeMatch.Context = EpisodeMatch.Context(),
-        preferredLanguage: String
+        preferredLanguage: String,
+        /** E5: the same host-failure verdict the painted sort read. */
+        failedRecently: Boolean = com.kennyb1201.kbstream.data.player.HostFailureMemory
+            .recentlyFailedUrl(stream.url),
+        /** E5: the same learned language demotion the painted list applied. */
+        languageDemoted: Boolean = false
     ): String {
         val preferred = normalizePreferredLanguage(preferredLanguage)
         val text = searchableText(stream)
@@ -947,6 +1014,8 @@ object StreamRanker {
                 append(" debrid-served")
             }
             if (hasInstantHint(text) || hasInstantHint(stream.instantHint.orEmpty())) append(" instant")
+            if (failedRecently) append(" failed-recently")
+            if (languageDemoted) append(" lang-demoted")
             if (!dolbyVisionUseful) append(" dv-stripped")
             append(" lang=")
                 .append(claim.languages.joinToString("+").ifEmpty { "unknown" })
@@ -956,12 +1025,12 @@ object StreamRanker {
             // is not the one that decided the order.
             append(" score=")
                 .append(score(stream, text, dolbyVisionUseful, runtimeMinutes, preferred))
-            sizeInGb(stream, text)?.let { size ->
+            sizeInGb(stream)?.let { size ->
                 append(" size=")
                     .append(String.format(java.util.Locale.US, "%.1f", size))
                     .append("GB")
             }
-            seeders(text)?.let { peers -> append(" peers=").append(peers) }
+            seeders(stream)?.let { peers -> append(" peers=").append(peers) }
             append(" · ").append(labelOf(stream))
             // What the file says it is, and what that means for the request:
             // "[S03E15 != S03E30]" is a whole report in one line, and it is the
@@ -1066,7 +1135,50 @@ object StreamRanker {
      * decided from one reading of the resolution instead of a second, drifting
      * copy of these tokens.
      */
-    internal fun resolutionRank(stream: Stream): Int = resolutionRankOf(searchableText(stream))
+    internal fun resolutionRank(stream: Stream): Int {
+        // SourcePicker Batch E1: parse per field. A title's own resolution is
+        // authoritative; a description mentioning "also in 2160p" cannot
+        // relabel a 1080p release just because it is scanned later.
+        val fields = listOf(
+            stream.title to false,
+            stream.name to false,
+            stream.behaviorHints?.filename to false,
+            linkFilename(stream) to false,
+            stream.description to true
+        )
+        for ((raw, prose) in fields) {
+            val field = raw?.replace(MEDIA_EXTENSION, "") ?: continue
+            if (field.isBlank()) continue
+            val rank = if (prose) resolutionRankInProse(field) else resolutionRankOf(field.lowercase())
+            if (rank != 0) return rank
+        }
+        return 0
+    }
+
+    /** "also in 2160p" is a comparison, not this row's own quality (Batch E1). */
+    private val NON_PRIMARY_RESOLUTION_BEFORE = Regex(
+        """\b(?:also|available|others?|other\s+(?:qualities|resolutions?)|including|up\s*to|besides)\b[^.;\n]{0,24}$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private fun resolutionRankInProse(text: String): Int {
+        val lower = text.lowercase()
+        val patterns = listOf(
+            RES_2160 to 5,
+            RES_1440 to 4,
+            RES_1080 to 3,
+            RES_720 to 2,
+            RES_480 to 1
+        )
+        for ((pattern, rank) in patterns) {
+            val unqualified = pattern.findAll(lower).any { match ->
+                val before = lower.substring(0, match.range.first).takeLast(32)
+                !NON_PRIMARY_RESOLUTION_BEFORE.containsMatchIn(before)
+            }
+            if (unqualified) return rank
+        }
+        return 0
+    }
 
     /** [resolutionRank] for text a caller has already read (see [searchableText]). */
     internal fun resolutionRankOf(text: String): Int = when {
@@ -1210,6 +1322,7 @@ object StreamRanker {
         claim: AudioLanguageClaim = AudioLanguageClaims.analyze(text, "")
     ): Boolean =
         UNWATCHABLE_RELEASE.containsMatchIn(text) ||
+            hasReleaseShapedClipWord(text) ||
             THREE_D_RELEASE.containsMatchIn(text) ||
             // Hardsubs sink unconditionally (the burned text cannot be removed),
             // and a foreign-only claim sinks unless explicit English audio was
@@ -1259,8 +1372,9 @@ object StreamRanker {
         // DRM copy still cannot be handed to the MPV engine at all.
         if (stream.drm != null) score += 10
 
-        // Separate audio track = often higher quality or proper muxing
-        if (!stream.audioUrl.isNullOrBlank()) score += 40
+        // Separate audio track = often higher quality or proper muxing, but
+        // only a tiebreak below a quality tier step (Batch E2).
+        if (!stream.audioUrl.isNullOrBlank()) score += AUDIO_URL_BONUS
 
         // --- Resolution ---
         //
@@ -1276,7 +1390,7 @@ object StreamRanker {
         // the ceiling reads the same function, and a copy that read only
         // "2160p"/"4k" scored a `UHD` remux as unlabeled while the ceiling
         // below let it through for the same reason.
-        when (resolutionRankOf(text)) {
+        when (resolutionRank(stream)) {
             5 -> score += 200
             4 -> score += 175
             3 -> score += 150
@@ -1336,7 +1450,7 @@ object StreamRanker {
         // addon's own order. Tiered rather than linear: the gap between 4 and
         // 40 peers decides whether a stream starts at all, the gap between 400
         // and 900 does not.
-        seeders(text)?.let { peers ->
+        seeders(stream)?.let { peers ->
             score += when {
                 peers >= 100 -> 25
                 peers >= 30 -> 18
@@ -1358,7 +1472,7 @@ object StreamRanker {
         // the same +30; without it the bulk reading below is untouched, and an
         // unknown size earns nothing either way ("an unknown swarm is not an
         // empty one").
-        val sizeGb = sizeInGb(stream, text)
+        val sizeGb = sizeInGb(stream)
         val runtime = runtimeMinutes?.takeIf { it > 0 }
         if (sizeGb != null && runtime != null) {
             val gbPerHour = sizeGb / (runtime / 60.0)
@@ -1377,7 +1491,7 @@ object StreamRanker {
         // A contradicted resolution label is different in kind. The file still
         // plays; it simply is not the resolution it advertises, so it stays a
         // score term sitting next to the resolution it claims.
-        score -= fakeQualityPenalty(stream, text, runtimeMinutes)
+        score -= fakeQualityPenalty(stream, runtimeMinutes)
 
         // Prefer streams that have a name (more metadata = more reliable source)
         if (!stream.name.isNullOrBlank()) score += 10
@@ -1416,17 +1530,31 @@ object StreamRanker {
     ).filter { it.isNotBlank() }
         .joinToString(" ") { it.replace(MEDIA_EXTENSION, "") }
 
-    private fun filenameText(stream: Stream): String {
-        val fromLink = stream.url
-            ?.substringBefore('?')
-            ?.substringAfterLast('/')
-            ?.let { path ->
-                runCatching { java.net.URLDecoder.decode(path, "UTF-8") }.getOrDefault(path)
-            }
-        return listOfNotNull(stream.behaviorHints?.filename, fromLink)
+    private fun linkFilename(stream: Stream): String? = stream.url
+        ?.substringBefore('?')
+        ?.substringAfterLast('/')
+        ?.let { path ->
+            runCatching { java.net.URLDecoder.decode(path, "UTF-8") }.getOrDefault(path)
+        }
+
+    private fun filenameText(stream: Stream): String =
+        listOfNotNull(stream.behaviorHints?.filename, linkFilename(stream))
             .filter { it.isNotBlank() }
             .joinToString(" ") { it.replace(MEDIA_EXTENSION, "") }
-    }
+
+    /**
+     * SourcePicker Batch E1: the fields in authority order for scalar facts.
+     * The title's own value wins; the filename hint, link filename and finally
+     * prose description are fallbacks only when no earlier field says anything.
+     */
+    private fun rankedFields(stream: Stream): List<String> = listOfNotNull(
+        stream.title,
+        stream.name,
+        stream.behaviorHints?.filename,
+        linkFilename(stream),
+        stream.description
+    ).map { it.replace(MEDIA_EXTENSION, "") }
+        .filter { it.isNotBlank() }
 
     private fun searchableText(stream: Stream): String =
         listOf(listingText(stream), filenameText(stream))
@@ -1456,12 +1584,16 @@ object StreamRanker {
      * seeder tiers are coarse enough (100/30/10/3) that this flipped tiers
      * rather than points.
      */
-    private fun seeders(text: String): Int? =
-        SEEDERS.findAll(text)
-            .mapNotNull { match ->
-                match.groupValues.drop(1).firstOrNull { it.isNotEmpty() }?.toIntOrNull()
-            }
-            .maxOrNull()
+    private fun seeders(stream: Stream): Int? {
+        // E1: read the first authoritative field that reports peers; a low
+        // number in the title is not out-voted by a stray number in prose.
+        for (field in rankedFields(stream)) {
+            val match = SEEDERS.find(field) ?: continue
+            val raw = match.groupValues.drop(1).firstOrNull { it.isNotEmpty() } ?: continue
+            return raw.replace(",", "").toIntOrNull()
+        }
+        return null
+    }
 
     /**
      * Penalty for a resolution label the file's own size does not support: the
@@ -1478,11 +1610,10 @@ object StreamRanker {
      */
     private fun fakeQualityPenalty(
         stream: Stream,
-        text: String,
         runtimeMinutes: Int?
     ): Int {
-        val sizeGb = sizeInGb(stream, text) ?: return 0
-        val rank = resolutionRankOf(text)
+        val sizeGb = sizeInGb(stream) ?: return 0
+        val rank = resolutionRank(stream)
         val floorMbps = when (rank) {
             5 -> MIN_PLAUSIBLE_4K_MBPS
             4 -> MIN_PLAUSIBLE_1440P_MBPS
@@ -1522,27 +1653,43 @@ object StreamRanker {
      * in the text. MB and TB used to be invisible to this - only "N gb" matched
      * - so a "700 MB" and a "1.2 TB" release both scored as unlabeled.
      */
-    private fun sizeInGb(stream: Stream, text: String): Double? {
+    private fun sizeInGb(stream: Stream): Double? {
         stream.behaviorHints
             ?.videoSize
             ?.takeIf { it > 0 }
             ?.let { bytes -> return bytes / 1024.0 / 1024.0 / 1024.0 }
 
-        // Every size in the text, then the LARGEST - which is what this
-        // function's contract above says, and what "first match" was not: a
-        // release whose name carries two sizes ("S02 1080p 24.5 GB | 800 MB per
-        // episode") was scored, density-penalised and season-pack-tested against
-        // whichever number happened to come first.
-        return SIZE_IN_TEXT.findAll(text)
-            .mapNotNull { match ->
-                val value = match.groupValues[1].toDoubleOrNull() ?: return@mapNotNull null
-                when (match.groupValues[2]) {
-                    "mb" -> value / 1024.0
-                    "tb" -> value * 1024.0
+        val fields = rankedFields(stream)
+        fun sizesIn(field: String): List<Pair<Double, Boolean>> =
+            SIZE_IN_TEXT.findAll(field).mapNotNull { match ->
+                val value = match.groupValues[1]
+                    .replace(',', '.')
+                    .toDoubleOrNull() ?: return@mapNotNull null
+                val gb = when (match.groupValues[2].lowercase()) {
+                    "mb", "mib" -> value / 1024.0
+                    "tb", "tib" -> value * 1024.0
                     else -> value
                 }
-            }
-            .maxOrNull()
+                val after = field.substring(match.range.last + 1).take(24)
+                val before = field.substring(0, match.range.first).takeLast(24)
+                val perEpisode =
+                    PER_EPISODE_AFTER.containsMatchIn(after) ||
+                        PER_EPISODE_BEFORE.containsMatchIn(before)
+                gb to perEpisode
+            }.toList()
+
+        // E1: an explicit per-episode size is the episode row's size, even
+        // when the same release also names the pack total.
+        val parsed = fields.map { field -> field to sizesIn(field) }
+        parsed.forEach { (_, sizes) ->
+            sizes.firstOrNull { it.second }?.let { return it.first }
+        }
+        // Otherwise the first authoritative field that carries a size wins,
+        // and inside that field the largest is the file's size.
+        parsed.forEach { (_, sizes) ->
+            sizes.maxOfOrNull { it.first }?.let { return it }
+        }
+        return null
     }
 
     /**
@@ -1551,5 +1698,5 @@ object StreamRanker {
      * one episode at all — a different question from how good a copy it is,
      * which is all the scoring above asks.
      */
-    internal fun sizeGb(stream: Stream): Double? = sizeInGb(stream, searchableText(stream))
+    internal fun sizeGb(stream: Stream): Double? = sizeInGb(stream)
 }

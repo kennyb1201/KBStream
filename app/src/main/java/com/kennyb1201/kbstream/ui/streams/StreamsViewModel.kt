@@ -1831,14 +1831,15 @@ class StreamsViewModel @Inject constructor(
                 addon
             )
         }.toSet()
+        val orderedStreams = SourceAddonPreference.ordered(
+            streams = preppedStreams,
+            addonOf = addonOf,
+            outcomes = addonOutcomes,
+            preferredLanguage = AppLanguage.preferredContentLanguage(getApplication())
+        )
         val preferredStreams =
             SourceAddonPreference.demoteLanguageMismatch(
-                streams = SourceAddonPreference.ordered(
-                    streams = preppedStreams,
-                    addonOf = addonOf,
-                    outcomes = addonOutcomes,
-                    preferredLanguage = AppLanguage.preferredContentLanguage(getApplication())
-                ),
+                streams = orderedStreams,
                 addonOf = addonOf,
                 demotedAddons = languageDemotedAddons,
                 preferredLanguage = AppLanguage.preferredContentLanguage(getApplication())
@@ -1848,7 +1849,7 @@ class StreamsViewModel @Inject constructor(
         // without this line a capture showing a surprising head cannot say
         // whether the ranker put it there or the add-on memory lifted it there,
         // which is the question the report exists to answer.
-        val memoryReorder =
+        var memoryReorder =
             if (
                 preferredStreams.size == preppedStreams.size &&
                 preferredStreams.indices.any { preferredStreams[it] !== preppedStreams[it] }
@@ -1918,6 +1919,9 @@ class StreamsViewModel @Inject constructor(
             debridFenced.indices.any { debridFenced[it] !== bingeOrdered[it] }
         ) {
             debugLines.add("  debrid: kept the debrid-class rows above the HTTP rows")
+            // SourcePicker Batch E5: the report describes the order that was
+            // actually painted, fence included.
+            memoryReorder = listOfNotNull(memoryReorder, "debrid-class fence").joinToString("; ")
         }
 
         // Apply the learned mismatch demotion again AFTER the binge promotion:
@@ -1929,6 +1933,15 @@ class StreamsViewModel @Inject constructor(
             demotedAddons = languageDemotedAddons,
             preferredLanguage = AppLanguage.preferredContentLanguage(getApplication())
         )
+        if (
+            fencedStreams.size == debridFenced.size &&
+            fencedStreams.indices.any { fencedStreams[it] !== debridFenced[it] }
+        ) {
+            memoryReorder = listOfNotNull(memoryReorder, "language demote").joinToString("; ")
+        }
+        // Batch E5: host-failure demotion ran inside the ranker's own sort, and
+        // the explain line for each row carries that verdict too (see
+        // rankReportLines).
         val deduped = StreamDedup.collapse(fencedStreams)
 
         // KB-compatible badge packs: attach matched badge chips before the
@@ -2122,7 +2135,15 @@ class StreamsViewModel @Inject constructor(
                 // so a capture can answer "why is this list short" without the
                 // log.
                 notes = listOfNotNull(typeGuardLine, rankerDropLine, schemeLine, badgesLine),
-                context = currentMatchContext(streamId, runtimeMinutes, markedStreams)
+                context = currentMatchContext(streamId, runtimeMinutes, markedStreams),
+                // Batch E5: explain with the same fence/demote/host-failure
+                // inputs that produced the painted order.
+                sourceOutcomes = addonOutcomes,
+                languageDemotedAddons = languageDemotedAddons,
+                failedRecently = { stream ->
+                    com.kennyb1201.kbstream.data.player.HostFailureMemory
+                        .recentlyFailedUrl(stream.url)
+                }
             )
         )
 
@@ -3064,8 +3085,18 @@ class StreamsViewModel @Inject constructor(
         // dropped count and the stored-scheme note (see [RowMediaType] and
         // [SchemeResetOffer]). They stay in the report even when the list is
         // empty, which is precisely when they are the only explanation there is.
-        notes: List<String> = emptyList()
+        notes: List<String> = emptyList(),
+        // SourcePicker Batch E5: the same pipeline inputs that painted the list.
+        // [streams] is already the painted (fenced/demoted/deduped) order, so
+        // the paste prints it row for row and marks each row's own inputs.
+        sourceOutcomes: SourceAddonPreference.Outcomes? = null,
+        languageDemotedAddons: Set<String> = emptySet(),
+        failedRecently: ((Stream) -> Boolean)? = null
     ): List<String> {
+        val hostFailed: (Stream) -> Boolean = failedRecently ?: { stream ->
+            com.kennyb1201.kbstream.data.player.HostFailureMemory
+                .recentlyFailedUrl(stream.url)
+        }
         if (streams.isEmpty()) return listOf("streams: none returned") + notes
 
         return buildList {
@@ -3100,7 +3131,12 @@ class StreamsViewModel @Inject constructor(
                             addonOf = addonOf,
                             debridAddons = debridAddons,
                             context = context,
-                            preferredLanguage = AppLanguage.preferredContentLanguage(getApplication())
+                            preferredLanguage = AppLanguage.preferredContentLanguage(getApplication()),
+                            failedRecently = hostFailed(stream),
+                            languageDemoted = languageDemotedAddons.any { addon ->
+                                SourceAddonPreference.normalize(addon) ==
+                                    SourceAddonPreference.normalize(addonOf(stream))
+                            }
                         )
                 )
             }
