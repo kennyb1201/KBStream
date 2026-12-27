@@ -3010,7 +3010,10 @@ class IptvRepository(
                 break
             }
 
-            channels.addAll(page.map(::cachedRowToChannel))
+            channels.addAll(
+                page.map(::cachedRowToChannel)
+                    .filter { IptvUrlPolicy.allowsStreamUrl(it.streamUrl) }
+            )
             offset += page.size
 
             if (page.size < CACHE_PAGE_SIZE) {
@@ -3067,13 +3070,13 @@ class IptvRepository(
             displayName = row.displayName,
             streamUrl = row.streamUrl,
             groupTitle = row.groupTitle,
-            logoUrl = row.logoUrl,
+            logoUrl = row.logoUrl?.takeIf(IptvUrlPolicy::allowsAssetUrl),
             tvgId = row.tvgId,
             tvgName = row.tvgName,
             tvgChno = row.tvgChno,
             catchup = row.catchup,
             catchupDays = row.catchupDays,
-            catchupSource = row.catchupSource,
+            catchupSource = row.catchupSource?.takeIf(IptvUrlPolicy::allowsCatchupTemplate),
             providerChannelId = row.providerChannelId,
             headers = parseHeaders(row.headersText)
         )

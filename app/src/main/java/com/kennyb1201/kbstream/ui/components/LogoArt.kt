@@ -9,6 +9,7 @@ import coil3.load
 import coil3.request.ImageRequest
 import coil3.request.allowRgb565
 import coil3.request.crossfade
+import com.kennyb1201.kbstream.data.iptv.IptvUrlPolicy
 import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
 import kotlin.math.ceil
 
@@ -48,7 +49,10 @@ internal fun logoRequest(
      */
     sizePx: Int? = null
 ): ImageRequest {
-    val builder = ImageRequest.Builder(context).data(url).logoArt()
+    // Batch D1: automatic logo fetches never touch private/LAN or non-HTTP(S)
+    // URLs. The caller's initials/placeholder stays painted instead.
+    val safeUrl = IptvUrlPolicy.autoFetchUrl(url, IptvUrlPolicy.Kind.LOGO)
+    val builder = ImageRequest.Builder(context).data(safeUrl).logoArt()
     if (crossfadeMs != null) builder.crossfade(crossfadeMs)
     if (sizePx != null && sizePx > 0) builder.size(sizePx)
     return builder.build()
@@ -118,8 +122,13 @@ internal fun ImageView.loadLogo(
     onLoaded: (() -> Unit)? = null,
     onFailure: (() -> Unit)? = null
 ) {
+    val safeUrl = IptvUrlPolicy.autoFetchUrl(url, IptvUrlPolicy.Kind.LOGO)
+    if (safeUrl == null) {
+        onFailure?.invoke()
+        return
+    }
     PlaybackSessionTrace.note("LOGO: issued $surface")
-    load(url) {
+    load(safeUrl) {
         logoArt()
         listener(
             onSuccess = { _, _ ->

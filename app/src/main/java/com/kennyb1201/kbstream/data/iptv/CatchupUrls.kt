@@ -108,6 +108,8 @@ object CatchupUrls {
         if (out == template) return null
         // Any leftover {placeholder} means a token family we do not speak.
         if (LEFTOVER_PLACEHOLDER.containsMatchIn(out)) return null
+        // Batch D1: catch-up URLs share the http/https asset allowlist.
+        if (!IptvUrlPolicy.allowsCatchupUrl(out)) return null
         return out
     }
 

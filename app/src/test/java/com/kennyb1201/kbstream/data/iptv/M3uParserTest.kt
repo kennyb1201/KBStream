@@ -452,4 +452,29 @@ class M3uParserTest {
         assertEquals("provider:777", channel.id)
         assertNull(channel.tvgId)
     }
+
+    @Test
+    fun `disallowed stream logo and catchup schemes are dropped at parse`() {
+        val playlist = parse(
+            """
+            #EXTM3U
+            #EXTINF:-1 group-title="Bad",Local File
+            file:///sdcard/secret.ts
+            #EXTINF:-1 group-title="Bad",Content
+            content://com.android.providers/tv/1
+            #EXTINF:-1 group-title="Bad",Intent
+            intent://scan/#Intent;scheme=zxing;end
+            #EXTINF:-1 tvg-logo="file:///sdcard/logo.png" catchup-source="intent://host/dvr" group-title="Good",Remote
+            https://host/ok.ts
+            #EXTINF:-1 tvg-logo="https://cdn.example/logo.png" catchup-source="https://host/dvr/`${'$'}{start}.ts" group-title="Good",Remote Two
+            rtmp://host/live
+            """
+        ).channels
+
+        assertEquals(listOf("Remote", "Remote Two"), playlist.map { it.name })
+        assertNull(playlist[0].logoUrl)
+        assertNull(playlist[0].catchupSource)
+        assertEquals("https://cdn.example/logo.png", playlist[1].logoUrl)
+        assertEquals("https://host/dvr/`${'$'}{start}.ts", playlist[1].catchupSource)
+    }
 }

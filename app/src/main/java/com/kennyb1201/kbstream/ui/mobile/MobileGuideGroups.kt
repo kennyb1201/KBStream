@@ -1,6 +1,8 @@
 package com.kennyb1201.kbstream.ui.mobile
 
 import com.kennyb1201.kbstream.data.iptv.IptvChannelWithEpg
+import com.kennyb1201.kbstream.data.iptv.IptvGroupIdentity
+import com.kennyb1201.kbstream.ui.iptv.GRID_GROUP_UNGROUPED
 import com.kennyb1201.kbstream.ui.iptv.GuideViewMode
 import com.kennyb1201.kbstream.ui.iptv.applyGroupOrder
 
@@ -64,12 +66,16 @@ internal fun guideGroupLabels(
     // `key = "group:" + label` - so the duplicate was a hard crash
     // (`IllegalArgumentException: Key "group:All" was already used`) on a
     // playlist the provider had simply grouped that way.
-    val reserved = setOf(GUIDE_GROUP_ALL, GUIDE_GROUP_RECENT, GUIDE_GROUP_FAVORITES)
     val seen = LinkedHashSet(this)
+    val seenIdentities = this.mapTo(HashSet()) { IptvGroupIdentity.identity(it) }
+    val displayByIdentity = LinkedHashMap<String, String>()
     channels.forEach { item ->
-        item.channel.groupTitle?.trim()
-            ?.takeIf { it.isNotBlank() && it !in reserved }
-            ?.let(seen::add)
+        val raw = item.channel.groupTitle
+        val display = IptvGroupIdentity.display(raw).ifEmpty { GRID_GROUP_UNGROUPED }
+        val id = IptvGroupIdentity.identity(raw)
+        if (IptvGroupIdentity.isPinned(display)) return@forEach
+        val canonical = displayByIdentity.getOrPut(id) { display }
+        if (seenIdentities.add(id)) seen.add(canonical)
     }
     addAll(seen - this.toSet())
 }, savedOrder)
@@ -86,16 +92,20 @@ internal fun guideGroupChannels(
     label: String,
     favorites: Set<String>,
     recentKeys: List<String>
-): List<IptvChannelWithEpg> = when (label) {
-    GUIDE_GROUP_ALL -> channels
-    GUIDE_GROUP_FAVORITES -> channels.filter { guideChannelKey(it) in favorites }
-    // Newest-first over the persisted play order; keys that no longer resolve
-    // (channel removed or hidden) drop out.
-    GUIDE_GROUP_RECENT -> {
-        val byKey = channels.associateBy(::guideChannelKey)
-        recentKeys.mapNotNull(byKey::get)
+) : List<IptvChannelWithEpg> {
+    return when (IptvGroupIdentity.identity(label)) {
+        IptvGroupIdentity.ALL_IDENTITY -> channels
+        IptvGroupIdentity.FAVORITES_IDENTITY -> channels.filter { guideChannelKey(it) in favorites }
+        // Newest-first over the persisted play order; keys that no longer resolve
+        // (channel removed or hidden) drop out.
+        IptvGroupIdentity.RECENT_IDENTITY -> {
+            val byKey = channels.associateBy(::guideChannelKey)
+            recentKeys.mapNotNull(byKey::get)
+        }
+        else -> channels.filter {
+            IptvGroupIdentity.identity(it.channel.groupTitle) == IptvGroupIdentity.identity(label)
+        }
     }
-    else -> channels.filter { it.channel.groupTitle?.trim() == label }
 }
 
 /**

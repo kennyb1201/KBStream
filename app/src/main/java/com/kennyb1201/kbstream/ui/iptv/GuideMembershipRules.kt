@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.ui.iptv
 
 import com.kennyb1201.kbstream.data.iptv.IptvChannelWithEpg
+import com.kennyb1201.kbstream.data.iptv.IptvGroupIdentity
 
 /**
  * Batch C6: manager universe truth. Membership sets are pruned to what the
@@ -16,16 +17,23 @@ internal object GuideMembershipRules {
         keys.filter { it in validKeys }.distinct()
 
     fun pruneGroupLabels(groups: Set<String>, playlistGroups: Collection<String>): Set<String> {
-        val live = playlistGroups.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-        return groups.filter { it in live }.toSet()
+        // Batch D4: compare by case-folded/whitespace-collapsed identity; keep
+        // the caller's stored spelling so canonical and legacy sets both round
+        // trip.
+        val live = playlistGroups.mapTo(HashSet()) { IptvGroupIdentity.identity(it) }
+        return groups.filter { IptvGroupIdentity.identity(it) in live }.toSet()
     }
 
     /** Channels painted in each playlist group (hidden channels already removed). */
     fun groupChannelCounts(channels: List<IptvChannelWithEpg>): Map<String, Int> {
         val out = HashMap<String, Int>()
+        val displayByIdentity = HashMap<String, String>()
         channels.forEach { item ->
-            val group = item.channel.groupTitle?.trim().orEmpty()
-            if (group.isNotEmpty()) out[group] = (out[group] ?: 0) + 1
+            val raw = item.channel.groupTitle
+            val display = IptvGroupIdentity.display(raw)
+            val label = display.ifEmpty { IptvGroupIdentity.UNGROUPED_DISPLAY }
+            val canonical = displayByIdentity.getOrPut(IptvGroupIdentity.identity(raw)) { label }
+            out[canonical] = (out[canonical] ?: 0) + 1
         }
         return out
     }

@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.ui.iptv
 
 import com.kennyb1201.kbstream.data.format.DateFormats
 import com.kennyb1201.kbstream.data.iptv.EpgWindow
+import com.kennyb1201.kbstream.data.iptv.IptvGroupIdentity
 import com.kennyb1201.kbstream.data.iptv.IptvChannelWithEpg
 import com.kennyb1201.kbstream.data.iptv.db.EpgProgramRow
 import java.time.format.DateTimeFormatter
@@ -37,6 +38,9 @@ internal const val GRID_GROUP_ALL = "All"
 internal const val GRID_GROUP_RECENT = "Recent"
 internal const val GRID_GROUP_FAVORITES = "Favorites"
 
+/** Batch D4: blank-group channels get their own hideable/reorderable chip. */
+internal const val GRID_GROUP_UNGROUPED = IptvGroupIdentity.UNGROUPED_DISPLAY
+
 /** The three labels a saved order may never move. */
 internal val GRID_PINNED_GROUPS = setOf(GRID_GROUP_ALL, GRID_GROUP_RECENT, GRID_GROUP_FAVORITES)
 
@@ -45,11 +49,13 @@ internal fun guideGroupDisplayLabel(
     label: String,
     allLabel: String,
     recentLabel: String,
-    favoritesLabel: String
-): String = when (label) {
-    GRID_GROUP_ALL -> allLabel
-    GRID_GROUP_RECENT -> recentLabel
-    GRID_GROUP_FAVORITES -> favoritesLabel
+    favoritesLabel: String,
+    ungroupedLabel: String = label
+): String = when (IptvGroupIdentity.identity(label)) {
+    IptvGroupIdentity.ALL_IDENTITY -> allLabel
+    IptvGroupIdentity.RECENT_IDENTITY -> recentLabel
+    IptvGroupIdentity.FAVORITES_IDENTITY -> favoritesLabel
+    IptvGroupIdentity.UNGROUPED_IDENTITY -> ungroupedLabel
     else -> label
 }
 
@@ -73,6 +79,7 @@ internal fun buildGuideGroupMembership(
     val favoritesList = ArrayList<IptvChannelWithEpg>()
     val byKey = HashMap<String, IptvChannelWithEpg>(channels.size * 2)
     val byPlaylistGroup = LinkedHashMap<String, MutableList<IptvChannelWithEpg>>()
+    val groupDisplayByIdentity = LinkedHashMap<String, String>()
     // The favorite flag is copied in ONCE here, when the lineup or the
     // favorites change - not per row on every recomposition. The list row
     // used to call item.copy() for every visible channel each time the
@@ -84,9 +91,17 @@ internal fun buildGuideGroupMembership(
         all.add(shown)
         byKey[channelKey(shown)] = shown
         if (favorite) favoritesList.add(shown)
-        val label = shown.channel.groupTitle?.trim().orEmpty()
-        if (label.isNotEmpty()) {
-            byPlaylistGroup.getOrPut(label) { ArrayList() }.add(shown)
+        // Batch D4: case-fold + whitespace-collapse identity, display from
+        // first-seen; blank-group channels join the Ungrouped set.
+        val rawGroup = shown.channel.groupTitle
+        val display = IptvGroupIdentity.display(rawGroup)
+        val label = if (display.isEmpty()) GRID_GROUP_UNGROUPED else display
+        val identity = IptvGroupIdentity.identity(rawGroup)
+        if (!IptvGroupIdentity.isPinned(label)) {
+            val canonicalDisplay = groupDisplayByIdentity.getOrPut(identity) {
+                if (display.isEmpty()) GRID_GROUP_UNGROUPED else display
+            }
+            byPlaylistGroup.getOrPut(canonicalDisplay) { ArrayList() }.add(shown)
         }
     }
     val grouped = LinkedHashMap<String, List<IptvChannelWithEpg>>(
@@ -97,10 +112,11 @@ internal fun buildGuideGroupMembership(
     // Newest-first over the persisted play order; keys that no longer
     // resolve (channel removed/hidden) drop out.
     grouped[GRID_GROUP_RECENT] = recentChannelKeys.mapNotNull(byKey::get)
-    // A playlist group named "All"/"Recent"/"Favorites" is shadowed by
-    // the pinned group, exactly as groupChannels() treated it before.
+    // A playlist group named like All/Recent/Favorites (case-folded) is
+    // shadowed by the pinned group, exactly as groupChannels() treated it
+    // before; Ungrouped and the playlist groups follow in encounter order.
     byPlaylistGroup.forEach { (label, items) ->
-        if (label !in GRID_PINNED_GROUPS) grouped[label] = items
+        grouped[label] = items
     }
     return grouped
 }
@@ -961,22 +977,29 @@ internal fun applyGroupOrder(
 
     val pinnedNames = listOf(GRID_GROUP_ALL, GRID_GROUP_RECENT, GRID_GROUP_FAVORITES)
     val pinned = pinnedNames.filter { it in labels }
-    val playlistLabels = labels.filterNot { it in GRID_PINNED_GROUPS }
+    val playlistLabels = labels.filterNot { IptvGroupIdentity.isPinned(it) }
+    val byIdentity = playlistLabels.associateBy { IptvGroupIdentity.identity(it) }
 
     val ordered = ArrayList<String>(playlistLabels.size)
     val seen = HashSet<String>(playlistLabels.size)
-    savedOrder.forEach { label ->
-        if (label in playlistLabels && seen.add(label)) ordered += label
+    savedOrder.forEach { saved ->
+        val id = IptvGroupIdentity.identity(saved)
+        val label = byIdentity[id]
+        if (label != null && seen.add(id)) ordered += label
     }
-    ordered += playlistLabels.filterNot { it in seen }
+    ordered += playlistLabels.filterNot { IptvGroupIdentity.identity(it) in seen }
     return pinned + ordered
 }
 
 /** The saved order with anything that is no longer a playlist group removed. */
 internal fun pruneGroupOrder(savedOrder: List<String>, labels: List<String>): List<String> {
-    val live = labels.filterNot { it in GRID_PINNED_GROUPS }.toSet()
+    val live = labels.filterNot { IptvGroupIdentity.isPinned(it) }
+        .associateBy { IptvGroupIdentity.identity(it) }
     val seen = HashSet<String>(savedOrder.size)
-    return savedOrder.filter { it in live && seen.add(it) }
+    return savedOrder.mapNotNull { saved ->
+        val id = IptvGroupIdentity.identity(saved)
+        live[id]?.takeIf { seen.add(id) }
+    }
 }
 
 /**
@@ -1458,7 +1481,7 @@ internal fun mergeWindowPrograms(
 
 /** Group labels the sidebar/dialog may reorder: the playlist's own, never pinned. */
 internal fun reorderableGroupLabels(labels: List<String>): List<String> =
-    labels.filterNot { it in GRID_PINNED_GROUPS }
+    labels.filterNot { IptvGroupIdentity.isPinned(it) }
 
 /** One row of the TV/phone group manager. */
 internal data class GroupManagerRow(
@@ -1468,9 +1491,64 @@ internal data class GroupManagerRow(
     val channelCount: Int = 0
 )
 
-/** Trimmed, non-blank, distinct playlist group titles in encounter order. */
+/**
+ * Batch D3: manager rows narrowed by a case-insensitive search over the
+ * display label and the identity spelling. Painted order is the returned order.
+ */
+internal fun filterGroupManagerRows(
+    rows: List<GroupManagerRow>,
+    query: String,
+    displayLabel: (String) -> String = { it }
+): List<GroupManagerRow> {
+    val wanted = query.trim().lowercase(Locale.US)
+    if (wanted.isEmpty()) return rows
+    return rows.filter { row ->
+        displayLabel(row.label).lowercase(Locale.US).contains(wanted) ||
+            row.label.lowercase(Locale.US).contains(wanted) ||
+            IptvGroupIdentity.identity(row.label).contains(wanted)
+    }
+}
+
+/** Batch D3: generic manager-row filter (channels use name, group and number). */
+internal fun <T> filterManagerItems(
+    items: List<T>,
+    query: String,
+    vararg fields: (T) -> String?
+): List<T> {
+    val wanted = query.trim().lowercase(Locale.US)
+    if (wanted.isEmpty()) return items
+    return items.filter { item ->
+        fields.any { field ->
+            field(item).orEmpty().lowercase(Locale.US).contains(wanted)
+        }
+    }
+}
+
+/**
+ * Trimmed, whitespace-collapsed, non-blank playlist group titles in encounter
+ * order. Case-folded variants are one group; the first-seen spelling is the
+ * display label.
+ */
 internal fun playlistGroupLabels(labels: List<String>): List<String> =
-    labels.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    IptvGroupIdentity.firstSeen(labels.filter { IptvGroupIdentity.hasLabel(it) })
+        .values
+        .toList()
+
+/**
+ * Batch D4: the full manager/sidebar group universe including the Ungrouped
+ * chip when any channel carries a blank group title.
+ */
+internal fun playlistGroupLabelsWithUngrouped(labels: List<String?>): List<String> {
+    val out = LinkedHashSet<String>()
+    val seen = HashSet<String>()
+    labels.forEach { raw ->
+        val display = IptvGroupIdentity.display(raw)
+            .ifEmpty { GRID_GROUP_UNGROUPED }
+        val id = IptvGroupIdentity.identity(raw)
+        if (seen.add(id)) out += display
+    }
+    return out.toList()
+}
 
 /**
  * A5: the full playlist group order used by reorder, hidden groups included.
@@ -1485,8 +1563,10 @@ internal fun orderedPlaylistGroupLabels(
     labels: List<String>,
     savedOrder: List<String>
 ): List<String> {
-    val reorderable = playlistGroupLabels(labels).filterNot { it in GRID_PINNED_GROUPS }
-    val ordered = applyGroupOrder(reorderable, savedOrder).filter { it in reorderable }
+    val reorderable = playlistGroupLabels(labels)
+        .filterNot { IptvGroupIdentity.isPinned(it) }
+    val ordered = applyGroupOrder(reorderable, savedOrder)
+        .filter { candidate -> reorderable.any { IptvGroupIdentity.identity(it) == IptvGroupIdentity.identity(candidate) } }
     return ordered
 }
 
@@ -1503,20 +1583,33 @@ internal fun buildGroupManagerRows(
 ): List<GroupManagerRow> {
     val all = playlistGroupLabels(labels + hiddenGroups.toList())
     val reorderable = applyGroupOrder(
-        all.filterNot { it in GRID_PINNED_GROUPS },
+        all.filterNot { IptvGroupIdentity.isPinned(it) },
         savedOrder
     )
-    val collisions = all.filter { it in GRID_PINNED_GROUPS }
+    val collisions = all.filter { IptvGroupIdentity.isPinned(it) }
+    val countByIdentity = HashMap<String, Int>()
+    groupCounts.forEach { (key, count) ->
+        countByIdentity[IptvGroupIdentity.identity(key)] = count
+    }
     return reorderable.map {
-        GroupManagerRow(it, reorderable = true, channelCount = groupCounts[it] ?: 0)
+        GroupManagerRow(
+            it,
+            reorderable = true,
+            channelCount = countByIdentity[IptvGroupIdentity.identity(it)] ?: groupCounts[it] ?: 0
+        )
     } + collisions.map {
-        GroupManagerRow(it, reorderable = false, channelCount = groupCounts[it] ?: 0)
+        GroupManagerRow(
+            it,
+            reorderable = false,
+            channelCount = countByIdentity[IptvGroupIdentity.identity(it)] ?: groupCounts[it] ?: 0
+        )
     }
 }
 
 /** A5: a pinned label may only be hidden when a playlist group actually has it. */
 internal fun isHideableGroupLabel(label: String, playlistGroups: List<String>): Boolean =
-    label !in GRID_PINNED_GROUPS || label in playlistGroups
+    !IptvGroupIdentity.isPinned(label) ||
+        playlistGroups.any { IptvGroupIdentity.identity(it) == IptvGroupIdentity.identity(label) }
 
 /**
  * [labels] with the group at [index] moved one slot in [direction].

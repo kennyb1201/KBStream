@@ -155,7 +155,7 @@ class M3uParser {
                     val logoUrl = firstNonBlank(
                         attrs["tvg-logo"],
                         attrs["logo"]
-                    )
+                    )?.takeIf(IptvUrlPolicy::allowsAssetUrl)
 
                     val tvgChno = firstNonBlank(
                         attrs["tvg-chno"],
@@ -200,7 +200,10 @@ class M3uParser {
                         tvgChno = tvgChno,
                         catchup = attrs["catchup"]?.trim()?.ifBlank { null },
                         catchupDays = attrs["catchup-days"]?.trim()?.ifBlank { null },
-                        catchupSource = attrs["catchup-source"]?.trim()?.ifBlank { null },
+                        // Batch D1: stream/logo/catch-up schemes are allowlisted.
+                        catchupSource = attrs["catchup-source"]?.trim()
+                            ?.ifBlank { null }
+                            ?.takeIf(IptvUrlPolicy::allowsCatchupTemplate),
                         providerChannelId = providerChannelId,
                         // #EXTVLCOPT values first so an explicit #EXTINF
                         // attribute for the same header still wins.
@@ -399,10 +402,10 @@ class M3uParser {
             "instructions"
         ).any { normalizedGroup.contains(it) }
 
-        val missingPlayableUrl = !streamUrl.contains("://") &&
-            !streamUrl.startsWith("rtmp", ignoreCase = true) &&
-            !streamUrl.startsWith("udp://", ignoreCase = true) &&
-            !streamUrl.startsWith("rtsp://", ignoreCase = true)
+        // Batch D1: only the playable scheme allowlist is accepted; file://,
+        // content:// and intent:// entries are dropped instead of reaching the
+        // tune path.
+        val missingPlayableUrl = !IptvUrlPolicy.allowsStreamUrl(streamUrl)
 
         return !separatorLike &&
             !instructionalLike &&

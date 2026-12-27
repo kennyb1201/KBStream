@@ -148,7 +148,7 @@ class IptvBatchCContractTest {
 
     @Test
     fun `C6 manager order, counts, pruning and phone all-hidden group truth`() {
-        assertTrue(tv.contains("playlistGroupLabels("))
+        assertTrue(tv.contains("playlistGroupLabelsWithUngrouped("))
         val hiddenDialog = tv.substringAfter("private fun HiddenItemsDialog(")
             .substringBefore("private fun HiddenGroupsTab(")
         assertFalse("TV manager no longer sorts alphabetically", hiddenDialog.contains("sorted()"))
@@ -161,7 +161,7 @@ class IptvBatchCContractTest {
         assertTrue(gridRules.contains("channelCount: Int = 0"))
         assertTrue(tv.contains("row.channelCount"))
         assertTrue(mobile.contains("row.channelCount"))
-        assertTrue(mobile.contains("playlist?.channels.orEmpty().mapNotNull { it.groupTitle }"))
+        assertTrue(mobile.contains("playlistGroupLabelsWithUngrouped("))
     }
 
     @Test

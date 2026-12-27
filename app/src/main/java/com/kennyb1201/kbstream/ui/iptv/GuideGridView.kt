@@ -362,6 +362,8 @@ internal fun GuideGridView(
      */
     previewChannel: IptvChannelWithEpg?,
     previewMuted: Boolean = true,
+    /** Batch D1: true only when the viewer explicitly chose this preview. */
+    previewExplicit: Boolean = false,
     /** The header control Up out of the first row lands on. */
     headerFocusRequester: FocusRequester,
     /**
@@ -2084,6 +2086,7 @@ internal fun GuideGridView(
             previewEnabled = previewEnabled,
             previewChannel = previewChannel,
             previewMuted = previewMuted,
+            previewExplicit = previewExplicit,
             playerActive = playerActive,
             item = focusedItem,
             cell = detailCell,
@@ -2739,6 +2742,11 @@ private fun ChannelCell(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             val logoUrl = item.channel.logoUrl ?: item.epgChannel?.iconUrl
+            val safeLogoUrl = com.kennyb1201.kbstream.data.iptv.IptvUrlPolicy
+                .autoFetchUrl(
+                    logoUrl,
+                    com.kennyb1201.kbstream.data.iptv.IptvUrlPolicy.Kind.LOGO
+                )
             // One request per logo, sized to the 20dp the mark is drawn at
             // inside its 28dp plate. Rebuilding it per recomposition re-ran
             // Coil's request for every visible row on every focus move, and
@@ -2757,11 +2765,11 @@ private fun ChannelCell(
                     .background(KBVoid.copy(alpha = 0.6f)),
                 contentAlignment = Alignment.Center
             ) {
-                if (!logoUrl.isNullOrBlank()) {
+                if (!safeLogoUrl.isNullOrBlank()) {
                     AsyncImage(
-                        model = remember(logoContext, logoUrl, logoSizePx) {
+                        model = remember(logoContext, safeLogoUrl, logoSizePx) {
                             ImageRequest.Builder(logoContext)
-                                .data(logoUrl)
+                                .data(safeLogoUrl)
                                 .logoArt()
                                 .size(logoSizePx, logoSizePx)
                                 .build()
@@ -3261,6 +3269,7 @@ private fun GridTopBand(
     previewEnabled: Boolean,
     previewChannel: IptvChannelWithEpg?,
     previewMuted: Boolean = true,
+    previewExplicit: Boolean = false,
     /** A fullscreen player is up: the preview pauses until it clears. */
     playerActive: Boolean,
     item: IptvChannelWithEpg?,
@@ -3287,6 +3296,7 @@ private fun GridTopBand(
                 GridPreview(
                     channel = channel.channel,
                     muted = previewMuted,
+                    explicit = previewExplicit,
                     playerActive = playerActive,
                     modifier = Modifier
                         .width(GRID_PREVIEW_WIDTH)
@@ -3322,6 +3332,8 @@ private fun GridTopBand(
 private fun GridPreview(
     channel: IptvChannel,
     muted: Boolean = true,
+    /** Batch D1: an explicit tune may reach a private/LAN stream; auto may not. */
+    explicit: Boolean = false,
     /** A fullscreen player is up: the preview is not the audio any more. */
     playerActive: Boolean,
     modifier: Modifier = Modifier,
@@ -3336,14 +3348,23 @@ private fun GridPreview(
     }
     // Reset per channel source: an explicit tune to a new channel gets its own
     // one-attempt failure state (F13h bounds retries per tune).
-    var failed by remember(previewSource) { mutableStateOf(channel.streamUrl.isBlank()) }
+    val autoPreviewAllowed = com.kennyb1201.kbstream.data.iptv.IptvUrlPolicy.allowsAutoFetch(
+        channel.streamUrl,
+        com.kennyb1201.kbstream.data.iptv.IptvUrlPolicy.Kind.STREAM
+    )
+    val streamAllowed = explicit &&
+        com.kennyb1201.kbstream.data.iptv.IptvUrlPolicy.allowsStreamUrl(channel.streamUrl) ||
+        autoPreviewAllowed
+    var failed by remember(previewSource, explicit) {
+        mutableStateOf(channel.streamUrl.isBlank() || !streamAllowed)
+    }
     var buffering by remember(previewSource) { mutableStateOf(false) }
 
     // F13g: created when the grid opens, released when it closes, when the
     // toggle turns it off and when full-screen playback starts - the guide
     // leaves the composition for all three, which is the onDispose below.
-    val previewPlayer = remember(previewSource) {
-        if (channel.streamUrl.isBlank()) {
+    val previewPlayer = remember(previewSource, explicit) {
+        if (channel.streamUrl.isBlank() || !streamAllowed) {
             null
         } else {
             runCatching {
@@ -3491,6 +3512,11 @@ private fun GridPreview(
                 modifier = Modifier.padding(horizontal = 12.dp)
             ) {
                 val logoUrl = channel.logoUrl
+                val safeLogoUrl = com.kennyb1201.kbstream.data.iptv.IptvUrlPolicy
+                    .autoFetchUrl(
+                        logoUrl,
+                        com.kennyb1201.kbstream.data.iptv.IptvUrlPolicy.Kind.LOGO
+                    )
                 val logoContext = LocalContext.current
                 val logoSizePx = with(LocalDensity.current) { 64.dp.roundToPx() }
                 Box(
@@ -3500,11 +3526,11 @@ private fun GridPreview(
                         .background(KBVoid.copy(alpha = 0.6f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (!logoUrl.isNullOrBlank()) {
+                    if (!safeLogoUrl.isNullOrBlank()) {
                         AsyncImage(
-                            model = remember(logoContext, logoUrl, logoSizePx) {
+                            model = remember(logoContext, safeLogoUrl, logoSizePx) {
                                 ImageRequest.Builder(logoContext)
-                                    .data(logoUrl)
+                                    .data(safeLogoUrl)
                                     .logoArt()
                                     .size(logoSizePx, logoSizePx)
                                     .build()

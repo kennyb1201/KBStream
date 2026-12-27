@@ -608,6 +608,10 @@ private fun MobileChannelCell(
         verticalAlignment = Alignment.CenterVertically
     ) {
         val logoUrl = item.channel.logoUrl ?: item.epgChannel?.iconUrl
+        val safeLogoUrl = com.kennyb1201.kbstream.data.iptv.IptvUrlPolicy.autoFetchUrl(
+            logoUrl,
+            com.kennyb1201.kbstream.data.iptv.IptvUrlPolicy.Kind.LOGO
+        )
         Box(
             modifier = Modifier
                 .size(30.dp)
@@ -615,9 +619,9 @@ private fun MobileChannelCell(
                 .background(KBVoid.copy(alpha = 0.6f)),
             contentAlignment = Alignment.Center
         ) {
-            if (!logoUrl.isNullOrBlank()) {
+            if (!safeLogoUrl.isNullOrBlank()) {
                 AsyncImage(
-                    model = rememberLogoRequest(LocalContext.current, logoUrl, 30f, 30f),
+                    model = rememberLogoRequest(LocalContext.current, safeLogoUrl, 30f, 30f),
                     contentDescription = item.channel.displayName,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize().padding(3.dp)

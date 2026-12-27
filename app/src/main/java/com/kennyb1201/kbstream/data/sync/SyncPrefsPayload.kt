@@ -1681,10 +1681,14 @@ object PrefsPayloadBuilder {
         if (previous != signature) {
             prefs.edit().putString(IPTV_SNAPSHOT_KEY, signature).apply()
         }
-        val selectionEditedAt = IptvSelectionSync.SET_KEYS.maxOf { key ->
-            val store = if (key == "hidden_channel_ids") prefs else guidePrefs
-            IptvSelectionSync.newestTime(store, key)
-        }
+        val selectionEditedAt = maxOf(
+            IptvSelectionSync.SET_KEYS.maxOf { key ->
+                val store = if (key == "hidden_channel_ids") prefs else guidePrefs
+                IptvSelectionSync.newestTime(store, key)
+            },
+            // Batch D5: a group reorder is an edit of its own.
+            IptvGroupOrderSync.readState(guidePrefs).newestAt
+        )
         val editedAt = maxOf(prefs.getLong(IPTV_EDITED_AT_KEY, 0L), selectionEditedAt)
         return buildJsonObject {
             put("updatedAt", IptvConfigRules.publishStamp(editedAt))
@@ -1720,6 +1724,18 @@ object PrefsPayloadBuilder {
                     .filter { it.isNotEmpty() }
                     .forEach { add(it) }
             }
+            // Batch D5: group order travels per group (rank + stamp +
+            // tombstone), never as a replaceable whole blob.
+            IptvGroupOrderSync.readState(guidePrefs)
+                .takeIf { it.entries.isNotEmpty() }
+                ?.let { state ->
+                    put(
+                        IptvGroupOrderSync.STATE_KEY,
+                        kotlinx.serialization.json.Json.parseToJsonElement(
+                            IptvGroupOrderSync.encode(state)
+                        )
+                    )
+                }
             // H2: per-item edit times ride beside the sets so a merge never
             // turns a stale full replace into a resurrection or a wipe.
             IptvSelectionSync.SET_KEYS.forEach { key ->
@@ -1746,10 +1762,13 @@ object PrefsPayloadBuilder {
     fun iptvEditedAt(context: Context): Long {
         val prefs = scopedPrefs(context, "iptv_prefs")
         val guidePrefs = scopedPrefs(context, "iptv_guide_preferences")
-        val selectionEditedAt = IptvSelectionSync.SET_KEYS.maxOf { key ->
-            val store = if (key == "hidden_channel_ids") prefs else guidePrefs
-            IptvSelectionSync.newestTime(store, key)
-        }
+        val selectionEditedAt = maxOf(
+            IptvSelectionSync.SET_KEYS.maxOf { key ->
+                val store = if (key == "hidden_channel_ids") prefs else guidePrefs
+                IptvSelectionSync.newestTime(store, key)
+            },
+            IptvGroupOrderSync.readState(guidePrefs).newestAt
+        )
         return maxOf(prefs.getLong(IPTV_EDITED_AT_KEY, 0L), selectionEditedAt)
     }
 
@@ -4340,6 +4359,34 @@ object PrefsPayloadApplier {
             val mergedTimes = IptvSelectionSync.mergeTimes(localTimes, remoteTimes)
             if (mergedSet != localSet || mergedTimes != localTimes) {
                 IptvSelectionSync.writeMerged(store, key, mergedSet, mergedTimes)
+            }
+        }
+        // Batch D5: merge remote group order per group (newest wins, tombstones
+        // survive) before the config gate, so a reorder on a sibling lands even
+        // when the config itself is older. Never replace the whole local order.
+        val remoteOrderState = when (val raw = payload[IptvGroupOrderSync.STATE_KEY]) {
+            is kotlinx.serialization.json.JsonObject ->
+                IptvGroupOrderSync.decode(raw.toString())
+            is kotlinx.serialization.json.JsonPrimitive ->
+                IptvGroupOrderSync.decode(raw.content)
+            else -> null
+        }
+        if (remoteOrderState != null) {
+            val localOrderState = IptvGroupOrderSync.readState(guidePrefs)
+            val mergedOrderState = IptvGroupOrderSync.merge(localOrderState, remoteOrderState)
+            val mergedLegacy = IptvGroupOrderSync.encodeLegacyOrder(
+                IptvGroupOrderSync.applyOrder(mergedOrderState)
+            )
+            if (mergedOrderState != localOrderState ||
+                mergedLegacy != guidePrefs.getString(IptvGroupOrderSync.LEGACY_ORDER_KEY, null)
+            ) {
+                guidePrefs.edit()
+                    .putString(
+                        IptvGroupOrderSync.STATE_KEY,
+                        IptvGroupOrderSync.encode(mergedOrderState)
+                    )
+                    .putString(IptvGroupOrderSync.LEGACY_ORDER_KEY, mergedLegacy)
+                    .apply()
             }
         }
         // A remote config wins only when its edit is strictly NEWER than this

@@ -41,6 +41,7 @@ import com.kennyb1201.kbstream.data.iptv.GuideEntryFirstPaint
 import com.kennyb1201.kbstream.data.iptv.GuideEntryTrace
 import com.kennyb1201.kbstream.data.iptv.GuideImportState
 import com.kennyb1201.kbstream.data.iptv.GuideMatchKey
+import com.kennyb1201.kbstream.data.iptv.IptvDowngradeRedirectException
 import com.kennyb1201.kbstream.data.iptv.IptvRepository
 import com.kennyb1201.kbstream.data.iptv.IptvSetupRules
 import com.kennyb1201.kbstream.data.iptv.IptvUndoRules
@@ -3603,8 +3604,17 @@ class IptvViewModel @Inject constructor(
                 Log.w(TAG, "PLAYLIST LOAD FAILURE dropped: profile changed mid-load")
                 return LoadOutcome.FAILED
             }
-            reportFailure(_error, t)
-            Log.e(TAG, "PLAYLIST LOAD FAILED source=${Redaction.url(url)}", Redaction.throwable(t))
+            if (t is IptvDowngradeRedirectException) {
+                // Batch D1: https->http is refused, never followed. Surface the
+                // existing insecure-connection warning copy to both error lines.
+                val warning = app.getString(R.string.addons_url_warning_body)
+                _draftError.value = warning
+                _error.value = warning
+                Log.w(TAG, "PLAYLIST LOAD BLOCKED downgrade source=${Redaction.url(url)}")
+            } else {
+                reportFailure(_error, t)
+                Log.e(TAG, "PLAYLIST LOAD FAILED source=${Redaction.url(url)}", Redaction.throwable(t))
+            }
             if (!hasPlaylist) _playlist.value = null
             LoadOutcome.FAILED
         } finally {
@@ -3970,6 +3980,10 @@ class IptvViewModel @Inject constructor(
     ) {
         if (isTransientDatabaseError(error)) {
             Log.w(TAG, "IGNORED DATABASE SWAP FAILURE", error)
+            return
+        }
+        if (error is IptvDowngradeRedirectException) {
+            target.value = prefix + app.getString(R.string.addons_url_warning_body)
             return
         }
         target.value = prefix + buildMessage(error)
@@ -4382,6 +4396,9 @@ class IptvViewModel @Inject constructor(
      * or a parse failure still reads as itself rather than as "failed".
      */
     private fun guideFailureLabel(error: Throwable): String {
+        if (error is IptvDowngradeRedirectException) {
+            return app.getString(R.string.addons_url_warning_body)
+        }
         val message = error.message.orEmpty()
         val storageFailure = generateSequence(error as Throwable?) { it.cause }
             .any { it is GuideStorageException }
@@ -4605,13 +4622,21 @@ class IptvViewModel @Inject constructor(
 
     private fun saveHiddenChannelIds() {
         val before = prefs.getStringSet(KEY_HIDDEN_CHANNEL_IDS, emptySet()).orEmpty().toSet()
-        prefs.edit().putStringSet(KEY_HIDDEN_CHANNEL_IDS, _hiddenChannelIds.value).apply()
-        com.kennyb1201.kbstream.data.sync.IptvSelectionSync.recordEdit(
-            prefs,
-            "hidden_channel_ids",
-            before,
-            _hiddenChannelIds.value
-        )
+        val after = _hiddenChannelIds.value
+        // Batch D2: one prefs write (set + per-item timestamps together) and
+        // one sync enqueue, however many channels the bulk action hid/showed.
+        val times = com.kennyb1201.kbstream.data.sync.IptvSelectionSync
+            .readTimes(prefs, KEY_HIDDEN_CHANNEL_IDS)
+            .toMutableMap()
+        val now = System.currentTimeMillis()
+        ((before - after) + (after - before)).forEach { touched -> times[touched] = now }
+        prefs.edit()
+            .putStringSet(KEY_HIDDEN_CHANNEL_IDS, after)
+            .putString(
+                com.kennyb1201.kbstream.data.sync.IptvSelectionSync.metaKey(KEY_HIDDEN_CHANNEL_IDS),
+                com.kennyb1201.kbstream.data.sync.IptvSelectionSync.encodeTimes(times)
+            )
+            .apply()
         // Sync push: hiding channels must cross devices immediately instead
         // of riding the next unrelated iptv_config flush.
         val appCtx = app.applicationContext

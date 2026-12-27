@@ -118,7 +118,10 @@ import com.kennyb1201.kbstream.data.iptv.IptvPlaylist
 import com.kennyb1201.kbstream.data.iptv.IptvUndoRules
 import com.kennyb1201.kbstream.data.iptv.IptvReminderStore
 import com.kennyb1201.kbstream.data.iptv.KidsLiveTvFilter
+import com.kennyb1201.kbstream.data.iptv.IptvGroupIdentity
 import com.kennyb1201.kbstream.data.iptv.LiveChannelZapRegistry
+import com.kennyb1201.kbstream.data.sync.IptvGroupOrderSync
+import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.kennyb1201.kbstream.data.iptv.PendingChannelTune
 import com.kennyb1201.kbstream.data.iptv.epgProgramChannelKey
 import com.kennyb1201.kbstream.data.iptv.db.EpgProgramRow
@@ -382,6 +385,8 @@ fun GuideScreen(
     val allGroupLabel = stringResource(R.string.guide_group_all)
     val recentGroupLabel = stringResource(R.string.guide_group_recent)
     val favoritesGroupLabel = stringResource(R.string.guide_group_favorites)
+    // Batch D4: copy debt to Batch E; reuse an existing key until then.
+    val ungroupedGroupLabel = stringResource(R.string.guide_channels)
     if (!guideSetupLocked) {
         suggestedEpgUrl?.let { url ->
             HeaderEpgTrustDialog(
@@ -399,23 +404,46 @@ fun GuideScreen(
     }
     
     var hiddenGroups by remember(activeProfileId) {
-        mutableStateOf(guidePreferences.getStringSet("hidden_groups", emptySet())?.toSet().orEmpty())
+        mutableStateOf(
+            IptvGroupIdentity.canonicalSet(
+                guidePreferences.getStringSet("hidden_groups", emptySet()).orEmpty()
+            )
+        )
     }
 
     /**
-     * The saved group order (F2k-g): a JSON array of playlist group labels,
-     * device-local and sync-excluded, applied by [applyGroupOrder] to the very
-     * `groups` list both views read. It reorders playlist groups only; All,
-     * Recent and Favorites are pinned.
+     * The saved group order (F2k-g + Batch D5 sync): per-group newest-wins
+     * state with tombstones, applied by [applyGroupOrder] to the very `groups`
+     * list both views read. It reorders playlist groups only; All, Recent and
+     * Favorites are pinned.
      */
     var groupOrder by remember(activeProfileId) {
-        mutableStateOf(decodeGroupOrder(guidePreferences.getString("group_order", null)))
+        mutableStateOf(
+            IptvGroupOrderSync.decode(
+                guidePreferences.getString(IptvGroupOrderSync.STATE_KEY, null)
+            )?.let(IptvGroupOrderSync::applyOrder)
+                ?: decodeGroupOrder(guidePreferences.getString("group_order", null))
+        )
     }
 
     fun saveGroupOrder(next: List<String>) {
         if (next == groupOrder) return
         groupOrder = next
-        guidePreferences.edit().putString("group_order", encodeGroupOrder(next)).apply()
+        val previousState = IptvGroupOrderSync.readState(guidePreferences)
+        val nextState = IptvGroupOrderSync.fromOrder(
+            next,
+            System.currentTimeMillis(),
+            previousState
+        )
+        guidePreferences.edit()
+            .putString("group_order", encodeGroupOrder(next))
+            .putString(IptvGroupOrderSync.STATE_KEY, IptvGroupOrderSync.encode(nextState))
+            .apply()
+        SupabaseSync.enqueuePrefs(
+            appContext,
+            com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder.KEY_IPTV,
+            com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder.buildIptv(appContext)
+        )
     }
 
     /**
@@ -547,12 +575,20 @@ fun GuideScreen(
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             when (key) {
                 "hidden_groups" -> main.post {
-                    hiddenGroups = guidePreferences
-                        .getStringSet("hidden_groups", emptySet())?.toSet().orEmpty()
+                    hiddenGroups = IptvGroupIdentity.canonicalSet(
+                        guidePreferences
+                            .getStringSet("hidden_groups", emptySet())?.toSet().orEmpty()
+                    )
                 }
                 "favorites" -> main.post {
                     favorites = guidePreferences
                         .getStringSet("favorites", emptySet())?.toSet().orEmpty()
+                }
+                IptvGroupOrderSync.STATE_KEY, "group_order" -> main.post {
+                    groupOrder = IptvGroupOrderSync.decode(
+                        guidePreferences.getString(IptvGroupOrderSync.STATE_KEY, null)
+                    )?.let(IptvGroupOrderSync::applyOrder)
+                        ?: decodeGroupOrder(guidePreferences.getString("group_order", null))
                 }
             }
         }
@@ -799,17 +835,24 @@ fun GuideScreen(
     fun favoriteKey(item: IptvChannelWithEpg): String = channelKey(item)
     fun saveSet(key: String, values: Set<String>) {
         val before = guidePreferences.getStringSet(key, emptySet()).orEmpty().toSet()
-        guidePreferences.edit().putStringSet(key, values).apply()
-        com.kennyb1201.kbstream.data.sync.IptvSelectionSync.recordEdit(
-            guidePreferences,
-            key,
-            before,
-            values
-        )
+        // Batch D2: one prefs write (set + per-item timestamps together) and
+        // one sync enqueue, however many groups/channels the edit touched.
+        val times = com.kennyb1201.kbstream.data.sync.IptvSelectionSync
+            .readTimes(guidePreferences, key)
+            .toMutableMap()
+        val now = System.currentTimeMillis()
+        ((before - values) + (values - before)).forEach { touched -> times[touched] = now }
+        guidePreferences.edit()
+            .putStringSet(key, values)
+            .putString(
+                com.kennyb1201.kbstream.data.sync.IptvSelectionSync.metaKey(key),
+                com.kennyb1201.kbstream.data.sync.IptvSelectionSync.encodeTimes(times)
+            )
+            .apply()
         // Sync push: favorites and hidden groups must cross devices. Only
         // these two ride saveSet (recents write directly), so enqueue the
         // fresh IPTV payload — a no-op outbox entry when signed out.
-        com.kennyb1201.kbstream.data.sync.SupabaseSync.enqueuePrefs(
+        SupabaseSync.enqueuePrefs(
             appContext,
             com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder.KEY_IPTV,
             com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder.buildIptv(appContext)
@@ -849,11 +892,12 @@ fun GuideScreen(
     }
 
     val unhiddenChannels = remember(visibleChannels, hiddenGroups) {
-    visibleChannels.filter { item ->
-        val group = item.channel.groupTitle?.trim().orEmpty()
-        group !in hiddenGroups
+        visibleChannels.filter { item ->
+            // Batch D4: hidden groups are keyed by canonical identity, so
+            // hiding Sports also hides SPORTS and vice versa.
+            IptvGroupIdentity.identity(item.channel.groupTitle) !in hiddenGroups
+        }
     }
-}
     val hiddenChannelIds by viewModel.hiddenChannelIds.collectAsStateWithLifecycle()
 
     // A2: hidden-state undo (bulk hide, Hide All, Show All), with the same
@@ -895,8 +939,14 @@ fun GuideScreen(
     }
 
     /** The visible channels of one group, exactly as the list below renders them. */
-    fun groupChannels(label: String): List<IptvChannelWithEpg> =
-        channelsByGroup[label].orEmpty()
+    fun groupChannels(label: String): List<IptvChannelWithEpg> = when {
+        IptvGroupIdentity.identity(label) == IptvGroupIdentity.ALL_IDENTITY ->
+            channelsByGroup[GRID_GROUP_ALL].orEmpty()
+        else -> channelsByGroup[label]
+            ?: channelsByGroup.entries.firstOrNull {
+                IptvGroupIdentity.identity(it.key) == IptvGroupIdentity.identity(label)
+            }?.value.orEmpty()
+    }
 
     val groupCounts = remember(channelsByGroup) {
         channelsByGroup.mapValues { it.value.size }
@@ -922,8 +972,8 @@ fun GuideScreen(
     // A5: every playlist group title, hidden ones included. Pruning and moves
     // use this full list so hiding a group never erases its saved place.
     val playlistGroupsAll = remember(playlist) {
-        playlistGroupLabels(
-            playlist?.channels.orEmpty().mapNotNull { it.groupTitle }
+        playlistGroupLabelsWithUngrouped(
+            playlist?.channels.orEmpty().map { it.groupTitle }
         )
     }
 
@@ -940,7 +990,7 @@ fun GuideScreen(
     // current playlist so counts stay honest and sync stops carrying ghosts.
     LaunchedEffect(playlist, hiddenGroups, favorites, recentChannelKeys) {
         val current = playlist ?: return@LaunchedEffect
-        val liveGroups = current.channels.mapNotNull { it.groupTitle?.trim()?.takeIf(String::isNotEmpty) }
+        val liveGroups = current.channels.map { it.groupTitle.orEmpty() }
         val prunedHidden = GuideMembershipRules.pruneGroupLabels(hiddenGroups, liveGroups)
         if (prunedHidden != hiddenGroups) {
             hiddenGroups = prunedHidden
@@ -966,9 +1016,11 @@ fun GuideScreen(
         orderedPlaylistGroupLabels(playlistGroupsAll, groupOrder)
 
     fun moveGroup(label: String, direction: Int) {
-        if (label in GRID_PINNED_GROUPS) return
+        if (IptvGroupIdentity.isPinned(label)) return
         val ordered = orderedPlaylistGroups()
-        val index = ordered.indexOf(label)
+        val index = ordered.indexOfFirst {
+            IptvGroupIdentity.identity(it) == IptvGroupIdentity.identity(label)
+        }
         if (index < 0) return
         saveGroupOrder(moveGroupOrder(ordered, index, direction))
     }
@@ -986,6 +1038,14 @@ fun GuideScreen(
             if (overlayMode) overlayInitialGroup
             else savedGroup?.takeIf { it.isNotBlank() } ?: "All"
         )
+    }
+    // Batch D4: a saved group spelled with different case/whitespace lands on
+    // the first-seen chip for the same identity.
+    LaunchedEffect(groups) {
+        val match = groups.firstOrNull {
+            IptvGroupIdentity.identity(it) == IptvGroupIdentity.identity(selectedGroup)
+        }
+        if (match != null && match != selectedGroup) selectedGroup = match
     }
 
     val groupedChannels = remember(unhiddenChannels, selectedGroup, favorites, recentChannelKeys) {
@@ -2021,7 +2081,7 @@ LaunchedEffect(channelListState, groupedChannelIds) {
         when (confirm) {
             is GuideSetupConfirm.HideGroup -> {
                 rememberHiddenUndo()
-                hiddenGroups = hiddenGroups + confirm.group
+                hiddenGroups = hiddenGroups + IptvGroupIdentity.identity(confirm.group)
                 saveSet("hidden_groups", hiddenGroups)
             }
         }
@@ -2119,7 +2179,8 @@ LaunchedEffect(channelListState, groupedChannelIds) {
                                 selectedGroup,
                                 allGroupLabel,
                                 recentGroupLabel,
-                                favoritesGroupLabel
+                                favoritesGroupLabel,
+                                ungroupedGroupLabel
                             )
                         } else {
                             playlist?.name?.ifBlank { "IPTV" } ?: "IPTV"
@@ -2264,7 +2325,8 @@ LaunchedEffect(channelListState, groupedChannelIds) {
                                                 selectedGroup,
                                                 allGroupLabel,
                                                 recentGroupLabel,
-                                                favoritesGroupLabel
+                                                favoritesGroupLabel,
+                                                ungroupedGroupLabel
                                             )
                                         )
                                     },
@@ -2317,7 +2379,8 @@ LaunchedEffect(channelListState, groupedChannelIds) {
                                     label,
                                     allGroupLabel,
                                     recentGroupLabel,
-                                    favoritesGroupLabel
+                                    favoritesGroupLabel,
+                                    ungroupedGroupLabel
                                 )
                             },
                             selectedGroup = selectedGroup,
@@ -2340,6 +2403,7 @@ LaunchedEffect(channelListState, groupedChannelIds) {
                             previewEnabled = gridPreviewEnabled && !overlayMode,
                             previewChannel = gridPreviewChannel,
                             previewMuted = gridPreviewMuted,
+                            previewExplicit = previewChannelOverrideKey != null,
                             onPreviewChannel = { item ->
                                 if (!overlayMode && gridPreviewEnabled) {
                                     val key = channelKey(item)
@@ -2453,7 +2517,8 @@ LaunchedEffect(channelListState, groupedChannelIds) {
                 group,
                 allGroupLabel,
                 recentGroupLabel,
-                favoritesGroupLabel
+                favoritesGroupLabel,
+                ungroupedGroupLabel
             ),
             selected = group == selectedGroup,
             onClick = { selectedGroup = group },
@@ -3004,16 +3069,16 @@ Spacer(modifier = Modifier.height(14.dp))
                         onDismiss = { showHiddenManager = false },
                         onHideGroup = { group ->
                             rememberHiddenUndo()
-                            hiddenGroups = hiddenGroups + group
+                            hiddenGroups = hiddenGroups + IptvGroupIdentity.identity(group)
                             saveSet("hidden_groups", hiddenGroups)
                         },
                         onUnhideGroup = { group ->
-                            hiddenGroups = hiddenGroups - group
+                            hiddenGroups = hiddenGroups - IptvGroupIdentity.identity(group)
                             saveSet("hidden_groups", hiddenGroups)
                         },
                         onHideAllGroups = { groups ->
                             rememberHiddenUndo()
-                            hiddenGroups = groups
+                            hiddenGroups = IptvGroupIdentity.canonicalSet(groups)
                             saveSet("hidden_groups", hiddenGroups)
                         },
                         onShowAllGroups = {
@@ -4817,6 +4882,10 @@ private fun ChannelLogo(
     modifier: Modifier = Modifier
 ) {
     val logoUrl = item.channel.logoUrl ?: item.epgChannel?.iconUrl
+    val safeLogoUrl = com.kennyb1201.kbstream.data.iptv.IptvUrlPolicy.autoFetchUrl(
+        logoUrl,
+        com.kennyb1201.kbstream.data.iptv.IptvUrlPolicy.Kind.LOGO
+    )
 
     Box(
         modifier = modifier
@@ -4826,9 +4895,9 @@ private fun ChannelLogo(
             .background(KBVoid.copy(alpha = 0.6f)),
         contentAlignment = Alignment.Center
     ) {
-        if (!logoUrl.isNullOrBlank()) {
+        if (!safeLogoUrl.isNullOrBlank()) {
             AsyncImage(
-                model = rememberLogoRequest(LocalContext.current, logoUrl, 48f, 48f),
+                model = rememberLogoRequest(LocalContext.current, safeLogoUrl, 48f, 48f),
                 contentDescription = item.channel.displayName,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
@@ -5690,6 +5759,11 @@ internal fun ChannelSearchDialogPanel(
                         key = { _, item -> channelKey(item) }
                     ) { index, item ->
                         val logoUrl = item.channel.logoUrl ?: item.epgChannel?.iconUrl
+                        val safeLogoUrl = com.kennyb1201.kbstream.data.iptv.IptvUrlPolicy
+                            .autoFetchUrl(
+                                logoUrl,
+                                com.kennyb1201.kbstream.data.iptv.IptvUrlPolicy.Kind.LOGO
+                            )
                         KBCard(
                             onClick = { onPlay(item) },
                             modifier = Modifier
@@ -5708,9 +5782,9 @@ internal fun ChannelSearchDialogPanel(
                                     .fillMaxWidth()
                                     .padding(horizontal = 14.dp, vertical = 8.dp)
                             ) {
-                                if (!logoUrl.isNullOrBlank()) {
+                                if (!safeLogoUrl.isNullOrBlank()) {
                                     AsyncImage(
-                                        model = rememberLogoRequest(LocalContext.current, logoUrl, 44f, 30f),
+                                        model = rememberLogoRequest(LocalContext.current, safeLogoUrl, 44f, 30f),
                                         contentDescription = item.channel.displayName,
                                         contentScale = ContentScale.Fit,
                                         modifier = Modifier.size(width = 44.dp, height = 30.dp)
@@ -5946,9 +6020,10 @@ private fun HiddenItemsDialog(
     onUnhideAll: () -> Unit
 ) {
     val allGroups = remember(playlist) {
-        // C6: encounter order = playlist/sidebar order, never alphabetical.
-        playlistGroupLabels(
-            playlist?.channels.orEmpty().mapNotNull { it.groupTitle }
+        // C6 + D4: encounter order = playlist/sidebar order, never
+        // alphabetical, including the Ungrouped chip for blank groups.
+        playlistGroupLabelsWithUngrouped(
+            playlist?.channels.orEmpty().map { it.groupTitle }
         )
     }
     val hiddenChannelItems = remember(playlist, hiddenChannels) {
@@ -5969,11 +6044,25 @@ private fun HiddenItemsDialog(
     var selectedTab by remember { mutableStateOf(HiddenItemsTab.GROUPS) }
     // A2: every hide / bulk action in this manager asks first.
     var dialogConfirm by remember { mutableStateOf<HiddenDialogConfirm?>(null) }
+    val managerAllLabel = stringResource(R.string.guide_group_all)
+    val managerRecentLabel = stringResource(R.string.guide_group_recent)
+    val managerFavoritesLabel = stringResource(R.string.guide_group_favorites)
+    // Copy debt to Batch E until guide_group_ungrouped.
+    val managerUngroupedLabel = stringResource(R.string.guide_channels)
 
     dialogConfirm?.let { pending ->
         when (pending) {
             is HiddenDialogConfirm.HideGroup -> GuideConfirmDialog(
-                title = stringResource(R.string.guide_hide_group_title, pending.group),
+                title = stringResource(
+                    R.string.guide_hide_group_title,
+                    guideGroupDisplayLabel(
+                        pending.group,
+                        managerAllLabel,
+                        managerRecentLabel,
+                        managerFavoritesLabel,
+                        managerUngroupedLabel
+                    )
+                ),
                 body = stringResource(R.string.guide_removes_every_channel_in_this_group_from),
                 confirmLabel = stringResource(R.string.guide_hide),
                 onConfirm = {
@@ -6071,6 +6160,15 @@ private fun HiddenItemsDialog(
                     groupOrder = groupOrder,
                     hiddenGroups = hiddenGroups,
                     groupCounts = groupCounts,
+                    groupLabel = { label ->
+                        guideGroupDisplayLabel(
+                            label,
+                            managerAllLabel,
+                            managerRecentLabel,
+                            managerFavoritesLabel,
+                            managerUngroupedLabel
+                        )
+                    },
                     onHideGroup = { group ->
                         dialogConfirm = HiddenDialogConfirm.HideGroup(group)
                     },
@@ -6161,6 +6259,7 @@ private fun HiddenGroupsTab(
     groupOrder: List<String>,
     hiddenGroups: Set<String>,
     groupCounts: Map<String, Int> = emptyMap(),
+    groupLabel: (String) -> String = { it },
     onHideGroup: (String) -> Unit,
     onUnhideGroup: (String) -> Unit,
     onHideAllGroups: (Set<String>) -> Unit,
@@ -6184,7 +6283,25 @@ private fun HiddenGroupsTab(
         )
     }
     val reorderableCount = managerRows.count { it.reorderable }
+    val reorderIndexByIdentity = remember(managerRows) {
+        managerRows.filter { it.reorderable }
+            .mapIndexed { index, row -> IptvGroupIdentity.identity(row.label) to index }
+            .toMap()
+    }
+    var query by remember { mutableStateOf("") }
+    val filteredRows = remember(managerRows, query) {
+        filterGroupManagerRows(managerRows, query, groupLabel)
+    }
     Column(modifier = Modifier.fillMaxSize()) {
+        KBTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = stringResource(R.string.search_field_label),
+            modifier = Modifier.fillMaxWidth(),
+            openKeyboardOnFocus = false,
+            keepFocusOnDone = true
+        )
+        Spacer(modifier = Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             KBCard(onClick = { onHideAllGroups(allGroups.toSet()) }) {
                 Text(
@@ -6215,18 +6332,25 @@ private fun HiddenGroupsTab(
                 icon = KB_STATUS_ICON_EMPTY,
                 modifier = Modifier.weight(1f).fillMaxWidth()
             )
+        } else if (filteredRows.isEmpty()) {
+            Text(
+                text = stringResource(R.string.guide_no_channels_or_programs_match),
+                color = KBTextLo,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(vertical = 12.dp)
+            )
         } else {
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = 10.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth().focusGroup()
             ) {
-                itemsIndexed(managerRows, key = { _, row -> "group-${row.label}" }) { index, row ->
+                itemsIndexed(filteredRows, key = { _, row -> "group-${row.label}" }) { _, row ->
                     val group = row.label
-                    val isHidden = group in hiddenGroups
-                    val reorderIndex = managerRows.take(index).count { it.reorderable }
+                    val isHidden = IptvGroupIdentity.identity(group) in hiddenGroups
+                    val reorderIndex = reorderIndexByIdentity[IptvGroupIdentity.identity(group)] ?: 0
                     HiddenManagerRow(
-                        title = group,
+                        title = groupLabel(group),
                         subtitle = (if (isHidden) stringResource(R.string.guide_hidden_from_guide) else stringResource(R.string.guide_shown_in_guide)) +
                             " · " + stringResource(R.string.guide_n_channels, row.channelCount),
                         actionLabel = if (isHidden) stringResource(R.string.settings_show) else stringResource(R.string.guide_hide),
@@ -6253,33 +6377,63 @@ private fun HiddenChannelsTab(
     channelKey: (IptvChannelWithEpg) -> String,
     onUnhideChannel: (String) -> Unit
 ) {
-    if (hiddenChannelItems.isEmpty()) {
-        KBStatusMessage(
-            title = stringResource(R.string.guide_no_hidden_channels),
-            message = stringResource(R.string.guide_individually_hidden_channels_will_appear_here),
-            icon = KB_STATUS_ICON_EMPTY,
-            modifier = Modifier.fillMaxSize()
+    var query by remember { mutableStateOf("") }
+    val filteredItems = remember(hiddenChannelItems, query) {
+        filterManagerItems(
+            hiddenChannelItems,
+            query,
+            { it.channel.displayName },
+            { it.channel.name },
+            { it.channel.groupTitle },
+            { it.channel.tvgChno }
         )
-    } else {
-        LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(bottom = 10.dp),
-            modifier = Modifier.fillMaxSize().focusGroup()
-        ) {
-            itemsIndexed(
-                hiddenChannelItems,
-                // The channel key is the row's identity (it is what UNHIDE
-                // acts on); appending the list position made the key change
-                // whenever unhiding a row shifted the ones below it, so
-                // Compose discarded their state instead of moving it.
-                key = { _, item -> channelKey(item) }
-            ) { _, item ->
-                HiddenManagerRow(
-                    title = item.channel.displayName,
-                    subtitle = item.channel.groupTitle?.trim()?.takeIf { it.isNotBlank() } ?: "Channel",
-                    actionLabel = stringResource(R.string.guide_unhide),
-                    onAction = { onUnhideChannel(channelKey(item)) }
-                )
+    }
+    Column(modifier = Modifier.fillMaxSize()) {
+        KBTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = stringResource(R.string.search_field_label),
+            modifier = Modifier.fillMaxWidth(),
+            openKeyboardOnFocus = false,
+            keepFocusOnDone = true
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        if (hiddenChannelItems.isEmpty()) {
+            KBStatusMessage(
+                title = stringResource(R.string.guide_no_hidden_channels),
+                message = stringResource(R.string.guide_individually_hidden_channels_will_appear_here),
+                icon = KB_STATUS_ICON_EMPTY,
+                modifier = Modifier.weight(1f).fillMaxWidth()
+            )
+        } else if (filteredItems.isEmpty()) {
+            Text(
+                text = stringResource(R.string.guide_no_channels_or_programs_match),
+                color = KBTextLo,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(vertical = 12.dp)
+            )
+        } else {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 10.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth().focusGroup()
+            ) {
+                itemsIndexed(
+                    filteredItems,
+                    // The channel key is the row's identity (it is what UNHIDE
+                    // acts on); appending the list position made the key change
+                    // whenever unhiding a row shifted the ones below it, so
+                    // Compose discarded their state instead of moving it.
+                    key = { _, item -> channelKey(item) }
+                ) { _, item ->
+                    HiddenManagerRow(
+                        title = item.channel.displayName,
+                        subtitle = item.channel.groupTitle?.trim()?.takeIf { it.isNotBlank() }
+                            ?: stringResource(R.string.guide_channels),
+                        actionLabel = stringResource(R.string.guide_unhide),
+                        onAction = { onUnhideChannel(channelKey(item)) }
+                    )
+                }
             }
         }
     }
@@ -6311,7 +6465,9 @@ private fun HiddenManagerRow(
                 text = title,
                 color = KBTextHi,
                 style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
+                // Batch D3: two lines so long, similar group/channel names
+                // stay distinguishable instead of clipping to the same prefix.
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             Text(

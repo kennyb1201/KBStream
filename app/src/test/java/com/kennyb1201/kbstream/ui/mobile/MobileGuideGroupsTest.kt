@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.ui.mobile
 
 import com.kennyb1201.kbstream.data.iptv.IptvChannel
 import com.kennyb1201.kbstream.data.iptv.IptvChannelWithEpg
+import com.kennyb1201.kbstream.data.iptv.IptvGroupIdentity
 import com.kennyb1201.kbstream.ui.iptv.GuideViewMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -68,7 +69,7 @@ class MobileGuideGroupsTest {
     }
 
     @Test
-    fun `a group title is never listed twice and blank titles are skipped`() {
+    fun `a group title is never listed twice and blank titles become one Ungrouped chip`() {
         val channels = listOf(
             channel("1", "A", "News"),
             channel("2", "B", "  News  "),
@@ -76,8 +77,12 @@ class MobileGuideGroupsTest {
             channel("4", "D", null)
         )
         assertEquals(
-            listOf("All", "News"),
+            listOf("All", "News", "Ungrouped"),
             guideGroupLabels(channels, emptySet(), emptyList())
+        )
+        assertEquals(
+            listOf(channels[2], channels[3]),
+            guideGroupChannels(channels, "Ungrouped", emptySet(), emptyList())
         )
     }
 
@@ -185,6 +190,31 @@ class MobileGuideGroupsTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun `case-folded group variants are one chip and hiding it hides both`() {
+        val channels = listOf(
+            channel("1", "Sports", "Sports"),
+            channel("2", "Sports 2", "SPORTS"),
+            channel("3", "News", "News"),
+            channel("4", "Blank", "   ")
+        )
+        assertEquals(
+            listOf("All", "Sports", "News", "Ungrouped"),
+            guideGroupLabels(channels, emptySet(), emptyList())
+        )
+        assertEquals(
+            listOf(channels[0], channels[1]),
+            guideGroupChannels(channels, "SPORTS", emptySet(), emptyList())
+        )
+        val hidden = IptvGroupIdentity.canonicalSet(listOf("Sports"))
+        assertEquals(
+            listOf("3", "4"),
+            channels.filter {
+                IptvGroupIdentity.identity(it.channel.groupTitle) !in hidden
+            }.map { it.channel.id }
+        )
     }
 
     @Test

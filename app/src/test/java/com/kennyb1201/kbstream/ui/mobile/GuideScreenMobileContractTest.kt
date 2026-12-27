@@ -212,11 +212,25 @@ class GuideScreenMobileContractTest {
                 mobile.contains("setHiddenGroups(")
         )
         assertTrue(
-            // Spec audit 2026-11-18, Live TV M3: SHOW ALL restores the hidden
-            // CHANNELS too, which is what the TV's same label does.
-            "SHOW ALL must clear hidden channels as well as hidden groups",
-            mobile.contains("setHiddenGroups(emptySet())") &&
+            // Batch D2: phone Show All in the groups dialog clears hidden
+            // groups only; hidden channels keep their own dialog's Unhide All.
+            "groups-dialog SHOW ALL clears hidden groups",
+            mobile.contains("setHiddenGroups(emptySet())")
+        )
+        assertTrue(
+            "hidden channels dialog still restores hidden channels",
+            mobile.contains("MobileHiddenChannelsDialog(") &&
                 mobile.contains("viewModel.unhideAllChannels()")
+        )
+        val groupsDialog = mobile.substringAfter("if (showGroups) {")
+            .substringBefore("if (showHidden) {")
+        assertFalse(
+            "groups-dialog Show All must not clear hidden channels",
+            groupsDialog.contains("unhideAllChannels")
+        )
+        assertTrue(
+            "groups-dialog Show All clears the hidden-group set",
+            groupsDialog.contains("setHiddenGroups(emptySet())")
         )
 
         // EPG program search, not just channel names.

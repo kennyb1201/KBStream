@@ -13,6 +13,7 @@ import coil3.decode.DataSource
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowRgb565
+import com.kennyb1201.kbstream.data.iptv.IptvUrlPolicy
 import com.kennyb1201.kbstream.data.memory.MemoryPressure
 import com.kennyb1201.kbstream.data.reporting.ImageLoadTrace
 import java.util.concurrent.ConcurrentHashMap
@@ -111,6 +112,9 @@ internal object ArtWarm {
         coroutineScope {
             urls.asSequence()
                 .filter { it.isNotBlank() }
+                // Batch D1: focus prefetch never requests private/LAN or
+                // non-HTTP(S) art; the visible cell paints its placeholder.
+                .filter { IptvUrlPolicy.allowsAutoFetch(it, IptvUrlPolicy.Kind.LOGO) }
                 .distinct()
                 .map { url ->
                     async { warmOne(app, url, widthPx, heightPx, allowRgb565) }

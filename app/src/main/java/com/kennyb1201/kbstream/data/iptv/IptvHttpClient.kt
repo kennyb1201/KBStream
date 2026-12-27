@@ -26,6 +26,9 @@ object IptvHttpClient {
     /** The status a guide server answers when the stored validators still hold. */
     private const val HTTP_NOT_MODIFIED = 304
 
+    /** Manual redirect cap, matching the add-on manifest fetcher's bound. */
+    private const val MAX_REDIRECT_HOPS = 10
+
     /**
      * Xumo JSON pages are materialized whole, so this is their actual memory
      * denominator: a single page cap, not a guide/playlist total-byte ceiling.
@@ -113,13 +116,39 @@ object IptvHttpClient {
             writeTimeout(180, TimeUnit.SECONDS)
             callTimeout(CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             retryOnConnectionFailure(true)
+            // Batch D1: redirects are followed here so https->http can be
+            // refused before a single request goes over cleartext.
+            followRedirects(false)
+            followSslRedirects(false)
             addInterceptor { chain ->
-                val request = chain.request().newBuilder()
+                var request = chain.request().newBuilder()
                     .header("User-Agent", "VLC/3.0.20 LibVLC/3.0.20")
                     .header("Accept", "*/*")
                     .header("Accept-Language", "en-US,en;q=0.9")
                     .build()
-                chain.proceed(request)
+                var hops = 0
+                var response = chain.proceed(request)
+                while (response.code in 300..399) {
+                    val location = response.header("Location")
+                    if (location.isNullOrBlank()) break
+                    val target = request.url.resolve(location)
+                        ?: run {
+                            response.close()
+                            throw java.io.IOException("IPTV redirect without a valid target")
+                        }
+                    if (IptvUrlPolicy.isDowngrade(request.url.toString(), target.toString())) {
+                        response.close()
+                        throw IptvDowngradeRedirectException(target.toString())
+                    }
+                    response.close()
+                    hops++
+                    if (hops > MAX_REDIRECT_HOPS) {
+                        throw java.io.IOException("too many IPTV redirects")
+                    }
+                    request = request.newBuilder().url(target).build()
+                    response = chain.proceed(request)
+                }
+                response
             }
         }
     }
@@ -361,8 +390,8 @@ internal class ByteCountingInputStream(
         var current: Throwable? = error
         var depth = 0
         while (current != null && depth < 8) {
-            if (
-                current is PermanentHttpException ||
+                        if (current is PermanentHttpException ||
+                current is IptvDowngradeRedirectException ||
                 current is GuideStorageException ||
                 current is GuideImportLimitException ||
                 current is XumoPartialWalkException ||
