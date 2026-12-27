@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -299,7 +300,7 @@ fun CollectionScreen(
     val browseReturnKey = remember(collectionId) {
         collectionBrowseScreenKey(collectionId)
     }
-    val rowState = rememberLazyListState()
+    val rowState = remember(collectionId) { LazyListState() }
     // Every film's own requester, published under the key this rail lands by: a
     // glide stops with no card focused at all, so the release has to be able to
     // name the film the row came to rest on.
@@ -322,6 +323,18 @@ fun CollectionScreen(
      * pressed something that happened to grab focus.
      */
     val firstPartFocusRequester = remember { FocusRequester() }
+    val headerFocusRequester = remember { FocusRequester() }
+
+    fun armPartMenuSuccessor() {
+        val part = menuPart ?: return
+        val index = parts.indexOfFirst { it.id == part.id }
+        if (index < 0) return
+        val successor = parts.getOrNull(index + 1) ?: parts.getOrNull(index - 1)
+        val requester = successor?.let {
+            cardFocusRequesters["collection_part:${it.id}"]
+        } ?: headerFocusRequester
+        lastPartFocusRequester = requester
+    }
 
     // Whether this visit has spent its opening landing on the films (see the
     // effect below the return record's). Kept here because the return path sets
@@ -479,7 +492,8 @@ fun CollectionScreen(
                     ),
                     partCount = detail?.parts?.size,
                     hideWatched = hideWatched,
-                    onToggleHideWatched = { viewModel.toggleHideWatched() }
+                    onToggleHideWatched = { viewModel.toggleHideWatched() },
+                    chipFocusRequester = headerFocusRequester
                 )
             }
 
@@ -727,7 +741,9 @@ fun CollectionScreen(
                                         ),
                                 onClick = tileClick,
                                 onLongClick = tileLongClick,
-                                modifier = tileModifier
+                                modifier = tileModifier,
+                                onMarkWatched = { viewModel.markAsWatched(part.id) },
+                                onMarkUnwatched = { viewModel.markUnwatched(part.id) }
                             )
                         }
                     }
@@ -757,6 +773,68 @@ fun CollectionScreen(
                 // as watched.
                 } == true ||
                     viewModel.watchedKey("tmdb:${part.id}", "movie") in watchedKeys
+            val isPartiallyWatched = !isWatched && (
+                resolvedIds[
+                    viewModel.lookupKey(part.id, "movie")
+                ]?.let { imdbId ->
+                    viewModel.watchedKey(imdbId, "movie") in partialWatchedKeys
+                } == true ||
+                    viewModel.watchedKey("tmdb:${part.id}", "movie") in partialWatchedKeys
+                )
+            val watchedActions = if (isPartiallyWatched) {
+                listOf(
+                    PosterContextAction(
+                        label = stringResource(R.string.detail_mark_as_watched),
+                        description = stringResource(R.string.app_show_this_movie_as_watched)
+                    ) {
+                        val selected = part
+                        if (hideWatched) armPartMenuSuccessor()
+                        val targetRequester = lastPartFocusRequester
+                        menuPart = null
+                        viewModel.markAsWatched(selected.id)
+                        handFocusBack(targetRequester)
+                    },
+                    PosterContextAction(
+                        label = stringResource(R.string.detail_mark_as_unwatched),
+                        description = stringResource(R.string.app_clear_watched_status_on_this_device_and)
+                    ) {
+                        val selected = part
+                        val targetRequester = lastPartFocusRequester
+                        menuPart = null
+                        viewModel.markUnwatched(selected.id)
+                        handFocusBack(targetRequester)
+                    }
+                )
+            } else {
+                listOf(
+                    PosterContextAction(
+                        label = if (isWatched) {
+                            stringResource(R.string.detail_mark_as_unwatched)
+                        } else {
+                            stringResource(R.string.detail_mark_as_watched)
+                        },
+                        description = if (isWatched) {
+                            stringResource(R.string.app_clear_watched_status_on_this_device_and)
+                        } else {
+                            stringResource(R.string.app_show_this_movie_as_watched)
+                        }
+                    ) {
+                        val selected = part
+                        if (isWatched) {
+                            val targetRequester = lastPartFocusRequester
+                            menuPart = null
+                            viewModel.markUnwatched(selected.id)
+                            handFocusBack(targetRequester)
+                        } else {
+                            if (hideWatched) armPartMenuSuccessor()
+                            val targetRequester = lastPartFocusRequester
+                            menuPart = null
+                            viewModel.markAsWatched(selected.id)
+                            handFocusBack(targetRequester)
+                        }
+                    }
+                )
+            }
 
             PosterContextMenu(
                 title = part.title
@@ -831,30 +909,10 @@ fun CollectionScreen(
                             viewModel.lookupKey(part.id, "movie")
                         ],
                         titleName = part.title ?: part.name,
-                        onDismissFirst = { menuPart = null }
-                    ),
-                    PosterContextAction(
-                        label = if (isWatched) {
-                            stringResource(R.string.detail_mark_as_unwatched)
-                        } else {
-                            stringResource(R.string.detail_mark_as_watched)
-                        },
-                        description = if (isWatched) {
-                            stringResource(R.string.app_clear_watched_status_on_this_device_and)
-                        } else {
-                            stringResource(R.string.app_show_this_movie_as_watched)
-                        }
-                    ) {
-                        val selected = part
-                        menuPart = null
-                        if (isWatched) {
-                            viewModel.markUnwatched(selected.id)
-                        } else {
-                            viewModel.markAsWatched(selected.id)
-                        }
-                        handFocusBack(lastPartFocusRequester)
-                    }
-                ),
+                        onDismissFirst = { dismissPartMenu() }
+                    )
+                ) + watchedActions,
+                onBeforeHide = { armPartMenuSuccessor() },
                 onDismiss = {
                     dismissPartMenu()
                 }
@@ -897,7 +955,8 @@ private fun CollectionHeader(
     backdropUrl: String?,
     partCount: Int?,
     hideWatched: Boolean,
-    onToggleHideWatched: () -> Unit
+    onToggleHideWatched: () -> Unit,
+    chipFocusRequester: FocusRequester? = null
 ) {
     val context = LocalContext.current
     // ONE resolution per collection open, shared by the two draws below.
@@ -1052,7 +1111,15 @@ private fun CollectionHeader(
                     label = if (hideWatched) stringResource(R.string.library_watched_hidden) else stringResource(R.string.library_unwatched),
                     selected = hideWatched,
                     onClick = onToggleHideWatched,
-                    modifier = Modifier.padding(top = 14.dp)
+                    modifier = Modifier
+                        .padding(top = 14.dp)
+                        .then(
+                            if (chipFocusRequester != null) {
+                                Modifier.focusRequester(chipFocusRequester)
+                            } else {
+                                Modifier
+                            }
+                        )
                 )
             }
         }
@@ -1077,7 +1144,9 @@ private fun CollectionPosterTile(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
-    isPartiallyWatched: Boolean = false
+    isPartiallyWatched: Boolean = false,
+    onMarkWatched: (() -> Unit)? = null,
+    onMarkUnwatched: (() -> Unit)? = null
 ) {
     val posterSize = rememberPosterSize()
     // Landscape tiles are wider than the poster they replace, so the tile's own
@@ -1098,7 +1167,9 @@ private fun CollectionPosterTile(
             posterUrl = part.posterPath?.let { "https://image.tmdb.org/t/p/w500$it" },
             watched = isWatched,
             partiallyWatched = isPartiallyWatched,
-            onClick = onClick
+            onClick = onClick,
+            onMarkWatched = onMarkWatched,
+            onMarkUnwatched = onMarkUnwatched
         )
         GlobalPosterCard(
             posterUrl = part.posterPath?.let { "https://image.tmdb.org/t/p/w500$it" },

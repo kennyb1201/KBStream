@@ -212,7 +212,7 @@ fun posterMenuRows(
             )
         }
         if (spec.hasWatchedToggle) {
-            if (spec.watched == WatchedState.NONE) {
+            if (spec.watched == WatchedState.NONE || spec.watched == WatchedState.PARTLY) {
                 add(
                     PosterMenuRowDescriptor(
                         id = PosterMenuActionId.MARK_WATCHED,
@@ -220,7 +220,8 @@ fun posterMenuRows(
                         label = labels.markWatched
                     )
                 )
-            } else {
+            }
+            if (spec.watched == WatchedState.PARTLY || spec.watched == WatchedState.FULLY) {
                 add(
                     PosterMenuRowDescriptor(
                         id = PosterMenuActionId.MARK_UNWATCHED,

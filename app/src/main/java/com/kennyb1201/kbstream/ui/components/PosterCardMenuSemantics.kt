@@ -32,6 +32,8 @@ fun posterCardMenuActions(
     onPlayManually: (() -> Unit)? = null,
     onPlayFromBeginning: (() -> Unit)? = null,
     onWatched: (() -> Unit)? = null,
+    onMarkWatched: (() -> Unit)? = null,
+    onMarkUnwatched: (() -> Unit)? = null,
     onHide: (() -> Unit)? = null,
     onBeforeHide: (() -> Unit)? = null,
     onAfterHide: (() -> Unit)? = null,
@@ -42,6 +44,8 @@ fun posterCardMenuActions(
     val reminderShowId = libraryTarget
         ?.takeIf { isSeriesType(it.mediaType) }
         ?.let { AirReminderRules.showIdFor(it.imdbId, it.tmdbId) }
+    val markWatched = onMarkWatched ?: onWatched
+    val markUnwatched = onMarkUnwatched ?: onWatched
     val derived = buildMap<PosterMenuActionId, () -> Unit> {
         put(PosterMenuActionId.GO_TO_DETAILS) { onClick() }
         // Batch C1: each action runs its own real handler; never borrowed.
@@ -184,9 +188,11 @@ fun posterCardMenuActions(
                 onAfterHide?.invoke()
             }
         }
-        if (onWatched != null) {
-            put(PosterMenuActionId.MARK_WATCHED, onWatched)
-            put(PosterMenuActionId.MARK_UNWATCHED, onWatched)
+        if (markWatched != null) {
+            put(PosterMenuActionId.MARK_WATCHED) { markWatched() }
+        }
+        if (markUnwatched != null) {
+            put(PosterMenuActionId.MARK_UNWATCHED) { markUnwatched() }
         }
     }
     // Batch C1: never advertise a row whose handler is absent. The caller's
@@ -198,7 +204,7 @@ fun posterCardMenuActions(
         hasTaste = spec.hasTaste && hideTarget != null,
         hasPlayManually = spec.hasPlayManually && onPlayManually != null,
         hasPlayFromBeginning = spec.hasPlayFromBeginning && onPlayFromBeginning != null,
-        hasWatchedToggle = spec.hasWatchedToggle && onWatched != null,
+        hasWatchedToggle = spec.hasWatchedToggle && (markWatched != null || markUnwatched != null),
         callerRows = spec.callerRows.filter { it.handlerKey in callers }
     )
     return posterMenuRows(labels, truthfulSpec).toKBCustomActions(
@@ -221,6 +227,8 @@ fun rememberPosterCardMenuActions(
     onPlayManually: (() -> Unit)? = null,
     onPlayFromBeginning: (() -> Unit)? = null,
     onWatched: (() -> Unit)? = null,
+    onMarkWatched: (() -> Unit)? = null,
+    onMarkUnwatched: (() -> Unit)? = null,
     onHide: (() -> Unit)? = null,
     onBeforeHide: (() -> Unit)? = null,
     onAfterHide: (() -> Unit)? = null
@@ -244,7 +252,7 @@ fun rememberPosterCardMenuActions(
         hasGoToDetails = true,
         hasPlayManually = onPlayManually != null,
         hasPlayFromBeginning = onPlayFromBeginning != null,
-        hasWatchedToggle = onWatched != null,
+        hasWatchedToggle = onWatched != null || onMarkWatched != null || onMarkUnwatched != null,
         watched = when {
             partiallyWatched -> WatchedState.PARTLY
             watched -> WatchedState.FULLY
@@ -259,6 +267,8 @@ fun rememberPosterCardMenuActions(
     val latestOnPlayManually = rememberUpdatedState(onPlayManually)
     val latestOnPlayFromBeginning = rememberUpdatedState(onPlayFromBeginning)
     val latestOnWatched = rememberUpdatedState(onWatched)
+    val latestOnMarkWatched = rememberUpdatedState(onMarkWatched)
+    val latestOnMarkUnwatched = rememberUpdatedState(onMarkUnwatched)
     val latestOnHide = rememberUpdatedState(onHide)
     val latestOnBeforeHide = rememberUpdatedState(onBeforeHide)
     val latestOnAfterHide = rememberUpdatedState(onAfterHide)
@@ -269,7 +279,10 @@ fun rememberPosterCardMenuActions(
         host,
         feedback,
         libraryTarget,
-        hideTarget
+        hideTarget,
+        onWatched != null,
+        onMarkWatched != null,
+        onMarkUnwatched != null
     ) {
         posterCardMenuActions(
             context = context,
@@ -288,6 +301,12 @@ fun rememberPosterCardMenuActions(
             },
             onWatched = latestOnWatched.value?.let {
                 { latestOnWatched.value?.invoke() }
+            },
+            onMarkWatched = latestOnMarkWatched.value?.let {
+                { latestOnMarkWatched.value?.invoke() }
+            },
+            onMarkUnwatched = latestOnMarkUnwatched.value?.let {
+                { latestOnMarkUnwatched.value?.invoke() }
             },
             onHide = latestOnHide.value?.let {
                 { latestOnHide.value?.invoke() }
@@ -316,6 +335,8 @@ fun rememberPosterCardMenuActions(
     onClick: () -> Unit,
     onPlayManually: (() -> Unit)? = null,
     onWatched: (() -> Unit)? = null,
+    onMarkWatched: (() -> Unit)? = null,
+    onMarkUnwatched: (() -> Unit)? = null,
     callerRows: List<PosterMenuCallerRow> = emptyList(),
     callers: Map<String, () -> Unit> = emptyMap(),
     onPlayFromBeginning: (() -> Unit)? = null,
@@ -357,7 +378,7 @@ fun rememberPosterCardMenuActions(
         hasGoToDetails = true,
         hasPlayManually = onPlayManually != null,
         hasPlayFromBeginning = onPlayFromBeginning != null,
-        hasWatchedToggle = onWatched != null,
+        hasWatchedToggle = onWatched != null || onMarkWatched != null || onMarkUnwatched != null,
         watched = when {
             partiallyWatched -> WatchedState.PARTLY
             watched -> WatchedState.FULLY
@@ -372,6 +393,8 @@ fun rememberPosterCardMenuActions(
     val latestOnPlayManually = rememberUpdatedState(onPlayManually)
     val latestOnPlayFromBeginning = rememberUpdatedState(onPlayFromBeginning)
     val latestOnWatched = rememberUpdatedState(onWatched)
+    val latestOnMarkWatched = rememberUpdatedState(onMarkWatched)
+    val latestOnMarkUnwatched = rememberUpdatedState(onMarkUnwatched)
     val latestOnHide = rememberUpdatedState(onHide)
     val latestOnBeforeHide = rememberUpdatedState(onBeforeHide)
     val latestOnAfterHide = rememberUpdatedState(onAfterHide)
@@ -384,7 +407,10 @@ fun rememberPosterCardMenuActions(
         feedback,
         libraryTarget,
         hide,
-        callers.keys
+        callers.keys,
+        onWatched != null,
+        onMarkWatched != null,
+        onMarkUnwatched != null
     ) {
         val liveCallers = latestCallers.value.keys.associateWith { key ->
             {
@@ -410,6 +436,12 @@ fun rememberPosterCardMenuActions(
             },
             onWatched = latestOnWatched.value?.let {
                 { latestOnWatched.value?.invoke() }
+            },
+            onMarkWatched = latestOnMarkWatched.value?.let {
+                { latestOnMarkWatched.value?.invoke() }
+            },
+            onMarkUnwatched = latestOnMarkUnwatched.value?.let {
+                { latestOnMarkUnwatched.value?.invoke() }
             },
             onHide = latestOnHide.value?.let {
                 { latestOnHide.value?.invoke() }

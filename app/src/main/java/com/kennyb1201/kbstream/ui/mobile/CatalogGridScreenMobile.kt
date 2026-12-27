@@ -69,6 +69,7 @@ import androidx.compose.animation.core.tween
 import com.kennyb1201.kbstream.ui.components.KB_ART_FADE_MS
 import com.kennyb1201.kbstream.ui.components.rememberMotionMs
 import com.kennyb1201.kbstream.ui.home.HomeViewModel
+import com.kennyb1201.kbstream.ui.search.successorIndexAfter
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -181,6 +182,7 @@ fun CatalogGridScreenMobile(
         )
 
         var menuTarget by remember { mutableStateOf<MetaPreview?>(null) }
+        var menuSuccessorKey by remember { mutableStateOf<String?>(null) }
 
         // Same open/close lifecycle as the TV grid, including the reason the
         // pop-back lives in the open effect: a fresh open composes one frame
@@ -273,20 +275,45 @@ fun CatalogGridScreenMobile(
         var returnRestored by remember { mutableStateOf(false) }
         LaunchedEffect(title, addonName, pinSource, pinId, lazyItems) {
             if (returnRestored) return@LaunchedEffect
-            returnRestored = true
             val restored = viewModel.catalogGridReturnIndex()
-            if (restored <= 0) return@LaunchedEffect
-            val restoredItems = lazyItems ?: return@LaunchedEffect
-            var waits = 0
-            while (
-                restoredItems.itemCount <= restored &&
-                waits < CATALOG_GRID_RESTORE_STEPS
-            ) {
-                delay(CATALOG_GRID_OPEN_POLL_MS)
-                waits++
+            val restoredTileKey = viewModel.catalogGridReturnTileKey()
+            val restoredFallbackKey = viewModel.catalogGridReturnFallbackKey()
+            if (restored <= 0 && restoredTileKey == null) {
+                returnRestored = true
+                return@LaunchedEffect
             }
-            if (restoredItems.itemCount > restored) {
-                gridState.scrollToItem(restored)
+            val restoredItems = lazyItems ?: return@LaunchedEffect
+            returnRestored = true
+            var resolved = -1
+            var waits = 0
+            while (resolved < 0 && waits < CATALOG_GRID_RESTORE_STEPS) {
+                fun findKey(key: String?): Int {
+                    if (key == null) return -1
+                    for (i in 0 until restoredItems.itemCount) {
+                        val item = restoredItems.peek(i)
+                        if (item != null && "${item.type}:${item.id}" == key) return i
+                    }
+                    return -1
+                }
+                resolved = findKey(restoredTileKey)
+                if (resolved < 0) resolved = findKey(restoredFallbackKey)
+                if (resolved < 0 && restoredItems.itemCount > restored && restoredTileKey == null) {
+                    resolved = restored
+                }
+                if (resolved < 0) {
+                    delay(CATALOG_GRID_OPEN_POLL_MS)
+                    waits++
+                }
+            }
+            if (resolved < 0 && restoredItems.itemCount > 0) {
+                resolved = restored.coerceIn(0, restoredItems.itemCount - 1)
+            }
+            if (resolved >= 0 && resolved < restoredItems.itemCount) {
+                if (resolved == restored) {
+                    gridState.scrollToItem(restored)
+                } else {
+                    gridState.scrollToItem(resolved)
+                }
             }
         }
 
@@ -516,8 +543,19 @@ fun CatalogGridScreenMobile(
                         // Stable per-cell handlers (perf spec 2026-11-22, item
                         // 4 remainder), read at press time.
                         val currentOnItemClick = rememberUpdatedState(onItemClick)
-                        val tileClick = remember(meta) {
+                        val currentItems = rememberUpdatedState(lazyItems)
+                        val tileClick = remember(meta, index) {
                             {
+                                val fallbackKey = successorIndexAfter(
+                                    currentItems.value.itemCount,
+                                    index
+                                )?.let { at ->
+                                    currentItems.value.peek(at)?.let { "${it.type}:${it.id}" }
+                                }
+                                viewModel.rememberCatalogGridTile(
+                                    "${meta.type}:${meta.id}",
+                                    fallbackKey
+                                )
                                 // A title page is a DETOUR, not an exit: see
                                 // the dispose effect, which keeps the pager
                                 // and the viewer's place for the trip back.
@@ -525,7 +563,17 @@ fun CatalogGridScreenMobile(
                                 currentOnItemClick.value(meta)
                             }
                         }
-                        val tileLongClick = remember(meta) { { menuTarget = meta } }
+                        val tileLongClick = remember(meta, index) {
+                            {
+                                menuSuccessorKey = successorIndexAfter(
+                                    currentItems.value.itemCount,
+                                    index
+                                )?.let { at ->
+                                    currentItems.value.peek(at)?.let { "${it.type}:${it.id}" }
+                                }
+                                menuTarget = meta
+                            }
+                        }
                         CatalogTile(
                             meta = meta,
                             // Paging grids only fade: the cells already re-flow
@@ -549,7 +597,9 @@ fun CatalogGridScreenMobile(
                             isWatched = isWatched,
                             isPartiallyWatched = isPartiallyWatched,
                             onClick = tileClick,
-                            onLongClick = tileLongClick
+                            onLongClick = tileLongClick,
+                            onMarkWatched = { viewModel.markAsWatched(meta) },
+                            onMarkUnwatched = { viewModel.markUnwatched(meta) }
                         )
                     }
                 }
@@ -597,6 +647,58 @@ fun CatalogGridScreenMobile(
             menuTarget?.let { target ->
                 val isWatched =
                     viewModel.watchedKey(target.id, target.type) in watchedKeys
+                val isPartiallyWatched = !isWatched &&
+                    viewModel.watchedKey(target.id, target.type) in partialWatchedKeys
+                val watchedActions = if (isPartiallyWatched) {
+                    listOf(
+                        PosterContextAction(
+                            label = watchedMenuLabel(
+                                isWatched = false,
+                                mediaType = target.type
+                            ),
+                            description = watchedMenuDescription(
+                                isWatched = false,
+                                mediaType = target.type
+                            )
+                        ) {
+                            viewModel.markAsWatched(target)
+                            menuTarget = null
+                        },
+                        PosterContextAction(
+                            label = watchedMenuLabel(
+                                isWatched = true,
+                                mediaType = target.type
+                            ),
+                            description = watchedMenuDescription(
+                                isWatched = true,
+                                mediaType = target.type
+                            )
+                        ) {
+                            viewModel.markUnwatched(target)
+                            menuTarget = null
+                        }
+                    )
+                } else {
+                    listOf(
+                        PosterContextAction(
+                            label = watchedMenuLabel(
+                                isWatched = isWatched,
+                                mediaType = target.type
+                            ),
+                            description = watchedMenuDescription(
+                                isWatched = isWatched,
+                                mediaType = target.type
+                            )
+                        ) {
+                            if (isWatched) {
+                                viewModel.markUnwatched(target)
+                            } else {
+                                viewModel.markAsWatched(target)
+                            }
+                            menuTarget = null
+                        }
+                    )
+                }
                 // A grid item's id is "tmdb:123" on a TMDB-sourced catalog and
                 // "tt12345" on an add-on one.
                 val gridIds = LibraryIds.split(target.id)
@@ -635,6 +737,10 @@ fun CatalogGridScreenMobile(
                             label = stringResource(R.string.action_go_to_details),
                             description = "Open this title's detail page"
                         ) {
+                            viewModel.rememberCatalogGridTile(
+                                "${target.type}:${target.id}",
+                                menuSuccessorKey
+                            )
                             menuTarget = null
                             // Same detour the tile press records (see the
                             // dispose effect): this is the other way into
@@ -649,25 +755,8 @@ fun CatalogGridScreenMobile(
                             imdbId = gridIds.imdbId,
                             titleName = target.name,
                             onDismissFirst = { menuTarget = null }
-                        ),
-                        PosterContextAction(
-                            label = watchedMenuLabel(
-                                isWatched = isWatched,
-                                mediaType = target.type
-                            ),
-                            description = watchedMenuDescription(
-                                isWatched = isWatched,
-                                mediaType = target.type
-                            )
-                        ) {
-                            if (isWatched) {
-                                viewModel.markUnwatched(target)
-                            } else {
-                                viewModel.markAsWatched(target)
-                            }
-                            menuTarget = null
-                        }
-                    ),
+                        )
+                    ) + watchedActions,
                     onDismiss = { menuTarget = null }
                 )
             }
@@ -687,7 +776,9 @@ private fun CatalogTile(
     isPartiallyWatched: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onMarkWatched: (() -> Unit)? = null,
+    onMarkUnwatched: (() -> Unit)? = null
 ) {
     val menuActions = com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions(
         title = meta.name,
@@ -697,7 +788,9 @@ private fun CatalogTile(
         posterUrl = meta.poster,
         watched = isWatched,
         partiallyWatched = isPartiallyWatched,
-        onClick = onClick
+        onClick = onClick,
+        onMarkWatched = onMarkWatched,
+        onMarkUnwatched = onMarkUnwatched
     )
     Column(modifier = modifier.fillMaxWidth()) {
         // The shared touch tile: it takes the grid cell's width and sets the

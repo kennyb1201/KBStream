@@ -25,6 +25,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -292,15 +294,18 @@ internal fun SectionsBrowseMobile(
     // each rail's own `remember`: a band that scrolls out of view is disposed
     // with its state, so the map is what keeps a rail's sideways offset (and
     // what lets the return hand-back address a row that has not composed yet).
-    val listState = rememberLazyListState()
+    val listState = key(screenKey, selectedGenreId) { rememberLazyListState() }
     val railTitles = remember(sections) { sections.map { it.title } }
     // Each rail's sideways offset is saved as (index, offset) and rebuilt into
     // the same LazyListState, so turning the phone keeps every band where the
     // viewer left it. The map itself still has to live here: a band that scrolls
     // out of view is disposed with its own state, and the return hand-back
-    // addresses rows that have not composed yet.
-    val rowStates = rememberSaveable(
-        railTitles,
+    // addresses rows that have not composed yet. Keyed by page and genre so a
+    // streamed rail arrival never resets the rows already on screen, while a
+    // different page/genre starts from its own top.
+    val rowStates: MutableMap<String, LazyListState> = rememberSaveable(
+        screenKey,
+        selectedGenreId,
         saver = mapSaver(
             save = { states ->
                 states.mapValues { (_, state) ->
@@ -308,19 +313,33 @@ internal fun SectionsBrowseMobile(
                 }
             },
             restore = { saved ->
-                saved.mapValues { (_, value) ->
-                    val position = value as? List<*>
-                    LazyListState(
-                        firstVisibleItemIndex = (position?.getOrNull(0) as? Int) ?: 0,
-                        firstVisibleItemScrollOffset = (position?.getOrNull(1) as? Int) ?: 0
-                    )
+                mutableStateMapOf<String, LazyListState>().apply {
+                    saved.forEach { (key, value) ->
+                        val position = value as? List<*>
+                        put(
+                            key,
+                            LazyListState(
+                                firstVisibleItemIndex = (position?.getOrNull(0) as? Int) ?: 0,
+                                firstVisibleItemScrollOffset = (position?.getOrNull(1) as? Int) ?: 0
+                            )
+                        )
+                    }
                 }
             }
         )
     ) {
-        railTitles.associateWith { LazyListState() }
+        mutableStateMapOf<String, LazyListState>()
     }
-    var returnTarget by remember { mutableStateOf<BrowseReturnTarget?>(null) }
+    LaunchedEffect(railTitles) {
+        railTitles.forEach { title ->
+            if (!rowStates.containsKey(title)) {
+                rowStates[title] = LazyListState()
+            }
+        }
+    }
+    var returnTarget by remember(screenKey, selectedGenreId) {
+        mutableStateOf<BrowseReturnTarget?>(null)
+    }
     var menu by remember { mutableStateOf<Pair<StudioItem, BrowseReturnTarget>?>(null) }
     var expandedRailTitle by remember { mutableStateOf<String?>(null) }
 
@@ -344,7 +363,10 @@ internal fun SectionsBrowseMobile(
         if (railKey == null) {
             runCatching { listState.scrollToItem(target.railIndex.coerceAtLeast(0)) }
         } else if (listState.revealBrowseReturnRail(railKey, target.railIndex)) {
+            if (!rowStates.containsKey(railKey)) rowStates[railKey] = LazyListState()
             runCatching { rowStates[railKey]?.scrollToItem(target.position) }
+        } else {
+            return@LaunchedEffect
         }
         returnTarget = null
     }
@@ -585,7 +607,9 @@ internal fun SectionsBrowseMobile(
                                     isWatched = watched,
                                     isPartiallyWatched = partial,
                                     onClick = tileClick,
-                                    onLongClick = tileLongClick
+                                    onLongClick = tileLongClick,
+                                    onMarkWatched = { onToggleWatched(railItem, false) },
+                                    onMarkUnwatched = { onToggleWatched(railItem, true) }
                                 )
                             }
 
@@ -707,7 +731,9 @@ internal fun SectionsBrowseMobile(
                                     position,
                                     railItem
                                 )
-                            }
+                            },
+                            onMarkWatched = { onToggleWatched(railItem, false) },
+                            onMarkUnwatched = { onToggleWatched(railItem, true) }
                         )
                     }
 
@@ -739,6 +765,56 @@ internal fun SectionsBrowseMobile(
             val isWatched =
                 imdbId?.let { watchedKey(it, mediaType) in watchedKeys } == true ||
                     watchedKey(tmdbKeyId, mediaType) in watchedKeys
+            val isPartiallyWatched = !isWatched && (
+                imdbId?.let { watchedKey(it, mediaType) in partialWatchedKeys } == true ||
+                    watchedKey(tmdbKeyId, mediaType) in partialWatchedKeys
+                )
+            val watchedActions = if (isPartiallyWatched) {
+                listOf(
+                    PosterContextAction(
+                        label = watchedMenuLabel(
+                            isWatched = false,
+                            mediaType = selected.mediaType
+                        ),
+                        description = watchedMenuDescription(
+                            isWatched = false,
+                            mediaType = selected.mediaType
+                        )
+                    ) {
+                        menu = null
+                        onToggleWatched(selected, false)
+                    },
+                    PosterContextAction(
+                        label = watchedMenuLabel(
+                            isWatched = true,
+                            mediaType = selected.mediaType
+                        ),
+                        description = watchedMenuDescription(
+                            isWatched = true,
+                            mediaType = selected.mediaType
+                        )
+                    ) {
+                        menu = null
+                        onToggleWatched(selected, true)
+                    }
+                )
+            } else {
+                listOf(
+                    PosterContextAction(
+                        label = watchedMenuLabel(
+                            isWatched = isWatched,
+                            mediaType = selected.mediaType
+                        ),
+                        description = watchedMenuDescription(
+                            isWatched = isWatched,
+                            mediaType = selected.mediaType
+                        )
+                    ) {
+                        menu = null
+                        onToggleWatched(selected, isWatched)
+                    }
+                )
+            }
 
             PosterContextMenu(
                 title = selected.item.title ?: selected.item.name ?: "",
@@ -789,21 +865,8 @@ internal fun SectionsBrowseMobile(
                         imdbId = imdbId,
                         titleName = selected.item.title ?: selected.item.name,
                         onDismissFirst = { menu = null }
-                    ),
-                    PosterContextAction(
-                        label = watchedMenuLabel(
-                            isWatched = isWatched,
-                            mediaType = selected.mediaType
-                        ),
-                        description = watchedMenuDescription(
-                            isWatched = isWatched,
-                            mediaType = selected.mediaType
-                        )
-                    ) {
-                        menu = null
-                        onToggleWatched(selected, isWatched)
-                    }
-                ),
+                    )
+                ) + watchedActions,
                 onDismiss = { menu = null }
             )
         }
@@ -967,7 +1030,9 @@ private fun BrowseTile(
     isWatched: Boolean,
     isPartiallyWatched: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onLongClick: () -> Unit,
+    onMarkWatched: (() -> Unit)? = null,
+    onMarkUnwatched: (() -> Unit)? = null
 ) {
     val menuActions = com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions(
         title = item.item.title ?: item.item.name ?: "",
@@ -977,7 +1042,9 @@ private fun BrowseTile(
         posterUrl = item.item.posterPath?.let { "${TmdbRepository.POSTER_BASE}$it" },
         watched = isWatched,
         partiallyWatched = isPartiallyWatched,
-        onClick = onClick
+        onClick = onClick,
+        onMarkWatched = onMarkWatched,
+        onMarkUnwatched = onMarkUnwatched
     )
     Column(
         modifier = Modifier.width(width),

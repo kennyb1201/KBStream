@@ -10701,6 +10701,12 @@ Log.d(
 
     private var catalogGridScrollIndex = 0
 
+    // The tile the viewer actually pressed, recorded before leaving for Detail,
+    // so a return lands on that tile rather than the top row of the viewport.
+    private var catalogGridTileIdentity: String? = null
+    private var catalogGridTileKey: String? = null
+    private var catalogGridFallbackKey: String? = null
+
     /**
      * Route-based variant: reopens the grid for a Home rail (survives process
      * restoration). No-op when that rail's grid is already open.
@@ -10781,6 +10787,9 @@ Log.d(
         // one whose titles are all hidden (grid C2).
         catalogGridScrollIdentity = null
         catalogGridScrollIndex = 0
+        catalogGridTileIdentity = null
+        catalogGridTileKey = null
+        catalogGridFallbackKey = null
         _catalogGridServedItems.value =
             rail.items.isNotEmpty()
 
@@ -10896,6 +10905,9 @@ Log.d(
 
         catalogGridScrollIdentity = null
         catalogGridScrollIndex = 0
+        catalogGridTileIdentity = null
+        catalogGridTileKey = null
+        catalogGridFallbackKey = null
         _catalogGridServedItems.value =
             rail.items.isNotEmpty()
 
@@ -10919,6 +10931,9 @@ Log.d(
         _catalogGridServedItems.value = false
         catalogGridScrollIdentity = null
         catalogGridScrollIndex = 0
+        catalogGridTileIdentity = null
+        catalogGridTileKey = null
+        catalogGridFallbackKey = null
         catalogGridScope?.cancel()
         catalogGridScope = null
     }
@@ -10959,6 +10974,38 @@ Log.d(
             catalogGridScrollIndex
         } else {
             0
+        }
+    }
+
+    /**
+     * Remembers the tile the viewer pressed, plus the neighbour that takes its
+     * place if that title disappears (hide-watched) while the Detail page is
+     * up. Called before navigating from a tile or its menu.
+     */
+    fun rememberCatalogGridTile(cardKey: String?, fallbackKey: String? = null) {
+        val current = _catalogGridHeader.value ?: return
+        catalogGridTileIdentity = current.identity
+        catalogGridTileKey = cardKey
+        catalogGridFallbackKey = fallbackKey
+    }
+
+    /** The pressed tile's key on a return to the same grid, else null. */
+    fun catalogGridReturnTileKey(): String? {
+        val current = _catalogGridHeader.value ?: return null
+        return if (current.identity == catalogGridTileIdentity) {
+            catalogGridTileKey
+        } else {
+            null
+        }
+    }
+
+    /** The neighbour key to land on when the pressed tile is gone. */
+    fun catalogGridReturnFallbackKey(): String? {
+        val current = _catalogGridHeader.value ?: return null
+        return if (current.identity == catalogGridTileIdentity) {
+            catalogGridFallbackKey
+        } else {
+            null
         }
     }
 

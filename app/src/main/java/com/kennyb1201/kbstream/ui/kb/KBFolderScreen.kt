@@ -131,6 +131,9 @@ fun KBFolderScreen(
     // chips just as reachable as the first poster is. Every sibling browse page
     // pins its own first card the same way (see TagScreen's focusFirstCard).
     val entryFocusRequester = remember { FocusRequester() }
+    // Fallback for a menu action that removes the last card of a rail: land on
+    // the source-tab row when it is drawn, otherwise on the page's first card.
+    val tabFocusRequester = remember { FocusRequester() }
     var returnTarget by remember(folderId) {
         mutableStateOf<BrowseReturnTarget?>(null)
     }
@@ -181,8 +184,16 @@ fun KBFolderScreen(
         // A dismiss owes the D-pad the card that was pressed; a Hide owes it
         // the card that took its place, which is the only one still on the
         // rail by the time this runs. A null key (the rail's last card went)
-        // leaves the focus where the framework puts it rather than nowhere.
-        landFocusOn(key?.let { cardFocusRequesters[it] })
+        // falls back to the tab row (or first card), never to nowhere.
+        val landed = landFocusOn(key?.let { cardFocusRequesters[it] })
+        if (!landed) {
+            val fallback = if (state.showAllTab && state.rails.size >= 2) {
+                tabFocusRequester
+            } else {
+                entryFocusRequester
+            }
+            landFocusOn(fallback)
+        }
     }
 
     val profileEpoch by viewModel.profileEpoch.collectAsStateWithLifecycle()
@@ -287,7 +298,8 @@ fun KBFolderScreen(
     val itemSemantics: (KBContentItem) -> List<KBCustomAction> = { item ->
         val normalizedType = when (item.type.lowercase()) {
             "series", "tv" -> "series"
-            else -> "movie"
+            "movie" -> "movie"
+            else -> item.type.lowercase()
         }
         val ids = LibraryIds.split(item.id)
         val libraryTarget = LibraryAddTarget(
@@ -314,9 +326,21 @@ fun KBFolderScreen(
                     normalizedType
                 ) in watchedKeys
         } ?: false
+        val partiallyWatched = !watched && (item.id.takeIf { it.startsWith("tt") }?.let { imdbId ->
+            viewModel.watchedKey(imdbId, normalizedType) in partialWatchedKeys
+        } ?: item.tmdbId?.let { tmdbId ->
+            val imdbId = resolvedIds["$normalizedType::$tmdbId"]
+            (imdbId != null &&
+                viewModel.watchedKey(imdbId, normalizedType) in partialWatchedKeys) ||
+                viewModel.watchedKey(
+                    WatchedStatusKeys.tmdbKeyId(tmdbId),
+                    normalizedType
+                ) in partialWatchedKeys
+        } ?: false)
         val spec = kbFolderItemMenuSpec(
             showAsGrid = showAsGrid,
             watched = watched,
+            partiallyWatched = partiallyWatched,
             hasHide = hide != null
         )
         posterCardMenuActions(
@@ -328,13 +352,25 @@ fun KBFolderScreen(
             libraryTarget = libraryTarget,
             hideTarget = hide,
             onClick = {
-                viewModel.resolveAndNavigate(item) { type, imdbId ->
+                viewModel.resolveAndNavigate(
+                    item,
+                    onUnresolvable = {
+                        menuFeedback.show(
+                            text = menuContext.getString(
+                                R.string.library_no_details_page,
+                                item.title ?: "Untitled"
+                            )
+                        )
+                    }
+                ) { type, imdbId ->
                     onItemClick(type, imdbId, item.posterUrl, item.backdropUrl, item.title)
                 }
             },
             onWatched = {
                 if (watched) viewModel.markUnwatched(item) else viewModel.markAsWatched(item)
             },
+            onMarkWatched = { viewModel.markAsWatched(item) },
+            onMarkUnwatched = { viewModel.markUnwatched(item) },
             callers = mapOf(
                 "grid_toggle" to {
                     showAsGrid = !showAsGrid
@@ -355,6 +391,7 @@ fun KBFolderScreen(
             .background(KBVoid)
     ) {
         CompositionLocalProvider(LocalKBFolderItemMenuActions provides itemSemantics) {
+        CompositionLocalProvider(LocalKBFolderTabFocusRequester provides tabFocusRequester) {
         KBFolderBody(
             layoutMode = layoutMode,
             viewModel = viewModel,
@@ -372,10 +409,20 @@ fun KBFolderScreen(
             returnFocusRequester = returnFocusRequester,
             entryFocusRequester = entryFocusRequester,
             onOpenItem = { item, target ->
-                // Remember this card, so backing out of its Detail page reopens
-                // the folder ON it (see [BrowseReturnFocus]).
-                BrowseReturnFocus.record(target)
-                viewModel.resolveAndNavigate(item) { type, imdbId ->
+                viewModel.resolveAndNavigate(
+                    item,
+                    onUnresolvable = {
+                        menuFeedback.show(
+                            text = menuContext.getString(
+                                R.string.library_no_details_page,
+                                item.title ?: "Untitled"
+                            )
+                        )
+                    }
+                ) { type, imdbId ->
+                    // Remember this card only once it has a detail route, so
+                    // an unresolvable press stays put with no stale record.
+                    BrowseReturnFocus.record(target)
                     onItemClick(
                         type,
                         imdbId,
@@ -396,6 +443,7 @@ fun KBFolderScreen(
             onRetryFolder = { viewModel.retry(folderId) }
         )
         }
+        }
     }
 
     menuTarget?.let { item ->
@@ -404,7 +452,8 @@ fun KBFolderScreen(
         // their own imdb id.
         val normalizedType = when (item.type.lowercase()) {
             "series", "tv" -> "series"
-            else -> "movie"
+            "movie" -> "movie"
+            else -> item.type.lowercase()
         }
         val menuIds = LibraryIds.split(item.id)
         // Add-on items key on their own imdb id; a TMDB item checks the
@@ -421,9 +470,70 @@ fun KBFolderScreen(
                     normalizedType
                 ) in watchedKeys
         } ?: false
+        val menuPartiallyWatched = !menuWatched && (item.id.takeIf { it.startsWith("tt") }?.let { imdbId ->
+            viewModel.watchedKey(imdbId, normalizedType) in partialWatchedKeys
+        } ?: item.tmdbId?.let { tmdbId ->
+            val imdbId = resolvedIds["$normalizedType::$tmdbId"]
+            (imdbId != null &&
+                viewModel.watchedKey(imdbId, normalizedType) in partialWatchedKeys) ||
+                viewModel.watchedKey(
+                    WatchedStatusKeys.tmdbKeyId(tmdbId),
+                    normalizedType
+                ) in partialWatchedKeys
+        } ?: false)
         // The card the menu was raised on, by the key it is registered under
         // (see [kbFolderCardKey]).
         val menuCardKey = kbFolderCardKey(item)
+        val watchedActions = if (menuPartiallyWatched) {
+            listOf(
+                PosterContextAction(
+                    label = watchedMenuLabel(
+                        isWatched = false,
+                        mediaType = item.type
+                    ),
+                    description = watchedMenuDescription(
+                        isWatched = false,
+                        mediaType = item.type
+                    )
+                ) {
+                    closeMenu(menuCardKey)
+                    viewModel.markAsWatched(item)
+                },
+                PosterContextAction(
+                    label = watchedMenuLabel(
+                        isWatched = true,
+                        mediaType = item.type
+                    ),
+                    description = watchedMenuDescription(
+                        isWatched = true,
+                        mediaType = item.type
+                    )
+                ) {
+                    closeMenu(menuCardKey)
+                    viewModel.markUnwatched(item)
+                }
+            )
+        } else {
+            listOf(
+                PosterContextAction(
+                    label = watchedMenuLabel(
+                        isWatched = menuWatched,
+                        mediaType = item.type
+                    ),
+                    description = watchedMenuDescription(
+                        isWatched = menuWatched,
+                        mediaType = item.type
+                    )
+                ) {
+                    closeMenu(menuCardKey)
+                    if (menuWatched) {
+                        viewModel.markUnwatched(item)
+                    } else {
+                        viewModel.markAsWatched(item)
+                    }
+                }
+            )
+        }
         PosterContextMenu(
             title = item.title ?: "Untitled",
             // A KB row carries whatever its add-on sent: an IMDB id, a
@@ -469,13 +579,22 @@ fun KBFolderScreen(
                     label = stringResource(R.string.action_go_to_details),
                     description = "Open this title's detail page"
                 ) {
-                    // Where this menu's own drill-down is being opened from, so
-                    // backing out of that Detail lands here rather than at the
-                    // top (see [BrowseReturnFocus]). Raised BEFORE the menu
-                    // state is cleared, which is where the record lives.
-                    menuReturnTarget?.let { BrowseReturnFocus.record(it) }
+                    // Capture the return record BEFORE the menu state is
+                    // cleared; raise it only once the detail route resolves.
+                    val returnTarget = menuReturnTarget
                     closeMenu(null)
-                    viewModel.resolveAndNavigate(item) { type, imdbId ->
+                    viewModel.resolveAndNavigate(
+                        item,
+                        onUnresolvable = {
+                            menuFeedback.show(
+                                text = menuContext.getString(
+                                    R.string.library_no_details_page,
+                                    item.title ?: "Untitled"
+                                )
+                            )
+                        }
+                    ) { type, imdbId ->
+                        returnTarget?.let { BrowseReturnFocus.record(it) }
                         onItemClick(
                             type,
                             imdbId,
@@ -484,25 +603,8 @@ fun KBFolderScreen(
                             item.title
                         )
                     }
-                },
-                PosterContextAction(
-                    label = watchedMenuLabel(
-                        isWatched = menuWatched,
-                        mediaType = item.type
-                    ),
-                    description = watchedMenuDescription(
-                        isWatched = menuWatched,
-                        mediaType = item.type
-                    )
-                ) {
-                    closeMenu(menuCardKey)
-                    if (menuWatched) {
-                        viewModel.markUnwatched(item)
-                    } else {
-                        viewModel.markAsWatched(item)
-                    }
                 }
-            ),
+            ) + watchedActions,
             // The Hide row announces itself here, before it removes anything:
             // the rail is filtered by hidden titles, so the pressed card is
             // gone by the next frame and the card owed the D-pad is the
@@ -531,6 +633,7 @@ fun KBFolderScreen(
 internal fun kbFolderItemMenuSpec(
     showAsGrid: Boolean,
     watched: Boolean,
+    partiallyWatched: Boolean = false,
     hasHide: Boolean = true
 ): PosterMenuSpec = PosterMenuSpec(
     hasLibrary = true,
@@ -538,7 +641,11 @@ internal fun kbFolderItemMenuSpec(
     hasTaste = hasHide,
     hasGoToDetails = true,
     hasWatchedToggle = true,
-    watched = if (watched) WatchedState.FULLY else WatchedState.NONE,
+    watched = when {
+        watched -> WatchedState.FULLY
+        partiallyWatched -> WatchedState.PARTLY
+        else -> WatchedState.NONE
+    },
     callerRows = listOf(
         PosterMenuCallerRow(
             handlerKey = "grid_toggle",
@@ -550,3 +657,7 @@ internal fun kbFolderItemMenuSpec(
 /** Per-card menu actions for the folder bodies, provided by KBFolderScreen. */
 internal val LocalKBFolderItemMenuActions =
     staticCompositionLocalOf<(KBContentItem) -> List<KBCustomAction>> { { emptyList() } }
+
+/** The source-tab fallback requester, for a Hide that empties the last rail. */
+internal val LocalKBFolderTabFocusRequester =
+    staticCompositionLocalOf<FocusRequester?> { null }

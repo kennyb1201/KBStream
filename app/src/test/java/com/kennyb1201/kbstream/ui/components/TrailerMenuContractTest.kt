@@ -206,9 +206,15 @@ class TrailerMenuContractTest {
             assertTrue("F3: $path has a Go to Details row first", details in 0 until row)
             val watched = source.indexOf("watchedMenuLabel(", row)
             // Some surfaces spell the toggle out inline (their own state name
-            // is `watched`, not `isWatched`), so both shapes count.
+            // is `watched`, not `isWatched`), so both shapes count. Batch C
+            // extracts the watched rows into `watchedActions` and appends them
+            // after the trailer row, so the painted order still has the trailer
+            // directly before the watched toggle.
             val literalWatched = source.indexOf("label = if (", row)
-            val next = listOf(watched, literalWatched).filter { it > row }.minOrNull()
+            val appendedWatched = source.indexOf("+ watchedActions", row)
+            val next = listOf(watched, literalWatched, appendedWatched)
+                .filter { it > row }
+                .minOrNull()
             assertTrue(
                 "F3: $path places the trailer row before the watched toggle",
                 next != null && row < next

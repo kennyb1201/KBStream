@@ -67,6 +67,7 @@ import com.kennyb1201.kbstream.ui.components.touch.TouchGlobalPosterTile
 import com.kennyb1201.kbstream.ui.components.touch.TouchPosterCaptions
 import com.kennyb1201.kbstream.ui.components.touch.rememberTouchPosterSize
 import com.kennyb1201.kbstream.ui.components.touch.PosterContextMenu
+import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
 import com.kennyb1201.kbstream.ui.components.watchedMenuDescription
 import com.kennyb1201.kbstream.ui.components.watchedMenuLabel
 import com.kennyb1201.kbstream.ui.kb.KBFolderViewModel
@@ -121,7 +122,8 @@ internal fun mobileKbWatchedKeys(
 ): List<String> {
     val type = when (item.type.lowercase()) {
         "series", "tv" -> "series"
-        else -> "movie"
+        "movie" -> "movie"
+        else -> item.type.lowercase()
     }
     val ids = if (item.id.startsWith("tt")) {
         listOf(item.id)
@@ -158,6 +160,7 @@ fun KBFolderScreenMobile(
     // The unhide action of the all-hidden state below writes the profile's
     // hidden-title blob, which is context-side.
     val context = LocalContext.current
+    val feedback = rememberKBFeedback()
 
     // `key` scopes the saveable scroll record to this folder: a rotation keeps
     // the viewer's place, a different folder opens at the top.
@@ -236,7 +239,11 @@ fun KBFolderScreenMobile(
         val index = items.indexOfFirst { kbFolderCardKey(it) == target.itemId }
             .takeIf { it >= 0 }
             ?: target.position.takeIf { it in items.indices }
-            ?: return@LaunchedEffect
+            ?: if (items.isEmpty()) {
+                return@LaunchedEffect
+            } else {
+                target.position.coerceIn(0, items.lastIndex)
+            }
         runCatching { gridState.scrollToItem(index) }
         returnTarget = null
     }
@@ -356,19 +363,27 @@ fun KBFolderScreenMobile(
                                     rememberUpdatedState(onItemClick)
                                 val tileClick = remember(item, index) {
                                     {
-                                        // Remember this card, so backing out of
-                                        // its Detail page reopens the folder ON
-                                        // it.
-                                        BrowseReturnFocus.record(
-                                            BrowseReturnTarget(
-                                                screenKey = returnKey,
-                                                itemId = kbFolderCardKey(item),
-                                                position = index
+                                        viewModel.resolveAndNavigate(
+                                            item,
+                                            onUnresolvable = {
+                                                feedback.show(
+                                                    text = context.getString(
+                                                        R.string.library_no_details_page,
+                                                        item.title ?: "Untitled"
+                                                    )
+                                                )
+                                            }
+                                        ) { type, imdbId ->
+                                            // Remember this card only once it has
+                                            // a detail route, so an unresolvable
+                                            // press stays put with no stale record.
+                                            BrowseReturnFocus.record(
+                                                BrowseReturnTarget(
+                                                    screenKey = returnKey,
+                                                    itemId = kbFolderCardKey(item),
+                                                    position = index
+                                                )
                                             )
-                                        )
-                                        viewModel.resolveAndNavigate(item) {
-                                                type,
-                                                imdbId ->
                                             currentOnItemClick.value(
                                                 type,
                                                 imdbId,
@@ -401,7 +416,9 @@ fun KBFolderScreenMobile(
                                         } else {
                                             viewModel.markAsWatched(item)
                                         }
-                                    }
+                                    },
+                                    onMarkWatched = { viewModel.markAsWatched(item) },
+                                    onMarkUnwatched = { viewModel.markUnwatched(item) }
                                 )
                                 TouchGlobalPosterTile(
                                     posterUrl = item.posterUrl,
@@ -413,7 +430,9 @@ fun KBFolderScreenMobile(
                                         .any { it in watchedKeys },
                                     isPartiallyWatched =
                                         mobileKbWatchedKeys(item, resolvedIds)
-                                            .any { it in partialWatchedKeys },
+                                            .none { it in watchedKeys } &&
+                                            mobileKbWatchedKeys(item, resolvedIds)
+                                                .any { it in partialWatchedKeys },
                                     onClick = tileClick,
                                     onLongClick = tileLongClick,
                                     semanticsActions = menuActions,
@@ -502,11 +521,64 @@ fun KBFolderScreenMobile(
         menuTarget?.let { item ->
             val normalizedType = when (item.type.lowercase()) {
                 "series", "tv" -> "series"
-                else -> "movie"
+                "movie" -> "movie"
+                else -> item.type.lowercase()
             }
             val menuIds = LibraryIds.split(item.id)
             val menuWatched = mobileKbWatchedKeys(item, resolvedIds)
                 .any { it in watchedKeys }
+            val menuPartiallyWatched = !menuWatched && mobileKbWatchedKeys(item, resolvedIds)
+                .any { it in partialWatchedKeys }
+            val watchedActions = if (menuPartiallyWatched) {
+                listOf(
+                    PosterContextAction(
+                        label = watchedMenuLabel(
+                            isWatched = false,
+                            mediaType = item.type
+                        ),
+                        description = watchedMenuDescription(
+                            isWatched = false,
+                            mediaType = item.type
+                        )
+                    ) {
+                        viewModel.markAsWatched(item)
+                        menuTarget = null
+                    },
+                    PosterContextAction(
+                        label = watchedMenuLabel(
+                            isWatched = true,
+                            mediaType = item.type
+                        ),
+                        description = watchedMenuDescription(
+                            isWatched = true,
+                            mediaType = item.type
+                        )
+                    ) {
+                        viewModel.markUnwatched(item)
+                        menuTarget = null
+                    }
+                )
+            } else {
+                listOf(
+                    PosterContextAction(
+                        label = watchedMenuLabel(
+                            isWatched = menuWatched,
+                            mediaType = item.type
+                        ),
+                        description = watchedMenuDescription(
+                            isWatched = menuWatched,
+                            mediaType = item.type
+                        )
+                    ) {
+                        if (menuWatched) {
+                            viewModel.markUnwatched(item)
+                        } else {
+                            viewModel.markAsWatched(item)
+                        }
+                        menuTarget = null
+                    }
+                )
+            }
             PosterContextMenu(
                 title = item.title ?: "Untitled",
                 libraryTarget = LibraryAddTarget(
@@ -531,14 +603,25 @@ fun KBFolderScreenMobile(
                         description = "Open this title's detail page"
                     ) {
                         menuTarget = null
-                        BrowseReturnFocus.record(
-                            BrowseReturnTarget(
-                                screenKey = returnKey,
-                                itemId = kbFolderCardKey(item),
-                                position = items.indexOf(item)
+                        val position = items.indexOf(item)
+                        viewModel.resolveAndNavigate(
+                            item,
+                            onUnresolvable = {
+                                feedback.show(
+                                    text = context.getString(
+                                        R.string.library_no_details_page,
+                                        item.title ?: "Untitled"
+                                    )
+                                )
+                            }
+                        ) { type, imdbId ->
+                            BrowseReturnFocus.record(
+                                BrowseReturnTarget(
+                                    screenKey = returnKey,
+                                    itemId = kbFolderCardKey(item),
+                                    position = position
+                                )
                             )
-                        )
-                        viewModel.resolveAndNavigate(item) { type, imdbId ->
                             onItemClick(
                                 type,
                                 imdbId,
@@ -547,24 +630,8 @@ fun KBFolderScreenMobile(
                                 item.title
                             )
                         }
-                    },
-                    PosterContextAction(
-                        label = watchedMenuLabel(
-                            isWatched = menuWatched,
-                            mediaType = item.type
-                        ),
-                        description = watchedMenuDescription(
-                            isWatched = menuWatched,
-                            mediaType = item.type
-                        )
-                    ) {
-                        if (menuWatched) {
-                            viewModel.markUnwatched(item)
-                        } else {
-                            viewModel.markAsWatched(item)
-                        }
                     }
-                ),
+                ) + watchedActions,
                 onDismiss = { menuTarget = null }
             )
         }

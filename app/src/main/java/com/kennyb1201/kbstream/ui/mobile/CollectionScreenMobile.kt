@@ -206,10 +206,10 @@ fun CollectionScreenMobile(
 
     LaunchedEffect(returnTarget, parts) {
         val target = returnTarget ?: return@LaunchedEffect
+        if (parts.isEmpty()) return@LaunchedEffect
         val index = parts.indexOfFirst { "collection_part:${it.id}" == target.itemId }
             .takeIf { it >= 0 }
-            ?: target.position.takeIf { it in parts.indices }
-            ?: return@LaunchedEffect
+            ?: target.position.coerceIn(0, parts.lastIndex)
         runCatching { gridState.scrollToItem(posterOffset + index) }
         returnTarget = null
     }
@@ -429,7 +429,9 @@ fun CollectionScreenMobile(
                             isWatched = isWatched(part),
                             isPartiallyWatched = isPartiallyWatched(part),
                             onClick = partClick,
-                            onLongClick = partLongClick
+                            onLongClick = partLongClick,
+                            onMarkWatched = { viewModel.markAsWatched(part.id) },
+                            onMarkUnwatched = { viewModel.markUnwatched(part.id) }
                         )
                     }
                 }
@@ -437,6 +439,43 @@ fun CollectionScreenMobile(
 
             menuPart?.let { part ->
                 val watched = isWatched(part)
+                val partial = isPartiallyWatched(part)
+                val watchedActions = if (partial) {
+                    listOf(
+                        PosterContextAction(
+                            label = stringResource(R.string.detail_mark_as_watched),
+                            description = stringResource(R.string.app_show_this_movie_as_watched)
+                        ) {
+                            menuPart = null
+                            viewModel.markAsWatched(part.id)
+                        },
+                        PosterContextAction(
+                            label = stringResource(R.string.detail_mark_as_unwatched),
+                            description = stringResource(R.string.app_clear_watched_status_on_this_device_and)
+                        ) {
+                            menuPart = null
+                            viewModel.markUnwatched(part.id)
+                        }
+                    )
+                } else {
+                    listOf(
+                        PosterContextAction(
+                            label = if (watched) stringResource(R.string.detail_mark_as_unwatched) else stringResource(R.string.detail_mark_as_watched),
+                            description = if (watched) {
+                                stringResource(R.string.app_clear_watched_status_on_this_device_and)
+                            } else {
+                                stringResource(R.string.app_show_this_movie_as_watched)
+                            }
+                        ) {
+                            menuPart = null
+                            if (watched) {
+                                viewModel.markUnwatched(part.id)
+                            } else {
+                                viewModel.markAsWatched(part.id)
+                            }
+                        }
+                    )
+                }
                 PosterContextMenu(
                     title = part.title ?: part.name ?: "",
                     subtitle = part.releaseDate?.take(4),
@@ -490,23 +529,8 @@ fun CollectionScreenMobile(
                             imdbId = resolvedIds[viewModel.lookupKey(part.id, "movie")],
                             titleName = part.title ?: part.name,
                             onDismissFirst = { menuPart = null }
-                        ),
-                        PosterContextAction(
-                            label = if (watched) stringResource(R.string.detail_mark_as_unwatched) else stringResource(R.string.detail_mark_as_watched),
-                            description = if (watched) {
-                                stringResource(R.string.app_clear_watched_status_on_this_device_and)
-                            } else {
-                                stringResource(R.string.app_show_this_movie_as_watched)
-                            }
-                        ) {
-                            menuPart = null
-                            if (watched) {
-                                viewModel.markUnwatched(part.id)
-                            } else {
-                                viewModel.markAsWatched(part.id)
-                            }
-                        }
-                    ),
+                        )
+                    ) + watchedActions,
                     onDismiss = { menuPart = null }
                 )
             }
@@ -658,7 +682,9 @@ private fun CollectionPartTile(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
-    sequence: Int? = null
+    sequence: Int? = null,
+    onMarkWatched: (() -> Unit)? = null,
+    onMarkUnwatched: (() -> Unit)? = null
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -672,7 +698,9 @@ private fun CollectionPartTile(
             posterUrl = part.posterPath?.let { "${TmdbRepository.POSTER_BASE}$it" },
             watched = isWatched,
             partiallyWatched = isPartiallyWatched,
-            onClick = onClick
+            onClick = onClick,
+            onMarkWatched = onMarkWatched,
+            onMarkUnwatched = onMarkUnwatched
         )
         // A collection PART is a real title (always a movie), so it follows the
         // global landscape switch like every other title tile.

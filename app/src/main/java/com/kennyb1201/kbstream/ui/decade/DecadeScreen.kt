@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -22,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -222,6 +224,7 @@ fun DecadeScreen(
     val pagingStates by viewModel.pagingStates.collectAsStateWithLifecycle()
 
     val firstItemFocusRequester = remember { FocusRequester() }
+    val headerFocusRequester = remember { FocusRequester() }
     val railCardFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
 
     // Where this page's Detail page was opened from, read once when the rails
@@ -231,7 +234,9 @@ fun DecadeScreen(
     val browseReturnKey = remember(decadeStart) {
         decadeBrowseScreenKey(decadeStart)
     }
-    val browseListState = rememberLazyListState()
+    val browseListState = key(decadeStart, selectedGenreId) {
+        rememberLazyListState()
+    }
     // PER DECADE, like the actor page's record (see ActorScreen): this is one
     // composable for every decade, so an unkeyed record/budget is inherited
     // when a page is opened FROM another one. Unreachable while these pages do
@@ -348,9 +353,13 @@ fun DecadeScreen(
             railCardFocusRequesters["${it.mediaType}:${it.item.id}"]
         }
         val requester = successorRequester
-            ?: target.railKey?.let { railLandingRequesters[it] }
-            ?: sections.firstOrNull()?.let { railLandingRequesters[it.title] }
-        if (requester != null) lastRailFocusRequester = requester
+            ?: if (items.size > 1) {
+                target.railKey?.let { railLandingRequesters[it] }
+            } else {
+                null
+            }
+            ?: headerFocusRequester
+        lastRailFocusRequester = requester
     }
 
     /**
@@ -424,6 +433,9 @@ fun DecadeScreen(
     // honoured: the rail that holds the card can land after the first one does,
     // and a record read and then dropped would lose the place it was raised for.
     var focusPlaced by remember(decadeStart) { mutableStateOf(false) }
+    // A genre press keeps the D-pad on the pressed chip: the rails repaint
+    // under it, so the first-card landing must not pull focus off the chip.
+    var keepChipFocus by remember(decadeStart) { mutableStateOf(false) }
     // The chip can empty the page, and the status card that stands in then owns
     // the D-pad. Switching the chip back off rebuilds every rail as a fresh
     // node, so the page takes its first card again exactly as it does on a load
@@ -501,7 +513,12 @@ fun DecadeScreen(
                     // ordinary first open with nothing focused and the D-pad dead.
                     // A false landing now leaves the retry to the next rail that
                     // arrives.
-                    focusPlaced = focusFirstCard()
+                    focusPlaced = if (keepChipFocus) {
+                        keepChipFocus = false
+                        true
+                    } else {
+                        focusFirstCard()
+                    }
                 }
             }
         }
@@ -554,13 +571,17 @@ fun DecadeScreen(
                 name = name,
                 posterUrls = headerPosters,
                 hideWatched = hideWatched,
-                onToggleHideWatched = { viewModel.toggleHideWatched() }
+                onToggleHideWatched = { viewModel.toggleHideWatched() },
+                chipFocusRequester = headerFocusRequester
             )
 
             GenreChipRow(
                 genres = browseGenres,
                 selectedGenreId = selectedGenreId,
-                onSelect = { viewModel.onGenreSelected(it) },
+                onSelect = {
+                    keepChipFocus = it != selectedGenreId
+                    viewModel.onGenreSelected(it)
+                },
                 modifier = Modifier.padding(start = 28.dp, top = 4.dp)
             )
 
@@ -711,6 +732,7 @@ fun DecadeScreen(
 
                     DecadeRailRow(
                         section = section,
+                        scrollKey = "${decadeStart}:${selectedGenreId}",
                         watchedKeys = watchedKeys,
                         partialWatchedKeys = partialWatchedKeys,
                         resolvedIds = resolvedIds,
@@ -799,6 +821,84 @@ fun DecadeScreen(
                 // poster already shows as watched.
                 } == true ||
                     viewModel.watchedKey("tmdb:$menuTmdbId", menuMediaType) in watchedKeys
+            val isPartiallyWatched = !isWatched && (
+                resolvedIds[
+                    viewModel.lookupKey(
+                        menuTmdbId,
+                        menuMediaType
+                    )
+                ]?.let { imdbId ->
+                    viewModel.watchedKey(imdbId, menuMediaType) in partialWatchedKeys
+                } == true ||
+                    viewModel.watchedKey("tmdb:$menuTmdbId", menuMediaType) in partialWatchedKeys
+                )
+            val watchedActions = if (isPartiallyWatched) {
+                listOf(
+                    PosterContextAction(
+                        label = watchedMenuLabel(
+                            isWatched = false,
+                            mediaType = studioItem.mediaType
+                        ),
+                        description = watchedMenuDescription(
+                            isWatched = false,
+                            mediaType = studioItem.mediaType
+                        )
+                    ) {
+                        menuItem = null
+                        if (hideWatched) armMenuSuccessor()
+                        viewModel.markAsWatched(
+                            tmdbId = studioItem.item.id,
+                            mediaType = studioItem.mediaType
+                        )
+                        handFocusBack(lastRailFocusRequester)
+                    },
+                    PosterContextAction(
+                        label = watchedMenuLabel(
+                            isWatched = true,
+                            mediaType = studioItem.mediaType
+                        ),
+                        description = watchedMenuDescription(
+                            isWatched = true,
+                            mediaType = studioItem.mediaType
+                        )
+                    ) {
+                        menuItem = null
+                        viewModel.markUnwatched(
+                            tmdbId = studioItem.item.id,
+                            mediaType = studioItem.mediaType
+                        )
+                        handFocusBack(lastRailFocusRequester)
+                    }
+                )
+            } else {
+                listOf(
+                    PosterContextAction(
+                        label = watchedMenuLabel(
+                            isWatched = isWatched,
+                            mediaType = studioItem.mediaType
+                        ),
+                        description = watchedMenuDescription(
+                            isWatched = isWatched,
+                            mediaType = studioItem.mediaType
+                        )
+                    ) {
+                        menuItem = null
+                        if (isWatched) {
+                            viewModel.markUnwatched(
+                                tmdbId = studioItem.item.id,
+                                mediaType = studioItem.mediaType
+                            )
+                        } else {
+                            if (hideWatched) armMenuSuccessor()
+                            viewModel.markAsWatched(
+                                tmdbId = studioItem.item.id,
+                                mediaType = studioItem.mediaType
+                            )
+                        }
+                        handFocusBack(lastRailFocusRequester)
+                    }
+                )
+            }
 
             PosterContextMenu(
                 title = studioItem.item.title
@@ -880,33 +980,8 @@ fun DecadeScreen(
                         // focus back to the rail, so the viewer returns from
                         // the trailer to the card the menu was opened on.
                         onDismissFirst = { dismissRailMenu() }
-                    ),
-                    PosterContextAction(
-                        label = watchedMenuLabel(
-                            isWatched = isWatched,
-                            mediaType = studioItem.mediaType
-                        ),
-                        description = watchedMenuDescription(
-                            isWatched = isWatched,
-                            mediaType = studioItem.mediaType
-                        )
-                    ) {
-                        menuItem = null
-                        if (isWatched) {
-                            viewModel.markUnwatched(
-                                tmdbId = studioItem.item.id,
-                                mediaType = studioItem.mediaType
-                            )
-                        } else {
-                            viewModel.markAsWatched(
-                                tmdbId = studioItem.item.id,
-                                mediaType = studioItem.mediaType
-                            )
-                        }
-                        armMenuSuccessor()
-                        handFocusBack(lastRailFocusRequester)
-                    }
-                ),
+                    )
+                ) + watchedActions,
                 onBeforeHide = { armMenuSuccessor() },
                 onDismiss = {
                     dismissRailMenu()
@@ -977,7 +1052,8 @@ private fun DecadeHeader(
     name: String,
     posterUrls: List<String>,
     hideWatched: Boolean,
-    onToggleHideWatched: () -> Unit
+    onToggleHideWatched: () -> Unit,
+    chipFocusRequester: FocusRequester? = null
 ) {
     val accent = KBAccent
 
@@ -1017,7 +1093,15 @@ private fun DecadeHeader(
                 label = if (hideWatched) stringResource(R.string.library_watched_hidden) else stringResource(R.string.library_unwatched),
                 selected = hideWatched,
                 onClick = onToggleHideWatched,
-                modifier = Modifier.padding(top = 14.dp)
+                modifier = Modifier
+                    .padding(top = 14.dp)
+                    .then(
+                        if (chipFocusRequester != null) {
+                            Modifier.focusRequester(chipFocusRequester)
+                        } else {
+                            Modifier
+                        }
+                    )
             )
         }
 
@@ -1073,6 +1157,7 @@ private fun DecadeHeader(
 @Composable
 private fun DecadeRailRow(
     section: StudioSection,
+    scrollKey: Any?,
     watchedKeys: Set<String>,
     partialWatchedKeys: Set<String>,
     resolvedIds: Map<String, String>,
@@ -1100,7 +1185,7 @@ private fun DecadeRailRow(
     // Details" can raise the record too (see [BrowseReturnFocus]).
     onOpenPosterMenu: (StudioItem, FocusRequester, cardKey: String, index: Int) -> Unit
 ) {
-    val rowState = rememberLazyListState()
+    val rowState = remember(scrollKey) { LazyListState() }
     val seeAllRequester = remember { FocusRequester() }
 
     // Every card's own requester is hoisted to the page so a hide/mark can arm
@@ -1334,7 +1419,20 @@ private fun DecadeRailRow(
                         posterUrl = studioItem.item.posterPath?.let { "${TmdbRepository.POSTER_BASE}$it" },
                         watched = watched,
                         partiallyWatched = watchedPartially,
-                        onClick = cardClick
+                        onClick = cardClick,
+                        onWatched = {
+                            if (watched) {
+                                viewModel.markUnwatched(studioItem.item.id, rawMediaType)
+                            } else {
+                                viewModel.markAsWatched(studioItem.item.id, rawMediaType)
+                            }
+                        },
+                        onMarkWatched = {
+                            viewModel.markAsWatched(studioItem.item.id, rawMediaType)
+                        },
+                        onMarkUnwatched = {
+                            viewModel.markUnwatched(studioItem.item.id, rawMediaType)
+                        }
                     )
                     GlobalPosterCard(
                         posterUrl = studioItem.item.posterPath

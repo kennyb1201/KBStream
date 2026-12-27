@@ -259,7 +259,9 @@ internal fun NavHostGraph(
                 viewModel = hiltViewModel(viewModelStoreOwner = viewModelOwner),
                 onBack = { onNavigate(NavRoutes.landingOf(route.returnRoute)) },
                 onNavigateDetail = { type, id ->
-                    onNavigate(Screen.Detail(type = type, id = id, returnTo = self))
+                    if (DrilldownPressGuard.allow("$type:$id")) {
+                        onNavigate(Screen.Detail(type = type, id = id, returnTo = self))
+                    }
                 }
             )
         }
@@ -291,7 +293,9 @@ internal fun NavHostGraph(
                 viewModel = hiltViewModel(viewModelStoreOwner = viewModelOwner),
                 onBack = { onNavigate(NavRoutes.landingOf(route.returnRoute)) },
                 onNavigateDetail = { type, id ->
-                    onNavigate(Screen.Detail(type = type, id = id, returnTo = self))
+                    if (DrilldownPressGuard.allow("$type:$id")) {
+                        onNavigate(Screen.Detail(type = type, id = id, returnTo = self))
+                    }
                 }
             )
         }
@@ -310,7 +314,9 @@ internal fun NavHostGraph(
                 viewModel = hiltViewModel(viewModelStoreOwner = viewModelOwner),
                 onBack = { onNavigate(NavRoutes.landingOf(route.returnRoute)) },
                 onNavigateDetail = { type, id ->
-                    onNavigate(Screen.Detail(type = type, id = id, returnTo = self))
+                    if (DrilldownPressGuard.allow("$type:$id")) {
+                        onNavigate(Screen.Detail(type = type, id = id, returnTo = self))
+                    }
                 }
             )
         }
@@ -331,7 +337,9 @@ internal fun NavHostGraph(
                 viewModel = hiltViewModel(viewModelStoreOwner = viewModelOwner),
                 onBack = { onNavigate(NavRoutes.landingOf(route.returnRoute)) },
                 onNavigateDetail = { type, id ->
-                    onNavigate(Screen.Detail(type = type, id = id, returnTo = self))
+                    if (DrilldownPressGuard.allow("$type:$id")) {
+                        onNavigate(Screen.Detail(type = type, id = id, returnTo = self))
+                    }
                 }
             )
         }
@@ -350,7 +358,9 @@ internal fun NavHostGraph(
                 viewModel = hiltViewModel(viewModelStoreOwner = viewModelOwner),
                 onBack = { onNavigate(NavRoutes.landingOf(route.returnRoute)) },
                 onNavigateDetail = { type, id ->
-                    onNavigate(Screen.Detail(type = type, id = id, returnTo = self))
+                    if (DrilldownPressGuard.allow("$type:$id")) {
+                        onNavigate(Screen.Detail(type = type, id = id, returnTo = self))
+                    }
                 }
             )
         }
@@ -371,7 +381,9 @@ internal fun NavHostGraph(
                 returnTo = NavRoutes.decoded(route.returnRoute) ?: Screen.Home
             )
             val openGridItem: (com.kennyb1201.kbstream.data.addon.MetaPreview) -> Unit = { meta ->
-                onNavigate(Screen.Detail(type = meta.type, id = meta.id, returnTo = self))
+                if (DrilldownPressGuard.allow("${meta.type}:${meta.id}")) {
+                    onNavigate(Screen.Detail(type = meta.type, id = meta.id, returnTo = self))
+                }
             }
             BackHandler { onNavigate(NavRoutes.landingOf(route.returnRoute)) }
             if (!FormFactor.isTv) {
@@ -417,16 +429,18 @@ internal fun NavHostGraph(
                 viewModel = hiltViewModel(viewModelStoreOwner = viewModelOwner),
                 onBack = { onNavigate(NavRoutes.landingOf(route.returnRoute)) },
                 onItemClick = { type, imdbId, poster, backdrop, _ ->
-                    onNavigate(
-                        Screen.Detail(
-                            type = type,
-                            id = imdbId,
-                            itemPoster = poster,
-                            itemBackdrop = backdrop,
-                            itemOverview = null,
-                            returnTo = self
+                    if (DrilldownPressGuard.allow("$type:$imdbId")) {
+                        onNavigate(
+                            Screen.Detail(
+                                type = type,
+                                id = imdbId,
+                                itemPoster = poster,
+                                itemBackdrop = backdrop,
+                                itemOverview = null,
+                                returnTo = self
+                            )
                         )
-                    )
+                    }
                 }
             )
         }

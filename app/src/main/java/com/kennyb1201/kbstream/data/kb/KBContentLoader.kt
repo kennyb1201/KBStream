@@ -587,7 +587,10 @@ class KBContentLoader @Inject constructor(
             id = id,
             type = when (type.lowercase()) {
                 "series", "tv" -> "series"
-                else -> "movie"
+                "movie" -> "movie"
+                // Never coerce an unknown add-on type (for example a live
+                // "channel") to a movie: the detail route refuses it honestly.
+                else -> type.lowercase()
             },
             title = name,
             posterUrl = poster,

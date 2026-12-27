@@ -166,6 +166,7 @@ import com.kennyb1201.kbstream.ui.mobile.MobileAdaptiveRules
 import com.kennyb1201.kbstream.ui.mobile.MobileBottomNav
 import com.kennyb1201.kbstream.ui.mobile.MobileNavRail
 import com.kennyb1201.kbstream.ui.mobile.rememberMobileWindowWidthClass
+import com.kennyb1201.kbstream.ui.navigation.DrilldownPressGuard
 import com.kennyb1201.kbstream.ui.navigation.NavSeam
 import com.kennyb1201.kbstream.ui.mobile.MobileHomeTopRequest
 import com.kennyb1201.kbstream.ui.mobile.MobileNavDestination
@@ -5083,11 +5084,13 @@ fun AppRoot(
             // a finger-scrolled touch grid. Same branch rule as onboarding:
             // here, not inside CatalogGridScreen, so the TV file is untouched.
             val openGridItem: (MetaPreview) -> Unit = { meta ->
-                screen = Screen.Detail(
-                    meta.type,
-                    meta.id,
-                    returnTo = current
-                )
+                if (DrilldownPressGuard.allow("${meta.type}:${meta.id}")) {
+                    screen = Screen.Detail(
+                        meta.type,
+                        meta.id,
+                        returnTo = current
+                    )
+                }
             }
             val closeGrid = {
                 screen = stableBackDestination(current.returnTo)
@@ -5125,14 +5128,16 @@ fun AppRoot(
                 folderId = current.folderId,
                 onBack = { screen = stableBackDestination(current.returnTo) },
                 onItemClick = { type, imdbId, poster, backdrop, title ->
-                    screen = Screen.Detail(
-                        type = type,
-                        id = imdbId,
-                        itemPoster = poster,
-                        itemBackdrop = backdrop,
-                        itemOverview = null,
-                        returnTo = current
-                    )
+                    if (DrilldownPressGuard.allow("$type:$imdbId")) {
+                        screen = Screen.Detail(
+                            type = type,
+                            id = imdbId,
+                            itemPoster = poster,
+                            itemBackdrop = backdrop,
+                            itemOverview = null,
+                            returnTo = current
+                        )
+                    }
                 }
             )
             }
@@ -5749,11 +5754,14 @@ fun AppRoot(
 
                 onNavigateDetail = {
                         type,
-                        id ->                        screen = Screen.Detail(
+                        id ->
+                    if (DrilldownPressGuard.allow("$type:$id")) {
+                        screen = Screen.Detail(
                             type,
                             id,
                             returnTo = current
                         )
+                    }
                 }
             )
             }
@@ -5776,11 +5784,14 @@ fun AppRoot(
 
                 onNavigateDetail = {
                         type,
-                        id ->                        screen = Screen.Detail(
+                        id ->
+                    if (DrilldownPressGuard.allow("$type:$id")) {
+                        screen = Screen.Detail(
                             type,
                             id,
                             returnTo = current
                         )
+                    }
                 }
             )
             }
@@ -5798,11 +5809,14 @@ fun AppRoot(
 
                 onNavigateDetail = {
                         type,
-                        id ->                        screen = Screen.Detail(
+                        id ->
+                    if (DrilldownPressGuard.allow("$type:$id")) {
+                        screen = Screen.Detail(
                             type,
                             id,
                             returnTo = current
                         )
+                    }
                 }
             )
             }
@@ -5821,11 +5835,14 @@ fun AppRoot(
 
                 onNavigateDetail = {
                         type,
-                        id ->                        screen = Screen.Detail(
+                        id ->
+                    if (DrilldownPressGuard.allow("$type:$id")) {
+                        screen = Screen.Detail(
                             type,
                             id,
                             returnTo = current
                         )
+                    }
                 }
             )
             }
@@ -5843,11 +5860,14 @@ fun AppRoot(
 
                 onNavigateDetail = {
                         type,
-                        id ->                        screen = Screen.Detail(
+                        id ->
+                    if (DrilldownPressGuard.allow("$type:$id")) {
+                        screen = Screen.Detail(
                             type,
                             id,
                             returnTo = current
                         )
+                    }
                 }
             )
             }

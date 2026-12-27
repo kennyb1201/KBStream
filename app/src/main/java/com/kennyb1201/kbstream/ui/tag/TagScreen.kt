@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -221,6 +222,7 @@ fun TagScreen(
     val pagingStates by viewModel.pagingStates.collectAsStateWithLifecycle()
 
     val firstItemFocusRequester = remember { FocusRequester() }
+    val headerFocusRequester = remember { FocusRequester() }
     // Every card's requester for this page, so a hide/mark can arm a successor
     // before the card leaves composition instead of stranding focus on it.
     val railCardFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
@@ -232,7 +234,9 @@ fun TagScreen(
     val browseReturnKey = remember(id, isKeyword) {
         tagBrowseScreenKey(id, isKeyword)
     }
-    val browseListState = rememberLazyListState()
+    val browseListState = key(id, isKeyword) {
+        rememberLazyListState()
+    }
     // PER PAGE (genre / keyword), like the actor page's record
     // (see ActorScreen): one composable serves every one of them, so an
     // unkeyed record/budget is inherited when a page is opened FROM another.
@@ -348,9 +352,13 @@ fun TagScreen(
             railCardFocusRequesters["${it.mediaType}:${it.item.id}"]
         }
         val requester = successorRequester
-            ?: target.railKey?.let { railLandingRequesters[it] }
-            ?: sections.firstOrNull()?.let { railLandingRequesters[it.title] }
-        if (requester != null) lastRailFocusRequester = requester
+            ?: if (items.size > 1) {
+                target.railKey?.let { railLandingRequesters[it] }
+            } else {
+                null
+            }
+            ?: headerFocusRequester
+        lastRailFocusRequester = requester
     }
 
     /**
@@ -561,7 +569,8 @@ fun TagScreen(
                 minRating = minRating,
                 onMinRating = viewModel::setMinRating,
                 yearFilter = yearFilter,
-                onYearFilter = viewModel::setYearFilter
+                onYearFilter = viewModel::setYearFilter,
+                chipFocusRequester = headerFocusRequester
             )
 
             LazyColumn(
@@ -706,6 +715,7 @@ fun TagScreen(
 
                     TagRailRow(
                         section = section,
+                        scrollKey = "${id}:${isKeyword}",
                         watchedKeys = watchedKeys,
                         partialWatchedKeys = partialWatchedKeys,
                         resolvedIds = resolvedIds,
@@ -794,6 +804,84 @@ fun TagScreen(
                 // poster already shows as watched.
                 } == true ||
                     viewModel.watchedKey("tmdb:$menuTmdbId", menuMediaType) in watchedKeys
+            val isPartiallyWatched = !isWatched && (
+                resolvedIds[
+                    viewModel.lookupKey(
+                        menuTmdbId,
+                        menuMediaType
+                    )
+                ]?.let { imdbId ->
+                    viewModel.watchedKey(imdbId, menuMediaType) in partialWatchedKeys
+                } == true ||
+                    viewModel.watchedKey("tmdb:$menuTmdbId", menuMediaType) in partialWatchedKeys
+                )
+            val watchedActions = if (isPartiallyWatched) {
+                listOf(
+                    PosterContextAction(
+                        label = watchedMenuLabel(
+                            isWatched = false,
+                            mediaType = studioItem.mediaType
+                        ),
+                        description = watchedMenuDescription(
+                            isWatched = false,
+                            mediaType = studioItem.mediaType
+                        )
+                    ) {
+                        menuItem = null
+                        if (hideWatched) armMenuSuccessor()
+                        viewModel.markAsWatched(
+                            tmdbId = studioItem.item.id,
+                            mediaType = studioItem.mediaType
+                        )
+                        handFocusBack(lastRailFocusRequester)
+                    },
+                    PosterContextAction(
+                        label = watchedMenuLabel(
+                            isWatched = true,
+                            mediaType = studioItem.mediaType
+                        ),
+                        description = watchedMenuDescription(
+                            isWatched = true,
+                            mediaType = studioItem.mediaType
+                        )
+                    ) {
+                        menuItem = null
+                        viewModel.markUnwatched(
+                            tmdbId = studioItem.item.id,
+                            mediaType = studioItem.mediaType
+                        )
+                        handFocusBack(lastRailFocusRequester)
+                    }
+                )
+            } else {
+                listOf(
+                    PosterContextAction(
+                        label = watchedMenuLabel(
+                            isWatched = isWatched,
+                            mediaType = studioItem.mediaType
+                        ),
+                        description = watchedMenuDescription(
+                            isWatched = isWatched,
+                            mediaType = studioItem.mediaType
+                        )
+                    ) {
+                        menuItem = null
+                        if (isWatched) {
+                            viewModel.markUnwatched(
+                                tmdbId = studioItem.item.id,
+                                mediaType = studioItem.mediaType
+                            )
+                        } else {
+                            if (hideWatched) armMenuSuccessor()
+                            viewModel.markAsWatched(
+                                tmdbId = studioItem.item.id,
+                                mediaType = studioItem.mediaType
+                            )
+                        }
+                        handFocusBack(lastRailFocusRequester)
+                    }
+                )
+            }
 
             PosterContextMenu(
                 title = studioItem.item.title
@@ -875,33 +963,8 @@ fun TagScreen(
                         // focus back to the rail, so the viewer returns from
                         // the trailer to the card the menu was opened on.
                         onDismissFirst = { dismissRailMenu() }
-                    ),
-                    PosterContextAction(
-                        label = watchedMenuLabel(
-                            isWatched = isWatched,
-                            mediaType = studioItem.mediaType
-                        ),
-                        description = watchedMenuDescription(
-                            isWatched = isWatched,
-                            mediaType = studioItem.mediaType
-                        )
-                    ) {
-                        menuItem = null
-                        if (isWatched) {
-                            viewModel.markUnwatched(
-                                tmdbId = studioItem.item.id,
-                                mediaType = studioItem.mediaType
-                            )
-                        } else {
-                            viewModel.markAsWatched(
-                                tmdbId = studioItem.item.id,
-                                mediaType = studioItem.mediaType
-                            )
-                        }
-                        armMenuSuccessor()
-                        handFocusBack(lastRailFocusRequester)
-                    }
-                ),
+                    )
+                ) + watchedActions,
                 onBeforeHide = { armMenuSuccessor() },
                 onDismiss = {
                     dismissRailMenu()
@@ -985,7 +1048,8 @@ private fun TagHeader(
     minRating: Int?,
     onMinRating: (Int?) -> Unit,
     yearFilter: TagYearFilter,
-    onYearFilter: (TagYearFilter) -> Unit
+    onYearFilter: (TagYearFilter) -> Unit,
+    chipFocusRequester: FocusRequester? = null
 ) {
     val accent = KBAccent
 
@@ -1026,7 +1090,15 @@ private fun TagHeader(
                 label = if (hideWatched) stringResource(R.string.library_watched_hidden) else stringResource(R.string.library_unwatched),
                 selected = hideWatched,
                 onClick = onToggleHideWatched,
-                modifier = Modifier.padding(top = 14.dp)
+                modifier = Modifier
+                    .padding(top = 14.dp)
+                    .then(
+                        if (chipFocusRequester != null) {
+                            Modifier.focusRequester(chipFocusRequester)
+                        } else {
+                            Modifier
+                        }
+                    )
             )
             Row(
                 modifier = Modifier.padding(top = 8.dp),
@@ -1123,6 +1195,7 @@ private fun TagHeader(
 @Composable
 private fun TagRailRow(
     section: StudioSection,
+    scrollKey: Any?,
     watchedKeys: Set<String>,
     partialWatchedKeys: Set<String>,
     resolvedIds: Map<String, String>,
@@ -1150,7 +1223,7 @@ private fun TagRailRow(
     // Details" can raise the record too (see [BrowseReturnFocus]).
     onOpenPosterMenu: (StudioItem, FocusRequester, cardKey: String, index: Int) -> Unit
 ) {
-    val rowState = rememberLazyListState()
+    val rowState = remember(scrollKey) { LazyListState() }
     val seeAllRequester = remember { FocusRequester() }
 
     // Every card's own requester is hoisted to the page (see
@@ -1384,7 +1457,20 @@ private fun TagRailRow(
                         posterUrl = studioItem.item.posterPath?.let { "${TmdbRepository.POSTER_BASE}$it" },
                         watched = watched,
                         partiallyWatched = watchedPartially,
-                        onClick = cardClick
+                        onClick = cardClick,
+                        onWatched = {
+                            if (watched) {
+                                viewModel.markUnwatched(studioItem.item.id, rawMediaType)
+                            } else {
+                                viewModel.markAsWatched(studioItem.item.id, rawMediaType)
+                            }
+                        },
+                        onMarkWatched = {
+                            viewModel.markAsWatched(studioItem.item.id, rawMediaType)
+                        },
+                        onMarkUnwatched = {
+                            viewModel.markUnwatched(studioItem.item.id, rawMediaType)
+                        }
                     )
                     GlobalPosterCard(
                         posterUrl = studioItem.item.posterPath

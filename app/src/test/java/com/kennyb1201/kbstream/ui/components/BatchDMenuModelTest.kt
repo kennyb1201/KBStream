@@ -48,6 +48,7 @@ class BatchDMenuModelTest {
         )
         assertEquals(
             listOf(
+                PosterMenuActionId.MARK_WATCHED,
                 PosterMenuActionId.MARK_UNWATCHED,
                 PosterMenuActionId.GO_TO_DETAILS,
                 PosterMenuActionId.PLAY_MANUALLY,

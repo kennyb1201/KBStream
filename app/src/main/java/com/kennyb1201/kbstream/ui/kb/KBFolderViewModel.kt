@@ -261,7 +261,7 @@ class KBFolderViewModel @Inject constructor(
     fun resolveHero(item: KBContentItem) {
         heroResolveJob?.cancel()
 
-        val type = normalizeType(item.type) ?: "movie"
+        val type = normalizeType(item.type) ?: item.type.lowercase()
         _heroPreview.value = MetaPreview(
             id = item.id,
             type = type,
@@ -1140,11 +1140,24 @@ class KBFolderViewModel @Inject constructor(
      * item the pass never reached is still a no-op, which is the honest answer
      * for an id nothing has resolved.
      */
+    private var lastNavigateKey: String? = null
+    private var lastNavigateAtMs = 0L
+
     fun resolveAndNavigate(
         item: KBContentItem,
+        onUnresolvable: () -> Unit = {},
         onNavigateDetail: (String, String) -> Unit
     ) {
-        val normalized = normalizeType(item.type) ?: return
+        val pressKey = "${item.type}:${item.id}"
+        val nowMs = System.currentTimeMillis()
+        if (pressKey == lastNavigateKey && nowMs - lastNavigateAtMs < 650L) return
+        lastNavigateKey = pressKey
+        lastNavigateAtMs = nowMs
+        val normalized = normalizeType(item.type)
+        if (normalized == null) {
+            onUnresolvable()
+            return
+        }
         viewModelScope.launch {
             val imdbId = item.tmdbId?.let { tmdbId ->
                 _resolvedIds.value[lookupKey(tmdbId, normalized)]
@@ -1163,6 +1176,8 @@ class KBFolderViewModel @Inject constructor(
 
             if (routeId != null) {
                 onNavigateDetail(normalized, routeId)
+            } else {
+                onUnresolvable()
             }
         }
     }

@@ -1,6 +1,11 @@
 package com.kennyb1201.kbstream.ui.kb
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -84,6 +89,7 @@ import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBFocusRowInset
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurface
+import kotlinx.coroutines.launch
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import kotlinx.coroutines.delay
 
@@ -151,16 +157,23 @@ private fun SourceTabs(
     onSelectSource: (String?) -> Unit
 ) {
     if (!state.showAllTab || state.rails.size < 2) return
+    val tabFocusRequester = LocalKBFolderTabFocusRequester.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
             .padding(horizontal = FolderSafeHorizontal, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         TabChip(
             label = stringResource(R.string.app_all),
             selected = selectedSourceId == null,
-            onClick = { onSelectSource(null) }
+            onClick = { onSelectSource(null) },
+            modifier = if (tabFocusRequester != null) {
+                Modifier.focusRequester(tabFocusRequester)
+            } else {
+                Modifier
+            }
         )
         state.rails.forEach { rail ->
             TabChip(
@@ -176,9 +189,23 @@ private fun SourceTabs(
 private fun TabChip(
     label: String,
     selected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    KBCard(onClick = onClick, shape = KBShapePill) {
+    val anchor = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(selected) {
+        if (selected) {
+            anchor.bringIntoView()
+        }
+    }
+    KBCard(
+        onClick = onClick,
+        modifier = modifier
+            .bringIntoViewRequester(anchor)
+            .onFocusChanged { if (it.isFocused) scope.launch { anchor.bringIntoView() } },
+        shape = KBShapePill
+    ) {
         Box(
             modifier = Modifier
                 .background(
@@ -433,10 +460,7 @@ private fun itemWatched(
     watchedKeys: Set<String>,
     resolvedIds: Map<String, String>
 ): Boolean {
-    val normalized = when (item.type.lowercase()) {
-        "series", "tv" -> "series"
-        else -> "movie"
-    }
+    val normalized = normalizeItemType(item)
     val imdbId = item.id.takeIf { it.startsWith("tt") }
     if (imdbId != null) return "$normalized::$imdbId" in watchedKeys
 
@@ -454,10 +478,7 @@ private fun itemWatchedPartially(
     partialWatchedKeys: Set<String>,
     resolvedIds: Map<String, String>
 ): Boolean {
-    val normalized = when (item.type.lowercase()) {
-        "series", "tv" -> "series"
-        else -> "movie"
-    }
+    val normalized = normalizeItemType(item)
     val imdbId = item.id.takeIf { it.startsWith("tt") }
     if (imdbId != null) return "$normalized::$imdbId" in partialWatchedKeys
 
@@ -645,6 +666,8 @@ private fun FolderRailPageHandler(
                 .indexOfFirst { kbFolderCardKey(it) == target.itemId }
                 .takeIf { it >= 0 }
                 ?: target.position.takeIf { it in rail.items.indices }
+                ?: rail.items.takeIf { it.isNotEmpty() }
+                    ?.let { target.position.coerceIn(0, it.lastIndex) }
         }
     LaunchedEffect(returnIndex) {
         returnIndex?.let { index ->
@@ -1018,7 +1041,10 @@ private fun FollowHomeLayout(
 private fun normalizeItemType(item: KBContentItem): String =
     when (item.type.lowercase()) {
         "series", "tv" -> "series"
-        else -> "movie"
+        "movie" -> "movie"
+        // Preserve an unknown add-on type (for example a live "channel") so
+        // it is never coerced into a movie.
+        else -> item.type.lowercase()
     }
 
 // ---------------------------------------------------------------------------
@@ -1156,6 +1182,8 @@ private fun RowsLayout(
                                         ?: target.position.takeIf {
                                             it in rail.items.indices
                                         }
+                                        ?: rail.items.takeIf { it.isNotEmpty() }
+                                            ?.let { target.position.coerceIn(0, it.lastIndex) }
                                 }
                             LaunchedEffect(returnIndex) {
                                 returnIndex?.let { index ->
@@ -1409,6 +1437,8 @@ private fun GridLayout(
                 .indexOfFirst { kbFolderCardKey(it) == target.itemId }
                 .takeIf { it >= 0 }
                 ?: target.position.takeIf { it in gridItems.indices }
+                ?: gridItems.takeIf { it.isNotEmpty() }
+                    ?.let { target.position.coerceIn(0, it.lastIndex) }
         }
         LaunchedEffect(gridReturnIndex, gridItems) {
             gridReturnIndex?.let { index ->
