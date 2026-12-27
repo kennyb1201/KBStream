@@ -124,6 +124,18 @@ interface IptvDao {
     @Query("SELECT id FROM epg_sources WHERE url = :url")
     suspend fun sourceIdOf(url: String): Long?
 
+    /** Batch B1: how many cached channels [playlistUrl] holds (0 = no cache). */
+    @Query("SELECT COUNT(*) FROM cached_playlist_channels WHERE playlistUrl = :playlistUrl")
+    suspend fun countCachedPlaylistChannels(playlistUrl: String): Int
+
+    /** Batch B3: playlist URLs that still own cached channel rows. */
+    @Query("SELECT DISTINCT playlistUrl FROM cached_playlist_channels")
+    suspend fun getCachedPlaylistUrls(): List<String>
+
+    /** Batch B3: playlist URLs that still own guide match rows. */
+    @Query("SELECT DISTINCT playlistUrl FROM playlist_epg_matches")
+    suspend fun getMatchPlaylistUrls(): List<String>
+
     /**
      * The id of [url]'s source row, creating it if this is the first write for
      * that guide. The insert-then-select shape is what makes this safe to call

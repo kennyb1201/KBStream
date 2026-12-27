@@ -364,8 +364,24 @@ internal class ByteCountingInputStream(
             if (
                 current is PermanentHttpException ||
                 current is GuideStorageException ||
+                current is GuideImportLimitException ||
+                current is XumoPartialWalkException ||
                 current is XmlPullParserException ||
                 current is java.util.zip.ZipException
+            ) {
+                return true
+            }
+            // Batch B2: database errors (SQLITE_FULL / constraint / closed
+            // handle) are deterministic for the same attempt; retrying only
+            // repeats the failure. Match by class/message so the pure-JVM
+            // classification needs no Android type in this function.
+            val name = current::class.java.simpleName
+            val message = current.message.orEmpty()
+            if (
+                name.contains("SQLite") ||
+                message.contains("SQLITE_", ignoreCase = true) ||
+                message.contains("database is locked", ignoreCase = true) ||
+                message.contains("database or disk is full", ignoreCase = true)
             ) {
                 return true
             }

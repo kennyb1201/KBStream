@@ -161,6 +161,87 @@ internal object GuideFiles {
                 else -> ProfileStorage.prefsName(profileId, PREFS)
             }
         )
+
+    /** Whether [profileId] has the managed Free TV Xumo guide adapter installed. */
+    fun xumoApplied(context: Context, profileId: String): Boolean =
+        prefsFor(context, profileId).getBoolean(FreeLineup.XUMO_EPG_APPLIED_KEY, false)
+
+    /** Every guide source referenced by ANY profile on this device, Xumo included. */
+    fun allReferencedGuideUrls(context: Context): Set<String> {
+        val ids = ProfileManager.profileIds(context)
+        val sources = if (ids.isEmpty()) listOf<String?>(null) else ids
+        val out = LinkedHashSet<String>()
+        sources.forEach { id ->
+            out += guideUrls(context, id)
+            val xumo = if (id == null) {
+                Prefs.file(context, ProfileStorage.prefsName(context, PREFS))
+                    .getBoolean(FreeLineup.XUMO_EPG_APPLIED_KEY, false)
+            } else {
+                xumoApplied(context, id)
+            }
+            if (xumo) out += XumoGuide.SOURCE_KEY
+        }
+        return out
+    }
+
+    /** Every playlist URL referenced by ANY profile on this device. */
+    fun allReferencedPlaylistUrls(context: Context): Set<String> {
+        val ids = ProfileManager.profileIds(context)
+        val sources = if (ids.isEmpty()) listOf<String?>(null) else ids
+        val out = LinkedHashSet<String>()
+        sources.forEach { id -> out += playlistUrls(context, id) }
+        return out
+    }
+
+    /**
+     * Batch B4: whether another profile still uses [playlistUrl]. A shared guide
+     * file's cached rows/matches for that URL are then not this profile's to
+     * delete when it forgets the source.
+     */
+    fun playlistReferencedByOtherProfile(
+        context: Context,
+        excludeProfileId: String?,
+        playlistUrl: String
+    ): Boolean {
+        val wanted = playlistUrl.trim()
+        if (wanted.isEmpty()) return false
+        val current = excludeProfileId ?: ProfileStorage.activeProfileId(context)
+        return ProfileManager.profileIds(context)
+            .filter { it != current }
+            .any { id ->
+                playlistUrls(context, id).any { it.trim().equals(wanted, ignoreCase = true) }
+            }
+    }
+
+    /** Batch B4: whether another profile still references [guideUrl]. */
+    fun guideUrlReferencedByOtherProfile(
+        context: Context,
+        excludeProfileId: String?,
+        guideUrl: String
+    ): Boolean {
+        val wanted = guideUrl.trim()
+        if (wanted.isEmpty()) return false
+        val current = excludeProfileId ?: ProfileStorage.activeProfileId(context)
+        return ProfileManager.profileIds(context)
+            .filter { it != current }
+            .any { id ->
+                guideUrls(context, id).any { it.trim().equals(wanted, ignoreCase = true) } ||
+                    (wanted.equals(XumoGuide.SOURCE_KEY, ignoreCase = true) &&
+                        xumoApplied(context, id))
+            }
+    }
+
+    /**
+     * Batch B4: names of guide files shared by more than one profile. The idle
+     * sweep must not delete one of these while the sharing profiles still name
+     * it; the predicate is exposed so the sweep and its tests agree.
+     */
+    fun sharedGuideFileNames(context: Context): Set<String> =
+        expectedNameByProfile(context).values
+            .groupingBy { it }
+            .eachCount()
+            .filterValues { count -> count > 1 }
+            .keys
 }
 
 /**

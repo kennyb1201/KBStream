@@ -10,7 +10,13 @@ data class IptvPlaylist(
     val name: String? = null,
     val sourceUrl: String? = null,
     val epgUrl: String? = null,
-    val channels: List<IptvChannel> = emptyList()
+    val channels: List<IptvChannel> = emptyList(),
+    /**
+     * Batch B1: true when a refresh collapsed to zero/implausibly few channels
+     * and the cached lineup was returned instead. Not persisted - the caller
+     * surfaces the kept-live status through the existing import-status copy.
+     */
+    val shrinkGuardKeptLive: Boolean = false
 )
 
 data class IptvChannel(

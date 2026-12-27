@@ -82,6 +82,7 @@ import com.kennyb1201.kbstream.ui.components.rememberLogoRequest
 import com.kennyb1201.kbstream.ui.components.rememberUse24HourClock
 import com.kennyb1201.kbstream.data.format.DateFormats
 import com.kennyb1201.kbstream.data.iptv.CatchupProgram
+import com.kennyb1201.kbstream.data.iptv.EpgSources
 import com.kennyb1201.kbstream.data.notifications.ReminderRules
 import com.kennyb1201.kbstream.data.iptv.GuideImportProgress
 import com.kennyb1201.kbstream.data.iptv.GuideRefreshStatus
@@ -254,6 +255,7 @@ fun GuideScreenMobile(
         val playlistName by viewModel.playlistName.collectAsStateWithLifecycle()
         val extraPlaylistUrls by viewModel.extraPlaylistUrls.collectAsStateWithLifecycle()
         val extraEpgUrls by viewModel.extraEpgUrls.collectAsStateWithLifecycle()
+        val xumoGuideApplied by viewModel.xumoGuideApplied.collectAsStateWithLifecycle()
         // The built-in free lineup - the same states the TV form reads.
         val freeLineupInstalled by viewModel.freeLineupInstalled.collectAsStateWithLifecycle()
         val freeLineupInstalling by viewModel.freeLineupInstalling.collectAsStateWithLifecycle()
@@ -770,6 +772,12 @@ fun GuideScreenMobile(
                     if (source.isMain) viewModel.removeMainPlaylist()
                     else viewModel.removeExtraPlaylist(source.url)
                 },
+                epgSources = EpgSources.rows(
+                    epgUrl = epgUrl,
+                    extraEpgUrls = extraEpgUrls,
+                    xumoApplied = xumoGuideApplied
+                ),
+                onRemoveEpgSource = { source -> viewModel.removeEpgSource(source.url) },
                 onLoad = { viewModel.load() },
                 onImportGuide = { viewModel.importGuide() },
                 onCancelGuideImport = { viewModel.cancelGuideImport() },
@@ -2292,6 +2300,9 @@ private fun MobileGuideSetup(
     /** The installed sources, one row each - see [PlaylistSources]. */
     sources: List<PlaylistSources.Source> = emptyList(),
     onRemoveSource: (PlaylistSources.Source) -> Unit = {},
+    /** Batch B5: configured guide sources, one row each with status/remove. */
+    epgSources: List<EpgSources.Source> = emptyList(),
+    onRemoveEpgSource: (EpgSources.Source) -> Unit = {},
     onLoad: () -> Unit,
     onImportGuide: () -> Unit,
     onCancelGuideImport: () -> Unit = {},
@@ -2308,6 +2319,9 @@ private fun MobileGuideSetup(
     // A2: destructive setup actions confirm first.
     var pendingRemoveSource by remember(profileKey) {
         mutableStateOf<PlaylistSources.Source?>(null)
+    }
+    var pendingRemoveEpgSource by remember(profileKey) {
+        mutableStateOf<EpgSources.Source?>(null)
     }
     var pendingRemoveFree by remember(profileKey) { mutableStateOf(false) }
     var pendingClear by remember(profileKey) { mutableStateOf(false) }
@@ -2416,8 +2430,8 @@ private fun MobileGuideSetup(
             }
 
             // What is installed, above the fields that edit it. One Remove per
-            // source, one tap, no confirmation - the reload that follows is the
-            // feedback. Same rows as the TV form, same ViewModel calls.
+            // source behind a confirm + undo (A2). Same rows as the TV form,
+            // same ViewModel calls. Batch B5 adds the guide-source rows below.
             if (sources.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     sources.forEach { source ->
@@ -2451,6 +2465,55 @@ private fun MobileGuideSetup(
                             }
                             KBButton(label = stringResource(R.string.action_remove), danger = true) {
                                 pendingRemoveSource = source
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (epgSources.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    epgSources.forEach { source ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(KBShapeRow)
+                                .background(KBSurfaceRaised.copy(alpha = 0.82f))
+                                .border(1.dp, KBTextLo.copy(alpha = 0.18f), KBShapeRow)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = source.label,
+                                    color = KBTextHi,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (source.isPrimary) {
+                                        stringResource(R.string.guide_epg_url)
+                                    } else {
+                                        stringResource(R.string.guide_extra_epg_sources_optional)
+                                    },
+                                    color = KBTextLo,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                                val status = guideStatus.sourceStatusLabel(source.url, use24Hour)
+                                if (status.isNotBlank()) {
+                                    Text(
+                                        text = status,
+                                        color = KBTextLo,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            KBButton(label = stringResource(R.string.action_remove), danger = true) {
+                                pendingRemoveEpgSource = source
                             }
                         }
                     }
@@ -2684,6 +2747,19 @@ private fun MobileGuideSetup(
                 onRemoveSource(chosen)
             },
             onDismiss = { pendingRemoveSource = null }
+        )
+    }
+    pendingRemoveEpgSource?.let { source ->
+        MobileConfirmDialog(
+            title = stringResource(R.string.action_remove),
+            body = stringResource(R.string.addons_remove_body, source.label),
+            confirmLabel = stringResource(R.string.action_remove),
+            onConfirm = {
+                val chosen = source
+                pendingRemoveEpgSource = null
+                onRemoveEpgSource(chosen)
+            },
+            onDismiss = { pendingRemoveEpgSource = null }
         )
     }
     if (pendingRemoveFree) {

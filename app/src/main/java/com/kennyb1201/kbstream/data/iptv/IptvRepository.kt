@@ -457,6 +457,22 @@ class IptvRepository(
     suspend fun forgetPlaylist(playlistUrl: String): Unit = withContext(Dispatchers.IO) {
         val normalizedUrl = playlistUrl.trim()
         if (normalizedUrl.isEmpty()) return@withContext
+        // Batch B4: the guide file is shared by profiles on the same playlist.
+        // One profile's forget must not delete cached rows/matches another
+        // profile still reads; only the per-profile prefs are its own.
+        if (GuideFiles.playlistReferencedByOtherProfile(
+                appContext,
+                com.kennyb1201.kbstream.data.sync.ProfileStorage.activeProfileId(appContext),
+                normalizedUrl
+            )
+        ) {
+            PlaylistContentFingerprint.clear(appContext, normalizedUrl)
+            Log.i(
+                TAG,
+                "PLAYLIST FORGET KEPT SHARED source=${Redaction.url(normalizedUrl)}"
+            )
+            return@withContext
+        }
         dao.replaceCachedPlaylistChannels(
             playlistUrl = normalizedUrl,
             channels = emptyList()
@@ -532,6 +548,23 @@ class IptvRepository(
             parsed.copy(channels = kept)
         } else {
             parsed
+        }
+
+        // Batch B1: a body that parsed to zero or implausibly few channels
+        // (login page, truncated download, header-only M3U) never replaces the
+        // cached lineup or its guide matches. Return the last good cached
+        // listing and mark it so the caller can show the kept-live status.
+        val cachedCount = dao.countCachedPlaylistChannels(normalizedUrl)
+        if (PlaylistShrinkGuard.shouldKeepCached(cachedCount, playlist.channels.size)) {
+            val cached = loadCachedPlaylist(normalizedUrl, playlistName)
+            Log.w(
+                TAG,
+                "PLAYLIST SHRINK GUARD kept cached source=${Redaction.url(normalizedUrl)} " +
+                    "cachedChannels=$cachedCount parsedChannels=${playlist.channels.size}"
+            )
+            if (cached != null) {
+                return@withContext cached.copy(shrinkGuardKeptLive = true)
+            }
         }
 
         Log.d(
@@ -932,10 +965,12 @@ class IptvRepository(
                     appContext,
                     normalizedUrl,
                     GuideImportLastRun(
-                        outcome = if (failed is GuideStorageException) {
-                            "$disposition:failed-storage"
-                        } else {
-                            "$disposition:failed-${failed.javaClass.simpleName}"
+                        outcome = when {
+                            // Batch B2: a capped Xumo walk is partial, never a
+                            // complete import and never stamped fresh.
+                            failed is XumoPartialWalkException -> "$disposition:partial"
+                            failed is GuideStorageException -> "$disposition:failed-storage"
+                            else -> "$disposition:failed-${failed.javaClass.simpleName}"
                         }
                     )
                 )
@@ -991,12 +1026,90 @@ class IptvRepository(
     suspend fun forgetGuideSource(sourceKey: String) = withContext(Dispatchers.IO) {
         val key = sourceKey.trim()
         if (key.isEmpty()) return@withContext
-        dao.clearGuideBySource(key)
-        dao.clearGuideBySource("$key@importing")
+        // Batch B4: only clear shared guide rows when no other profile still
+        // references this source. This profile's own validators/stamps/history
+        // are per-profile and always go.
+        val shared = GuideFiles.guideUrlReferencedByOtherProfile(
+            appContext,
+            com.kennyb1201.kbstream.data.sync.ProfileStorage.activeProfileId(appContext),
+            key
+        )
+        if (!shared) {
+            dao.clearGuideBySource(key)
+            dao.clearGuideBySource("$key@importing")
+            dao.deleteSource(key)
+            dao.deleteSource("$key@importing")
+            invalidateGuideSnapshot(key)
+        }
+        val prefs = iptvPrefsStore()
         GuideCacheHeaders.clear(appContext, key)
         GuideImportCheckpointStore.clear(appContext, key)
-        Log.i(TAG, "GUIDE SOURCE FORGOTTEN source=${Redaction.url(key)}")
+        GuideImportLastRunStore.clear(appContext, key)
+        GuideImportStamp.clear(appContext, key)
+        GuideSourceStamps.remove(prefs, key)
+        Log.i(
+            TAG,
+            "GUIDE SOURCE FORGOTTEN sharedKept=$shared source=${Redaction.url(key)}"
+        )
     }
+
+    /**
+     * Batch B3: collects storage whose source URL no longer exists in ANY
+     * profile's config (B4: shared files keep rows another profile still uses).
+     *
+     * Covers cached playlist rows, guide match rows (including no-match keys),
+     * EPG source rows, and the guide prefs keys that embed an old URL. Returns
+     * the number of orphaned URLs/keys swept. Never touches live sources.
+     */
+    suspend fun collectOrphans(): Int = withContext(Dispatchers.IO) {
+        val referencedPlaylists = GuideFiles.allReferencedPlaylistUrls(appContext)
+        val referencedGuides = GuideFiles.allReferencedGuideUrls(appContext)
+        var swept = 0
+
+        val cachedPlaylistUrls = dao.getCachedPlaylistUrls()
+        val matchedPlaylistUrls = dao.getMatchPlaylistUrls()
+        (cachedPlaylistUrls + matchedPlaylistUrls).distinct().forEach { url ->
+            if (GuideOrphanCleanup.isReferenced(url, referencedPlaylists)) return@forEach
+            if (url in cachedPlaylistUrls) {
+                dao.replaceCachedPlaylistChannels(url, emptyList())
+            } else {
+                dao.deletePlaylistEpgMatchesByPlaylist(url)
+            }
+            PlaylistContentFingerprint.clear(appContext, url)
+            swept++
+        }
+
+        val guideSources = dao.getSourceUrls()
+        guideSources.distinct().forEach { url ->
+            val base = url.removeSuffix("@importing")
+            if (GuideOrphanCleanup.isReferenced(base, referencedGuides)) return@forEach
+            clearGuideSourceStorageOnly(url)
+            if (url != base) clearGuideSourceStorageOnly(base)
+            swept++
+        }
+
+        val prefs = iptvPrefsStore()
+        swept += GuideOrphanCleanup.clearOrphanPrefs(prefs, referencedGuides)
+        swept += GuideOrphanCleanup.clearOrphanStamps(prefs, referencedGuides)
+        if (swept > 0) Log.i(TAG, "ORPHAN STORAGE SWEPT count=$swept")
+        swept
+    }
+
+    /** Removes one guide source's rows and DB identity without prefs work. */
+    private suspend fun clearGuideSourceStorageOnly(key: String) {
+        val trimmed = key.trim()
+        if (trimmed.isEmpty()) return
+        dao.clearGuideBySource(trimmed)
+        dao.clearGuideBySource("$trimmed@importing")
+        dao.deleteSource(trimmed)
+        dao.deleteSource("$trimmed@importing")
+        invalidateGuideSnapshot(trimmed)
+    }
+
+    private fun iptvPrefsStore() = Prefs.file(
+        appContext,
+        com.kennyb1201.kbstream.data.sync.ProfileStorage.prefsName(appContext, GuideFiles.PREFS)
+    )
 
     /**
      * What a STREAMED fetch means for the viewer, and for every live instance.

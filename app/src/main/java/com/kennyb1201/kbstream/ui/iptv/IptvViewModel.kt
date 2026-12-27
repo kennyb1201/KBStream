@@ -10,7 +10,11 @@ import com.kennyb1201.kbstream.data.db.DB_SWAP_RETRY_LONG_ATTEMPTS
 import com.kennyb1201.kbstream.data.db.isTransientDatabaseError
 import com.kennyb1201.kbstream.data.db.withDatabaseSwapRetry
 import com.kennyb1201.kbstream.data.iptv.EpgMatchType
+import com.kennyb1201.kbstream.data.iptv.EpgSources
+import com.kennyb1201.kbstream.data.iptv.GuideFiles
+import com.kennyb1201.kbstream.data.iptv.GuideOrphanCleanup
 import com.kennyb1201.kbstream.data.iptv.M3uParser
+import com.kennyb1201.kbstream.data.iptv.PlaylistContentFingerprint
 import com.kennyb1201.kbstream.data.iptv.PendingChannelTune
 import com.kennyb1201.kbstream.data.iptv.epgIdCandidates
 import com.kennyb1201.kbstream.data.iptv.epgNameCandidates
@@ -96,7 +100,8 @@ data class PendingSetupUndo(
     val extraEpgUrls: String,
     val playlist: IptvPlaylist?,
     val forgetUrls: List<String>,
-    val forgetXumo: Boolean = false
+    val forgetXumo: Boolean = false,
+    val forgetGuideUrls: List<String> = emptyList()
 )
 
 @HiltViewModel
@@ -113,6 +118,12 @@ class IptvViewModel @Inject constructor(
 
     private val _playlistUrl = MutableStateFlow(prefs.getString(KEY_PLAYLIST_URL, "").orEmpty())
     val playlistUrl: StateFlow<String> = _playlistUrl.asStateFlow()
+
+    /** Batch B5: whether the managed Free TV Xumo EPG adapter is a live source. */
+    private val _xumoGuideApplied = MutableStateFlow(
+        prefs.getBoolean(KEY_FREE_TV_XUMO_EPG_APPLIED, false)
+    )
+    val xumoGuideApplied: StateFlow<Boolean> = _xumoGuideApplied.asStateFlow()
 
     private val _epgUrl = MutableStateFlow(prefs.getString(KEY_EPG_URL, "").orEmpty())
     val epgUrl: StateFlow<String> = _epgUrl.asStateFlow()
@@ -187,11 +198,17 @@ class IptvViewModel @Inject constructor(
             when (key) {
                 KEY_PLAYLIST_URL -> {
                     val stored = prefs.getString(KEY_PLAYLIST_URL, "").orEmpty()
-                    if (stored != _playlistUrl.value) _playlistUrl.value = stored
+                    if (stored != _playlistUrl.value) {
+                        _playlistUrl.value = stored
+                        scheduleOrphanCleanup()
+                    }
                 }
                 KEY_EPG_URL -> {
                     val stored = prefs.getString(KEY_EPG_URL, "").orEmpty()
-                    if (stored != _epgUrl.value) _epgUrl.value = stored
+                    if (stored != _epgUrl.value) {
+                        _epgUrl.value = stored
+                        scheduleOrphanCleanup()
+                    }
                 }
                 KEY_PLAYLIST_NAME -> {
                     val stored = prefs.getString(KEY_PLAYLIST_NAME, "").orEmpty()
@@ -199,11 +216,24 @@ class IptvViewModel @Inject constructor(
                 }
                 KEY_EXTRA_PLAYLIST_URLS -> {
                     val stored = prefs.getString(KEY_EXTRA_PLAYLIST_URLS, "").orEmpty()
-                    if (stored != _extraPlaylistUrls.value) _extraPlaylistUrls.value = stored
+                    if (stored != _extraPlaylistUrls.value) {
+                        _extraPlaylistUrls.value = stored
+                        scheduleOrphanCleanup()
+                    }
                 }
                 KEY_EXTRA_EPG_URLS -> {
                     val stored = prefs.getString(KEY_EXTRA_EPG_URLS, "").orEmpty()
-                    if (stored != _extraEpgUrls.value) _extraEpgUrls.value = stored
+                    if (stored != _extraEpgUrls.value) {
+                        _extraEpgUrls.value = stored
+                        scheduleOrphanCleanup()
+                    }
+                }
+                KEY_FREE_TV_XUMO_EPG_APPLIED -> {
+                    _xumoGuideApplied.value = prefs.getBoolean(
+                        KEY_FREE_TV_XUMO_EPG_APPLIED,
+                        false
+                    )
+                    scheduleOrphanCleanup()
                 }
             }
         }
@@ -288,8 +318,17 @@ class IptvViewModel @Inject constructor(
     }
 
     fun onExtraPlaylistUrlsChanged(value: String) {
+        val previous = extraPlaylistEntries().map { it.first }
         _extraPlaylistUrls.value = value
         saveInputs()
+        val current = GuideFiles.playlistUrls(app, activeProfileId())
+        previous.forEach { old ->
+            if (GuideOrphanCleanup.isReferenced(old, current)) return@forEach
+            PlaylistContentFingerprint.clear(app, old)
+        }
+        if (previous.any { old -> !GuideOrphanCleanup.isReferenced(old, current) }) {
+            scheduleOrphanCleanup()
+        }
     }
 
     // ── The free lineup (see FreeLineup) ──────────────────────────────────
@@ -412,12 +451,24 @@ class IptvViewModel @Inject constructor(
             extraPlaylistUrls = _extraPlaylistUrls.value,
             extraEpgUrls = _extraEpgUrls.value
         )
-        if (playlists == _extraPlaylistUrls.value && guides == _extraEpgUrls.value) return
+        val freePrimaryGuide = FreeLineup.isFreeLineupEpgEntry(_epgUrl.value)
+        if (playlists == _extraPlaylistUrls.value && guides == _extraEpgUrls.value && !freePrimaryGuide) return
+        // Batch B5: every managed guide source this removal takes out (the
+        // text lines plus the Xumo adapter) is cleaned up after the undo
+        // window, so Free Remove leaves no guide sources or rows behind.
+        val removedGuides = buildList {
+            if (freePrimaryGuide) add(_epgUrl.value.trim())
+            addAll(extraEpgUrlList().filter(FreeLineup::isFreeLineupEpgEntry))
+            addAll(adapterGuideUrls())
+        }.distinct()
         val snapshot = snapshotSetup(
             forgetUrls = listOf(FreeLineup.PLAYLIST_URL),
-            forgetXumo = prefs.getBoolean(KEY_FREE_TV_XUMO_EPG_APPLIED, false)
+            forgetXumo = prefs.getBoolean(KEY_FREE_TV_XUMO_EPG_APPLIED, false),
+            forgetGuideUrls = removedGuides
         )
+        if (freePrimaryGuide) _epgUrl.value = ""
         writeSources(playlists, guides)
+        publishGuideStatus(_guideStatus.value.endsAtMs)
         _freeLineupFailed.value = false
         // A2: the free lineup's rows and Xumo adapter are only forgotten when
         // the undo window closes; UNDO puts the sources back inside it.
@@ -441,6 +492,7 @@ class IptvViewModel @Inject constructor(
         if (activeProfileId() != ownerProfileId) return
         if (!ownerPrefs.getBoolean(KEY_FREE_TV_XUMO_EPG_APPLIED, false)) return
         ownerPrefs.edit().putBoolean(KEY_FREE_TV_XUMO_EPG_APPLIED, false).apply()
+        if (activeProfileId() == ownerProfileId) _xumoGuideApplied.value = false
         viewModelScope.launch {
             if (activeProfileId() != ownerProfileId) {
                 Log.i(TAG, "FREE LINEUP XUMO FORGET dropped: profile changed")
@@ -654,6 +706,7 @@ class IptvViewModel @Inject constructor(
             return false
         }
         prefs.edit().putBoolean(KEY_FREE_TV_XUMO_EPG_APPLIED, true).apply()
+        _xumoGuideApplied.value = true
         Log.i(TAG, "FREE LINEUP XUMO EPG migration: guide adapter registered")
         return true
     }
@@ -762,9 +815,11 @@ class IptvViewModel @Inject constructor(
             _playlistUrl.value.trim().takeIf(String::isNotEmpty)?.let(::add)
             addAll(extraPlaylistEntries().map { it.first })
         }.distinct()
+        val guideUrls = allEpgUrls()
         val snapshot = snapshotSetup(
             forgetUrls = urls,
-            forgetXumo = prefs.getBoolean(KEY_FREE_TV_XUMO_EPG_APPLIED, false)
+            forgetXumo = prefs.getBoolean(KEY_FREE_TV_XUMO_EPG_APPLIED, false),
+            forgetGuideUrls = guideUrls
         )
         loadJob?.cancel()
         restoreJob?.cancel()
@@ -787,6 +842,7 @@ class IptvViewModel @Inject constructor(
         clearGuideMemory()
         com.kennyb1201.kbstream.data.iptv.LiveChannelZapRegistry.clear()
         _guideRefreshTick.value += 1
+        publishGuideStatus(null)
         beginUndo(snapshot)
     }
 
@@ -818,9 +874,44 @@ class IptvViewModel @Inject constructor(
     private fun activeProfileId(): String? =
         com.kennyb1201.kbstream.data.sync.ProfileStorage.activeProfileId(app)
 
+    /** Batch B5: removes one guide source's stored rows/validators/stamps. */
+    private fun forgetGuideSourceRows(url: String) {
+        val wanted = url.trim()
+        if (wanted.isEmpty()) return
+        val ownerProfileId = activeProfileId()
+        viewModelScope.launch {
+            if (activeProfileId() != ownerProfileId) {
+                Log.i(TAG, "GUIDE SOURCE FORGET dropped: profile changed")
+                return@launch
+            }
+            runCatchingCancellable { repository.forgetGuideSource(wanted) }
+            if (activeProfileId() == ownerProfileId) {
+                _guideRefreshTick.value += 1
+                publishGuideStatus(_guideStatus.value.endsAtMs)
+            }
+        }
+    }
+
+    /** Batch B3: sweeps cached rows/matches/guide rows/prefs for dead URLs. */
+    private fun scheduleOrphanCleanup() {
+        val ownerProfileId = activeProfileId()
+        viewModelScope.launch {
+            if (activeProfileId() != ownerProfileId) return@launch
+            runCatchingCancellable { repository.collectOrphans() }
+            if (activeProfileId() == ownerProfileId) {
+                _guideRefreshTick.value += 1
+                publishGuideStatus(_guideStatus.value.endsAtMs)
+            }
+        }
+    }
+
+    private fun keptLivePlaylistStatus(): String =
+        GuideImportProgress.outcomeLabel(GuideImportOutcome.EmptyFeedKeptLive)
+
     private fun snapshotSetup(
         forgetUrls: List<String>,
-        forgetXumo: Boolean = false
+        forgetXumo: Boolean = false,
+        forgetGuideUrls: List<String> = emptyList()
     ): PendingSetupUndo = PendingSetupUndo(
         id = ++undoId,
         ownerProfileId = activeProfileId(),
@@ -832,7 +923,8 @@ class IptvViewModel @Inject constructor(
         extraEpgUrls = _extraEpgUrls.value,
         playlist = _playlist.value,
         forgetUrls = forgetUrls,
-        forgetXumo = forgetXumo
+        forgetXumo = forgetXumo,
+        forgetGuideUrls = forgetGuideUrls
     )
 
     /** Starts the A2 undo window; a previous pending undo finalizes now. */
@@ -856,7 +948,9 @@ class IptvViewModel @Inject constructor(
             return
         }
         snapshot.forgetUrls.forEach(::forgetPlaylistRows)
+        snapshot.forgetGuideUrls.forEach(::forgetGuideSourceRows)
         if (snapshot.forgetXumo) forgetXumoGuideAdapter()
+        scheduleOrphanCleanup()
     }
 
     /**
@@ -889,6 +983,7 @@ class IptvViewModel @Inject constructor(
         _playlist.value = snapshot.playlist
         clearGuideMemory()
         _guideRefreshTick.value += 1
+        publishGuideStatus(_guideStatus.value.endsAtMs)
         if (snapshot.playlist != null) requestInitialGuideWindow()
     }
 
@@ -2321,6 +2416,7 @@ class IptvViewModel @Inject constructor(
         observeSourcePrefs()
         startGuideClockRefresh()
         restoreCachedPlaylist()
+        scheduleOrphanCleanup()
         observeProfileSwitches()
         warmGuideSnapshots()
         // D3: resolve the entry group's head channels off the entry path once
@@ -2473,6 +2569,10 @@ class IptvViewModel @Inject constructor(
                     _playlistName.value = prefs.getString(KEY_PLAYLIST_NAME, "").orEmpty()
                     _extraPlaylistUrls.value = prefs.getString(KEY_EXTRA_PLAYLIST_URLS, "").orEmpty()
                     _extraEpgUrls.value = prefs.getString(KEY_EXTRA_EPG_URLS, "").orEmpty()
+                    _xumoGuideApplied.value = prefs.getBoolean(
+                        KEY_FREE_TV_XUMO_EPG_APPLIED,
+                        false
+                    )
                     // The incoming profile may be an install from an older build.
                     repairFreeLineupGuideEntry()
                     _hiddenChannelIds.value =
@@ -2493,6 +2593,7 @@ class IptvViewModel @Inject constructor(
                     _guideRefreshTick.value += 1
 
                     restoreCachedPlaylist()
+                    scheduleOrphanCleanup()
                 }
         }
     }
@@ -2594,8 +2695,19 @@ class IptvViewModel @Inject constructor(
     }
 
     fun onPlaylistUrlChanged(value: String) {
+        val previous = _playlistUrl.value.trim()
         _playlistUrl.value = value
         saveInputs()
+        // Batch B3: an edit that stops naming the old URL orphans its cache
+        // and matches; the sweep checks every profile first, so a shared
+        // source is kept (B4).
+        if (previous.isNotEmpty() && !previous.equals(value.trim(), ignoreCase = true)) {
+            val current = GuideFiles.playlistUrls(app, activeProfileId())
+            if (!GuideOrphanCleanup.isReferenced(previous, current)) {
+                PlaylistContentFingerprint.clear(app, previous)
+            }
+            scheduleOrphanCleanup()
+        }
     }
 
     /** C7: offer a playlist header's EPG source; never fetch before Add. */
@@ -2640,9 +2752,14 @@ class IptvViewModel @Inject constructor(
     }
 
     fun onEpgUrlChanged(value: String) {
+        val previous = _epgUrl.value.trim()
         _epgUrl.value = value
         saveInputs()
         refreshEpgSchedule()
+        if (previous.isNotEmpty() && !previous.equals(value.trim(), ignoreCase = true)) {
+            scheduleOrphanCleanup()
+        }
+        publishGuideStatus(_guideStatus.value.endsAtMs)
 
         val playlist = _playlist.value
         if (playlist != null) {
@@ -2666,9 +2783,15 @@ class IptvViewModel @Inject constructor(
             .mapNotNull { it.trim().takeIf(String::isNotEmpty) }
 
     fun onExtraEpgUrlsChanged(value: String) {
+        val previous = extraEpgUrlList()
         _extraEpgUrls.value = value
         saveInputs()
         refreshEpgSchedule()
+        val remaining = extraEpgUrlList()
+        if (previous.any { old -> remaining.none { it.trim().equals(old.trim(), ignoreCase = true) } }) {
+            scheduleOrphanCleanup()
+        }
+        publishGuideStatus(_guideStatus.value.endsAtMs)
 
         val playlist = _playlist.value
         if (playlist != null) {
@@ -2683,6 +2806,56 @@ class IptvViewModel @Inject constructor(
             clearGuideMemory()
         }
         _guideRefreshTick.value += 1
+    }
+
+    /**
+     * Batch B5: removes ONE configured guide source (primary, an extra line,
+     * or the managed Xumo adapter). Its config line, prompt cache, stamps,
+     * validators, match rows and EPG rows all go; the painted guide clears so
+     * status names a remaining live source or nothing.
+     */
+    fun removeEpgSource(url: String) {
+        val wanted = url.trim()
+        if (wanted.isEmpty()) return
+        val ownerProfileId = activeProfileId()
+        if (wanted.equals(XumoGuide.SOURCE_KEY, ignoreCase = true)) {
+            if (!prefs.getBoolean(KEY_FREE_TV_XUMO_EPG_APPLIED, false)) return
+            prefs.edit().putBoolean(KEY_FREE_TV_XUMO_EPG_APPLIED, false).apply()
+            _xumoGuideApplied.value = false
+            GuideSourceStamps.remove(prefs, wanted)
+            forgetGuideSourceRows(wanted)
+            refreshEpgSchedule()
+            clearGuideMemory()
+            _guideRefreshTick.value += 1
+            publishGuideStatus(_guideStatus.value.endsAtMs)
+            return
+        }
+        val primary = _epgUrl.value.trim()
+        val wasPrimary = primary.equals(wanted, ignoreCase = true)
+        val remaining = EpgSources.removeEntry(_extraEpgUrls.value, wanted)
+        val changedExtras = remaining != _extraEpgUrls.value
+        if (!wasPrimary && !changedExtras) return
+        if (wasPrimary) _epgUrl.value = ""
+        if (changedExtras) _extraEpgUrls.value = remaining
+        GuideSourceStamps.remove(prefs, wanted)
+        saveInputs()
+        refreshEpgSchedule()
+        val playlist = _playlist.value
+        if (playlist != null) {
+            clearGuideMemory(
+                buildGuideSourceKey(
+                    playlist = playlist,
+                    guideUrls = allEpgUrls(),
+                    refreshTick = _guideRefreshTick.value + 1
+                )
+            )
+        } else {
+            clearGuideMemory()
+        }
+        _guideRefreshTick.value += 1
+        publishGuideStatus(_guideStatus.value.endsAtMs)
+        if (activeProfileId() == ownerProfileId) forgetGuideSourceRows(wanted)
+        scheduleOrphanCleanup()
     }
 
     fun onPlaylistNameChanged(value: String) {
@@ -2975,6 +3148,11 @@ class IptvViewModel @Inject constructor(
                 return LoadOutcome.FAILED
             }
             applyPlaylist(loadedPlaylist)
+            if (loadedPlaylist.shrinkGuardKeptLive) {
+                // B1: the fetch collapsed; the last good lineup and matches are
+                // still loaded. Reuse the existing kept-live status copy.
+                _error.value = keptLivePlaylistStatus()
+            }
             maybeSuggestHeaderEpg(loadedPlaylist)
             markUpdated(KEY_PLAYLIST_UPDATED_AT)
             scheduleEntryHeadPrewarm()
@@ -3028,9 +3206,11 @@ class IptvViewModel @Inject constructor(
         check(entries.isNotEmpty()) { "No playlist sources are configured" }
         val channels = ArrayList<IptvChannel>()
         var fetched = 0
+        var keptLive = false
         entries.forEach { (url, name) ->
             val loaded = repository.loadPlaylist(url, name)
             fetched += loaded.channels.size
+            keptLive = keptLive || loaded.shrinkGuardKeptLive
             channels += namespacedExtraChannels(url, loaded.channels)
         }
         check(fetched > 0) { "The playlist sources returned no channels" }
@@ -3038,7 +3218,8 @@ class IptvViewModel @Inject constructor(
             name = entries.firstOrNull()?.second ?: FreeLineup.NAME,
             sourceUrl = entries.first().first,
             epgUrl = null,
-            channels = channels.distinctBy { it.id }
+            channels = channels.distinctBy { it.id },
+            shrinkGuardKeptLive = keptLive
         )
     }
 
@@ -3084,6 +3265,7 @@ class IptvViewModel @Inject constructor(
         if (entries.isEmpty()) return primary
 
         var added = 0
+        var extraKeptLive = false
         val extraChannelLists = mutableListOf<List<IptvChannel>>()
         for ((extraUrl, extraName) in entries) {
             if (extraUrl.equals(primary.sourceUrl?.trim(), ignoreCase = true)) {
@@ -3098,6 +3280,7 @@ class IptvViewModel @Inject constructor(
                     repository.loadPlaylist(extraUrl, extraName)
                 }
                 if (extra.channels.isEmpty()) continue
+                extraKeptLive = extraKeptLive || extra.shrinkGuardKeptLive
                 extraChannelLists += namespacedExtraChannels(extraUrl, extra.channels)
                 added += extra.channels.size
             } catch (t: Throwable) {
@@ -3118,7 +3301,8 @@ class IptvViewModel @Inject constructor(
             channels = (listOf(primary.channels) + extraChannelLists)
                 .flatten()
                 .distinctBy { it.id },
-            name = primary.name
+            name = primary.name,
+            shrinkGuardKeptLive = primary.shrinkGuardKeptLive || extraKeptLive
         )
     }
 
@@ -3453,14 +3637,21 @@ class IptvViewModel @Inject constructor(
      */
     private fun publishGuideStatus(endsAtMs: Long?) {
         val urls = allEpgUrls()
-        val stamps = GuideSourceStamps.read(prefs)
+        val allStamps = GuideSourceStamps.read(prefs)
+        // Batch B5: only configured sources may headline status. A removed
+        // source's stamp can linger as history; it must never paint as "last
+        // imported from" or hide a live source's freshness.
+        val stamps = allStamps.filterKeys { key ->
+            urls.any { it.trim().equals(key.trim(), ignoreCase = true) }
+        }
         val newest = stamps.maxByOrNull { entry -> entry.value }
         _guideStatus.value = GuideRefreshStatus(
             endsAtMs = endsAtMs,
             lastGoodSource = newest?.key,
             lastGoodAtMs = newest?.value,
             failing = prefs.getBoolean(KEY_EPG_REFRESH_FAILING, false),
-            sourceCount = urls.size
+            sourceCount = urls.size,
+            sourceStamps = stamps
         )
     }
 
@@ -3482,6 +3673,9 @@ class IptvViewModel @Inject constructor(
             return
         }
         applyPlaylist(refreshedPlaylist)
+        if (refreshedPlaylist.shrinkGuardKeptLive) {
+            _error.value = keptLivePlaylistStatus()
+        }
         markUpdated(KEY_PLAYLIST_UPDATED_AT)
         // applyPlaylist merged the extras in, so report what was applied.
         Log.d(
@@ -3792,6 +3986,7 @@ class IptvViewModel @Inject constructor(
 
             migrateLegacyChannelKeys(merged)
             _playlist.value = merged
+            if (merged.shrinkGuardKeptLive) _error.value = keptLivePlaylistStatus()
             removeMissingHiddenChannelIds(merged)
 
             if (guideStillValid) {

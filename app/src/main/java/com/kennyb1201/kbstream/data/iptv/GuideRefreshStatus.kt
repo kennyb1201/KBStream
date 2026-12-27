@@ -28,6 +28,14 @@ internal data class GuideRefreshStatus(
     val failing: Boolean = false,
     /** How many guide sources this profile has configured. */
     val sourceCount: Int = 0,
+    /**
+     * Per-source last-landed stamps for the CONFIGURED sources only.
+     *
+     * Batch B5: a removed source's stamp stays in the store as history until
+     * the next cleanup, so the headline line must pick from this filtered map
+     * rather than from every stamp the profile ever recorded.
+     */
+    val sourceStamps: Map<String, Long> = emptyMap()
 ) {
 
     /**
@@ -55,6 +63,21 @@ internal data class GuideRefreshStatus(
     /** The [sourceLabel] of the last good source, or blank when there is none. */
     fun sourceLabel(): String = lastGoodSource?.let(::sourceLabel) ?: ""
 
+    /**
+     * The per-source status line, reusing [lastGoodLabel]'s existing copy. A
+     * source that has not landed on this device yet reports the same honest
+     * "not imported" line as the headline.
+     */
+    fun sourceStatusLabel(url: String, use24Hour: Boolean): String =
+        GuideRefreshStatus(
+            sourceCount = 1,
+            lastGoodSource = url,
+            lastGoodAtMs = sourceStamps[url] ?: sourceStamps.entries
+                .firstOrNull { (key, _) -> key.trim().equals(url.trim(), ignoreCase = true) }
+                ?.value
+                ?: 0L
+        ).lastGoodLabel(use24Hour)
+
     companion object {
         /**
          * The "refresh is failing" state, shown in the danger colour beside the
@@ -77,7 +100,9 @@ internal data class GuideRefreshStatus(
          * length is capped so it cannot push other text off a row.
          */
         fun sourceLabel(url: String): String {
-            val bare = url.trim().substringAfter("://", missingDelimiterValue = url.trim())
+            val trimmed = url.trim()
+            if (trimmed.equals(XumoGuide.SOURCE_KEY, ignoreCase = true)) return FreeLineup.NAME
+            val bare = trimmed.substringAfter("://", missingDelimiterValue = trimmed)
             val authority = bare.substringBefore('/').substringBefore('?').substringBefore('#')
             // `user:pass@host` - the credentials are not part of the host.
             val host = authority.substringAfterLast('@').trim()

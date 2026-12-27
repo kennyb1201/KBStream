@@ -71,7 +71,9 @@ internal fun guideFilesToDelete(
     files: List<GuideFile>,
     activeFileName: String,
     now: Long,
-    idleMs: Long = GuideStorage.IDLE_SWEEP_MS
+    idleMs: Long = GuideStorage.IDLE_SWEEP_MS,
+    /** Batch B4: shared guide files still referenced by profiles are pinned. */
+    protectedNames: Set<String> = emptySet()
 ): List<String> {
     val scoped = files.filter { it.name.endsWith(GuideStorage.DB_SUFFIX) }
     return buildList {
@@ -79,7 +81,11 @@ internal fun guideFilesToDelete(
             add(GuideStorage.LEGACY_DB_NAME)
         }
         scoped
-            .filter { it.name != activeFileName && now - it.lastModifiedMs >= idleMs }
+            .filter {
+                it.name != activeFileName &&
+                    it.name !in protectedNames &&
+                    now - it.lastModifiedMs >= idleMs
+            }
             .forEach { add(it.name) }
     }
 }
@@ -252,7 +258,16 @@ internal object GuideStorage {
         // a file Room has open is the shape this app has been bitten by), so it
         // is left entirely for a pass that starts with a profile already known.
         val legacyOpen = IptvDatabase.legacyInstanceOpen()
-        val doomed = guideFilesToDelete(guides, activeFileName, now).toMutableList()
+        // Batch B4: a shared guide file is reference-counted by the profiles
+        // that still name it; idle age alone must not delete another profile's
+        // live guide.
+        val protectedShared = GuideFiles.sharedGuideFileNames(appContext)
+        val doomed = guideFilesToDelete(
+            guides,
+            activeFileName,
+            now,
+            protectedNames = protectedShared
+        ).toMutableList()
         if (LEGACY_DB_NAME in doomed && legacyOpen) {
             Log.i(TAG, "legacy guide still open this session; leaving it for the next pass")
             doomed.remove(LEGACY_DB_NAME)

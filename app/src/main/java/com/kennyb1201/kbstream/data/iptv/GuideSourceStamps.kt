@@ -66,7 +66,21 @@ internal object GuideSourceStamps {
     fun oldest(stamps: Map<String, Long>, urls: List<String>): Long =
         urls.minOfOrNull { stamps[it] ?: 0L } ?: 0L
 
-    private fun write(prefs: SharedPreferences, stamps: Map<String, Long>) {
+    /**
+     * Forgets one removed source's stamp so a removed guide URL can never
+     * headline the setup screen's "last imported from" line again.
+     */
+    fun remove(prefs: SharedPreferences, url: String): Map<String, Long> {
+        val key = url.trim()
+        if (key.isEmpty()) return read(prefs)
+        val stamps = read(prefs)
+        if (key !in stamps) return stamps
+        val updated = stamps - key
+        write(prefs, updated)
+        return updated
+    }
+
+    internal fun write(prefs: SharedPreferences, stamps: Map<String, Long>) {
         prefs.edit()
             .putString(
                 KEY,

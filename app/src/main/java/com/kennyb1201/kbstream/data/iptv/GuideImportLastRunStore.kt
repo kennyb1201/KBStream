@@ -36,6 +36,11 @@ internal object GuideImportLastRunStore {
         prefs(context).edit().putString(KEY_PREFIX + url, encoded).apply()
     }
 
+    /** Drops [url]'s count-only line (a removed guide source). */
+    fun clear(context: Context, url: String) {
+        prefs(context).edit().remove(KEY_PREFIX + url).apply()
+    }
+
     fun get(context: Context, url: String): GuideImportLastRun? {
         val raw = prefs(context).getString(KEY_PREFIX + url, null) ?: return null
         val fields = raw.split('|')

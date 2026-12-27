@@ -42,6 +42,13 @@ class GuideStorageException(
     cause: Throwable? = null
 ) : Exception(message, cause)
 
+/**
+ * Batch B2: a guide body crossed the importer's decompressed-byte or row
+ * ceiling. Deterministic for the same bytes, so it is never retried; the live
+ * guide is untouched and the staged rows are swept.
+ */
+class GuideImportLimitException(message: String) : Exception(message)
+
 /** The importer's own raw live counters, independent of any screen's pass state. */
 internal data class GuideImportLiveCut(
     val phase: GuideImportPhase,
@@ -270,7 +277,10 @@ class XmltvImporter(
         // filtered, staged and promoted. A legitimate guide routinely exceeds
         // 150 MiB decompressed (see GuideImportProgress); protection is on
         // single fields, stored rows/storage, time and stall instead.
-        val byteCounter = CountingInputStream(decodedInput) { total -> live.bytesRead = total }
+        val byteCounter = CountingInputStream(
+            delegate = decodedInput,
+            maxBytes = MAX_GUIDE_DECOMPRESSED_BYTES
+        ) { total -> live.bytesRead = total }
         counting = byteCounter
         xmlInput = byteCounter
 
@@ -388,6 +398,9 @@ class XmltvImporter(
             if (eventType == XmlPullParser.START_TAG) {
                 when (parser.name) {
                     "channel" -> {
+                        if (parsedChannels >= MAX_GUIDE_CHANNELS) {
+                            throw GuideImportLimitException("guide channel row cap exceeded")
+                        }
                         readChannel(
                             parser,
                             stagingSourceId,
@@ -429,6 +442,9 @@ class XmltvImporter(
                     }
 
                     "programme" -> {
+                        if (parsedPrograms >= MAX_GUIDE_PROGRAMS) {
+                            throw GuideImportLimitException("guide program row cap exceeded")
+                        }
                         parsedPrograms++
                         live.rowsParsed = parsedPrograms
 
@@ -669,10 +685,16 @@ class XmltvImporter(
             if (error is GuideStorageException) error
             else if (isStorageFull(error)) GuideStorageException("guide storage write failed", error)
             else null
-        if (storageFailure != null) {
+        var limitFailure: GuideImportLimitException? = error as? GuideImportLimitException
+        var cause: Throwable? = error.cause
+        while (limitFailure == null && cause != null) {
+            limitFailure = cause as? GuideImportLimitException
+            cause = cause.cause
+        }
+        if (storageFailure != null || limitFailure != null) {
             runCatching { dao.clearGuideBySource("$sourceUrl@importing") }
         }
-        val failure = storageFailure ?: error
+        val failure = storageFailure ?: limitFailure ?: error
         Log.e(
             TAG,
             "IMPORT FAILED source=${Redaction.url(sourceUrl)} " +
@@ -769,6 +791,7 @@ private suspend fun flushPrograms(batch: MutableList<EpgProgramEntity>): Int {
      */
     private class CountingInputStream(
         private val delegate: InputStream,
+        private val maxBytes: Long = Long.MAX_VALUE,
         private val onRawBytes: (Long) -> Unit
     ) : InputStream() {
 
@@ -792,6 +815,11 @@ private suspend fun flushPrograms(batch: MutableList<EpgProgramEntity>): Int {
 
         private fun count(delta: Int) {
             total += delta
+            if (total > maxBytes) {
+                throw GuideImportLimitException(
+                    "guide decompressed size cap exceeded maxBytes=$maxBytes"
+                )
+            }
             // B2: the raw heartbeat moves on every read, while the displayed
             // progress publishes at BYTE_REPORT_INTERVAL (128 KiB). A slow but
             // moving parse therefore never looks stalled.
@@ -1112,6 +1140,11 @@ private suspend fun flushPrograms(batch: MutableList<EpgProgramEntity>): Int {
         const val SHRINK_GUARD_DENOMINATOR = 10
         const val CHANNEL_BATCH_SIZE = 500
         const val PROGRAM_BATCH_SIZE = 1000
+
+        /** Batch B2: decompressed bytes and rows one guide source may consume. */
+        const val MAX_GUIDE_DECOMPRESSED_BYTES = 512L * 1024L * 1024L
+        const val MAX_GUIDE_CHANNELS = 100_000
+        const val MAX_GUIDE_PROGRAMS = 2_000_000
         const val CHANNEL_LOG_INTERVAL = 5_000
         const val PROGRAM_LOG_INTERVAL = 10_000
         const val MAX_DATE_PARSE_FAILURE_LOGS = 20

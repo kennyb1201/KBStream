@@ -101,9 +101,23 @@ internal object XumoGuide {
     fun iconUrl(channelId: Long): String =
         "https://image.xumo.com/v1/channels/channel/xumo-$channelId/600x337.png?type=channelTile"
 
+    /**
+     * Batch B2: a cap on the whole translated walk across blocks and extra
+     * days. Hitting either the per-block or whole-walk cap is a PARTIAL walk,
+     * never a complete import.
+     */
+    const val MAX_PAGES_PER_WALK = MAX_PAGES_PER_BLOCK * BLOCKS_PER_DAY * (1 + MAX_EXTRA_DAYS)
+
     /** The XMLTV channel id for one Xumo channel id. */
     fun xmltvChannelId(channelId: Long): String = "xumo-$channelId"
 }
+
+/**
+ * Batch B2: the Xumo walk hit its page cap before the API ended the walk. The
+ * guide is partial and must never be promoted or stamped as complete.
+ */
+internal class XumoPartialWalkException(val pages: Int) :
+    Exception("Xumo guide walk capped")
 
 /**
  * Fetches and translates the Xumo guide.
@@ -140,8 +154,9 @@ internal class XumoEpgTranslator(
 
         var index = 0
         var extensions = 0
+        var walkPages = 0
         while (index < days.size) {
-            mergeDay(days[index], schedule, assets)
+            walkPages = mergeDay(days[index], schedule, assets, walkPages)
             index++
             // §7: coverage, not a count. If what was fetched ends before the
             // window does, one more day is fetched and re-checked. A clock skew
@@ -165,12 +180,17 @@ internal class XumoEpgTranslator(
     private suspend fun mergeDay(
         day: String,
         schedule: MutableMap<Long, MutableList<XumoScheduleEntry>>,
-        assets: MutableMap<String, XumoAssetEntry>
-    ) {
+        assets: MutableMap<String, XumoAssetEntry>,
+        pagesBefore: Int
+    ): Int {
+        var walkPages = pagesBefore
         for (block in 0 until XumoGuide.BLOCKS_PER_DAY) {
             var offset = 0
             var pages = 0
             while (true) {
+                if (walkPages >= XumoGuide.MAX_PAGES_PER_WALK) {
+                    throw XumoPartialWalkException(walkPages)
+                }
                 val chunk = parseEpgChunk(fetchText(XumoGuide.epgUrl(day, block, offset)))
                 if (chunk.channels.isEmpty()) break
                 chunk.channels.forEach { (channelId, entries) ->
@@ -178,14 +198,21 @@ internal class XumoEpgTranslator(
                 }
                 assets.putAll(chunk.assets)
                 pages++
+                walkPages++
                 offset += XumoGuide.PAGE_SIZE
                 // A page shorter than the limit is the last page; the empty-page
                 // check above still runs first, because the API answers a past
                 // the end offset with an empty array rather than a 404.
                 if (chunk.channels.size < XumoGuide.PAGE_SIZE) break
-                if (pages >= XumoGuide.MAX_PAGES_PER_BLOCK) break
+                // Batch B2: a full page at the block cap means the walk was cut
+                // short by our ceiling, not ended by the API. That is partial,
+                // never a complete import.
+                if (pages >= XumoGuide.MAX_PAGES_PER_BLOCK) {
+                    throw XumoPartialWalkException(walkPages)
+                }
             }
         }
+        return walkPages
     }
 
     /**
