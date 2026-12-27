@@ -3614,7 +3614,13 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                         else stream.sourceLabel(),
                         // E4: index, not URL, so duplicate URLs select one row.
                         isSelected = index == currentSourceIndex,
-                        badges = painted.badges,
+                        badges = if (HostFailureMemory.recentlyFailedUrl(stream.url)) {
+                            painted.badges + StreamBadge(
+                                name = getString(R.string.menu_action_unavailable_suffix)
+                            )
+                        } else {
+                            painted.badges
+                        },
                         allowBadgeImages = !isKids,
                         onClick = {
                             val externalTarget = stream.externalTargetUrl

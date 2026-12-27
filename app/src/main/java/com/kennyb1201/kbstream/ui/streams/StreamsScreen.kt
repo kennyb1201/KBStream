@@ -79,6 +79,7 @@ import com.kennyb1201.kbstream.data.debrid.TorBoxClient
 import com.kennyb1201.kbstream.data.debrid.TorBoxCloudPicker
 import com.kennyb1201.kbstream.data.debrid.TorBoxInstantRules
 import com.kennyb1201.kbstream.data.debrid.TorBoxResolve
+import com.kennyb1201.kbstream.data.player.HostFailureMemory
 import com.kennyb1201.kbstream.data.player.PlayedLinkCache
 import com.kennyb1201.kbstream.data.player.SourcePickMemory
 import com.kennyb1201.kbstream.streamNavigationKey
@@ -95,6 +96,7 @@ import com.kennyb1201.kbstream.ui.player.addonsFor
 import com.kennyb1201.kbstream.data.images.ImageOverrides
 import com.kennyb1201.kbstream.data.player.PlayerEngine
 import com.kennyb1201.kbstream.data.player.episodeMatchContext
+import com.kennyb1201.kbstream.ui.components.KBButton
 import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.mobile.StreamsScreenMobile
 import com.kennyb1201.kbstream.ui.components.ManualSourceSelection
@@ -210,6 +212,7 @@ fun StreamsScreen(
     val addonGroups by viewModel.addonGroups.collectAsStateWithLifecycle()
     // The add-ons that failed for these sources (see the notice above the rows).
     val addonFailures by viewModel.addonFailures.collectAsStateWithLifecycle()
+    val retryingAddons by viewModel.retryingAddons.collectAsStateWithLifecycle()
     val droppedByTypeGuard by viewModel.droppedByTypeGuard.collectAsStateWithLifecycle()
     val schemeResetOffer by viewModel.schemeResetOffer.collectAsStateWithLifecycle()
     // What the Cached-only filter is hiding right now: the empty state has to be
@@ -645,6 +648,8 @@ fun StreamsScreen(
     val sourceLabel = when {
         isLoading -> "Finding sources"
         visibleStreams.isNotEmpty() -> "${visibleStreams.size} sources found"
+        // SourcePicker Batch C5: a playable cloud file is not "no sources".
+        cloudOffer -> TorBoxCloudPicker.OFFER_LABEL
         else -> "No sources found"
     }
 
@@ -958,6 +963,58 @@ fun StreamsScreen(
                         }
                     }
             ) {
+                // SourcePicker Batch C5: the cloud offer paints in every state,
+                // including an otherwise-empty picker. SourcePicker Batch C4:
+                // the failed add-ons line names each failure in every state,
+                // with a per-addon retry that re-queries only that add-on.
+                if (cloudOffer) {
+                    item(key = "torbox-cloud-offer") {
+                        TorBoxCloudOfferRow(onClick = { viewModel.revealCloudRows() })
+                    }
+                }
+                if (addonFailures.isNotEmpty()) {
+                    item(key = "addon-failures") {
+                        Column(modifier = Modifier.padding(start = 8.dp, top = 4.dp)) {
+                            Text(
+                                text = failedAddonsMessage(addonFailures, surface = "this list"),
+                                color = KBTextLo,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Column(
+                                modifier = Modifier.padding(top = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                addonFailures.forEach { failed ->
+                                    val failedLabel = if (kidsProfile) {
+                                        KidsStreamSanitizer.safeLabel(failed, true)
+                                            ?: addonTabFallback
+                                    } else {
+                                        failed
+                                    }
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = failedLabel,
+                                            color = KBTextLo,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        KBButton(
+                                            label = if (failed in retryingAddons) {
+                                                stringResource(R.string.addons_refreshing)
+                                            } else {
+                                                stringResource(R.string.action_retry)
+                                            }
+                                        ) { viewModel.retryFailedAddon(failed) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 when {
                     // Rows render as each add-on answers, not only once the
                     // last one has: the ViewModel has always published them per
@@ -973,6 +1030,11 @@ fun StreamsScreen(
                                 message = stringResource(R.string.app_checking_installed_stream_add_ons)
                             )
                         }
+                    }
+
+                    visibleStreams.isEmpty() && cloudOffer -> {
+                        // The offer above is the state; "No sources found" must
+                        // not paint while a playable cloud file exists (C5).
                     }
 
                     visibleStreams.isEmpty() -> {
@@ -1006,31 +1068,6 @@ fun StreamsScreen(
                     }
 
                     else -> {
-                        // The offer row: shown only while the feature is off AND
-                        // a cloud file matches this episode (spec F4c). One
-                        // press switches it on for the profile and reveals the
-                        // rows, which are already in hand.
-                        if (cloudOffer) {
-                            item(key = "torbox-cloud-offer") {
-                                TorBoxCloudOfferRow(onClick = { viewModel.revealCloudRows() })
-                            }
-                        }
-                        // The add-ons that did not answer, named above the rows
-                        // they would have added. A failed add-on contributes no
-                        // sources, so without this line a picker short one
-                        // provider's rows looked exactly like a title whose
-                        // sources were thin today. A line, not a card: the list
-                        // below is what the viewer came for.
-                        if (addonFailures.isNotEmpty()) {
-                            item(key = "addon-failures") {
-                                Text(
-                                    text = failedAddonsMessage(addonFailures, surface = "this list"),
-                                    color = KBTextLo,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.padding(start = 8.dp, top = 4.dp)
-                                )
-                            }
-                        }
                         itemsIndexed(
                             items = visibleStreams,
                             key = { index, _ -> streamKeys[index] }
@@ -1374,6 +1411,16 @@ private fun StreamCard(
                     top = if (paint.name.isNullOrBlank() && declaredLabel == null) 0.dp else 5.dp
                 )
             )
+
+            if (HostFailureMemory.recentlyFailedUrl(stream.url)) {
+                Text(
+                    text = stringResource(R.string.menu_action_unavailable_suffix),
+                    color = KBAccentText,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 5.dp)
+                )
+            }
 
             com.kennyb1201.kbstream.data.player.AudioLanguageVerdictCache
                 .warningFor(stream.url)?.let { warning ->

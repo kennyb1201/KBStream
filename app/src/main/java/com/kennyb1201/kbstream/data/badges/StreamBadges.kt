@@ -152,6 +152,16 @@ object StreamBadgeEngine {
      */
     fun filterCount(context: Context): Int = lastCounts[prefsFile(context)] ?: 0
 
+    /**
+     * SourcePicker Batch C1: identity of the stored badge pack for the load
+     * stamp. A pack imported, replaced or removed changes this value, so the
+     * picker reopens with a fresh load instead of reusing old badge chips.
+     */
+    internal fun packIdentity(context: Context): String {
+        val json = prefs(context).getString(KEY_PACK_JSON, null)
+        return prefsFile(context) + ":" + fingerprint(json)
+    }
+
     /** Compile (or read the cached) pack off Main and answer its count. */
     internal suspend fun filterCountAsync(context: Context): Int =
         session(context).filterCount()

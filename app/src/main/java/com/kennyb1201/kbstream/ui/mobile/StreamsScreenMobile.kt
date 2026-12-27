@@ -58,6 +58,7 @@ import com.kennyb1201.kbstream.data.download.DownloadGate
 import com.kennyb1201.kbstream.data.download.DownloadIdentity
 import com.kennyb1201.kbstream.data.download.DownloadTarget
 import com.kennyb1201.kbstream.data.download.DownloadText
+import com.kennyb1201.kbstream.data.player.HostFailureMemory
 import com.kennyb1201.kbstream.data.player.PlayerEngine
 import com.kennyb1201.kbstream.data.download.DownloadsManager
 import com.kennyb1201.kbstream.data.reporting.StreamRankReport
@@ -173,6 +174,7 @@ fun StreamsScreenMobile(
         // A failed add-on contributes no sources, so without it a picker short
         // one provider's rows read exactly like a title with thin sources.
         val addonFailures by viewModel.addonFailures.collectAsStateWithLifecycle()
+        val retryingAddons by viewModel.retryingAddons.collectAsStateWithLifecycle()
         val droppedByTypeGuard by viewModel.droppedByTypeGuard.collectAsStateWithLifecycle()
         val schemeResetOffer by viewModel.schemeResetOffer.collectAsStateWithLifecycle()
         // The same state the television picker reads, from the same ViewModel:
@@ -470,6 +472,8 @@ fun StreamsScreenMobile(
         val sourceLabel = when {
             isLoading -> "Finding sources"
             visibleStreams.isNotEmpty() -> "${visibleStreams.size} sources found"
+            // SourcePicker Batch C5: a playable cloud file is not "no sources".
+            cloudOffer -> TorBoxCloudPicker.OFFER_LABEL
             else -> "No sources found"
         }
 
@@ -539,12 +543,42 @@ fun StreamsScreenMobile(
 
             if (addonFailures.isNotEmpty()) {
                 item(key = "addon-failures") {
-                    Text(
-                        text = failedAddonsMessage(addonFailures, surface = "this list"),
-                        color = KBTextLo,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp)
-                    )
+                    Column(
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = failedAddonsMessage(addonFailures, surface = "this list"),
+                            color = KBTextLo,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        addonFailures.forEach { failed ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = if (kidsProfile) {
+                                        KidsStreamSanitizer.safeLabel(failed, true)
+                                            ?: addonTabFallback
+                                    } else {
+                                        failed
+                                    },
+                                    color = KBTextLo,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                KBButton(
+                                    label = if (failed in retryingAddons) {
+                                        stringResource(R.string.addons_refreshing)
+                                    } else {
+                                        stringResource(R.string.action_retry)
+                                    }
+                                ) { viewModel.retryFailedAddon(failed) }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -598,6 +632,21 @@ fun StreamsScreenMobile(
                 }
             }
 
+            // SourcePicker Batch C5: the cloud offer paints in every state,
+            // including an otherwise-empty picker.
+            if (cloudOffer) {
+                item(key = "torbox-cloud-offer") {
+                    KBButton(
+                        label = TorBoxCloudPicker.OFFER_LABEL.uppercase(),
+                        modifier = Modifier.padding(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 8.dp
+                        )
+                    ) { viewModel.revealCloudRows() }
+                }
+            }
+
             when {
                 // Rows render as add-ons answer (the ViewModel publishes them
                 // per add-on); only an empty hand shows the hero, so a 1 s
@@ -609,6 +658,8 @@ fun StreamsScreenMobile(
                         loading = true
                     )
                 }
+
+                visibleStreams.isEmpty() && cloudOffer -> Unit
 
                 visibleStreams.isEmpty() -> item(key = "empty") {
                     // Said in the same order of actionability as the TV picker:
@@ -665,21 +716,6 @@ fun StreamsScreenMobile(
                 }
 
                 else -> {
-                    // The offer row: only while the feature is off AND a cloud
-                    // file matches this episode (spec F4c). One tap switches it
-                    // on for the profile and reveals the rows already in hand.
-                    if (cloudOffer) {
-                        item(key = "torbox-cloud-offer") {
-                            KBButton(
-                                label = TorBoxCloudPicker.OFFER_LABEL.uppercase(),
-                                modifier = Modifier.padding(
-                                    start = 16.dp,
-                                    end = 16.dp,
-                                    top = 8.dp
-                                )
-                            ) { viewModel.revealCloudRows() }
-                        }
-                    }
                     itemsIndexed(
                         items = visibleStreams,
                         key = { index, _ -> streamKeys[index] }
@@ -1217,6 +1253,16 @@ private fun MobileStreamCard(
                     top = if (paint.name.isNullOrBlank() && declaredLabel == null) 0.dp else 5.dp
                 )
             )
+
+            if (HostFailureMemory.recentlyFailedUrl(stream.url)) {
+                Text(
+                    text = stringResource(R.string.menu_action_unavailable_suffix),
+                    color = KBAccent,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 5.dp)
+                )
+            }
 
             com.kennyb1201.kbstream.data.player.AudioLanguageVerdictCache
                 .warningFor(stream.url)?.let { warning ->

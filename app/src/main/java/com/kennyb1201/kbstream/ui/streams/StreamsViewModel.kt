@@ -58,8 +58,18 @@ import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.coroutineContext
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+
+/**
+ * SourcePicker Batch C3: carries the user's REFRESH intent into every add-on
+ * coroutine without changing the shared loadAddon call shape.
+ */
+private class ForceRefreshElement(val value: Boolean) :
+    kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+    companion object Key : kotlin.coroutines.CoroutineContext.Key<ForceRefreshElement>
+}
 
 /**
  * One stream add-on's own results, beside the merged list the picker ranks.
@@ -136,6 +146,12 @@ data class ResolvedSources(
      */
     val droppedByTypeGuard: Int = 0,
     /**
+     * SourcePicker Batch C6: rows the ranker dropped on the way to the picker
+     * (external-link, YouTube-only and blank rows). The hidden count Batch F
+     * paints adds this to [droppedByTypeGuard].
+     */
+    val droppedByRanker: Int = 0,
+    /**
      * The saved-numbering reset the picker may offer for this answer, or null.
      *
      * Non-null only when the answer was EMPTY, the request named an episode, and
@@ -202,10 +218,67 @@ class StreamsViewModel @Inject constructor(
      * better of two releases - it is the one the player has to strip, or a
      * pink/green screen - so the ranker must not promote it on the label.
      */
-    private val dolbyVisionUseful: Boolean by lazy {
-        DolbyVisionCapability.supportsNativeDolbyVision &&
+    private val dolbyVisionUseful: Boolean
+        get() = DolbyVisionCapability.supportsNativeDolbyVision &&
             AppPreferences.getDvCompatMode(application) != AppPreferences.DV_COMPAT_ALL
+
+    /**
+     * SourcePicker Batch C1: the stamp of every input that changes what the
+     * picker should paint. Recomputed per load/reopen, never cached for the
+     * ViewModel's lifetime.
+     */
+    internal fun currentLoadStamp(): String {
+        val context = getApplication<Application>()
+        val enabledAddons = runCatching {
+            addonManager.getEnabledAddons()
+                .filter { addon -> addon.resources.contains("stream") }
+                .joinToString(";") { addon ->
+                    listOf(
+                        addon.id,
+                        addon.name,
+                        addon.customName.orEmpty(),
+                        addon.manifestUrl,
+                        StreamKey.addonIdentity(addon.manifestUrl)
+                    ).joinToString(":")
+                }
+        }.getOrDefault("")
+        return StreamsLoadStamp.of(
+            profileId = com.kennyb1201.kbstream.data.sync.ProfileStorage
+                .activeProfileId(context).orEmpty(),
+            appLanguage = AppPreferences.getAppLanguage(context),
+            contentLanguage = AppLanguage.preferredContentLanguage(context),
+            useRanker = AppPreferences.getUseStreamRanker(context),
+            dvCompatMode = AppPreferences.getDvCompatMode(context),
+            cachedOnly = AppPreferences.getTorboxCachedOnly(context),
+            cloudRows = AppPreferences.getTorboxCloudRows(context),
+            autoPlayQuality = AppPreferences.getEffectiveAutoPlayQuality(context),
+            bingeGroupPrefer = AppPreferences.getBingeGroupPrefer(context),
+            bingeGroupReuse = AppPreferences.getBingeGroupReuse(context),
+            preferredAudioLanguage = AppPreferences.getPreferredAudioLanguage(context),
+            preferredSubtitleLanguage = AppPreferences.getPreferredSubtitleLanguage(context),
+            preferDescriptiveAudio = AppPreferences.getPreferDescriptiveAudio(context),
+            enabledAddons = enabledAddons,
+            badgePack = StreamBadgeEngine.packIdentity(context),
+            torboxKeyPresent = AppPreferences.getTorboxApiKey(context).isNotBlank()
+        )
     }
+
+    /**
+     * SourcePicker Batch C2: true only for an unchanged target + stamp inside
+     * the named freshness bound. Any input change or an expired retain reloads.
+     */
+    internal fun canReuseLoaded(
+        targetKey: String,
+        currentStamp: String = currentLoadStamp(),
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean = StreamsLoadStamp.canReuse(
+        targetKey = targetKey,
+        loadedKey = _loadedKey.value,
+        loadedStamp = _loadedStamp.value,
+        currentStamp = currentStamp,
+        loadedAtMs = _loadedAtMs.value,
+        nowMs = nowMs
+    )
 
     /**
      * Whether a debrid service is configured at all.
@@ -378,6 +451,21 @@ class StreamsViewModel @Inject constructor(
     private val _droppedByTypeGuard = MutableStateFlow(0)
     val droppedByTypeGuard: StateFlow<Int> = _droppedByTypeGuard.asStateFlow()
 
+    /** SourcePicker Batch C6: ranker-dropped rows counted beside the visible list. */
+    private val _droppedByRanker = MutableStateFlow(0)
+    val droppedByRanker: StateFlow<Int> = _droppedByRanker.asStateFlow()
+
+    /** SourcePicker Batch C4: failed add-ons currently being retried by name. */
+    private val _retryingAddons = MutableStateFlow<Set<String>>(emptySet())
+    val retryingAddons: StateFlow<Set<String>> = _retryingAddons.asStateFlow()
+
+    /** SourcePicker Batch C1/C2: stamp and completion time of the retained load. */
+    private val _loadedStamp = MutableStateFlow<String?>(null)
+    val loadedStamp: StateFlow<String?> = _loadedStamp.asStateFlow()
+
+    private val _loadedAtMs = MutableStateFlow(0L)
+    val loadedAtMs: StateFlow<Long> = _loadedAtMs.asStateFlow()
+
     /**
      * The saved-numbering reset the EMPTY picker may offer, or null.
      *
@@ -441,6 +529,9 @@ class StreamsViewModel @Inject constructor(
 
     /** The in-flight [load], so a second one supersedes it instead of racing it. */
     private var loadJob: Job? = null
+
+    /** Off-Main pool for the retry merge, shared so it is not a new allocation. */
+    private val backgroundDispatcher = Dispatchers.Default
 
     /**
      * Which fetch the published state belongs to. A cosmetic pass that finishes
@@ -525,7 +616,9 @@ class StreamsViewModel @Inject constructor(
         displayTitle: String? = null,
         /** Optional TMDB show id and season episode count for equivalence. */
         tmdbId: Int? = null,
-        seasonCount: Int? = null
+        seasonCount: Int? = null,
+        /** SourcePicker Batch C3: a user REFRESH bypasses the repository cache. */
+        forceRefresh: Boolean = false
     ) {
         // One load at a time: a second request - the picker's REFRESH, or a new
         // target - supersedes the first. Without this the two coroutines
@@ -547,6 +640,15 @@ class StreamsViewModel @Inject constructor(
         // another target must not leave the previous one's row on screen.
         _schemeResetOffer.value = null
         _droppedByTypeGuard.value = 0
+        _droppedByRanker.value = 0
+        // SourcePicker Batch C4: the previous title's failures must never
+        // banner over this load. SourcePicker Batch C2: the old retain stamp
+        // and age stop licensing a skip while the fresh load runs.
+        _addonFailures.value = emptyList()
+        _retryingAddons.value = emptySet()
+        _loadedStamp.value = null
+        _loadedAtMs.value = 0L
+        val requestStamp = currentLoadStamp()
         val generation = ++stateGeneration
         // The fetch's own ticket, handed in rather than created inside [fetch], so
         // [resolve] can check the one its publish belongs to.
@@ -622,7 +724,8 @@ class StreamsViewModel @Inject constructor(
                     },
                     runtimeMinutes = runtimeMinutes,
                     bingeGroup = bingeGroup,
-                    bingeAddonName = bingeAddonName
+                    bingeAddonName = bingeAddonName,
+                    forceRefresh = forceRefresh
                 )
 
                 // Cancellation alone does not cover this: there is no suspension
@@ -633,8 +736,11 @@ class StreamsViewModel @Inject constructor(
                 publishStreams(resolved.streams, resolved.addons)
                 _addonFailures.value = resolved.failedAddons
                 _droppedByTypeGuard.value = resolved.droppedByTypeGuard
+                _droppedByRanker.value = resolved.droppedByRanker
                 _schemeResetOffer.value = resolved.schemeResetOffer
                 _loadedKey.value = "$contentType:$streamId"
+                _loadedStamp.value = requestStamp
+                _loadedAtMs.value = System.currentTimeMillis()
                 // Beside the rows, never in front of them: the account is read from
                 // a 15-minute cache (or with one `mylist` call when it is stale), and
                 // whatever it answers merges in when it lands (spec F1d). The picker
@@ -701,7 +807,8 @@ class StreamsViewModel @Inject constructor(
             // viewer's own file out of the list.
             displayTitle = sameTarget?.displayTitle,
             tmdbId = tmdbId ?: sameTarget?.tmdbId,
-            seasonCount = seasonCount ?: sameTarget?.seasonCount
+            seasonCount = seasonCount ?: sameTarget?.seasonCount,
+            forceRefresh = true
         )
     }
 
@@ -817,6 +924,13 @@ class StreamsViewModel @Inject constructor(
         _debug.value = emptyList()
         _loadedKey.value = null
         _droppedByTypeGuard.value = 0
+        _droppedByRanker.value = 0
+        // SourcePicker Batch C4: previous profile's failed add-on names and
+        // retry state never cross the boundary. C1/C2: no retained stamp either.
+        _addonFailures.value = emptyList()
+        _retryingAddons.value = emptySet()
+        _loadedStamp.value = null
+        _loadedAtMs.value = 0L
         _schemeResetOffer.value = null
         lastRequest = null
         cloudMatches = emptyList()
@@ -856,6 +970,14 @@ class StreamsViewModel @Inject constructor(
             tmdbId = tmdbId,
             seasonCount = seasonCount
         )
+        // SourcePicker Batch C4: a resolve owns the state from here, so the
+        // previous request's failure banner cannot outlive it.
+        _addonFailures.value = emptyList()
+        _retryingAddons.value = emptySet()
+        _droppedByRanker.value = 0
+        _loadedStamp.value = null
+        _loadedAtMs.value = 0L
+        val requestStamp = currentLoadStamp()
         val debugLines = mutableListOf<String>()
         try {
             val resolved = fetch(
@@ -888,6 +1010,7 @@ class StreamsViewModel @Inject constructor(
                 publishStreams(resolved.streams, resolved.addons)
                 _addonFailures.value = resolved.failedAddons
                 _droppedByTypeGuard.value = resolved.droppedByTypeGuard
+                _droppedByRanker.value = resolved.droppedByRanker
                 _schemeResetOffer.value = resolved.schemeResetOffer
                 // Only a COMPLETE collection may tell the picker this target is
                 // loaded: that stamp is the picker's licence to skip its own fetch
@@ -901,6 +1024,8 @@ class StreamsViewModel @Inject constructor(
                 // reason. The picker opens on it and runs its own load.
                 if (resolved.complete && resolved.badgesAwaited) {
                     _loadedKey.value = "$contentType:$streamId"
+                    _loadedStamp.value = requestStamp
+                    _loadedAtMs.value = System.currentTimeMillis()
                 }
             }
             return resolved
@@ -927,7 +1052,8 @@ class StreamsViewModel @Inject constructor(
         firstResultGraceMs: Long? = null,
         onPremintHead: ((Stream) -> Unit)? = null,
         bingeGroup: String? = null,
-        bingeAddonName: String? = null
+        bingeAddonName: String? = null,
+        forceRefresh: Boolean = false
     ): ResolvedSources {
         val generation = ticket
         // A new target's groups replace the last one's as soon as this fetch
@@ -1096,7 +1222,7 @@ class StreamsViewModel @Inject constructor(
             // screen. Tagged here, sorted below.
             val outcomes = Channel<Pair<Int, AddonLoadResult>>(Channel.UNLIMITED)
             val jobs = streamAddons.mapIndexed { index, addon ->
-                launch {
+                launch(ForceRefreshElement(forceRefresh)) {
                     // trySend, not send: a straggler may finish in the window
                     // between the cancel below and the channel closing, and a
                     // late answer nobody wants must not throw out of the scope.
@@ -1660,6 +1786,20 @@ class StreamsViewModel @Inject constructor(
                 allStreams
             }
 
+        // SourcePicker Batch C6: rows the ranker dropped (external-link / yt /
+        // blank) are counted, not silently lost, so the hidden count Batch F
+        // paints can include them. Ranker-off keeps every row, including blank.
+        val droppedByRanker =
+            if (useRanker) (allStreams.size - preppedStreams.size).coerceAtLeast(0) else 0
+        val rankerDropLine = if (droppedByRanker > 0) {
+            val line = "ranker: hidden $droppedByRanker non-playable row(s)"
+            Log.w(TAG, line)
+            debugLines.add(line)
+            line
+        } else {
+            null
+        }
+
         // What this TITLE's addons last did (see [SourceAddonMemory]). The
         // reported case: a show whose every AIOStreams link sat dead while
         // another addon played it - so the next episode put the same
@@ -1970,7 +2110,7 @@ class StreamsViewModel @Inject constructor(
                 // on a stored scheme. In the report as well as the debug lines,
                 // so a capture can answer "why is this list short" without the
                 // log.
-                notes = listOfNotNull(typeGuardLine, schemeLine, badgesLine),
+                notes = listOfNotNull(typeGuardLine, rankerDropLine, schemeLine, badgesLine),
                 context = currentMatchContext(streamId, runtimeMinutes, markedStreams)
             )
         )
@@ -2009,6 +2149,7 @@ class StreamsViewModel @Inject constructor(
                 .distinct()
                 .sorted(),
             droppedByTypeGuard = droppedByTypeGuard,
+            droppedByRanker = droppedByRanker,
             schemeResetOffer = schemeResetOffer
         )
     }
@@ -2604,8 +2745,12 @@ class StreamsViewModel @Inject constructor(
         streamId: String,
         debugLines: MutableList<String>,
         onAddonResult: (suspend (String, List<Stream>) -> Unit)?,
-        runtimeMinutes: Int? = null
+        runtimeMinutes: Int? = null,
+        forceRefreshOverride: Boolean? = null
     ): AddonLoadResult {
+        val forceRefresh = forceRefreshOverride
+            ?: coroutineContext[ForceRefreshElement.Key]?.value
+            ?: false
         return try {
             val baseUrl = addon.manifestUrl.removeSuffix("/manifest.json")
             val requestMsg = "${addon.name}: requesting $contentType/$streamId"
@@ -2613,7 +2758,12 @@ class StreamsViewModel @Inject constructor(
             debugLines.add(requestMsg)
 
             val result = withTimeout(ADDON_TIMEOUT_MS) {
-                repository.getStreams(baseUrl, contentType, streamId)
+                repository.getStreams(
+                    baseUrl,
+                    contentType,
+                    streamId,
+                    forceRefresh = forceRefresh
+                )
             }
 
             // Counts rows RETURNED, not kept: the type guard below is applied
@@ -2673,6 +2823,129 @@ class StreamsViewModel @Inject constructor(
 
             AddonLoadResult.Failure(addon.name, e.message)
         }
+    }
+
+    /**
+     * SourcePicker Batch C4: retry ONE failed add-on without re-querying the
+     * add-ons that already answered. The retry bypasses the repository cache
+     * (the viewer presses because the provider just failed) and merges its
+     * rows into the retained list, keeping every other add-on's rows intact.
+     */
+    fun retryFailedAddon(addonName: String) {
+        val request = lastRequest ?: return
+        val targetKey = "${request.contentType}:${request.streamId}"
+        if (_loadedKey.value != targetKey) return
+        if (addonName !in _addonFailures.value) return
+        if (addonName in _retryingAddons.value) return
+        val addon = runCatching { addonManager.getEnabledAddons() }
+            .getOrDefault(emptyList())
+            .firstOrNull { it.name == addonName && it.resources.contains("stream") }
+            ?: return
+        val generation = stateGeneration
+        val ticket = fetchGeneration
+        _retryingAddons.value = _retryingAddons.value + addonName
+        viewModelScope.launch {
+            val debugLines = mutableListOf<String>()
+            try {
+                val outcome = loadAddon(
+                    addon = addon,
+                    contentType = request.contentType,
+                    streamId = request.streamId,
+                    debugLines = debugLines,
+                    onAddonResult = null,
+                    runtimeMinutes = request.runtimeMinutes,
+                    forceRefreshOverride = true
+                )
+                if (generation != stateGeneration || ticket != fetchGeneration) return@launch
+                _debug.value = _debug.value + debugLines
+                when (outcome) {
+                    is AddonLoadResult.Success -> {
+                        mergeRetriedAddon(addonName, outcome, request)
+                        _addonFailures.value =
+                            _addonFailures.value.filterNot { it == addonName }
+                    }
+                    is AddonLoadResult.Failure -> {
+                        if (addonName !in _addonFailures.value) {
+                            _addonFailures.value =
+                                (_addonFailures.value + addonName).distinct().sorted()
+                        }
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // loadAddon carries its own failure domain; the failure name stays.
+            } finally {
+                _retryingAddons.value = _retryingAddons.value - addonName
+            }
+        }
+    }
+
+    /** Merges one retried add-on's rows into the retained list and tabs. */
+    private suspend fun mergeRetriedAddon(
+        addonName: String,
+        outcome: AddonLoadResult.Success,
+        request: StreamsRequest
+    ) {
+        val others = baseStreams.filterNot { it.addonName == addonName }
+        val combined = others + outcome.streams
+        val requestedEpisode = EpisodeMatch.requestedFrom(request.streamId)
+        val useRanker = AppPreferences.getUseStreamRanker(getApplication())
+        val rankingContext = currentMatchContext(
+            streamId = request.streamId,
+            runtimeMinutes = request.runtimeMinutes,
+            streams = combined,
+            season = requestedEpisode?.first
+        )
+        val addonOf: (Stream) -> String? = { stream -> stream.addonName }
+        val debridAddons = debridBackedAddons()
+        val addonOutcomes = SourceAddonMemory.outcomes(getApplication(), request.streamId)
+        val ordered = withContext(backgroundDispatcher) {
+            val ranked = if (useRanker) {
+                StreamRanker.rankPrepared(
+                    StreamRanker.prepare(
+                        combined,
+                        requestedEpisode,
+                        dolbyVisionUseful,
+                        request.runtimeMinutes,
+                        cachedHashes = TorBoxClient.knownCached(combined.map { it.infoHash }),
+                        context = rankingContext,
+                        preferredLanguage = AppLanguage.preferredContentLanguage(getApplication())
+                    ),
+                    addonOf = addonOf,
+                    debridAddons = debridAddons
+                )
+            } else {
+                combined
+            }
+            SourceAddonPreference.ordered(
+                streams = ranked,
+                addonOf = addonOf,
+                outcomes = addonOutcomes,
+                preferredLanguage = AppLanguage.preferredContentLanguage(getApplication())
+            )
+        }
+        val deduped = StreamDedup.collapse(ordered)
+        val withBadges = withContext(backgroundDispatcher) {
+            StreamBadgeEngine.session(getApplication()).apply(deduped)
+        }
+        val cached = TorBoxClient.knownCached(withBadges.map { it.infoHash }) +
+            (activeCachedSet() ?: emptySet())
+        val marked = TorBoxCachedBadges.mark(withBadges, cached)
+        publishStreams(marked, marked.map { it.addonName })
+        val enabledOrder = runCatching {
+            addonManager.getEnabledAddons()
+                .filter { it.resources.contains("stream") }
+                .map { it.name }
+        }.getOrDefault(emptyList())
+        val retriedGroup = StreamDedup.collapse(marked.filter { it.addonName == addonName })
+        val groups = (unfilteredGroups.filterNot { it.addonName == addonName } +
+            listOf(StreamAddonGroup(addonName, retriedGroup)))
+            .filter { it.streams.isNotEmpty() }
+            .sortedBy { group ->
+                enabledOrder.indexOf(group.addonName).let { if (it < 0) Int.MAX_VALUE else it }
+            }
+        publishGroups(groups)
     }
 
     /**

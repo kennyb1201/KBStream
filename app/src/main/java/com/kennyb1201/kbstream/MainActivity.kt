@@ -5930,16 +5930,36 @@ fun AppRoot(
             val streamsViewModel: StreamsViewModel =
                 hiltViewModel()
 
+            // SourcePicker Batch C1/C2: every paint input plus the named
+            // link-freshness bound (StreamsLoadStamp.MAX_AGE_MS) decides
+            // whether the retained list may still be painted as current. The
+            // active profile is read as state so a profile switch mid-picker
+            // restarts this effect with the new profile's stamp.
+            val activeProfileNow by com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile
+                .collectAsStateWithLifecycle()
+            val loadStampNow = streamsViewModel.currentLoadStamp()
+
             LaunchedEffect(
                 current.target.contentType,
-                current.target.streamId
+                current.target.streamId,
+                loadStampNow,
+                activeProfileNow?.id
             ) {
                 val targetKey = "${current.target.contentType}:${current.target.streamId}"
                 // Skip a redundant re-fetch when this target was just resolved
                 // in the background (autoselect path) — its result is already
                 // in the ViewModel, so the picker appears instantly without a
-                // loading flash.
-                if (streamsViewModel.loadedKey.value != targetKey) {
+                // loading flash. A changed input or an expired retain reloads.
+                val reusable = if (streamsViewModel.loadedKey.value != targetKey) {
+                    false
+                } else {
+                    streamsViewModel.canReuseLoaded(
+                        targetKey,
+                        loadStampNow,
+                        System.currentTimeMillis()
+                    )
+                }
+                if (!reusable) {
                     streamsViewModel.load(
                         current.target.contentType,
                         current.target.streamId,
@@ -6190,6 +6210,13 @@ fun AppRoot(
                             current.parentId,
                             stream.bingeGroup,
                             selectedAddon
+                        )
+                    } else {
+                        // SourcePicker Batch C6: a blank row answers its press
+                        // with a named message instead of doing nothing.
+                        showPillToast(
+                            context,
+                            context.getString(R.string.download_reason_no_source)
                         )
                     }
                 },
