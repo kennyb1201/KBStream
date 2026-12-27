@@ -9684,7 +9684,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 append(" · ").append(
                     StreamRanker.explain(
                         next,
-                        preferredLanguage = AppLanguage.preferredContentLanguage(this)
+                        preferredLanguage = AppLanguage.preferredContentLanguage(this@MpvPlayerActivity)
                     )
                 )
                 if (above.isNotEmpty()) {

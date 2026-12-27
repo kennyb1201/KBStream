@@ -91,6 +91,7 @@ import com.kennyb1201.kbstream.data.iptv.ChannelLogos
 import com.kennyb1201.kbstream.data.iptv.ChannelNumberEntry
 import com.kennyb1201.kbstream.data.iptv.ChannelOverrides
 import com.kennyb1201.kbstream.data.iptv.EpgSources
+import com.kennyb1201.kbstream.data.iptv.FreeLineup
 import com.kennyb1201.kbstream.data.iptv.GuideSelectionStore
 import com.kennyb1201.kbstream.data.notifications.ReminderRules
 import com.kennyb1201.kbstream.data.iptv.GuideImportProgress
@@ -2649,8 +2650,6 @@ private fun MobileGroupsDialog(
     }
 }
 
-/** A2: phone confirm dialog, reusing existing copy keys only. */
-@Composable
 /** C1: dirty-draft leave choice: Apply / Discard / Stay. */
 @Composable
 private fun MobileDraftLeaveDialog(

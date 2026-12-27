@@ -224,7 +224,7 @@ class StreamsViewModel @Inject constructor(
      */
     private val dolbyVisionUseful: Boolean
         get() = DolbyVisionCapability.supportsNativeDolbyVision &&
-            AppPreferences.getDvCompatMode(application) != AppPreferences.DV_COMPAT_ALL
+            AppPreferences.getDvCompatMode(getApplication<Application>()) != AppPreferences.DV_COMPAT_ALL
 
     /**
      * SourcePicker Batch C1: the stamp of every input that changes what the
@@ -495,7 +495,7 @@ class StreamsViewModel @Inject constructor(
      * snapshot instead of rescanning every stream on recomposition.
      */
     private val _presentation = MutableStateFlow(PickerPresentation())
-    val presentation: StateFlow<PickerPresentation> = _presentation.asStateFlow()
+    internal val presentation: StateFlow<PickerPresentation> = _presentation.asStateFlow()
     private var presentationAsk = 0
 
     /**

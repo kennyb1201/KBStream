@@ -38,7 +38,7 @@ data class ChannelOverrides(
         val renamed = override.name?.trim()?.takeIf { it.isNotEmpty() }
         val renumbered = override.chno?.trim()
             ?.let(ChannelNumberEntry::normalizedOverride)
-        val relogo = override.logoUrl?.trim()?.takeIf { IptvUrlPolicy::allowsAssetUrl }
+        val relogo = override.logoUrl?.trim()?.takeIf { IptvUrlPolicy.allowsAssetUrl(it) }
         if (renamed == null && renumbered == null && relogo == null) return channel
         return channel.copy(
             displayName = renamed ?: channel.displayName,
@@ -75,7 +75,7 @@ data class ChannelOverrides(
         val next = ChannelOverride(
             name = name?.trim()?.takeIf { it.isNotEmpty() },
             chno = chno?.trim()?.let(ChannelNumberEntry::normalizedOverride),
-            logoUrl = logoUrl?.trim()?.takeIf { IptvUrlPolicy::allowsAssetUrl }
+            logoUrl = logoUrl?.trim()?.takeIf { IptvUrlPolicy.allowsAssetUrl(it) }
         )
         if (next.isEmpty) {
             if (existing == null) return this

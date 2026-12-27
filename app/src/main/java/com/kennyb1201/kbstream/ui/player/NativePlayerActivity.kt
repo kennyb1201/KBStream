@@ -111,6 +111,7 @@ import com.kennyb1201.kbstream.data.youtube.YouTubeClients
 import com.kennyb1201.kbstream.data.youtube.isYouTubeIdentityBlocked
 import com.kennyb1201.kbstream.data.iptv.KidsLiveTvFilter
 import com.kennyb1201.kbstream.data.iptv.LiveChannelZapRegistry
+import com.kennyb1201.kbstream.data.iptv.claimTune
 import com.kennyb1201.kbstream.data.iptv.db.EpgProgramRow
 import com.kennyb1201.kbstream.data.iptv.db.IptvDatabase
 import com.kennyb1201.kbstream.ui.iptv.GuideScreen
@@ -19978,8 +19979,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     // --- Source Switching ---
     fun switchToSource(stream: Stream, isAutoRecovery: Boolean = false) {
-        claimTuneLease(stream.url)
         val newUrl = stream.url ?: return
+        claimTuneLease(newUrl)
         if (newUrl == currentUrl) return
         // An in-player source press is manual from here on; an automatic
         // recovery (including a language advance) keeps the launch's provenance.
@@ -20628,7 +20629,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             append(" · ").append(
                 StreamRanker.explain(
                     picked,
-                    preferredLanguage = AppLanguage.preferredContentLanguage(this)
+                    preferredLanguage = AppLanguage.preferredContentLanguage(this@NativePlayerActivity)
                 )
             )
             if (downshiftReference != null) {

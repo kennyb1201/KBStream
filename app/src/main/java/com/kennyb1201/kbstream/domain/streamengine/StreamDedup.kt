@@ -138,10 +138,10 @@ internal object StreamDedup {
         val instantHint = when {
             StreamRanker.hasInstantHint(survivor.instantHint.orEmpty()) ||
                 StreamRanker.hasInstantHint(searchable(survivor)) ->
-                survivor.instantHint?.takeIf { StreamRanker.hasInstantHint(it) } ?? "instant"
+                survivor.instantHint?.takeIf { StreamRanker.hasInstantHint(it) } ?: "instant"
             StreamRanker.hasInstantHint(twin.instantHint.orEmpty()) ||
                 StreamRanker.hasInstantHint(searchable(twin)) ->
-                twin.instantHint?.takeIf { StreamRanker.hasInstantHint(it) } ?? "instant"
+                twin.instantHint?.takeIf { StreamRanker.hasInstantHint(it) } ?: "instant"
             else -> null
         }
         val addonNames = if (collectAttribution) {

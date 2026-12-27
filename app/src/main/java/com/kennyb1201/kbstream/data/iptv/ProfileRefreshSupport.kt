@@ -364,6 +364,7 @@ internal object ProfileRefreshSupport {
                             displayName = row.displayName,
                             streamUrl = row.streamUrl,
                             groupTitle = row.groupTitle,
+                            logoUrl = row.logoUrl,
                             tvgId = row.tvgId,
                             tvgName = row.tvgName,
                             tvgChno = row.tvgChno,

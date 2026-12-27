@@ -560,7 +560,7 @@ object StreamRanker {
     }
 
     private val NEGATED_INSTANT = Regex("""(?:^|[^a-z])(?:not|never|no|isn't|isnt|aren't|arent|without)\b""")
-    private val NEGATED_INSTANT_SUFFIX = Regex("""(?:not|never|no|n't)\s*[\p{Punct}]?\s*$"""
+    private val NEGATED_INSTANT_SUFFIX = Regex("""(?:not|never|no|n't)\s*[\p{Punct}]?\s*$""")
 
     /**
      * The links a debrid service serves itself: the URLs those services hand

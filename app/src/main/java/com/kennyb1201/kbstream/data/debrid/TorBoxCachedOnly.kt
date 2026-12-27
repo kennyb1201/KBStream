@@ -49,7 +49,7 @@ internal object TorBoxCachedOnly {
         filesByHash: Map<String, List<TorBoxCachedFile>>
     ): Boolean {
         val hash = lookupHash(stream.infoHash) ?: return false
-        if (!matchesHash(hash, cachedHashes.map { it.trim().lowercase() })) return false
+        if (!matchesHash(hash, cachedHashes.mapTo(mutableSetOf()) { it.trim().lowercase() })) return false
         if (TorBoxCachedBadges.isDemoted(stream)) return false
         val files = filesByHash.entries.firstOrNull { (raw, _) ->
             val normalized = StreamDedup.normalizeHash(raw) ?: raw.trim().lowercase()

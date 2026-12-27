@@ -1280,7 +1280,10 @@ data class GuideImportStats(
     val bytesRead: Long = 0L,
 
     /** B1: bounded field reads whose content exceeded its cap. */
-    val truncatedFields: Int = 0
+    val truncatedFields: Int = 0,
+
+    /** Time spent writing staged rows before promotion, in milliseconds. */
+    val stagingMs: Long = 0L
 ) {
     /** True when either guard refused the import and kept the live guide. */
     val keptLiveByGuard: Boolean get() = emptyFeedKeptLive || shrinkGuardKeptLive

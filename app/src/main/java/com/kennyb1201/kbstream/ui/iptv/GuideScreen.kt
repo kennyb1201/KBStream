@@ -599,6 +599,15 @@ fun GuideScreen(
     }
     val viewToggleFocusRequester = remember { FocusRequester() }
 
+    // Recently-played channels: a queue of channel keys updated on PLAY
+    // (not mere focus), newest first, capped at 8. Rendered as a
+    // "RECENT" group at the front of the groups strip.
+    var recentChannelKeys by remember(activeProfileId) {
+        // F2: the shared store reads the synced order state, then the ordered
+        // string (old install), then the legacy unordered set once.
+        mutableStateOf(GuideSelectionStore.recents(guidePreferences))
+    }
+
     // Hidden groups and favorites are also written by the sync applier. Without
     // a listener the screen keeps the set it composed with, so a synced hide
     // never appears — and the next local edit saves that stale set back, which
@@ -928,15 +937,6 @@ fun GuideScreen(
     }
     fun recordRecentChannel(key: String) {
         saveRecents(GuideSelectionStore.nextRecents(recentChannelKeys, key))
-    }
-
-    // Recently-played channels: a queue of channel keys updated on PLAY
-    // (not mere focus), newest first, capped at 8. Rendered as a
-    // "RECENT" group at the front of the groups strip.
-    var recentChannelKeys by remember(activeProfileId) {
-        // F2: the shared store reads the synced order state, then the ordered
-        // string (old install), then the legacy unordered set once.
-        mutableStateOf(GuideSelectionStore.recents(guidePreferences))
     }
 
     val unhiddenChannels = remember(visibleChannels, hiddenGroups) {

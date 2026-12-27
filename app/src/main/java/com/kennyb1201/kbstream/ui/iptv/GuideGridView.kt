@@ -119,6 +119,7 @@ import com.kennyb1201.kbstream.ui.components.kbCustomActions
 import com.kennyb1201.kbstream.ui.components.logoArt
 import com.kennyb1201.kbstream.ui.components.rememberUse24HourClock
 import com.kennyb1201.kbstream.data.iptv.GuideEntryTrace
+import com.kennyb1201.kbstream.data.iptv.claimPreview
 import com.kennyb1201.kbstream.data.iptv.IptvChannel
 import com.kennyb1201.kbstream.data.iptv.IptvChannelWithEpg
 import com.kennyb1201.kbstream.data.notifications.ReminderRules
@@ -2612,7 +2613,7 @@ private fun GroupsSidebar(
                             // the single activation path (no clickable added).
                             .semantics(mergeDescendants = true) {
                                 role = Role.Button
-                                selected = selected
+                                this.selected = selected
                                 onClick {
                                     onSelect(label)
                                     true

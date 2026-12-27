@@ -398,6 +398,7 @@ internal object TorBoxClient {
                 val obj = value as? JsonObject ?: return@forEach
                 readFiles(obj)?.let { out[hash] = it }
             }
+            else -> {}
         }
         return out
     }
