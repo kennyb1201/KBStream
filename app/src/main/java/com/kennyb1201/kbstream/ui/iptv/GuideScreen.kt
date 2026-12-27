@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
@@ -63,6 +64,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,11 +76,15 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -111,6 +117,9 @@ import com.kennyb1201.kbstream.data.iptv.EpgMatchType
 import com.kennyb1201.kbstream.data.iptv.EpgSources
 import com.kennyb1201.kbstream.data.iptv.FreeLineup
 import com.kennyb1201.kbstream.data.iptv.PlaylistSources
+import com.kennyb1201.kbstream.data.iptv.IptvLocalImportRules
+import com.kennyb1201.kbstream.data.iptv.IptvSetupRules
+import com.kennyb1201.kbstream.data.iptv.IptvSourceCopy
 import com.kennyb1201.kbstream.data.iptv.GuideImportProgress
 import com.kennyb1201.kbstream.data.iptv.GuideRefreshStatus
 import com.kennyb1201.kbstream.data.iptv.GuideSelectionStore
@@ -398,6 +407,10 @@ fun GuideScreen(
     // profile so a switch reloads the incoming profile's sets.
     val activeProfileId by com.kennyb1201.kbstream.data.sync.ProfileManager
         .activeProfile.collectAsStateWithLifecycle()
+    val allProfiles by com.kennyb1201.kbstream.data.sync.ProfileManager
+        .profiles.collectAsStateWithLifecycle()
+    val sharedPlaylistOffer by GuideSetupRequest.sharedPlaylist
+        .collectAsStateWithLifecycle()
     // A2: the whole playlist/EPG setup surface is locked on a kids profile.
     val guideSetupLocked = activeProfileId?.kidsMaxAge != null
     val allGroupLabel = stringResource(R.string.guide_group_all)
@@ -1406,6 +1419,10 @@ fun GuideScreen(
     // placement below IS the screen, and Back already treats it that way. The
     // flag now means only what its name says - the viewer asked for the panel.
     var showSetup by remember { mutableStateOf(false) }
+    // G1: a panel the viewer opened over a loaded guide stays open across a
+    // reload; no reload may eject the admin mid-edit. The inline no-playlist
+    // hand-off still closes when its first lineup lands.
+    var setupAdmin by remember { mutableStateOf(false) }
     var showHiddenManager by remember { mutableStateOf(false) }
     // F1/F2/F6: the favorites, recents and channel-override managers.
     var showFavoritesManager by remember(activeProfileId) { mutableStateOf(false) }
@@ -1417,6 +1434,7 @@ fun GuideScreen(
     LaunchedEffect(guideSetupLocked) {
         if (guideSetupLocked) {
             showSetup = false
+            setupAdmin = false
             showHiddenManager = false
             showFavoritesManager = false
             showRecentsManager = false
@@ -1661,8 +1679,13 @@ LaunchedEffect(defaultPlaylistUrl, defaultEpgUrl, defaultPlaylistName) {
     }
 }
 
+LaunchedEffect(showSetup) {
+    if (!showSetup) setupAdmin = false
+    else if (playlist != null) setupAdmin = true
+}
+
 LaunchedEffect(playlist) {
-    if (playlist != null) showSetup = false
+    if (playlist != null && !setupAdmin) showSetup = false
 }
 
 // H3: a Settings search row can ask for the setup panel once the lineup is up.
@@ -2127,6 +2150,7 @@ LaunchedEffect(channelListState, groupedChannelIds) {
                 // clears lineup/errors, propagates clear-all) behind a confirm
                 // and an undo window (SetupPanel owns the confirm).
                 viewModel.clearAll()
+                setupAdmin = false
                 showSetup = true
             },
             profileKey = activeProfileId?.id.orEmpty(),
@@ -2166,6 +2190,18 @@ LaunchedEffect(channelListState, groupedChannelIds) {
                 sourceOrder = sourceOrder
             ),
             onRemoveEpgSource = { source -> viewModel.removeEpgSource(source.url) },
+            copyProfiles = allProfiles.filter { it.id != activeProfileId?.id },
+            copySourcesAllowed = IptvSourceCopy.canCopyInto(activeProfileId) &&
+                !guideSetupLocked,
+            onPreviewCopySources = { profileId, pin ->
+                viewModel.previewCopySources(profileId, pin)
+            },
+            onCopySources = { profileId, pin ->
+                viewModel.copySourcesFromProfile(profileId, pin)
+            },
+            onImportLocalFile = { fileName, bytes ->
+                viewModel.importLocalIptvFile(fileName, bytes)
+            },
             containFocus = containFocus,
             modifier = panelModifier
         )
@@ -3141,6 +3177,20 @@ Spacer(modifier = Modifier.height(14.dp))
                     )
                 }
 
+                // Batch G4: a shared playlist link is an OFFER, never an
+                // automatic add and never a Search seed.
+                if (!guideSetupLocked && !sharedPlaylistOffer.isNullOrBlank()) {
+                    val sharedUrl = sharedPlaylistOffer.orEmpty()
+                    SharePlaylistOfferDialog(
+                        onAdd = {
+                            viewModel.addPlaylistToDraft(sharedUrl)
+                            GuideSetupRequest.clearSharedPlaylist()
+                            showSetup = true
+                        },
+                        onDismiss = { GuideSetupRequest.clearSharedPlaylist() }
+                    )
+                }
+
                 if (showHiddenManager) {
                     HiddenItemsDialog(
                     playlist = playlist,
@@ -3349,6 +3399,16 @@ Spacer(modifier = Modifier.height(14.dp))
     }
 }
 
+// G1: focus targets supplied around the existing source-row call sites (their
+// single-line call shape is pinned by the removal wiring contract).
+private data class SetupSourceFocus(
+    val initial: FocusRequester?,
+    val fallback: FocusRequester?
+)
+
+private val LocalPlaylistSourceFocus = staticCompositionLocalOf<SetupSourceFocus?> { null }
+private val LocalEpgSourceFocus = staticCompositionLocalOf<SetupSourceFocus?> { null }
+
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun SetupPanel(
@@ -3414,6 +3474,14 @@ private fun SetupPanel(
      * is the whole screen and the header must stay reachable.
      */
     containFocus: Boolean = false,
+    /** Batch G3: other profiles offered by the copy-sources dialog. */
+    copyProfiles: List<com.kennyb1201.kbstream.data.sync.ProfileManager.Profile> = emptyList(),
+    copySourcesAllowed: Boolean = false,
+    onPreviewCopySources: (String, String?) -> IptvSourceCopy.Snapshot? = { _, _ -> null },
+    onCopySources: (String, String?) -> Boolean = { _, _ -> false },
+    /** Batch G4: validates and stores a picked local file into the draft. */
+    onImportLocalFile: (String?, ByteArray) -> IptvLocalImportRules.FileImportError? =
+        { _, _ -> null },
     modifier: Modifier = Modifier
 ) {
     // A1: every setup field is masked by default; only the tapped field is
@@ -3426,9 +3494,29 @@ private fun SetupPanel(
     // Free Remove call the same callbacks the panel was given.
     var pendingRemoveFree by remember(profileKey) { mutableStateOf(false) }
     var pendingClear by remember(profileKey) { mutableStateOf(false) }
+    var showCopySources by remember(profileKey) { mutableStateOf(false) }
+    var copyNotice by remember(profileKey) { mutableStateOf(false) }
+    var fileImportError by remember(profileKey) {
+        mutableStateOf<IptvLocalImportRules.FileImportError?>(null)
+    }
     // The clock the import-status line below reports its last-good time in.
     val use24Hour = rememberUse24HourClock()
+    // G1: initial focus goes to the first PAINTED action (Free block, source
+    // rows, then fields), not unconditionally to the first text field.
+    val initialFocusRequester = remember { FocusRequester() }
     val firstFieldFocusRequester = remember { FocusRequester() }
+    val epgFieldFocusRequester = remember { FocusRequester() }
+    val freeBlockHasAction = freeLineupInstalled || FreeLineup.builtInOfferAllowed
+    val firstActionIsSourceRemove = !freeBlockHasAction && sources.isNotEmpty()
+    val firstActionIsEpgSource = !freeBlockHasAction && sources.isEmpty() && epgSources.isNotEmpty()
+    val playlistFieldIsFirst = !freeBlockHasAction && sources.isEmpty() && epgSources.isEmpty()
+    val playlistFieldRequester = if (playlistFieldIsFirst) initialFocusRequester else firstFieldFocusRequester
+    val launchFileImport = rememberIptvFileImporter(
+        onPicked = { name, bytes ->
+            fileImportError = onImportLocalFile(name, bytes)
+        },
+        onError = { error -> fileImportError = error }
+    )
     // Recovery target. Deliberately the LOAD card and NOT a text field: see
     // the recovery block below — re-focusing a field re-opens the IME.
     val recoveryFocusRequester = remember { FocusRequester() }
@@ -3450,7 +3538,7 @@ private fun SetupPanel(
         var attempts = 0
         while (!focused && attempts < 12) {
             awaitFrame()
-            focused = runCatching { firstFieldFocusRequester.requestFocus() }
+            focused = runCatching { initialFocusRequester.requestFocus() }
                 .getOrDefault(false)
             attempts++
         }
@@ -3574,8 +3662,9 @@ private fun SetupPanel(
             onInstall = onInstallFreeLineup,
             onRemove = { pendingRemoveFree = true },
             onAddPlaylist = {
-                runCatching { firstFieldFocusRequester.requestFocus() }
-            }
+                runCatching { playlistFieldRequester.requestFocus() }
+            },
+            initialFocusRequester = if (freeBlockHasAction) initialFocusRequester else null
         )
 
         // The free block's last row is a KBCard (the offer card, or the
@@ -3590,7 +3679,14 @@ private fun SetupPanel(
         // What is installed, above the fields that edit it. One Remove per
         // source, now behind a named confirm + undo (A2; confirm lives in
         // PlaylistSourceRows so this exact wiring line stays the one call).
-        PlaylistSourceRows(sources = sources, onRemove = onRemoveSource)
+        CompositionLocalProvider(
+            LocalPlaylistSourceFocus provides SetupSourceFocus(
+                initial = if (firstActionIsSourceRemove) initialFocusRequester else null,
+                fallback = playlistFieldRequester
+            )
+        ) {
+            PlaylistSourceRows(sources = sources, onRemove = onRemoveSource)
+        }
         if (sources.isNotEmpty()) {
             Spacer(modifier = Modifier.height(6.dp))
             PlaylistSourceStateRows(
@@ -3603,15 +3699,22 @@ private fun SetupPanel(
         }
         if (epgSources.isNotEmpty()) {
             Spacer(modifier = Modifier.height(10.dp))
-            EpgSourceRows(
-                sources = epgSources,
-                onRemove = onRemoveEpgSource,
-                guideStatus = guideStatus,
-                use24Hour = use24Hour,
-                disabledUrls = disabledSourceUrls,
-                onToggle = onToggleEpgSource,
-                onMove = onMoveEpgSource
-            )
+            CompositionLocalProvider(
+                LocalEpgSourceFocus provides SetupSourceFocus(
+                    initial = if (firstActionIsEpgSource) initialFocusRequester else null,
+                    fallback = playlistFieldRequester
+                )
+            ) {
+                EpgSourceRows(
+                    sources = epgSources,
+                    onRemove = onRemoveEpgSource,
+                    guideStatus = guideStatus,
+                    use24Hour = use24Hour,
+                    disabledUrls = disabledSourceUrls,
+                    onToggle = onToggleEpgSource,
+                    onMove = onMoveEpgSource
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -3623,7 +3726,7 @@ private fun SetupPanel(
             revealed = revealedField == "playlistUrl",
             onToggleReveal = { toggleReveal("playlistUrl") },
             modifier = Modifier.fillMaxWidth(),
-            focusRequester = firstFieldFocusRequester,
+            focusRequester = playlistFieldRequester,
             keepFocusOnDone = true
         )
 
@@ -3636,6 +3739,7 @@ private fun SetupPanel(
             revealed = revealedField == "epgUrl",
             onToggleReveal = { toggleReveal("epgUrl") },
             modifier = Modifier.fillMaxWidth(),
+            focusRequester = epgFieldFocusRequester,
             keepFocusOnDone = true
         )
 
@@ -3664,6 +3768,7 @@ private fun SetupPanel(
                 value = extraEpgUrls,
                 onValueChange = onExtraEpgUrlsChanged,
                 placeholder = stringResource(R.string.guide_http_host_second_guide_xml),
+                semanticsLabel = stringResource(R.string.guide_extra_epg_urls_optional_one_per_line),
                 keepFocusOnDone = true,
                 openKeyboardOnFocus = false,
                 keyboardType = KeyboardType.Uri,
@@ -3674,7 +3779,12 @@ private fun SetupPanel(
                 modifier = Modifier.weight(1f)
             )
             Spacer(modifier = Modifier.width(8.dp))
-            KBPasteChip(onPaste = { onExtraEpgUrlsChanged(it) })
+            KBPasteChip(
+                onPaste = {
+                    onExtraEpgUrlsChanged(IptvSetupRules.appendPastedLine(extraEpgUrls, it))
+                },
+                contentDescription = stringResource(R.string.guide_paste_extra_line)
+            )
             Spacer(modifier = Modifier.width(8.dp))
             SetupRevealChip(
                 revealed = revealedField == "extraEpgUrls",
@@ -3703,6 +3813,7 @@ private fun SetupPanel(
                 value = extraPlaylistUrls,
                 onValueChange = onExtraPlaylistUrlsChanged,
                 placeholder = stringResource(R.string.guide_http_host_other_m3u_name),
+                semanticsLabel = stringResource(R.string.guide_extra_playlists_optional_one_url_per_line),
                 keepFocusOnDone = true,
                 openKeyboardOnFocus = false,
                 // Same list semantics as the EPG field directly above.
@@ -3713,7 +3824,14 @@ private fun SetupPanel(
                 modifier = Modifier.weight(1f)
             )
             Spacer(modifier = Modifier.width(8.dp))
-            KBPasteChip(onPaste = { onExtraPlaylistUrlsChanged(it) })
+            KBPasteChip(
+                onPaste = {
+                    onExtraPlaylistUrlsChanged(
+                        IptvSetupRules.appendPastedLine(extraPlaylistUrls, it)
+                    )
+                },
+                contentDescription = stringResource(R.string.guide_paste_extra_line)
+            )
             Spacer(modifier = Modifier.width(8.dp))
             SetupRevealChip(
                 revealed = revealedField == "extraPlaylistUrls",
@@ -3733,6 +3851,7 @@ private fun SetupPanel(
                 value = playlistName,
                 onValueChange = onPlaylistNameChanged,
                 placeholder = stringResource(R.string.guide_playlist_name),
+                semanticsLabel = stringResource(R.string.guide_playlist_name),
                 keepFocusOnDone = true,
                 openKeyboardOnFocus = false,
                 visualTransformation = secretFieldTransformation(
@@ -3754,7 +3873,9 @@ private fun SetupPanel(
                 text = error,
                 color = KBDanger,
                 style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(top = 12.dp)
+                modifier = Modifier
+                    .padding(top = 12.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
             )
         }
 
@@ -3763,7 +3884,9 @@ private fun SetupPanel(
                 text = guideError,
                 color = KBRust,
                 style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(top = 8.dp)
+                modifier = Modifier
+                    .padding(top = 8.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
             )
         }
 
@@ -3786,7 +3909,9 @@ private fun SetupPanel(
                 },
                 color = if (isImportingGuide) KBAccent else KBTextLo,
                 style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(top = 8.dp)
+                modifier = Modifier
+                    .padding(top = 8.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
             )
         }
 
@@ -3798,7 +3923,9 @@ private fun SetupPanel(
                 text = guideStatus.lastGoodLabel(use24Hour),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(top = 8.dp)
+                modifier = Modifier
+                    .padding(top = 8.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
             )
         }
 
@@ -3807,7 +3934,9 @@ private fun SetupPanel(
                 text = GuideRefreshStatus.FAILING_LABEL,
                 color = KBRust,
                 style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(top = 8.dp)
+                modifier = Modifier
+                    .padding(top = 8.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
             )
         }
 
@@ -3833,6 +3962,29 @@ private fun SetupPanel(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            // Batch G3/G4 entry doors: copy sources from another profile
+            // (adult destination only), or import a local M3U/XMLTV file.
+            if (copySourcesAllowed) {
+                KBCard(onClick = { showCopySources = true }) {
+                    Text(
+                        text = stringResource(R.string.guide_copy_sources_title),
+                        color = KBTextHi,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)
+                    )
+                }
+            }
+            KBCard(onClick = {
+                fileImportError = null
+                launchFileImport()
+            }) {
+                Text(
+                    text = stringResource(R.string.guide_file_import),
+                    color = KBTextHi,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)
+                )
+            }
             KBCard(onClick = onApplyDraft) {
                 Text(
                     text = stringResource(R.string.addons_apply),
@@ -3936,6 +4088,46 @@ private fun SetupPanel(
             }
         }
 
+        Text(
+            text = stringResource(R.string.guide_file_import_hint),
+            color = KBTextLo,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(top = 6.dp)
+        )
+        if (copyNotice) {
+            Text(
+                text = stringResource(R.string.guide_copy_sources_copied),
+                color = KBAccentText,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier
+                    .padding(top = 8.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+            )
+        }
+        localFileImportErrorText(fileImportError)?.let { message ->
+            Text(
+                text = message,
+                color = KBDanger,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier
+                    .padding(top = 8.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+            )
+        }
+
+        if (showCopySources) {
+            CopySourcesDialog(
+                profiles = copyProfiles,
+                onPreview = onPreviewCopySources,
+                onCopy = onCopySources,
+                onDismiss = { showCopySources = false },
+                onCopied = {
+                    showCopySources = false
+                    copyNotice = true
+                }
+            )
+        }
+
         // A2 confirmations. The dialog is inside the panel composition so it
         // closes with the panel and never survives a Back out.
         if (pendingRemoveFree) {
@@ -4008,6 +4200,20 @@ private fun DraftLeaveDialog(
     }
 }
 
+/** G1: retries a focus request until its recomposed target has attached. */
+private suspend fun requestFocusWhenAttached(
+    requester: FocusRequester,
+    attempts: Int = 10
+) {
+    var landed = false
+    var tries = 0
+    while (!landed && tries < attempts) {
+        awaitFrame()
+        landed = runCatching { requester.requestFocus() }.getOrDefault(false)
+        tries++
+    }
+}
+
 /** A2: one confirm dialog shared by every destructive setup action. */
 @Composable
 private fun GuideConfirmDialog(
@@ -4037,6 +4243,208 @@ private fun GuideConfirmDialog(
                     label = confirmLabel,
                     onClick = onConfirm,
                     danger = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+/** G3: picks a source profile, unlocks a PIN gate only when needed. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CopySourcesDialog(
+    profiles: List<com.kennyb1201.kbstream.data.sync.ProfileManager.Profile>,
+    onPreview: (String, String?) -> IptvSourceCopy.Snapshot?,
+    onCopy: (String, String?) -> Boolean,
+    onDismiss: () -> Unit,
+    onCopied: () -> Unit
+) {
+    val first = profiles.firstOrNull()
+    var sourceId by remember(profiles) { mutableStateOf(first?.id) }
+    var sourcePin by remember { mutableStateOf("") }
+    var verifiedPin by remember { mutableStateOf<String?>(null) }
+    var sourceUnlocked by remember(profiles) {
+        mutableStateOf(first?.let { !IptvSourceCopy.requiresPin(it) } ?: false)
+    }
+    var snapshot by remember { mutableStateOf<IptvSourceCopy.Snapshot?>(null) }
+    var pinError by remember { mutableStateOf(false) }
+
+    LaunchedEffect(sourceId, sourceUnlocked) {
+        val id = sourceId ?: return@LaunchedEffect
+        if (!sourceUnlocked) return@LaunchedEffect
+        onPreview(id, verifiedPin)?.let { snapshot = it }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        KBDialogPanel(
+            title = stringResource(R.string.guide_copy_sources_title),
+            width = 560.dp
+        ) {
+            Text(
+                text = stringResource(R.string.guide_copy_sources_blurb),
+                color = KBTextLo,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            if (profiles.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.guide_copy_sources_no_profile),
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 12.dp)
+                )
+            } else {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(top = 12.dp)
+                ) {
+                    profiles.forEach { profile ->
+                        val isSelected = profile.id == sourceId
+                        KBCard(
+                            onClick = {
+                                sourceId = profile.id
+                                sourcePin = ""
+                                verifiedPin = null
+                                pinError = false
+                                snapshot = null
+                                sourceUnlocked = !IptvSourceCopy.requiresPin(profile)
+                            },
+                            modifier = Modifier.semantics { selected = isSelected }
+                        ) {
+                            Text(
+                                text = profile.name,
+                                color = if (isSelected) KBAccent else KBTextHi,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else null,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+                            )
+                        }
+                    }
+                }
+
+                val selected = profiles.firstOrNull { it.id == sourceId }
+                if (!sourceUnlocked && selected != null) {
+                    Text(
+                        text = stringResource(R.string.profile_picker_enter_pin_title),
+                        color = KBTextHi,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(top = 12.dp)
+                    )
+                    KBTextField(
+                        value = sourcePin,
+                        onValueChange = {
+                            sourcePin = it.filter(Char::isDigit).take(4)
+                            pinError = false
+                        },
+                        placeholder = stringResource(R.string.trakt_pin_placeholder),
+                        semanticsLabel = stringResource(R.string.profile_picker_enter_pin_title),
+                        visualTransformation =
+                            androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        openKeyboardOnFocus = false,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                    )
+                    if (pinError) {
+                        Text(
+                            text = stringResource(R.string.profile_pin_incorrect),
+                            color = KBDanger,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    KBButton(
+                        label = stringResource(R.string.guide_copy_sources_unlock),
+                        modifier = Modifier.padding(top = 8.dp)
+                    ) {
+                        val result = onPreview(selected.id, sourcePin)
+                        if (result != null) {
+                            verifiedPin = sourcePin
+                            snapshot = result
+                            sourceUnlocked = true
+                            pinError = false
+                        } else {
+                            pinError = true
+                        }
+                    }
+                }
+
+                if (sourceUnlocked) {
+                    val snap = snapshot
+                    if (snap == null) {
+                        // Preview loads on the first frame after unlock.
+                    } else if (!snap.hasSources) {
+                        Text(
+                            text = stringResource(R.string.guide_copy_sources_empty),
+                            color = KBTextLo,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(top = 12.dp)
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier.padding(top = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            (snap.playlistLabels + snap.guideLabels).forEach { label ->
+                                Text(
+                                    text = label,
+                                    color = KBTextHi,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        KBButton(
+                            label = stringResource(R.string.guide_copy_sources_action),
+                            modifier = Modifier.padding(top = 12.dp)
+                        ) {
+                            val id = sourceId
+                            if (id != null && onCopy(id, verifiedPin)) {
+                                onCopied()
+                            } else {
+                                pinError = true
+                            }
+                        }
+                    }
+                }
+            }
+            KBButton(
+                label = stringResource(R.string.action_cancel),
+                modifier = Modifier.padding(top = 12.dp)
+            ) { onDismiss() }
+        }
+    }
+}
+
+/** G4: shared playlist link offer (Add as draft / cancel). */
+@Composable
+private fun SharePlaylistOfferDialog(
+    onAdd: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        KBDialogPanel(
+            title = stringResource(R.string.guide_share_offer_title),
+            width = 480.dp
+        ) {
+            Text(
+                text = stringResource(R.string.guide_share_offer_body),
+                color = KBTextLo,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 14.dp)
+            ) {
+                KBButton(
+                    label = stringResource(R.string.action_cancel),
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f)
+                )
+                KBButton(
+                    label = stringResource(R.string.guide_share_offer_add),
+                    onClick = onAdd,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -4090,10 +4498,15 @@ private fun FreeLineupSetupBlock(
     onRepair: () -> Unit = {},
     onInstall: () -> Unit,
     onRemove: () -> Unit,
-    onAddPlaylist: () -> Unit
+    onAddPlaylist: () -> Unit,
+    initialFocusRequester: FocusRequester? = null
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         if (installed) {
+            val freeRemoveLabel = stringResource(
+                R.string.guide_remove_source_named,
+                FreeLineup.installedLabel
+            )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
@@ -4123,6 +4536,11 @@ private fun FreeLineupSetupBlock(
                 Spacer(modifier = Modifier.width(10.dp))
                 com.kennyb1201.kbstream.ui.components.KBButton(
                     label = stringResource(R.string.action_remove),
+                    modifier = (if (initialFocusRequester != null) {
+                        Modifier.focusRequester(initialFocusRequester)
+                    } else {
+                        Modifier
+                    }).semantics { contentDescription = freeRemoveLabel },
                     onClick = onRemove
                 )
             }
@@ -4148,7 +4566,15 @@ private fun FreeLineupSetupBlock(
         } else if (FreeLineup.builtInOfferAllowed) {
             KBCard(
                 onClick = if (installing) ({}) else onInstall,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (initialFocusRequester != null) {
+                            Modifier.focusRequester(initialFocusRequester)
+                        } else {
+                            Modifier
+                        }
+                    )
             ) {
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)) {
                     Text(
@@ -4227,19 +4653,56 @@ private fun FreeLineupSetupBlock(
 @Composable
 private fun PlaylistSourceRows(
     sources: List<PlaylistSources.Source>,
-    onRemove: (PlaylistSources.Source) -> Unit
+    onRemove: (PlaylistSources.Source) -> Unit,
+    initialFocusRequester: FocusRequester? = null,
+    fallbackFocusRequester: FocusRequester? = null
 ) {
     if (sources.isEmpty()) return
+    val ambientFocus = LocalPlaylistSourceFocus.current
+    val startFocusRequester = initialFocusRequester ?: ambientFocus?.initial
+    val fallbackRequester = fallbackFocusRequester ?: ambientFocus?.fallback
     var pendingRemove by remember { mutableStateOf<PlaylistSources.Source?>(null) }
     // A6: a profile switch rebinds the source list; never confirm an outgoing
     // profile's source against the incoming profile.
     LaunchedEffect(sources) { pendingRemove = null }
+    // G1: after a focused source is removed, focus lands on the successor's
+    // named Remove (next row, else previous), or the labelled playlist field
+    // when the last row went away.
+    val sourceFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
+    var pendingRemovedUrl by remember { mutableStateOf<String?>(null) }
+    var pendingSuccessorUrl by remember { mutableStateOf<String?>(null) }
+    var pendingUseFallback by remember { mutableStateOf(false) }
+    LaunchedEffect(sources, pendingRemovedUrl) {
+        val removed = pendingRemovedUrl ?: return@LaunchedEffect
+        if (sources.any { it.url == removed }) return@LaunchedEffect
+        pendingRemovedUrl = null
+        val successor = pendingSuccessorUrl
+        pendingSuccessorUrl = null
+        val useFallback = pendingUseFallback
+        pendingUseFallback = false
+        val target = if (!useFallback && successor != null &&
+            sources.any { it.url == successor }
+        ) {
+            sourceFocusRequesters[successor]
+        } else {
+            fallbackRequester
+        }
+        target?.let { requestFocusWhenAttached(it) }
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        sources.forEach { source ->
+        sources.forEachIndexed { index, source ->
+            val ownRequester = remember(source.url) { FocusRequester() }
+            val requester = if (index == 0 && startFocusRequester != null) {
+                startFocusRequester
+            } else {
+                ownRequester
+            }
+            sourceFocusRequesters[source.url] = requester
+            val removeLabel = stringResource(R.string.guide_remove_source_named, source.label)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -4264,6 +4727,9 @@ private fun PlaylistSourceRows(
                 Spacer(modifier = Modifier.width(10.dp))
                 com.kennyb1201.kbstream.ui.components.KBButton(
                     label = stringResource(R.string.action_remove),
+                    modifier = Modifier
+                        .focusRequester(requester)
+                        .semantics { contentDescription = removeLabel },
                     onClick = { pendingRemove = source }
                 )
             }
@@ -4280,6 +4746,12 @@ private fun PlaylistSourceRows(
             confirmLabel = stringResource(R.string.action_remove),
             onConfirm = {
                 val chosen = source
+                val index = sources.indexOfFirst { it.url == chosen.url }
+                val successor = sources.getOrNull(index + 1)?.url
+                    ?: sources.getOrNull(index - 1)?.url
+                pendingRemovedUrl = chosen.url
+                pendingSuccessorUrl = successor
+                pendingUseFallback = successor == null
                 pendingRemove = null
                 onRemove(chosen)
             },
@@ -4304,6 +4776,15 @@ private fun PlaylistSourceStateRows(
         sources.forEachIndexed { index, source ->
             val disabled = disabledUrls.any { it.trim().equals(source.url.trim(), ignoreCase = true) }
             val failed = failures.any { it.trim().equals(source.url.trim(), ignoreCase = true) }
+            val toggleLabel = stringResource(
+                if (disabled) R.string.guide_a11y_enable_source
+                else R.string.guide_a11y_disable_source,
+                source.label
+            )
+            val toggleState = stringResource(
+                if (disabled) R.string.guide_source_disabled_state
+                else R.string.guide_source_enabled_state
+            )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -4329,19 +4810,27 @@ private fun PlaylistSourceStateRows(
                 }
                 com.kennyb1201.kbstream.ui.components.KBButton(
                     label = stringResource(if (disabled) R.string.guide_source_enable else R.string.guide_source_disable),
+                    modifier = Modifier.semantics {
+                        contentDescription = toggleLabel
+                        stateDescription = toggleState
+                    },
                     onClick = { onToggle(source, disabled) }
                 )
                 if (!source.isMain) {
                     val extraIndex = sources.take(index).count { !it.isMain }
                     val extraCount = sources.count { !it.isMain }
+                    val moveUpLabel = stringResource(R.string.guide_move_source_up)
+                    val moveDownLabel = stringResource(R.string.guide_move_source_down)
                     com.kennyb1201.kbstream.ui.components.KBButton(
                         label = "▲",
                         enabled = extraIndex > 0,
+                        modifier = Modifier.semantics { contentDescription = moveUpLabel },
                         onClick = { onMove(source, -1) }
                     )
                     com.kennyb1201.kbstream.ui.components.KBButton(
                         label = "▼",
                         enabled = extraIndex < extraCount - 1,
+                        modifier = Modifier.semantics { contentDescription = moveDownLabel },
                         onClick = { onMove(source, 1) }
                     )
                 }
@@ -4358,16 +4847,59 @@ private fun EpgSourceRows(
     use24Hour: Boolean,
     disabledUrls: Set<String> = emptySet(),
     onToggle: (EpgSources.Source, Boolean) -> Unit = { _, _ -> },
-    onMove: (EpgSources.Source, Int) -> Unit = { _, _ -> }
+    onMove: (EpgSources.Source, Int) -> Unit = { _, _ -> },
+    initialFocusRequester: FocusRequester? = null,
+    fallbackFocusRequester: FocusRequester? = null
 ) {
     if (sources.isEmpty()) return
+    val ambientFocus = LocalEpgSourceFocus.current
+    val startFocusRequester = initialFocusRequester ?: ambientFocus?.initial
+    val fallbackRequester = fallbackFocusRequester ?: ambientFocus?.fallback
     var pendingRemove by remember { mutableStateOf<EpgSources.Source?>(null) }
     LaunchedEffect(sources) { pendingRemove = null }
+    val sourceFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
+    var pendingRemovedUrl by remember { mutableStateOf<String?>(null) }
+    var pendingSuccessorUrl by remember { mutableStateOf<String?>(null) }
+    var pendingUseFallback by remember { mutableStateOf(false) }
+    LaunchedEffect(sources, pendingRemovedUrl) {
+        val removed = pendingRemovedUrl ?: return@LaunchedEffect
+        if (sources.any { it.url == removed }) return@LaunchedEffect
+        pendingRemovedUrl = null
+        val successor = pendingSuccessorUrl
+        pendingSuccessorUrl = null
+        val useFallback = pendingUseFallback
+        pendingUseFallback = false
+        val target = if (!useFallback && successor != null &&
+            sources.any { it.url == successor }
+        ) {
+            sourceFocusRequesters[successor]
+        } else {
+            fallbackRequester
+        }
+        target?.let { requestFocusWhenAttached(it) }
+    }
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        sources.forEach { source ->
+        sources.forEachIndexed { index, source ->
+            val ownRequester = remember(source.url) { FocusRequester() }
+            val requester = if (index == 0 && startFocusRequester != null) {
+                startFocusRequester
+            } else {
+                ownRequester
+            }
+            sourceFocusRequesters[source.url] = requester
+            val toggleLabel = stringResource(
+                if (source.enabled) R.string.guide_a11y_disable_source
+                else R.string.guide_a11y_enable_source,
+                source.label
+            )
+            val toggleState = stringResource(
+                if (source.enabled) R.string.guide_source_enabled_state
+                else R.string.guide_source_disabled_state
+            )
+            val removeLabel = stringResource(R.string.guide_remove_source_named, source.label)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -4408,25 +4940,36 @@ private fun EpgSourceRows(
                 Spacer(modifier = Modifier.width(10.dp))
                 com.kennyb1201.kbstream.ui.components.KBButton(
                     label = stringResource(if (source.enabled) R.string.guide_source_disable else R.string.guide_source_enable),
+                    modifier = Modifier.semantics {
+                        contentDescription = toggleLabel
+                        stateDescription = toggleState
+                    },
                     onClick = { onToggle(source, !source.enabled) }
                 )
                 if (!source.isPrimary && !source.isManaged) {
                     val sourceIndex = sources.indexOf(source)
                     val extraIndex = sources.take(sourceIndex).count { !it.isPrimary && !it.isManaged }
                     val extraCount = sources.count { !it.isPrimary && !it.isManaged }
+                    val moveUpLabel = stringResource(R.string.guide_move_source_up)
+                    val moveDownLabel = stringResource(R.string.guide_move_source_down)
                     com.kennyb1201.kbstream.ui.components.KBButton(
                         label = "▲",
                         enabled = extraIndex > 0,
+                        modifier = Modifier.semantics { contentDescription = moveUpLabel },
                         onClick = { onMove(source, -1) }
                     )
                     com.kennyb1201.kbstream.ui.components.KBButton(
                         label = "▼",
                         enabled = extraIndex < extraCount - 1,
+                        modifier = Modifier.semantics { contentDescription = moveDownLabel },
                         onClick = { onMove(source, 1) }
                     )
                 }
                 com.kennyb1201.kbstream.ui.components.KBButton(
                     label = stringResource(R.string.action_remove),
+                    modifier = Modifier
+                        .focusRequester(requester)
+                        .semantics { contentDescription = removeLabel },
                     onClick = { pendingRemove = source }
                 )
             }
@@ -4439,6 +4982,12 @@ private fun EpgSourceRows(
             confirmLabel = stringResource(R.string.action_remove),
             onConfirm = {
                 val chosen = source
+                val index = sources.indexOfFirst { it.url == chosen.url }
+                val successor = sources.getOrNull(index + 1)?.url
+                    ?: sources.getOrNull(index - 1)?.url
+                pendingRemovedUrl = chosen.url
+                pendingSuccessorUrl = successor
+                pendingUseFallback = successor == null
                 pendingRemove = null
                 onRemove(chosen)
             },
@@ -4477,6 +5026,7 @@ private fun NativeUrlField(
             value = value,
             onValueChange = onValueChange,
             placeholder = label,
+            semanticsLabel = label,
             modifier = Modifier.weight(1f),
             focusRequester = focusRequester,
             keepFocusOnDone = keepFocusOnDone,
@@ -4484,6 +5034,8 @@ private fun NativeUrlField(
             keyboardType = KeyboardType.Uri,
             visualTransformation = secretFieldTransformation(revealed)
         )
+        Spacer(modifier = Modifier.width(8.dp))
+        KBPasteChip(onPaste = onValueChange)
         Spacer(modifier = Modifier.width(8.dp))
         SetupRevealChip(revealed = revealed, onToggle = onToggleReveal)
     }
@@ -4851,9 +5403,11 @@ private fun GroupChip(
         onLongClick = onLongClick,
         focusedScale = KBFocusChip,
         shape = KBShapePill,
-        modifier = modifier.onFocusChanged {
-            if (it.isFocused) onFocus()
-        }
+        modifier = modifier
+            .onFocusChanged {
+                if (it.isFocused) onFocus()
+            }
+            .semantics { this.selected = selected }
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -6545,7 +7099,15 @@ private fun HiddenGroupsTab(
                         onMoveUp = { onMoveGroup(group, -1) },
                         onMoveDown = { onMoveGroup(group, 1) },
                         moveUpEnabled = row.reorderable && reorderIndex > 0,
-                        moveDownEnabled = row.reorderable && reorderIndex < reorderableCount - 1
+                        moveDownEnabled = row.reorderable && reorderIndex < reorderableCount - 1,
+                        moveUpSpoken = stringResource(
+                            R.string.guide_move_group_up_named,
+                            groupLabel(group)
+                        ),
+                        moveDownSpoken = stringResource(
+                            R.string.guide_move_group_down_named,
+                            groupLabel(group)
+                        )
                     )
                 }
             }
@@ -6652,6 +7214,11 @@ private fun HiddenManagerRow(
             .fillMaxWidth()
             .background(KBSurfaceRaised.copy(alpha = 0.82f), KBShapeRow)
             .border(1.dp, KBTextLo.copy(alpha = 0.18f), KBShapeRow)
+            // G1: manager row is one semantic stop; the arrows carry their own
+            // named move labels and no extra click handler is layered on top.
+            .semantics(mergeDescendants = true) {
+                contentDescription = if (subtitle.isBlank()) title else "$title · $subtitle"
+            }
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

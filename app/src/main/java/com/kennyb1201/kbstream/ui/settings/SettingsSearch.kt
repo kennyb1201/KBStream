@@ -162,8 +162,8 @@ internal object SettingsSearchIndex {
         SettingSearchEntry(
             "integrations.playlist-setup",
             SettingsPane.INTEGRATIONS,
-            "Playlist setup",
-            "playlist epg xmltv free tv lineup url guide live tv setup source"
+            "Live TV setup",
+            "playlist setup epg xmltv free tv lineup url guide live tv setup source"
         ),
         SettingSearchEntry(
             "integrations.kid-safe-live-tv",

@@ -3622,6 +3622,19 @@ fun AppRoot(
     fun applyLaunchIntentExtras(intent: Intent?): Boolean {
         // Batch Q share target: shared text/URL lands in Search pre-filled.
         if (intent?.action == Intent.ACTION_SEND) {
+            // Batch G4: a shared playlist link offers add-source in Live TV,
+            // never a Search seed. Ordinary shared text keeps the old route.
+            val sharedPlaylist = com.kennyb1201.kbstream.ui.search.ShareTargetRules
+                .playlistShareUrl(
+                    intent.getCharSequenceExtra(Intent.EXTRA_TEXT),
+                    intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT)
+                )
+            if (!sharedPlaylist.isNullOrBlank()) {
+                com.kennyb1201.kbstream.ui.iptv.GuideSetupRequest
+                    .offerSharedPlaylist(sharedPlaylist)
+                screen = Screen.Guide()
+                return true
+            }
             val shared = com.kennyb1201.kbstream.ui.search.ShareTargetRules.extractQuery(
                 intent.getCharSequenceExtra(Intent.EXTRA_TEXT),
                 intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT)

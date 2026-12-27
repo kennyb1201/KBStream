@@ -218,7 +218,9 @@ fun KBTextField(
 @Composable
 fun KBPasteChip(
     onPaste: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Batch G5: a one-per-line extras chip announces "Paste a new line". */
+    contentDescription: String? = null
 ) {
     val context = LocalContext.current
     Box(
@@ -232,7 +234,8 @@ fun KBPasteChip(
         IconButton(onClick = { readClipboardText(context)?.let(onPaste) }) {
             Icon(
                 imageVector = Icons.Filled.ContentPaste,
-                contentDescription = stringResource(R.string.app_paste),
+                contentDescription = contentDescription
+                    ?: stringResource(R.string.app_paste),
                 tint = KBAccent,
                 modifier = Modifier.size(20.dp)
             )

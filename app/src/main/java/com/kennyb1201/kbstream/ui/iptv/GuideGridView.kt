@@ -2119,6 +2119,7 @@ internal fun GuideGridView(
                     state = sidebarState,
                     requesters = sidebarRequesters,
                     onKey = ::onSidebarKey,
+                    onSelect = onSelectGroup,
                     onRowFocus = {
                         focusHome = GridFocusHome.SIDEBAR
                         gridOwnedFocus = true
@@ -2514,6 +2515,7 @@ private fun GroupsSidebar(
     state: LazyListState,
     requesters: MutableMap<String, FocusRequester>,
     onKey: (Int, Key) -> Boolean,
+    onSelect: (String) -> Unit,
     onRowFocus: () -> Unit,
     groupLabel: (String) -> String = { it },
 ) {
@@ -2605,6 +2607,17 @@ private fun GroupsSidebar(
                                     return@onPreviewKeyEvent true
                                 }
                                 onKey(index, event.key)
+                            }
+                            // G1: one merged TalkBack stop, with selected state
+                            // and a click action. The D-pad handler above stays
+                            // the single activation path (no clickable added).
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                selected = selected
+                                onClick {
+                                    onSelect(label)
+                                    true
+                                }
                             }
                             .focusable()
                             .clip(KBShapePill)

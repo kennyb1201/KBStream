@@ -104,6 +104,10 @@ internal data class GuideRefreshStatus(
         fun sourceLabel(url: String): String {
             val trimmed = url.trim()
             if (trimmed.equals(XumoGuide.SOURCE_KEY, ignoreCase = true)) return IptvText.freeTvName()
+            // Batch G4: a local imported file is named by its safe file label.
+            if (IptvLocalImportRules.isLocalKey(trimmed)) {
+                return IptvLocalImportRules.labelOf(trimmed).take(SOURCE_LABEL_MAX_CHARS)
+            }
             val bare = trimmed.substringAfter("://", missingDelimiterValue = trimmed)
             val authority = bare.substringBefore('/').substringBefore('?').substringBefore('#')
             // `user:pass@host` - the credentials are not part of the host.

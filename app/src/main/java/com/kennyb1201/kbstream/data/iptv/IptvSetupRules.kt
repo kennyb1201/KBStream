@@ -187,8 +187,84 @@ object IptvSetupRules {
     fun isValidHttpUrl(rawUrl: String): Boolean {
         val url = urlOf(rawUrl)
         if (url.isEmpty() || url.any { it.isWhitespace() }) return false
+        // Batch G4: an imported local file is addressed by its app-private
+        // key; typed file:/content:/intent: URLs still fail the URL policy.
+        if (IptvLocalImportRules.isLocalKey(url)) return true
         if (!IptvUrlPolicy.allowsAssetUrl(url)) return false
         return IptvUrlPolicy.hostOf(url).isNotBlank()
+    }
+
+    /** Batch G5: paste into a one-per-line field appends, never replaces. */
+    fun appendPastedLine(existing: String, pasted: String): String {
+        val lines = pasted.replace("\r\n", "\n").replace('\r', '\n')
+            .split('\n')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (lines.isEmpty()) return existing
+        val added = lines.joinToString("\n")
+        if (existing.isBlank()) return added
+        return if (existing.endsWith("\n")) existing + added else existing + "\n" + added
+    }
+
+    /** Batch G3/G4: add one playlist source to a draft (primary first, else extras). */
+    fun addPlaylistSource(
+        draft: Fields,
+        rawUrl: String,
+        name: String? = null
+    ): Fields {
+        val url = rawUrl.trim()
+        if (url.isEmpty() || hasPlaylistSource(draft, url)) return draft
+        val entry = name?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { "$url|$it" }
+            ?: url
+        return if (draft.playlistUrl.isBlank()) {
+            draft.copy(playlistUrl = url)
+        } else {
+            draft.copy(extraPlaylistUrls = appendPastedLine(draft.extraPlaylistUrls, entry))
+        }
+    }
+
+    /** Batch G4: add one guide source to a draft (primary first, else extras). */
+    fun addGuideSource(draft: Fields, rawUrl: String): Fields {
+        val url = rawUrl.trim()
+        if (url.isEmpty() || hasGuideSource(draft, url)) return draft
+        return if (draft.epgUrl.isBlank()) {
+            draft.copy(epgUrl = url)
+        } else {
+            draft.copy(extraEpgUrls = appendPastedLine(draft.extraEpgUrls, url))
+        }
+    }
+
+    fun playlistSourceCount(fields: Fields): Int {
+        val primary = urlOf(fields.playlistUrl).takeIf { it.isNotEmpty() }.let { if (it == null) 0 else 1 }
+        val extras = splitEntries(fields.extraPlaylistUrls)
+            .map(::urlOf)
+            .count { it.isNotEmpty() }
+        return primary + extras
+    }
+
+    fun hasPlaylistSource(fields: Fields, rawUrl: String): Boolean {
+        val wanted = urlOf(rawUrl)
+        if (wanted.isEmpty()) return false
+        val urls = buildList {
+            urlOf(fields.playlistUrl).takeIf { it.isNotEmpty() }?.let(::add)
+            splitEntries(fields.extraPlaylistUrls).map(::urlOf).forEach { url ->
+                if (url.isNotEmpty()) add(url)
+            }
+        }
+        return urls.any { it.equals(wanted, ignoreCase = true) }
+    }
+
+    fun hasGuideSource(fields: Fields, rawUrl: String): Boolean {
+        val wanted = urlOf(rawUrl)
+        if (wanted.isEmpty()) return false
+        val urls = buildList {
+            urlOf(fields.epgUrl).takeIf { it.isNotEmpty() }?.let(::add)
+            splitEntries(fields.extraEpgUrls).map(::urlOf).forEach { url ->
+                if (url.isNotEmpty()) add(url)
+            }
+        }
+        return urls.any { it.equals(wanted, ignoreCase = true) }
     }
 
     private fun filterEntries(raw: String, managed: (String) -> Boolean): String {

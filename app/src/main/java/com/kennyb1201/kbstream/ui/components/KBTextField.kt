@@ -707,7 +707,9 @@ private fun backToFieldKey(backToField: FocusRequester?): Modifier =
 fun KBPasteChip(
     onPaste: (String) -> Unit,
     modifier: Modifier = Modifier,
-    backToField: FocusRequester? = null
+    backToField: FocusRequester? = null,
+    /** Batch G5: a one-per-line extras chip announces "Paste a new line". */
+    contentDescription: String? = null
 ) {
     val context = LocalContext.current
     KBCard(
@@ -718,7 +720,8 @@ fun KBPasteChip(
     ) {
         Icon(
             imageVector = Icons.Filled.ContentPaste,
-            contentDescription = stringResource(R.string.app_paste_from_clipboard),
+            contentDescription = contentDescription
+                ?: stringResource(R.string.app_paste_from_clipboard),
             tint = KBTextLo,
             modifier = Modifier
                 .padding(horizontal = 12.dp, vertical = 9.dp)

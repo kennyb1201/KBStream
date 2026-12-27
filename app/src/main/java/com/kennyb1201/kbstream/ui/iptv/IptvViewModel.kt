@@ -48,8 +48,11 @@ import com.kennyb1201.kbstream.data.iptv.GuideImportState
 import com.kennyb1201.kbstream.data.iptv.GuideMatchKey
 import com.kennyb1201.kbstream.data.iptv.IptvDowngradeRedirectException
 import com.kennyb1201.kbstream.data.iptv.IptvRepository
+import com.kennyb1201.kbstream.data.iptv.IptvLocalImportRules
 import com.kennyb1201.kbstream.data.iptv.IptvSetupRules
+import com.kennyb1201.kbstream.data.iptv.IptvSourceCopy
 import com.kennyb1201.kbstream.data.iptv.IptvText
+import com.kennyb1201.kbstream.data.iptv.LocalIptvStore
 import com.kennyb1201.kbstream.data.iptv.XumoPartialWalkException
 import com.kennyb1201.kbstream.data.iptv.IptvUndoRules
 import com.kennyb1201.kbstream.data.iptv.guideWindowFingerprint
@@ -3292,6 +3295,127 @@ class IptvViewModel @Inject constructor(
     fun onPlaylistNameChanged(value: String) {
         _draftPlaylistName.value = value
         refreshDraftDirty()
+    }
+
+    // ── Batch G3: copy sources from another profile into the DRAFT ───────
+
+    /** G3: unlocks a source profile and returns its safe preview, never the raw URLs. */
+    fun previewCopySources(
+        profileId: String,
+        pin: String?
+    ): IptvSourceCopy.Snapshot? {
+        val destination = com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value
+        if (!IptvSourceCopy.canCopyInto(destination)) return null
+        val source = com.kennyb1201.kbstream.data.sync.ProfileManager.profiles.value
+            .firstOrNull { it.id == profileId } ?: return null
+        if (source.id == destination?.id) return null
+        return IptvSourceCopy.readSnapshot(app, source, pin)
+    }
+
+    /**
+     * G3: copies a verified source profile's fields into the DRAFT only. No
+     * prefs write and no sync enqueue happen until the viewer presses Apply.
+     */
+    fun copySourcesFromProfile(profileId: String, pin: String?): Boolean {
+        val destination = com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value
+        if (!IptvSourceCopy.canCopyInto(destination)) return false
+        val source = com.kennyb1201.kbstream.data.sync.ProfileManager.profiles.value
+            .firstOrNull { it.id == profileId } ?: return false
+        if (source.id == destination?.id) return false
+        val snapshot = IptvSourceCopy.readSnapshot(app, source, pin) ?: return false
+        if (!snapshot.hasSources) return false
+        LocalIptvStore.copyForProfiles(app, source.id, destination?.id, snapshot.fields)
+        val fields = snapshot.fields
+        _draftPlaylistUrl.value = fields.playlistUrl
+        _draftPlaylistName.value = fields.playlistName
+        _draftEpgUrl.value = fields.epgUrl
+        _draftExtraPlaylistUrls.value = fields.extraPlaylistUrls
+        _draftExtraEpgUrls.value = fields.extraEpgUrls
+        refreshDraftDirty()
+        refreshFreeLineupRepair()
+        return true
+    }
+
+    // ── Batch G4: shared playlist / local file sources, draft-only ───────
+
+    /** G4: a shared playlist link lands in the draft for review, never live-saved. */
+    fun addPlaylistToDraft(url: String): Boolean {
+        val clean = url.trim()
+        if (!IptvSetupRules.isValidHttpUrl(clean)) return false
+        val applied = appliedFields()
+        val draft = draftFields()
+        val composed = IptvSetupRules.composed(applied, draft)
+        if (IptvSetupRules.hasPlaylistSource(composed, clean)) return false
+        val candidate = IptvSetupRules.addPlaylistSource(draft, clean)
+        if (IptvSetupRules.playlistSourceCount(IptvSetupRules.composed(applied, candidate)) >
+            IptvSetupRules.MAX_SOURCES
+        ) {
+            return false
+        }
+        _draftPlaylistUrl.value = candidate.playlistUrl
+        _draftExtraPlaylistUrls.value = candidate.extraPlaylistUrls
+        refreshDraftDirty()
+        refreshFreeLineupRepair()
+        return true
+    }
+
+    /**
+     * G4: validates a picked file like a URL add (type, parser/policy, cap,
+     * duplicate), stores it profile-privately, and puts it in the draft.
+     */
+    fun importLocalIptvFile(
+        fileName: String?,
+        bytes: ByteArray
+    ): IptvLocalImportRules.FileImportError? {
+        if (bytes.size.toLong() > IptvLocalImportRules.MAX_IMPORT_BYTES) {
+            return IptvLocalImportRules.FileImportError.TOO_LARGE
+        }
+        val kind = IptvLocalImportRules.detectKind(bytes)
+            ?: return IptvLocalImportRules.FileImportError.INVALID
+        IptvLocalImportRules.validateContent(kind, bytes)?.let { return it }
+        val fallbackName = when (kind) {
+            IptvLocalImportRules.Kind.PLAYLIST -> "playlist.m3u"
+            IptvLocalImportRules.Kind.GUIDE -> "guide.xml"
+        }
+        val safeName = IptvLocalImportRules.sanitizeName(
+            fileName?.takeIf { it.isNotBlank() } ?: fallbackName
+        )
+        val token = LocalIptvStore.tokenFor(bytes)
+        val key = IptvLocalImportRules.keyFor(kind, token, safeName)
+        val applied = appliedFields()
+        val draft = draftFields()
+        val composed = IptvSetupRules.composed(applied, draft)
+        val next = when (kind) {
+            IptvLocalImportRules.Kind.PLAYLIST -> {
+                if (IptvSetupRules.hasPlaylistSource(composed, key)) {
+                    return IptvLocalImportRules.FileImportError.DUPLICATE
+                }
+                val candidate = IptvSetupRules.addPlaylistSource(draft, key, safeName)
+                if (IptvSetupRules.playlistSourceCount(
+                        IptvSetupRules.composed(applied, candidate)
+                    ) > IptvSetupRules.MAX_SOURCES
+                ) {
+                    return IptvLocalImportRules.FileImportError.SOURCE_LIMIT
+                }
+                candidate
+            }
+            IptvLocalImportRules.Kind.GUIDE -> {
+                if (IptvSetupRules.hasGuideSource(composed, key)) {
+                    return IptvLocalImportRules.FileImportError.DUPLICATE
+                }
+                IptvSetupRules.addGuideSource(draft, key)
+            }
+        }
+        if (!LocalIptvStore.store(app, activeProfileId(), kind, token, bytes)) {
+            return IptvLocalImportRules.FileImportError.UNREADABLE
+        }
+        _draftPlaylistUrl.value = next.playlistUrl
+        _draftEpgUrl.value = next.epgUrl
+        _draftExtraPlaylistUrls.value = next.extraPlaylistUrls
+        _draftExtraEpgUrls.value = next.extraEpgUrls
+        refreshDraftDirty()
+        refreshFreeLineupRepair()
+        return null
     }
 
     private fun refreshFreeLineupRepair() {

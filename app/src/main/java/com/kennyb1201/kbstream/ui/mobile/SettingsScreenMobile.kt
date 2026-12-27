@@ -1264,8 +1264,8 @@ private fun IntegrationsPaneMobile(
             onClick = onOpenProfiles
         )
         SettingsNavRowMobile(
-            label = stringResource(R.string.guide_playlist_setup_2),
-            description = stringResource(R.string.guide_playlist_setup),
+            label = stringResource(R.string.guide_entry_settings_title),
+            description = stringResource(R.string.guide_entry_settings_desc),
             onClick = onOpenGuideSetup
         )
         SettingsNavRowMobile(

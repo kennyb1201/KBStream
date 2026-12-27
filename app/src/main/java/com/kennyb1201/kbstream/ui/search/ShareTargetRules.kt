@@ -24,6 +24,42 @@ object ShareTargetRules {
         return candidate.takeIf { it.isNotBlank() }?.take(MAX_QUERY_LENGTH)
     }
 
+    /**
+     * Batch G4: a shared http(s) URL that looks like an M3U playlist.
+     *
+     * The guide offers to add it as a source (draft, review before Apply)
+     * instead of turning it into a Search seed. Ordinary links still return
+     * null so they follow the existing share-to-search path.
+     */
+    fun playlistShareUrl(text: CharSequence?, subject: CharSequence?): String? {
+        listOf(text, subject).forEach { source ->
+            val raw = source?.toString().orEmpty()
+            Regex("https?://\\S+").findAll(raw).forEach { match ->
+                val url = match.value.trimEnd('.', ',', ')', ']', '}', '"', '\'')
+                if (looksLikePlaylistUrl(url)) return url
+            }
+        }
+        return null
+    }
+
+    private fun looksLikePlaylistUrl(url: String): Boolean {
+        val lower = url.trim().lowercase()
+        if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false
+        val withoutFragment = lower.substringBefore('#')
+        val path = withoutFragment.substringAfter("://", "")
+            .substringBefore('?')
+            .substringAfter('/', "")
+        val query = withoutFragment.substringAfter('?', "")
+        if (path.endsWith(".m3u") || path.endsWith(".m3u8")) return true
+        return query.split('&', ';').any { part ->
+            val key = part.substringBefore('=', "").trim()
+            val value = part.substringAfter('=', "").trim()
+            (key == "type" && value.contains("m3u")) ||
+                (key == "output" && value.contains("m3u")) ||
+                (key == "format" && value.contains("m3u"))
+        }
+    }
+
     private fun titleFromUrl(url: String): String {
         val path = url.substringAfter("://", "").substringAfter('/', "")
         val last = path.substringBefore('?').substringBefore('#').trimEnd('/')

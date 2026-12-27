@@ -493,7 +493,22 @@ class IptvRepository(
         // There is no invented total-byte ceiling; stored channels/time hold
         // the bound. Any failure names bytes read and reason class, never the
         // URL or body text.
-        val parsed = try {
+        val parsed = if (IptvLocalImportRules.isPlaylistKey(normalizedUrl)) {
+            // Batch G4: an imported local M3U file is read from this profile's
+            // app-private store, then parsed by the same M3U parser/policy.
+            val bytes = LocalIptvStore.read(appContext, null, normalizedUrl)
+                ?: error("Local playlist file missing")
+            playlistBytesRead = bytes.size.toLong()
+            withContext(Dispatchers.Default) {
+                java.io.ByteArrayInputStream(bytes).use { stream ->
+                    m3uParser.parse(
+                        input = stream,
+                        sourceUrl = normalizedUrl,
+                        playlistName = playlistName
+                    )
+                }
+            }
+        } else try {
             withContext(Dispatchers.Default) {
                 IptvHttpClient.streamPlaylistWithRetry(
                     client = client,
@@ -776,6 +791,37 @@ class IptvRepository(
                         importer.import(normalizedUrl, stream, windowStartMs, windowEndMs)
                     }
                     importedFresh = !stats.keptLiveByGuard
+                    return@runCatching streamedOutcome(stats)
+                }
+
+                // Batch G4: an imported local XMLTV guide is read from this
+                // profile's app-private store. No network, no validators, and
+                // the same importer/staging/empty-feed guard as every guide.
+                if (IptvLocalImportRules.isGuideKey(normalizedUrl)) {
+                    val bytes = LocalIptvStore.read(appContext, null, normalizedUrl)
+                        ?: error("Local guide file missing")
+                    val nowMs = System.currentTimeMillis()
+                    val windowStartMs = nowMs - EpgWindow.PAST_MS
+                    val windowEndMs = nowMs + EpgWindow.FUTURE_MS
+                    val stats = java.io.ByteArrayInputStream(bytes).use { stream ->
+                        importer.import(normalizedUrl, stream, windowStartMs, windowEndMs)
+                    }
+                    importedFresh = !stats.keptLiveByGuard
+                    GuideImportLastRunStore.put(
+                        appContext,
+                        normalizedUrl,
+                        GuideImportLastRun(
+                            bytesRead = bytes.size.toLong(),
+                            parsedPrograms = stats.parsedPrograms,
+                            keptPrograms = stats.keptPrograms,
+                            truncatedFields = stats.truncatedFields,
+                            outcome = if (stats.keptLiveByGuard) {
+                                "$disposition:refused"
+                            } else {
+                                "$disposition:promoted"
+                            }
+                        )
+                    )
                     return@runCatching streamedOutcome(stats)
                 }
 

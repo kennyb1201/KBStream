@@ -61,9 +61,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -96,7 +101,10 @@ import com.kennyb1201.kbstream.data.iptv.PendingChannelTune
 import com.kennyb1201.kbstream.data.iptv.db.EpgProgramRow
 import com.kennyb1201.kbstream.data.iptv.IptvChannelWithEpg
 import com.kennyb1201.kbstream.data.iptv.IptvGroupIdentity
+import com.kennyb1201.kbstream.data.iptv.IptvLocalImportRules
 import com.kennyb1201.kbstream.data.iptv.IptvPlaylist
+import com.kennyb1201.kbstream.data.iptv.IptvSetupRules
+import com.kennyb1201.kbstream.data.iptv.IptvSourceCopy
 import com.kennyb1201.kbstream.data.iptv.KidsLiveTvFilter
 import com.kennyb1201.kbstream.data.iptv.epgProgramChannelKey
 import com.kennyb1201.kbstream.data.iptv.LiveChannelZapRegistry
@@ -106,6 +114,8 @@ import com.kennyb1201.kbstream.data.sync.IptvGroupOrderSync
 import com.kennyb1201.kbstream.data.sync.IptvOrderedSync
 import com.kennyb1201.kbstream.data.sync.IptvSelectionSync
 import com.kennyb1201.kbstream.ui.iptv.GuideSetupRequest
+import com.kennyb1201.kbstream.ui.iptv.localFileImportErrorText
+import com.kennyb1201.kbstream.ui.iptv.rememberIptvFileImporter
 import com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
@@ -304,6 +314,7 @@ fun GuideScreenMobile(
         // different profile can stream a different M3U.
         val appContext = LocalContext.current.applicationContext
         val activeProfileId by ProfileManager.activeProfile.collectAsStateWithLifecycle()
+        val allProfiles by ProfileManager.profiles.collectAsStateWithLifecycle()
         val guidePrefs = remember(appContext, activeProfileId) {
             Prefs.file(appContext, ProfileStorage.prefsName(appContext, GUIDE_PREFS_BASE))
         }
@@ -715,11 +726,21 @@ fun GuideScreenMobile(
             }
         }
         var showSetup by remember(activeProfileId) { mutableStateOf(false) }
+        // G1: an admin-opened panel survives a reload; inline no-playlist setup
+        // still closes when the first lineup lands.
+        var setupAdmin by remember(activeProfileId) { mutableStateOf(false) }
+        val sharedPlaylistOffer by GuideSetupRequest.sharedPlaylist
+            .collectAsStateWithLifecycle()
         LaunchedEffect(guideSetupLocked) {
             if (guideSetupLocked) {
                 showSetup = false
+                setupAdmin = false
                 GuideSetupRequest.clear()
             }
+        }
+        LaunchedEffect(showSetup) {
+            if (!showSetup) setupAdmin = false
+            else if (playlist != null) setupAdmin = true
         }
         var query by remember { mutableStateOf("") }
         // The channel whose long-press sheet is open, and the one whose catch-up
@@ -823,7 +844,7 @@ fun GuideScreenMobile(
         // hand-off the TV panel makes: the point of pressing LOAD is to get to
         // the guide, not to stay on the form that loaded it.
         LaunchedEffect(playlist) {
-            if (playlist != null) showSetup = false
+            if (playlist != null && !setupAdmin) showSetup = false
         }
         // H3: a Settings search row can ask for the setup panel once loaded.
         var guideSetupRequested by remember { mutableStateOf(GuideSetupRequest.consume()) }
@@ -833,6 +854,20 @@ fun GuideScreenMobile(
                 GuideSetupRequest.clear()
                 guideSetupRequested = false
             }
+        }
+
+        // G4: a shared playlist link offers an add; it never becomes Search
+        // input and never bypasses the draft.
+        if (!guideSetupLocked && !sharedPlaylistOffer.isNullOrBlank()) {
+            val sharedUrl = sharedPlaylistOffer.orEmpty()
+            MobileSharePlaylistOfferDialog(
+                onAdd = {
+                    viewModel.addPlaylistToDraft(sharedUrl)
+                    GuideSetupRequest.clearSharedPlaylist()
+                    showSetup = true
+                },
+                onDismiss = { GuideSetupRequest.clearSharedPlaylist() }
+            )
         }
 
         var showDirtyLeave by remember(activeProfileId) { mutableStateOf(false) }
@@ -1016,6 +1051,18 @@ fun GuideScreenMobile(
                     sourceOrder = sourceOrder
                 ),
                 onRemoveEpgSource = { source -> viewModel.removeEpgSource(source.url) },
+                copyProfiles = allProfiles.filter { it.id != activeProfileId?.id },
+                copySourcesAllowed = IptvSourceCopy.canCopyInto(activeProfileId) &&
+                    !guideSetupLocked,
+                onPreviewCopySources = { profileId, pin ->
+                    viewModel.previewCopySources(profileId, pin)
+                },
+                onCopySources = { profileId, pin ->
+                    viewModel.copySourcesFromProfile(profileId, pin)
+                },
+                onImportLocalFile = { fileName, bytes ->
+                    viewModel.importLocalIptvFile(fileName, bytes)
+                },
                 onLoad = { viewModel.load() },
                 onReload = { viewModel.reload() },
                 onApplyDraft = { viewModel.applyDraft() },
@@ -1035,6 +1082,7 @@ fun GuideScreenMobile(
                 onClear = {
                     // A2/A3: same whole-form reset contract as TV.
                     viewModel.clearAll()
+                    setupAdmin = false
                     showSetup = true
                 },
                 profileKey = activeProfileId?.id.orEmpty(),
@@ -1592,6 +1640,10 @@ fun GuideScreenMobile(
                                                     .clickable {
                                                         selectedGroup = label
                                                         showGroupDrawer = false
+                                                    }
+                                                    .semantics(mergeDescendants = true) {
+                                                        role = Role.Button
+                                                        this.selected = selected
                                                     }
                                                     .background(
                                                         if (selected) KBSurface else KBVoid
@@ -2490,7 +2542,11 @@ private fun MobileGroupsDialog(
                         val reorderIndex =
                             reorderIndexByIdentity[IptvGroupIdentity.identity(group)] ?: 0
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics(mergeDescendants = true) {
+                                    contentDescription = groupLabel(group)
+                                },
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -2515,13 +2571,19 @@ private fun MobileGroupsDialog(
                             KBButton(
                                 label = "",
                                 leadingIcon = Icons.Filled.KeyboardArrowUp,
-                                contentDescription = stringResource(R.string.guide_move_group_up),
+                                contentDescription = stringResource(
+                                    R.string.guide_move_group_up_named,
+                                    groupLabel(group)
+                                ),
                                 enabled = row.reorderable && reorderIndex > 0
                             ) { onMoveGroup(group, -1) }
                             KBButton(
                                 label = "",
                                 leadingIcon = Icons.Filled.KeyboardArrowDown,
-                                contentDescription = stringResource(R.string.guide_move_group_down),
+                                contentDescription = stringResource(
+                                    R.string.guide_move_group_down_named,
+                                    groupLabel(group)
+                                ),
                                 enabled = row.reorderable && reorderIndex < reorderableCount - 1
                             ) { onMoveGroup(group, 1) }
                             KBButton(label = if (hidden) stringResource(R.string.settings_show) else stringResource(R.string.guide_hide)) {
@@ -2686,6 +2748,7 @@ private fun MobileGuideErrorLine(
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
+            .semantics { liveRegion = LiveRegionMode.Polite }
             .then(
                 if (onRetry != null) {
                     Modifier.clickable(onClick = onRetry)
@@ -2752,6 +2815,14 @@ private fun MobileGuideSetup(
     /** Batch B5: configured guide sources, one row each with status/remove. */
     epgSources: List<EpgSources.Source> = emptyList(),
     onRemoveEpgSource: (EpgSources.Source) -> Unit = {},
+    /** Batch G3: copy-sources door and its profiles. */
+    copyProfiles: List<ProfileManager.Profile> = emptyList(),
+    copySourcesAllowed: Boolean = false,
+    onPreviewCopySources: (String, String?) -> IptvSourceCopy.Snapshot? = { _, _ -> null },
+    onCopySources: (String, String?) -> Boolean = { _, _ -> false },
+    /** Batch G4: validates and stores a picked local file into the draft. */
+    onImportLocalFile: (String?, ByteArray) -> IptvLocalImportRules.FileImportError? =
+        { _, _ -> null },
     onLoad: () -> Unit,
     onReload: () -> Unit = onLoad,
     onApplyDraft: () -> Unit = {},
@@ -2779,6 +2850,17 @@ private fun MobileGuideSetup(
     }
     var pendingRemoveFree by remember(profileKey) { mutableStateOf(false) }
     var pendingClear by remember(profileKey) { mutableStateOf(false) }
+    var showCopySources by remember(profileKey) { mutableStateOf(false) }
+    var copyNotice by remember(profileKey) { mutableStateOf(false) }
+    var fileImportError by remember(profileKey) {
+        mutableStateOf<IptvLocalImportRules.FileImportError?>(null)
+    }
+    val launchFileImport = rememberIptvFileImporter(
+        onPicked = { name, bytes ->
+            fileImportError = onImportLocalFile(name, bytes)
+        },
+        onError = { error -> fileImportError = error }
+    )
     // The clock the last-good status line reports its import time in.
     val use24Hour = rememberUse24HourClock()
     Column(
@@ -2840,6 +2922,10 @@ private fun MobileGuideSetup(
                 KBButton(
                     label = stringResource(R.string.guide_remove_free_tv),
                     danger = true,
+                    contentDescription = stringResource(
+                        R.string.guide_remove_source_named,
+                        com.kennyb1201.kbstream.data.iptv.FreeLineup.installedLabel
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 ) { pendingRemoveFree = true }
                 if (freeLineupFailed) {
@@ -2929,7 +3015,14 @@ private fun MobileGuideSetup(
                                     style = MaterialTheme.typography.labelSmall
                                 )
                             }
-                            KBButton(label = stringResource(R.string.action_remove), danger = true) {
+                            KBButton(
+                                label = stringResource(R.string.action_remove),
+                                danger = true,
+                                contentDescription = stringResource(
+                                    R.string.guide_remove_source_named,
+                                    source.label
+                                )
+                            ) {
                                 pendingRemoveSource = source
                             }
                         }
@@ -2947,6 +3040,15 @@ private fun MobileGuideSetup(
                         val failed = extraPlaylistFailures.any {
                             it.trim().equals(source.url.trim(), ignoreCase = true)
                         }
+                        val toggleLabel = stringResource(
+                            if (disabled) R.string.guide_a11y_enable_source
+                            else R.string.guide_a11y_disable_source,
+                            source.label
+                        )
+                        val toggleState = stringResource(
+                            if (disabled) R.string.guide_source_disabled_state
+                            else R.string.guide_source_enabled_state
+                        )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -2974,18 +3076,24 @@ private fun MobileGuideSetup(
                                 }
                             }
                             KBButton(
-                                label = stringResource(if (disabled) R.string.guide_source_enable else R.string.guide_source_disable)
+                                label = stringResource(if (disabled) R.string.guide_source_enable else R.string.guide_source_disable),
+                                contentDescription = toggleLabel,
+                                modifier = Modifier.semantics {
+                                    stateDescription = toggleState
+                                }
                             ) { onToggleSource(source, disabled) }
                             if (!source.isMain) {
                                 val extraIndex = sources.take(index).count { !it.isMain }
                                 val extraCount = sources.count { !it.isMain }
                                 KBButton(
                                     label = "▲",
-                                    enabled = extraIndex > 0
+                                    enabled = extraIndex > 0,
+                                    contentDescription = stringResource(R.string.guide_move_source_up)
                                 ) { onMoveSource(source, -1) }
                                 KBButton(
                                     label = "▼",
-                                    enabled = extraIndex < extraCount - 1
+                                    enabled = extraIndex < extraCount - 1,
+                                    contentDescription = stringResource(R.string.guide_move_source_down)
                                 ) { onMoveSource(source, 1) }
                             }
                         }
@@ -3036,8 +3144,21 @@ private fun MobileGuideSetup(
                                     )
                                 }
                             }
+                            val toggleLabel = stringResource(
+                                if (source.enabled) R.string.guide_a11y_disable_source
+                                else R.string.guide_a11y_enable_source,
+                                source.label
+                            )
+                            val toggleState = stringResource(
+                                if (source.enabled) R.string.guide_source_enabled_state
+                                else R.string.guide_source_disabled_state
+                            )
                             KBButton(
-                                label = stringResource(if (source.enabled) R.string.guide_source_disable else R.string.guide_source_enable)
+                                label = stringResource(if (source.enabled) R.string.guide_source_disable else R.string.guide_source_enable),
+                                contentDescription = toggleLabel,
+                                modifier = Modifier.semantics {
+                                    stateDescription = toggleState
+                                }
                             ) { onToggleEpgSource(source, !source.enabled) }
                             if (!source.isPrimary && !source.isManaged) {
                                 val sourceIndex = epgSources.indexOf(source)
@@ -3045,14 +3166,23 @@ private fun MobileGuideSetup(
                                 val extraCount = epgSources.count { !it.isPrimary && !it.isManaged }
                                 KBButton(
                                     label = "▲",
-                                    enabled = extraIndex > 0
+                                    enabled = extraIndex > 0,
+                                    contentDescription = stringResource(R.string.guide_move_source_up)
                                 ) { onMoveEpgSource(source, -1) }
                                 KBButton(
                                     label = "▼",
-                                    enabled = extraIndex < extraCount - 1
+                                    enabled = extraIndex < extraCount - 1,
+                                    contentDescription = stringResource(R.string.guide_move_source_down)
                                 ) { onMoveEpgSource(source, 1) }
                             }
-                            KBButton(label = stringResource(R.string.action_remove), danger = true) {
+                            KBButton(
+                                label = stringResource(R.string.action_remove),
+                                danger = true,
+                                contentDescription = stringResource(
+                                    R.string.guide_remove_source_named,
+                                    source.label
+                                )
+                            ) {
                                 pendingRemoveEpgSource = source
                             }
                         }
@@ -3090,6 +3220,7 @@ private fun MobileGuideSetup(
                 multiline = true,
                 revealed = revealedField == "extraEpgUrls",
                 onToggleReveal = { toggleReveal("extraEpgUrls") },
+                pasteAppends = true,
                 onValueChange = onExtraEpgUrlsChanged
             )
 
@@ -3101,6 +3232,7 @@ private fun MobileGuideSetup(
                 multiline = true,
                 revealed = revealedField == "extraPlaylistUrls",
                 onToggleReveal = { toggleReveal("extraPlaylistUrls") },
+                pasteAppends = true,
                 onValueChange = onExtraPlaylistUrlsChanged
             )
 
@@ -3113,6 +3245,38 @@ private fun MobileGuideSetup(
                 onToggleReveal = { toggleReveal("playlistName") },
                 onValueChange = onPlaylistNameChanged
             )
+
+            // Batch G3/G4: copy sources from another profile (adult
+            // destination only) or import a local playlist/guide file.
+            if (copySourcesAllowed) {
+                KBButton(
+                    label = stringResource(R.string.guide_copy_sources_title),
+                    modifier = Modifier.fillMaxWidth()
+                ) { showCopySources = true }
+            }
+            KBButton(
+                label = stringResource(R.string.guide_file_import),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                fileImportError = null
+                launchFileImport()
+            }
+            Text(
+                text = stringResource(R.string.guide_file_import_hint),
+                color = KBTextLo,
+                style = MaterialTheme.typography.labelSmall
+            )
+            if (copyNotice) {
+                Text(
+                    text = stringResource(R.string.guide_copy_sources_copied),
+                    color = KBAccentText,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                )
+            }
+            localFileImportErrorText(fileImportError)?.let { message ->
+                MobileGuideErrorLine(message)
+            }
 
             KBButton(
                 label = stringResource(R.string.addons_apply),
@@ -3173,7 +3337,9 @@ private fun MobileGuideSetup(
                     style = MaterialTheme.typography.labelMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(vertical = 2.dp)
+                    modifier = Modifier
+                        .padding(vertical = 2.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite }
                 )
             }
             if (guideStatus.failing) {
@@ -3181,7 +3347,9 @@ private fun MobileGuideSetup(
                     text = GuideRefreshStatus.FAILING_LABEL,
                     color = KBDanger,
                     style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.padding(vertical = 2.dp)
+                    modifier = Modifier
+                        .padding(vertical = 2.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite }
                 )
             }
 
@@ -3193,7 +3361,8 @@ private fun MobileGuideSetup(
                         guideImportLabel
                     },
                     color = KBAccentText,
-                    style = MaterialTheme.typography.bodySmall
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                 )
             }
 
@@ -3299,6 +3468,18 @@ private fun MobileGuideSetup(
     }
 
     // A2 confirmations, inside the setup composition so they close with it.
+    if (showCopySources) {
+        MobileCopySourcesDialog(
+            profiles = copyProfiles,
+            onPreview = onPreviewCopySources,
+            onCopy = onCopySources,
+            onDismiss = { showCopySources = false },
+            onCopied = {
+                showCopySources = false
+                copyNotice = true
+            }
+        )
+    }
     pendingRemoveSource?.let { source ->
         MobileConfirmDialog(
             title = stringResource(R.string.guide_remove_source_title),
@@ -3364,6 +3545,195 @@ private fun MobileGuideSetup(
     }
 }
 
+/** G3: phone copy-sources dialog, same PIN gate and draft-only copy as TV. */
+@Composable
+private fun MobileCopySourcesDialog(
+    profiles: List<ProfileManager.Profile>,
+    onPreview: (String, String?) -> IptvSourceCopy.Snapshot?,
+    onCopy: (String, String?) -> Boolean,
+    onDismiss: () -> Unit,
+    onCopied: () -> Unit
+) {
+    val first = profiles.firstOrNull()
+    var sourceId by remember(profiles) { mutableStateOf(first?.id) }
+    var sourcePin by remember { mutableStateOf("") }
+    var verifiedPin by remember { mutableStateOf<String?>(null) }
+    var sourceUnlocked by remember(profiles) {
+        mutableStateOf(first?.let { !IptvSourceCopy.requiresPin(it) } ?: false)
+    }
+    var snapshot by remember { mutableStateOf<IptvSourceCopy.Snapshot?>(null) }
+    var pinError by remember { mutableStateOf(false) }
+
+    LaunchedEffect(sourceId, sourceUnlocked) {
+        val id = sourceId ?: return@LaunchedEffect
+        if (!sourceUnlocked) return@LaunchedEffect
+        onPreview(id, verifiedPin)?.let { snapshot = it }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        KBDialogPanel(title = stringResource(R.string.guide_copy_sources_title)) {
+            Text(
+                text = stringResource(R.string.guide_copy_sources_blurb),
+                color = KBTextLo,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            if (profiles.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.guide_copy_sources_no_profile),
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 12.dp)
+                )
+            } else {
+                Column(
+                    modifier = Modifier.padding(top = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    profiles.forEach { profile ->
+                        MobileFilterChip(
+                            label = profile.name,
+                            selected = profile.id == sourceId,
+                            onClick = {
+                                sourceId = profile.id
+                                sourcePin = ""
+                                verifiedPin = null
+                                pinError = false
+                                snapshot = null
+                                sourceUnlocked = !IptvSourceCopy.requiresPin(profile)
+                            }
+                        )
+                    }
+                }
+
+                val selected = profiles.firstOrNull { it.id == sourceId }
+                if (!sourceUnlocked && selected != null) {
+                    Text(
+                        text = stringResource(R.string.profile_picker_enter_pin_title),
+                        color = KBTextHi,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(top = 12.dp)
+                    )
+                    KBTextField(
+                        value = sourcePin,
+                        onValueChange = {
+                            sourcePin = it.filter(Char::isDigit).take(4)
+                            pinError = false
+                        },
+                        placeholder = stringResource(R.string.trakt_pin_placeholder),
+                        semanticsLabel = stringResource(R.string.profile_picker_enter_pin_title),
+                        keyboardType = KeyboardType.Number,
+                        visualTransformation =
+                            androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                    )
+                    if (pinError) {
+                        Text(
+                            text = stringResource(R.string.profile_pin_incorrect),
+                            color = KBDanger,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    KBButton(
+                        label = stringResource(R.string.guide_copy_sources_unlock),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                    ) {
+                        val result = onPreview(selected.id, sourcePin)
+                        if (result != null) {
+                            verifiedPin = sourcePin
+                            snapshot = result
+                            sourceUnlocked = true
+                            pinError = false
+                        } else {
+                            pinError = true
+                        }
+                    }
+                }
+
+                if (sourceUnlocked) {
+                    val snap = snapshot
+                    if (snap == null) {
+                        Unit
+                    } else if (!snap.hasSources) {
+                        Text(
+                            text = stringResource(R.string.guide_copy_sources_empty),
+                            color = KBTextLo,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(top = 12.dp)
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier.padding(top = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            (snap.playlistLabels + snap.guideLabels).forEach { label ->
+                                Text(
+                                    text = label,
+                                    color = KBTextHi,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        KBButton(
+                            label = stringResource(R.string.guide_copy_sources_action),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 12.dp)
+                        ) {
+                            val id = sourceId
+                            if (id != null && onCopy(id, verifiedPin)) {
+                                onCopied()
+                            } else {
+                                pinError = true
+                            }
+                        }
+                    }
+                }
+            }
+            KBButton(
+                label = stringResource(R.string.action_cancel),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp)
+            ) { onDismiss() }
+        }
+    }
+}
+
+/** G4: phone shared-playlist offer. */
+@Composable
+private fun MobileSharePlaylistOfferDialog(
+    onAdd: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        KBDialogPanel(title = stringResource(R.string.guide_share_offer_title)) {
+            Text(
+                text = stringResource(R.string.guide_share_offer_body),
+                color = KBTextLo,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            KBButton(
+                label = stringResource(R.string.guide_share_offer_add),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp)
+            ) { onAdd() }
+            KBButton(
+                label = stringResource(R.string.action_cancel),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
+            ) { onDismiss() }
+        }
+    }
+}
+
 /** One labelled URL field, with the paste shortcut a phone form still wants. */
 @Composable
 private fun SetupField(
@@ -3375,7 +3745,9 @@ private fun SetupField(
     /** True for the two "one per line" list fields; single-value fields stay one line. */
     multiline: Boolean = false,
     revealed: Boolean = false,
-    onToggleReveal: (() -> Unit)? = null
+    onToggleReveal: (() -> Unit)? = null,
+    /** Batch G5: extras paste appends a new line, never replaces the list. */
+    pasteAppends: Boolean = false
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
@@ -3392,12 +3764,28 @@ private fun SetupField(
                 value = value,
                 onValueChange = onValueChange,
                 placeholder = placeholder,
+                semanticsLabel = label,
                 keyboardType = keyboardType,
                 multiline = multiline,
                 visualTransformation = secretFieldTransformation(revealed),
                 modifier = Modifier.weight(1f)
             )
-            KBPasteChip(onPaste = onValueChange)
+            KBPasteChip(
+                onPaste = { pasted ->
+                    onValueChange(
+                        if (pasteAppends) {
+                            IptvSetupRules.appendPastedLine(value, pasted)
+                        } else {
+                            pasted
+                        }
+                    )
+                },
+                contentDescription = if (pasteAppends) {
+                    stringResource(R.string.guide_paste_extra_line)
+                } else {
+                    null
+                }
+            )
             if (onToggleReveal != null) {
                 IconButton(onClick = onToggleReveal) {
                     Icon(
