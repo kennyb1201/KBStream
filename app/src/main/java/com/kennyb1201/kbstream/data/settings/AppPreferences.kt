@@ -325,6 +325,12 @@ object AppPreferences {
     // like the decode ceiling beside it: a layout that suits a television is
     // not a statement about the phone in the same profile.
     private const val KEY_KB_FOLDER_GRID_PIN = "kb_folder_grid_pin"
+    // Per-folder, per-profile grid pins (Drilldowns G3). JSON map folderId ->
+    // "grid" (or "" tombstone for an explicit unpin). This key lives in the
+    // profile's own prefs and syncs like the other per-profile arrangement
+    // prefs; the old single-folder KEY_KB_FOLDER_GRID_PIN remains read-only as
+    // the seed for folders with no synced pin entry.
+    private const val KEY_KB_FOLDER_GRID_PINS = "kb_folder_grid_pins"
     private const val KEY_BROWSE_ENGLISH_ONLY = "browse_english_only"
     private const val KEY_LANDSCAPE_CARDS = "home_landscape_cards"
     private const val KEY_LANDSCAPE_POSTERS = "landscape_posters"
@@ -1050,18 +1056,72 @@ object AppPreferences {
     // the viewer had just made. The pin is the same press recorded against the
     // folder id, so the next visit opens the way the last one was left -
     // until the viewer turns it off, which is the only thing that clears it.
-    fun getKbFolderGridPin(context: Context): String? =
-        prefs(context).getString(KEY_KB_FOLDER_GRID_PIN, null)
+    private fun parseKbFolderGridPins(raw: String?): MutableMap<String, String> {
+        val pins = LinkedHashMap<String, String>()
+        if (raw.isNullOrBlank()) return pins
+        runCatching {
+            val obj = org.json.JSONObject(raw)
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                pins[key] = obj.optString(key, "")
+            }
+        }
+        return pins
+    }
 
-    fun setKbFolderGridPin(context: Context, folderId: String?) {
-        val editor = prefs(context).edit()
-        if (folderId.isNullOrBlank()) {
+    private fun encodeKbFolderGridPins(pins: Map<String, String>): String {
+        val obj = org.json.JSONObject()
+        pins.toSortedMap().forEach { (key, value) -> obj.put(key, value) }
+        return obj.toString()
+    }
+
+    /** The profile's stored per-folder grid pins (pinned folders only). */
+    fun kbFolderGridPins(context: Context): Map<String, String> =
+        parseKbFolderGridPins(prefs(context).getString(KEY_KB_FOLDER_GRID_PINS, null))
+            .filterValues { it == "grid" }
+
+    /**
+     * Whether [folderId] is pinned to grid for the ACTIVE profile. The map's
+     * entry (including a tombstone) wins; only a folder with no synced pin
+     * falls back to the old device-local single value as its seed.
+     */
+    fun getKbFolderGridPin(context: Context, folderId: String): String? {
+        if (folderId.isBlank()) return null
+        val prefs = prefs(context)
+        val pins = parseKbFolderGridPins(prefs.getString(KEY_KB_FOLDER_GRID_PINS, null))
+        if (pins.containsKey(folderId)) {
+            return folderId.takeIf { pins[folderId] == "grid" }
+        }
+        val legacy = prefs.getString(KEY_KB_FOLDER_GRID_PIN, null)
+        return legacy?.takeIf { it == folderId }
+    }
+
+    fun setKbFolderGridPin(context: Context, folderId: String, pinned: Boolean) {
+        if (folderId.isBlank()) return
+        val prefs = prefs(context)
+        val pins = parseKbFolderGridPins(prefs.getString(KEY_KB_FOLDER_GRID_PINS, null))
+        // A tombstone is kept so an unpin on this device overrides a sibling's
+        // older pinned map when the two are merged during sync.
+        pins[folderId] = if (pinned) "grid" else ""
+        val editor = prefs.edit().putString(KEY_KB_FOLDER_GRID_PINS, encodeKbFolderGridPins(pins))
+        if (prefs.getString(KEY_KB_FOLDER_GRID_PIN, null) == folderId) {
             editor.remove(KEY_KB_FOLDER_GRID_PIN)
-        } else {
-            editor.putString(KEY_KB_FOLDER_GRID_PIN, folderId)
         }
         editor.apply()
         notifyDisplayPrefChanged()
+    }
+
+    /**
+     * Merger for the synced per-folder pin map: local entries plus remote ones,
+     * remote winning per folder. Keeping the union preserves a folder pinned on
+     * the other TV while a tombstone from the incoming device still clears an
+     * unpin that happened here.
+     */
+    fun mergeKbFolderGridPinMaps(localJson: String?, remoteJson: String?): String {
+        val merged = parseKbFolderGridPins(localJson)
+        merged.putAll(parseKbFolderGridPins(remoteJson))
+        return encodeKbFolderGridPins(merged)
     }
 
     /**

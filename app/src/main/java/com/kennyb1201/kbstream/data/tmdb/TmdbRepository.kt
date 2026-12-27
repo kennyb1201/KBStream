@@ -2474,9 +2474,10 @@ class TmdbRepository private constructor(context: Context) :
                 return imdbId
             }
         }
-        resolutionMisses["i:$key"]?.let { missAt ->
-            if (now - missAt < resolutionMissTtlMs) return null
-        }
+        // Negative IMDb resolution cache: memory then the persisted negative
+        // row, so a process restart does not re-ask /external_ids for the same
+        // proven-missing title (Drilldowns G4).
+        if (resolutionNegativeHeld("i:$key", now)) return null
 
         val diskCached = runCatchingCancellable { imdbResolutionDao.getByKey(key) }.getOrNull()
         if (diskCached != null && now - diskCached.updatedAt < imdbResolutionTtlMs) {
@@ -2495,12 +2496,16 @@ class TmdbRepository private constructor(context: Context) :
         val imdbId = ext?.imdbId?.takeIf { it.isNotBlank() }
 
         if (lookup.isSuccess && imdbId == null) {
-            // A real "no mapping", not a failure: remember it briefly.
-            recordResolutionMiss("i:$key", now)
+            // A real "no mapping", not a failure: remember it briefly in
+            // memory and on disk (Drilldowns G4).
+            recordResolutionMissPersisted("i:$key", now)
         }
 
         if (!imdbId.isNullOrBlank()) {
             resolutionMisses.remove("i:$key")
+            runCatchingCancellable {
+                tmdbJsonCacheDao.deleteByKeys(listOf("negres:i:$key"))
+            }
             imdbResolutionMemoryCache[key] = now to imdbId
 
             runCatchingCancellable {

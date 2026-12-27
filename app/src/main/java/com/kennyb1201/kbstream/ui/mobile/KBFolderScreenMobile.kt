@@ -80,6 +80,10 @@ import com.kennyb1201.kbstream.ui.kb.kbFolderLibraryIdentity
 import com.kennyb1201.kbstream.ui.kb.kbFolderNormalizedType
 import com.kennyb1201.kbstream.ui.kb.kbFolderWatchedKeys
 import com.kennyb1201.kbstream.ui.kb.visibleFolderRails
+import com.kennyb1201.kbstream.ui.kb.kbFolderDistinctItemCount
+import com.kennyb1201.kbstream.ui.kb.kbRailsNeedingProbe
+import com.kennyb1201.kbstream.ui.components.DrilldownToolsBar
+import com.kennyb1201.kbstream.ui.components.applyDrilldownToolsToKbRails
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBVoid
 import com.kennyb1201.kbstream.ui.theme.MobileTheme
@@ -147,6 +151,7 @@ fun KBFolderScreenMobile(
     val selectedSourceId by viewModel.selectedSourceId.collectAsStateWithLifecycle()
     val watchedKeys by viewModel.watchedKeys.collectAsStateWithLifecycle()
     val partialWatchedKeys by viewModel.partialWatchedKeys.collectAsStateWithLifecycle()
+    val tools by viewModel.tools.collectAsStateWithLifecycle()
 
     var menuTarget by remember { mutableStateOf<KBContentItem?>(null) }
     var titleLogoFailed by remember { mutableStateOf(false) }
@@ -179,7 +184,7 @@ fun KBFolderScreenMobile(
     // "All"), minus whatever the hidden-title rule leaves empty. Kept as the
     // RAILS, not just their flattened items, because the grid's scroll is the
     // paging trigger for each of them (see below).
-    val visibleRails = remember(state.rails, selectedSourceId, hiddenTitleKeys, resolvedIds) {
+    val hiddenVisibleRails = remember(state.rails, selectedSourceId, hiddenTitleKeys, resolvedIds) {
         val rails = if (selectedSourceId != null) {
             state.rails.filter { it.sourceId == selectedSourceId }
         } else {
@@ -187,11 +192,38 @@ fun KBFolderScreenMobile(
         }
         visibleFolderRails(rails, hiddenTitleKeys, resolvedIds)
     }
+    val visibleRails = remember(
+        hiddenVisibleRails,
+        tools,
+        watchedKeys,
+        resolvedIds,
+        resolvedTmdbIds
+    ) {
+        applyDrilldownToolsToKbRails(hiddenVisibleRails, tools) { item ->
+            mobileKbWatchedKeys(item, resolvedIds, resolvedTmdbIds).any { it in watchedKeys }
+        }
+    }
     val items = remember(visibleRails) {
         val seen = mutableSetOf<String>()
         visibleRails
             .flatMap { rail -> rail.items }
             .filter { item -> seen.add(kbFolderCardKey(item)) }
+    }
+    val toolsVisibleCount = remember(visibleRails) { kbFolderDistinctItemCount(visibleRails) }
+    val toolsEmptyProbeRails = remember(
+        tools.active,
+        visibleRails.isEmpty(),
+        hiddenVisibleRails,
+        state.pagingStates
+    ) {
+        if (tools.active && visibleRails.isEmpty() && hiddenVisibleRails.isNotEmpty()) {
+            kbRailsNeedingProbe(hiddenVisibleRails, state.pagingStates)
+        } else {
+            emptyList()
+        }
+    }
+    LaunchedEffect(toolsEmptyProbeRails) {
+        toolsEmptyProbeRails.forEach(viewModel::loadMoreRail)
     }
     // Count denominator for the header: the WHOLE loaded folder (not the
     // visible subset), and labelled loaded-so-far while rails still stream or
@@ -316,6 +348,15 @@ fun KBFolderScreenMobile(
                     )
                 }
 
+                DrilldownToolsBar(
+                    tools = tools,
+                    loadedCount = folderCount,
+                    visibleCount = toolsVisibleCount,
+                    onUpdate = viewModel::setTools,
+                    touch = true,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+
                 when {
                     state.isLoading -> MobileLoading(
                         modifier = Modifier.weight(1f)
@@ -334,7 +375,7 @@ fun KBFolderScreenMobile(
                     // collection HAS nothing, which is a different fact, and it
                     // leaves the viewer with no way back from here (the same gap
                     // the TV layouts' own all-hidden branch closes).
-                    folderAllHidden(state.rails, selectedSourceId, visibleRails) ->
+                    folderAllHidden(state.rails, selectedSourceId, hiddenVisibleRails) ->
                         MobileStatus(
                             message = stringResource(R.string.app_every_title_here_is_hidden),
                             actionLabel = stringResource(R.string.guide_unhide_all),
@@ -342,6 +383,12 @@ fun KBFolderScreenMobile(
                             modifier = Modifier.weight(1f),
                             centeredVertically = true
                         )
+
+                    items.isEmpty() && hiddenVisibleRails.isNotEmpty() -> MobileStatus(
+                        message = stringResource(R.string.search_no_matches_found),
+                        modifier = Modifier.weight(1f),
+                        centeredVertically = true
+                    )
 
                     items.isEmpty() -> MobileStatus(
                         message = stringResource(R.string.kb_folder_nothing_here_yet),

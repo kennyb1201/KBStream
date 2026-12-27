@@ -17,6 +17,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
@@ -78,6 +80,8 @@ class KBContentLoader @Inject constructor(
     companion object {
         private const val TMDB_POSTER_BASE = "https://image.tmdb.org/t/p/w500"
         private const val TMDB_BACKDROP_BASE = "https://image.tmdb.org/t/p/w1280"
+        /** Bounded parallel source fan-out (Drilldowns G4). */
+        const val SOURCE_FAN_OUT = 4
     }
 
     /**
@@ -121,10 +125,15 @@ class KBContentLoader @Inject constructor(
                 val publisher = onRail?.let { announce ->
                     OrderedRailPublisher<KBRail>(sources.size) { _, rail -> announce(rail) }
                 }
+                // Sources are independent, but a folder can carry many: cap
+                // the simultaneous fetch walk so one large export cannot fire
+                // a burst of requests at once (Drilldowns G4). Rails still
+                // publish as each source answers, before slower ones finish.
+                val fanOut = Semaphore(permits = SOURCE_FAN_OUT)
 
                 sources.mapIndexed { index, source ->
                     async {
-                        val answer = loadSource(source)
+                        val answer = fanOut.withPermit { loadSource(source) }
                         outcomes[index] =
                             if (answer is SourceAnswer.Failed) {
                                 KBSourceOutcome.FAILED

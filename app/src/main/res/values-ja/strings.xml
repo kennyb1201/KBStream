@@ -3358,4 +3358,7 @@
     <plurals name="collection_movie_count_total">
         <item quantity="other">%1$d 本の映画 (合計)</item>
     </plurals>
+    <string name="drilldown_tools_sort_default">既定の順序</string>
+    <string name="drilldown_tools_search_within">読み込み済みのタイトルを検索</string>
+    <string name="drilldown_tools_showing_loaded">読み込み済み %2$d 本中 %1$d 本を表示</string>
 </resources>

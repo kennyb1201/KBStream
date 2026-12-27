@@ -173,17 +173,18 @@ class KBFolderDeepDiveContractTest {
             "RECORDED, not just remembered in memory: the pin used to last exactly as " +
                 "long as this ViewModel did, so Back out of the folder and the same " +
                 "folder came back in its manifest layout",
-            viewModel.contains("AppPreferences.setKbFolderGridPin(getApplication(), folderId)") &&
+            viewModel.contains("AppPreferences.setKbFolderGridPin(getApplication(), target, folderId != null)") &&
                 viewModel.contains(
-                    "gridOverrideFolderId ?: AppPreferences.getKbFolderGridPin(getApplication())"
+                    "gridOverrideFolderId ?: AppPreferences.getKbFolderGridPin(getApplication(), folderId)"
                 )
         )
         assertTrue(
             "and re-read on every load, so a relaunch opens the folder the way it was " +
                 "left rather than flipping once the rails have landed",
-            viewModel.contains(
-                "gridOverrideFolderId = AppPreferences.getKbFolderGridPin(getApplication())"
-            )
+            viewModel.contains("gridOverrideFolderId = if (") &&
+                viewModel.contains(
+                    "AppPreferences.getKbFolderGridPin(getApplication(), folderKey) != null"
+                )
         )
         assertTrue(
             "the screen seeds its layout from it on the FIRST frame, so a return does not " +

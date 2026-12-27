@@ -3590,4 +3590,7 @@
         <item quantity="one">%1$d movie total</item>
         <item quantity="other">%1$d movies total</item>
     </plurals>
+    <string name="drilldown_tools_sort_default">Default order</string>
+    <string name="drilldown_tools_search_within">Search loaded titles</string>
+    <string name="drilldown_tools_showing_loaded">Showing %1$d of %2$d loaded</string>
 </resources>

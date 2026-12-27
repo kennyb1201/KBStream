@@ -3385,4 +3385,7 @@
         <item quantity="one">%1$d Film insgesamt</item>
         <item quantity="other">%1$d Filme insgesamt</item>
     </plurals>
+    <string name="drilldown_tools_sort_default">Standardreihenfolge</string>
+    <string name="drilldown_tools_search_within">Geladene Titel suchen</string>
+    <string name="drilldown_tools_showing_loaded">%1$d von %2$d geladenen angezeigt</string>
 </resources>

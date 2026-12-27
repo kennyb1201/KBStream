@@ -186,6 +186,7 @@ class StudioViewModel @Inject constructor(
 
     // Caps parallel TMDB imdb-id lookups (same rationale as TagViewModel).
     private val imdbResolveSemaphore = Semaphore(permits = 8)
+    private val studioResolutionLimit = 300
 
     private var currentId: Int? = null
     private var currentScopeKey: String? = null
@@ -449,7 +450,9 @@ class StudioViewModel @Inject constructor(
                 // rest of the page keeps filling in behind the viewer instead
                 // of holding the whole screen back for its slowest rail.
                 _isLoading.value = false
-                viewModelScope.launch { resolveAndPreloadWatched(listOf(section)) }
+                viewModelScope.launch {
+                    resolveAndPreloadWatched(listOf(section), railQueries = slots.size)
+                }
             }
         }
 
@@ -739,7 +742,8 @@ class StudioViewModel @Inject constructor(
     private suspend fun resolveAndPreloadWatched(
         sections: List<StudioSection>,
         /** The rows a page just added. Null means the initial whole-list pass. */
-        onlyItems: List<StudioItem>? = null
+        onlyItems: List<StudioItem>? = null,
+        railQueries: Int = sections.size
     ) {
         try {
             if (sections.isEmpty()) {
@@ -776,6 +780,13 @@ class StudioViewModel @Inject constructor(
                 }
                 .distinct()
                 .filter { (tmdbId, mediaType) -> resolvedNow[lookupKey(tmdbId, mediaType)] == null }
+                // Studio's 12 rail queries stay bounded to 300 resolutions per
+                // pass; the badge preload above still covers every row locally.
+                .take(studioResolutionLimit)
+            com.kennyb1201.kbstream.data.reporting.DrilldownsTrace.recordStudio(
+                railQueries = railQueries,
+                resolutions = uniqueItems.size
+            )
 
             if (uniqueItems.isEmpty()) {
                 // A page of already-resolved rows, or a cached page whose

@@ -538,6 +538,9 @@ object Diagnostics {
         // gone from Home" report could not answer from before.
         report.begin("pinned-rails", protected = true)
         PinnedRailTrace.lines().forEach { report.appendLine(it) }
+        // Drilldown counts only (Drilldowns G6): rails painted/failed, paging
+        // depth, mapped genre ids per media type, and pin scope. No titles/URLs.
+        DrilldownsTrace.lines().forEach { report.appendLine(it) }
         runCatching {
             com.kennyb1201.kbstream.data.library.PinnedRailStateStore
                 .lastReconcile(app)?.let { report.appendLine(it) }

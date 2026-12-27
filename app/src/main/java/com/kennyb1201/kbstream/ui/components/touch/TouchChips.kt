@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.FilterChip
@@ -136,7 +137,9 @@ fun MobileFilterChip(
                 // A chip is one line by definition - a squeezed chip is what
                 // produced the vertical stack of single letters on TV.
                 maxLines = 1,
-                softWrap = false
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 200.dp)
             )
         },
         shape = KBShapePill,
@@ -146,7 +149,11 @@ fun MobileFilterChip(
             selectedContainerColor = KBSelectedFill,
             selectedLabelColor = KBTextHi
         ),
-        modifier = modifier.height(44.dp)
+        modifier = modifier
+            .height(44.dp)
+            // Long labels ellipsize in the chip and stay readable to TalkBack
+            // as the full label (Drilldowns G5).
+            .semantics { contentDescription = label }
     )
 }
 

@@ -402,6 +402,9 @@ object PrefsPayloadBuilder {
         "spoiler_free",                      // spoiler-free browsing: how much of a show's
                                              // own episode list the viewer wants to see
         "detail_watch_providers",            // Where to Watch on Detail: per-profile, synced
+        // Per-folder KB grid pins (Drilldowns G3): profile-scoped map, merged
+        // per folder below so a sibling's other pins are not overwritten.
+        "kb_folder_grid_pins",
                                              // (absent = on, so older blobs adopt safely)
         // The sports hub's arrangement follows the viewer's account: which
         // leagues are on, the tab order they were dragged into, and who they
@@ -3388,10 +3391,21 @@ object PrefsPayloadApplier {
                 return@forEach
             }
 
+            var storedContent: String? = null
             val appliedIt =
                 when {
                     primitive.isString -> {
-                        editor.putString(key, content)
+                        val toStore = if (key == "kb_folder_grid_pins") {
+                            com.kennyb1201.kbstream.data.settings.AppPreferences
+                                .mergeKbFolderGridPinMaps(
+                                    prefs.getString(key, null),
+                                    content
+                                )
+                        } else {
+                            content
+                        }
+                        storedContent = toStore
+                        editor.putString(key, toStore)
                         true
                     }
                     content == "true" || content == "false" -> {
@@ -3415,9 +3429,10 @@ object PrefsPayloadApplier {
                     } ?: false
                 }
             if (appliedIt) {
-                applied[key] = content
+                val effective = storedContent ?: content
+                applied[key] = effective
                 appliedAt[key] = editsAt
-                snapshot[key] = content
+                snapshot[key] = effective
             }
         }
 

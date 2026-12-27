@@ -10646,6 +10646,32 @@ Log.d(
 
     val catalogGridEpoch: StateFlow<Int> = _catalogGridEpoch.asStateFlow()
 
+    // In-grid tools for CatalogGrid (Drilldowns G1). Retained across the Detail
+    // detour (the screen is disposed; this ViewModel is not) and isolated per
+    // profile + grid identity.
+    private val _catalogGridTools = MutableStateFlow(
+        com.kennyb1201.kbstream.ui.components.DrilldownTools()
+    )
+    val catalogGridTools: StateFlow<com.kennyb1201.kbstream.ui.components.DrilldownTools> =
+        _catalogGridTools.asStateFlow()
+
+    private var catalogGridToolsIdentity: String? = null
+    private var catalogGridToolsProfile: String? = null
+
+    fun setCatalogGridTools(tools: com.kennyb1201.kbstream.ui.components.DrilldownTools) {
+        _catalogGridTools.value = tools
+    }
+
+    private fun resetCatalogGridToolsFor(identity: String) {
+        val profile = com.kennyb1201.kbstream.data.sync.ProfileManager
+            .activeProfile.value?.id
+        if (identity != catalogGridToolsIdentity || profile != catalogGridToolsProfile) {
+            catalogGridToolsIdentity = identity
+            catalogGridToolsProfile = profile
+            _catalogGridTools.value = com.kennyb1201.kbstream.ui.components.DrilldownTools()
+        }
+    }
+
     // The open grid's pages, or null when no grid is open. Paging 3 owns the
     // offset bookkeeping, de-dupe and end-of-list detection that this class
     // used to spell out as items/isLoadingMore/hasMore/error, and the screen
@@ -10741,6 +10767,8 @@ Log.d(
             }
                 ?: return
 
+        resetCatalogGridToolsFor(railKeyOf(rail))
+
         // Already showing this rail: keep what is loaded. The effect that calls
         // this re-runs on every entry, including the return from a Detail page,
         // and that trip is exactly what the loaded pages (and the viewer's
@@ -10763,6 +10791,7 @@ Log.d(
 
         val railKey =
             railKeyOf(rail)
+        resetCatalogGridToolsFor(railKey)
 
         val info =
             railInfo[railKey]
@@ -10872,6 +10901,8 @@ Log.d(
             name = title
         )
 
+        resetCatalogGridToolsFor(pin.key)
+
         // Already showing this pin: keep the loaded pages and the viewer's
         // place, the same rule the catalog route arm follows.
         if (_catalogGridHeader.value?.identity == pin.key) {
@@ -10940,6 +10971,7 @@ Log.d(
     fun openPinnedListInGrid(rail: LibraryHomeRailUi) {
 
         val pinKey = rail.pin.key
+        resetCatalogGridToolsFor(pinKey)
 
         _catalogGridHeader.value =
             CatalogGridHeader(
@@ -10971,6 +11003,9 @@ Log.d(
 
     fun closeCatalogGrid() {
 
+        _catalogGridTools.value = com.kennyb1201.kbstream.ui.components.DrilldownTools()
+        catalogGridToolsIdentity = null
+        catalogGridToolsProfile = null
         _catalogGridPaging.value = null
         _catalogGridHeader.value = null
         _catalogGridServedItems.value = false

@@ -4048,6 +4048,67 @@ private fun blendPickPreview(pick: BlendPick): MetaPreview =
  * long-press with this rail attached, so "Open in Grid" can browse the whole
  * list without a second menu that could drift from the common one.
  */
+/**
+ * The TV see-all stop (Drilldowns G2): a visible, D-pad-reachable card at the end
+ * of a Home catalog/pinned rail that opens the same CatalogGrid the long-press
+ * menu does. It lives inside the rail's LazyRow, so it paints and focuses in
+ * rail order; long-press on a card is unchanged.
+ */
+@Composable
+private fun HomeSeeAllStop(
+    label: String,
+    cardWidth: Dp,
+    cardHeight: Dp,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var focused by remember { mutableStateOf(false) }
+    Surface(
+        onClick = onClick,
+        modifier = modifier
+            .width(cardWidth)
+            .height(cardHeight)
+            .onFocusChanged { focused = it.isFocused },
+        shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(shape = KBShapePill),
+        colors = androidx.tv.material3.ClickableSurfaceDefaults.colors(
+            containerColor = KBSurfaceRaised.copy(alpha = 0.72f),
+            contentColor = KBAccent,
+            focusedContainerColor = KBSurfaceRaised,
+            focusedContentColor = KBTextHi,
+            pressedContainerColor = KBSurfaceRaised,
+            pressedContentColor = KBTextHi
+        ),
+        border = androidx.tv.material3.ClickableSurfaceDefaults.border(
+            border = androidx.tv.material3.Border(
+                border = BorderStroke(1.dp, KBAccent.copy(alpha = 0.45f)),
+                shape = KBShapePill
+            ),
+            focusedBorder = androidx.tv.material3.Border(
+                border = BorderStroke(1.dp, KBAccent),
+                shape = KBShapePill
+            )
+        )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .semantics { contentDescription = label },
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                color = if (focused) KBTextHi else KBAccent,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+        }
+    }
+}
+
 // LocalBringIntoViewSpec is still experimental, the way every rail here is.
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -4077,7 +4138,9 @@ private fun LibraryListHomeRail(
     onUpPressed: ((FocusRequester) -> Unit)? = null,
     // The Left-from-the-head-card opener, which every rail gets (see
     // [homeRailHeadLeftTopBarHook]).
-    onHeadLeftPressed: ((FocusRequester) -> Unit)? = null
+    onHeadLeftPressed: ((FocusRequester) -> Unit)? = null,
+    // TV see-all stop (Drilldowns G2); null on a surface that has no grid door.
+    onSeeAll: (() -> Unit)? = null
 ) {
     val overridePaths = rememberImageOverridePaths()
     val cardWidth = if (landscapeCards) HomeLandscapeWidth else HomePosterWidth
@@ -4362,6 +4425,31 @@ private fun LibraryListHomeRail(
                                 modifier = cardModifier
                             )
                         }
+                    }
+                }
+                if (onSeeAll != null) {
+                    item(key = "seeall|" + rail.pin.key, contentType = "rail-seeall") {
+                        val seeAllKey = "seeall|" + rail.pin.key
+                        val seeAllRequester = remember(seeAllKey) { FocusRequester() }
+                        DisposableEffect(seeAllKey, seeAllRequester) {
+                            cardFocusRequesters[seeAllKey] = seeAllRequester
+                            onDispose {
+                                if (cardFocusRequesters[seeAllKey] === seeAllRequester) {
+                                    cardFocusRequesters.remove(seeAllKey)
+                                }
+                            }
+                        }
+                        HomeSeeAllStop(
+                            label = stringResource(R.string.home_see_all),
+                            cardWidth = cardWidth,
+                            cardHeight = cardHeight,
+                            modifier = Modifier
+                                .focusRequester(seeAllRequester)
+                                .onFocusChanged { if (it.isFocused) {
+                                    onFocusedCard(seeAllKey, seeAllRequester)
+                                } },
+                            onClick = onSeeAll
+                        )
                     }
                 }
             }
@@ -8199,7 +8287,8 @@ fun HomeScreen(
                 }
             },
             onUpPressed = onUpPressed,
-            onHeadLeftPressed = onHeadLeftPressed
+            onHeadLeftPressed = onHeadLeftPressed,
+            onSeeAll = { onOpenPinnedListGrid(rail) }
         )
     }
 
@@ -9470,6 +9559,75 @@ fun HomeScreen(
                                                         }
                                                     )
                                                 }
+                                            }
+                                            // TV see-all stop (Drilldowns G2): the
+                                            // same CatalogGrid long-press opens,
+                                            // painted in rail order and reachable
+                                            // by D-pad Right from the last card.
+                                            item(
+                                                key = "seeall:" + tailKey,
+                                                contentType = "rail-seeall"
+                                            ) {
+                                                val seeAllKey =
+                                                    catalogCardKeyPrefix + "seeall"
+                                                val seeAllRequester = remember(seeAllKey) {
+                                                    FocusRequester()
+                                                }
+                                                DisposableEffect(
+                                                    seeAllKey,
+                                                    seeAllRequester
+                                                ) {
+                                                    railFocusRequesters[seeAllKey] =
+                                                        seeAllRequester
+                                                    onDispose {
+                                                        if (
+                                                            railFocusRequesters[
+                                                                seeAllKey
+                                                            ] === seeAllRequester
+                                                        ) {
+                                                            railFocusRequesters.remove(
+                                                                seeAllKey
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                HomeSeeAllStop(
+                                                    label = stringResource(
+                                                        R.string.home_see_all
+                                                    ),
+                                                    cardWidth = if (landscapeCards) {
+                                                        HomeLandscapeWidth
+                                                    } else {
+                                                        HomePosterWidth
+                                                    },
+                                                    cardHeight = if (landscapeCards) {
+                                                        HomeLandscapeHeight
+                                                    } else {
+                                                        HomePosterHeight
+                                                    },
+                                                    modifier = Modifier
+                                                        .focusRequester(
+                                                            seeAllRequester
+                                                        )
+                                                        .onFocusChanged {
+                                                            if (it.isFocused) {
+                                                                focusedCardRequester =
+                                                                    seeAllRequester
+                                                                focusedRailCardKey =
+                                                                    seeAllKey
+                                                                viewModel
+                                                                    .lastFocusedRailItemKey =
+                                                                    seeAllKey
+                                                            }
+                                                        },
+                                                    onClick = {
+                                                        focusedRailCardKey = seeAllKey
+                                                        viewModel
+                                                            .lastFocusedRailItemKey =
+                                                            seeAllKey
+                                                        onOpenCatalogGrid(rail)
+                                                    }
+                                                )
                                             }
                                         }
                                     }

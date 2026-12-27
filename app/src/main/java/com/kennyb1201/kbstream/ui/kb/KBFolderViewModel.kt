@@ -594,6 +594,26 @@ class KBFolderViewModel @Inject constructor(
      */
     private var gridOverrideFolderId: String? = null
 
+    // In-grid tools (Drilldowns G1): retained by the ViewModel across the Detail
+    // detour, and reset when this folder or profile changes so another
+    // profile's/folder's tools never leak in.
+    private val _tools = MutableStateFlow(
+        com.kennyb1201.kbstream.ui.components.DrilldownTools()
+    )
+    val tools: StateFlow<com.kennyb1201.kbstream.ui.components.DrilldownTools> =
+        _tools.asStateFlow()
+
+    fun setTools(tools: com.kennyb1201.kbstream.ui.components.DrilldownTools) {
+        _tools.value = tools
+    }
+
+    // Negative IMDb/TMDB resolutions this profile already proved absent. The
+    // repository has its own short miss cache; keeping the folder's keys too
+    // stops every appended page from re-asking for the same failed add-on ids
+    // (Drilldowns G4). Cleared on a profile switch.
+    private val failedImdbKeys = HashSet<String>()
+    private val failedAddonTmdbKeys = HashSet<String>()
+
     /**
      * Bumped on every profile switch.
      *
@@ -621,7 +641,15 @@ class KBFolderViewModel @Inject constructor(
      */
     fun setGridOverride(folderId: String?) {
         gridOverrideFolderId = folderId
-        AppPreferences.setKbFolderGridPin(getApplication(), folderId)
+        val target = folderId ?: currentFolderId
+        if (target != null) {
+            AppPreferences.setKbFolderGridPin(getApplication(), target, folderId != null)
+        }
+        com.kennyb1201.kbstream.data.reporting.DrilldownsTrace.recordPinScope(
+            profile = com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value?.id,
+            folder = target,
+            pinned = folderId != null
+        )
     }
 
     /**
@@ -633,7 +661,7 @@ class KBFolderViewModel @Inject constructor(
      * first frame is a folder that draws its rails and then flips to the grid.
      */
     fun gridOverrideActive(folderId: String): Boolean =
-        (gridOverrideFolderId ?: AppPreferences.getKbFolderGridPin(getApplication())) == folderId
+        (gridOverrideFolderId ?: AppPreferences.getKbFolderGridPin(getApplication(), folderId)) == folderId
 
     /**
      * Route entry: resolve the folder by id (survives process-death restore
@@ -696,12 +724,21 @@ class KBFolderViewModel @Inject constructor(
             loadedScopeKey == scopeKey
         if (!force && isSameRoute && !_state.value.isLoading) return
 
+        if (currentFolderId != null && currentFolderId != folderKey) {
+            _tools.value = com.kennyb1201.kbstream.ui.components.DrilldownTools()
+        }
         currentFolderId = folderKey
         loadedScopeKey = scopeKey
-        // Read the stored pin BEFORE the first publish: the screen reads
-        // gridOverrideActive on its first frame, so a pin restored after the
-        // rails landed would draw the rails layout and then flip to the grid.
-        gridOverrideFolderId = AppPreferences.getKbFolderGridPin(getApplication())
+        // Read the stored per-folder pin BEFORE the first publish: the screen
+        // reads gridOverrideActive on its first frame, so a pin restored after
+        // the rails landed would draw the rails layout and then flip to grid.
+        gridOverrideFolderId = if (
+            AppPreferences.getKbFolderGridPin(getApplication(), folderKey) != null
+        ) {
+            folderKey
+        } else {
+            null
+        }
         tmdbRailSources.clear()
         _selectedSourceId.value = null
         _landscapeArt.value = emptyMap()
@@ -744,6 +781,19 @@ class KBFolderViewModel @Inject constructor(
                     } else {
                         null
                     }
+                )
+                com.kennyb1201.kbstream.data.reporting.DrilldownsTrace.recordFolder(
+                    railsPainted = loaded.rails.size,
+                    railsFailed = loaded.failedSources.size,
+                    pagingDepth = tmdbRailSources.values.maxOfOrNull {
+                        (it.nextPage - 1).coerceAtLeast(1)
+                    } ?: 0,
+                    pinScope = if (gridOverrideActive(folderKey)) {
+                        "profile-folder"
+                    } else {
+                        "manifest"
+                    },
+                    sourceFanOut = folder.sources.size
                 )
                 // No resolve pass over the finished set: every rail already
                 // resolved its own ids as it landed (see [publishRail]), and
@@ -900,6 +950,11 @@ class KBFolderViewModel @Inject constructor(
             if (generation != loadGeneration) return@launch
 
             source.nextPage = page + 1
+            com.kennyb1201.kbstream.data.reporting.DrilldownsTrace.recordFolderPaging(
+                pagingDepth = tmdbRailSources.values.maxOfOrNull {
+                    (it.nextPage - 1).coerceAtLeast(1)
+                } ?: 0
+            )
             val hasMore = newItems.size >= PAGE_SIZE
 
             _state.value = _state.value.copy(
@@ -1076,7 +1131,9 @@ class KBFolderViewModel @Inject constructor(
         }
         for (batch in batches) {
             val alreadyResolved = _resolvedIds.value
-            val missing = batch.filterNot { alreadyResolved.containsKey(it.first) }
+            val missing = batch.filterNot {
+                alreadyResolved.containsKey(it.first) || it.first in failedImdbKeys
+            }
             if (missing.isEmpty()) continue
 
             try {
@@ -1096,6 +1153,11 @@ class KBFolderViewModel @Inject constructor(
                     }.map { it.await() }
                 }.filter { (_, imdbId) -> !imdbId.isNullOrBlank() }
 
+                // Remember the negative resolutions so the next page does not
+                // ask for the same missing keys again (Drilldowns G4).
+                missing.forEach { (key, _) ->
+                    if (resolvedPairs.none { it.first == key }) failedImdbKeys += key
+                }
                 if (resolvedPairs.isEmpty()) continue
 
                 val resolved = resolvedPairs.mapNotNull { (key, imdbId) ->
@@ -1142,7 +1204,9 @@ class KBFolderViewModel @Inject constructor(
             val tmdbId = target.tmdbId ?: known[target.itemKey] ?: return@mapNotNull null
             target.itemKey to tmdbId
         }.toMap()
-        val pending = targets.filter { target -> direct[target.itemKey] == null }
+        val pending = targets.filter { target ->
+            direct[target.itemKey] == null && target.itemKey !in failedAddonTmdbKeys
+        }
         val resolved = if (pending.isEmpty()) {
             emptyMap()
         } else {
@@ -1178,6 +1242,9 @@ class KBFolderViewModel @Inject constructor(
                 Log.e("KB_FOLDER_VM", "addon badge resolve failed: ${e.message}", e)
                 emptyMap()
             }
+        }
+        pending.forEach { target ->
+            if (resolved[target.itemKey] == null) failedAddonTmdbKeys += target.itemKey
         }
         return (direct + resolved).filterKeys { known[it] == null }
     }
@@ -1388,6 +1455,9 @@ class KBFolderViewModel @Inject constructor(
         // Cleared in memory only: the pin belongs to the profile being left, so
         // the next load reads the incoming profile's own value (see [load]).
         gridOverrideFolderId = null
+        _tools.value = com.kennyb1201.kbstream.ui.components.DrilldownTools()
+        failedImdbKeys.clear()
+        failedAddonTmdbKeys.clear()
         _profileEpoch.value = _profileEpoch.value + 1
         _selectedSourceId.value = null
         _resolvedIds.value = emptyMap()

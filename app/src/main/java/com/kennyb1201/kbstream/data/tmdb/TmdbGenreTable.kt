@@ -111,8 +111,14 @@ internal fun canonicalGenreId(genreId: Int): Int =
  * that media type's rail honestly. Unknown ids pass through unchanged.
  */
 internal fun genreIdForMedia(genreId: Int, isTv: Boolean): Int? {
-    val entry = canonicalGenreEntry(genreId) ?: return genreId
-    return entry.idFor(isTv)
+    val entry = canonicalGenreEntry(genreId)
+    val mapped = entry?.idFor(isTv) ?: if (entry == null) genreId else null
+    com.kennyb1201.kbstream.data.reporting.DrilldownsTrace.noteGenreId(
+        canonicalGenreId(genreId),
+        isTv,
+        mapped
+    )
+    return mapped
 }
 
 /** The /discover id for a rail title's media type ("MOVIES · ..."/"SERIES · ..."). */

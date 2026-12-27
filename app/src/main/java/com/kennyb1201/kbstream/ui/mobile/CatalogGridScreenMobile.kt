@@ -63,6 +63,9 @@ import com.kennyb1201.kbstream.ui.components.touch.TouchPosterCaptions
 import com.kennyb1201.kbstream.ui.components.LandscapeArtRequest
 import com.kennyb1201.kbstream.ui.components.PrefetchLandscapeAhead
 import com.kennyb1201.kbstream.ui.components.WarmGridAhead
+import com.kennyb1201.kbstream.ui.components.DrilldownToolsBar
+import com.kennyb1201.kbstream.ui.components.applyDrilldownToolsToMetas
+import com.kennyb1201.kbstream.ui.components.InfiniteScrollGridEffect
 import com.kennyb1201.kbstream.ui.components.touch.PhonePullRefresh
 import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.rememberTouchPosterSize
@@ -167,6 +170,16 @@ fun CatalogGridScreenMobile(
 
         val watchedKeys by viewModel.watchedKeys.collectAsStateWithLifecycle()
         val partialWatchedKeys by viewModel.partialWatchedKeys.collectAsStateWithLifecycle()
+        val tools by viewModel.catalogGridTools.collectAsStateWithLifecycle()
+        val loadedCount = lazyItems?.itemCount ?: 0
+        val displayItems = remember(lazyItems, loadedCount, tools, watchedKeys) {
+            applyDrilldownToolsToMetas(
+                items = lazyItems?.itemSnapshotList?.items.orEmpty(),
+                tools = tools,
+                watchedKey = { meta -> viewModel.watchedKey(meta.id, meta.type) },
+                watchedKeys = watchedKeys
+            )
+        }
 
         // The shape the rail itself was drawn in, so "Open in Grid" does not
         // hand a landscape viewer a wall of posters.
@@ -379,18 +392,32 @@ fun CatalogGridScreenMobile(
             // status rows above it are simply not in the map. `peek` never loads a
             // page. Portrait only: a landscape cell draws resolved TMDB art, which
             // the poster url cannot stand in for.
+            val posterWarmEntries = remember(displayItems, landscape) {
+                if (!landscape) {
+                    displayItems.mapIndexed { index, meta ->
+                        "${meta.type}:${meta.id}#$index" to meta.poster
+                    }
+                } else {
+                    emptyList<Pair<String, String?>>()
+                }
+            }
+            val landscapeWarmEntries = remember(displayItems, landscape) {
+                if (landscape) {
+                    displayItems.mapIndexed { index, meta ->
+                        "${meta.type}:${meta.id}#$index" to LandscapeArtRequest(
+                            id = meta.id,
+                            type = meta.type,
+                            addonBackdrop = meta.background
+                        )
+                    }
+                } else {
+                    emptyList<Pair<String, LandscapeArtRequest?>>()
+                }
+            }
             if (!landscape) {
                 WarmGridAhead(
                     state = gridState,
-                    entries = (0 until lazyItems.itemCount).map { index ->
-                        val meta = lazyItems.peek(index)
-                        val key = if (meta != null) {
-                            "${meta.type}:${meta.id}#$index"
-                        } else {
-                            "placeholder#$index"
-                        }
-                        key to meta?.poster
-                    },
+                    entries = posterWarmEntries,
                     sizeFor = { cellWidth -> IntSize(cellWidth, (cellWidth * 3) / 2) }
                 )
             } else {
@@ -399,21 +426,7 @@ fun CatalogGridScreenMobile(
                 // enrichment half). Same request shape the tile builds.
                 PrefetchLandscapeAhead(
                     state = gridState,
-                    entries = (0 until lazyItems.itemCount).map { index ->
-                        val meta = lazyItems.peek(index)
-                        val key = if (meta != null) {
-                            "${meta.type}:${meta.id}#$index"
-                        } else {
-                            "placeholder#$index"
-                        }
-                        key to meta?.let {
-                            LandscapeArtRequest(
-                                id = it.id,
-                                type = it.type,
-                                addonBackdrop = it.background
-                            )
-                        }
-                    }
+                    entries = landscapeWarmEntries
                 )
             }
 
@@ -460,6 +473,17 @@ fun CatalogGridScreenMobile(
                             )
                         }
                     }
+                }
+
+                item(key = "tools", span = { GridItemSpan(maxLineSpan) }) {
+                    DrilldownToolsBar(
+                        tools = tools,
+                        loadedCount = loadedCount,
+                        visibleCount = displayItems.size,
+                        onUpdate = viewModel::setCatalogGridTools,
+                        touch = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
 
                 when {
@@ -512,20 +536,22 @@ fun CatalogGridScreenMobile(
                         }
                     }
 
+                    displayItems.isEmpty() -> {
+                        item(key = "tools_empty", span = { GridItemSpan(maxLineSpan) }) {
+                            GridStatus(message = stringResource(R.string.search_no_matches_found))
+                        }
+                    }
+
                     else -> items(
-                        count = lazyItems.itemCount,
+                        count = displayItems.size,
                         // PagingData may legitimately repeat a title (an
                         // add-on catalog whose pages overlap), and a duplicate
                         // key throws at composition. The index keeps the key
                         // unique while leaving every non-repeated item's
                         // identity stable.
                         key = { index ->
-                            val meta = lazyItems.peek(index)
-                            if (meta != null) {
-                                "${meta.type}:${meta.id}#$index"
-                            } else {
-                                "placeholder#$index"
-                            }
+                            val meta = displayItems[index]
+                            "${meta.type}:${meta.id}#$index"
                         },
                         // One cell shape per grid: the tile follows the
                         // grid's own landscape/poster decision, not the row's
@@ -535,7 +561,7 @@ fun CatalogGridScreenMobile(
                         // Null while a placeholder stands in for a not-yet-loaded
                         // item; placeholders are off, so this is only the
                         // differ's brief window.
-                        val meta = lazyItems[index] ?: return@items
+                        val meta = displayItems[index]
                         androidx.compose.runtime.SideEffect {
                             com.kennyb1201.kbstream.data.reporting.RecompositionTrace.noteItem(
                                 com.kennyb1201.kbstream.data.reporting
@@ -552,14 +578,14 @@ fun CatalogGridScreenMobile(
                         // Stable per-cell handlers (perf spec 2026-11-22, item
                         // 4 remainder), read at press time.
                         val currentOnItemClick = rememberUpdatedState(onItemClick)
-                        val currentItems = rememberUpdatedState(lazyItems)
+                        val currentItems = rememberUpdatedState(displayItems)
                         val tileClick = remember(meta, index) {
                             {
                                 val fallbackKey = successorIndexAfter(
-                                    currentItems.value.itemCount,
+                                    currentItems.value.size,
                                     index
                                 )?.let { at ->
-                                    currentItems.value.peek(at)?.let { "${it.type}:${it.id}" }
+                                    currentItems.value.getOrNull(at)?.let { "${it.type}:${it.id}" }
                                 }
                                 viewModel.rememberCatalogGridTile(
                                     "${meta.type}:${meta.id}",
@@ -575,10 +601,10 @@ fun CatalogGridScreenMobile(
                         val tileLongClick = remember(meta, index) {
                             {
                                 menuSuccessorKey = successorIndexAfter(
-                                    currentItems.value.itemCount,
+                                    currentItems.value.size,
                                     index
                                 )?.let { at ->
-                                    currentItems.value.peek(at)?.let { "${it.type}:${it.id}" }
+                                    currentItems.value.getOrNull(at)?.let { "${it.type}:${it.id}" }
                                 }
                                 menuTarget = meta
                             }
@@ -647,6 +673,33 @@ fun CatalogGridScreenMobile(
                             )
                         }
                     }
+                }
+            }
+            val appendEnded = appendState.endOfPaginationReached
+            InfiniteScrollGridEffect(
+                gridState = gridState,
+                itemCount = displayItems.size,
+                hasMore = !appendEnded,
+                isLoadingMore = appendState is LoadState.Loading,
+                onLoadMore = {
+                    if (lazyItems.itemCount > 0) {
+                        lazyItems[lazyItems.itemCount - 1]
+                    }
+                }
+            )
+            LaunchedEffect(
+                displayItems.isEmpty(),
+                appendEnded,
+                appendState is LoadState.Loading,
+                lazyItems.itemCount
+            ) {
+                if (
+                    displayItems.isEmpty() &&
+                    !appendEnded &&
+                    appendState !is LoadState.Loading &&
+                    lazyItems.itemCount > 0
+                ) {
+                    lazyItems[lazyItems.itemCount - 1]
                 }
             }
 

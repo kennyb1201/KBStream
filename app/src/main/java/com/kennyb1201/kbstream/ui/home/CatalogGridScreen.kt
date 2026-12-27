@@ -53,6 +53,9 @@ import com.kennyb1201.kbstream.ui.components.posterCardLabel
 import com.kennyb1201.kbstream.ui.components.LandscapeArtRequest
 import com.kennyb1201.kbstream.ui.components.PrefetchLandscapeAhead
 import com.kennyb1201.kbstream.ui.components.WarmGridAhead
+import com.kennyb1201.kbstream.ui.components.DrilldownToolsBar
+import com.kennyb1201.kbstream.ui.components.applyDrilldownToolsToMetas
+import com.kennyb1201.kbstream.ui.components.InfiniteScrollGridEffect
 import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.components.KB_ART_FADE_MS
 import com.kennyb1201.kbstream.ui.components.KBPageTitle
@@ -173,6 +176,7 @@ fun CatalogGridScreen(
     val watchedKeys by viewModel.watchedKeys.collectAsStateWithLifecycle()
     val partialWatchedKeys by
         viewModel.partialWatchedKeys.collectAsStateWithLifecycle()
+    val tools by viewModel.catalogGridTools.collectAsStateWithLifecycle()
 
     var menuTarget by remember { mutableStateOf<MetaPreview?>(null) }
 
@@ -188,6 +192,7 @@ fun CatalogGridScreen(
     // still composed, the same rule the Library grid and the search rail use.
     var menuCardKey by remember { mutableStateOf<String?>(null) }
     var menuSuccessorKey by remember { mutableStateOf<String?>(null) }
+    var menuReturnRequester by remember { mutableStateOf<FocusRequester?>(null) }
     var restoreFocusSignal by remember { mutableStateOf(0) }
 
     // Closing the menu owes the D-pad a landing on the tile that was pressed.
@@ -216,7 +221,9 @@ fun CatalogGridScreen(
         // `onBeforeHide`, which had to happen while the dying tile was still
         // attached. Asking a requester with no node would fight that hand-off.
         if (key != null) {
-            landFocusOn(cardFocusRequesters[key])
+            val requester = cardFocusRequesters[key] ?: menuReturnRequester
+            menuReturnRequester = null
+            landFocusOn(requester)
         }
     }
 
@@ -276,6 +283,18 @@ fun CatalogGridScreen(
 
     val openHeader = header
     val lazyItems = items
+    // Keys are the pager handle, its item count and the tool/marker state -
+    // never the snapshot list itself, whose equality would walk all loaded
+    // titles on every recomposition (Drilldowns G4).
+    val loadedCount = lazyItems?.itemCount ?: 0
+    val displayItems = remember(lazyItems, loadedCount, tools, watchedKeys) {
+        applyDrilldownToolsToMetas(
+            items = lazyItems?.itemSnapshotList?.items.orEmpty(),
+            tools = tools,
+            watchedKey = { meta -> viewModel.watchedKey(meta.id, meta.type) },
+            watchedKeys = watchedKeys
+        )
+    }
 
     // The tile this grid draws, in the shape it is actually drawn in: a Home
     // surface follows the Home-rails landscape switch as well as the everywhere
@@ -407,25 +426,22 @@ fun CatalogGridScreen(
     // focus lands anywhere inside the grid (see the root below), so a page
     // arriving later cannot pull the viewer off the tile they moved to.
     var entryFocusPlaced by remember { mutableStateOf(false) }
-    LaunchedEffect(openHeader, lazyItems?.itemCount, scrollSettled) {
+    LaunchedEffect(openHeader, displayItems.size, scrollSettled) {
         if (entryFocusPlaced || !scrollSettled) return@LaunchedEffect
-        val items = lazyItems ?: return@LaunchedEffect
-        if (items.itemCount == 0) return@LaunchedEffect
+        if (lazyItems == null || displayItems.isEmpty()) return@LaunchedEffect
         // A frame first, so the landing below reads the position the restore
         // effect above asked for rather than the one it replaced.
         awaitFrame()
         fun keyAtLoaded(key: String?): String? {
             if (key == null) return null
             return key.takeIf { k ->
-                (0 until items.itemCount).any { i ->
-                    items.peek(i)?.let { "${it.type}:${it.id}" == k } == true
-                }
+                displayItems.any { meta -> "${meta.type}:${meta.id}" == k }
             }
         }
         val topKey =
             keyAtLoaded(viewModel.catalogGridReturnTileKey())
                 ?: keyAtLoaded(viewModel.catalogGridReturnFallbackKey())
-                ?: items.peek(gridState.firstVisibleItemIndex)
+                ?: displayItems.getOrNull(gridState.firstVisibleItemIndex)
                     ?.let { meta -> "${meta.type}:${meta.id}" }
                 ?: return@LaunchedEffect
         entryFocusPlaced = landFocusOn(cardFocusRequesters[topKey])
@@ -499,6 +515,44 @@ fun CatalogGridScreen(
                 .padding(start = 24.dp, bottom = 10.dp)
         )
 
+        DrilldownToolsBar(
+            tools = tools,
+            loadedCount = loadedCount,
+            visibleCount = displayItems.size,
+            onUpdate = viewModel::setCatalogGridTools,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 4.dp)
+        )
+        LaunchedEffect(loadedCount, displayItems.size, tools.active) {
+            com.kennyb1201.kbstream.data.reporting.DrilldownsTrace.recordCatalog(
+                pagingDepth = if (loadedCount == 0) 0 else (loadedCount + 19) / 20,
+                loaded = loadedCount,
+                visible = displayItems.size,
+                toolsActive = tools.active
+            )
+        }
+        // Tools can filter every loaded title away while the pager still has
+        // pages: keep walking so the search/filter reaches the full catalog
+        // (Drilldowns G1 paging honesty). Outside the grid branch so it runs
+        // while the tools-empty status card is painted.
+        val appendEndedForTools = appendState.endOfPaginationReached
+        LaunchedEffect(
+            displayItems.isEmpty(),
+            appendEndedForTools,
+            appendState is LoadState.Loading,
+            lazyItems.itemCount
+        ) {
+            if (
+                displayItems.isEmpty() &&
+                !appendEndedForTools &&
+                appendState !is LoadState.Loading &&
+                lazyItems.itemCount > 0
+            ) {
+                lazyItems[lazyItems.itemCount - 1]
+            }
+        }
+
         when {
             refreshState is LoadState.Loading && lazyItems.itemCount == 0 -> {
                 KBStatusMessage(loading = true, message = KB_STATUS_LOADING)
@@ -542,6 +596,13 @@ fun CatalogGridScreen(
                 )
             }
 
+            displayItems.isEmpty() -> {
+                KBStatusMessage(
+                    icon = KB_STATUS_ICON_EMPTY,
+                    message = stringResource(R.string.search_no_matches_found)
+                )
+            }
+
             else -> {
                 // The row past the one on screen, decoded before it is reached
                 // (round four F5). tileWidth/tileHeight are exactly what the
@@ -552,35 +613,31 @@ fun CatalogGridScreen(
                 if (!landscape) {
                     WarmGridAhead(
                         state = gridState,
-                        count = lazyItems.itemCount,
+                        count = displayItems.size,
                         sizePx = with(densityNow) {
                             IntSize(tileWidth.roundToPx(), tileHeight.roundToPx())
                         }
-                    ) { index -> lazyItems.peek(index)?.poster }
+                    ) { index -> displayItems.getOrNull(index)?.poster }
                 } else {
                     // Landscape Posters ON: the cell draws a resolved TMDB
                     // backdrop, not the poster, so the poster warm above files a
                     // bitmap the card never asks for (spec 2026-11-18, Warm-ahead
                     // F4). The phone grid already prefetched its landscape
                     // answers; this is the same walk on the same tiles, keyed the
-                    // way this grid keys its own cells.
+                    // way this grid keys its own cells. Remembered on the visible
+                    // list, not rebuilt O(n) every recomposition (Drilldowns G4).
+                    val landscapeWarmEntries = remember(displayItems) {
+                        displayItems.mapIndexed { index, meta ->
+                            "${meta.type}:${meta.id}#$index" to LandscapeArtRequest(
+                                id = meta.id,
+                                type = meta.type,
+                                addonBackdrop = meta.background
+                            )
+                        }
+                    }
                     PrefetchLandscapeAhead(
                         state = gridState,
-                        entries = (0 until lazyItems.itemCount).map { index ->
-                            val meta = lazyItems.peek(index)
-                            val key = if (meta != null) {
-                                "${meta.type}:${meta.id}#$index"
-                            } else {
-                                "placeholder#$index"
-                            }
-                            key to meta?.let {
-                                LandscapeArtRequest(
-                                    id = meta.id,
-                                    type = meta.type,
-                                    addonBackdrop = meta.background
-                                )
-                            }
-                        }
+                        entries = landscapeWarmEntries
                     )
                 }
 
@@ -615,25 +672,17 @@ fun CatalogGridScreen(
                     modifier = Modifier.fillMaxSize()
                 ) {
                     items(
-                        count = lazyItems.itemCount,
+                        count = displayItems.size,
                         // Same guard as the mobile grid: a catalog whose pages
                         // repeat a title would produce duplicate keys, and a
                         // keyed LazyGrid throws on those. The index makes the
                         // key unique; non-repeated items keep stable identity.
                         key = { index ->
-                            val meta = lazyItems.peek(index)
-                            if (meta != null) {
-                                "${meta.type}:${meta.id}#$index"
-                            } else {
-                                "placeholder#$index"
-                            }
+                            val meta = displayItems[index]
+                            "${meta.type}:${meta.id}#$index"
                         }
                     ) { index ->
-                        // Null while a placeholder stands in for a not-yet-
-                        // loaded item; placeholders are off, so this is only
-                        // the differ's brief window between a page arriving
-                        // and its items being indexed.
-                        val meta = lazyItems[index] ?: return@items
+                        val meta = displayItems[index]
 
                         // The tile's own focus drives the caption marquee below,
                         // like every other poster surface in the app.
@@ -646,20 +695,27 @@ fun CatalogGridScreen(
                         // whatever took its index.
                         val cardKey = "${meta.type}:${meta.id}"
                         val cardRequester = remember(cardKey) { FocusRequester() }
-                        cardFocusRequesters[cardKey] = cardRequester
+                        DisposableEffect(cardKey, cardRequester) {
+                            cardFocusRequesters[cardKey] = cardRequester
+                            onDispose {
+                                if (cardFocusRequesters[cardKey] === cardRequester) {
+                                    cardFocusRequesters.remove(cardKey)
+                                }
+                            }
+                        }
 
                         val currentOnItemClick = rememberUpdatedState(onItemClick)
                         // Read at press time: the successor is resolved from
-                        // the pager as it stands then, not as it stood when the
-                        // cell composed.
-                        val currentItems = rememberUpdatedState(items)
+                        // the displayed list as it stands then, not as it stood
+                        // when the cell composed.
+                        val currentItems = rememberUpdatedState(displayItems)
                         val tileClick = remember(meta, cardKey, index) {
                             {
                                 val fallbackKey = successorIndexAfter(
-                                    currentItems.value.itemCount,
+                                    currentItems.value.size,
                                     index
                                 )?.let { at ->
-                                    currentItems.value.peek(at)?.let { "${it.type}:${it.id}" }
+                                    currentItems.value.getOrNull(at)?.let { "${it.type}:${it.id}" }
                                 }
                                 viewModel.rememberCatalogGridTile(cardKey, fallbackKey)
                                 // A title page is a DETOUR, not an exit:
@@ -689,14 +745,15 @@ fun CatalogGridScreen(
                         val tileLongClick = remember(meta, cardKey, index) {
                             {
                                 menuCardKey = cardKey
+                                menuReturnRequester = cardRequester
                                 // The tile that takes this one's place if Hide
-                                // is the row pressed, resolved from the pager
-                                // BEFORE the title is filtered out.
+                                // is the row pressed, resolved from the displayed
+                                // list BEFORE the title is filtered out.
                                 menuSuccessorKey = successorIndexAfter(
-                                    currentItems.value.itemCount,
+                                    currentItems.value.size,
                                     index
                                 )?.let { at ->
-                                    currentItems.value.peek(at)?.let { "${it.type}:${it.id}" }
+                                    currentItems.value.getOrNull(at)?.let { "${it.type}:${it.id}" }
                                 }
                                 menuTarget = meta
                             }
@@ -852,6 +909,21 @@ fun CatalogGridScreen(
                         }
                     }
                 }
+                // Tools reorder or filter the displayed set; keep paging when
+                // the viewer reaches the visible end, and walk on when a tool
+                // filters every loaded title away while more pages remain.
+                val appendEnded = appendState.endOfPaginationReached
+                InfiniteScrollGridEffect(
+                    gridState = gridState,
+                    itemCount = displayItems.size,
+                    hasMore = !appendEnded,
+                    isLoadingMore = appendState is LoadState.Loading,
+                    onLoadMore = {
+                        if (lazyItems.itemCount > 0) {
+                            lazyItems[lazyItems.itemCount - 1]
+                        }
+                    }
+                )
             }
         }
     }

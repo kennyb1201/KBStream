@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -31,6 +32,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,9 +46,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.R
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -84,6 +88,11 @@ import com.kennyb1201.kbstream.ui.components.imageOverrideCardBackdropUrl
 import com.kennyb1201.kbstream.ui.components.isFanartArtworkUrl
 import com.kennyb1201.kbstream.ui.components.imageOverridePosterUrl
 import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
+import com.kennyb1201.kbstream.ui.components.rememberPosterSize
+import com.kennyb1201.kbstream.ui.components.landscapeTileWidth
+import com.kennyb1201.kbstream.ui.components.landscapeTileHeight
+import com.kennyb1201.kbstream.ui.components.DrilldownToolsBar
+import com.kennyb1201.kbstream.ui.components.applyDrilldownToolsToKbRails
 import com.kennyb1201.kbstream.ui.components.rememberImageOverridePaths
 import com.kennyb1201.kbstream.ui.home.HomeHeroArtwork
 import com.kennyb1201.kbstream.ui.home.RailPageTail
@@ -149,7 +158,12 @@ private fun FolderTitleBlock(folder: KBFolder?) {
                 text = folder.title,
                 color = KBTextHi,
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .widthIn(max = 420.dp)
+                    .semantics { contentDescription = folder.title }
             )
         }
     }
@@ -207,7 +221,10 @@ private fun TabChip(
     KBCard(
         onClick = onClick,
         modifier = modifier
-            .semantics { this.selected = selected }
+            .semantics {
+                this.selected = selected
+                contentDescription = label
+            }
             .bringIntoViewRequester(anchor)
             .onFocusChanged { if (it.isFocused) scope.launch { anchor.bringIntoView() } },
         shape = KBShapePill
@@ -224,7 +241,9 @@ private fun TabChip(
                 text = label,
                 color = if (selected) KBAccent else KBTextHi,
                 style = MaterialTheme.typography.labelMedium,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 220.dp)
             )
         }
     }
@@ -325,16 +344,21 @@ private fun RailTitle(
         typeLabel?.let { add(it) }
     }
 
+    val titleText = parts.joinToString(" · ")
     Text(
-        text = parts.joinToString(" · "),
+        text = titleText,
         color = KBTextHi,
         style = MaterialTheme.typography.titleMedium,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .padding(
                 start = FolderSafeHorizontal,
+                end = FolderSafeHorizontal,
                 top = 4.dp,
                 bottom = 2.dp
             )
+            .semantics { contentDescription = titleText }
             .kbHeading()
     )
 }
@@ -371,8 +395,9 @@ private fun FolderItemCard(
     entryFocusRequester: FocusRequester? = null
 ) {
     val isLandscape = showLandscapeCards
-    val width = if (isLandscape) FolderLandscapeWidth else FolderPosterWidth
-    val height = if (isLandscape) FolderLandscapeHeight else FolderPosterHeight
+    val posterSize = rememberPosterSize()
+    val width = if (isLandscape) landscapeTileWidth(posterSize.width) else posterSize.width
+    val height = if (isLandscape) landscapeTileHeight(posterSize.width) else posterSize.height
     // The viewer's image choices, read as state so a pick repaints this card on
     // the next frame (see ImageOverrides). These cards draw their own artwork
     // rather than going through GlobalPosterCard - the rail geometry is Home's -
@@ -394,7 +419,14 @@ private fun FolderItemCard(
     // for it by key. The map is never pruned: the entry a Hide lands on is the
     // SUCCESSOR card's, which is still on the rail and must still be found.
     val cardFocusRequester = remember(cardKey) { FocusRequester() }
-    focusRegistry[cardKey] = cardFocusRequester
+    DisposableEffect(cardKey, cardFocusRequester) {
+        focusRegistry[cardKey] = cardFocusRequester
+        onDispose {
+            if (focusRegistry[cardKey] === cardFocusRequester) {
+                focusRegistry.remove(cardKey)
+            }
+        }
+    }
 
     // The tile's own focus drives the caption marquee below as well as the
     // caller's hook (Home keeps its header in step with the focused rail).
@@ -578,6 +610,23 @@ internal fun visibleFolderRails(
  * The rails one source selection draws: the selected source's own rail, or
  * every rail for "All".
  */
+internal fun kbRailsNeedingProbe(
+    rails: List<KBRail>,
+    pagingStates: Map<String, KBRailPagingState>
+): List<String> = rails.mapNotNull { rail ->
+    pagingStates[rail.sourceId]
+        ?.takeIf { it.hasMore && !it.isLoadingMore && !it.loadFailed }
+        ?.let { rail.sourceId }
+}
+
+internal fun kbFolderDistinctItemCount(rails: List<KBRail>): Int {
+    val seen = HashSet<String>()
+    rails.forEach { rail ->
+        rail.items.forEach { item -> seen.add(kbFolderCardKey(item)) }
+    }
+    return seen.size
+}
+
 internal fun folderSelectedRails(
     rails: List<KBRail>,
     selectedSourceId: String?
@@ -943,7 +992,8 @@ private fun FollowHomeLayout(
     // Computed BEFORE the hero seed so hidden titles and another source's
     // titles can never be featured (Drilldowns F4).
     val hiddenTitleKeys = rememberHiddenTitleKeys()
-    val visibleRails = remember(
+    val tools by viewModel.tools.collectAsStateWithLifecycle()
+    val hiddenVisibleRails = remember(
         state.rails,
         selectedSourceId,
         hiddenTitleKeys,
@@ -955,6 +1005,29 @@ private fun FollowHomeLayout(
             state.rails
         }
         visibleFolderRails(rails, hiddenTitleKeys, resolvedIds)
+    }
+    val visibleRails = remember(
+        hiddenVisibleRails,
+        tools,
+        watchedKeys,
+        resolvedIds,
+        resolvedTmdbIds
+    ) {
+        applyDrilldownToolsToKbRails(hiddenVisibleRails, tools) { item ->
+            itemWatched(item, watchedKeys, resolvedIds, resolvedTmdbIds)
+        }
+    }
+    val toolsLoadedCount = remember(state.rails) { kbFolderDistinctItemCount(state.rails) }
+    val toolsVisibleCount = remember(visibleRails) { kbFolderDistinctItemCount(visibleRails) }
+    val toolsEmptyProbeRails = remember(tools.active, visibleRails.isEmpty(), hiddenVisibleRails, state.pagingStates) {
+        if (tools.active && visibleRails.isEmpty() && hiddenVisibleRails.isNotEmpty()) {
+            kbRailsNeedingProbe(hiddenVisibleRails, state.pagingStates)
+        } else {
+            emptyList()
+        }
+    }
+    LaunchedEffect(toolsEmptyProbeRails) {
+        toolsEmptyProbeRails.forEach(viewModel::loadMoreRail)
     }
 
     // Keyed on the folder id so navigating folder A -> folder B reseeds the
@@ -1024,6 +1097,13 @@ private fun FollowHomeLayout(
 
         SourceTabs(state, selectedSourceId, onSelectSource)
         FolderFailedSources(state.failedSources)
+        DrilldownToolsBar(
+            tools = tools,
+            loadedCount = toolsLoadedCount,
+            visibleCount = toolsVisibleCount,
+            onUpdate = viewModel::setTools,
+            modifier = Modifier.padding(horizontal = FolderSafeHorizontal, vertical = 4.dp)
+        )
 
         when {
             state.isLoading ->
@@ -1042,12 +1122,17 @@ private fun FollowHomeLayout(
             // which is a different fact, and it would leave the viewer with no
             // way back from here (the same gap Home's all-hidden card and the
             // browse pages' own branch close).
-            folderAllHidden(state.rails, selectedSourceId, visibleRails) ->
+            folderAllHidden(state.rails, selectedSourceId, hiddenVisibleRails) ->
                 FolderStatus(
                     stringResource(R.string.app_every_title_here_is_hidden),
                     icon = KB_STATUS_ICON_EMPTY,
                     onRetry = { HiddenTitles.unhideAll(context) },
                     actionLabel = stringResource(R.string.guide_unhide_all)
+                )
+            visibleRails.isEmpty() && hiddenVisibleRails.isNotEmpty() ->
+                FolderStatus(
+                    stringResource(R.string.search_no_matches_found),
+                    icon = KB_STATUS_ICON_EMPTY
                 )
             visibleRails.isEmpty() ->
                 FolderStatus(
@@ -1161,7 +1246,8 @@ private fun RowsLayout(
     // Hidden titles are dropped as the rails are read, so the long-press Hide
     // takes the tile it was pressed on off the rail (see [visibleFolderRails]).
     val hiddenTitleKeys = rememberHiddenTitleKeys()
-    val visibleRails = remember(
+    val tools by viewModel.tools.collectAsStateWithLifecycle()
+    val hiddenVisibleRails = remember(
         state.rails,
         selectedSourceId,
         hiddenTitleKeys,
@@ -1174,11 +1260,41 @@ private fun RowsLayout(
         }
         visibleFolderRails(rails, hiddenTitleKeys, resolvedIds)
     }
+    val visibleRails = remember(
+        hiddenVisibleRails,
+        tools,
+        watchedKeys,
+        resolvedIds,
+        resolvedTmdbIds
+    ) {
+        applyDrilldownToolsToKbRails(hiddenVisibleRails, tools) { item ->
+            itemWatched(item, watchedKeys, resolvedIds, resolvedTmdbIds)
+        }
+    }
+    val toolsLoadedCount = remember(state.rails) { kbFolderDistinctItemCount(state.rails) }
+    val toolsVisibleCount = remember(visibleRails) { kbFolderDistinctItemCount(visibleRails) }
+    val toolsEmptyProbeRails = remember(tools.active, visibleRails.isEmpty(), hiddenVisibleRails, state.pagingStates) {
+        if (tools.active && visibleRails.isEmpty() && hiddenVisibleRails.isNotEmpty()) {
+            kbRailsNeedingProbe(hiddenVisibleRails, state.pagingStates)
+        } else {
+            emptyList()
+        }
+    }
+    LaunchedEffect(toolsEmptyProbeRails) {
+        toolsEmptyProbeRails.forEach(viewModel::loadMoreRail)
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         FolderTitleBlock(state.folder)
         SourceTabs(state, selectedSourceId, onSelectSource)
         FolderFailedSources(state.failedSources)
+        DrilldownToolsBar(
+            tools = tools,
+            loadedCount = toolsLoadedCount,
+            visibleCount = toolsVisibleCount,
+            onUpdate = viewModel::setTools,
+            modifier = Modifier.padding(horizontal = FolderSafeHorizontal, vertical = 4.dp)
+        )
 
         when {
             state.isLoading ->
@@ -1197,12 +1313,17 @@ private fun RowsLayout(
             // which is a different fact, and it would leave the viewer with no
             // way back from here (the same gap Home's all-hidden card and the
             // browse pages' own branch close).
-            folderAllHidden(state.rails, selectedSourceId, visibleRails) ->
+            folderAllHidden(state.rails, selectedSourceId, hiddenVisibleRails) ->
                 FolderStatus(
                     stringResource(R.string.app_every_title_here_is_hidden),
                     icon = KB_STATUS_ICON_EMPTY,
                     onRetry = { HiddenTitles.unhideAll(context) },
                     actionLabel = stringResource(R.string.guide_unhide_all)
+                )
+            visibleRails.isEmpty() && hiddenVisibleRails.isNotEmpty() ->
+                FolderStatus(
+                    stringResource(R.string.search_no_matches_found),
+                    icon = KB_STATUS_ICON_EMPTY
                 )
             visibleRails.isEmpty() ->
                 FolderStatus(
@@ -1420,11 +1541,12 @@ private fun GridLayout(
         // [visibleFolderRails]), so the long-press Hide takes the poster it was
         // pressed on off the grid.
         val hiddenTitleKeys = rememberHiddenTitleKeys()
+        val tools by viewModel.tools.collectAsStateWithLifecycle()
         // The VISIBLE rails first, and their flattened items from that: the
         // all-hidden branch below needs the rails themselves (a selection whose
         // every title is hidden flattens to an empty list exactly like a folder
         // with nothing in it), and the grid needs the items.
-        val gridRails = remember(
+        val hiddenGridRails = remember(
             state.rails,
             selectedSourceId,
             hiddenTitleKeys,
@@ -1436,6 +1558,34 @@ private fun GridLayout(
                 state.rails
             }
             visibleFolderRails(rails, hiddenTitleKeys, resolvedIds)
+        }
+        val gridRails = remember(
+            hiddenGridRails,
+            tools,
+            watchedKeys,
+            resolvedIds,
+            resolvedTmdbIds
+        ) {
+            applyDrilldownToolsToKbRails(hiddenGridRails, tools) { item ->
+                itemWatched(item, watchedKeys, resolvedIds, resolvedTmdbIds)
+            }
+        }
+        val toolsLoadedCount = remember(state.rails) { kbFolderDistinctItemCount(state.rails) }
+        val toolsVisibleCount = remember(gridRails) { kbFolderDistinctItemCount(gridRails) }
+        val toolsEmptyProbeRails = remember(
+            tools.active,
+            gridRails.isEmpty(),
+            hiddenGridRails,
+            state.pagingStates
+        ) {
+            if (tools.active && gridRails.isEmpty() && hiddenGridRails.isNotEmpty()) {
+                kbRailsNeedingProbe(hiddenGridRails, state.pagingStates)
+            } else {
+                emptyList()
+            }
+        }
+        LaunchedEffect(toolsEmptyProbeRails) {
+            toolsEmptyProbeRails.forEach(viewModel::loadMoreRail)
         }
         val gridItems = remember(gridRails) {
             val seen = mutableSetOf<String>()
@@ -1482,6 +1632,20 @@ private fun GridLayout(
         val gridLandscape = remember(syncedRevision) {
             AppPreferences.getLandscapePosters(context)
         }
+        // Poster Size setting drives the grid's tile and column width
+        // (Drilldowns G5); landscape tiles get the wide cell so they are not
+        // squeezed into poster columns.
+        val gridPosterSize = rememberPosterSize()
+        val gridTileWidth = if (gridLandscape) {
+            landscapeTileWidth(gridPosterSize.width)
+        } else {
+            gridPosterSize.width
+        }
+        val gridTileHeight = if (gridLandscape) {
+            landscapeTileHeight(gridPosterSize.width)
+        } else {
+            gridPosterSize.height
+        }
 
         // Puts the grid ON the card a return out of Detail is coming back for:
         // the card by its own key, or its recorded position for one this grid
@@ -1512,11 +1676,19 @@ private fun GridLayout(
             }
         }
 
+        DrilldownToolsBar(
+            tools = tools,
+            loadedCount = toolsLoadedCount,
+            visibleCount = toolsVisibleCount,
+            onUpdate = viewModel::setTools,
+            modifier = Modifier.padding(horizontal = FolderSafeHorizontal, vertical = 4.dp)
+        )
+
         when {
             state.isLoading ->
                 KBSkeletonGrid(
-                    cellWidth = FolderPosterWidth,
-                    cellHeight = FolderPosterHeight,
+                    cellWidth = gridTileWidth,
+                    cellHeight = gridTileHeight,
                     columns = 6,
                     horizontalPadding = FolderSafeHorizontal,
                     shape = posterEdgeShape()
@@ -1526,12 +1698,17 @@ private fun GridLayout(
             // Same fact as the rails' own all-hidden branch above: the grid
             // would otherwise report the folder as empty when the viewer hid
             // what it holds (see [folderAllHidden]).
-            folderAllHidden(state.rails, selectedSourceId, gridRails) ->
+            folderAllHidden(state.rails, selectedSourceId, hiddenGridRails) ->
                 FolderStatus(
                     stringResource(R.string.app_every_title_here_is_hidden),
                     icon = KB_STATUS_ICON_EMPTY,
                     onRetry = { HiddenTitles.unhideAll(context) },
                     actionLabel = stringResource(R.string.guide_unhide_all)
+                )
+            gridItems.isEmpty() && hiddenGridRails.isNotEmpty() ->
+                FolderStatus(
+                    stringResource(R.string.search_no_matches_found),
+                    icon = KB_STATUS_ICON_EMPTY
                 )
             gridItems.isEmpty() ->
                 FolderStatus(
@@ -1540,7 +1717,7 @@ private fun GridLayout(
                 )
             else -> {
                 LazyVerticalGrid(
-                    columns = GridCells.Fixed(6),
+                    columns = GridCells.Adaptive(minSize = gridTileWidth),
                     // The screen's state, not one re-created here: a Back out of
                     // Detail disposes this grid and a return scrolls it (see
                     // [BrowseReturnFocus]).
@@ -1567,7 +1744,14 @@ private fun GridLayout(
                         // long-press menu can ask for it by key - including the
                         // successor's, which is the one a Hide lands on.
                         val cardRequester = remember(cardKey) { FocusRequester() }
-                        focusRegistry[cardKey] = cardRequester
+                        DisposableEffect(cardKey, cardRequester) {
+                            focusRegistry[cardKey] = cardRequester
+                            onDispose {
+                                if (focusRegistry[cardKey] === cardRequester) {
+                                    focusRegistry.remove(cardKey)
+                                }
+                            }
+                        }
                         val isReturnItem = itemIndex == gridReturnIndex
                         // The page's own first poster: where an ordinary open
                         // lands the D-pad.
@@ -1653,8 +1837,8 @@ private fun GridLayout(
                                 onClick = itemClick,
                                 onLongClick = itemLongClick,
                                 semanticsActions = LocalKBFolderItemMenuActions.current(item),
-                                posterWidth = FolderPosterWidth,
-                                posterHeight = FolderPosterHeight,
+                                posterWidth = gridTileWidth,
+                                posterHeight = gridTileHeight,
                                 // A folder item ships a backdrop but no logo;
                                 // the resolver adds the corner clearlogo.
                                 artId = item.id,
@@ -1690,16 +1874,8 @@ private fun GridLayout(
                                     onRetry = {
                                         gridFailedRailIds.forEach(viewModel::loadMoreRail)
                                     },
-                                    cardWidth = if (gridLandscape) {
-                                        FolderLandscapeWidth
-                                    } else {
-                                        FolderPosterWidth
-                                    },
-                                    cardHeight = if (gridLandscape) {
-                                        FolderLandscapeHeight
-                                    } else {
-                                        FolderPosterHeight
-                                    }
+                                    cardWidth = gridTileWidth,
+                                    cardHeight = gridTileHeight
                                 )
                             }
                         }
