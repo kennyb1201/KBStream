@@ -218,7 +218,10 @@ class DrilldownsBatchEContractTest {
         listOf("TV" to tv, "phone" to phone).forEach { (name, src) ->
             assertTrue("$name uses the filtered count template", src.contains("R.string.collection_movie_count_filtered"))
             assertTrue("$name uses the total count template", src.contains("R.plurals.collection_movie_count_total"))
-            assertTrue("$name passes the total from the raw collection", src.contains("totalCount = collectionRaw?.parts?.size"))
+            assertTrue(
+                "$name passes the unfiltered collection total (Drilldowns F4)",
+                src.contains("totalCount = collectionTotal")
+            )
         }
         val studioMobile = code(source("ui/mobile/StudioScreenMobile.kt"))
         listOf(

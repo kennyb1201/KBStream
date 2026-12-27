@@ -192,9 +192,73 @@ class CatalogGridPagingSourceTest {
             assertEquals(41, page.nextKey)
         }
 
+        @Test
+    fun `same-id movie and series twins both survive dedupe`() = runBlocking {
+        val movie = MetaPreview(id = "41", type = "movie", name = "Movie 41")
+        val series = MetaPreview(id = "41", type = "series", name = "Series 41")
+        val source = CatalogGridPagingSource(
+            seed = listOf(movie, series, movie),
+            startOffset = 3,
+            loadPage = { CatalogGridPage(items = emptyList(), fetchedCount = 0) }
+        )
+
+        val page = source.load(refresh()) as PagingSource.LoadResult.Page
+
+        assertEquals("identity is mediaType + id, so the twin is kept", 2, page.data.size)
+        assertEquals(listOf("movie", "series"), page.data.map { it.type })
+    }
+
     @Test
-    fun `a throwing loader becomes a LoadResult Error`() =
-        runBlocking {
+    fun `an all-hidden seed walks on to the first source page`() = runBlocking {
+        val requested = mutableListOf<Int>()
+        val hidden = meta("hidden")
+        val deeper = meta("deeper")
+        val source = CatalogGridPagingSource(
+            seed = listOf(hidden),
+            startOffset = 20,
+            isHidden = { it.id == "hidden" },
+            loadPage = { skip ->
+                requested += skip
+                CatalogGridPage(items = listOf(deeper), fetchedCount = 20)
+            }
+        )
+
+        val page = source.load(refresh()) as PagingSource.LoadResult.Page
+
+        assertEquals(listOf(20), requested)
+        assertEquals(listOf(deeper), page.data)
+        assertEquals(40, page.nextKey)
+    }
+
+    @Test
+    fun `a filtered or duplicate source page continues to the next source page`() = runBlocking {
+        val requested = mutableListOf<Int>()
+        val known = meta("known")
+        val hidden = meta("hidden")
+        val fresh = meta("fresh")
+        val source = CatalogGridPagingSource(
+            seed = listOf(known),
+            startOffset = 20,
+            isHidden = { it.id == "hidden" },
+            loadPage = { skip ->
+                requested += skip
+                when (skip) {
+                    20 -> CatalogGridPage(items = listOf(known, hidden), fetchedCount = 20)
+                    else -> CatalogGridPage(items = listOf(fresh), fetchedCount = 20)
+                }
+            }
+        )
+
+        source.load(refresh())
+        val page = source.load(append(20)) as PagingSource.LoadResult.Page
+
+        assertEquals(listOf(20, 40), requested)
+        assertEquals(listOf(fresh), page.data)
+        assertEquals(60, page.nextKey)
+    }
+
+    @Test
+    fun `a throwing loader becomes a LoadResult Error`() = runBlocking {
 
             val source = CatalogGridPagingSource(
                 seed = emptyList(),

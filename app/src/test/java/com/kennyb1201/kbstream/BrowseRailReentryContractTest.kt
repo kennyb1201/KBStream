@@ -132,8 +132,12 @@ class BrowseRailReentryContractTest {
             studioVm.contains("if (isSameRoute && !refresh) return")
         )
         assertTrue(
-            "decade: the same guard, same reason",
-            decadeVm.contains("_sections.value.isNotEmpty() &&\n            !refresh")
+            "decade: the same guard, same reason, and a partial page is never " +
+                "served as complete",
+            decadeVm.contains("_sections.value.isNotEmpty() &&") &&
+                decadeVm.contains("!_partialFailure.value") &&
+                decadeVm.contains("!BrowseRailCache.isPartial(cacheKey)") &&
+                decadeVm.contains("!refresh")
         )
 
         listOf(

@@ -44,7 +44,9 @@ import javax.inject.Inject
 data class StudioRailPagingState(
     val nextPage: Int = 2,
     val hasMore: Boolean = true,
-    val isLoadingMore: Boolean = false
+    val isLoadingMore: Boolean = false,
+    /** A load-more attempt failed; the tail offers an explicit retry (F2). */
+    val loadFailed: Boolean = false
 )
 
 @HiltViewModel
@@ -82,6 +84,11 @@ class StudioViewModel @Inject constructor(
     // an empty company (same contract as TagViewModel/ActorViewModel).
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
+
+    // True when this page painted only SOME rails because the others failed
+    // (F3): the page flags itself as partial instead of looking complete.
+    private val _partialFailure = MutableStateFlow(false)
+    val partialFailure: StateFlow<Boolean> = _partialFailure.asStateFlow()
 
     private val _pagingStates = MutableStateFlow<Map<String, StudioRailPagingState>>(emptyMap())
     val pagingStates: StateFlow<Map<String, StudioRailPagingState>> = _pagingStates.asStateFlow()
@@ -217,8 +224,16 @@ class StudioViewModel @Inject constructor(
         _companyInfo.value = null
         _isLoading.value = true
         _error.value = null
+        _partialFailure.value = false
         _scopeEpoch.value = _scopeEpoch.value + 1
     }
+
+    /** Blank TMDB key reads as unconfigured, not "Nothing found" (F3). */
+    private fun tmdbUnconfiguredMessage(): String = getApplication<Application>().getString(
+        R.string.anime_row_not_configured,
+        getApplication<Application>().getString(R.string.ratings_source_tmdb)
+    )
+
     private var currentProviderId: Int? = null
     private var currentNetworkOrCompanyId: Int? = null
     private var currentNetworkIsCompany: Boolean = false
@@ -337,23 +352,6 @@ class StudioViewModel @Inject constructor(
     ) {
         val canonicalGenre = genreId?.let(::canonicalGenreId)
         val scopeKey = BrowseRailCache.currentScopeKey()
-        val isSameRoute =
-            currentId == id &&
-            currentIsNetwork == isNetwork &&
-            currentProviderId == providerId &&
-            currentNetworkOrCompanyId == networkOrCompanyId &&
-            currentOriginalsCompanyId == originalsCompanyId &&
-            currentName == name &&
-            currentGenreId == canonicalGenre &&
-            currentScopeKey == scopeKey &&
-            _sections.value.isNotEmpty()
-
-        if (isSameRoute && !refresh) return
-
-        // The header art belongs to the ROUTE: a genre chip or another brand
-        // re-enters the same ViewModel, and the cache-hit path below does not
-        // clear state (that is the point of it), so the previous route's logo
-        // and blurb are dropped here, before anything can draw them.
         val routeKeyForCache =
             BrowseRailCache.keyOf(
                 "studio",
@@ -366,6 +364,25 @@ class StudioViewModel @Inject constructor(
                 name,
                 canonicalGenre
             )
+        val isSameRoute =
+            currentId == id &&
+            currentIsNetwork == isNetwork &&
+            currentProviderId == providerId &&
+            currentNetworkOrCompanyId == networkOrCompanyId &&
+            currentOriginalsCompanyId == originalsCompanyId &&
+            currentName == name &&
+            currentGenreId == canonicalGenre &&
+            currentScopeKey == scopeKey &&
+            _sections.value.isNotEmpty() &&
+            !_partialFailure.value &&
+            !BrowseRailCache.isPartial(routeKeyForCache)
+
+        if (isSameRoute && !refresh) return
+
+        // The header art belongs to the ROUTE: a genre chip or another brand
+        // re-enters the same ViewModel, and the cache-hit path below does not
+        // clear state (that is the point of it), so the previous route's logo
+        // and blurb are dropped here, before anything can draw them.
 
         if (currentRouteKey != null && currentRouteKey != routeKeyForCache) {
             _logoUrls.value = emptyList()
@@ -451,12 +468,14 @@ class StudioViewModel @Inject constructor(
             _isLoading.value = false
             _sections.value = cachedSections
             _pagingStates.value = pagingStatesFor(cachedSections)
+            _partialFailure.value = BrowseRailCache.isPartial(cacheKey)
         }
 
         loadJob = viewModelScope.launch {
             if (cached == null) {
                 _isLoading.value = true
                 _error.value = null
+                _partialFailure.value = false
                 _sections.value = emptyList()
                 _resolvedIds.value = emptyMap()
                 _pagingStates.value = emptyMap()
@@ -504,6 +523,8 @@ class StudioViewModel @Inject constructor(
             try {
                 val genreId = currentGenreId
                 val crossBase = crossGenreBase()
+                var failedRails = 0
+                val onFailedRails: (Int) -> Unit = { count -> failedRails = count }
                 val result = when {
                     // Genre chip active: genre ANDed onto the base dimension
                     // (provider rails skip originals, which are not the chip's
@@ -512,7 +533,8 @@ class StudioViewModel @Inject constructor(
                         tmdbRepository.getInitialCrossGenreSections(
                             base = crossBase,
                             genreId = genreId,
-                            onSection = onSection
+                            onSection = onSection,
+                            onFailedRails = onFailedRails
                         )
                     // Service pages discover through watch-provider rails
                     // (movies + series) instead of network/company rails.
@@ -524,16 +546,22 @@ class StudioViewModel @Inject constructor(
                             networkOrCompanyId = networkOrCompanyId,
                             networkIsCompany = networkIsCompany,
                             originalsCompanyId = originalsCompanyId,
-                            onSection = onSection
+                            onSection = onSection,
+                            onFailedRails = onFailedRails
                         )
                     isNetwork ->
                         tmdbRepository.getByNetwork(
                             id,
                             companyId = originalsCompanyId,
-                            onSection = onSection
+                            onSection = onSection,
+                            onFailedRails = onFailedRails
                         )
                     else ->
-                        tmdbRepository.getByCompany(id, onSection)
+                        tmdbRepository.getByCompany(
+                            id,
+                            onSection,
+                            onFailedRails = onFailedRails
+                        )
                 }
 
                 // A load that was replaced while it ran must not write over the
@@ -543,15 +571,30 @@ class StudioViewModel @Inject constructor(
                 _sections.value = result
                 _pagingStates.value = pagingStatesFor(result)
                 BrowseRailCache.store(cacheKey, refreshedSlots(slots, result))
+                if (failedRails > 0) {
+                    BrowseRailCache.markPartial(cacheKey)
+                    _partialFailure.value = true
+                } else {
+                    _partialFailure.value = false
+                }
+                if (result.isEmpty() && !tmdbRepository.isTmdbConfigured() && cached == null) {
+                    _error.value = tmdbUnconfiguredMessage()
+                }
             } catch (e: Exception) {
                 if (generation == loadGeneration && cached == null) {
                     // A failed REFRESH leaves the cached page on screen - stale
                     // beats empty, the same rule the CW rail follows for a
                     // tracker that never answers.
-                    _error.value = getApplication<Application>().getString(R.string.browse_load_failed)
+                    _error.value = if (!tmdbRepository.isTmdbConfigured()) {
+                        tmdbUnconfiguredMessage()
+                    } else {
+                        getApplication<Application>().getString(R.string.browse_load_failed)
+                    }
                 }
                 if (generation == loadGeneration && cached != null) {
                     BrowseRailCache.markRetry(cacheKey)
+                    BrowseRailCache.markPartial(cacheKey)
+                    _partialFailure.value = true
                 }
                 Log.e("STUDIO_VM", "load failed for id=$id isNetwork=$isNetwork", e)
             }
@@ -584,7 +627,7 @@ class StudioViewModel @Inject constructor(
         sections.associate { section ->
             section.title to StudioRailPagingState(
                 nextPage = section.nextPage,
-                hasMore = section.items.isNotEmpty(),
+                hasMore = section.hasMore,
                 isLoadingMore = false
             )
         }
@@ -603,7 +646,7 @@ class StudioViewModel @Inject constructor(
             val current = this[title] ?: return
             if (current.isLoadingMore || !current.hasMore) return
             pageToLoad = current.nextPage
-            this[title] = current.copy(isLoadingMore = true)
+            this[title] = current.copy(isLoadingMore = true, loadFailed = false)
         }
 
         val pageNumber = pageToLoad ?: return
@@ -645,6 +688,9 @@ class StudioViewModel @Inject constructor(
                 }
 
                 if (generation != loadGeneration) return@launch
+                // A failed page is NOT the end of the rail: throw so the catch
+                // keeps hasMore/nextPage and paints the retry tail (F2).
+                if (page.failed) throw IllegalStateException("rail page failed")
                 val existingSection = _sections.value.firstOrNull { it.title == title }
                 if (existingSection != null) {
                     val mergedItems = (existingSection.items + page.items)
@@ -675,7 +721,8 @@ class StudioViewModel @Inject constructor(
                         // for this rail (see TagRailPage.nextPage).
                         nextPage = page.nextPage,
                         hasMore = page.hasMore,
-                        isLoadingMore = false
+                        isLoadingMore = false,
+                        loadFailed = false
                     )
                 }
             } catch (e: Exception) {
@@ -683,7 +730,7 @@ class StudioViewModel @Inject constructor(
                 if (generation != loadGeneration) return@launch
                 _pagingStates.value = _pagingStates.value.toMutableMap().apply {
                     val current = this[title] ?: return@apply
-                    this[title] = current.copy(isLoadingMore = false)
+                    this[title] = current.copy(isLoadingMore = false, loadFailed = true)
                 }
             }
         }
@@ -763,9 +810,12 @@ class StudioViewModel @Inject constructor(
                 return
             }
 
-            _resolvedIds.value = resolved.mapNotNull { (tmdbId, mediaType, imdbId) ->
+            val newResolvedIds = resolved.mapNotNull { (tmdbId, mediaType, imdbId) ->
                 imdbId?.let { lookupKey(tmdbId, mediaType) to it }
             }.toMap()
+            // Accumulate across pages: an earlier page's IMDb keys must stay
+            // resolvable when a later page lands (Drilldowns F1).
+            _resolvedIds.value = _resolvedIds.value + newResolvedIds
 
             val preloadItems = resolved
                 .mapNotNull { (_, mediaType, imdbId) -> imdbId?.let { it to mediaType } }

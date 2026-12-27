@@ -75,9 +75,41 @@ internal object BrowseRailCache {
             AppContextHolder.appContext?.let { AppLanguage.browseFilter(it) },
             TmdbLanguage.railLanguageTag()
         )
-        session.store(scoped, slots)
+        // A complete store clears any prior partial mark; a partial VM load
+        // calls markPartial after this (Drilldowns F6).
+        session.store(scoped, slots, complete = true)
         if (slots.isNotEmpty()) retryKeys.remove(scoped)
     }
+
+    /**
+     * Records that the stored page is only PARTIAL (some rail/source failed).
+     * The rows stay on screen for the return trip, but re-entry retries the
+     * failed legs instead of treating the partial page as complete (F6).
+     */
+    fun markPartial(key: String) {
+        val scoped = scopeKey(
+            key,
+            ProfileManager.activeProfile.value?.id,
+            ProfileManager.activeProfile.value?.kidsMaxAge,
+            AppContextHolder.appContext?.let { AppLanguage.uiLanguageTag(it) } ?: "en",
+            AppContextHolder.appContext?.let { AppLanguage.browseFilter(it) },
+            TmdbLanguage.railLanguageTag()
+        )
+        session.markPartial(scoped)
+    }
+
+    /** True when the stored page for [key] is known to be incomplete. */
+    fun isPartial(key: String): Boolean =
+        session.isPartial(
+            scopeKey(
+                key,
+                ProfileManager.activeProfile.value?.id,
+                ProfileManager.activeProfile.value?.kidsMaxAge,
+                AppContextHolder.appContext?.let { AppLanguage.uiLanguageTag(it) } ?: "en",
+                AppContextHolder.appContext?.let { AppLanguage.browseFilter(it) },
+                TmdbLanguage.railLanguageTag()
+            )
+        )
 
     /** Failed refresh: keep serving in-scope stale rows, but remember to retry. */
     fun markRetry(key: String) {
@@ -93,17 +125,17 @@ internal object BrowseRailCache {
         )
     }
 
-    fun needsRetry(key: String): Boolean =
-        retryKeys.contains(
-            scopeKey(
-                key,
-                ProfileManager.activeProfile.value?.id,
-                ProfileManager.activeProfile.value?.kidsMaxAge,
-                AppContextHolder.appContext?.let { AppLanguage.uiLanguageTag(it) } ?: "en",
-                AppContextHolder.appContext?.let { AppLanguage.browseFilter(it) },
-                TmdbLanguage.railLanguageTag()
-            )
+    fun needsRetry(key: String): Boolean {
+        val scoped = scopeKey(
+            key,
+            ProfileManager.activeProfile.value?.id,
+            ProfileManager.activeProfile.value?.kidsMaxAge,
+            AppContextHolder.appContext?.let { AppLanguage.uiLanguageTag(it) } ?: "en",
+            AppContextHolder.appContext?.let { AppLanguage.browseFilter(it) },
+            TmdbLanguage.railLanguageTag()
         )
+        return retryKeys.contains(scoped) || session.isPartial(scoped)
+    }
 
     /** Drops every page, for a profile switch. */
     fun clear() {
@@ -211,18 +243,35 @@ internal class BrowseRailSessionCache(
         // cache holding a half-refreshed page.
         pages[key]?.let { slots -> HashMap(slots) }
 
+    private val partialKeys = HashSet<String>()
+
     @Synchronized
-    fun store(key: String, slots: Map<Int, StudioSection>) {
+    fun store(
+        key: String,
+        slots: Map<Int, StudioSection>,
+        /** False records a partial page whose failed legs must retry (F6). */
+        complete: Boolean = true
+    ) {
         // A page with no rails is not an answer to cache: it would serve
         // "nothing here" to the next entry before the retry that fixes it can
         // run (see the all-rails-failed branch the screens render).
         if (slots.isEmpty()) return
         pages[key] = HashMap(slots)
+        if (complete) partialKeys.remove(key) else partialKeys.add(key)
     }
+
+    @Synchronized
+    fun markPartial(key: String) {
+        if (pages.containsKey(key)) partialKeys.add(key)
+    }
+
+    @Synchronized
+    fun isPartial(key: String): Boolean = partialKeys.contains(key)
 
     @Synchronized
     fun clear() {
         pages.clear()
+        partialKeys.clear()
     }
 
     @Synchronized

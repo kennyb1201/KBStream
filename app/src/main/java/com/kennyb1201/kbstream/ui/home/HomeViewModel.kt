@@ -10833,6 +10833,19 @@ Log.d(
                         // the rail is routed THROUGH it rather than around it
                         // (grid I2).
                         moreAvailable = railKey !in exhaustedRails,
+                        // Hidden titles are skipped by the pager too, so an
+                        // all-hidden seed page walks on to deeper source pages
+                        // instead of becoming a dead end (Drilldowns F2).
+                        isHidden = { meta ->
+                            com.kennyb1201.kbstream.data.library.HiddenTitles.hides(
+                                com.kennyb1201.kbstream.data.library.HiddenTitles
+                                    .keys(getApplication()),
+                                meta.type,
+                                meta.name,
+                                meta.yearOrNull,
+                                meta.id
+                            )
+                        },
                         loadPage = { skip ->
                             fetchGridPage(info, skip)
                         }
@@ -10865,27 +10878,59 @@ Log.d(
             return
         }
 
-        val items = withContext(Dispatchers.IO) {
-            val rows = runCatchingCancellable {
-                LibraryHomeRailItems.loadOrNull(getApplication(), pin)
-            }.getOrNull().orEmpty()
+        _catalogGridHeader.value =
+            CatalogGridHeader(
+                title = pin.name,
+                addonName = "",
+                identity = pin.key
+            )
+        catalogGridScrollIdentity = null
+        catalogGridScrollIndex = 0
+        catalogGridTileIdentity = null
+        catalogGridTileKey = null
+        catalogGridFallbackKey = null
+        _catalogGridServedItems.value = false
+
+        catalogGridScope?.cancel()
+        val gridScope =
+            CoroutineScope(
+                viewModelScope.coroutineContext +
+                    SupervisorJob(viewModelScope.coroutineContext[Job])
+            )
+        catalogGridScope = gridScope
+
+        // Route restore goes through a PagingSource so a failed list read shows
+        // the grid's error card with RETRY instead of "Nothing to show" (F3).
+        _catalogGridPaging.value =
+            Pager(
+                config = PagingConfig(
+                    pageSize = CATALOG_GRID_PAGE_SIZE,
+                    initialLoadSize = CATALOG_GRID_PAGE_SIZE,
+                    enablePlaceholders = false
+                )
+            ) {
+                PinnedListGridPagingSource {
+                    loadPinnedListGridItems(pin).also { items ->
+                        _catalogGridServedItems.value = items.isNotEmpty()
+                    }
+                }
+            }.flow.cachedIn(gridScope)
+    }
+
+    /** Reads one pinned list through the shared loader helpers (may throw). */
+    private suspend fun loadPinnedListGridItems(
+        pin: LibraryHomeRailPin
+    ): List<com.kennyb1201.kbstream.data.addon.MetaPreview> =
+        withContext(Dispatchers.IO) {
+            val rows = LibraryHomeRailItems.loadOrNull(getApplication(), pin)
+                ?: throw IllegalStateException("pinned list unavailable")
             val metas = rows.mapNotNull { it.homeRailMeta() }
             if (metas.isEmpty()) {
                 emptyList()
             } else {
-                runCatchingCancellable {
-                    filtered(metas, tmdbRepository).items
-                }.getOrDefault(emptyList())
+                filtered(metas, tmdbRepository).items
             }
         }
-
-        openPinnedListInGrid(
-            LibraryHomeRailUi(
-                pin = pin,
-                items = items
-            )
-        )
-    }
 
     /**
      * Opens a pinned Library list as a poster grid, seeded from the items the
@@ -21241,7 +21286,7 @@ private suspend fun calculateEpisodesRemaining(
         // first page that repeats one throws on the duplicate key and takes
         // Home down with it - a crash, not a duplicated poster.
         val distinct =
-            (if (hideUpcoming) filterUpcoming(metas) else metas).distinctBy { it.id }
+            (if (hideUpcoming) filterUpcoming(metas) else metas).distinctBy { "${it.type}:${it.id}" }
 
         val railKey = railKeyOf(pending.addonName, pending.catalogId, pending.catalogType)
         // Kids profiles block the first publish on the ceiling verdict; adult
@@ -21379,7 +21424,7 @@ private suspend fun calculateEpisodesRemaining(
         // what they were last time reuses the answer instead of asking TMDB
         // again. Any change to the set (a new title, one gone) misses.
         val askedNow =
-            (if (hideUpcoming) filterUpcoming(metas) else metas).distinctBy { it.id }
+            (if (hideUpcoming) filterUpcoming(metas) else metas).distinctBy { "${it.type}:${it.id}" }
         val askedIds = askedNow.map { meta -> meta.id }.toSet()
         val verdictScope = ensureCatalogVerdictScope()
         val verdictKey = "$verdictScope|$railKey|$hideUpcoming"
@@ -21437,7 +21482,7 @@ private suspend fun calculateEpisodesRemaining(
 
         if (buildEpoch != railBuildEpoch) return null
 
-        val kept = verdicts.distinctBy { it.id }
+        val kept = verdicts.distinctBy { "${it.type}:${it.id}" }
         val keptIds = kept.map { meta -> meta.id }.toSet()
         val asked = askedNow
         val hidden = askedIds - keptIds

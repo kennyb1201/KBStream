@@ -22,25 +22,11 @@ data class CatalogGridPage(
 /**
  * Offset-keyed [PagingSource] behind the "Open in Grid" full-catalog screen.
  *
- * The catalog is addressed by the item offset the addon last served, so a page
- * key is simply the next offset to ask for — the same bookkeeping the manual
- * pager this replaces did by hand, now owned by one object.
- *
- * The grid is opened from a Home rail that has *already* loaded its first
- * batch, so [seed] is shown as the first page (instant paint, no re-fetch of
- * items the rail holds) and the source resumes from [startOffset], where that
- * rail stopped. [seed] and [startOffset] are deliberately separate: the seed is
- * what to display, the offset is where the catalog actually is.
- *
- * Pages whose items are all already known are treated as the end of the list —
- * addon catalogs repeat ids across offsets, and returning them again would put
- * duplicate keys in the grid.
- *
- * A catalog whose rail already reported the end is routed through here as well,
- * with [moreAvailable] false: the seed is shown and the source stops. The caller
- * used to route that case around this source (a static `PagingData.from`), which
- * left this branch unreachable while a reader would reasonably believe it was
- * the rule; there is one place for it now, and this is it (grid I2).
+ * Identity is (mediaType, id), so the same numeric id on a movie and a series
+ * are two different tiles (Drilldowns F1). Hidden titles are skipped by the
+ * source as well as by the grid: a page whose entries are ALL filtered or
+ * already-seen walks on to the next source page instead of ending the list
+ * (Drilldowns F2), so deeper titles stay reachable without UNHIDE ALL.
  */
 class CatalogGridPagingSource(
     private val seed: List<MetaPreview>,
@@ -48,8 +34,15 @@ class CatalogGridPagingSource(
     private val maxItems: Int = Int.MAX_VALUE,
     /** False when the catalog is already exhausted: [seed] is all there is. */
     private val moreAvailable: Boolean = true,
+    /** Hidden-title predicate; the grid still applies its reactive filter too. */
+    private val isHidden: (MetaPreview) -> Boolean = { false },
     private val loadPage: suspend (skip: Int) -> CatalogGridPage
 ) : PagingSource<Int, MetaPreview>() {
+
+    private companion object {
+        /** Bound one load's walk over filtered/duplicate pages. */
+        const val MAX_FILTERED_PAGE_WALK = 20
+    }
 
     private val seenIds = HashSet<String>()
 
@@ -60,6 +53,9 @@ class CatalogGridPagingSource(
 
     /** A grid opened from its rail's identity never refreshes in place. */
     override fun getRefreshKey(state: PagingState<Int, MetaPreview>): Int? = null
+
+    private fun identityOf(meta: MetaPreview): String =
+        "${meta.type.lowercase()}:${meta.id}"
 
     override suspend fun load(
         params: LoadParams<Int>
@@ -73,7 +69,9 @@ class CatalogGridPagingSource(
             // routing around the source.
             if (!moreAvailable) {
                 return LoadResult.Page(
-                    data = seed.filter { seenIds.add(it.id) },
+                    data = seed.filter {
+                        !isHidden(it) && seenIds.add(identityOf(it))
+                    },
                     prevKey = null,
                     nextKey = null
                 )
@@ -81,36 +79,48 @@ class CatalogGridPagingSource(
 
             if (firstLoad && seed.isNotEmpty()) {
                 firstLoad = false
-                return LoadResult.Page(
-                    data = seed.filter { seenIds.add(it.id) },
-                    prevKey = null,
-                    nextKey = nextKeyFrom(seenIds.size)
-                )
+                val seedFresh = seed.filter {
+                    !isHidden(it) && seenIds.add(identityOf(it))
+                }
+                if (seedFresh.isNotEmpty() || seenIds.size >= maxItems) {
+                    return LoadResult.Page(
+                        data = seedFresh,
+                        prevKey = null,
+                        nextKey = nextKeyFrom(seenIds.size)
+                    )
+                }
+                // Seed was all hidden/duplicate: fall through and walk the
+                // source pages instead of returning an empty final page.
             }
 
             firstLoad = false
 
-            val skip = params.key ?: nextSkip
+            var skip = params.key ?: nextSkip
 
-            val fetched = loadPage(skip)
+            repeat(MAX_FILTERED_PAGE_WALK) {
+                if (seenIds.size >= maxItems) return endOfList()
 
-            if (fetched.fetchedCount <= 0) {
-                return endOfList()
+                val fetched = loadPage(skip)
+                if (fetched.fetchedCount <= 0) {
+                    return endOfList()
+                }
+
+                nextSkip = skip + fetched.fetchedCount
+                val fresh = fetched.items.filter {
+                    !isHidden(it) && seenIds.add(identityOf(it))
+                }
+                if (fresh.isNotEmpty()) {
+                    return LoadResult.Page(
+                        data = fresh,
+                        prevKey = null,
+                        nextKey = nextKeyFrom(seenIds.size)
+                    )
+                }
+                // Every row on this source page was filtered out or already
+                // seen; advance to the next source page rather than ending.
+                skip = nextSkip
             }
-
-            nextSkip = skip + fetched.fetchedCount
-
-            val fresh = fetched.items.filter { seenIds.add(it.id) }
-
-            if (fresh.isEmpty()) {
-                return endOfList()
-            }
-
-            LoadResult.Page(
-                data = fresh,
-                prevKey = null,
-                nextKey = nextKeyFrom(seenIds.size)
-            )
+            endOfList()
         } catch (
             e: CancellationException
         ) {

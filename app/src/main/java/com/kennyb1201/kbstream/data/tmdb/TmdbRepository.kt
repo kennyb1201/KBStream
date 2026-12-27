@@ -134,11 +134,17 @@ internal suspend fun awaitCanonicalDetailJoin(
 }
 
 data class StudioItem(val item: TmdbDiscoverItem, val mediaType: String)
+
+/** TMDB discover/list pages return at most 20 rows; a full page means more may exist. */
+internal const val TMDB_DISCOVER_PAGE_SIZE = 20
+
 @androidx.compose.runtime.Immutable
 data class StudioSection(
     val title: String,
     val items: List<StudioItem>,
-    val nextPage: Int = 2
+    val nextPage: Int = 2,
+    /** Whether the SOURCE said another page exists (never the filtered row count). */
+    val hasMore: Boolean = items.isNotEmpty()
 )
 
 /**
@@ -670,13 +676,17 @@ class TmdbRepository private constructor(context: Context) :
     // Vote floors per rail kind. RECENT is split by media type (spec
     // 2026-11-14, and [TmdbRailFloors] holds the numbers and the reasoning): a
     // movie RECENT rail needs 5 votes and a 40-minute runtime, a TV RECENT rail
-    // needs neither. POPULAR and TOP RATED stay at 10 so smaller catalogs
-    // (Tubi, Pluto, Crunchyroll, keywords, mid-size studios) keep real rows
-    // instead of starving to empty.
+    // needs neither. POPULAR keeps its low floor so smaller catalogs keep real
+    // rows; TOP RATED has its own per-media-type floor so the rating sort cannot
+    // be filled by obscure 12-vote shorts (Drilldowns F5 / Decision 1).
     internal val minVoteCount = TmdbRailFloors.POPULAR_VOTE_FLOOR
 
-    /** TOP-RATED / "Most Voted" rail floor (sort is vote_count.desc). */
-    internal val minTopRatedVoteCount = TmdbRailFloors.TOP_RATED_VOTE_FLOOR
+    /**
+     * TOP RATED floor for [isTv]: a rating-sorted rail needs many votes before
+     * a title may sit on it. Named per media type in [TmdbRailFloors].
+     */
+    internal fun minTopRatedVoteCount(isTv: Boolean): Int =
+        TmdbRailFloors.topRatedVoteFloor(isTv)
 
     /** TV RECENT floor: none — a first episode belongs here the hour it airs. */
     internal val minRecentVoteCount = TmdbRailFloors.RECENT_TV_VOTE_FLOOR
@@ -5537,8 +5547,9 @@ class TmdbRepository private constructor(context: Context) :
 
     suspend fun getByCompany(
         companyId: Int,
-        onSection: (suspend (Int, StudioSection) -> Unit)? = null
-    ): List<StudioSection> = getInitialCompanySections(companyId, onSection)
+        onSection: (suspend (Int, StudioSection) -> Unit)? = null,
+        onFailedRails: ((Int) -> Unit)? = null
+    ): List<StudioSection> = getInitialCompanySections(companyId, onSection, onFailedRails)
 
     /**
      * Rail titles a genre / keyword / studio page loads, in display order —
@@ -5565,16 +5576,18 @@ class TmdbRepository private constructor(context: Context) :
     // instead of waiting for its slowest.
     suspend fun getInitialGenreSections(
         genreId: Int,
-        onSection: (suspend (Int, StudioSection) -> Unit)? = null
-    ): List<StudioSection> = streamBrowseSections(STANDARD_BROWSE_TITLES, onSection) { title, deepen ->
+        onSection: (suspend (Int, StudioSection) -> Unit)? = null,
+        onFailedRails: ((Int) -> Unit)? = null
+    ): List<StudioSection> = streamBrowseSections(STANDARD_BROWSE_TITLES, onSection, onFailedRails) { title, deepen ->
         getGenreRailPage(genreId, title, 1, deepen)
     }
 
     // Same parallelization as getInitialGenreSections.
     suspend fun getInitialKeywordSections(
         keywordId: Int,
-        onSection: (suspend (Int, StudioSection) -> Unit)? = null
-    ): List<StudioSection> = streamBrowseSections(STANDARD_BROWSE_TITLES, onSection) { title, deepen ->
+        onSection: (suspend (Int, StudioSection) -> Unit)? = null,
+        onFailedRails: ((Int) -> Unit)? = null
+    ): List<StudioSection> = streamBrowseSections(STANDARD_BROWSE_TITLES, onSection, onFailedRails) { title, deepen ->
         getKeywordRailPage(keywordId, title, 1, deepen)
     }
 
@@ -5589,10 +5602,12 @@ class TmdbRepository private constructor(context: Context) :
     suspend fun getInitialNetworkSections(
         networkId: Int,
         companyId: Int? = null,
-        onSection: (suspend (Int, StudioSection) -> Unit)? = null
+        onSection: (suspend (Int, StudioSection) -> Unit)? = null,
+        onFailedRails: ((Int) -> Unit)? = null
     ): List<StudioSection> = streamBrowseSections(
         TmdbRailPages.networkRailTitles(companyId),
-        onSection
+        onSection,
+        onFailedRails
     ) { title, deepen ->
         getNetworkRailPage(networkId, title, 1, companyId, deepen)
     }
@@ -5600,8 +5615,9 @@ class TmdbRepository private constructor(context: Context) :
     // Same parallelization as getInitialGenreSections.
     suspend fun getInitialCompanySections(
         companyId: Int,
-        onSection: (suspend (Int, StudioSection) -> Unit)? = null
-    ): List<StudioSection> = streamBrowseSections(STANDARD_BROWSE_TITLES, onSection) { title, deepen ->
+        onSection: (suspend (Int, StudioSection) -> Unit)? = null,
+        onFailedRails: ((Int) -> Unit)? = null
+    ): List<StudioSection> = streamBrowseSections(STANDARD_BROWSE_TITLES, onSection, onFailedRails) { title, deepen ->
         getCompanyRailPage(companyId, title, 1, deepen)
     }
 
@@ -5731,7 +5747,9 @@ class TmdbRepository private constructor(context: Context) :
         val sortBy = when (mode) {
             "RECENT" -> if (isTv) "first_air_date.desc" else "primary_release_date.desc"
             "POPULAR" -> "popularity.desc"
-            "TOP RATED" -> "vote_count.desc"
+            // TOP RATED means top RATED: real rating order behind the named
+            // vote floor, not a duplicate of Popular (Drilldowns F5).
+            "TOP RATED" -> "vote_average.desc"
             else -> return TagRailPage(emptyList(), false)
         }
         // RECENT means something different per media type (spec 2026-11-14,
@@ -5739,7 +5757,7 @@ class TmdbRepository private constructor(context: Context) :
         val voteFloor = when (mode) {
             "RECENT" -> recentVoteFloor(isTv)
             "POPULAR" -> minVoteCount
-            else -> minTopRatedVoteCount
+            else -> minTopRatedVoteCount(isTv)
         }
         // A network base is TV-only in TMDB's discover (a network id is not
         // a company id), so its MOVIES rails run through the brand's company
@@ -5805,7 +5823,7 @@ class TmdbRepository private constructor(context: Context) :
         return kidsFilterPage(
             TagRailPage(
                 filtered,
-                rail.items.size >= 20,
+                rail.hasMore,
                 nextPage = rail.nextPage,
                 failed = rail.failed
             )
@@ -5820,7 +5838,8 @@ class TmdbRepository private constructor(context: Context) :
     suspend fun getInitialCrossGenreSections(
         base: CrossBase,
         genreId: Int,
-        onSection: (suspend (Int, StudioSection) -> Unit)? = null
+        onSection: (suspend (Int, StudioSection) -> Unit)? = null,
+        onFailedRails: ((Int) -> Unit)? = null
     ): List<StudioSection> {
         val titles = when (base.kind) {
             "decade" -> DECADE_RAIL_TITLES
@@ -5829,7 +5848,7 @@ class TmdbRepository private constructor(context: Context) :
             "network" -> TmdbRailPages.networkRailTitles(base.companyId)
             else -> SERVICE_RAIL_TITLES
         }
-        return streamBrowseSections(titles, onSection) { title, deepen ->
+        return streamBrowseSections(titles, onSection, onFailedRails) { title, deepen ->
             getCrossGenreRailPage(base, genreId, title, 1, deepen)
         }
     }
@@ -6910,9 +6929,15 @@ class TmdbRepository private constructor(context: Context) :
      */
     internal suspend fun finishRailPage(
         results: List<StudioItem>,
-        nextPage: Int = 2
+        nextPage: Int = 2,
+        // The SOURCE's answer: a full raw TMDB page means another page may
+        // exist. Never use the filtered row count (a 1-item catalog must not
+        // paint a phantom LOAD MORE).
+        hasMore: Boolean = results.size >= TMDB_DISCOVER_PAGE_SIZE
     ): TagRailPage {
-        val distinct = dropPosterless(results.distinctBy { it.item.id })
+        val distinct = dropPosterless(
+            results.distinctBy { "${it.mediaType.lowercase()}:${it.item.id}" }
+        )
 
         val filtered =
             if (isDigitalFilterEnabled()) {
@@ -6926,7 +6951,7 @@ class TmdbRepository private constructor(context: Context) :
         return kidsFilterPage(
             TagRailPage(
                 items = filtered,
-                hasMore = results.isNotEmpty(),
+                hasMore = hasMore,
                 nextPage = nextPage
             )
         )
@@ -6971,11 +6996,19 @@ class TmdbRepository private constructor(context: Context) :
             // rail unsealed so the retry behind it can still place it).
             ?: return@coroutineScope TagRailPage(emptyList(), false, failed = true)
         if (page != 1) {
-            return@coroutineScope finishRailPage(first, nextPage = page + 1)
+            return@coroutineScope finishRailPage(
+                first,
+                nextPage = page + 1,
+                hasMore = first.size >= TMDB_DISCOVER_PAGE_SIZE
+            )
         }
 
         if (!deepen || first.size >= RAIL_DEPTH_TARGET_ITEMS) {
-            return@coroutineScope finishRailPage(first, nextPage = 2)
+            return@coroutineScope finishRailPage(
+                first,
+                nextPage = 2,
+                hasMore = first.size >= TMDB_DISCOVER_PAGE_SIZE
+            )
         }
 
         // The deepening pages are independent of one another, so they go out
@@ -6991,16 +7024,22 @@ class TmdbRepository private constructor(context: Context) :
 
         val merged = first.toMutableList()
         var next = 2
+        var sourceHasMore = first.size >= TMDB_DISCOVER_PAGE_SIZE
         for (pending in deeper) {
             // A deepening page that failed ends the merge exactly as an empty
             // one does - page 1 answered, so this rail is a real rail with less
-            // depth for now, not a failed rail.
+            // depth for now, not a failed rail. Keep hasMore from the last page
+            // the source actually answered (a failure proves neither way).
             val more = pending.await() ?: break
-            if (more.isEmpty()) break
+            if (more.isEmpty()) {
+                sourceHasMore = false
+                break
+            }
             merged += more
+            sourceHasMore = more.size >= TMDB_DISCOVER_PAGE_SIZE
             next++
         }
-        finishRailPage(merged, nextPage = next)
+        finishRailPage(merged, nextPage = next, hasMore = sourceHasMore)
     }
 
     /**
@@ -7011,6 +7050,8 @@ class TmdbRepository private constructor(context: Context) :
     private data class DiscoverRail(
         val items: List<StudioItem>,
         val nextPage: Int,
+        /** Source-answer paging truth (a full raw page means more may exist). */
+        val hasMore: Boolean = false,
         val failed: Boolean = false
     )
 
@@ -7055,15 +7096,24 @@ class TmdbRepository private constructor(context: Context) :
                     )
                 }.getOrNull()
                     ?.map { StudioItem(it, itemType) }
-                    ?.distinctBy { it.item.id }
             }
 
         val first = load(page)
             ?: return@coroutineScope DiscoverRail(emptyList(), page + 1, failed = true)
-        if (page != 1) return@coroutineScope DiscoverRail(first, page + 1)
+        if (page != 1) {
+            return@coroutineScope DiscoverRail(
+                first.distinctBy { "${it.mediaType.lowercase()}:${it.item.id}" },
+                page + 1,
+                hasMore = first.size >= TMDB_DISCOVER_PAGE_SIZE
+            )
+        }
 
         if (!deepen || first.size >= RAIL_DEPTH_TARGET_ITEMS) {
-            return@coroutineScope DiscoverRail(first.distinctBy { it.item.id }, 2)
+            return@coroutineScope DiscoverRail(
+                first.distinctBy { "${it.mediaType.lowercase()}:${it.item.id}" },
+                2,
+                hasMore = first.size >= TMDB_DISCOVER_PAGE_SIZE
+            )
         }
 
         // Independent pages go out together, exactly as in
@@ -7074,21 +7124,30 @@ class TmdbRepository private constructor(context: Context) :
 
         val merged = first.toMutableList()
         var next = 2
+        var sourceHasMore = first.size >= TMDB_DISCOVER_PAGE_SIZE
         for (pending in deeper) {
             // A deepening page that failed ends the merge exactly as an empty
             // one does - page 1 answered, so this rail is a real rail with less
             // depth for now, not a failed rail (the rule
             // [finishDeepRailPage] applies to its own deepening pages).
             val more = pending.await() ?: break
-            if (more.isEmpty()) break
+            if (more.isEmpty()) {
+                sourceHasMore = false
+                break
+            }
             merged += more
+            sourceHasMore = more.size >= TMDB_DISCOVER_PAGE_SIZE
             next++
         }
         // Across pages, not just within one: a popularity-sorted discover
         // page shifts as items gain votes, so page 2 can repeat a row page 1
-        // already had. (The [finishDeepRailPage] path is deduped by
-        // [finishRailPage] instead.)
-        DiscoverRail(merged.distinctBy { it.item.id }, next)
+        // already had. Identity includes the media type, so a same-id
+        // movie/series twin survives (Drilldowns F1).
+        DiscoverRail(
+            merged.distinctBy { "${it.mediaType.lowercase()}:${it.item.id}" },
+            next,
+            hasMore = sourceHasMore
+        )
     }
 
     suspend fun getGenreRailPage(
@@ -7188,19 +7247,17 @@ class TmdbRepository private constructor(context: Context) :
         val yearRange = decadeYearRange(decadeStart)
         val isTv = mediaType.equals("tv", ignoreCase = true)
 
-        // TOP RATED sorts by vote COUNT ("most voted"): vote_average
-        // surfaces obscure 8.5-rated shorts with 12 votes (heavily anime);
-        // vote_count surfaces what people actually voted on. Floors are
-        // light so mid-size catalogs keep real rails; "Popular"
-        // (popularity.desc) needs just enough to skip no-title entries.
-        // A date sort is a RECENT rail (today only the two orders above reach
-        // this loader, but the floor and the runtime cut follow the SORT rather
-        // than assuming). The runtime gate answers null for a series.
+        // TOP RATED sorts by actual rating (vote_average.desc) behind the
+        // named per-media-type vote floor, high enough to keep 12-vote shorts
+        // out; a thin catalog drops the rail honestly instead of re-sorting by
+        // votes (Drilldowns F5 / Decision 1). Popular stays popularity.desc; a
+        // date sort is RECENT and keeps its own floor/runtime cut.
         val isRecent = sortBy.startsWith("primary_release_date") ||
             sortBy.startsWith("first_air_date")
         val voteFloor = when {
             isRecent -> recentVoteFloor(isTv)
-            sortBy.startsWith("vote_count") -> minTopRatedVoteCount
+            sortBy.startsWith("vote_average") || sortBy.startsWith("vote_count") ->
+                minTopRatedVoteCount(isTv)
             else -> minVoteCount
         }
         val filters = com.kennyb1201.kbstream.data.kb.KBFilters(
@@ -7218,11 +7275,10 @@ class TmdbRepository private constructor(context: Context) :
             deepen = deepen
         )
 
-        // A discover page caps at 20 items; a full page means more exist.
         return kidsFilterPage(
             TagRailPage(
                 rail.items,
-                rail.items.size >= 20,
+                rail.hasMore,
                 nextPage = rail.nextPage,
                 failed = rail.failed
             )
@@ -7255,20 +7311,19 @@ class TmdbRepository private constructor(context: Context) :
 
         // Recent sorts by release date, which differs per media type; a
         // vote floor keeps "recent" from surfacing announced-but-unreleased
-        // entries (they have almost no votes yet). "voted" sorts by
-        // vote COUNT (not average): average surfaces obscure 10-vote
-        // foreign/anime titles; count is what "most voted" means and is
-        // anime-resistant without the language filter. RECENT has NO year
+        // entries (they have almost no votes yet). "voted" is TOP RATED and
+        // sorts by actual rating behind the named per-media-type vote floor
+        // (Drilldowns F5); Popular stays popularity.desc. RECENT has NO year
         // cap — newest first, whatever the service's catalog holds.
         val sortBy = when (mode) {
             "recent" -> if (isTv) "first_air_date.desc" else "primary_release_date.desc"
-            "voted" -> "vote_count.desc"
+            "voted" -> "vote_average.desc"
             else -> "popularity.desc"
         }
         val voteFloor = when (mode) {
             "recent" -> recentVoteFloor(isTv)
             "popular" -> minVoteCount
-            "voted" -> minTopRatedVoteCount
+            "voted" -> minTopRatedVoteCount(isTv)
             else -> minRecentVoteCount
         }
 
@@ -7312,11 +7367,10 @@ class TmdbRepository private constructor(context: Context) :
             deepen = deepen
         )
 
-        // A discover page caps at 20 items; a full page means more exist.
         return kidsFilterPage(
             TagRailPage(
                 rail.items,
-                rail.items.size >= 20,
+                rail.hasMore,
                 nextPage = rail.nextPage,
                 failed = rail.failed
             )
@@ -7340,8 +7394,9 @@ class TmdbRepository private constructor(context: Context) :
 
     suspend fun getInitialDecadeSections(
         decadeStart: Int,
-        onSection: (suspend (Int, StudioSection) -> Unit)? = null
-    ): List<StudioSection> = streamBrowseSections(DECADE_RAIL_TITLES, onSection) { title, deepen ->
+        onSection: (suspend (Int, StudioSection) -> Unit)? = null,
+        onFailedRails: ((Int) -> Unit)? = null
+    ): List<StudioSection> = streamBrowseSections(DECADE_RAIL_TITLES, onSection, onFailedRails) { title, deepen ->
         getDecadeRailPage(decadeStart, title, 1, deepen)
     }
 
@@ -7365,7 +7420,7 @@ class TmdbRepository private constructor(context: Context) :
         }
         val sortBy = when (parts.getOrNull(1)?.uppercase()) {
             "POPULAR" -> "popularity.desc"
-            "TOP RATED" -> "vote_count.desc"
+            "TOP RATED" -> "vote_average.desc"
             else -> return TagRailPage(emptyList(), false)
         }
 
@@ -7449,7 +7504,8 @@ class TmdbRepository private constructor(context: Context) :
         networkOrCompanyId: Int? = null,
         networkIsCompany: Boolean = false,
         originalsCompanyId: Int? = null,
-        onSection: (suspend (Int, StudioSection) -> Unit)? = null
+        onSection: (suspend (Int, StudioSection) -> Unit)? = null,
+        onFailedRails: ((Int) -> Unit)? = null
     ): List<StudioSection> {
         // Both ORIGINALS titles are listed whether or not this page can serve
         // them: a page without the id returns an empty rail, which drops out of
@@ -7463,7 +7519,7 @@ class TmdbRepository private constructor(context: Context) :
         // Every service rail swallows its own failure (as it always has): one
         // unreachable discover query means that rail is missing from the page,
         // not that the whole service screen fails.
-        return streamBrowseSections(titles, onSection) { title, deepen ->
+        return streamBrowseSections(titles, onSection, onFailedRails) { title, deepen ->
             runCatchingCancellable {
                 // Originals and provider rails both go through
                 // [getServiceRailPage] - the same entry point
@@ -7616,22 +7672,25 @@ class TmdbRepository private constructor(context: Context) :
 
     suspend fun getByGenre(
         genreId: Int,
-        onSection: (suspend (Int, StudioSection) -> Unit)? = null
+        onSection: (suspend (Int, StudioSection) -> Unit)? = null,
+        onFailedRails: ((Int) -> Unit)? = null
     ): List<StudioSection> =
-        getInitialGenreSections(genreId, onSection)
+        getInitialGenreSections(genreId, onSection, onFailedRails)
 
     suspend fun getByKeyword(
         keywordId: Int,
-        onSection: (suspend (Int, StudioSection) -> Unit)? = null
+        onSection: (suspend (Int, StudioSection) -> Unit)? = null,
+        onFailedRails: ((Int) -> Unit)? = null
     ): List<StudioSection> =
-        getInitialKeywordSections(keywordId, onSection)
+        getInitialKeywordSections(keywordId, onSection, onFailedRails)
 
     suspend fun getByNetwork(
         networkId: Int,
         companyId: Int? = null,
-        onSection: (suspend (Int, StudioSection) -> Unit)? = null
+        onSection: (suspend (Int, StudioSection) -> Unit)? = null,
+        onFailedRails: ((Int) -> Unit)? = null
     ): List<StudioSection> =
-        getInitialNetworkSections(networkId, companyId, onSection)
+        getInitialNetworkSections(networkId, companyId, onSection, onFailedRails)
 
     /**
      * Logo candidates, in id order, for a network or company page that has no
@@ -8341,17 +8400,26 @@ class TmdbRepository private constructor(context: Context) :
         if (apiKey.isBlank()) return null
 
         if (isNetwork) {
-            // Networks have their own endpoint; fall back to the company shape.
+            // Identity includes the entity KIND: network 41 and company 41 are
+            // different brands, so a missing network page returns null rather
+            // than showing company 41's name/description (Drilldowns F4).
             val networkDetail = runCatchingCancellable {
                 api.getNetworkDetail(entityId, apiKey)
             }.getOrNull()
-            if (networkDetail != null && !networkDetail.name.isNullOrBlank()) {
-                return networkDetail
-            }
-            return runCatchingCancellable { api.getCompanyDetail(entityId, apiKey) }.getOrNull()
+            return networkDetail?.takeIf { !it.name.isNullOrBlank() }
         }
         return runCatchingCancellable { api.getCompanyDetail(entityId, apiKey) }.getOrNull()
     }
+
+    /** Blank-key truth for drilldown screens: unconfigured is not "nothing found". */
+    fun isTmdbConfigured(): Boolean = apiKey.isNotBlank()
+
+    /**
+     * The collection's TRUE total from the unfiltered raw payload, for the
+     * header's total/filtered count (Drilldowns F4). Null when the read failed.
+     */
+    suspend fun getCollectionTotalCount(collectionId: Int): Int? =
+        cachedCollectionRaw(collectionId)?.parts?.size
 
     private fun imdbResolutionKey(tmdbId: Int, type: String): String {
         return "${normalizeType(type)}::$tmdbId"

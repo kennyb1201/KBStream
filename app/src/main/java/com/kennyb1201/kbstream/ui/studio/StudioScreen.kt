@@ -67,6 +67,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.kennyb1201.kbstream.ui.components.posterEdgeShape
 import com.kennyb1201.kbstream.ui.components.InfiniteScrollEffect
 import com.kennyb1201.kbstream.ui.components.KBRailAppendIndicator
+import com.kennyb1201.kbstream.ui.home.RailPageTail
+import com.kennyb1201.kbstream.ui.home.RailTailIndicator
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.KB_STATUS_ICON_EMPTY
 import com.kennyb1201.kbstream.ui.components.rememberPosterSize
@@ -214,6 +216,7 @@ fun StudioScreen(
         }
     }
     val pagingStates by viewModel.pagingStates.collectAsStateWithLifecycle()
+    val partialFailure by viewModel.partialFailure.collectAsStateWithLifecycle()
     val logoUrls by viewModel.logoUrls.collectAsStateWithLifecycle()
     val companyInfo by viewModel.companyInfo.collectAsStateWithLifecycle()
     val isService by viewModel.isService.collectAsStateWithLifecycle()
@@ -573,6 +576,7 @@ fun StudioScreen(
                     logoUrls = logoUrls,
                     info = companyInfo,
                     isService = isService,
+                    isNetwork = isNetwork,
                     hideWatched = hideWatched,
                     onToggleHideWatched = { viewModel.toggleHideWatched() },
                     chipFocusRequester = headerFocusRequester
@@ -588,6 +592,15 @@ fun StudioScreen(
                 },
                 modifier = Modifier.padding(start = 28.dp, top = 4.dp)
             )
+
+            if (partialFailure) {
+                Text(
+                    text = stringResource(R.string.search_partial_results),
+                    color = KBAccent,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 28.dp, vertical = 4.dp)
+                )
+            }
 
             LazyColumn(
                 state = browseListState,
@@ -755,6 +768,7 @@ fun StudioScreen(
                         },
                         hasMore = pagingState.hasMore,
                         isLoadingMore = pagingState.isLoadingMore,
+                        loadFailed = pagingState.loadFailed,
                         isFirstSection = section == sections.firstOrNull(),
                         firstItemFocusRequester = firstItemFocusRequester,
                         holdToGlide = holdToGlide,
@@ -1058,6 +1072,7 @@ private fun StudioHeader(
     logoUrls: List<String>,
     info: TmdbCompanyDetail?,
     isService: Boolean,
+    isNetwork: Boolean,
     hideWatched: Boolean,
     onToggleHideWatched: () -> Unit,
     chipFocusRequester: FocusRequester? = null
@@ -1082,8 +1097,8 @@ private fun StudioHeader(
             Text(
                 text = when {
                     isService -> stringResource(R.string.app_streaming_service)
-                    info?.description != null -> stringResource(R.string.app_production_company)
-                    else -> stringResource(R.string.app_network)
+                    isNetwork -> stringResource(R.string.app_network)
+                    else -> stringResource(R.string.app_production_company)
                 },
                 style = MaterialTheme.typography.titleMedium,
                 color = KBTextLo,
@@ -1203,6 +1218,7 @@ private fun StudioRailRow(
     onSeeAll: (FocusRequester) -> Unit,
     hasMore: Boolean,
     isLoadingMore: Boolean,
+    loadFailed: Boolean,
     isFirstSection: Boolean,
     firstItemFocusRequester: FocusRequester,
     // Hold-to-glide, threaded from the page: the switch it read once, the frame
@@ -1257,7 +1273,7 @@ private fun StudioRailRow(
     InfiniteStudioRailHandler(
         listState = rowState,
         itemCount = section.items.size,
-        hasMore = hasMore,
+        hasMore = hasMore && !loadFailed,
         isLoadingMore = isLoadingMore,
         onLoadMore = onLoadMore
     )
@@ -1516,6 +1532,16 @@ private fun StudioRailRow(
                     KBRailAppendIndicator(
                         width = tailSize.width,
                         height = tailSize.height
+                    )
+                }
+            } else if (loadFailed) {
+                item(key = "rail_tail_failed") {
+                    val tailSize = rememberPosterSize()
+                    RailTailIndicator(
+                        tail = RailPageTail.FAILED,
+                        onRetry = onLoadMore,
+                        cardWidth = tailSize.width,
+                        cardHeight = tailSize.height
                     )
                 }
             }

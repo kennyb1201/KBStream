@@ -127,8 +127,8 @@ internal object TmdbRailPages {
                 repo.api.discoverMovieByGenre(
                     mediaGenreId,
                     repo.apiKey,
-                    "vote_count.desc",
-                    repo.minTopRatedVoteCount,
+                    "vote_average.desc",
+                    repo.minTopRatedVoteCount(isTv = false),
                     releaseDateLte = repo.today,
                     withOriginalLanguage = lang,
                     page = page
@@ -163,8 +163,8 @@ internal object TmdbRailPages {
                 repo.api.discoverTvByGenre(
                     mediaGenreId,
                     repo.apiKey,
-                    "vote_count.desc",
-                    repo.minTopRatedVoteCount,
+                    "vote_average.desc",
+                    repo.minTopRatedVoteCount(isTv = true),
                     firstAirDateLte = repo.today,
                     withOriginalLanguage = lang,
                     page = page
@@ -240,8 +240,8 @@ internal object TmdbRailPages {
                 repo.api.discoverMovieByKeyword(
                     keywordId,
                     repo.apiKey,
-                    "vote_count.desc",
-                    repo.minTopRatedVoteCount,
+                    "vote_average.desc",
+                    repo.minTopRatedVoteCount(isTv = false),
                     releaseDateLte = repo.today,
                     withOriginalLanguage = lang,
                     page = page
@@ -276,8 +276,8 @@ internal object TmdbRailPages {
                 repo.api.discoverTvByKeyword(
                     keywordId,
                     repo.apiKey,
-                    "vote_count.desc",
-                    repo.minTopRatedVoteCount,
+                    "vote_average.desc",
+                    repo.minTopRatedVoteCount(isTv = true),
                     firstAirDateLte = repo.today,
                     withOriginalLanguage = lang,
                     page = page
@@ -368,8 +368,8 @@ internal object TmdbRailPages {
                 repo.api.discoverByNetwork(
                     networkId,
                     repo.apiKey,
-                    "vote_count.desc",
-                    repo.minTopRatedVoteCount,
+                    "vote_average.desc",
+                    repo.minTopRatedVoteCount(isTv = true),
                     firstAirDateLte = repo.today,
                     withOriginalLanguage = lang,
                     page = page
@@ -460,8 +460,8 @@ internal object TmdbRailPages {
                 repo.api.discoverMovieByCompany(
                     companyIds = companyIds,
                     apiKey = repo.apiKey,
-                    sortBy = "vote_count.desc",
-                    voteCountGte = repo.minTopRatedVoteCount,
+                    sortBy = "vote_average.desc",
+                    voteCountGte = repo.minTopRatedVoteCount(isTv = false),
                     releaseDateLte = repo.today,
                     withOriginalLanguage = lang,
                     page = page
@@ -496,8 +496,8 @@ internal object TmdbRailPages {
                 repo.api.discoverTvByCompany(
                     companyIds = companyIds,
                     apiKey = repo.apiKey,
-                    sortBy = "vote_count.desc",
-                    voteCountGte = repo.minTopRatedVoteCount,
+                    sortBy = "vote_average.desc",
+                    voteCountGte = repo.minTopRatedVoteCount(isTv = true),
                     firstAirDateLte = repo.today,
                     withOriginalLanguage = lang,
                     page = page

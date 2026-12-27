@@ -38,6 +38,7 @@ fun DecadeScreenMobile(
     // The UNWATCHED chip's state (spec 2026-11-29, F2).
     val hideWatched by viewModel.hideWatched.collectAsStateWithLifecycle()
     val pagingStates by viewModel.pagingStates.collectAsStateWithLifecycle()
+    val partialFailure by viewModel.partialFailure.collectAsStateWithLifecycle()
     val genres by viewModel.browseGenres.collectAsStateWithLifecycle()
     val selectedGenreId by viewModel.selectedGenreId.collectAsStateWithLifecycle()
 
@@ -73,9 +74,11 @@ fun DecadeScreenMobile(
                 val state = pagingStates[title]
                 RailPaging(
                     hasMore = state?.hasMore == true,
-                    isLoadingMore = state?.isLoadingMore == true
+                    isLoadingMore = state?.isLoadingMore == true,
+                    loadFailed = state?.loadFailed == true
                 )
             },
+            partialFailure = partialFailure,
             onLoadMore = viewModel::loadMoreSection,
             onRetry = { viewModel.load(decadeStart, viewModel.selectedGenreId.value) },
             onOpenItem = { item ->

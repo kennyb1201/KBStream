@@ -136,6 +136,8 @@ fun CollectionScreen(
     }
 
     val collectionRaw by viewModel.collection.collectAsStateWithLifecycle()
+    val collectionTotal by viewModel.collectionTotal.collectAsStateWithLifecycle()
+    val collectionError by viewModel.collectionError.collectAsStateWithLifecycle()
     val scopeEpoch by viewModel.scopeEpoch.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     // The header's text-free ranking (see fetchCollectionHeaderBackdropCached),
@@ -152,6 +154,11 @@ fun CollectionScreen(
     // Read for the all-hidden branch below, whose only way out of the state it
     // describes is unhiding every title.
     val context = LocalContext.current
+    // Kids/digital removed every part while the raw collection has some: the
+    // adult franchise header must obey the same gates as its rails (F3).
+    val filteredEmpty = collectionRaw != null &&
+        collectionRaw.parts.isEmpty() &&
+        (collectionTotal ?: 0) > 0
     // Two passes, in this order: hidden films first, then the UNWATCHED chip.
     // Kept apart because F5 has to know WHICH filter emptied the list - a
     // collection whose every film is watched is not one whose every film is
@@ -457,12 +464,16 @@ fun CollectionScreen(
             // padding keeps its inset now that the container is full-bleed.
             Box(Modifier.padding(horizontal = 24.dp)) {
                 CollectionHeader(
-                    name = detail?.name ?: collectionName,
+                    name = if (filteredEmpty) {
+                        stringResource(R.string.addons_untitled_collection)
+                    } else {
+                        detail?.name ?: collectionName
+                    },
                     collectionId = collectionId,
-                    overview = detail?.overview,
+                    overview = if (filteredEmpty) null else detail?.overview,
                     // Keyed on the collection's own TMDB id, so a poster chosen
                     // for it is the one drawn; TMDB's own otherwise.
-                    posterUrl = imageOverridePosterUrl(
+                    posterUrl = if (filteredEmpty) null else imageOverridePosterUrl(
                         paths = overridePaths,
                         rawId = collectionId.toString(),
                         fallbackUrl = detail?.posterPath
@@ -480,7 +491,7 @@ fun CollectionScreen(
                     // chain is what reaches the header at all - and the
                     // all-screens key is the one a viewer can reach for a title
                     // the collection holds.
-                    backdropUrl = imageOverrideBackdropUrl(
+                    backdropUrl = if (filteredEmpty) null else imageOverrideBackdropUrl(
                         paths = overridePaths,
                         tmdbId = collectionId,
                         screen = ImageOverrides.SCREEN_ALL,
@@ -493,7 +504,7 @@ fun CollectionScreen(
                         )
                     ),
                     partCount = detail?.parts?.size,
-                    totalCount = collectionRaw?.parts?.size,
+                    totalCount = collectionTotal,
                     hideWatched = hideWatched,
                     onToggleHideWatched = { viewModel.toggleHideWatched() },
                     chipFocusRequester = headerFocusRequester
@@ -532,7 +543,8 @@ fun CollectionScreen(
 
                 detail == null -> {
                     KBStatusMessage(
-                        message = stringResource(R.string.app_we_couldnt_load_this_collection_right_now),
+                        message = collectionError
+                            ?: stringResource(R.string.app_we_couldnt_load_this_collection_right_now),
                         onRetry = { viewModel.load(collectionId) },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -585,7 +597,11 @@ fun CollectionScreen(
                 detail.parts.isEmpty() -> {
                     KBStatusMessage(
                         icon = KB_STATUS_ICON_EMPTY,
-                        message = stringResource(R.string.app_this_collection_lists_no_movies_yet),
+                        message = if (filteredEmpty) {
+                            stringResource(R.string.library_type_empty_movies)
+                        } else {
+                            stringResource(R.string.app_this_collection_lists_no_movies_yet)
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 24.dp, vertical = 4.dp)

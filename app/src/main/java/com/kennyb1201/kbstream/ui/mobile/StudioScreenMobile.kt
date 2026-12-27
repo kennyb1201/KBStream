@@ -48,6 +48,7 @@ fun StudioScreenMobile(
     // The UNWATCHED chip's state (spec 2026-11-29, F2).
     val hideWatched by viewModel.hideWatched.collectAsStateWithLifecycle()
     val pagingStates by viewModel.pagingStates.collectAsStateWithLifecycle()
+    val partialFailure by viewModel.partialFailure.collectAsStateWithLifecycle()
     val logoUrls by viewModel.logoUrls.collectAsStateWithLifecycle()
     val companyInfo by viewModel.companyInfo.collectAsStateWithLifecycle()
     val isService by viewModel.isService.collectAsStateWithLifecycle()
@@ -89,8 +90,8 @@ fun StudioScreenMobile(
                 eyebrow = stringResource(
                     when {
                         isService -> R.string.app_streaming_service
-                        companyInfo?.description != null -> R.string.app_production_company
-                        else -> R.string.app_network
+                        isNetwork -> R.string.app_network
+                        else -> R.string.app_production_company
                     }
                 ),
                 title = companyInfo?.name?.takeIf { it.isNotBlank() } ?: name,
@@ -123,9 +124,11 @@ fun StudioScreenMobile(
                 val state = pagingStates[title]
                 RailPaging(
                     hasMore = state?.hasMore == true,
-                    isLoadingMore = state?.isLoadingMore == true
+                    isLoadingMore = state?.isLoadingMore == true,
+                    loadFailed = state?.loadFailed == true
                 )
             },
+            partialFailure = partialFailure,
             onLoadMore = viewModel::loadMoreSection,
             onRetry = { reload() },
             onOpenItem = { item ->

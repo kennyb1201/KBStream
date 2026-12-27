@@ -24,6 +24,9 @@ import kotlinx.coroutines.withContext
 /** One compile, not one per catalog item (see [MetaPreview.toContentItem]). */
 private val YEAR_REGEX = Regex("\\b(?:19|20)\\d{2}\\b")
 
+/** A full TMDB discover/list page: the source's answer that more may exist. */
+private const val KB_RAIL_PAGE_SIZE = 20
+
 /**
  * One folder load's answer: the rails that landed, plus whether EVERY source
  * failed (spec 2026-11-30, audit L4).
@@ -38,7 +41,9 @@ private val YEAR_REGEX = Regex("\\b(?:19|20)\\d{2}\\b")
  */
 data class KBFolderRails(
     val rails: List<KBRail>,
-    val allSourcesFailed: Boolean
+    val allSourcesFailed: Boolean,
+    /** Source labels whose read failed while other sources answered (F3/F6). */
+    val failedSources: List<String> = emptyList()
 )
 
 /**
@@ -139,7 +144,10 @@ class KBContentLoader @Inject constructor(
                                 sourceId = sourceRailIds[index],
                                 title = railTitleFor(source, folder.title),
                                 providerLabel = source.providerLabel(),
-                                items = items
+                                items = items,
+                                // Raw source page fullness, not the filtered item
+                                // count (Drilldowns F1).
+                                hasMore = answer.items.size >= KB_RAIL_PAGE_SIZE
                             )
                             rails[index] = rail
                             publisher?.report(index, rail)
@@ -150,7 +158,10 @@ class KBContentLoader @Inject constructor(
 
                 KBFolderRails(
                     rails = rails.filterNotNull(),
-                    allSourcesFailed = allKbSourcesFailed(outcomes.filterNotNull())
+                    allSourcesFailed = allKbSourcesFailed(outcomes.filterNotNull()),
+                    failedSources = sources.filterIndexed { index, source ->
+                        outcomes.getOrNull(index) == KBSourceOutcome.FAILED
+                    }.map { source -> source.displayLabel() }
                 )
             }
         }
@@ -303,7 +314,7 @@ class KBContentLoader @Inject constructor(
                     tmdbRepository.discoverKB(
                         mediaType = mediaType ?: "movie",
                         sortBy = kbMostVotedSort(source.sortBy) ?: "popularity.desc",
-                        filters = filters
+                        filters = kbDiscoverFilters(source.sortBy, filters, mediaType)
                     )?.map { it.toContentItem(mediaType) }
                 }
 
@@ -314,7 +325,7 @@ class KBContentLoader @Inject constructor(
                     tmdbRepository.discoverKB(
                         mediaType = "tv",
                         sortBy = kbMostVotedSort(source.sortBy) ?: "popularity.desc",
-                        filters = filters
+                        filters = kbDiscoverFilters(source.sortBy, filters, "tv")
                     )?.map { it.toContentItem("tv") }
                 }
 
@@ -351,7 +362,7 @@ class KBContentLoader @Inject constructor(
                 tmdbRepository.discoverKB(
                     mediaType = mediaType ?: "movie",
                     sortBy = kbMostVotedSort(source.sortBy) ?: "popularity.desc",
-                    filters = source.filters
+                    filters = kbDiscoverFilters(source.sortBy, source.filters, mediaType)
                 )?.map { it.toContentItem(mediaType) }
         } ?: emptyList()
     }

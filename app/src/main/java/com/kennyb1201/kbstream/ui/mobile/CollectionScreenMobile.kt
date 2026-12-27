@@ -116,6 +116,8 @@ fun CollectionScreenMobile(
     viewModel: CollectionViewModel = hiltViewModel()
 ) {
     val collectionRaw by viewModel.collection.collectAsStateWithLifecycle()
+    val collectionTotal by viewModel.collectionTotal.collectAsStateWithLifecycle()
+    val collectionError by viewModel.collectionError.collectAsStateWithLifecycle()
     val scopeEpoch by viewModel.scopeEpoch.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     // The header's text-free ranking (see fetchCollectionHeaderBackdropCached),
@@ -132,6 +134,9 @@ fun CollectionScreenMobile(
     // describes is unhiding every title.
     val context = LocalContext.current
     val overridePaths = rememberImageOverridePaths()
+    val filteredEmpty = collectionRaw != null &&
+        collectionRaw.parts.isEmpty() &&
+        (collectionTotal ?: 0) > 0
 
     // Two passes, in this order: hidden films first, then the UNWATCHED chip.
     // Kept apart because F5 has to know WHICH filter emptied the list - a
@@ -182,6 +187,11 @@ fun CollectionScreenMobile(
     // a return is coming back for is a position in THIS list.
     val parts = remember(collection?.parts, collectionSort) {
         sortCollectionParts(collection?.parts.orEmpty(), collectionSort)
+    }
+    // Franchise sequence follows the SAME order before hidden/watched filters,
+    // so filtering never renumbers the badges (Drilldowns F4).
+    val baseParts = remember(collectionRaw, collectionSort) {
+        sortCollectionParts(collectionRaw?.parts.orEmpty(), collectionSort)
     }
 
     val screenKey = remember(collectionId) { collectionBrowseScreenKey(collectionId) }
@@ -270,10 +280,14 @@ fun CollectionScreenMobile(
                         // cover it.
                         MobileBackButton(onBack = onBack)
                         CollectionHeaderMobile(
-                            name = collection?.name ?: collectionName,
+                            name = if (filteredEmpty) {
+                                stringResource(R.string.addons_untitled_collection)
+                            } else {
+                                collection?.name ?: collectionName
+                            },
                             collectionId = collectionId,
-                            overview = collection?.overview,
-                            posterUrl = imageOverridePosterUrl(
+                            overview = if (filteredEmpty) null else collection?.overview,
+                            posterUrl = if (filteredEmpty) null else imageOverridePosterUrl(
                                 paths = overridePaths,
                                 rawId = collectionId.toString(),
                                 fallbackUrl = collection?.posterPath
@@ -285,7 +299,7 @@ fun CollectionScreenMobile(
                             // title, which this header already draws), falling
                             // back to TMDB's primary while the ranking is
                             // unresolved or answers nothing.
-                            backdropUrl = imageOverrideBackdropUrl(
+                            backdropUrl = if (filteredEmpty) null else imageOverrideBackdropUrl(
                                 paths = overridePaths,
                                 tmdbId = collectionId,
                                 screen = ImageOverrides.SCREEN_ALL,
@@ -295,7 +309,7 @@ fun CollectionScreenMobile(
                                 )
                             ),
                             partCount = collection?.parts?.size,
-                            totalCount = collectionRaw?.parts?.size
+                            totalCount = collectionTotal
                         )
                         // The UNWATCHED chip, under the header: the Library
                         // phone page's own chip, labels and styling to the
@@ -343,7 +357,8 @@ fun CollectionScreenMobile(
                         span = { GridItemSpan(maxLineSpan) }
                     ) {
                         MobileStatus(
-                            message = stringResource(R.string.app_we_couldnt_load_this_collection_right_now),
+                            message = collectionError
+                                ?: stringResource(R.string.app_we_couldnt_load_this_collection_right_now),
                             actionLabel = stringResource(R.string.action_try_again),
                             onAction = { viewModel.load(collectionId) }
                         )
@@ -393,7 +408,13 @@ fun CollectionScreenMobile(
                         key = "empty",
                         span = { GridItemSpan(maxLineSpan) }
                     ) {
-                        MobileStatus(stringResource(R.string.app_this_collection_lists_no_movies_yet))
+                        MobileStatus(
+                            if (filteredEmpty) {
+                                stringResource(R.string.library_type_empty_movies)
+                            } else {
+                                stringResource(R.string.app_this_collection_lists_no_movies_yet)
+                            }
+                        )
                     }
 
                     else -> itemsIndexed(
@@ -427,7 +448,11 @@ fun CollectionScreenMobile(
                             // watched marks resolve against history, so a cell
                             // can arrive late. It fades in where it belongs.
                             modifier = Modifier.then(kbAnimateItem()),
-                            sequence = index + 1,
+                            sequence = baseParts
+                                .indexOfFirst { it.id == part.id }
+                                .takeIf { it >= 0 }
+                                ?.plus(1)
+                                ?: (index + 1),
                             part = part,
                             isWatched = isWatched(part),
                             isPartiallyWatched = isPartiallyWatched(part),

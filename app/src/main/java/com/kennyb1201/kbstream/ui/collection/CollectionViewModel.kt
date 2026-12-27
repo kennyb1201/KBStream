@@ -4,6 +4,7 @@ import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.tmdb.BrowseRailCache
 import com.kennyb1201.kbstream.data.tmdb.TmdbCollectionDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbCollectionPart
@@ -68,6 +69,14 @@ class CollectionViewModel @Inject constructor(
 
     private val _collection = MutableStateFlow<TmdbCollectionDetail?>(null)
     val collection: StateFlow<TmdbCollectionDetail?> = _collection.asStateFlow()
+
+    /** The unfiltered collection total, for the total/filtered count (F4). */
+    private val _collectionTotal = MutableStateFlow<Int?>(null)
+    val collectionTotal: StateFlow<Int?> = _collectionTotal.asStateFlow()
+
+    /** Curated failure copy; blank TMDB key reads as unconfigured (F3). */
+    private val _collectionError = MutableStateFlow<String?>(null)
+    val collectionError: StateFlow<String?> = _collectionError.asStateFlow()
 
     /** Collection order, persisted per profile and synced (batch I.3). */
     private val _sort = MutableStateFlow(AppPreferences.getCollectionSort(getApplication()))
@@ -240,17 +249,32 @@ class CollectionViewModel @Inject constructor(
         viewModelScope.launch {
             _isLoading.value = true
             _collection.value = null
+            _collectionTotal.value = null
+            _collectionError.value = null
             _resolvedIds.value = emptyMap()
             _headerBackdropUrl.value = null
 
             try {
                 val loaded = tmdbRepository.getCollection(collectionId)
+                val total = if (loaded != null) {
+                    tmdbRepository.getCollectionTotalCount(collectionId)
+                } else {
+                    null
+                }
                 if (generation != loadGeneration) return@launch
                 _collection.value = loaded
+                _collectionTotal.value = total
+                if (loaded == null && !tmdbRepository.isTmdbConfigured()) {
+                    _collectionError.value = getApplication<Application>().getString(
+                        R.string.anime_row_not_configured,
+                        getApplication<Application>().getString(R.string.ratings_source_tmdb)
+                    )
+                }
             } catch (e: Exception) {
                 Log.e("COLLECTION_VM", "load failed id=$collectionId", e)
                 if (generation != loadGeneration) return@launch
                 _collection.value = null
+                _collectionError.value = null
             }
 
             // The spinner and the badge resolution belong to the page that owns

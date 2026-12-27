@@ -82,8 +82,15 @@ class DecadeViewModel @Inject constructor(
         _pagingStates.value = emptyMap()
         _isLoading.value = true
         _error.value = null
+        _partialFailure.value = false
         _scopeEpoch.value = _scopeEpoch.value + 1
     }
+
+    /** Blank TMDB key reads as unconfigured, not "Nothing found" (F3). */
+    private fun tmdbUnconfiguredMessage(): String = getApplication<Application>().getString(
+        R.string.anime_row_not_configured,
+        getApplication<Application>().getString(R.string.ratings_source_tmdb)
+    )
 
     private val _sections = MutableStateFlow<List<StudioSection>>(emptyList())
     val sections: StateFlow<List<StudioSection>> = _sections.asStateFlow()
@@ -110,6 +117,11 @@ class DecadeViewModel @Inject constructor(
     // an empty decade (same contract as TagViewModel/ActorViewModel).
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
+
+    // True when this page painted only SOME rails because the others failed
+    // (F3): the page flags itself as partial instead of looking complete.
+    private val _partialFailure = MutableStateFlow(false)
+    val partialFailure: StateFlow<Boolean> = _partialFailure.asStateFlow()
 
     private val _pagingStates = MutableStateFlow<Map<String, RailPagingState>>(emptyMap())
     val pagingStates: StateFlow<Map<String, RailPagingState>> = _pagingStates.asStateFlow()
@@ -262,10 +274,13 @@ class DecadeViewModel @Inject constructor(
         // only) swallowed every click — the chips did nothing.
         val canonicalGenre = genreId?.let(::canonicalGenreId)
         val scopeKey = BrowseRailCache.currentScopeKey()
+        val cacheKey = BrowseRailCache.keyOf("decade", decadeStart, canonicalGenre)
         if (currentDecadeStart == decadeStart &&
             currentGenreId == canonicalGenre &&
             currentScopeKey == scopeKey &&
             _sections.value.isNotEmpty() &&
+            !_partialFailure.value &&
+            !BrowseRailCache.isPartial(cacheKey) &&
             !refresh
         ) return
         currentScopeKey = scopeKey
@@ -297,9 +312,6 @@ class DecadeViewModel @Inject constructor(
         // than appended to as it arrives.
         val slots = ConcurrentHashMap<Int, StudioSection>()
 
-        // A decade and a decade narrowed by a genre chip are different pages.
-        val cacheKey = BrowseRailCache.keyOf("decade", decadeStart, canonicalGenre)
-
         val onSection: suspend (Int, StudioSection) -> Unit = { index, section ->
             if (generation == loadGeneration) {
                 slots[index] = section
@@ -322,12 +334,14 @@ class DecadeViewModel @Inject constructor(
             _isLoading.value = false
             _sections.value = cachedSections
             _pagingStates.value = pagingStatesFor(cachedSections)
+            _partialFailure.value = BrowseRailCache.isPartial(cacheKey)
         }
 
         loadJob = viewModelScope.launch {
             if (cached == null) {
                 _isLoading.value = true
                 _error.value = null
+                _partialFailure.value = false
                 _sections.value = emptyList()
                 _resolvedIds.value = emptyMap()
                 _pagingStates.value = emptyMap()
@@ -340,14 +354,21 @@ class DecadeViewModel @Inject constructor(
 
             try {
                 val genreId = currentGenreId
+                var failedRails = 0
+                val onFailedRails: (Int) -> Unit = { count -> failedRails = count }
                 val result = if (genreId != null) {
                     tmdbRepository.getInitialCrossGenreSections(
                         base = CrossBase("decade", decadeStart),
                         genreId = genreId,
-                        onSection = onSection
+                        onSection = onSection,
+                        onFailedRails = onFailedRails
                     )
                 } else {
-                    tmdbRepository.getInitialDecadeSections(decadeStart, onSection)
+                    tmdbRepository.getInitialDecadeSections(
+                        decadeStart,
+                        onSection,
+                        onFailedRails
+                    )
                 }
 
                 if (generation != loadGeneration) return@launch
@@ -355,15 +376,30 @@ class DecadeViewModel @Inject constructor(
                 _sections.value = result
                 _pagingStates.value = pagingStatesFor(result)
                 BrowseRailCache.store(cacheKey, refreshedSlots(slots, result))
+                if (failedRails > 0) {
+                    BrowseRailCache.markPartial(cacheKey)
+                    _partialFailure.value = true
+                } else {
+                    _partialFailure.value = false
+                }
+                if (result.isEmpty() && !tmdbRepository.isTmdbConfigured() && cached == null) {
+                    _error.value = tmdbUnconfiguredMessage()
+                }
             } catch (e: Exception) {
                 if (generation == loadGeneration && cached == null) {
                     // A failed REFRESH leaves the cached page on screen - stale
                     // beats empty, the same rule the CW rail follows for a
                     // tracker that never answers.
-                    _error.value = getApplication<Application>().getString(R.string.browse_load_failed)
+                    _error.value = if (!tmdbRepository.isTmdbConfigured()) {
+                        tmdbUnconfiguredMessage()
+                    } else {
+                        getApplication<Application>().getString(R.string.browse_load_failed)
+                    }
                 }
                 if (generation == loadGeneration && cached != null) {
                     BrowseRailCache.markRetry(cacheKey)
+                    BrowseRailCache.markPartial(cacheKey)
+                    _partialFailure.value = true
                 }
                 Log.e("DECADE_VM", "load failed for decade $decadeStart", e)
             } finally {
@@ -386,7 +422,7 @@ class DecadeViewModel @Inject constructor(
         sections.associate { section ->
             section.title to RailPagingState(
                 nextPage = section.nextPage,
-                hasMore = section.items.isNotEmpty(),
+                hasMore = section.hasMore,
                 isLoadingMore = false
             )
         }
@@ -407,7 +443,7 @@ class DecadeViewModel @Inject constructor(
             val current = this[title] ?: return
             if (current.isLoadingMore || !current.hasMore) return
             pageToLoad = current.nextPage
-            this[title] = current.copy(isLoadingMore = true)
+            this[title] = current.copy(isLoadingMore = true, loadFailed = false)
         }
 
         val pageNumber = pageToLoad ?: return
@@ -430,6 +466,9 @@ class DecadeViewModel @Inject constructor(
                 // this is not merely stale data - it is data from one decade's
                 // list landing in another decade's rail of the same name.
                 if (generation != loadGeneration) return@launch
+                // A failed page is NOT the end of the rail: throw so the catch
+                // keeps hasMore/nextPage and paints the retry tail (F2).
+                if (page.failed) throw IllegalStateException("rail page failed")
 
                 val existingSection = _sections.value.firstOrNull { it.title == title }
                 if (existingSection != null && page.items.isNotEmpty()) {
@@ -458,7 +497,8 @@ class DecadeViewModel @Inject constructor(
                         // for this rail (see TagRailPage.nextPage).
                         nextPage = page.nextPage,
                         hasMore = page.hasMore,
-                        isLoadingMore = false
+                        isLoadingMore = false,
+                        loadFailed = false
                     )
                 }
             } catch (e: Exception) {
@@ -466,7 +506,7 @@ class DecadeViewModel @Inject constructor(
                 if (generation != loadGeneration) return@launch
                 _pagingStates.value = _pagingStates.value.toMutableMap().apply {
                     val current = this[title] ?: return@apply
-                    this[title] = current.copy(isLoadingMore = false)
+                    this[title] = current.copy(isLoadingMore = false, loadFailed = true)
                 }
             }
         }

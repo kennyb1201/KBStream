@@ -81,6 +81,8 @@ internal class BrowseRailsUnavailableException(
 internal suspend fun streamBrowseSections(
     titles: List<String>,
     onSection: (suspend (index: Int, section: StudioSection) -> Unit)? = null,
+    /** Called with the failed-rail count when a partial page finished (F3/F6). */
+    onFailedRails: ((Int) -> Unit)? = null,
     load: suspend (title: String, deepen: Boolean) -> TagRailPage
 ): List<StudioSection> = coroutineScope {
     // Title is the screen's Lazy key and paging-state key, so duplicate titles
@@ -93,7 +95,12 @@ internal suspend fun streamBrowseSections(
             async {
                 val page = load(title, true)
                 if (page.items.isNotEmpty()) {
-                    slots[index] = StudioSection(title, page.items, page.nextPage)
+                    slots[index] = StudioSection(
+                        title,
+                        page.items,
+                        page.nextPage,
+                        hasMore = page.hasMore
+                    )
                 }
             }
         }.awaitAll()
@@ -142,7 +149,12 @@ internal suspend fun streamBrowseSections(
                 publisher.report(
                     index,
                     shallow.items.takeIf { it.isNotEmpty() }?.let {
-                        StudioSection(title, it, shallow.nextPage)
+                        StudioSection(
+                            title,
+                            it,
+                            shallow.nextPage,
+                            hasMore = shallow.hasMore
+                        )
                     }
                 )
             }
@@ -154,7 +166,12 @@ internal suspend fun streamBrowseSections(
                     publisher.report(
                         index,
                         deep.items.takeIf { it.isNotEmpty() }?.let {
-                            StudioSection(title, it, deep.nextPage)
+                            StudioSection(
+                                title,
+                                it,
+                                deep.nextPage,
+                                hasMore = deep.hasMore
+                            )
                         }
                     )
                 }
@@ -183,6 +200,13 @@ internal suspend fun streamBrowseSections(
             failedRails = failedRails.get(),
             railCount = railTitles.size
         )
+    }
+
+    // A page that painted SOME rails while others failed is partial, not
+    // complete: tell the caller so it can flag the page and mark the session
+    // cache incomplete (Drilldowns F3/F6).
+    if (finished.isNotEmpty() && failedRails.get() > 0) {
+        onFailedRails?.invoke(failedRails.get())
     }
 
     finished

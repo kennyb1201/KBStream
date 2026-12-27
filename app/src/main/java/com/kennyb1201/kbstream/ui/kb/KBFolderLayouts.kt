@@ -247,6 +247,25 @@ private fun TabChip(
  * left below the hero and source tabs.
  */
 @Composable
+private fun FolderFailedSources(failedSources: List<String>) {
+    if (failedSources.isEmpty()) return
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = FolderSafeHorizontal, vertical = 2.dp)
+    ) {
+        failedSources.forEach { label ->
+            Text(
+                text = stringResource(R.string.menu_action_unavailable, label),
+                style = MaterialTheme.typography.labelMedium,
+                color = KBAccent,
+                modifier = Modifier.padding(vertical = 2.dp)
+            )
+        }
+    }
+}
+
+@Composable
 private fun ColumnScope.FolderStatus(
     message: String,
     loading: Boolean = false,
@@ -616,16 +635,21 @@ private fun FolderHero(
     val heroLogoUrl by viewModel.heroLogoUrl.collectAsStateWithLifecycle()
     val heroTrailerKey by viewModel.heroTrailerKey.collectAsStateWithLifecycle()
 
-    val preview = heroPreview ?: focusedItem?.let { item ->
-        MetaPreview(
-            id = item.id,
-            type = normalizeItemType(item),
-            name = item.title ?: "",
-            poster = item.posterUrl,
-            background = item.backdropUrl,
-            description = item.overview
+    // The hero exists for the FOCUSED item only. A stale heroPreview for a
+    // title that is no longer focused (hidden or another source) must never
+    // paint (Drilldowns F4).
+    val focused = focusedItem ?: return
+    val focusedType = normalizeItemType(focused)
+    val preview = heroPreview
+        ?.takeIf { it.id == focused.id && it.type == focusedType }
+        ?: MetaPreview(
+            id = focused.id,
+            type = focusedType,
+            name = focused.title ?: "",
+            poster = focused.posterUrl,
+            background = focused.backdropUrl,
+            description = focused.overview
         )
-    } ?: return
 
     // Both hero-trailer controls are SYNCED prefs, so the hero reads them
     // through the sync revision rather than bare: a mute (or autoplay) flipped
@@ -914,6 +938,25 @@ private fun FollowHomeLayout(
         entryFocusRequester = entryFocusRequester
     )
 
+    // Hidden titles are dropped as the rails are read, so the long-press Hide
+    // takes the tile it was pressed on off the rail (see [visibleFolderRails]).
+    // Computed BEFORE the hero seed so hidden titles and another source's
+    // titles can never be featured (Drilldowns F4).
+    val hiddenTitleKeys = rememberHiddenTitleKeys()
+    val visibleRails = remember(
+        state.rails,
+        selectedSourceId,
+        hiddenTitleKeys,
+        resolvedIds
+    ) {
+        val rails = if (selectedSourceId != null) {
+            state.rails.filter { it.sourceId == selectedSourceId }
+        } else {
+            state.rails
+        }
+        visibleFolderRails(rails, hiddenTitleKeys, resolvedIds)
+    }
+
     // Keyed on the folder id so navigating folder A -> folder B reseeds the
     // hero instead of keeping A's focused item.
     var heroItem by remember(state.folder?.id) {
@@ -928,14 +971,16 @@ private fun FollowHomeLayout(
         viewModel.ensureLandscapeArt(showLandscapeCards)
     }
 
-    // Seed the hero with the first rail's first item (KB behavior). Keyed
-    // only on the rails list so a page append seeds nothing new — the focus
-    // effect below owns re-resolution, and re-keying on rails would restart
-    // the trailer dwell mid-watch every time infinite-scroll fires.
-    LaunchedEffect(state.rails) {
-        if (heroItem == null) {
-            heroItem = state.rails
-                .firstOrNull { it.items.isNotEmpty() }?.items?.firstOrNull()
+    // Seed/reconcile the hero from the VISIBLE rails only: seed with the first
+    // visible item, and when the current hero is hidden or filtered to another
+    // source, drop it and move to the first surviving visible item (or none).
+    LaunchedEffect(state.folder?.id, visibleRails) {
+        val visible = visibleRails.flatMap { it.items }
+        val current = heroItem
+        if (current == null || visible.none { kbFolderCardKey(it) == kbFolderCardKey(current) }) {
+            val next = visible.firstOrNull()
+            heroItem = next
+            if (next == null) viewModel.clearHero()
         }
     }
 
@@ -960,23 +1005,6 @@ private fun FollowHomeLayout(
         heroTrailerReady = true
     }
 
-    // Hidden titles are dropped as the rails are read, so the long-press Hide
-    // takes the tile it was pressed on off the rail (see [visibleFolderRails]).
-    val hiddenTitleKeys = rememberHiddenTitleKeys()
-    val visibleRails = remember(
-        state.rails,
-        selectedSourceId,
-        hiddenTitleKeys,
-        resolvedIds
-    ) {
-        val rails = if (selectedSourceId != null) {
-            state.rails.filter { it.sourceId == selectedSourceId }
-        } else {
-            state.rails
-        }
-        visibleFolderRails(rails, hiddenTitleKeys, resolvedIds)
-    }
-
     Column(modifier = Modifier.fillMaxSize()) {
         FolderHero(
             viewModel = viewModel,
@@ -995,6 +1023,7 @@ private fun FollowHomeLayout(
         FolderTitleBlock(state.folder)
 
         SourceTabs(state, selectedSourceId, onSelectSource)
+        FolderFailedSources(state.failedSources)
 
         when {
             state.isLoading ->
@@ -1149,6 +1178,7 @@ private fun RowsLayout(
     Column(modifier = Modifier.fillMaxSize()) {
         FolderTitleBlock(state.folder)
         SourceTabs(state, selectedSourceId, onSelectSource)
+        FolderFailedSources(state.failedSources)
 
         when {
             state.isLoading ->
@@ -1384,6 +1414,7 @@ private fun GridLayout(
     Column(modifier = Modifier.fillMaxSize()) {
         FolderTitleBlock(state.folder)
         SourceTabs(state, selectedSourceId, onSelectSource)
+        FolderFailedSources(state.failedSources)
 
         // Hidden titles are dropped as the grid is read (see
         // [visibleFolderRails]), so the long-press Hide takes the poster it was

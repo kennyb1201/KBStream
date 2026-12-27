@@ -38,7 +38,9 @@ import javax.inject.Inject
 data class RailPagingState(
     val nextPage: Int = 2,
     val hasMore: Boolean = true,
-    val isLoadingMore: Boolean = false
+    val isLoadingMore: Boolean = false,
+    /** A load-more attempt failed; the tail offers an explicit retry (F2). */
+    val loadFailed: Boolean = false
 )
 
 @HiltViewModel
@@ -89,6 +91,11 @@ class TagViewModel @Inject constructor(
 
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
+
+    // True when this page painted only SOME rails because the others failed
+    // (F3): the page flags itself as partial instead of looking complete.
+    private val _partialFailure = MutableStateFlow(false)
+    val partialFailure: StateFlow<Boolean> = _partialFailure.asStateFlow()
 
     private val _pagingStates = MutableStateFlow<Map<String, RailPagingState>>(emptyMap())
     val pagingStates: StateFlow<Map<String, RailPagingState>> = _pagingStates.asStateFlow()
@@ -197,8 +204,15 @@ class TagViewModel @Inject constructor(
         _pagingStates.value = emptyMap()
         _isLoading.value = true
         _error.value = null
+        _partialFailure.value = false
         _scopeEpoch.value = _scopeEpoch.value + 1
     }
+
+    /** Blank TMDB key reads as unconfigured, not "Nothing found" (F3). */
+    private fun tmdbUnconfiguredMessage(): String = getApplication<Application>().getString(
+        R.string.anime_row_not_configured,
+        getApplication<Application>().getString(R.string.ratings_source_tmdb)
+    )
 
     /**
      * The rail load in flight, if any. A genre or keyword screen's rails
@@ -249,12 +263,20 @@ class TagViewModel @Inject constructor(
         // the same page, cache entry and session state.
         val canonicalId = if (isKeyword) id else canonicalGenreId(id)
         val scopeKey = BrowseRailCache.currentScopeKey()
+        val cacheKey =
+            BrowseRailCache.keyOf(
+                if (isKeyword) "keyword" else "genre",
+                canonicalId
+            )
         // Back from Detail is the same route and must keep the paginated tail
-        // and scroll position (Drilldowns A5).
+        // and scroll position (Drilldowns A5). A partial page is NOT complete:
+        // re-entry retries its failed legs (Drilldowns F6).
         if (currentId == canonicalId &&
             currentIsKeyword == isKeyword &&
             currentScopeKey == scopeKey &&
             _sections.value.isNotEmpty() &&
+            !_partialFailure.value &&
+            !BrowseRailCache.isPartial(cacheKey) &&
             !refresh
         ) return
         currentScopeKey = scopeKey
@@ -268,12 +290,6 @@ class TagViewModel @Inject constructor(
         // streamBrowseSections), so the growing page is held as slots rather
         // than appended to as it arrives.
         val slots = ConcurrentHashMap<Int, StudioSection>()
-
-        val cacheKey =
-            BrowseRailCache.keyOf(
-                if (isKeyword) "keyword" else "genre",
-                canonicalId
-            )
 
         val onSection: suspend (Int, StudioSection) -> Unit = { index, section ->
             if (generation == loadGeneration) {
@@ -299,12 +315,14 @@ class TagViewModel @Inject constructor(
             _isLoading.value = false
             _sections.value = cachedSections
             _pagingStates.value = pagingStatesFor(cachedSections)
+            _partialFailure.value = BrowseRailCache.isPartial(cacheKey)
         }
 
         loadJob = viewModelScope.launch {
             if (cached == null) {
                 _isLoading.value = true
                 _error.value = null
+                _partialFailure.value = false
                 _sections.value = emptyList()
                 _resolvedIds.value = emptyMap()
                 _pagingStates.value = emptyMap()
@@ -319,10 +337,12 @@ class TagViewModel @Inject constructor(
             }
 
             try {
+                var failedRails = 0
+                val onFailedRails: (Int) -> Unit = { count -> failedRails = count }
                 val result = if (isKeyword) {
-                    tmdbRepository.getByKeyword(id, onSection)
+                    tmdbRepository.getByKeyword(id, onSection, onFailedRails)
                 } else {
-                    tmdbRepository.getByGenre(canonicalId, onSection)
+                    tmdbRepository.getByGenre(canonicalId, onSection, onFailedRails)
                 }
 
                 if (generation != loadGeneration) return@launch
@@ -330,16 +350,31 @@ class TagViewModel @Inject constructor(
                 _sections.value = result
                 _pagingStates.value = pagingStatesFor(result)
                 BrowseRailCache.store(cacheKey, refreshedSlots(slots, result))
+                if (failedRails > 0) {
+                    BrowseRailCache.markPartial(cacheKey)
+                    _partialFailure.value = true
+                } else {
+                    _partialFailure.value = false
+                }
+                if (result.isEmpty() && !tmdbRepository.isTmdbConfigured() && cached == null) {
+                    _error.value = tmdbUnconfiguredMessage()
+                }
             } catch (e: Exception) {
                 if (generation == loadGeneration && cached == null) {
                     // A failed REFRESH leaves the page the viewer is looking at
                     // exactly as it is - stale beats empty, the same rule the CW
                     // rail follows for a tracker that never answers. Only a
                     // failed first visit has no page to keep.
-                    _error.value = getApplication<Application>().getString(R.string.browse_load_failed)
+                    _error.value = if (!tmdbRepository.isTmdbConfigured()) {
+                        tmdbUnconfiguredMessage()
+                    } else {
+                        getApplication<Application>().getString(R.string.browse_load_failed)
+                    }
                 }
                 if (generation == loadGeneration && cached != null) {
                     BrowseRailCache.markRetry(cacheKey)
+                    BrowseRailCache.markPartial(cacheKey)
+                    _partialFailure.value = true
                 }
                 Log.e("TAG_VM", "load failed", e)
             } finally {
@@ -362,7 +397,7 @@ class TagViewModel @Inject constructor(
         sections.associate { section ->
             section.title to RailPagingState(
                 nextPage = section.nextPage,
-                hasMore = section.items.isNotEmpty(),
+                hasMore = section.hasMore,
                 isLoadingMore = false
             )
         }
@@ -385,7 +420,7 @@ class TagViewModel @Inject constructor(
             val current = this[title] ?: return
             if (current.isLoadingMore || !current.hasMore) return
             pageToLoad = current.nextPage
-            this[title] = current.copy(isLoadingMore = true)
+            this[title] = current.copy(isLoadingMore = true, loadFailed = false)
         }
 
         val pageNumber = pageToLoad ?: return
@@ -400,6 +435,9 @@ class TagViewModel @Inject constructor(
                     }
 
                 if (generation != loadGeneration) return@launch
+                // A failed page is NOT the end of the rail: throw so the catch
+                // keeps hasMore/nextPage and paints the retry tail (F2).
+                if (page.failed) throw IllegalStateException("rail page failed")
                 val existingSection = _sections.value.firstOrNull { it.title == title }
                 if (existingSection != null && page.items.isNotEmpty()) {
                     val mergedItems = (existingSection.items + page.items)
@@ -427,7 +465,8 @@ class TagViewModel @Inject constructor(
                         // for this rail (see TagRailPage.nextPage).
                         nextPage = page.nextPage,
                         hasMore = page.hasMore,
-                        isLoadingMore = false
+                        isLoadingMore = false,
+                        loadFailed = false
                     )
                 }
             } catch (e: Exception) {
@@ -435,7 +474,7 @@ class TagViewModel @Inject constructor(
                 if (generation != loadGeneration) return@launch
                 _pagingStates.value = _pagingStates.value.toMutableMap().apply {
                     val current = this[title] ?: return@apply
-                    this[title] = current.copy(isLoadingMore = false)
+                    this[title] = current.copy(isLoadingMore = false, loadFailed = true)
                 }
             }
         }

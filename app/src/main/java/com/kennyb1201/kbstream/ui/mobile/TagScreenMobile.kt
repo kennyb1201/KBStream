@@ -63,6 +63,7 @@ fun TagScreenMobile(
     val minRating by viewModel.minRating.collectAsStateWithLifecycle()
     val yearFilter by viewModel.yearFilter.collectAsStateWithLifecycle()
     val pagingStates by viewModel.pagingStates.collectAsStateWithLifecycle()
+    val partialFailure by viewModel.partialFailure.collectAsStateWithLifecycle()
     val sectionsCross = remember(sections, mediaFilter, minRating, yearFilter) {
         applyTagCrossFilters(sections, mediaFilter, minRating, yearFilter)
     }
@@ -144,9 +145,11 @@ fun TagScreenMobile(
                 val state = pagingStates[title]
                 RailPaging(
                     hasMore = state?.hasMore == true,
-                    isLoadingMore = state?.isLoadingMore == true
+                    isLoadingMore = state?.isLoadingMore == true,
+                    loadFailed = state?.loadFailed == true
                 )
             },
+            partialFailure = partialFailure,
             onLoadMore = viewModel::loadMoreSection,
             onRetry = { viewModel.load(id, isKeyword) },
             onOpenItem = { item ->

@@ -223,17 +223,37 @@ data class KBFilters(
 }
 
 /**
- * KB exports a "Top Rated" rail as a vote-AVERAGE sort. Averaging surfaces
- * obscure titles with a handful of 10/10 votes (heavily anime/shorts), which
- * is not what a "Top Rated" rail should show. Any vote-average sort is served
- * as "most voted" (vote_count.desc) instead — the rail keeps the collection's
- * own title, only the filter changes. Every other sort passes through.
+ * KB exports a "Top Rated" rail as a vote-AVERAGE sort. TOP RATED means top
+ * RATED (Drilldowns F5 / Decision 1): keep vote_average.desc and apply the
+ * named per-media-type vote floor in [kbDiscoverFilters], so obscure 12-vote
+ * shorts cannot fill the rail. Every other sort (Popular, recent, vote_count)
+ * passes through unchanged.
  */
 internal fun kbMostVotedSort(sortBy: String?): String? =
     when (sortBy?.trim()?.lowercase()) {
-        "vote_average.desc", "top_rated", "top-rated" -> "vote_count.desc"
+        "vote_average.desc", "top_rated", "top-rated" -> "vote_average.desc"
         else -> sortBy
     }
+
+internal fun kbIsTopRatedSort(sortBy: String?): Boolean =
+    when (sortBy?.trim()?.lowercase()) {
+        "vote_average.desc", "top_rated", "top-rated" -> true
+        else -> false
+    }
+
+/** Applies the named TOP RATED floor to a KB discover query's filters. */
+internal fun kbDiscoverFilters(
+    sortBy: String?,
+    filters: KBFilters?,
+    mediaType: String?
+): KBFilters? {
+    if (!kbIsTopRatedSort(sortBy)) return filters
+    val isTv = mediaType?.lowercase() in setOf("tv", "series", "show")
+    val floor = com.kennyb1201.kbstream.data.tmdb.TmdbRailFloors.topRatedVoteFloor(isTv)
+    return (filters ?: KBFilters()).copy(
+        voteCountGte = maxOf(filters?.voteCountGte ?: 0, floor)
+    )
+}
 
 /** A normalized row of items loaded from any source kind (tmdb/addon). */
 data class KBContentItem(
@@ -253,5 +273,7 @@ data class KBRail(
     val sourceId: String,
     val title: String,
     val providerLabel: String,
-    val items: List<KBContentItem>
+    val items: List<KBContentItem>,
+    /** Source-answer page fullness, before filters/dedupe (Drilldowns F1). */
+    val hasMore: Boolean = false
 )

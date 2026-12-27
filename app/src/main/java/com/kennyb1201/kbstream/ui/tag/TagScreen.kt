@@ -110,6 +110,8 @@ import com.kennyb1201.kbstream.ui.browse.tagBrowseScreenKey
 import com.kennyb1201.kbstream.ui.browse.browseTitleIsWatched
 import com.kennyb1201.kbstream.ui.browse.withoutWatched
 import com.kennyb1201.kbstream.ui.components.KBRailAppendIndicator
+import com.kennyb1201.kbstream.ui.home.RailPageTail
+import com.kennyb1201.kbstream.ui.home.RailTailIndicator
 import com.kennyb1201.kbstream.ui.library.LibraryFilterChip
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBHairline
@@ -222,6 +224,7 @@ fun TagScreen(
         }
     }
     val pagingStates by viewModel.pagingStates.collectAsStateWithLifecycle()
+    val partialFailure by viewModel.partialFailure.collectAsStateWithLifecycle()
 
     val firstItemFocusRequester = remember { FocusRequester() }
     val headerFocusRequester = remember { FocusRequester() }
@@ -575,6 +578,15 @@ fun TagScreen(
                 chipFocusRequester = headerFocusRequester
             )
 
+            if (partialFailure) {
+                Text(
+                    text = stringResource(R.string.search_partial_results),
+                    color = KBAccent,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = KBScreenEdge, vertical = 4.dp)
+                )
+            }
+
             LazyColumn(
                 state = browseListState,
                 modifier = Modifier
@@ -729,6 +741,7 @@ fun TagScreen(
                         },
                         hasMore = pagingState.hasMore,
                         isLoadingMore = pagingState.isLoadingMore,
+                        loadFailed = pagingState.loadFailed,
                         isFirstSection = section == sections.firstOrNull(),
                         firstItemFocusRequester = firstItemFocusRequester,
                         holdToGlide = holdToGlide,
@@ -1210,6 +1223,7 @@ private fun TagRailRow(
     onSeeAll: (FocusRequester) -> Unit,
     hasMore: Boolean,
     isLoadingMore: Boolean,
+    loadFailed: Boolean,
     isFirstSection: Boolean,
     firstItemFocusRequester: FocusRequester,
     // Hold-to-glide, threaded from the page (see rememberHoldToGlide).
@@ -1262,7 +1276,7 @@ private fun TagRailRow(
     InfiniteTagRailHandler(
         listState = rowState,
         itemCount = section.items.size,
-        hasMore = hasMore,
+        hasMore = hasMore && !loadFailed,
         isLoadingMore = isLoadingMore,
         onLoadMore = onLoadMore
     )
@@ -1531,6 +1545,16 @@ private fun TagRailRow(
                     KBRailAppendIndicator(
                         width = tailSize.width,
                         height = tailSize.height
+                    )
+                }
+            } else if (loadFailed) {
+                item(key = "rail_tail_failed") {
+                    val tailSize = rememberPosterSize()
+                    RailTailIndicator(
+                        tail = RailPageTail.FAILED,
+                        onRetry = onLoadMore,
+                        cardWidth = tailSize.width,
+                        cardHeight = tailSize.height
                     )
                 }
             }

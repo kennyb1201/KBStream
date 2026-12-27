@@ -127,9 +127,10 @@ import com.kennyb1201.kbstream.ui.theme.KBVoid
 /** One rail's paging state, as the shared page needs it. */
 internal data class RailPaging(
     val hasMore: Boolean = false,
-    val isLoadingMore: Boolean = false
+    val isLoadingMore: Boolean = false,
+    val loadFailed: Boolean = false
 ) {
-    val tailVisible: Boolean get() = hasMore || isLoadingMore
+    val tailVisible: Boolean get() = hasMore || isLoadingMore || loadFailed
 }
 
 /** Everything a guided browse header needs, independent of which sheet it is. */
@@ -226,7 +227,9 @@ internal fun SectionsBrowseMobile(
     onLoadMore: (String) -> Unit = {},
     onRetry: () -> Unit,
     onOpenItem: (StudioItem) -> Unit,
-    onToggleWatched: (StudioItem, Boolean) -> Unit
+    onToggleWatched: (StudioItem, Boolean) -> Unit,
+    /** True when some rails failed while others painted (F3). */
+    partialFailure: Boolean = false
 ) {
     // A hidden title drops out of every rail, exactly as on TV - including a
     // rail that then has nothing left in it.
@@ -438,6 +441,17 @@ internal fun SectionsBrowseMobile(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
+                    )
+                }
+            }
+
+            if (partialFailure) {
+                item(key = "partial_failure", contentType = "status") {
+                    Text(
+                        text = stringResource(R.string.search_partial_results),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 16.dp)
                     )
                 }
             }
@@ -745,10 +759,11 @@ internal fun SectionsBrowseMobile(
                     if (pagingState.tailVisible) {
                         item(key = "more:${section.title}") {
                             KBButton(
-                                label = if (pagingState.isLoadingMore) {
-                                    stringResource(R.string.guide_loading)
-                                } else {
-                                    stringResource(R.string.app_load_more)
+                                label = when {
+                                    pagingState.isLoadingMore -> stringResource(R.string.guide_loading)
+                                    pagingState.loadFailed ->
+                                        stringResource(R.string.home_couldnt_load_more_tap_to_retry)
+                                    else -> stringResource(R.string.app_load_more)
                                 },
                                 enabled = !pagingState.isLoadingMore,
                                 modifier = Modifier.fillMaxWidth()

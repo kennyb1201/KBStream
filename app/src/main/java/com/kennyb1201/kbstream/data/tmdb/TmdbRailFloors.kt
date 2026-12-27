@@ -24,10 +24,12 @@ package com.kennyb1201.kbstream.data.tmdb
  * it strips only the nobody-has-rated tail: a wide release clears five votes
  * within hours, so it appears the same day or the next - hours of delay, not
  * days. Ten would starve a thin catalog (a niche keyword, a mid-size studio) to
- * empty, which is why POPULAR and TOP RATED keep 10 and RECENT does not.
+ * empty, which is why POPULAR keeps 10 and RECENT does not.
  *
- * A vote COUNT, not a rating: a badly-rated blockbuster with 500 votes still
- * shows; a ten-star short with three votes does not.
+ * TOP RATED is its own decision (Drilldowns F5 / Decision 1): it sorts by real
+ * rating (vote_average.desc) and therefore needs a much higher, NAMED floor per
+ * media type so a handful of 10/10 votes on an obscure short cannot fill the
+ * rail. A thin catalog drops the rail honestly instead of re-sorting by votes.
  */
 internal object TmdbRailFloors {
 
@@ -43,12 +45,19 @@ internal object TmdbRailFloors {
     /** POPULAR's floor - unchanged by the movie RECENT fix. */
     const val POPULAR_VOTE_FLOOR = 10
 
-    /** TOP RATED / "Most Voted" floor - unchanged too. */
-    const val TOP_RATED_VOTE_FLOOR = 10
+    /** TOP RATED movies: rating-sorted, so obscure 12-vote shorts stay out. */
+    const val TOP_RATED_MOVIE_VOTE_FLOOR = 500
+
+    /** TOP RATED series: same rating rule, TV-sized vote floor. */
+    const val TOP_RATED_TV_VOTE_FLOOR = 200
 
     /** The RECENT floor for a rail of [isTv]: shows none, movies five. */
     fun recentVoteFloor(isTv: Boolean): Int =
         if (isTv) RECENT_TV_VOTE_FLOOR else RECENT_MOVIE_VOTE_FLOOR
+
+    /** The TOP RATED floor for a rail of [isTv], named per media type. */
+    fun topRatedVoteFloor(isTv: Boolean): Int =
+        if (isTv) TOP_RATED_TV_VOTE_FLOOR else TOP_RATED_MOVIE_VOTE_FLOOR
 
     /**
      * The runtime cut a RECENT rail sends: 40 for movies, null for TV.

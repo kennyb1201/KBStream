@@ -18,6 +18,7 @@ import com.kennyb1201.kbstream.data.kb.KBFolder
 import com.kennyb1201.kbstream.data.kb.KBFilters
 import com.kennyb1201.kbstream.data.kb.KBRail
 import com.kennyb1201.kbstream.data.kb.kbMostVotedSort
+import com.kennyb1201.kbstream.data.kb.kbDiscoverFilters
 import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.sync.ProfileManager
@@ -101,7 +102,11 @@ class KBFolderViewModel @Inject constructor(
         val rails: List<KBRail> = emptyList(),
         val pagingStates: Map<String, KBRailPagingState> = emptyMap(),
         val isLoading: Boolean = true,
-        val error: String? = null
+        val error: String? = null,
+        /** Labels of sources that failed while the rest of the folder answered. */
+        val failedSources: List<String> = emptyList(),
+        /** True once every source has answered (rails can still page after). */
+        val railsComplete: Boolean = false
     )
 
     private val _state = MutableStateFlow(UiState())
@@ -400,6 +405,22 @@ class KBFolderViewModel @Inject constructor(
                 _heroTrailerKey.value = null
             }
         }
+    }
+
+    /**
+     * Drops the hero immediately when the focused title is hidden or filtered
+     * out (Drilldowns F4), so the hero can never keep featuring a title that is
+     * no longer in the visible rails.
+     */
+    fun clearHero() {
+        heroResolveJob?.cancel()
+        heroResolveJob = null
+        _heroPreview.value = null
+        _heroMeta.value = null
+        _heroTmdbDetail.value = null
+        _heroBackdropUrl.value = null
+        _heroLogoUrl.value = null
+        _heroTrailerKey.value = null
     }
 
     // ------------------------------------------------------------------
@@ -710,6 +731,8 @@ class KBFolderViewModel @Inject constructor(
                 _state.value = _state.value.copy(
                     rails = loaded.rails,
                     isLoading = false,
+                    railsComplete = true,
+                    failedSources = loaded.failedSources,
                     // No rails is two different states: every source failed (a
                     // load error, and the card carries the same RETRY as the
                     // thrown route below), or the folder answered nothing (an
@@ -757,7 +780,7 @@ class KBFolderViewModel @Inject constructor(
                 (
                     rail.sourceId to KBRailPagingState(
                         hasMore = tmdbRailSources.containsKey(rail.sourceId) &&
-                            rail.items.size >= PAGE_SIZE,
+                            rail.hasMore,
                         isPaged = tmdbRailSources.containsKey(rail.sourceId)
                     )
                     )
@@ -802,7 +825,7 @@ class KBFolderViewModel @Inject constructor(
                         tmdbId = null,
                         mediaType = mediaType,
                         sortBy = kbMostVotedSort(source.sortBy) ?: "popularity.desc",
-                        filters = source.filters
+                        filters = kbDiscoverFilters(source.sortBy, source.filters, mediaType)
                     )
             }
         }

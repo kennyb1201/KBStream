@@ -79,7 +79,9 @@ class DrilldownsBatchBContractTest {
     fun `tag route, view model and return key canonicalize genre identity`() {
         val tagVm = source("com/kennyb1201/kbstream/ui/tag/TagViewModel.kt")
         assertTrue(tagVm.contains("val canonicalId = if (isKeyword) id else canonicalGenreId(id)"))
-        assertTrue(tagVm.contains("tmdbRepository.getByGenre(canonicalId, onSection)"))
+        assertTrue(
+            tagVm.contains("tmdbRepository.getByGenre(canonicalId, onSection, onFailedRails)")
+        )
 
         val main = source("com/kennyb1201/kbstream/MainActivity.kt")
         assertTrue(main.contains("onOpenTagScreen"))

@@ -75,6 +75,8 @@ import com.kennyb1201.kbstream.ui.components.kbHeading
 import com.kennyb1201.kbstream.ui.components.posterCardLabel
 import com.kennyb1201.kbstream.ui.components.InfiniteScrollEffect
 import com.kennyb1201.kbstream.ui.components.KBRailAppendIndicator
+import com.kennyb1201.kbstream.ui.home.RailPageTail
+import com.kennyb1201.kbstream.ui.home.RailTailIndicator
 import com.kennyb1201.kbstream.ui.components.RailRow
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.KBSkeletonRailStack
@@ -224,6 +226,7 @@ fun DecadeScreen(
         }
     }
     val pagingStates by viewModel.pagingStates.collectAsStateWithLifecycle()
+    val partialFailure by viewModel.partialFailure.collectAsStateWithLifecycle()
 
     val firstItemFocusRequester = remember { FocusRequester() }
     val headerFocusRequester = remember { FocusRequester() }
@@ -587,6 +590,15 @@ fun DecadeScreen(
                 modifier = Modifier.padding(start = 28.dp, top = 4.dp)
             )
 
+            if (partialFailure) {
+                Text(
+                    text = stringResource(R.string.search_partial_results),
+                    color = KBAccent,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 28.dp, vertical = 4.dp)
+                )
+            }
+
             LazyColumn(
                 state = browseListState,
                 modifier = Modifier
@@ -746,6 +758,7 @@ fun DecadeScreen(
                         },
                         hasMore = pagingState.hasMore,
                         isLoadingMore = pagingState.isLoadingMore,
+                        loadFailed = pagingState.loadFailed,
                         isFirstSection = section == sections.firstOrNull(),
                         firstItemFocusRequester = firstItemFocusRequester,
                         holdToGlide = holdToGlide,
@@ -1168,6 +1181,7 @@ private fun DecadeRailRow(
     onSeeAll: (FocusRequester) -> Unit,
     hasMore: Boolean,
     isLoadingMore: Boolean,
+    loadFailed: Boolean,
     isFirstSection: Boolean,
     firstItemFocusRequester: FocusRequester,
     // Hold-to-glide, threaded from the page (see rememberHoldToGlide).
@@ -1220,7 +1234,7 @@ private fun DecadeRailRow(
     InfiniteDecadeRailHandler(
         listState = rowState,
         itemCount = section.items.size,
-        hasMore = hasMore,
+        hasMore = hasMore && !loadFailed,
         isLoadingMore = isLoadingMore,
         onLoadMore = onLoadMore
     )
@@ -1488,6 +1502,16 @@ private fun DecadeRailRow(
                     KBRailAppendIndicator(
                         width = tailSize.width,
                         height = tailSize.height
+                    )
+                }
+            } else if (loadFailed) {
+                item(key = "rail_tail_failed") {
+                    val tailSize = rememberPosterSize()
+                    RailTailIndicator(
+                        tail = RailPageTail.FAILED,
+                        onRetry = onLoadMore,
+                        cardWidth = tailSize.width,
+                        cardHeight = tailSize.height
                     )
                 }
             }

@@ -38,15 +38,19 @@ class RecentMovieRailContractTest {
     }
 
     @Test
-    fun `POPULAR and TOP RATED keep ten on both media types`() {
+    fun `POPULAR keeps ten and TOP RATED has named per-media floors`() {
         assertEquals(10, TmdbRailFloors.POPULAR_VOTE_FLOOR)
-        assertEquals(10, TmdbRailFloors.TOP_RATED_VOTE_FLOOR)
+        assertEquals("movies need a high floor to keep 12-vote shorts out", 500, TmdbRailFloors.TOP_RATED_MOVIE_VOTE_FLOOR)
+        assertEquals("series have fewer votes per title", 200, TmdbRailFloors.TOP_RATED_TV_VOTE_FLOOR)
+        assertEquals(500, TmdbRailFloors.topRatedVoteFloor(isTv = false))
+        assertEquals(200, TmdbRailFloors.topRatedVoteFloor(isTv = true))
         assertTrue(
-            "the repository still reads the untouched floors from the policy",
+            "the repository still reads the floors from the policy",
             repository.contains("minVoteCount = TmdbRailFloors.POPULAR_VOTE_FLOOR") &&
                 repository.contains(
-                    "minTopRatedVoteCount = TmdbRailFloors.TOP_RATED_VOTE_FLOOR"
-                )
+                    "internal fun minTopRatedVoteCount(isTv: Boolean): Int ="
+                ) &&
+                repository.contains("TmdbRailFloors.topRatedVoteFloor(isTv)")
         )
     }
 

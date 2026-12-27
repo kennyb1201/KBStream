@@ -193,6 +193,18 @@ fun KBFolderScreenMobile(
             .flatMap { rail -> rail.items }
             .filter { item -> seen.add(kbFolderCardKey(item)) }
     }
+    // Count denominator for the header: the WHOLE loaded folder (not the
+    // visible subset), and labelled loaded-so-far while rails still stream or
+    // a paged rail has more (Drilldowns F4).
+    val folderCount = remember(state.rails) {
+        state.rails
+            .flatMap { rail -> rail.items }
+            .distinctBy { kbFolderCardKey(it) }
+            .size
+    }
+    val folderCountLoadedOnly = state.isLoading ||
+        !state.railsComplete ||
+        state.pagingStates.values.any { it.hasMore || it.isLoadingMore || it.loadFailed }
 
     // Which of those rails have another TMDB page. A folder's manifest rails
     // hold a fixed list, but a TMDB-backed one (a discover or list source)
@@ -267,7 +279,8 @@ fun KBFolderScreenMobile(
                     logoUrl = state.folder?.titleLogoUrl?.takeIf { it.isNotBlank() },
                     logoFailed = titleLogoFailed,
                     onLogoError = { titleLogoFailed = true },
-                    count = items.size
+                    count = folderCount,
+                    loadedSoFar = folderCountLoadedOnly
                 )
 
                 if (state.showAllTab && state.rails.size >= 2) {
@@ -292,6 +305,15 @@ fun KBFolderScreenMobile(
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
+                }
+
+                state.failedSources.forEach { label ->
+                    Text(
+                        text = stringResource(R.string.menu_action_unavailable, label),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
+                    )
                 }
 
                 when {
@@ -666,7 +688,8 @@ private fun FolderHeaderMobile(
     logoUrl: String?,
     logoFailed: Boolean,
     onLogoError: () -> Unit,
-    count: Int
+    count: Int,
+    loadedSoFar: Boolean = false
 ) {
     // The arrow sits on the screen's own edge, not inside the 16dp text
     // gutter: in the gutter it landed ~28dp in while every other portrait
@@ -700,8 +723,16 @@ private fun FolderHeaderMobile(
                     )
                 }
                 KBBadgePill(
-                    text = when (count) {
-                        0 -> stringResource(R.string.kb_folder_no_titles)
+                    text = when {
+                        loadedSoFar -> stringResource(
+                            R.string.player_sub_loaded,
+                            pluralStringResource(
+                                R.plurals.kb_folder_title_count,
+                                count,
+                                count
+                            )
+                        )
+                        count == 0 -> stringResource(R.string.kb_folder_no_titles)
                         else -> pluralStringResource(
                             R.plurals.kb_folder_title_count,
                             count,

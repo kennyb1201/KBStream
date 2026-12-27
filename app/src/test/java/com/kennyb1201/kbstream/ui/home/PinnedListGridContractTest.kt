@@ -253,9 +253,12 @@ class PinnedListGridContractTest {
                 route.contains("filtered(metas, tmdbRepository)")
         )
         assertTrue(
-            "a null or empty restore seeds an empty grid, never a catalog lookup",
-            route.contains("runCatchingCancellable") &&
-                route.contains(".getOrNull().orEmpty()") &&
+            "a null restore fails through the paging source so the grid can " +
+                "show failure with RETRY, and never falls back to a catalog lookup",
+            route.contains("PinnedListGridPagingSource") &&
+                route.contains("?: throw IllegalStateException(\"pinned list unavailable\")") &&
+                route.contains("_catalogGridServedItems.value = items.isNotEmpty()") &&
+                !route.contains(".getOrNull().orEmpty()") &&
                 !route.contains("openCatalogInGrid")
         )
         assertTrue(
