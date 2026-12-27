@@ -40,6 +40,8 @@ import com.kennyb1201.kbstream.data.tmdb.StudioSection
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.ui.components.KBButton
 import com.kennyb1201.kbstream.ui.components.PosterCard
+import com.kennyb1201.kbstream.ui.components.kbHeading
+import com.kennyb1201.kbstream.ui.components.posterCardLabel
 import com.kennyb1201.kbstream.ui.components.rememberPosterSize
 import com.kennyb1201.kbstream.ui.theme.KBScreenEdge
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -100,7 +102,9 @@ fun BrowseRailSeeAllGrid(
                 color = KBTextHi,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .kbHeading()
             )
             Spacer(modifier = Modifier.width(16.dp))
             KBButton(label = stringResource(R.string.action_close), onClick = onBack)
@@ -144,9 +148,13 @@ fun BrowseRailSeeAllGrid(
                     posterUrl = studioItem.item.posterPath
                         ?.takeIf { it.isNotBlank() }
                         ?.let { "${TmdbRepository.POSTER_BASE}$it" },
-                    contentDescription = studioItem.item.title
-                        ?: studioItem.item.name
-                        ?: "",
+                    contentDescription = posterCardLabel(
+                        title = studioItem.item.title ?: studioItem.item.name,
+                        year = (studioItem.item.releaseDate
+                            ?: studioItem.item.firstAirDate)?.take(4),
+                        watched = watched,
+                        partiallyWatched = partial
+                    ) ?: "",
                     isWatched = watched,
                     isPartiallyWatched = partial,
                     onClick = { onOpen(studioItem, index) },

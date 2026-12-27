@@ -65,6 +65,8 @@ import com.kennyb1201.kbstream.ui.components.KBBadgePill
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.KB_STATUS_ICON_EMPTY
 import com.kennyb1201.kbstream.ui.components.KB_STATUS_LOADING
+import com.kennyb1201.kbstream.ui.components.kbHeading
+import com.kennyb1201.kbstream.ui.components.posterCardLabel
 import com.kennyb1201.kbstream.ui.components.PosterCaptions
 import com.kennyb1201.kbstream.ui.components.GlobalPosterCard
 import com.kennyb1201.kbstream.ui.components.imageOverrideBackdropUrl
@@ -1073,7 +1075,8 @@ private fun CollectionHeader(
                         color = KBTextHi,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.kbHeading()
                     )
                 }
 
@@ -1173,9 +1176,12 @@ private fun CollectionPosterTile(
         )
         GlobalPosterCard(
             posterUrl = part.posterPath?.let { "https://image.tmdb.org/t/p/w500$it" },
-            contentDescription = part.title
-                ?: part.name
-                ?: "Collection movie",
+            contentDescription = posterCardLabel(
+                title = part.title ?: part.name ?: "Collection movie",
+                year = part.releaseDate?.take(4),
+                watched = isWatched,
+                partiallyWatched = isPartiallyWatched
+            ),
             isWatched = isWatched,
             isPartiallyWatched = isPartiallyWatched,
             onClick = onClick,

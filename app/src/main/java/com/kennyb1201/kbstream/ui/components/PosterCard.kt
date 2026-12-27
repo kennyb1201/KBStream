@@ -95,6 +95,28 @@ fun WatchedCheckBadge(
 }
 
 /**
+ * The spoken label for a poster card: title, year and watch-marker state,
+ * never the title alone. Uses the existing badge strings, so TalkBack reports
+ * the same state the painted check/eye badge shows.
+ */
+@Composable
+fun posterCardLabel(
+    title: String?,
+    year: String? = null,
+    watched: Boolean = false,
+    partiallyWatched: Boolean = false
+): String? {
+    val name = title?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val marker = when {
+        watched -> stringResource(R.string.badge_watched)
+        partiallyWatched -> stringResource(R.string.badge_started)
+        else -> null
+    }
+    val yearText = year?.trim()?.takeIf { it.isNotEmpty() }?.take(4)
+    return listOfNotNull(name, yearText, marker).joinToString(" · ")
+}
+
+/**
  * Eye badge for shows the user has STARTED but not finished. Identical
  * treatment to [WatchedCheckBadge] — same circle, same scrim, same live
  * theme accent for border and glyph — so the two read as one marker family; the

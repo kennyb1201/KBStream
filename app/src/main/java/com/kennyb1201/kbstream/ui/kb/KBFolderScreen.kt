@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.LaunchedEffect
@@ -22,8 +23,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.kb.KBContentItem
-import com.kennyb1201.kbstream.data.library.LibraryIds
-import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnDecision
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnFocus
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnTarget
@@ -40,6 +39,8 @@ import com.kennyb1201.kbstream.ui.components.WatchedState
 import com.kennyb1201.kbstream.ui.components.posterCardMenuActions
 import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
 import com.kennyb1201.kbstream.ui.components.rememberPosterMenuLabelBundle
+import com.kennyb1201.kbstream.ui.components.ManualSourceSelection
+import com.kennyb1201.kbstream.ui.components.PlayFromBeginningSelection
 import com.kennyb1201.kbstream.ui.components.PosterContextMenu
 import com.kennyb1201.kbstream.ui.components.watchedMenuLabel
 import com.kennyb1201.kbstream.ui.components.watchedMenuDescription
@@ -91,6 +92,7 @@ fun KBFolderScreen(
 
     val state by viewModel.state.collectAsStateWithLifecycle()
     val resolvedIds by viewModel.resolvedIds.collectAsStateWithLifecycle()
+    val resolvedTmdbIds by viewModel.resolvedTmdbIds.collectAsStateWithLifecycle()
     val selectedSourceId by viewModel.selectedSourceId.collectAsStateWithLifecycle()
     val watchedKeys by viewModel.watchedKeys.collectAsStateWithLifecycle()
     val partialWatchedKeys by viewModel.partialWatchedKeys.collectAsStateWithLifecycle()
@@ -301,11 +303,11 @@ fun KBFolderScreen(
             "movie" -> "movie"
             else -> item.type.lowercase()
         }
-        val ids = LibraryIds.split(item.id)
+        val identity = kbFolderLibraryIdentity(item, normalizedType, resolvedIds, resolvedTmdbIds)
         val libraryTarget = LibraryAddTarget(
             mediaType = normalizedType,
-            imdbId = ids.imdbId ?: item.tmdbId?.let { resolvedIds["$normalizedType::$it"] },
-            tmdbId = ids.tmdbId ?: item.tmdbId,
+            imdbId = identity.first,
+            tmdbId = identity.second,
             title = item.title ?: "Untitled",
             year = item.year?.take(4)?.toIntOrNull(),
             posterUrl = item.posterUrl
@@ -314,35 +316,39 @@ fun KBFolderScreen(
             item.title ?: "Untitled",
             item.type,
             item.posterUrl,
-            listOf(item.id, item.tmdbId?.toString())
+            listOf(
+                item.id,
+                item.tmdbId?.toString(),
+                identity.second?.toString(),
+                identity.first
+            )
         )
-        val watched = item.id.takeIf { it.startsWith("tt") }?.let { imdbId ->
-            viewModel.watchedKey(imdbId, normalizedType) in watchedKeys
-        } ?: item.tmdbId?.let { tmdbId ->
-            val imdbId = resolvedIds["$normalizedType::$tmdbId"]
-            (imdbId != null && viewModel.watchedKey(imdbId, normalizedType) in watchedKeys) ||
-                viewModel.watchedKey(
-                    WatchedStatusKeys.tmdbKeyId(tmdbId),
-                    normalizedType
-                ) in watchedKeys
-        } ?: false
-        val partiallyWatched = !watched && (item.id.takeIf { it.startsWith("tt") }?.let { imdbId ->
-            viewModel.watchedKey(imdbId, normalizedType) in partialWatchedKeys
-        } ?: item.tmdbId?.let { tmdbId ->
-            val imdbId = resolvedIds["$normalizedType::$tmdbId"]
-            (imdbId != null &&
-                viewModel.watchedKey(imdbId, normalizedType) in partialWatchedKeys) ||
-                viewModel.watchedKey(
-                    WatchedStatusKeys.tmdbKeyId(tmdbId),
-                    normalizedType
-                ) in partialWatchedKeys
-        } ?: false)
+        val watchKeys = kbFolderWatchedKeys(item, resolvedIds, resolvedTmdbIds)
+        val watched = watchKeys.any { it in watchedKeys }
+        val partiallyWatched = !watched && watchKeys.any { it in partialWatchedKeys }
         val spec = kbFolderItemMenuSpec(
             showAsGrid = showAsGrid,
             watched = watched,
             partiallyWatched = partiallyWatched,
-            hasHide = hide != null
+            hasHide = hide != null,
+            hasPlayManually = true,
+            hasPlayFromBeginning = true
         )
+        val openDetail: () -> Unit = {
+            viewModel.resolveAndNavigate(
+                item,
+                onUnresolvable = {
+                    menuFeedback.show(
+                        text = menuContext.getString(
+                            R.string.library_no_details_page,
+                            item.title ?: "Untitled"
+                        )
+                    )
+                }
+            ) { type, imdbId ->
+                onItemClick(type, imdbId, item.posterUrl, item.backdropUrl, item.title)
+            }
+        }
         posterCardMenuActions(
             context = menuContext,
             labels = menuLabels,
@@ -351,20 +357,14 @@ fun KBFolderScreen(
             feedback = menuFeedback,
             libraryTarget = libraryTarget,
             hideTarget = hide,
-            onClick = {
-                viewModel.resolveAndNavigate(
-                    item,
-                    onUnresolvable = {
-                        menuFeedback.show(
-                            text = menuContext.getString(
-                                R.string.library_no_details_page,
-                                item.title ?: "Untitled"
-                            )
-                        )
-                    }
-                ) { type, imdbId ->
-                    onItemClick(type, imdbId, item.posterUrl, item.backdropUrl, item.title)
-                }
+            onClick = openDetail,
+            onPlayManually = {
+                ManualSourceSelection.request()
+                openDetail()
+            },
+            onPlayFromBeginning = {
+                PlayFromBeginningSelection.request()
+                openDetail()
             },
             onWatched = {
                 if (watched) viewModel.markUnwatched(item) else viewModel.markAsWatched(item)
@@ -455,32 +455,13 @@ fun KBFolderScreen(
             "movie" -> "movie"
             else -> item.type.lowercase()
         }
-        val menuIds = LibraryIds.split(item.id)
-        // Add-on items key on their own imdb id; a TMDB item checks the
-        // resolved imdb flavor first, then its own `tmdb:<n>` one - the key it
-        // has when the capped resolution pass never reached it (see
-        // [WatchedStatusKeys]) - so the toggle matches the poster's badge.
-        val menuWatched = item.id.takeIf { it.startsWith("tt") }?.let { imdbId ->
-            viewModel.watchedKey(imdbId, normalizedType) in watchedKeys
-        } ?: item.tmdbId?.let { tmdbId ->
-            val imdbId = resolvedIds["$normalizedType::$tmdbId"]
-            (imdbId != null && viewModel.watchedKey(imdbId, normalizedType) in watchedKeys) ||
-                viewModel.watchedKey(
-                    WatchedStatusKeys.tmdbKeyId(tmdbId),
-                    normalizedType
-                ) in watchedKeys
-        } ?: false
-        val menuPartiallyWatched = !menuWatched && (item.id.takeIf { it.startsWith("tt") }?.let { imdbId ->
-            viewModel.watchedKey(imdbId, normalizedType) in partialWatchedKeys
-        } ?: item.tmdbId?.let { tmdbId ->
-            val imdbId = resolvedIds["$normalizedType::$tmdbId"]
-            (imdbId != null &&
-                viewModel.watchedKey(imdbId, normalizedType) in partialWatchedKeys) ||
-                viewModel.watchedKey(
-                    WatchedStatusKeys.tmdbKeyId(tmdbId),
-                    normalizedType
-                ) in partialWatchedKeys
-        } ?: false)
+        val identity = kbFolderLibraryIdentity(item, normalizedType, resolvedIds, resolvedTmdbIds)
+        // Add-on items key on their own imdb id or the TMDB id the badge pass
+        // resolved; a TMDB item checks the resolved imdb flavor first, then its
+        // own `tmdb:<n>` one - the same keys the poster's badge reads.
+        val menuWatchKeys = kbFolderWatchedKeys(item, resolvedIds, resolvedTmdbIds)
+        val menuWatched = menuWatchKeys.any { it in watchedKeys }
+        val menuPartiallyWatched = !menuWatched && menuWatchKeys.any { it in partialWatchedKeys }
         // The card the menu was raised on, by the key it is registered under
         // (see [kbFolderCardKey]).
         val menuCardKey = kbFolderCardKey(item)
@@ -543,9 +524,8 @@ fun KBFolderScreen(
             // IMDB half, so the add reaches the trackers.
             libraryTarget = LibraryAddTarget(
                 mediaType = normalizedType,
-                imdbId = menuIds.imdbId
-                    ?: item.tmdbId?.let { resolvedIds["$normalizedType::$it"] },
-                tmdbId = menuIds.tmdbId ?: item.tmdbId,
+                imdbId = identity.first,
+                tmdbId = identity.second,
                 title = item.title ?: "Untitled",
                 year = item.year?.take(4)?.toIntOrNull(),
                 posterUrl = item.posterUrl
@@ -554,7 +534,12 @@ fun KBFolderScreen(
                 item.title ?: "Untitled",
                 item.type,
                 item.posterUrl,
-                listOf(item.id, item.tmdbId?.toString())
+                listOf(
+                    item.id,
+                    item.tmdbId?.toString(),
+                    identity.second?.toString(),
+                    identity.first
+                )
             ),
             actions = listOf(
                 PosterContextAction(
@@ -634,12 +619,16 @@ internal fun kbFolderItemMenuSpec(
     showAsGrid: Boolean,
     watched: Boolean,
     partiallyWatched: Boolean = false,
-    hasHide: Boolean = true
+    hasHide: Boolean = true,
+    hasPlayManually: Boolean = false,
+    hasPlayFromBeginning: Boolean = false
 ): PosterMenuSpec = PosterMenuSpec(
     hasLibrary = true,
     hasHide = hasHide,
     hasTaste = hasHide,
     hasGoToDetails = true,
+    hasPlayManually = hasPlayManually,
+    hasPlayFromBeginning = hasPlayFromBeginning,
     hasWatchedToggle = true,
     watched = when {
         watched -> WatchedState.FULLY
@@ -656,7 +645,7 @@ internal fun kbFolderItemMenuSpec(
 
 /** Per-card menu actions for the folder bodies, provided by KBFolderScreen. */
 internal val LocalKBFolderItemMenuActions =
-    staticCompositionLocalOf<(KBContentItem) -> List<KBCustomAction>> { { emptyList() } }
+    compositionLocalOf<(KBContentItem) -> List<KBCustomAction>> { { emptyList() } }
 
 /** The source-tab fallback requester, for a Hide that empties the last rail. */
 internal val LocalKBFolderTabFocusRequester =

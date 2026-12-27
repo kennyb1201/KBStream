@@ -44,6 +44,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.R
@@ -70,6 +72,8 @@ import com.kennyb1201.kbstream.ui.components.InfiniteScrollEffect
 import com.kennyb1201.kbstream.ui.components.InfiniteScrollGridEffect
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.KB_STATUS_ICON_EMPTY
+import com.kennyb1201.kbstream.ui.components.kbHeading
+import com.kennyb1201.kbstream.ui.components.posterCardLabel
 import com.kennyb1201.kbstream.ui.components.GlobalPosterCard
 import com.kennyb1201.kbstream.ui.components.LandscapeCard
 import com.kennyb1201.kbstream.ui.components.landscapeArtKey
@@ -202,6 +206,7 @@ private fun TabChip(
     KBCard(
         onClick = onClick,
         modifier = modifier
+            .semantics { this.selected = selected }
             .bringIntoViewRequester(anchor)
             .onFocusChanged { if (it.isFocused) scope.launch { anchor.bringIntoView() } },
         shape = KBShapePill
@@ -298,11 +303,13 @@ private fun RailTitle(
         text = parts.joinToString(" · "),
         color = KBTextHi,
         style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.padding(
-            start = FolderSafeHorizontal,
-            top = 4.dp,
-            bottom = 2.dp
-        )
+        modifier = Modifier
+            .padding(
+                start = FolderSafeHorizontal,
+                top = 4.dp,
+                bottom = 2.dp
+            )
+            .kbHeading()
     )
 }
 
@@ -350,6 +357,12 @@ private fun FolderItemCard(
     // ([ImageOverrides.tmdbIdOf] reads a bare number, and ignores an add-on id
     // it cannot bridge without a network lookup).
     val artId = item.tmdbId?.toString() ?: item.id
+    val cardLabel = posterCardLabel(
+        title = item.title,
+        year = item.year?.take(4),
+        watched = isWatched,
+        partiallyWatched = isPartiallyWatched
+    )
 
     // This card's own node, published so the screen's long-press menu can ask
     // for it by key. The map is never pruned: the entry a Hide lands on is the
@@ -411,7 +424,7 @@ private fun FolderItemCard(
                     logoOverrideId = artId,
                     artHasBakedTitle = isFanartArtworkUrl(art?.backdropUrl),
                     fallbackTitle = item.title,
-                    contentDescription = item.title,
+                    contentDescription = cardLabel,
                     isWatched = isWatched,
                     isPartiallyWatched = isPartiallyWatched,
                     onClick = onClick,
@@ -426,7 +439,7 @@ private fun FolderItemCard(
                         rawId = artId,
                         fallbackUrl = item.posterUrl
                     ),
-                    contentDescription = item.title,
+                    contentDescription = cardLabel,
                     isWatched = isWatched,
                     isPartiallyWatched = isPartiallyWatched,
                     onClick = onClick,
@@ -458,13 +471,15 @@ private fun FolderItemCard(
 private fun itemWatched(
     item: KBContentItem,
     watchedKeys: Set<String>,
-    resolvedIds: Map<String, String>
+    resolvedIds: Map<String, String>,
+    resolvedTmdbIds: Map<String, Int>
 ): Boolean {
     val normalized = normalizeItemType(item)
-    val imdbId = item.id.takeIf { it.startsWith("tt") }
-    if (imdbId != null) return "$normalized::$imdbId" in watchedKeys
+    item.id.takeIf { it.startsWith("tt") }?.let { imdbId ->
+        if ("$normalized::$imdbId" in watchedKeys) return true
+    }
 
-    val tmdbId = item.tmdbId ?: return false
+    val tmdbId = kbFolderResolvedTmdbId(item, normalized, resolvedTmdbIds) ?: return false
     resolvedIds["$normalized::$tmdbId"]?.let { resolved ->
         if ("$normalized::$resolved" in watchedKeys) return true
     }
@@ -476,13 +491,15 @@ private fun itemWatched(
 private fun itemWatchedPartially(
     item: KBContentItem,
     partialWatchedKeys: Set<String>,
-    resolvedIds: Map<String, String>
+    resolvedIds: Map<String, String>,
+    resolvedTmdbIds: Map<String, Int>
 ): Boolean {
     val normalized = normalizeItemType(item)
-    val imdbId = item.id.takeIf { it.startsWith("tt") }
-    if (imdbId != null) return "$normalized::$imdbId" in partialWatchedKeys
+    item.id.takeIf { it.startsWith("tt") }?.let { imdbId ->
+        if ("$normalized::$imdbId" in partialWatchedKeys) return true
+    }
 
-    val tmdbId = item.tmdbId ?: return false
+    val tmdbId = kbFolderResolvedTmdbId(item, normalized, resolvedTmdbIds) ?: return false
     resolvedIds["$normalized::$tmdbId"]?.let { resolved ->
         if ("$normalized::$resolved" in partialWatchedKeys) return true
     }
@@ -870,13 +887,16 @@ private fun FollowHomeLayout(
     }
 
     val landscapeArt by viewModel.landscapeArt.collectAsStateWithLifecycle()
+    val resolvedTmdbIds by viewModel.resolvedTmdbIds.collectAsStateWithLifecycle()
 
     val railCardContext = RailCardContext(
         showLandscapeCards = showLandscapeCards,
         landscapeArt = landscapeArt,
-        watchedLookup = { item -> itemWatched(item, watchedKeys, resolvedIds) },
+        watchedLookup = { item ->
+            itemWatched(item, watchedKeys, resolvedIds, resolvedTmdbIds)
+        },
         partiallyWatchedLookup = { item ->
-            itemWatchedPartially(item, partialWatchedKeys, resolvedIds)
+            itemWatchedPartially(item, partialWatchedKeys, resolvedIds, resolvedTmdbIds)
         },
         onOpenItem = onOpenItem,
         onLongPressItem = onLongPressItem,
@@ -1039,13 +1059,7 @@ private fun FollowHomeLayout(
 }
 
 private fun normalizeItemType(item: KBContentItem): String =
-    when (item.type.lowercase()) {
-        "series", "tv" -> "series"
-        "movie" -> "movie"
-        // Preserve an unknown add-on type (for example a live "channel") so
-        // it is never coerced into a movie.
-        else -> item.type.lowercase()
-    }
+    kbFolderNormalizedType(item.type)
 
 // ---------------------------------------------------------------------------
 // ROWS — plain rail list, no hero
@@ -1100,6 +1114,7 @@ private fun RowsLayout(
     // Landscape art (alternate backdrop + clearlogo) resolves exactly like
     // FOLLOW_LAYOUT while the toggle is on.
     val landscapeArt by viewModel.landscapeArt.collectAsStateWithLifecycle()
+    val resolvedTmdbIds by viewModel.resolvedTmdbIds.collectAsStateWithLifecycle()
     LaunchedEffect(showLandscapeCards, state.rails) {
         viewModel.ensureLandscapeArt(showLandscapeCards)
     }
@@ -1254,11 +1269,17 @@ private fun RowsLayout(
                                     }
                                     FolderItemCard(
                                         item = item,
-                                        isWatched = itemWatched(item, watchedKeys, resolvedIds),
+                                        isWatched = itemWatched(
+                                            item,
+                                            watchedKeys,
+                                            resolvedIds,
+                                            resolvedTmdbIds
+                                        ),
                                         isPartiallyWatched = itemWatchedPartially(
                                             item,
                                             partialWatchedKeys,
-                                            resolvedIds
+                                            resolvedIds,
+                                            resolvedTmdbIds
                                         ),
                                         showLandscapeCards = showLandscapeCards,
                                         showCaptions = true,
@@ -1346,6 +1367,7 @@ private fun GridLayout(
     entryFocusRequester: FocusRequester
 ) {
     val context = LocalContext.current
+    val resolvedTmdbIds by viewModel.resolvedTmdbIds.collectAsStateWithLifecycle()
     Column(modifier = Modifier.fillMaxSize()) {
         FolderTitleBlock(state.folder)
         SourceTabs(state, selectedSourceId, onSelectSource)
@@ -1557,19 +1579,33 @@ private fun GridLayout(
                                     }
                                 )
                         }
+                        val gridWatched = itemWatched(
+                            item,
+                            watchedKeys,
+                            resolvedIds,
+                            resolvedTmdbIds
+                        )
+                        val gridPartiallyWatched = itemWatchedPartially(
+                            item,
+                            partialWatchedKeys,
+                            resolvedIds,
+                            resolvedTmdbIds
+                        )
                         Column {
                             GlobalPosterCard(
                                 posterUrl = item.posterUrl,
                                 backdropUrl = item.backdropUrl,
-                                contentDescription = item.title,
-                                isWatched = itemWatched(item, watchedKeys, resolvedIds),
-                                isPartiallyWatched = itemWatchedPartially(
-                                    item,
-                                    partialWatchedKeys,
-                                    resolvedIds
+                                contentDescription = posterCardLabel(
+                                    title = item.title,
+                                    year = item.year?.take(4),
+                                    watched = gridWatched,
+                                    partiallyWatched = gridPartiallyWatched
                                 ),
+                                isWatched = gridWatched,
+                                isPartiallyWatched = gridPartiallyWatched,
                                 onClick = itemClick,
                                 onLongClick = itemLongClick,
+                                semanticsActions = LocalKBFolderItemMenuActions.current(item),
                                 posterWidth = FolderPosterWidth,
                                 posterHeight = FolderPosterHeight,
                                 // A folder item ships a backdrop but no logo;

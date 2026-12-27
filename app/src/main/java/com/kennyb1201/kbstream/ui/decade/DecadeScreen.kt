@@ -71,6 +71,8 @@ import com.kennyb1201.kbstream.data.tmdb.StudioSection
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.ui.components.GenreChipRow
 import com.kennyb1201.kbstream.ui.components.localizedRailTitle
+import com.kennyb1201.kbstream.ui.components.kbHeading
+import com.kennyb1201.kbstream.ui.components.posterCardLabel
 import com.kennyb1201.kbstream.ui.components.InfiniteScrollEffect
 import com.kennyb1201.kbstream.ui.components.KBRailAppendIndicator
 import com.kennyb1201.kbstream.ui.components.RailRow
@@ -1236,7 +1238,9 @@ private fun DecadeRailRow(
                 color = KBTextLo,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .kbHeading()
             )
             KBButton(
                 label = stringResource(R.string.home_see_all),
@@ -1439,8 +1443,13 @@ private fun DecadeRailRow(
                             ?.let { "${TmdbRepository.POSTER_BASE}$it" },
                         backdropUrl = studioItem.item.backdropPath
                             ?.let { "${TmdbRepository.BACKDROP_BASE}$it" },
-                        contentDescription = studioItem.item.title
-                            ?: studioItem.item.name,
+                        contentDescription = posterCardLabel(
+                            title = studioItem.item.title ?: studioItem.item.name,
+                            year = (studioItem.item.releaseDate
+                                ?: studioItem.item.firstAirDate)?.take(4),
+                            watched = watched,
+                            partiallyWatched = watchedPartially
+                        ),
                         isWatched = watched,
                         isPartiallyWatched = watchedPartially,
                         onClick = cardClick,

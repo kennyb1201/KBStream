@@ -44,8 +44,6 @@ import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.components.logoRequest
 import com.kennyb1201.kbstream.data.kb.KBContentItem
 import com.kennyb1201.kbstream.data.library.HiddenTitles
-import com.kennyb1201.kbstream.data.library.LibraryIds
-import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnFocus
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnTarget
 import com.kennyb1201.kbstream.ui.browse.kbFolderBrowseScreenKey
@@ -66,6 +64,9 @@ import com.kennyb1201.kbstream.ui.components.touch.MobileStatus
 import com.kennyb1201.kbstream.ui.components.touch.TouchGlobalPosterTile
 import com.kennyb1201.kbstream.ui.components.touch.TouchPosterCaptions
 import com.kennyb1201.kbstream.ui.components.touch.rememberTouchPosterSize
+import com.kennyb1201.kbstream.ui.components.ManualSourceSelection
+import com.kennyb1201.kbstream.ui.components.PlayFromBeginningSelection
+import com.kennyb1201.kbstream.ui.components.posterCardLabel
 import com.kennyb1201.kbstream.ui.components.touch.PosterContextMenu
 import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
 import com.kennyb1201.kbstream.ui.components.watchedMenuDescription
@@ -73,6 +74,9 @@ import com.kennyb1201.kbstream.ui.components.watchedMenuLabel
 import com.kennyb1201.kbstream.ui.kb.KBFolderViewModel
 import com.kennyb1201.kbstream.ui.kb.folderAllHidden
 import com.kennyb1201.kbstream.ui.kb.kbFolderCardKey
+import com.kennyb1201.kbstream.ui.kb.kbFolderLibraryIdentity
+import com.kennyb1201.kbstream.ui.kb.kbFolderNormalizedType
+import com.kennyb1201.kbstream.ui.kb.kbFolderWatchedKeys
 import com.kennyb1201.kbstream.ui.kb.visibleFolderRails
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBVoid
@@ -118,23 +122,9 @@ import com.kennyb1201.kbstream.ui.theme.MobileTheme
  */
 internal fun mobileKbWatchedKeys(
     item: KBContentItem,
-    resolvedIds: Map<String, String>
-): List<String> {
-    val type = when (item.type.lowercase()) {
-        "series", "tv" -> "series"
-        "movie" -> "movie"
-        else -> item.type.lowercase()
-    }
-    val ids = if (item.id.startsWith("tt")) {
-        listOf(item.id)
-    } else {
-        listOfNotNull(
-            item.tmdbId?.let { resolvedIds["$type::$it"] },
-            item.tmdbId?.let { WatchedStatusKeys.tmdbKeyId(it) }
-        )
-    }
-    return ids.distinct().map { WatchedStatusKeys.key(it, type) }
-}
+    resolvedIds: Map<String, String>,
+    resolvedTmdbIds: Map<String, Int> = emptyMap()
+): List<String> = kbFolderWatchedKeys(item, resolvedIds, resolvedTmdbIds)
 
 @Composable
 fun KBFolderScreenMobile(
@@ -151,6 +141,7 @@ fun KBFolderScreenMobile(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val resolvedIds by viewModel.resolvedIds.collectAsStateWithLifecycle()
+    val resolvedTmdbIds by viewModel.resolvedTmdbIds.collectAsStateWithLifecycle()
     val selectedSourceId by viewModel.selectedSourceId.collectAsStateWithLifecycle()
     val watchedKeys by viewModel.watchedKeys.collectAsStateWithLifecycle()
     val partialWatchedKeys by viewModel.partialWatchedKeys.collectAsStateWithLifecycle()
@@ -398,20 +389,41 @@ fun KBFolderScreenMobile(
                                     { menuTarget = item }
                                 }
                                 val tileModifier = remember { Modifier.fillMaxWidth() }
+                                val itemType = kbFolderNormalizedType(item.type)
+                                val itemIdentity = kbFolderLibraryIdentity(
+                                    item,
+                                    itemType,
+                                    resolvedIds,
+                                    resolvedTmdbIds
+                                )
+                                val itemWatchKeys = mobileKbWatchedKeys(
+                                    item,
+                                    resolvedIds,
+                                    resolvedTmdbIds
+                                )
+                                val tileWatched = itemWatchKeys.any { it in watchedKeys }
+                                val tilePartiallyWatched = !tileWatched &&
+                                    itemWatchKeys.any { it in partialWatchedKeys }
                                 val menuActions = com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions(
                                     title = item.title ?: "Untitled",
-                                    tmdbId = item.tmdbId,
+                                    imdbId = itemIdentity.first,
+                                    tmdbId = itemIdentity.second,
                                     mediaType = item.type,
                                     year = item.year?.take(4)?.toIntOrNull(),
                                     posterUrl = item.posterUrl,
-                                    watched = mobileKbWatchedKeys(item, resolvedIds).any { it in watchedKeys },
-                                    partiallyWatched = mobileKbWatchedKeys(item, resolvedIds).any { it in partialWatchedKeys },
+                                    watched = tileWatched,
+                                    partiallyWatched = tilePartiallyWatched,
                                     onClick = tileClick,
+                                    onPlayManually = {
+                                        ManualSourceSelection.request()
+                                        tileClick()
+                                    },
+                                    onPlayFromBeginning = {
+                                        PlayFromBeginningSelection.request()
+                                        tileClick()
+                                    },
                                     onWatched = {
-                                        if (
-                                            mobileKbWatchedKeys(item, resolvedIds)
-                                                .any { it in watchedKeys }
-                                        ) {
+                                        if (tileWatched) {
                                             viewModel.markUnwatched(item)
                                         } else {
                                             viewModel.markAsWatched(item)
@@ -425,14 +437,14 @@ fun KBFolderScreenMobile(
                                     backdropUrl = item.backdropUrl,
                                     artId = item.tmdbId?.toString() ?: item.id,
                                     artType = item.type,
-                                    contentDescription = item.title,
-                                    isWatched = mobileKbWatchedKeys(item, resolvedIds)
-                                        .any { it in watchedKeys },
-                                    isPartiallyWatched =
-                                        mobileKbWatchedKeys(item, resolvedIds)
-                                            .none { it in watchedKeys } &&
-                                            mobileKbWatchedKeys(item, resolvedIds)
-                                                .any { it in partialWatchedKeys },
+                                    contentDescription = posterCardLabel(
+                                        title = item.title,
+                                        year = item.year?.take(4),
+                                        watched = tileWatched,
+                                        partiallyWatched = tilePartiallyWatched
+                                    ),
+                                    isWatched = tileWatched,
+                                    isPartiallyWatched = tilePartiallyWatched,
                                     onClick = tileClick,
                                     onLongClick = tileLongClick,
                                     semanticsActions = menuActions,
@@ -519,16 +531,17 @@ fun KBFolderScreenMobile(
         }
 
         menuTarget?.let { item ->
-            val normalizedType = when (item.type.lowercase()) {
-                "series", "tv" -> "series"
-                "movie" -> "movie"
-                else -> item.type.lowercase()
-            }
-            val menuIds = LibraryIds.split(item.id)
-            val menuWatched = mobileKbWatchedKeys(item, resolvedIds)
-                .any { it in watchedKeys }
-            val menuPartiallyWatched = !menuWatched && mobileKbWatchedKeys(item, resolvedIds)
-                .any { it in partialWatchedKeys }
+            val normalizedType = kbFolderNormalizedType(item.type)
+            val identity = kbFolderLibraryIdentity(
+                item,
+                normalizedType,
+                resolvedIds,
+                resolvedTmdbIds
+            )
+            val menuWatchKeys = mobileKbWatchedKeys(item, resolvedIds, resolvedTmdbIds)
+            val menuWatched = menuWatchKeys.any { it in watchedKeys }
+            val menuPartiallyWatched = !menuWatched &&
+                menuWatchKeys.any { it in partialWatchedKeys }
             val watchedActions = if (menuPartiallyWatched) {
                 listOf(
                     PosterContextAction(
@@ -583,9 +596,8 @@ fun KBFolderScreenMobile(
                 title = item.title ?: "Untitled",
                 libraryTarget = LibraryAddTarget(
                     mediaType = normalizedType,
-                    imdbId = menuIds.imdbId
-                        ?: item.tmdbId?.let { resolvedIds["$normalizedType::$it"] },
-                    tmdbId = menuIds.tmdbId ?: item.tmdbId,
+                    imdbId = identity.first,
+                    tmdbId = identity.second,
                     title = item.title ?: "Untitled",
                     year = item.year?.take(4)?.toIntOrNull(),
                     posterUrl = item.posterUrl
@@ -594,7 +606,12 @@ fun KBFolderScreenMobile(
                     item.title ?: "Untitled",
                     item.type,
                     item.posterUrl,
-                    listOf(item.id, item.tmdbId?.toString())
+                    listOf(
+                        item.id,
+                        item.tmdbId?.toString(),
+                        identity.second?.toString(),
+                        identity.first
+                    )
                 ),
                 actions = listOf(
                     PosterContextAction(

@@ -56,6 +56,8 @@ import com.kennyb1201.kbstream.ui.collection.sortCollectionParts
 import com.kennyb1201.kbstream.ui.components.ART_TYPE_COLLECTION
 import com.kennyb1201.kbstream.ui.components.BrandMarkImage
 import com.kennyb1201.kbstream.ui.components.GlobalPosterCard
+import com.kennyb1201.kbstream.ui.components.kbHeading
+import com.kennyb1201.kbstream.ui.components.posterCardLabel
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
 import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
@@ -640,7 +642,8 @@ private fun CollectionHeaderMobile(
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.kbHeading()
                     )
                 }
                 partCount?.let { count ->
@@ -707,7 +710,12 @@ private fun CollectionPartTile(
         Box {
             TouchGlobalPosterTile(
                 posterUrl = part.posterPath?.let { "${TmdbRepository.POSTER_BASE}$it" },
-                contentDescription = part.title ?: part.name ?: "Collection movie",
+                contentDescription = posterCardLabel(
+                    title = part.title ?: part.name ?: "Collection movie",
+                    year = part.releaseDate?.take(4),
+                    watched = isWatched,
+                    partiallyWatched = isPartiallyWatched
+                ),
                 isWatched = isWatched,
                 isPartiallyWatched = isPartiallyWatched,
                 onClick = onClick,

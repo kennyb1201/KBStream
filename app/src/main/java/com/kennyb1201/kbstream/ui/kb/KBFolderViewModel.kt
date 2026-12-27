@@ -132,6 +132,9 @@ class KBFolderViewModel @Inject constructor(
      */
     private val _resolvedTmdbIds = MutableStateFlow<Map<String, Int>>(emptyMap())
 
+    /** Published resolved raw-id -> TMDB id map, for badge and menu lookups. */
+    val resolvedTmdbIds: StateFlow<Map<String, Int>> = _resolvedTmdbIds.asStateFlow()
+
     // Reactive watched keys. TMDB items resolve through _resolvedIds; Stremio
     // addon items key directly when they carry an imdb id ("tt…"), and through
     // _resolvedTmdbIds when their raw id names a TMDB id some other way (F1).
@@ -942,15 +945,25 @@ class KBFolderViewModel @Inject constructor(
         // first screen included. The plan says which raw ids name a TMDB id
         // directly (no network), which need one `/find`, and which `tt` ids can
         // be warmed as they are.
+        val addonCandidates = items.mapNotNull { item ->
+            val normalized = normalizeType(item.type) ?: return@mapNotNull null
+            // A TMDB item already carries its id; only addon items need this.
+            if (item.tmdbId != null) return@mapNotNull null
+            KBBadgeCandidate(rawId = item.id, mediaType = normalized)
+        }
         val badgePass = planKbBadgePass(
-            candidates = items.mapNotNull { item ->
-                val normalized = normalizeType(item.type) ?: return@mapNotNull null
-                // A TMDB item already carries its id; only addon items need this.
-                if (item.tmdbId != null) return@mapNotNull null
-                KBBadgeCandidate(rawId = item.id, mediaType = normalized)
-            },
+            candidates = addonCandidates,
             limit = KB_BADGE_TARGET_LIMIT
         )
+        // Continuation past the per-pass cap: every later chunk is planned
+        // and resolved too, so a rail with >300 add-on titles still badges.
+        val continuationTargets = addonCandidates
+            .drop(KB_BADGE_TARGET_LIMIT)
+            .chunked(KB_BADGE_TARGET_LIMIT)
+            .flatMap { chunk ->
+                planKbBadgePass(candidates = chunk, limit = KB_BADGE_TARGET_LIMIT).targets
+            }
+            .distinctBy { it.itemKey }
 
         // F1.3: the `tt` ids an addon item already carries, warmed for Branch A.
         // `isWatchedCached` is flavor-blind (key "type::id"), so this is only a
@@ -980,6 +993,21 @@ class KBFolderViewModel @Inject constructor(
             _resolvedTmdbIds.value = _resolvedTmdbIds.value + addonTmdbIds
         }
 
+        if (continuationTargets.isNotEmpty()) {
+            val continuationTmdbIds = resolveAddonTmdbIds(continuationTargets)
+            if (continuationTmdbIds.isNotEmpty()) {
+                watchedStatusRepository.preload(
+                    continuationTargets.mapNotNull { target ->
+                        continuationTmdbIds[target.itemKey]?.let { tmdbId ->
+                            WatchedStatusKeys.tmdbKeyId(tmdbId) to target.mediaType
+                        }
+                    }
+                    .distinct()
+                )
+                _resolvedTmdbIds.value = _resolvedTmdbIds.value + continuationTmdbIds
+            }
+        }
+
         val resolvedTmdbIds = _resolvedTmdbIds.value
 
         // The badge preload first, and UNCAPPED: every item's own `tmdb:<n>`
@@ -1001,7 +1029,7 @@ class KBFolderViewModel @Inject constructor(
                 .distinct()
         )
 
-        val targets = items
+        val allTargets = items
             .mapNotNull { item ->
                 val normalized = normalizeType(item.type) ?: return@mapNotNull null
                 val tmdbId = item.tmdbId
@@ -1010,51 +1038,60 @@ class KBFolderViewModel @Inject constructor(
                 lookupKey(tmdbId, normalized) to normalized
             }
             .distinctBy { it.first }
-            .take(300)
+        val targets = allTargets.take(300)
 
-        if (targets.isEmpty()) return
+        if (allTargets.isEmpty()) return
 
-        val alreadyResolved = _resolvedIds.value
-        val missing = targets.filterNot { alreadyResolved.containsKey(it.first) }
-        if (missing.isEmpty()) return
+        // The first batch keeps the 300-ID guard; later batches continue the
+        // pass so titles past the old cap still resolve their IMDb keys.
+        val batches = if (allTargets.size <= 300) {
+            listOf(targets)
+        } else {
+            listOf(targets) + allTargets.drop(300).chunked(300)
+        }
+        for (batch in batches) {
+            val alreadyResolved = _resolvedIds.value
+            val missing = batch.filterNot { alreadyResolved.containsKey(it.first) }
+            if (missing.isEmpty()) continue
 
-        try {
-            val resolvedPairs = supervisorScope {
-                missing.map { (key, normalizedType) ->
-                    async {
-                        val tmdbId = key.substringAfter("::").toIntOrNull()
-                        val imdbId = tmdbId?.let {
-                            runCatchingCancellable {
-                                imdbResolveSemaphore.withPermit {
-                                    tmdbRepository.resolveImdbId(it, normalizedType)
-                                }
-                            }.getOrNull()
+            try {
+                val resolvedPairs = supervisorScope {
+                    missing.map { (key, normalizedType) ->
+                        async {
+                            val tmdbId = key.substringAfter("::").toIntOrNull()
+                            val imdbId = tmdbId?.let {
+                                runCatchingCancellable {
+                                    imdbResolveSemaphore.withPermit {
+                                        tmdbRepository.resolveImdbId(it, normalizedType)
+                                    }
+                                }.getOrNull()
+                            }
+                            key to imdbId
                         }
-                        key to imdbId
-                    }
-                }.map { it.await() }
-            }.filter { (_, imdbId) -> !imdbId.isNullOrBlank() }
+                    }.map { it.await() }
+                }.filter { (_, imdbId) -> !imdbId.isNullOrBlank() }
 
-            if (resolvedPairs.isEmpty()) return
+                if (resolvedPairs.isEmpty()) continue
 
-            val resolved = resolvedPairs.mapNotNull { (key, imdbId) ->
-                imdbId?.let { key to it }
-            }.toMap()
+                val resolved = resolvedPairs.mapNotNull { (key, imdbId) ->
+                    imdbId?.let { key to it }
+                }.toMap()
 
-            _resolvedIds.value = alreadyResolved + resolved
+                _resolvedIds.value = alreadyResolved + resolved
 
-            watchedStatusRepository.preload(
-                resolvedPairs.mapNotNull { (key, imdbId) ->
-                    val type = missing.firstOrNull { it.first == key }?.second
-                    if (imdbId != null && type != null) imdbId to type else null
-                }.distinct()
-            )
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            // Cancellation is not a failure: rethrow so the scope that was
-            // canceled stops here instead of logging it as one.
-            throw e
-        } catch (e: Exception) {
-            Log.e("KB_FOLDER_VM", "resolveAndPreload failed: ${e.message}", e)
+                watchedStatusRepository.preload(
+                    resolvedPairs.mapNotNull { (key, imdbId) ->
+                        val type = missing.firstOrNull { it.first == key }?.second
+                        if (imdbId != null && type != null) imdbId to type else null
+                    }.distinct()
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // Cancellation is not a failure: rethrow so the scope that was
+                // canceled stops here instead of logging it as one.
+                throw e
+            } catch (e: Exception) {
+                Log.e("KB_FOLDER_VM", "resolveAndPreload failed: ${e.message}", e)
+            }
         }
     }
 

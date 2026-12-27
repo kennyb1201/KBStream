@@ -56,6 +56,9 @@ import com.kennyb1201.kbstream.ui.components.landscapeTileWidth
 import com.kennyb1201.kbstream.ui.components.rememberHomeLandscape
 import com.kennyb1201.kbstream.ui.components.touch.PosterContextMenu
 import com.kennyb1201.kbstream.ui.components.touch.TouchGlobalPosterTile
+import com.kennyb1201.kbstream.ui.components.ManualSourceSelection
+import com.kennyb1201.kbstream.ui.components.PlayFromBeginningSelection
+import com.kennyb1201.kbstream.ui.components.posterCardLabel
 import com.kennyb1201.kbstream.ui.components.touch.TouchPosterCaptions
 import com.kennyb1201.kbstream.ui.components.LandscapeArtRequest
 import com.kennyb1201.kbstream.ui.components.PrefetchLandscapeAhead
@@ -780,15 +783,25 @@ private fun CatalogTile(
     onMarkWatched: (() -> Unit)? = null,
     onMarkUnwatched: (() -> Unit)? = null
 ) {
+    val metaIds = LibraryIds.split(meta.id)
     val menuActions = com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions(
         title = meta.name,
-        tmdbId = meta.id.toIntOrNull(),
+        imdbId = metaIds.imdbId,
+        tmdbId = metaIds.tmdbId,
         mediaType = meta.type,
         year = meta.releaseInfo?.take(4)?.toIntOrNull(),
         posterUrl = meta.poster,
         watched = isWatched,
         partiallyWatched = isPartiallyWatched,
         onClick = onClick,
+        onPlayManually = {
+            ManualSourceSelection.request()
+            onClick()
+        },
+        onPlayFromBeginning = {
+            PlayFromBeginningSelection.request()
+            onClick()
+        },
         onMarkWatched = onMarkWatched,
         onMarkUnwatched = onMarkUnwatched
     )
@@ -801,7 +814,12 @@ private fun CatalogTile(
         // so the grid cannot disagree with the row it was opened from.
         TouchGlobalPosterTile(
             posterUrl = meta.poster,
-            contentDescription = meta.name,
+            contentDescription = posterCardLabel(
+                title = meta.name,
+                year = meta.releaseInfo?.take(4),
+                watched = isWatched,
+                partiallyWatched = isPartiallyWatched
+            ),
             isWatched = isWatched,
             isPartiallyWatched = isPartiallyWatched,
             onClick = onClick,

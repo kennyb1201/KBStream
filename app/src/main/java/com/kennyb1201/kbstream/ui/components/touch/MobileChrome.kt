@@ -11,9 +11,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -31,6 +35,7 @@ import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
+import kotlinx.coroutines.android.awaitFrame
 
 /**
  * The phone's spacing scale.
@@ -179,6 +184,25 @@ fun MobileStatus(
     centeredVertically: Boolean = false
 ) {
     val plateShape = if (message.length > 32) KBShapePanel else KBShapePill
+    val actionRequester = remember { FocusRequester() }
+    val action = actionLabel
+    val callback = onAction
+    val hasAction = action != null && callback != null
+    // A state that replaces the page must land focus on its recovery action:
+    // with nothing focused, TalkBack and a remote's OK go nowhere. Keyed on
+    // whether the action exists, not on the lambdas, so a recomposition never
+    // yanks focus back once the viewer has moved on.
+    LaunchedEffect(hasAction) {
+        if (!hasAction) return@LaunchedEffect
+        var focused = false
+        var attempts = 0
+        while (!focused && attempts < 12) {
+            awaitFrame()
+            focused = runCatching { actionRequester.requestFocus() }
+                .getOrDefault(false)
+            attempts++
+        }
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -211,8 +235,12 @@ fun MobileStatus(
                 .border(1.dp, KBTextLo.copy(alpha = 0.18f), plateShape)
                 .padding(horizontal = 18.dp, vertical = 12.dp)
         )
-        if (actionLabel != null && onAction != null) {
-            KBButton(label = actionLabel, onClick = onAction)
+        if (action != null && callback != null) {
+            KBButton(
+                label = action,
+                onClick = callback,
+                modifier = Modifier.focusRequester(actionRequester)
+            )
         }
     }
 }

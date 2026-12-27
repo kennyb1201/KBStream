@@ -47,6 +47,9 @@ import com.kennyb1201.kbstream.data.addon.MetaPreview
 import com.kennyb1201.kbstream.ui.browse.landFocusOn
 import androidx.compose.animation.core.tween
 import com.kennyb1201.kbstream.ui.components.GlobalPosterCard
+import com.kennyb1201.kbstream.ui.components.ManualSourceSelection
+import com.kennyb1201.kbstream.ui.components.PlayFromBeginningSelection
+import com.kennyb1201.kbstream.ui.components.posterCardLabel
 import com.kennyb1201.kbstream.ui.components.LandscapeArtRequest
 import com.kennyb1201.kbstream.ui.components.PrefetchLandscapeAhead
 import com.kennyb1201.kbstream.ui.components.WarmGridAhead
@@ -710,28 +713,39 @@ fun CatalogGridScreen(
                         ) {
                             val isWatched = viewModel.watchedKey(meta.id, meta.type) in watchedKeys
                             val isPartial = viewModel.watchedKey(meta.id, meta.type) in partialWatchedKeys
+                            val metaIds = LibraryIds.split(meta.id)
                             val menuActions = com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions(
                                 title = meta.name,
-                                tmdbId = meta.id.toIntOrNull(),
+                                imdbId = metaIds.imdbId,
+                                tmdbId = metaIds.tmdbId,
                                 mediaType = meta.type,
                                 year = meta.releaseInfo?.take(4)?.toIntOrNull(),
                                 posterUrl = meta.poster,
                                 watched = isWatched,
                                 partiallyWatched = isPartial,
                                 onClick = tileClick,
+                                onPlayManually = {
+                                    ManualSourceSelection.request()
+                                    tileClick()
+                                },
+                                onPlayFromBeginning = {
+                                    PlayFromBeginningSelection.request()
+                                    tileClick()
+                                },
                                 onMarkWatched = { viewModel.markAsWatched(meta) },
                                 onMarkUnwatched = { viewModel.markUnwatched(meta) }
                             )
                             GlobalPosterCard(
                                 posterUrl = meta.poster,
                                 backdropUrl = meta.background,
-                                contentDescription = meta.name,
-                                isWatched =
-                                    viewModel.watchedKey(meta.id, meta.type) in
-                                        watchedKeys,
-                                isPartiallyWatched =
-                                    viewModel.watchedKey(meta.id, meta.type) in
-                                        partialWatchedKeys,
+                                contentDescription = posterCardLabel(
+                                    title = meta.name,
+                                    year = meta.releaseInfo?.take(4),
+                                    watched = isWatched,
+                                    partiallyWatched = isPartial
+                                ),
+                                isWatched = isWatched,
+                                isPartiallyWatched = isPartial,
                                 // Stable per-tile handlers (perf spec
                                 // 2026-11-22, item 4 remainder): the grid used
                                 // to hand every tile a fresh click, so no tile

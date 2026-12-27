@@ -58,6 +58,9 @@ import com.kennyb1201.kbstream.ui.browse.revealBrowseReturnRail
 import com.kennyb1201.kbstream.ui.browse.withoutWatched
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
 import com.kennyb1201.kbstream.ui.components.localizedRailTitle
+import com.kennyb1201.kbstream.ui.components.kbHeading
+import com.kennyb1201.kbstream.ui.components.posterCardLabel
+import com.kennyb1201.kbstream.ui.components.touch.MobileStatus
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
 import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
 import com.kennyb1201.kbstream.ui.components.trailerMenuAction
@@ -666,7 +669,9 @@ internal fun SectionsBrowseMobile(
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .kbHeading()
                     )
                     KBButton(
                         label = stringResource(R.string.action_close),
@@ -1003,7 +1008,9 @@ private fun BrowseRailTitle(title: String, loadingMore: Boolean, onSeeAll: () ->
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier
+                .weight(1f)
+                .kbHeading()
         )
         if (loadingMore) {
             Text(
@@ -1055,7 +1062,12 @@ private fun BrowseTile(
                 ?.let { "${TmdbRepository.POSTER_BASE}$it" },
             backdropUrl = item.item.backdropPath
                 ?.let { "${TmdbRepository.BACKDROP_BASE}$it" },
-            contentDescription = item.item.title ?: item.item.name,
+            contentDescription = posterCardLabel(
+                title = item.item.title ?: item.item.name,
+                year = (item.item.releaseDate ?: item.item.firstAirDate)?.take(4),
+                watched = isWatched,
+                partiallyWatched = isPartiallyWatched
+            ),
             isWatched = isWatched,
             isPartiallyWatched = isPartiallyWatched,
             onClick = onClick,
@@ -1082,20 +1094,12 @@ private fun BrowseStatus(
     action: String? = null,
     onAction: (() -> Unit)? = null
 ) {
-    Column(
+    MobileStatus(
+        message = message,
+        actionLabel = action,
+        onAction = onAction,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Text(
-            text = message,
-            color = KBTextLo,
-            style = MaterialTheme.typography.bodyMedium
-        )
-        if (action != null && onAction != null) {
-            KBButton(label = action, onClick = onAction)
-        }
-    }
+            .padding(vertical = 18.dp)
+    )
 }

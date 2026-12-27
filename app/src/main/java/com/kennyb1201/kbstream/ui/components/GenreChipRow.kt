@@ -21,6 +21,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
@@ -189,7 +191,9 @@ private fun DiscoverFilterChip(
                 elevation = KBFocusGlowSmall
             )
         ),
-        modifier = Modifier.onFocusChanged { focused = it.isFocused }
+        modifier = Modifier
+            .semantics { this.selected = selected }
+            .onFocusChanged { focused = it.isFocused }
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
