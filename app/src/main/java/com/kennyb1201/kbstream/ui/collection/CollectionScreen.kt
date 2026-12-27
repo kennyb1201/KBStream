@@ -156,8 +156,7 @@ fun CollectionScreen(
     val context = LocalContext.current
     // Kids/digital removed every part while the raw collection has some: the
     // adult franchise header must obey the same gates as its rails (F3).
-    val filteredEmpty = collectionRaw != null &&
-        collectionRaw.parts.isEmpty() &&
+    val filteredEmpty = collectionRaw?.parts?.isEmpty() == true &&
         (collectionTotal ?: 0) > 0
     // Two passes, in this order: hidden films first, then the UNWATCHED chip.
     // Kept apart because F5 has to know WHICH filter emptied the list - a

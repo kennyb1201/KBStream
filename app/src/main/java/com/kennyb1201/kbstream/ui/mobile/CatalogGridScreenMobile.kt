@@ -167,6 +167,7 @@ fun CatalogGridScreenMobile(
                 }
             }
         }?.collectAsLazyPagingItems()
+        val lazyItems = items
 
         val watchedKeys by viewModel.watchedKeys.collectAsStateWithLifecycle()
         val partialWatchedKeys by viewModel.partialWatchedKeys.collectAsStateWithLifecycle()
@@ -243,7 +244,6 @@ fun CatalogGridScreenMobile(
         }
 
         val openHeader = header
-        val lazyItems = items
 
         // Hoisted above the loading branch so the scroll position belongs to the
         // screen rather than to the first frame that had content - and `key`

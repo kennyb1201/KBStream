@@ -134,8 +134,7 @@ fun CollectionScreenMobile(
     // describes is unhiding every title.
     val context = LocalContext.current
     val overridePaths = rememberImageOverridePaths()
-    val filteredEmpty = collectionRaw != null &&
-        collectionRaw.parts.isEmpty() &&
+    val filteredEmpty = collectionRaw?.parts?.isEmpty() == true &&
         (collectionTotal ?: 0) > 0
 
     // Two passes, in this order: hidden films first, then the UNWATCHED chip.
