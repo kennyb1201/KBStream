@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +44,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -89,6 +94,9 @@ import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.MobileFilterChip
 import com.kennyb1201.kbstream.ui.components.touch.PosterContextMenu
 import com.kennyb1201.kbstream.ui.components.touch.KBCard
+import com.kennyb1201.kbstream.ui.streams.PickerReturnState
+import com.kennyb1201.kbstream.ui.streams.SourcePickerFocusRules
+import com.kennyb1201.kbstream.ui.streams.SourcePickerReturnMemory
 import com.kennyb1201.kbstream.ui.streams.StreamItemKeys
 import com.kennyb1201.kbstream.ui.streams.StreamsViewModel
 import com.kennyb1201.kbstream.ui.home.failedAddonsMessage
@@ -196,6 +204,7 @@ fun StreamsScreenMobile(
         val activeProfile by com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile
             .collectAsStateWithLifecycle()
         val kidsProfile = activeProfile?.kidsMaxAge != null
+        val pickerProfileId = activeProfile?.id
         val addonTabFallback = stringResource(R.string.player_current_source)
         val context = LocalContext.current
         val kbResources = androidx.compose.ui.platform.LocalResources.current
@@ -470,6 +479,14 @@ fun StreamsScreenMobile(
         // index then pointed at a DIFFERENT add-on's streams, or fell out of
         // range (all streams shown with no chip selected).
         var selectedAddonName by remember(loadedKey) { mutableStateOf<String?>(null) }
+        // SourcePicker Batch G2: the remembered place (tab, scroll, row) is
+        // consumed once on re-entry and restored below; profile-stamped.
+        val pickerReturnTarget = remember(pickerProfileId, contentType, streamId, season, episode) {
+            SourcePickerReturnMemory.key(pickerProfileId, contentType, streamId, season, episode)
+        }
+        var pendingReturn by remember(loadedKey, pickerProfileId) {
+            mutableStateOf(SourcePickerReturnMemory.consume(pickerReturnTarget))
+        }
         val selectedAddonIndex = selectedAddonName
             ?.let { name -> addonGroups.indexOfFirst { it.addonName == name } }
             ?: -1
@@ -480,7 +497,19 @@ fun StreamsScreenMobile(
                 selectedAddonName = null
             }
         }
+        LaunchedEffect(addonGroups, pendingReturn) {
+            val restore = pendingReturn ?: return@LaunchedEffect
+            val wanted = restore.selectedAddonName ?: return@LaunchedEffect
+            if (addonGroups.any { it.addonName == wanted } && selectedAddonName != wanted) {
+                selectedAddonName = wanted
+            }
+        }
         var filterState by remember(loadedKey) { mutableStateOf(SourcePickerFilterState()) }
+        var focusedRowKey by remember(loadedKey, pickerProfileId) { mutableStateOf<String?>(null) }
+        var filterFocusAnchor by remember(loadedKey, pickerProfileId) { mutableStateOf<String?>(null) }
+        var priorVisibleKeys by remember(loadedKey, pickerProfileId) {
+            mutableStateOf<List<String>>(emptyList())
+        }
         val preferredLanguage = remember(context) {
             com.kennyb1201.kbstream.data.settings.AppLanguage.preferredContentLanguage(context)
         }
@@ -562,7 +591,65 @@ fun StreamsScreenMobile(
             fallbackUrl = backdropUrl
         )
 
-        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        // SourcePicker Batch G2/G3: list state is per-tab (a tab change starts a
+        // fresh state at the top) and rows are keyed, so arrivals insert around
+        // the thumb without shifting the visible row. The absolute index of row
+        // 0 in the single LazyColumn (header + failures + controls + tab sum +
+        // filters + cloud offer) converts a stream key to a scroll target.
+        val listState = remember(loadedKey, selectedAddonName) { LazyListState() }
+        val phoneTabSum = addonGroups.sumOf { it.streams.size }
+        val streamItemOffset = 1 +
+            (if (addonFailures.isNotEmpty()) 1 else 0) +
+            1 +
+            (if (addonGroups.size > 1 && phoneTabSum > streams.size) 1 else 0) +
+            1 +
+            (if (cloudOffer) 1 else 0)
+        LaunchedEffect(selectedAddonName, loadedKey, pendingReturn, visibleStreams.isNotEmpty()) {
+            val restore = pendingReturn ?: return@LaunchedEffect
+            val wantedTab = restore.selectedAddonName
+            if (wantedTab != null) {
+                val hasGroup = addonGroups.any { it.addonName == wantedTab }
+                if (hasGroup && selectedAddonName != wantedTab) return@LaunchedEffect
+                if (!hasGroup && isLoading) return@LaunchedEffect
+            }
+            if (visibleStreams.isEmpty()) {
+                if (!isLoading) pendingReturn = null
+                return@LaunchedEffect
+            }
+            val rowIndex = restore.focusedRowKey
+                ?.let { key -> streamKeys.indexOf(key) }
+                ?.takeIf { it >= 0 }
+            val target = if (rowIndex != null) {
+                streamItemOffset + rowIndex
+            } else {
+                restore.scrollIndex.coerceAtLeast(0)
+            }
+            listState.scrollToItem(target, restore.scrollOffset.coerceAtLeast(0))
+            pendingReturn = null
+        }
+        // A filter press records the row the viewer was on; if the filter
+        // removes it, the list scrolls to the named neighbour instead of
+        // stranding the viewport.
+        LaunchedEffect(streamKeys, filterFocusAnchor) {
+            val anchor = filterFocusAnchor
+            if (anchor != null) {
+                if (anchor in streamKeys) {
+                    filterFocusAnchor = null
+                } else if (streamKeys.isNotEmpty()) {
+                    SourcePickerFocusRules.neighbourKey(priorVisibleKeys, anchor, streamKeys)
+                        ?.let { neighbour ->
+                            val index = streamKeys.indexOf(neighbour)
+                            if (index >= 0) {
+                                resolveScope.launch {
+                                    listState.scrollToItem(streamItemOffset + index)
+                                }
+                            }
+                        }
+                    filterFocusAnchor = null
+                }
+            }
+            priorVisibleKeys = streamKeys
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -591,7 +678,9 @@ fun StreamsScreenMobile(
             if (addonFailures.isNotEmpty()) {
                 item(key = "addon-failures") {
                     Column(
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
+                        modifier = Modifier
+                            .padding(start = 16.dp, end = 16.dp, top = 4.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
@@ -681,7 +770,6 @@ fun StreamsScreenMobile(
 
             // SourcePicker Batch F3: explain when multi-attribution rows put the
             // tab sum above All's row count. Batch H copy debt.
-            val phoneTabSum = addonGroups.sumOf { it.streams.size }
             if (addonGroups.size > 1 && phoneTabSum > streams.size) {
                 item(key = "tab-sum") {
                     Text(
@@ -695,7 +783,12 @@ fun StreamsScreenMobile(
             item(key = "stream-filters") {
                 MobileStreamFilterBar(
                     state = filterState,
-                    onStateChange = { next -> filterState = next },
+                    onStateChange = { next ->
+                        if (next != filterState) {
+                            filterFocusAnchor = focusedRowKey ?: filterFocusAnchor
+                        }
+                        filterState = next
+                    },
                     preferredLanguage = preferredLanguage,
                     cachedOnlySetting = cachedOnlySetting,
                     shown = visibleStreams.size,
@@ -790,7 +883,8 @@ fun StreamsScreenMobile(
                     itemsIndexed(
                         items = visibleStreams,
                         key = { index, _ -> streamKeys[index] }
-                    ) { _, stream ->
+                    ) { index, stream ->
+                        val rowKey = streamKeys[index]
                         // The id the player will carry as `parent_id` for this
                         // title, so a download made here lands on the same
                         // watch-history row a streamed play does. Published by
@@ -917,6 +1011,18 @@ fun StreamsScreenMobile(
                             // tap and with nothing else: an auto-play start
                             // carries no tab (see autoplayStart).
                             onClick = {
+                                // SourcePicker Batch G2: remember the tab, scroll
+                                // and row so Back restores them.
+                                focusedRowKey = rowKey
+                                SourcePickerReturnMemory.save(
+                                    pickerReturnTarget,
+                                    PickerReturnState(
+                                        selectedAddonName = selectedAddonName,
+                                        scrollIndex = listState.firstVisibleItemIndex,
+                                        scrollOffset = listState.firstVisibleItemScrollOffset,
+                                        focusedRowKey = rowKey
+                                    )
+                                )
                                 selectSource(
                                     stream,
                                     streams,
@@ -932,11 +1038,13 @@ fun StreamsScreenMobile(
                     if (isLoading) {
                         item(key = "loading-more") {
                             Row(
-                                modifier = Modifier.padding(
-                                    start = 16.dp,
-                                    end = 16.dp,
-                                    top = 8.dp
-                                ),
+                                modifier = Modifier
+                                    .padding(
+                                        start = 16.dp,
+                                        end = 16.dp,
+                                        top = 8.dp
+                                    )
+                                    .semantics { liveRegion = LiveRegionMode.Polite },
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -1152,7 +1260,8 @@ private fun MobileStreamsHeader(
             if (backdropRequest != null) {
                 AsyncImage(
                     model = backdropRequest,
-                    contentDescription = displayName,
+                    // Decorative: the title is spoken once by the logo/title line.
+                    contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -1182,6 +1291,7 @@ private fun MobileStreamsHeader(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp)
+                            .semantics { heading() }
                     )
                 } else {
                     Text(
@@ -1191,7 +1301,8 @@ private fun MobileStreamsHeader(
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleLarge,
                         maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.semantics { heading() }
                     )
                 }
             }
@@ -1227,6 +1338,7 @@ private fun MobileStreamsHeader(
                     modifier = Modifier
                         .background(KBSurface, KBShapeSmall)
                         .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite }
                 )
             }
 
@@ -1240,7 +1352,8 @@ private fun MobileStreamsHeader(
                     ).joinToString(" · ")
                 },
                 color = KBTextLo,
-                style = MaterialTheme.typography.bodySmall
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
             )
         }
     }
@@ -1569,7 +1682,8 @@ private fun MobileStreamsHeroState(title: String, message: String, loading: Bool
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 28.dp),
+            .padding(horizontal = 16.dp, vertical = 28.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -1589,7 +1703,8 @@ private fun MobileStreamsHeroState(title: String, message: String, loading: Bool
                 text = title,
                 color = KBAccent,
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.semantics { heading() }
             )
             Text(
                 text = message,

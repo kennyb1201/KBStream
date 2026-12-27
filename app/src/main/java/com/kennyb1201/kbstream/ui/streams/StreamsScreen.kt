@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,6 +34,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -60,7 +64,16 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -100,8 +113,18 @@ import com.kennyb1201.kbstream.ui.player.addonsFor
 import com.kennyb1201.kbstream.data.images.ImageOverrides
 import com.kennyb1201.kbstream.data.player.PlayerEngine
 import com.kennyb1201.kbstream.data.player.episodeMatchContext
+import com.kennyb1201.kbstream.ui.components.GlideRowRegistry
 import com.kennyb1201.kbstream.ui.components.KBButton
 import com.kennyb1201.kbstream.ui.components.KBCard
+import com.kennyb1201.kbstream.ui.components.KBSpinner
+import com.kennyb1201.kbstream.ui.components.LocalGlideActive
+import com.kennyb1201.kbstream.ui.components.LocalGlideRowRegistry
+import com.kennyb1201.kbstream.ui.browse.landFocusOn
+import com.kennyb1201.kbstream.ui.browse.rememberFocusHandBack
+import com.kennyb1201.kbstream.ui.home.GlideAxis
+import com.kennyb1201.kbstream.ui.home.rememberHoldToGlide
+import com.kennyb1201.kbstream.ui.settings.rememberProfileRowKey
+import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
 import com.kennyb1201.kbstream.ui.mobile.StreamsScreenMobile
 import com.kennyb1201.kbstream.ui.components.ManualSourceSelection
 import com.kennyb1201.kbstream.ui.components.StreamBadgeRow
@@ -118,10 +141,12 @@ import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
+import com.kennyb1201.kbstream.ui.theme.KBFocusChip
 import com.kennyb1201.kbstream.ui.theme.KBFocusChipInset
 import com.kennyb1201.kbstream.ui.home.failedAddonsMessage
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBShapePanel
+import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.launch
 
@@ -232,6 +257,7 @@ fun StreamsScreen(
     val activeProfile by com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile
         .collectAsStateWithLifecycle()
     val kidsProfile = activeProfile?.kidsMaxAge != null
+    val pickerProfileId = activeProfile?.id
     val addonTabFallback = stringResource(R.string.player_current_source)
 
     // Warm the sockets Play is about to need, while the list is on screen
@@ -618,6 +644,15 @@ fun StreamsScreen(
     // name that is gone falls back to All. The phone picker carries this same
     // rule; the TV one had never got it.
     var selectedAddonName by remember(loadedKey) { mutableStateOf<String?>(null) }
+    // SourcePicker Batch G2: Back from the player restores the picker place the
+    // viewer left (tab, scroll, focused row). Written on a manual row press and
+    // consumed once on re-entry, keyed by profile so a switch cannot leak place.
+    val pickerReturnTarget = remember(pickerProfileId, contentType, streamId, season, episode) {
+        SourcePickerReturnMemory.key(pickerProfileId, contentType, streamId, season, episode)
+    }
+    var pendingReturn by remember(loadedKey, pickerProfileId) {
+        mutableStateOf(SourcePickerReturnMemory.consume(pickerReturnTarget))
+    }
     val selectedAddonTab = selectedAddonName
         ?.let { name -> addonGroups.indexOfFirst { it.addonName == name } }
         ?: ALL_ADDONS_TAB
@@ -626,6 +661,15 @@ fun StreamsScreen(
     LaunchedEffect(addonGroups, selectedAddonName) {
         if (selectedAddonName != null && addonGroups.none { it.addonName == selectedAddonName }) {
             selectedAddonName = null
+        }
+    }
+    // The remembered tab is applied once its group is present; if the add-on is
+    // gone the restore falls back to All honestly.
+    LaunchedEffect(addonGroups, pendingReturn) {
+        val restore = pendingReturn ?: return@LaunchedEffect
+        val wanted = restore.selectedAddonName ?: return@LaunchedEffect
+        if (addonGroups.any { it.addonName == wanted } && selectedAddonName != wanted) {
+            selectedAddonName = wanted
         }
     }
     var filterState by remember(loadedKey) { mutableStateOf(SourcePickerFilterState()) }
@@ -718,6 +762,28 @@ fun StreamsScreen(
     LaunchedEffect(selectedAddonTab, loadedKey) {
         streamListState.scrollToItem(0)
     }
+    // SourcePicker Batch G2: pending restore is applied after the pinned reset
+    // above once rows exist, and only once. A remembered row key hands focus to
+    // the exact row; a stale key falls back to the nearest surviving row.
+    var restoreFocusKey by remember(loadedKey, pickerProfileId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(selectedAddonTab, loadedKey, pendingReturn, visibleStreams.isNotEmpty()) {
+        val restore = pendingReturn ?: return@LaunchedEffect
+        val wantedTab = restore.selectedAddonName
+        if (wantedTab != null) {
+            val hasGroup = addonGroups.any { it.addonName == wantedTab }
+            if (hasGroup && selectedAddonName != wantedTab) return@LaunchedEffect
+            if (!hasGroup && isLoading) return@LaunchedEffect
+        }
+        if (visibleStreams.isEmpty()) {
+            if (!isLoading) pendingReturn = null
+            return@LaunchedEffect
+        }
+        val targetIndex = restore.scrollIndex.coerceIn(0, visibleStreams.lastIndex)
+        streamListState.scrollToItem(targetIndex, restore.scrollOffset.coerceAtLeast(0))
+        restoreFocusKey = restore.focusedRowKey?.takeIf { it in streamKeys }
+            ?: streamKeys.getOrNull(targetIndex)
+        pendingReturn = null
+    }
 
     // Explicit entry focus. Nothing named the first stop before: the framework
     // put focus wherever it liked on the first D-pad press, which in practice
@@ -729,6 +795,36 @@ fun StreamsScreen(
     // refresh that replaces the list leaves the viewer where they are.
     val firstStreamFocusRequester = remember { FocusRequester() }
     val refreshFocusRequester = remember { FocusRequester() }
+    val cloudOfferFocusRequester = remember { FocusRequester() }
+    // SourcePicker Batch G1/G2/G3: every row can be named for return, neighbour
+    // landing and page jumps; firstStreamFocusRequester remains row 0's name.
+    val rowFocusRequesters = remember(loadedKey, pickerProfileId) {
+        mutableMapOf<String, FocusRequester>()
+    }
+    fun rowRequesterFor(key: String, index: Int): FocusRequester =
+        if (index == 0) firstStreamFocusRequester
+        else rowFocusRequesters.getOrPut(key) { FocusRequester() }
+    var focusedRowKey by remember(loadedKey, pickerProfileId) { mutableStateOf<String?>(null) }
+    // The last row that held focus even after the hand moves to a filter chip,
+    // so a filter that removes it can still land focus on its neighbour.
+    var lastFocusedRowKey by remember(loadedKey, pickerProfileId) { mutableStateOf<String?>(null) }
+    var filterFocusAnchor by remember(loadedKey, pickerProfileId) { mutableStateOf<String?>(null) }
+    var priorVisibleKeys by remember(loadedKey, pickerProfileId) {
+        mutableStateOf<List<String>>(emptyList())
+    }
+    val glideRows = remember { GlideRowRegistry() }
+    val profileRowKey = rememberProfileRowKey()
+    val glideEnabled = remember(context, profileRowKey) {
+        AppPreferences.getHoldToGlide(context)
+    }
+    val glideActive = remember { mutableStateOf(false) }
+    val handFocusBack = rememberFocusHandBack()
+    LaunchedEffect(glideActive.value) {
+        UiFrameTrace.noteGlideActive(glideActive.value, label = "streams-glide")
+    }
+    DisposableEffect(Unit) {
+        onDispose { UiFrameTrace.noteGlideActive(false, label = "streams-glide") }
+    }
 
     // The way back up (spec 2026-11-12): the ACTIVE tab's chip, whichever that
     // is. UP from the first source used to be left to Compose's spatial search,
@@ -747,7 +843,7 @@ fun StreamsScreen(
     // viewer has placed focus at all (see the root onFocusChanged below).
     var userPlacedFocus by remember { mutableStateOf(false) }
 
-    LaunchedEffect(isLoading, visibleStreams.size) {
+    LaunchedEffect(isLoading, visibleStreams.size, pendingReturn) {
         if (entryFocusPlaced) return@LaunchedEffect
         // The viewer has already taken the D-pad somewhere (REFRESH during a
         // slow load): their place wins over the entry grab.
@@ -755,8 +851,13 @@ fun StreamsScreen(
         // Held while the first load is in flight: the list has no rows yet, and
         // a request against a card that does not exist is a silent miss.
         if (isLoading && visibleStreams.isEmpty()) return@LaunchedEffect
-        val target =
-            if (visibleStreams.isNotEmpty()) firstStreamFocusRequester else refreshFocusRequester
+        // A remembered place (G2) or a filter hand-off (G3) owns the landing.
+        if (pendingReturn != null || restoreFocusKey != null) return@LaunchedEffect
+        val target = when {
+            cloudOffer -> cloudOfferFocusRequester
+            visibleStreams.isNotEmpty() -> firstStreamFocusRequester
+            else -> refreshFocusRequester
+        }
         // The request's RETURN VALUE is the test - an unattached requester
         // answers false rather than throwing, so runCatching's isSuccess would
         // read a stranded focus as a landing (see KBStatusMessage) - and it is
@@ -771,14 +872,63 @@ fun StreamsScreen(
         entryFocusPlaced = landed
     }
 
+    // SourcePicker Batch G2/G3: land the restored or neighbour row once its
+    // requester exists, using the same verified retry as the browse hand-back.
+    LaunchedEffect(restoreFocusKey, streamKeys, visibleStreams.isNotEmpty()) {
+        val key = restoreFocusKey ?: return@LaunchedEffect
+        if (visibleStreams.isEmpty()) return@LaunchedEffect
+        awaitFrame()
+        val index = streamKeys.indexOf(key)
+        val requester = when {
+            index == 0 -> firstStreamFocusRequester
+            index > 0 -> rowFocusRequesters.getOrPut(key) { FocusRequester() }
+            else -> null
+        }
+        if (requester == null) {
+            restoreFocusKey = null
+            return@LaunchedEffect
+        }
+        val landed = landFocusOn(requester)
+        if (landed) {
+            entryFocusPlaced = true
+            focusedRowKey = key
+            lastFocusedRowKey = key
+        }
+        restoreFocusKey = null
+    }
+
+    // A filter press records the focused row before the list narrows. If the
+    // filter removes it, focus lands on the next surviving row at its old
+    // position (else the previous one), never stranded on a disposed node.
+    LaunchedEffect(streamKeys, filterFocusAnchor) {
+        val anchor = filterFocusAnchor
+        if (anchor != null) {
+            if (anchor in streamKeys) {
+                filterFocusAnchor = null
+            } else if (streamKeys.isNotEmpty()) {
+                SourcePickerFocusRules.neighbourKey(priorVisibleKeys, anchor, streamKeys)
+                    ?.let { neighbour -> restoreFocusKey = neighbour }
+                filterFocusAnchor = null
+            }
+        }
+        if (lastFocusedRowKey != null && lastFocusedRowKey !in streamKeys) {
+            lastFocusedRowKey = null
+        }
+        priorVisibleKeys = streamKeys
+    }
+
     // UP from the first source, answered on the requester rather than by
-    // guessing: the active tab if it has one attached, and REFRESH otherwise -
-    // a single-add-on picker has no tab chips at all, and `requestFocus`
-    // answers false for an unattached requester (see the entry focus), so the
-    // fallback costs nothing when the tabs are there.
-    val backToActiveTab: () -> Boolean = {
+    // guessing: the cloud offer if it is painted above the rows, the active tab
+    // if it has one attached, and REFRESH otherwise - a single-add-on picker has
+    // no tab chips at all, and `requestFocus` answers false for an unattached
+    // requester (see the entry focus), so each fallback costs nothing when absent.
+    val backToChrome: () -> Boolean = {
         runCatching { activeTabFocusRequester.requestFocus() }.getOrDefault(false) ||
             runCatching { refreshFocusRequester.requestFocus() }.getOrDefault(false)
+    }
+    val backToActiveTab: () -> Boolean = {
+        (cloudOffer && runCatching { cloudOfferFocusRequester.requestFocus() }.getOrDefault(false)) ||
+            backToChrome()
     }
 
     // ── LEFT/RIGHT on a link switches the tab (spec 2026-11-12) ──────────
@@ -893,7 +1043,9 @@ fun StreamsScreen(
         if (backdropRequest != null) {
             AsyncImage(
                 model = backdropRequest,
-                contentDescription = displayName,
+                // Decorative: the title is spoken once, by the header logo or the
+                // title line (SourcePicker Batch G6), never twice.
+                contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
@@ -921,7 +1073,7 @@ fun StreamsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 24.dp, vertical = 22.dp)
+                .padding(horizontal = 24.dp, vertical = 1.dp)
         ) {
             StreamsHeader(
                 displayName = displayName,
@@ -993,7 +1145,7 @@ fun StreamsScreen(
                     text = "$tabSum across tabs \u00b7 ${streams.size} unique \u00b7 duplicates merged",
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(start = 8.dp, top = 6.dp)
+                    modifier = Modifier.padding(start = 8.dp, top = 2.dp)
                 )
             }
             // SourcePicker Batch F4: in-picker filter / sort / search over the
@@ -1003,6 +1155,9 @@ fun StreamsScreen(
                 onStateChange = { next ->
                     // Keep the focused row identity when the filter still shows
                     // it; clearing restores the full ranked order unchanged.
+                    if (next != filterState) {
+                        filterFocusAnchor = lastFocusedRowKey ?: filterFocusAnchor
+                    }
                     filterState = next
                 },
                 preferredLanguage = preferredLanguage,
@@ -1011,19 +1166,42 @@ fun StreamsScreen(
                 total = tabStreams.size
             )
 
+            CompositionLocalProvider(
+                LocalGlideRowRegistry provides glideRows,
+                LocalGlideActive provides glideActive.value
+            ) {
             LazyColumn(
                 state = streamListState,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(
                     start = 8.dp,
                     end = 8.dp,
-                    top = 22.dp,
-                    bottom = 28.dp
+                    top = 8.dp,
+                    bottom = 8.dp
                 ),
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .focusGroup()
+                    .onGloballyPositioned { coordinates ->
+                        val bounds = coordinates.boundsInWindow()
+                        glideRows.viewportTopPx = bounds.top
+                        glideRows.viewportBottomPx = bounds.bottom
+                    }
+                    // SourcePicker Batch G1: hold-Down glides the list to a
+                    // painted row; a single Down press is left to the focus
+                    // system unchanged. PAGE_DOWN/UP and channel keys jump a
+                    // page and land on the named row at the new top.
+                    .then(
+                        rememberHoldToGlide(
+                            state = streamListState,
+                            axis = GlideAxis.Vertical,
+                            enabled = glideEnabled,
+                            surface = "streams",
+                            onGlideActiveChange = { glideActive.value = it },
+                            onLanded = { handFocusBack(glideRows.requesterAtTop()) }
+                        )
+                    )
                     // LEFT/RIGHT switch the add-on tab (spec 2026-11-12). On the
                     // COLUMN, not the rows: this list holds links and nothing
                     // else focusable, so a direction key only reaches this
@@ -1032,10 +1210,41 @@ fun StreamsScreen(
                     // Consumed only when a tab was actually switched.
                     .onPreviewKeyEvent { event ->
                         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                        when (event.key) {
-                            Key.DirectionRight -> cycleTab(1)
-                            Key.DirectionLeft -> cycleTab(-1)
-                            else -> false
+                        val nativeCode = event.nativeKeyEvent.keyCode
+                        val pageForward = nativeCode == android.view.KeyEvent.KEYCODE_PAGE_DOWN ||
+                            nativeCode == android.view.KeyEvent.KEYCODE_CHANNEL_DOWN
+                        val pageBack = nativeCode == android.view.KeyEvent.KEYCODE_PAGE_UP ||
+                            nativeCode == android.view.KeyEvent.KEYCODE_CHANNEL_UP
+                        if (pageForward || pageBack) {
+                            val pageSize = (streamListState.layoutInfo.visibleItemsInfo.size - 1)
+                                .coerceAtLeast(1)
+                            val currentIndex = focusedRowKey
+                                ?.let { key -> streamKeys.indexOf(key) }
+                                ?.takeIf { it >= 0 }
+                                ?: streamListState.firstVisibleItemIndex
+                            val targetIndex = SourcePickerFocusRules.pageJumpTarget(
+                                currentIndex = currentIndex,
+                                pageSize = pageSize,
+                                total = visibleStreams.size,
+                                forward = pageForward
+                            )
+                            val targetKey = targetIndex?.let { streamKeys.getOrNull(it) }
+                            if (targetIndex != null && targetKey != null) {
+                                cycleScope.launch {
+                                    streamListState.animateScrollToItem(targetIndex)
+                                    handFocusBack(rowRequesterFor(targetKey, targetIndex))
+                                    focusedRowKey = targetKey
+                                }
+                                true
+                            } else {
+                                false
+                            }
+                        } else {
+                            when (event.key) {
+                                Key.DirectionRight -> cycleTab(1)
+                                Key.DirectionLeft -> cycleTab(-1)
+                                else -> false
+                            }
                         }
                     }
             ) {
@@ -1045,12 +1254,31 @@ fun StreamsScreen(
                 // with a per-addon retry that re-queries only that add-on.
                 if (cloudOffer) {
                     item(key = "torbox-cloud-offer") {
-                        TorBoxCloudOfferRow(onClick = { viewModel.revealCloudRows() })
+                        TorBoxCloudOfferRow(
+                            onClick = { viewModel.revealCloudRows() },
+                            modifier = Modifier
+                                .focusRequester(cloudOfferFocusRequester)
+                                .onPreviewKeyEvent { event ->
+                                    if (
+                                        event.type == KeyEventType.KeyDown &&
+                                        event.nativeKeyEvent.keyCode ==
+                                            android.view.KeyEvent.KEYCODE_DPAD_UP
+                                    ) {
+                                        backToChrome()
+                                    } else {
+                                        false
+                                    }
+                                }
+                        )
                     }
                 }
                 if (addonFailures.isNotEmpty()) {
                     item(key = "addon-failures") {
-                        Column(modifier = Modifier.padding(start = 8.dp, top = 4.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .padding(start = 8.dp, top = 4.dp)
+                                .semantics { liveRegion = LiveRegionMode.Polite }
+                        ) {
                             Text(
                                 text = failedAddonsMessage(addonFailures, surface = "this list"),
                                 color = KBTextLo,
@@ -1103,7 +1331,8 @@ fun StreamsScreen(
                         item(key = "loading") {
                             StreamsHeroState(
                                 title = stringResource(R.string.app_finding_sources_2),
-                                message = stringResource(R.string.app_checking_installed_stream_add_ons)
+                                message = stringResource(R.string.app_checking_installed_stream_add_ons),
+                                showSpinner = true
                             )
                         }
                     }
@@ -1148,15 +1377,20 @@ fun StreamsScreen(
                             items = visibleStreams,
                             key = { index, _ -> streamKeys[index] }
                         ) { index, stream ->
+                            val rowKey = streamKeys[index]
+                            val rowRequester = rowRequesterFor(rowKey, index)
+                            val rowIsFocused = focusedRowKey == rowKey
                             StreamCard(
                                 stream = stream,
                                 kids = kidsProfile,
                                 // A refresh or a filter re-lists this column;
                                 // the rows fade and slide into their new places
                                 // instead of the list teleporting under the
-                                // D-pad hand-back.
+                                // D-pad hand-back. The focused row never
+                                // animates, so a re-sort cannot travel focus
+                                // (SourcePicker Batch G3).
                                 modifier = Modifier
-                                    .then(kbAnimateItem())
+                                    .then(if (rowIsFocused) Modifier else kbAnimateItem())
                                     .then(
                                         // The way back up belongs to the row,
                                         // not the column: UP from anywhere else
@@ -1183,13 +1417,18 @@ fun StreamsScreen(
                                             Modifier
                                         }
                                     ),
-                                // Only the first row carries the entry requester:
-                                // it is the stop the picker opens on, and every
-                                // other card keeps the platform's own focus walk.
-                                focusRequester = if (index == 0) {
-                                    firstStreamFocusRequester
-                                } else {
-                                    null
+                                // Every row carries a named requester so Back
+                                // return, filter-neighbour and page-jump can
+                                // land on the exact painted row; row 0 keeps
+                                // firstStreamFocusRequester as its name.
+                                focusRequester = rowRequester,
+                                onRowFocusChanged = { focused ->
+                                    if (focused) {
+                                        focusedRowKey = rowKey
+                                        lastFocusedRowKey = rowKey
+                                    } else if (focusedRowKey == rowKey) {
+                                        focusedRowKey = null
+                                    }
                                 },
                                 // Chips above the file name by default; the
                                 // "Badges above the file name" setting (and the
@@ -1206,6 +1445,17 @@ fun StreamsScreen(
                                 lastPicked = lastPickedIdentity != null &&
                                     SourcePickMemory.identityOf(stream) == lastPickedIdentity,
                                 onClick = {
+                                    // SourcePicker Batch G2: remember where the
+                                    // viewer left the picker before the player.
+                                    SourcePickerReturnMemory.save(
+                                        pickerReturnTarget,
+                                        PickerReturnState(
+                                            selectedAddonName = selectedAddonName,
+                                            scrollIndex = streamListState.firstVisibleItemIndex,
+                                            scrollOffset = streamListState.firstVisibleItemScrollOffset,
+                                            focusedRowKey = rowKey
+                                        )
+                                    )
                                     // The tab the viewer is looking at goes with
                                     // the press and with nothing else: an
                                     // auto-play start carries no tab (see
@@ -1228,12 +1478,15 @@ fun StreamsScreen(
                                     text = stringResource(R.string.app_still_finding_sources),
                                     color = KBTextLo,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.padding(start = 8.dp, top = 6.dp)
+                                    modifier = Modifier
+                                        .padding(start = 8.dp, top = 6.dp)
+                                        .semantics { liveRegion = LiveRegionMode.Polite }
                                 )
                             }
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -1312,7 +1565,7 @@ private fun StreamFilterBar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 8.dp, start = 8.dp)
+            .padding(top = 2.dp, start = 8.dp)
     ) {
         BasicTextField(
             value = state.query,
@@ -1324,7 +1577,7 @@ private fun StreamFilterBar(
                 .fillMaxWidth()
                 .background(KBSurface.copy(alpha = 0.78f), KBShapeCard)
                 .border(1.dp, KBTextLo.copy(alpha = 0.22f), KBShapeCard)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 5.dp),
             decorationBox = { inner ->
                 Box {
                     if (state.query.isEmpty()) {
@@ -1341,8 +1594,9 @@ private fun StreamFilterBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .offset(x = -KBFocusChipInset)
                 .horizontalScroll(rememberScrollState())
-                .padding(top = 6.dp),
+                .padding(horizontal = KBFocusChipInset, vertical = KBFocusChipInset),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1407,7 +1661,7 @@ private fun StreamFilterBar(
                 color = KBAccentText,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(top = 5.dp)
+                modifier = Modifier.padding(top = 3.dp)
             )
         }
     }
@@ -1419,14 +1673,18 @@ private fun FilterCycleChip(
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    KBCard(onClick = onClick) {
+    KBCard(
+        onClick = onClick,
+        focusedScale = KBFocusChip,
+        shape = KBShapePill
+    ) {
         Box(
             modifier = Modifier
                 .background(
                     if (selected) KBAccent.copy(alpha = 0.20f) else KBSurface.copy(alpha = 0.78f),
-                    KBShapeCard
+                    KBShapePill
                 )
-                .padding(horizontal = 10.dp, vertical = 5.dp)
+                .padding(horizontal = 10.dp, vertical = 4.dp)
         ) {
             Text(
                 text = label,
@@ -1434,7 +1692,8 @@ private fun FilterCycleChip(
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 150.dp)
             )
         }
     }
@@ -1455,13 +1714,16 @@ private fun StreamsHeader(
 ) {
     val context = LocalContext.current
 
+    // SourcePicker Batch G5: the header compacts to fit a 540dp screen with at
+    // least two source rows visible, and the clear logo aligns with the text
+    // lines instead of filling/centering the row on its own.
     Column(
         modifier = Modifier.fillMaxWidth()
     ) {
         if (!clearLogoUrl.isNullOrBlank()) {
             // Batch E (fifth sweep): remember the request and cap the decode
             // at the header's own height instead of pulling the full-size asset.
-            val logoHeightPx = with(LocalDensity.current) { 82.dp.roundToPx() }
+            val logoHeightPx = with(LocalDensity.current) { 32.dp.roundToPx() }
             val logoRequest = remember(clearLogoUrl, context, logoHeightPx) {
                 ImageRequest.Builder(context)
                     .data(clearLogoUrl)
@@ -1472,14 +1734,20 @@ private fun StreamsHeader(
                     .size(1280, logoHeightPx.coerceAtLeast(1))
                     .build()
             }
-            AsyncImage(
-                model = logoRequest,
-                contentDescription = displayName,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(82.dp)
-            )
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                AsyncImage(
+                    model = logoRequest,
+                    contentDescription = displayName,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .height(32.dp)
+                        .widthIn(min = 96.dp, max = 300.dp)
+                        .semantics { heading() }
+                )
+            }
         } else {
             Text(
                 text = displayName,
@@ -1491,8 +1759,9 @@ private fun StreamsHeader(
                     )
                 ),
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { heading() }
             )
         }
 
@@ -1506,37 +1775,21 @@ private fun StreamsHeader(
                     runtimeMinutes?.let { append(" · ${formatRuntimeMinutes(it)}") }
                 },
                 color = KBAccentText,
-                style = MaterialTheme.typography.titleMedium.copy(
+                style = MaterialTheme.typography.titleSmall.copy(
                     shadow = Shadow(
                         color = Color.Black.copy(alpha = 0.60f),
                         blurRadius = 14f
                     )
                 ),
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 10.dp)
+                modifier = Modifier.padding(top = 2.dp)
             )
         }
 
         notices.forEach { notice ->
-            Text(
-                text = notice,
-                color = KBAccentText,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    shadow = Shadow(
-                        color = Color.Black.copy(alpha = 0.55f),
-                        blurRadius = 12f
-                    )
-                ),
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .padding(top = 8.dp)
-                    .background(KBSurface.copy(alpha = 0.82f), KBShapePanel)
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            )
+            PickerNoticeText(notice)
         }
 
         Text(
@@ -1557,8 +1810,73 @@ private fun StreamsHeader(
                     blurRadius = 12f
                 )
             ),
-            modifier = Modifier.padding(top = 8.dp)
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite }
         )
+    }
+}
+
+/**
+ * SourcePicker Batch G5: a notice shows one line and offers a read-rest door
+ * (the app's existing VIEW MORE / VIEW LESS vocabulary) instead of a bare
+ * ellipsis. SourcePicker Batch G6: the notice is a polite live region.
+ */
+@Composable
+private fun PickerNoticeText(notice: String) {
+    var expanded by remember(notice) { mutableStateOf(false) }
+    var hasOverflow by remember(notice) { mutableStateOf(false) }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(KBSurface.copy(alpha = 0.82f), KBShapePanel)
+                .padding(horizontal = 12.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = notice,
+                color = KBAccentText,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    shadow = Shadow(
+                        color = Color.Black.copy(alpha = 0.55f),
+                        blurRadius = 12f
+                    )
+                ),
+                fontWeight = FontWeight.SemiBold,
+                maxLines = if (expanded) Int.MAX_VALUE else 1,
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = { result ->
+                    if (!expanded) hasOverflow = result.hasVisualOverflow
+                },
+                modifier = Modifier.weight(1f)
+            )
+            if (hasOverflow || expanded) {
+                KBCard(
+                    onClick = { expanded = !expanded },
+                    focusedScale = KBFocusChip,
+                    shape = KBShapePill
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (expanded) R.string.actor_view_less else R.string.actor_view_more
+                        ),
+                        color = KBAccentText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .background(KBSurface.copy(alpha = 0.82f), KBShapePill)
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1573,9 +1891,10 @@ private fun StreamCard(
     lastPicked: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    // Handed to the picker's first row only, so the screen has something named
-    // to open on (see StreamsScreen's entry focus); null everywhere else.
-    focusRequester: FocusRequester? = null
+    // The named requester for this row (entry, Back return, page jump and
+    // filter neighbour landing all use it); null only for non-picker cards.
+    focusRequester: FocusRequester? = null,
+    onRowFocusChanged: ((Boolean) -> Unit)? = null
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val paint = remember(stream, kids) { KidsStreamSanitizer.sanitizeForPaint(stream, kids) }
@@ -1605,7 +1924,10 @@ private fun StreamCard(
                     Modifier
                 }
             )
-            .onFocusChanged { isFocused = it.isFocused }
+            .onFocusChanged {
+                isFocused = it.isFocused
+                onRowFocusChanged?.invoke(it.isFocused)
+            }
     ) {
         Column(
             modifier = Modifier
@@ -1630,7 +1952,7 @@ private fun StreamCard(
                     },
                     shape = KBShapeCard
                 )
-                .padding(horizontal = 18.dp, vertical = 15.dp)
+                .padding(horizontal = 18.dp, vertical = 5.dp)
         ) {
             if (badgesAbove) {
                 StreamBadgeRow(
@@ -1691,7 +2013,7 @@ private fun StreamCard(
                 color = if (isFocused) KBAccent else KBTextHi,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
-                maxLines = 5,
+                maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(
                     top = if (paint.name.isNullOrBlank() && declaredLabel == null) 0.dp else 5.dp
@@ -1783,10 +2105,12 @@ private fun AddonTabs(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 14.dp)
+            .padding(top = 2.dp)
             .offset(x = -KBFocusChipInset)
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = KBFocusChipInset),
+            .padding(horizontal = KBFocusChipInset)
+            .padding(vertical = KBFocusChipInset)
+            .semantics { heading() },
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         StreamRefreshChip(
@@ -1850,27 +2174,40 @@ private fun StreamRefreshChip(
 
     KBCard(
         onClick = onRefresh,
-        modifier = if (focusRequester != null) {
+        focusedScale = KBFocusChip,
+        shape = KBShapePill,
+        modifier = (if (focusRequester != null) {
             Modifier.focusRequester(focusRequester)
         } else {
             Modifier
-        }
+        }).sizeIn(minWidth = 48.dp, minHeight = 48.dp)
     ) {
-        Box(
+        Row(
             modifier = Modifier
-                .background(KBSurface.copy(alpha = 0.82f), KBShapeCard)
-                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .background(KBSurface.copy(alpha = 0.82f), KBShapePill)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 imageVector = Icons.Filled.Refresh,
-                // A symbol with no label needs its meaning for a screen reader.
-                contentDescription = stringResource(R.string.app_refresh_sources),
+                // The word beside it names the action; the mark is decorative so
+                // TalkBack speaks "Refresh sources" once.
+                contentDescription = null,
                 // Icons render in the app text color, not material3's dark
                 // default - the same treatment every other icon in the app gets.
                 tint = KBAccent,
                 modifier = Modifier
-                    .size(18.dp)
+                    .size(16.dp)
                     .graphicsLayer { rotationZ = spin?.value ?: 0f }
+            )
+            Text(
+                text = stringResource(R.string.app_refresh_sources),
+                color = KBAccent,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -1922,10 +2259,17 @@ private fun StreamTabChip(
     val scope = rememberCoroutineScope()
     KBCard(
         onClick = onSelect,
+        focusedScale = KBFocusChip,
+        shape = KBShapePill,
+        semanticsRole = Role.Tab,
         // Focus on a KBCard lives on the Card's own focus target, so a
         // focus observer has to sit on the modifier handed to the Card - the
         // same shape the source cards below use to read their own focus.
         modifier = Modifier
+            .semantics {
+                this.selected = selected
+                role = Role.Tab
+            }
             .then(
                 if (focusRequester != null) {
                     Modifier.focusRequester(focusRequester)
@@ -1956,11 +2300,12 @@ private fun StreamTabChip(
         }
         Box(
             modifier = Modifier
+                .widthIn(max = 190.dp)
                 .background(
                     if (selected) KBAccent.copy(alpha = 0.18f) else KBSurface.copy(alpha = 0.82f),
-                    KBShapeCard
+                    KBShapePill
                 )
-                .padding(horizontal = 14.dp, vertical = 6.dp)
+                .padding(horizontal = 12.dp, vertical = 5.dp)
         ) {
             Text(
                 text = label,
@@ -1968,7 +2313,8 @@ private fun StreamTabChip(
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 160.dp)
             )
         }
     }
@@ -2039,12 +2385,14 @@ private fun TorBoxCloudOfferRow(
 @Composable
 private fun StreamsHeroState(
     title: String,
-    message: String
+    message: String,
+    showSpinner: Boolean = false
 ) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 44.dp),
+            .padding(top = 22.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -2059,13 +2407,21 @@ private fun StreamsHeroState(
                     KBTextLo.copy(alpha = 0.14f),
                     KBShapePanel
                 )
-                .padding(horizontal = 26.dp, vertical = 22.dp)
+                .padding(horizontal = 26.dp, vertical = 16.dp)
         ) {
+            // SourcePicker Batch G5: the initial load paints a spinner, not only
+            // a static sentence.
+            if (showSpinner) {
+                KBSpinner(size = 24.dp, strokeWidth = 2.dp)
+            }
             Text(
                 text = title,
                 color = KBAccentText,
                 style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .padding(top = if (showSpinner) 8.dp else 0.dp)
+                    .semantics { heading() }
             )
 
             Text(

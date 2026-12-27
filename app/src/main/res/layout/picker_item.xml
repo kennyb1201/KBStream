@@ -17,8 +17,8 @@
         android:id="@+id/picker_item_badges"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
+        android:orientation="vertical"
+        android:gravity="start"
         android:paddingHorizontal="14dp"
         android:paddingTop="10dp"
         android:visibility="gone" />

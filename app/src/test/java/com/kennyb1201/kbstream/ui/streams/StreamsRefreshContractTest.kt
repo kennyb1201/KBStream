@@ -112,17 +112,19 @@ class StreamsRefreshContractTest {
             chip.contains("tint = KBAccent")
         )
         assertTrue(
-            "the control is the refresh SYMBOL alone - the same mark the add-on screen's " +
-                "refresh buttons carry - and no \"REFRESH\" word beside the tab chips",
-            chip.contains("Icons.Filled.Refresh") && !chip.contains("Text(")
+            "SourcePicker Batch G5: the refresh control is word + icon, with the mark " +
+                "decorative beside the label",
+            chip.contains("Icons.Filled.Refresh") &&
+                chip.contains("contentDescription = null") &&
+                chip.contains("text = stringResource(R.string.app_refresh_sources)")
         )
         assertTrue(
-            "with no label to read, the symbol alone has to carry its meaning",
-            chip.contains("contentDescription = stringResource(R.string.app_refresh_sources)")
+            "and its target is at least 48dp in both directions",
+            chip.contains("sizeIn(minWidth = 48.dp, minHeight = 48.dp)")
         )
         assertTrue(
             "and the mark turns only while a refresh the viewer asked for is running, " +
-                "so the button still shows it is working now that the word is gone",
+                "alongside the word",
             chip.contains("if (refreshing) rememberRefreshSpin() else null") &&
                 chip.contains("rotationZ = spin?.value ?: 0f")
         )

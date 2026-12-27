@@ -15,6 +15,7 @@ import androidx.recyclerview.widget.RecyclerView
 import coil3.load
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.theme.themeAccentColor
+import com.kennyb1201.kbstream.ui.streams.SourcePickerDerived
 import com.kennyb1201.kbstream.data.badges.StreamBadge
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 
@@ -147,7 +148,12 @@ internal fun pickerItemAccessibilityDescription(
     unavailableLabel: String = PickerAdapter.UNAVAILABLE_LABEL
 ): String = buildList {
     item.label.trim().takeIf { it.isNotEmpty() }?.let(::add)
-    item.badges.map { it.name.trim() }.filter { it.isNotEmpty() }.forEach(::add)
+    // SourcePicker Batch G4: speak the same priority-ordered badge list the row
+    // paints, so TalkBack never lists a badge that overflow dropped or reorders.
+    SourcePickerDerived.orderedForPaint(item.badges)
+        .map { it.name.trim() }
+        .filter { it.isNotEmpty() }
+        .forEach(::add)
     formattedRating?.trim()?.takeIf { it.isNotEmpty() }?.let { add("$ratingLabel $it") }
     if (item.nowPlaying) add(nowPlayingLabel)
     if (item.unavailable) add(unavailableLabel)
@@ -398,13 +404,14 @@ class PickerAdapter(
         row.visibility = View.VISIBLE
         // With a gap, because it is no longer always the row's first chip (F5
         // puts the rating and NOW PLAYING before it); flush only when alone.
-        row.addView(
+        val line = badgeLine(row)
+        line.addView(
             chip,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                if (row.childCount > 0) marginStart = (BADGE_CHIP_GAP_DP * density).toInt()
+                if (line.childCount > 0) marginStart = (BADGE_CHIP_GAP_DP * density).toInt()
             }
         )
     }
@@ -443,13 +450,14 @@ class PickerAdapter(
             }
         }
         row.visibility = View.VISIBLE
-        row.addView(
+        val line = badgeLine(row)
+        line.addView(
             chip,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                if (row.childCount > 0) marginStart = (BADGE_CHIP_GAP_DP * density).toInt()
+                if (line.childCount > 0) marginStart = (BADGE_CHIP_GAP_DP * density).toInt()
             }
         )
     }
@@ -538,7 +546,8 @@ class PickerAdapter(
                 }
             )
             row.visibility = View.VISIBLE
-            row.addView(
+            val line = badgeLine(row)
+            line.addView(
                 chip,
                 LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -546,7 +555,7 @@ class PickerAdapter(
                 ).apply {
                     // The same gap the badge chips leave, so the rating reads as
                     // one of the row's chips and not as part of the last badge.
-                    if (row.childCount > 0) marginStart = (BADGE_CHIP_GAP_DP * density).toInt()
+                    if (line.childCount > 0) marginStart = (BADGE_CHIP_GAP_DP * density).toInt()
                 }
             )
         }
@@ -559,6 +568,56 @@ class PickerAdapter(
 
         /** 1sp of tracking at an 11sp label — TextView tracks in em, Compose in sp. */
         private const val BADGE_LABEL_TRACKING_EM = 1f / BADGE_LABEL_SIZE_SP
+
+        /** Identifier for a wrapped horizontal line inside the vertical badge row. */
+        private const val BADGE_LINE_TAG = "picker_badge_line"
+
+        /**
+         * SourcePicker Batch G4: the in-player twin of Compose's FlowRow. The
+         * outer badge row is vertical in picker_item.xml; chips are grouped into
+         * whole horizontal lines that never cut a chip mid-way. Extra chips
+         * (rating / NOW PLAYING / UNAVAILABLE) join the last line.
+         */
+        private fun newBadgeLine(row: LinearLayout): LinearLayout {
+            val hadChild = row.childCount > 0
+            val line = LinearLayout(row.context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                tag = BADGE_LINE_TAG
+            }
+            if (hadChild) {
+                line.setPadding(0, (BADGE_CHIP_GAP_DP * row.resources.displayMetrics.density).toInt(), 0, 0)
+            }
+            row.addView(
+                line,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+            return line
+        }
+
+        private fun badgeLine(row: LinearLayout): LinearLayout {
+            if (row.orientation != LinearLayout.VERTICAL) return row
+            val last = row.getChildAt(row.childCount - 1) as? LinearLayout
+            if (last != null && last.tag == BADGE_LINE_TAG) return last
+            return newBadgeLine(row)
+        }
+
+        private fun badgeLineMaxWidthPx(row: LinearLayout): Int {
+            val density = row.resources.displayMetrics.density
+            val ownWidth = row.width - row.paddingLeft - row.paddingRight
+            if (ownWidth > 0) return ownWidth
+            // Before the first layout pass the panel width is not measured yet.
+            // The picker panel is at most 420dp with 16dp padding each side and
+            // the row adds 14dp each side; a phone is narrower and uses its own
+            // screen width. Conservative by design: a chip wraps whole early
+            // rather than being clipped.
+            val screenDp = row.resources.configuration.screenWidthDp.toFloat()
+            val availableDp = (minOf(screenDp, 420f) - 60f).coerceAtLeast(160f)
+            return (availableDp * density).toInt()
+        }
 
         // labelSmall (11sp Medium, 0.5sp tracking) and bodySmall (12sp) of the
         // app's typography, and KBShapeChip's 10dp, restated as View values.
@@ -614,6 +673,9 @@ class PickerAdapter(
             row.visibility = View.VISIBLE
             val context = row.context
             val density = context.resources.displayMetrics.density
+            val ordered = SourcePickerDerived.orderedForPaint(badges)
+            val maxLineWidth = badgeLineMaxWidthPx(row)
+            val gapPx = (BADGE_CHIP_GAP_DP * density).toInt()
             val hPad = (3 * density).toInt()
             val vPad = (2 * density).toInt()
             val labelTypeface = runCatching {
@@ -630,7 +692,12 @@ class PickerAdapter(
                 setPadding(hPad, 0, hPad, 0)
             }
 
-            badges.forEachIndexed { index, badge ->
+            val vertical = row.orientation == LinearLayout.VERTICAL
+            var line: LinearLayout? = null
+            var lineUsedPx = 0
+            var lineCount = 0
+            var placedCount = 0
+            ordered.forEach { badge ->
                 val filled = badge.tagStyle.equals("filled", ignoreCase = true)
                 val labelColor = badge.textColor.toArgb(fallback = 0xFFFFFFFF.toInt())
                 val chip = LinearLayout(context).apply {
@@ -694,7 +761,29 @@ class PickerAdapter(
                     }
                     chip.addView(chipLabel(badge.name, labelColor))
                 }
-                row.addView(
+                if (!vertical) {
+                    row.addView(
+                        chip,
+                        LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply {
+                            if (placedCount > 0) marginStart = gapPx
+                        }
+                    )
+                    placedCount++
+                    return@forEach
+                }
+                if (line == null ||
+                    (lineCount > 0 && lineUsedPx + gapPx + chipWidthPx(chip) > maxLineWidth)
+                ) {
+                    line = newBadgeLine(row)
+                    lineUsedPx = 0
+                    lineCount = 0
+                }
+                val targetLine = line ?: newBadgeLine(row).also { line = it }
+                val gap = if (lineCount > 0) gapPx else 0
+                targetLine.addView(
                     chip,
                     LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -702,10 +791,20 @@ class PickerAdapter(
                     ).apply {
                         // Leave the gap on every chip but the first, the way
                         // Arrangement.spacedBy does on the Compose row.
-                        if (index > 0) marginStart = (BADGE_CHIP_GAP_DP * density).toInt()
+                        if (lineCount > 0) marginStart = gapPx
                     }
                 )
+                lineUsedPx += gap + chipWidthPx(chip)
+                lineCount++
             }
+        }
+
+        private fun chipWidthPx(chip: View): Int {
+            chip.measure(
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+            return chip.measuredWidth
         }
 
         /** Parses "RRGGBB" or "AARRGGBB" hex into an ARGB Int; falls back to [fallback]. */

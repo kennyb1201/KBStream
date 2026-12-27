@@ -31,6 +31,7 @@ import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.PinnableContainer
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
@@ -183,6 +184,8 @@ fun KBCard(
     shape: Shape = CardShape,
     semanticsActions: List<KBCustomAction> = emptyList(),
     semanticsMoreActionsLabel: String = PosterMenuText.moreActions(),
+    // Tabs carry Role.Tab (SourcePicker Batch G6); every other card stays a button.
+    semanticsRole: Role = Role.Button,
     content: @Composable ColumnScope.() -> Unit
 ) {
     // Walk diagnostics: every focus surface in the app goes through this body,
@@ -321,7 +324,8 @@ fun KBCard(
             .kbCardSemantics(
                 actions = semanticsActions,
                 moreActionsLabel = semanticsMoreActionsLabel,
-                onMoreActions = onLongClick
+                onMoreActions = onLongClick,
+                semanticsRole = semanticsRole
             )
             .onPreviewKeyEvent { event ->
             // Remote MENU key opens the focused item's context menu, identical

@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -23,7 +25,9 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.kennyb1201.kbstream.data.badges.StreamBadge
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.style.TextOverflow
 import com.kennyb1201.kbstream.data.debrid.TorBoxCachedBadges
+import com.kennyb1201.kbstream.ui.streams.SourcePickerDerived
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSuccess
 
@@ -60,6 +64,7 @@ fun StreamBadgeChip(
     Box(
         modifier = modifier
             .height((imageHeight + 6).dp)
+            .widthIn(max = 220.dp)
             .clip(BadgeChipShape)
             .then(
                 if (background != null) {
@@ -125,12 +130,21 @@ private fun BadgeTextPill(badge: StreamBadge) {
             color = badge.textColor.toBadgeColorOrNull() ?: Color.White,
             style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 4.dp)
         )
     }
 }
 
-/** A horizontal row of badge chips; empty when the stream has no badges. */
+/**
+ * A wrapping row of badge chips; empty when the stream has no badges.
+ *
+ * SourcePicker Batch G4: chips are painted whole (FlowRow wraps a chip to the
+ * next line rather than clipping it mid-chip), and Cached/proven chips sort
+ * first. `BADGE_ROW_HEIGHT` remains the collapsed single-line height for the
+ * callers that size around one line.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StreamBadgeRow(
     badges: List<StreamBadge>,
@@ -139,12 +153,13 @@ fun StreamBadgeRow(
     allowRemoteImages: Boolean = true
 ) {
     if (badges.isEmpty()) return
-    Row(
-        modifier = modifier.height(BADGE_ROW_HEIGHT.dp),
+    val ordered = remember(badges) { SourcePickerDerived.orderedForPaint(badges) }
+    FlowRow(
+        modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        badges.forEach { badge ->
+        ordered.forEach { badge ->
             StreamBadgeChip(
                 badge = badge,
                 imageHeight = imageHeight,

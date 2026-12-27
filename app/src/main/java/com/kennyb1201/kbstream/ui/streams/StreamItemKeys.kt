@@ -44,12 +44,28 @@ internal object StreamItemKeys {
      * metadata the picker's rows are built from, joined so that two streams
      * with equal fields produce the same string.
      */
-    fun base(stream: Stream): String =
-        stream.sourceKey?.takeIf { it.isNotBlank() } ?: listOf(
+    fun base(stream: Stream): String {
+        stream.sourceKey?.takeIf { it.isNotBlank() }?.let { return it }
+        val core = listOf(
             stream.url.orEmpty(),
             stream.title.orEmpty(),
             stream.name.orEmpty(),
             stream.infoHash.orEmpty(),
             stream.fileIdx?.toString().orEmpty()
         ).joinToString("|")
+        // SourcePicker Batch G3: rows that differ only in the fields the card
+        // paints (description, audio track, external link) are different rows
+        // and must not swap focus identity when a rank re-sort moves them.
+        // Blank extras keep the historical five-field key byte-identical.
+        val extras = listOf(
+            stream.description.orEmpty(),
+            stream.audioUrl.orEmpty(),
+            stream.externalUrl.orEmpty()
+        )
+        return if (extras.any { it.isNotEmpty() }) {
+            (listOf(core) + extras).joinToString("|")
+        } else {
+            core
+        }
+    }
 }

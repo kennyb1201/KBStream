@@ -444,6 +444,17 @@
             android:textSize="11sp" />
     </LinearLayout>
 
+    <!-- SourcePicker Batch G5: the same outside-tap scrim the Exo player's
+         panels carry, so a tap outside dismisses MPV's side panels too. -->
+    <View
+        android:id="@+id/mpv_scrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#66000000"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
+
     <!-- Picker side panel (SOURCES / AUDIO / SUBTITLES / SPEED), the same box
          as the main player's and the same shared adapter, so the rows and the
          selection mark cannot drift between the engines. -->

@@ -236,6 +236,21 @@ internal object SourcePickerDerived {
         }
     }
 
+    /**
+     * SourcePicker Batch G4: Cached/proven chips paint first, then any other
+     * proven chip; the rest keep their pack order. Every surface shares this
+     * order so the wrapped row and TalkBack speak the same badges.
+     */
+    fun orderedForPaint(badges: List<StreamBadge>): List<StreamBadge> {
+        if (badges.size < 2) return badges
+        fun rank(badge: StreamBadge): Int = when {
+            badge.proven && badge.name.equals(TorBoxCachedBadges.BADGE_NAME, ignoreCase = true) -> 0
+            badge.proven -> 1
+            else -> 2
+        }
+        return badges.sortedWith(compareBy { rank(it) })
+    }
+
     fun badgesFor(
         stream: Stream,
         base: List<StreamBadge>,
@@ -268,9 +283,11 @@ internal object SourcePickerDerived {
                 )
             }
         }
-        return combined
-            .filter { it.name.isNotBlank() }
-            .distinctBy { it.name.trim().lowercase() }
+        return orderedForPaint(
+            combined
+                .filter { it.name.isNotBlank() }
+                .distinctBy { it.name.trim().lowercase() }
+        )
     }
 
     /** Batch H copy debt: the plain cap/hidden phrase painted beside the count. */

@@ -126,7 +126,8 @@ internal object GlideProbe {
         "tag",
         "actor",
         "collection",
-        "settings"
+        "settings",
+        "streams"
     )
 
     // Not a const: the lane count is SURFACES' size, and an array's size is not a

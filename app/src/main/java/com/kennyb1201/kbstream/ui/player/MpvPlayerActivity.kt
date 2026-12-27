@@ -447,6 +447,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     // TV distance, could not be compared with the other engine's panel, and was
     // gone before a viewer had finished reading the first line.
     private var infoPanel: View? = null
+    private var scrim: View? = null
     private var infoAddonIcon: ImageView? = null
     private var infoSource: TextView? = null
     private var infoEngine: TextView? = null
@@ -2618,6 +2619,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         speedButton = findViewById(R.id.chrome_btn_speed)
         aspectButton = findViewById(R.id.chrome_btn_aspect)
         pickerContainer = findViewById(R.id.mpv_picker_container)
+        scrim = findViewById(R.id.mpv_scrim)
+        scrim?.setOnClickListener { dismissAllPanels() }
         pickerTitle = findViewById(R.id.mpv_picker_title)
         pickerList = findViewById(R.id.mpv_picker_list)
         pickerSeasons = findViewById(R.id.mpv_picker_seasons)
@@ -3914,6 +3917,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             pickerContainer,
             24f * resources.displayMetrics.density
         )
+        showScrim()
         // Sources / audio / subtitles / speed are not episodes: the season strip
         // belongs to the episode picker alone (F1), so those panels keep the box
         // they always had.
@@ -4001,6 +4005,30 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // picker or the settings panel was the one showing.
         settingsOpen = false
         settingsContainer?.visibility = View.GONE
+        hideScrim()
+    }
+
+    /** SourcePicker Batch G5: outside-tap scrim parity with the Exo player. */
+    private fun showScrim() {
+        KbViewMotion.fadeIn(scrim)
+    }
+
+    private fun hideScrim() {
+        KbViewMotion.fadeOut(scrim)
+    }
+
+    private fun hideScrimIfNoPanel() {
+        if (!pickerOpen && !settingsOpen && !infoPanelVisible) hideScrim()
+    }
+
+    /** One outside tap dismisses whichever side panel / readout is showing. */
+    private fun dismissAllPanels() {
+        when {
+            pickerOpen -> dismissPicker()
+            settingsOpen -> hideSettingsPanel()
+            infoPanelVisible -> hideInfoPanel()
+            else -> hideScrim()
+        }
     }
 
     /**
@@ -4084,6 +4112,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // draw a ring on a season nothing is focused on (spec 2026-11-30, F1.1).
         seasonStripAdapter?.setFocusedPosition(null)
         KbViewMotion.slideFadeOut(pickerContainer)
+        hideScrimIfNoPanel()
         if (controlsVisible) {
             playPauseButton?.requestFocus()
             keepControlsVisible()
@@ -5315,6 +5344,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // visible in this frame, so every `settingsOpen`/visibility rule and
         // the focus grab below are unchanged, with the rise drawn on top.
         KbViewMotion.slideFadeIn(container, 24f * resources.displayMetrics.density)
+        showScrim()
         focusFirstPill(container)
     }
 
@@ -5328,6 +5358,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         pickerLastFocus = null
         KbViewMotion.slideFadeOut(settingsContainer)
         KbViewMotion.slideFadeOut(pickerContainer)
+        hideScrimIfNoPanel()
         setControlsVisible(View.VISIBLE)
         if (bywUi?.isVisible == true) bywUi?.focusFirst() else playPauseButton?.requestFocus()
         keepControlsVisible()
@@ -5369,6 +5400,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         buildInfoPanel()
         panel.visibility = View.VISIBLE
         KbViewMotion.slideFadeIn(panel, 24f * resources.displayMetrics.density)
+        showScrim()
         setControlsVisible(View.GONE)
         removeAutoHide()
         panel.requestFocus()
@@ -5386,6 +5418,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (!infoPanelVisible) return
         infoRefreshHandler.removeCallbacks(infoRefreshRunnable)
         KbViewMotion.slideFadeOut(infoPanel)
+        if (!pickerOpen && !settingsOpen) hideScrim()
         setControlsVisible(View.VISIBLE)
         if (bywUi?.isVisible == true) bywUi?.focusFirst() else playPauseButton?.requestFocus()
         keepControlsVisible()

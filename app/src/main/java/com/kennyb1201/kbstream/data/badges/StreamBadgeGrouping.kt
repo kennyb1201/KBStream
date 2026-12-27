@@ -44,9 +44,32 @@ internal object StreamBadgeGrouping {
         return groups.mapValues { (_, badges) -> badges.values.toList() }
     }
 
-    /** The group a stream is filed under, or null when it names none. */
-    fun groupKey(stream: Stream): String? =
-        stream.bingeGroup?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+    /**
+     * The group a stream is filed under, or null when it names none.
+     *
+     * SourcePicker Batch G4: when a row has any structured identity (Batch A6:
+     * add-on, hash, file index, URL), that identity is appended to the group
+     * name. A quality/language/Cached-text badge therefore never transfers to a
+     * different add-on or a different file that happens to reuse the same
+     * add-on-controlled bingeGroup string. Rows with no structured fields keep
+     * the historical group name so the release-union rule still applies to
+     * plain fixtures.
+     */
+    fun groupKey(stream: Stream): String? {
+        val base = stream.bingeGroup?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            ?: return null
+        val structured = !stream.sourceKey.isNullOrBlank() ||
+            !stream.infoHash.isNullOrBlank() ||
+            !stream.url.isNullOrBlank() ||
+            stream.fileIdx != null ||
+            !stream.addonKey.isNullOrBlank() ||
+            !stream.addonName.isNullOrBlank()
+        return if (structured) {
+            "$base|${com.kennyb1201.kbstream.domain.streamengine.StreamKey.of(stream)}"
+        } else {
+            base
+        }
+    }
 
     /** One badge's identity: its art when it has any, else its name. */
     fun badgeKey(badge: StreamBadge): String =

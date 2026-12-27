@@ -32,9 +32,10 @@ fun Modifier.kbPaneTitle(title: String): Modifier =
 fun Modifier.kbCardSemantics(
     actions: List<KBCustomAction> = emptyList(),
     moreActionsLabel: String = PosterMenuText.moreActions(),
-    onMoreActions: (() -> Unit)? = null
+    onMoreActions: (() -> Unit)? = null,
+    semanticsRole: Role = Role.Button
 ): Modifier = this
-    .semantics(mergeDescendants = true) { role = Role.Button }
+    .semantics(mergeDescendants = true) { role = semanticsRole }
     .kbCustomActions(
         actions = actions,
         moreActionsLabel = moreActionsLabel,
