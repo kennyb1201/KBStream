@@ -121,7 +121,7 @@ internal object AutoplayBitrate {
         addonOf: (Stream) -> String?,
         debridAddons: Set<String>
     ): Boolean = StreamRanker.isDebridServed(stream) ||
-        StreamRanker.isDebridBackedByAddon(addonOf(stream), debridAddons)
+        StreamRanker.isDebridBackedByStream(stream, addonOf, debridAddons)
 
     /**
      * The estimate a PLAYED session may teach the ceiling, or null when this

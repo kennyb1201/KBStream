@@ -680,6 +680,18 @@ class PickerAdapter(
                     chip.addView(image)
                     chip.addView(text)
                 } else {
+                    if (badge.proven && badge.name.equals(
+                            com.kennyb1201.kbstream.data.debrid.TorBoxCachedBadges.BADGE_NAME,
+                            ignoreCase = true
+                        )
+                    ) {
+                        chip.addView(TextView(context).apply {
+                            text = "\u25CF"
+                            textSize = BADGE_LABEL_SIZE_SP - 2f
+                            setTextColor(0xFF3DBB6A.toInt())
+                            setPadding(0, 0, (4 * density).toInt(), 0)
+                        })
+                    }
                     chip.addView(chipLabel(badge.name, labelColor))
                 }
                 row.addView(

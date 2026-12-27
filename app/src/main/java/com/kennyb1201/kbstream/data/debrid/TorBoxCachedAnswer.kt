@@ -1,5 +1,12 @@
 package com.kennyb1201.kbstream.data.debrid
 
+/** One file inside a cached torrent, as checkcached's list_files returns it. */
+data class TorBoxCachedFile(
+    val id: Int,
+    val name: String,
+    val size: Long = 0L
+)
+
 /**
  * What [TorBoxClient.checkCached] could say about a hand of hashes.
  *
@@ -16,9 +23,13 @@ internal sealed class TorBoxCachedAnswer {
     /**
      * The service answered. [cached] is what it holds for the hashes it was
      * asked about - possibly nothing, which is a real answer: "none of these are
-     * cached yet".
+     * cached yet". [filesByHash] is the file-level proof when the check asked
+     * for it; an absent entry means the service gave hash-level truth only.
      */
-    data class Answered(val cached: Set<String>) : TorBoxCachedAnswer()
+    data class Answered(
+        val cached: Set<String>,
+        val filesByHash: Map<String, List<TorBoxCachedFile>> = emptyMap()
+    ) : TorBoxCachedAnswer()
 
     /**
      * Nothing is known: no key, no hash the check could look up, or no batch

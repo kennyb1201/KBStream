@@ -16,9 +16,9 @@ import com.kennyb1201.kbstream.data.debrid.TorBoxCachedBadges
  */
 internal object OverlayBadgeRules {
 
-    /** True for the built-in TorBox chip, the one badge no pack produced. */
+    /** True for the proven TorBox chip, the one badge no pack produced. */
     fun isCached(badge: StreamBadge): Boolean =
-        badge.name.equals(TorBoxCachedBadges.BADGE_NAME, ignoreCase = true)
+        badge.proven && badge.name.equals(TorBoxCachedBadges.BADGE_NAME, ignoreCase = true)
 
     /**
      * True when the row already carries a pack badge.
@@ -43,8 +43,12 @@ internal object OverlayBadgeRules {
         packBadges: List<StreamBadge>,
         incoming: List<StreamBadge>
     ): List<StreamBadge> {
-        val cached = incoming.firstOrNull(::isCached) ?: packBadges.firstOrNull(::isCached)
-        val pack = packBadges.filterNot(::isCached)
+        val cached = incoming.firstOrNull(::isCached)
+        // A pack chip is never Cached, proven or otherwise: pack Cached is
+        // dropped, and only the incoming proven chip can be carried.
+        val pack = packBadges.filterNot {
+            isCached(it) || it.name.equals(TorBoxCachedBadges.BADGE_NAME, ignoreCase = true)
+        }
         return if (cached == null) pack else pack + cached
     }
 

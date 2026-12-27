@@ -252,6 +252,13 @@ internal fun manifestChangesInstalledAddon(
         it.types.isNotEmpty() || it.idPrefixes != null
     }
     if (declared != stored) return true
+    val manifestCaps = manifest.capabilities.orEmpty() +
+        if (manifest.debridCapable == true) {
+            listOf(com.kennyb1201.kbstream.domain.streamengine.DebridAddons.CAPABILITY_DEBRID)
+        } else {
+            emptyList()
+        }
+    if (manifestCaps.toSet() != installed.capabilities.toSet()) return true
 
     return catalogSignatures(manifest.catalogs) != catalogSignatures(installed.catalogs)
 }

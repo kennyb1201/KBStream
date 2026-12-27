@@ -103,7 +103,7 @@ internal object PlayedLinkCache {
         val badges: List<CachedBadge> = emptyList()
     )
 
-    /** One stored badge chip: the same six fields [StreamBadge] carries. */
+    /** One stored badge chip: the fields [StreamBadge] carries, including proof. */
     @Serializable
     private data class CachedBadge(
         val name: String,
@@ -111,7 +111,8 @@ internal object PlayedLinkCache {
         val tagColor: String = "",
         val tagStyle: String = "",
         val textColor: String = "",
-        val borderColor: String = ""
+        val borderColor: String = "",
+        val proven: Boolean = false
     )
 
     @Serializable
@@ -256,7 +257,8 @@ internal object PlayedLinkCache {
                 tagColor = badge.tagColor,
                 tagStyle = badge.tagStyle,
                 textColor = badge.textColor,
-                borderColor = badge.borderColor
+                borderColor = badge.borderColor,
+                proven = badge.proven
             )
         }
     )
@@ -293,7 +295,8 @@ internal object PlayedLinkCache {
                     tagColor = badge.tagColor,
                     tagStyle = badge.tagStyle,
                     textColor = badge.textColor,
-                    borderColor = badge.borderColor
+                    borderColor = badge.borderColor,
+                    proven = badge.proven
                 )
             }
         )

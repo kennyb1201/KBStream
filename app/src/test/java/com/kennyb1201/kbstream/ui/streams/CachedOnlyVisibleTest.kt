@@ -39,7 +39,8 @@ class CachedOnlyVisibleTest {
             directRow("direct")
         )
         assertEquals(
-            listOf(0, 2),
+            "only the proven-cached hash row survives; the direct row is unproven",
+            listOf(0),
             CachedOnlyVisible.keptIndices(rows, setOf(CACHED_HASH))
         )
     }
@@ -56,7 +57,7 @@ class CachedOnlyVisibleTest {
         assertEquals(
             "a name left where its row was removed slides onto the next add-on's " +
                 "source, and the player then blames the wrong add-on",
-            listOf("Penguplay", "AIOStreams"),
+            listOf("Penguplay"),
             CachedOnlyVisible.alongside(addons, rows.size, kept)
         )
     }
@@ -100,8 +101,8 @@ class CachedOnlyVisibleTest {
         )
         val filtered = CachedOnlyVisible.groups(listOf(allUncached, directOnly), setOf(CACHED_HASH))
         assertEquals(
-            "a tab of nothing but uncached rows is noise, not information",
-            listOf("AIOStreams"),
+            "a tab of nothing proven cached is noise, not information",
+            emptyList<String>(),
             filtered.map { it.addonName }
         )
     }
@@ -136,13 +137,20 @@ class CachedOnlyVisibleTest {
     }
 
     @Test
-    fun `a group whose rows are all direct keeps every one of them`() {
+    fun `a group whose rows are all direct is dropped under cached-only`() {
         val group = StreamAddonGroup(
             "AIOStreams",
             listOf(directRow("a"), directRow("b"))
         )
         val filtered = CachedOnlyVisible.groups(listOf(group), emptySet())
-        assertEquals(2, filtered.single().streams.size)
+        assertTrue(filtered.isEmpty())
+    }
+
+    @Test
+    fun `a zero-proven list is named as fail-open rather than painted empty`() {
+        assertTrue(CachedOnlyVisible.failsOpen(streamCount = 3, keptCount = 0))
+        assertTrue(!CachedOnlyVisible.failsOpen(streamCount = 3, keptCount = 1))
+        assertTrue(!CachedOnlyVisible.failsOpen(streamCount = 0, keptCount = 0))
     }
 
     @Test

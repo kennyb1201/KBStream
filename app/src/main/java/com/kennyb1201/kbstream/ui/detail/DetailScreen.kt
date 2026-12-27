@@ -296,6 +296,8 @@ data class StreamsTarget(
     val resumePositionMs: Long,
     val totalEpisodesInSeason: Int? = null,
     val runtimeMinutes: Int? = null,
+    /** SourcePicker Batch D6: release year for cloud remake matching. */
+    val year: Int? = null,
     /**
      * The user explicitly asked for the beginning (Home's long-press "Play
      * from Beginning"). [resumePositionMs] is 0 either way, so this is what
@@ -6585,7 +6587,9 @@ fun DetailScreen(
                         runtimeMinutes =
                             recordedMinutes
                                 ?: tmdbDetail?.runtime
-                                    ?.takeIf { it > 0 }
+                                    ?.takeIf { it > 0 },
+                        year = (tmdbDetail?.releaseDate ?: tmdbDetail?.firstAirDate)
+                            ?.take(4)?.toIntOrNull()
                     )
                 }
                 playTarget = remember(
@@ -6768,7 +6772,9 @@ fun DetailScreen(
                             },
                         startFromBeginning = wantsBeginning,
                         totalEpisodesInSeason = airedEpisodesInSeason,
-                        runtimeMinutes = playTargetRuntimeMinutes
+                        runtimeMinutes = playTargetRuntimeMinutes,
+                        year = (tmdbDetail?.releaseDate ?: tmdbDetail?.firstAirDate)
+                            ?.take(4)?.toIntOrNull()
                     )
                 }
                 playTarget = remember(
@@ -7839,7 +7845,9 @@ fun DetailScreen(
                                                 resumePositionMs = 0L,
                                                 totalEpisodesInSeason = pick.episodeCount,
                                                 runtimeMinutes = pick.runtimeMinutes,
-                                                randomEpisodes = true
+                                                randomEpisodes = true,
+                                                year = (tmdbDetail?.releaseDate ?: tmdbDetail?.firstAirDate)
+                                                    ?.take(4)?.toIntOrNull()
                                             ),
                                             id,
                                             type,

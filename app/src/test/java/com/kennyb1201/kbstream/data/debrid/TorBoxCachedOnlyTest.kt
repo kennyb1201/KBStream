@@ -48,26 +48,23 @@ class TorBoxCachedOnlyTest {
     }
 
     @Test
-    fun `a direct row is kept whatever the answer says`() {
+    fun `a hash-less direct row is dropped under cached-only`() {
         val direct = row("direct")
-        assertTrue(TorBoxCachedOnly.keeps(direct, emptySet()))
-        assertTrue(TorBoxCachedOnly.keeps(direct, setOf(CACHED_HASH)))
+        assertFalse(TorBoxCachedOnly.keeps(direct, emptySet()))
+        assertFalse(TorBoxCachedOnly.keeps(direct, setOf(CACHED_HASH)))
     }
 
     @Test
-    fun `a row whose hash the check could not look up counts as a direct row`() {
-        // Blank, whitespace and too-short hashes are all "no hash the check can
-        // query". Dropping them would hide rows the check never judged - the one
-        // thing the filter must never do.
+    fun `a row whose hash the check could not look up is not proven cached`() {
         listOf("", "   ", "abc123", "0123456789abcdef").forEach { malformed ->
             val stream = row("malformed", malformed)
-            assertTrue(
-                "a malformed hash is not evidence of anything: '$malformed'",
+            assertFalse(
+                "a malformed hash is not proof of anything: '$malformed'",
                 TorBoxCachedOnly.keeps(stream, emptySet())
             )
         }
         val noHash = row("absent", null)
-        assertTrue(TorBoxCachedOnly.keeps(noHash, emptySet()))
+        assertFalse(TorBoxCachedOnly.keeps(noHash, emptySet()))
     }
 
     @Test
@@ -100,25 +97,19 @@ class TorBoxCachedOnlyTest {
             setOf(CACHED_HASH, "fedcba9876543210fedcba9876543210fedcba98")
         )
         assertEquals(
-            "rank order is the list's own; the filter only removes from it",
-            listOf(head, direct, tail),
+            "rank order is the list's own; only proven-cached rows survive",
+            listOf(head, tail),
             kept
         )
     }
 
     @Test
-    fun `an answered empty set hides every hash row and no direct row`() {
+    fun `an answered empty set proves nothing and keeps no row`() {
         val kept = TorBoxCachedOnly.rows(
             listOf(row("a", CACHED_HASH), row("b", UNCACHED_HASH), row("c")),
             emptySet()
         )
-        assertEquals(
-            "ANSWERED-none-cached is a real answer: it empties the hash rows, " +
-                "and the picker's own empty state explains it (spec F4)",
-            1,
-            kept.size
-        )
-        assertNull(kept.single().infoHash)
+        assertTrue("nothing is proven cached", kept.isEmpty())
     }
 
     // Guard against a filter that quietly started reading the stream's labels:

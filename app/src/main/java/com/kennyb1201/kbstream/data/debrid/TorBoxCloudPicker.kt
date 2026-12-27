@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.data.debrid
 
 import android.content.Context
 import com.kennyb1201.kbstream.data.addon.Stream
+import com.kennyb1201.kbstream.data.addon.StreamBehaviorHints
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.TmdbSearchTitleResult
@@ -25,7 +26,11 @@ data class CloudMatch(
     val fileName: String,
     val size: Long,
     /** True when the id is a web download id, not a torrent id. */
-    val isWeb: Boolean = false
+    val isWeb: Boolean = false,
+    /** SourcePicker Batch D6: release year carried from the matched torrent. */
+    val year: Int? = null,
+    /** SourcePicker Batch D6: torrent hash when the source is a torrent. */
+    val torrentHash: String = ""
 )
 
 /**
@@ -120,7 +125,14 @@ internal object TorBoxCloudPicker {
         title = match.fileName,
         description = match.torrentName
             .takeIf { it.isNotBlank() && !it.equals(match.fileName, ignoreCase = true) },
-        url = refUrl(match.torrentId, match.fileId, match.isWeb)
+        url = refUrl(match.torrentId, match.fileId, match.isWeb),
+        infoHash = match.torrentHash.takeIf { it.isNotBlank() },
+        fileIdx = match.fileId,
+        behaviorHints = StreamBehaviorHints(
+            filename = match.fileName,
+            videoSize = match.size.takeIf { it > 0L }
+        ),
+        releaseYear = match.year
     )
 
     /**
@@ -178,7 +190,9 @@ internal object TorBoxCloudPicker {
                     fileId = file.id,
                     torrentName = torrent.name,
                     fileName = file.name,
-                    size = file.size
+                    size = file.size,
+                    year = parsed.year,
+                    torrentHash = torrent.hash
                 )
             }
         }
@@ -209,7 +223,9 @@ internal object TorBoxCloudPicker {
                 fileId = file.id,
                 torrentName = torrent.name,
                 fileName = file.name,
-                size = file.size
+                size = file.size,
+                year = parsed.year,
+                torrentHash = torrent.hash
             )
         }
         return found
@@ -247,7 +263,8 @@ internal object TorBoxCloudPicker {
                         torrentName = download.name,
                         fileName = file.name,
                         size = file.size,
-                        isWeb = true
+                        isWeb = true,
+                        year = parsed.year
                     )
                 }
             } else {
@@ -263,7 +280,8 @@ internal object TorBoxCloudPicker {
                     torrentName = download.name,
                     fileName = file.name,
                     size = file.size,
-                    isWeb = true
+                    isWeb = true,
+                    year = parsed.year
                 )
             }
         }
@@ -306,6 +324,51 @@ internal object TorBoxCloudPicker {
 
     /** True when [rows] already hold a cloud row: a merge must not double it. */
     fun alreadyMerged(rows: List<Stream>): Boolean = rows.any { isCloudRow(it) }
+
+    /**
+     * SourcePicker Batch D6: drops cloud rows that duplicate an add-on row or
+     * another cloud row. A duplicate is the same torrent file (normalized hash
+     * and file) or the same release file name.
+     */
+    fun dedupeAgainstAddonRows(
+        addonRows: List<Stream>,
+        cloudRows: List<Stream>
+    ): List<Stream> {
+        if (cloudRows.isEmpty()) return cloudRows
+        fun hashOf(row: Stream): String? =
+            com.kennyb1201.kbstream.domain.streamengine.StreamDedup.normalizeHash(row.infoHash)
+        fun nameOf(row: Stream): String? = listOfNotNull(
+            row.behaviorHints?.filename,
+            row.title,
+            row.description
+        ).firstOrNull { it.isNotBlank() }
+            ?.substringAfterLast('/')
+            ?.lowercase()
+            ?.removeSuffix(".mkv")
+            ?.removeSuffix(".mp4")
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+        val addonHashes = addonRows.mapNotNull { row ->
+            hashOf(row)?.let { hash -> hash to row.fileIdx }
+        }.toSet()
+        val addonNames = addonRows.mapNotNull(::nameOf).toSet()
+        val seenCloud = HashSet<String>()
+        return cloudRows.filter { cloud ->
+            val cloudHash = hashOf(cloud)
+            if (cloudHash != null && addonHashes.any { (hash, fileIdx) ->
+                    hash == cloudHash && fileIdx == cloud.fileIdx
+                }
+            ) {
+                return@filter false
+            }
+            val cloudName = nameOf(cloud)
+            if (cloudName != null && cloudName in addonNames) return@filter false
+            val dedupeKey = cloud.url?.takeIf { it.isNotBlank() }
+                ?: "$cloudHash:${cloud.fileIdx}:$cloudName"
+            if (!seenCloud.add(dedupeKey)) return@filter false
+            true
+        }
+    }
 
     /** One cloud file's title, as TMDB knows it (the cloud screen's tap). */
     data class ResolvedTitle(val mediaType: String, val tmdbId: Int, val title: String)

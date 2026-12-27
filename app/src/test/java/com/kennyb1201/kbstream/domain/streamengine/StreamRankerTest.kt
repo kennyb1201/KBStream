@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.domain.streamengine
 
+import com.kennyb1201.kbstream.data.addon.AddonIdentity
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.addon.StreamBehaviorHints
 import com.kennyb1201.kbstream.data.addon.StreamDrm
@@ -328,11 +329,11 @@ class StreamRankerTest {
     }
 
     @Test
-    fun `the debrid completion marker counts as cached`() {
+    fun `a release-text completion tag alone claims no debrid or instant tier`() {
         val marked = stream("Some Film 2024 1080p WEB-DL [RD+]", url = "https://host/rd.mkv")
         val plain4k = stream("Some Film 2024 2160p REMUX DV HDR", url = "https://host/4k.mkv")
 
-        assertEquals(listOf(marked, plain4k), order(plain4k, marked))
+        assertEquals(listOf(plain4k, marked), order(marked, plain4k))
     }
 
     @Test
@@ -398,10 +399,7 @@ class StreamRankerTest {
     }
 
     @Test
-    fun `the debrid completion tag counts on the addon's own host too`() {
-        // Some addons proxy the debrid stream and never expose the service's
-        // domain; the tag they print is then the only evidence that the viewer's
-        // own account is serving it.
+    fun `a completion tag on a non-debrid host does not claim the debrid tier`() {
         val tagged = stream(
             "Some Film 2024 1080p WEB-DL [TB+]",
             url = "https://aiostreams.example/proxy/abc.mkv"
@@ -411,7 +409,7 @@ class StreamRankerTest {
             url = "https://cdn.pengu.example/4k.mkv"
         )
 
-        assertEquals(listOf(tagged, hoster), order(hoster, tagged))
+        assertEquals(listOf(hoster, tagged), order(tagged, hoster))
     }
 
     @Test
@@ -461,6 +459,9 @@ class StreamRankerTest {
     // addon it came from is a fact the caller already holds, and that is what the
     // ranker now reads.
 
+    private val aioManifest = "https://aiostreams.elfhosted.com/manifest.json"
+    private val aioKey = AddonIdentity.keyOf(aioManifest)
+
     /** Order with the debrid-addon facts the resolve path passes in. */
     private fun orderWithAddons(
         addonOf: (Stream) -> String?,
@@ -488,8 +489,8 @@ class StreamRankerTest {
         assertEquals(
             listOf(aiostreams, hoster),
             orderWithAddons(
-                addonOf = { s -> if (s === aiostreams) "AIOStreams" else "Flix-Streams" },
-                debridAddons = setOf("aiostreams"),
+                addonOf = { s -> if (s === aiostreams) aioManifest else "Flix-Streams" },
+                debridAddons = setOf(aioKey),
                 hoster,
                 aiostreams
             )
@@ -539,7 +540,7 @@ class StreamRankerTest {
             listOf(hoster, scraper),
             orderWithAddons(
                 addonOf = { s -> if (s === scraper) "Some Hoster" else "Flix-Streams" },
-                debridAddons = setOf("aiostreams"),
+                debridAddons = setOf(aioKey),
                 hoster,
                 scraper
             )
@@ -547,10 +548,7 @@ class StreamRankerTest {
     }
 
     @Test
-    fun `the addon name is matched however it is spelled`() {
-        // The picker carries an addon's display name and the resolve carries the
-        // manifest name, so the key is normalized on both sides (the same
-        // spelling the memory tier uses).
+    fun `the addon identity is its manifest URL, never a display-name prefix`() {
         val entry = stream(
             "Some Film 2024 1080p WEB-DL",
             url = "https://aiostreams.example/resolve/abc123"
@@ -560,16 +558,20 @@ class StreamRankerTest {
             url = "https://cdn.pengu.example/4k.mkv"
         )
 
-        for (spelling in listOf("AIOStreams", "aiostreams", "AIO-Streams", "AIOSTREAMS")) {
-            assertEquals(
-                "expected $spelling to be recognized as the debrid add-on",
-                listOf(entry, hoster),
-                orderWithAddons(
-                    addonOf = { s -> if (s === entry) spelling else "Flix-Streams" },
-                    debridAddons = setOf("aiostreams"),
-                    hoster,
-                    entry
-                )
+        assertEquals(
+            "a verified manifest URL earns the tier",
+            listOf(entry, hoster),
+            orderWithAddons(
+                addonOf = { s -> if (s === entry) aioManifest else "Flix-Streams" },
+                debridAddons = setOf(aioKey),
+                hoster,
+                entry
+            )
+        )
+        for (spoof in listOf("AIOStreams", "aiostreams", "Comet", "AIOStreamsInstant")) {
+            assertFalse(
+                "$spoof is only a display name and cannot buy the debrid tier",
+                StreamRanker.isDebridBackedByAddon(spoof, DebridAddons.normalizedIds())
             )
         }
     }
@@ -593,8 +595,8 @@ class StreamRankerTest {
         assertEquals(
             listOf(playable, hashOnly),
             orderWithAddons(
-                addonOf = { _ -> "AIOStreams" },
-                debridAddons = setOf("aiostreams"),
+                addonOf = { _ -> aioManifest },
+                debridAddons = setOf(aioKey),
                 playable,
                 hashOnly
             )
@@ -610,8 +612,8 @@ class StreamRankerTest {
 
         val line = StreamRanker.explain(
             entry,
-            addonOf = { _ -> "AIOStreams" },
-            debridAddons = setOf("aiostreams"),
+            addonOf = { _ -> aioManifest },
+            debridAddons = setOf(aioKey),
             preferredLanguage = "en"
         )
 
@@ -746,20 +748,14 @@ class StreamRankerTest {
     }
 
     @Test
-    fun `a cached copy marked for any debrid service outranks a plain 4K link`() {
-        // The bracketed tag is spelled with whatever service the viewer
-        // configured. Only `[RD+]` and `[TB+]` used to count, so a Premiumize or
-        // AllDebrid account got no availability signal at all and its cached
-        // copies were ranked on labels alone - which is how a direct 4K link the
-        // box cannot buffer kept heading the list over the cached copy the
-        // viewer's own add-on had deliberately put first.
-        val cached = stream(
+    fun `a bracketed service tag alone does not make a 1080p copy beat a plain 4K link`() {
+        val marked = stream(
             "Some Film 2024 1080p WEB-DL [PM+]",
-            url = "https://debrid.example/download/abc"
+            url = "https://host/rd.mkv"
         )
         val plain4k = stream("Some Film 2024 2160p REMUX DV HDR", url = "https://host/plain.mkv")
 
-        assertEquals(listOf(cached, plain4k), order(plain4k, cached))
+        assertEquals(listOf(plain4k, marked), order(marked, plain4k))
     }
 
     @Test

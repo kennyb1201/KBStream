@@ -67,9 +67,12 @@ internal object CachedInstantPromotion {
 
     /** Whether [stream] is a hash row this account already holds. */
     fun isCachedHash(stream: Stream, cachedHashes: Set<String>): Boolean {
-        if (!stream.url.isNullOrBlank()) return false
-        val hash = stream.infoHash?.trim()?.lowercase() ?: return false
-        return hash.isNotEmpty() && hash in cachedHashes
+        // Batch D4: proof is the hash, not the absence of a URL. A proven
+        // cached row with a resolved URL is still proven cached.
+        val hash = StreamDedup.normalizeHash(stream.infoHash) ?: return false
+        return hash.isNotEmpty() && cachedHashes.any { raw ->
+            (StreamDedup.normalizeHash(raw) ?: raw.trim().lowercase()) == hash
+        }
     }
 
     /**

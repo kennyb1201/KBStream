@@ -70,7 +70,9 @@ data class StreamBadge(
     val tagColor: String = "",
     val tagStyle: String = "",
     val textColor: String = "",
-    val borderColor: String = ""
+    val borderColor: String = "",
+    /** SourcePicker Batch D2: true only on the proven TorBox Cached chip. */
+    val proven: Boolean = false
 )
 
 object StreamBadgeEngine {

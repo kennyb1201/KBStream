@@ -193,7 +193,7 @@ class AutoplayDebridRound2Test {
     }
 
     @Test
-    fun `a debrid host or a debrid-family add-on is a debrid fast head`() {
+    fun `a debrid host or a verified manifest URL is a debrid fast head`() {
         val host = Stream(url = "https://real-debrid.example/file", title = "1080p", name = "Torrentio")
         assertEquals(
             AutoPlayQuality.CLASS_DEBRID,
@@ -204,12 +204,24 @@ class AutoplayDebridRound2Test {
                 cachedHashes = emptySet()
             )
         )
-        val family = Stream(url = "https://cdn.example/file", title = "1080p", name = "AIOStreamsInstant")
+        val manifest = "https://aiostreams.elfhosted.com/manifest.json"
+        val backed = Stream(url = "https://cdn.example/file", title = "1080p", name = "Decorated")
         assertEquals(
-            "a renamed or decorated install is still the family (F3)",
+            "a verified URL identity earns debrid class",
             AutoPlayQuality.CLASS_DEBRID,
             AutoPlayQuality.fastClass(
-                stream = family,
+                stream = backed,
+                addonOf = { manifest },
+                debridAddons = DebridAddons.normalizedIds(),
+                cachedHashes = emptySet()
+            )
+        )
+        val spoof = Stream(url = "https://cdn.example/file", title = "1080p", name = "AIOStreamsInstant")
+        assertEquals(
+            "a display name alone never holds the autoplay window",
+            AutoPlayQuality.CLASS_HTTP,
+            AutoPlayQuality.fastClass(
+                stream = spoof,
                 addonOf = { "AIOStreamsInstant" },
                 debridAddons = DebridAddons.normalizedIds(),
                 cachedHashes = emptySet()
@@ -233,12 +245,18 @@ class AutoplayDebridRound2Test {
     // ── F3: one identity rule for the ranking half ─────────────────────────
 
     @Test
-    fun `the ranker's debrid tier accepts the family, not the exact name`() {
+    fun `the ranker's debrid tier reads URL identity, not a display name`() {
         val family = DebridAddons.normalizedIds()
         assertTrue(
+            StreamRanker.isDebridBackedByAddon(
+                "https://aiostreams.elfhosted.com/manifest.json",
+                family
+            )
+        )
+        assertFalse(
             StreamRanker.isDebridBackedByAddon("AIOStreamsInstant", family)
         )
-        assertTrue(
+        assertFalse(
             StreamRanker.isDebridBackedByAddon("AIOStreams | ElfHosted", family)
         )
         assertFalse(

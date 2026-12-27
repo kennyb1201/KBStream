@@ -30,8 +30,8 @@ class AutoplayDebridGateContractTest {
             fetch.contains("streamAddons.indices.filterTo(mutableSetOf())")
         )
         assertTrue(
-            "every name the install holds is asked, so a rename cannot hide the family",
-            fetch.contains("DebridAddons.isDebridCapable(addon.id, addon.name, addon.customName)")
+            "URL identity plus capability declaration decides debrid, never a display name",
+            fetch.contains("DebridAddons.isDebridAddon(streamAddons[index])")
         )
         assertTrue(
             "spec 2026-12-11, F2: the family is the fact, not THIS profile's TorBox " +

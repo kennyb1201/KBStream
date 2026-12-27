@@ -2439,7 +2439,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 // and a hash the memo proves cached ranks beside a debrid link
                 // instead of under every hoster row - so the in-player SOURCES
                 // list cannot disagree with the picker's order.
-                debridAddons = DebridAddons.normalizedIds(),
+                debridAddons = DebridAddons.forDevice(this),
                 cachedHashes = com.kennyb1201.kbstream.data.debrid.TorBoxClient
                     .knownCached(parsedSources.map { it.infoHash }),
                 preferredLanguage = com.kennyb1201.kbstream.data.settings.AppLanguage
@@ -2464,7 +2464,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             SourceAddonPreference.fenceByDebridClass(
                 streams = reordered,
                 addonOf = parsedAddonOf,
-                debridAddons = DebridAddons.normalizedIds(),
+                debridAddons = DebridAddons.forDevice(this),
                 cachedHashes = com.kennyb1201.kbstream.data.debrid.TorBoxClient
                     .knownCached(reordered.map { it.infoHash }),
                 preferredLanguage = com.kennyb1201.kbstream.data.settings.AppLanguage

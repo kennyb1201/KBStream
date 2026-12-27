@@ -81,8 +81,10 @@ class TorBoxCloudPickerContractTest {
             )
         )
         assertTrue(
-            "and the placement is the rule's, after the TorBox rows",
-            publish.contains("TorBoxCloudPicker.insertIndex(baseStreams)")
+            "cloud rows enter the ranked list by tier/score, never inserted after text",
+            publish.contains("TorBoxCloudPicker.dedupeAgainstAddonRows(baseStreams, rows)") &&
+                publish.contains("StreamRanker.rankPrepared(") &&
+                !publish.contains("insertIndex(baseStreams)")
         )
         assertTrue(
             "the add-on names stay aligned with the rows",

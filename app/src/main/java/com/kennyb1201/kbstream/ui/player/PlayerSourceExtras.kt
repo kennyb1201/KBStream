@@ -108,10 +108,17 @@ internal fun parseSourcesJson(
         val parsed = (0 until arr.length()).mapNotNull { i ->
             val obj = arr.optJSONObject(i) ?: return@mapNotNull null
             obj.toStream().let { stream ->
-                if (stream.addonName == null) {
+                val withAddon = if (stream.addonName == null) {
                     legacyAddons.getOrNull(i)?.let { stream.copy(addonName = it) } ?: stream
                 } else {
                     stream
+                }
+                // SourcePicker Batch D6: a cloud reference is never a player
+                // source URL; pressing it resolves the link first.
+                if (com.kennyb1201.kbstream.data.debrid.TorBoxCloudPicker.isCloudRow(withAddon)) {
+                    withAddon.copy(url = null)
+                } else {
+                    withAddon
                 }
             }
         }

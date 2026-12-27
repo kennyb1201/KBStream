@@ -341,7 +341,7 @@ internal object AutoPlayQuality {
         debridAddons: Set<String>,
         cachedHashes: Set<String>
     ): String {
-        if (stream.url.isNullOrBlank() && isCachedHash(stream, cachedHashes)) return CLASS_HASH
+        if (isCachedHash(stream, cachedHashes)) return CLASS_HASH
         // Spec 2026-12-11, F6: a completion TAG in the row's text alone does not
         // make this a debrid row for the WINDOW. A dual-source listing carries
         // `[TB+]` on a plain hoster link, and that closed the collection 1.5 s
@@ -351,7 +351,7 @@ internal object AutoPlayQuality {
         // ranker's tier keeps the tag (see StreamRanker.isDebridServed).
         return if (
             StreamRanker.isDebridHost(stream) ||
-            StreamRanker.isDebridBackedByAddon(addonOf(stream), debridAddons)
+            StreamRanker.isDebridBackedByStream(stream, addonOf, debridAddons)
         ) {
             CLASS_DEBRID
         } else {
@@ -367,8 +367,12 @@ internal object AutoPlayQuality {
 
     /** A hash row the process memo already says TorBox holds. */
     private fun isCachedHash(stream: Stream, cachedHashes: Set<String>): Boolean {
-        val hash = stream.infoHash?.trim()?.lowercase() ?: return false
-        return hash.isNotEmpty() && hash in cachedHashes
+        val hash = StreamDedup.normalizeHash(stream.infoHash) ?: return false
+        if (hash.isEmpty()) return false
+        return cachedHashes.any { raw ->
+            val normalized = StreamDedup.normalizeHash(raw) ?: raw.trim().lowercase()
+            normalized == hash
+        }
     }
 
     /**

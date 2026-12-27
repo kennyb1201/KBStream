@@ -242,9 +242,11 @@ internal object SourceAddonPreference {
         if (streams.size < 2) return streams
         fun isDebridClass(stream: Stream): Boolean {
             if (StreamRanker.isDebridServed(stream)) return true
-            if (StreamRanker.isDebridBackedByAddon(addonOf(stream), debridAddons)) return true
-            val hash = stream.infoHash?.trim()?.lowercase().orEmpty()
-            return hash.isNotEmpty() && hash in cachedHashes && stream.url.isNullOrBlank()
+            if (StreamRanker.isDebridBackedByStream(stream, addonOf, debridAddons)) return true
+            val hash = StreamDedup.normalizeHash(stream.infoHash) ?: return false
+            return hash in cachedHashes.map { raw ->
+                StreamDedup.normalizeHash(raw) ?: raw.trim().lowercase()
+            }
         }
         // 6918, F3: the fence is by (language tier, debrid class) cell, not by
         // debrid class alone. Memory and binge reorders move a row only inside

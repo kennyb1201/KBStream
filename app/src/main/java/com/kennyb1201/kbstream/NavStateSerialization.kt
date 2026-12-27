@@ -508,6 +508,7 @@ internal fun encodeTarget(target: StreamsTarget): JSONObject = JSONObject().appl
     put("resumePositionMs", target.resumePositionMs)
     target.totalEpisodesInSeason?.let { put("totalEpisodesInSeason", it) }
     target.runtimeMinutes?.let { put("runtimeMinutes", it) }
+    target.year?.let { put("year", it) }
     if (target.startFromBeginning) put("startFromBeginning", true)
     if (target.randomEpisodes) put("randomEpisodes", true)
     // Binge continuation survives a restore for the same reason it rides the
@@ -527,6 +528,7 @@ internal fun decodeTarget(json: JSONObject): StreamsTarget? = try {
         resumePositionMs = json.optLong("resumePositionMs", 0L),
         totalEpisodesInSeason = json.optNullableInt("totalEpisodesInSeason"),
         runtimeMinutes = json.optNullableInt("runtimeMinutes"),
+        year = json.optNullableInt("year"),
         startFromBeginning = json.optBoolean("startFromBeginning", false),
         randomEpisodes = json.optBoolean("randomEpisodes", false),
         bingeGroup = json.optNullableString("bingeGroup"),

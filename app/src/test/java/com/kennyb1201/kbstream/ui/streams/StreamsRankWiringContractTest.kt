@@ -238,8 +238,8 @@ class StreamsRankWiringContractTest {
             "spec 2026-12-11, F2: the family add-on is the fact. A key inside " +
                 "AIOStreams, or on another profile, used to make the whole family " +
                 "invisible while its rows still arrived: $helper",
-            helper.contains("DebridAddons.isDebridCapable(addon.id, addon.name, addon.customName)") &&
-                helper.contains("DebridAddons.normalizedIds()") &&
+            helper.contains("DebridAddons.declaredKeys(addons)") &&
+                !helper.contains("DebridAddons.normalizedIds()") &&
                 !helper.contains("servedIds(hasDebridServiceConfigured())")
         )
 
@@ -290,7 +290,7 @@ class StreamsRankWiringContractTest {
                 call.contains("addonOf = parsedAddonOf") &&
                 // Spec 2026-12-11, F2/F4: the family set and the cached memo,
                 // the same two facts the resolver ranks with.
-                call.contains("debridAddons = DebridAddons.normalizedIds()") &&
+                call.contains("debridAddons = DebridAddons.forDevice(this)") &&
                 call.contains("cachedHashes = com.kennyb1201.kbstream.data.debrid.TorBoxClient")
         )
         assertTrue(

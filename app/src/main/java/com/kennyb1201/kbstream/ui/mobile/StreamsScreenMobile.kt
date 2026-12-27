@@ -273,7 +273,9 @@ fun StreamsScreenMobile(
             // is minted from the account on the press) - see TorBoxResolve.
             if (!TorBoxResolve.needsPreparation(selected)) {
                 rememberManualPick(selected)
-                onStreamSelected(selected, allSources, addonsFor(allSources), selectedAddon)
+                // SourcePicker Batch D6: normal row press clears cloud refs.
+                val handedSources = TorBoxCloudPicker.forPlayer(allSources)
+                onStreamSelected(selected, handedSources, addonsFor(handedSources), selectedAddon)
                 return
             }
             resolveScope.launch {

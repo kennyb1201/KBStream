@@ -63,17 +63,16 @@ class CachedInstantPromotionTest {
     }
 
     @Test
-    fun `a url-bearing row is never promoted on a hash it also carries`() {
+    fun `a proven-cached hash ranks as proven even when the row also has a URL`() {
         val direct = row("Movie 1080p WEB-DL", hash = cachedHash, url = "https://cdn/f.mp4")
         val hashRow = row("Movie 1080p WEB-DL", hash = otherHash)
-        val ordered = CachedInstantPromotion.promote(listOf(direct, hashRow), setOf(cachedHash), "en")
+        val ordered = CachedInstantPromotion.promote(listOf(hashRow, direct), setOf(cachedHash), "en")
         assertSame(
-            "a row with its own link has nothing to wait for; its hash is not the reason " +
-                "it would have started faster",
+            "the hash is the proof; the resolved URL does not erase it",
             direct,
             ordered.first()
         )
-        assertFalse(CachedInstantPromotion.isCachedHash(direct, setOf(cachedHash)))
+        assertTrue(CachedInstantPromotion.isCachedHash(direct, setOf(cachedHash)))
     }
 
     @Test

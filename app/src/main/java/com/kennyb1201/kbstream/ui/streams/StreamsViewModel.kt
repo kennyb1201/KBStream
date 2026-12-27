@@ -15,6 +15,7 @@ import com.kennyb1201.kbstream.data.badges.StreamBadgeEngine
 import com.kennyb1201.kbstream.data.debrid.CloudMatch
 import com.kennyb1201.kbstream.data.debrid.TorBoxCachedAnswer
 import com.kennyb1201.kbstream.data.debrid.TorBoxCachedBadges
+import com.kennyb1201.kbstream.data.debrid.TorBoxCachedFile
 import com.kennyb1201.kbstream.data.debrid.TorBoxCachedOnly
 import com.kennyb1201.kbstream.data.debrid.TorBoxClient
 import com.kennyb1201.kbstream.data.debrid.TorBoxCloudCache
@@ -187,7 +188,9 @@ data class CachedOnlyState(
      * and nothing is hidden. Worth saying out loud: otherwise the switch looks
      * broken rather than unconfigured.
      */
-    val keyMissing: Boolean = false
+    val keyMissing: Boolean = false,
+    /** SourcePicker Batch D3: answered checked, zero rows proven cached. */
+    val nothingProven: Boolean = false
 )
 
 /**
@@ -306,11 +309,7 @@ class StreamsViewModel @Inject constructor(
      * needs: create, pre-mint and the cached badges.
      */
     private fun debridBackedAddons(addons: List<InstalledAddon>): Set<String> =
-        if (addons.any { addon -> DebridAddons.isDebridCapable(addon.id, addon.name, addon.customName) }) {
-            DebridAddons.normalizedIds()
-        } else {
-            emptySet()
-        }
+        DebridAddons.declaredKeys(addons)
 
     /** [debridBackedAddons] for the enabled install, for the paths that do not already hold it. */
     private fun debridBackedAddons(): Set<String> = debridBackedAddons(
@@ -412,6 +411,7 @@ class StreamsViewModel @Inject constructor(
      * filter input for the new one, exactly as it is not a badge input.
      */
     private var cachedAnswer: Set<String>? = null
+    private var cachedFilesAnswer: Map<String, List<TorBoxCachedFile>> = emptyMap()
     private var cachedAnswerGeneration = -1
 
     /** See [CachedOnlyState]. Read by the two pickers' empty states. */
@@ -524,7 +524,8 @@ class StreamsViewModel @Inject constructor(
         val bingeAddonName: String? = null,
         /** Extra identity for the segment-equivalence store/order lookup. */
         val tmdbId: Int? = null,
-        val seasonCount: Int? = null
+        val seasonCount: Int? = null,
+        val displayYear: Int? = null
     )
 
     /** The in-flight [load], so a second one supersedes it instead of racing it. */
@@ -617,6 +618,8 @@ class StreamsViewModel @Inject constructor(
         /** Optional TMDB show id and season episode count for equivalence. */
         tmdbId: Int? = null,
         seasonCount: Int? = null,
+        /** SourcePicker Batch D6: release year for cloud remake matching. */
+        displayYear: Int? = null,
         /** SourcePicker Batch C3: a user REFRESH bypasses the repository cache. */
         forceRefresh: Boolean = false
     ) {
@@ -634,7 +637,8 @@ class StreamsViewModel @Inject constructor(
             bingeAddonName,
             displayTitle,
             tmdbId,
-            seasonCount
+            seasonCount,
+            displayYear
         )
         // A reset offer belongs to the answer that made it: a new load for
         // another target must not leave the previous one's row on screen.
@@ -748,7 +752,8 @@ class StreamsViewModel @Inject constructor(
                 requestCloudRows(
                     contentType = contentType,
                     streamId = streamId,
-                    displayTitle = displayTitle
+                    displayTitle = displayTitle,
+                    displayYear = displayYear
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -806,6 +811,7 @@ class StreamsViewModel @Inject constructor(
             // is re-asked with the same heading - a refresh must not take the
             // viewer's own file out of the list.
             displayTitle = sameTarget?.displayTitle,
+            displayYear = sameTarget?.displayYear,
             tmdbId = tmdbId ?: sameTarget?.tmdbId,
             seasonCount = seasonCount ?: sameTarget?.seasonCount,
             forceRefresh = true
@@ -843,6 +849,7 @@ class StreamsViewModel @Inject constructor(
             bingeGroup = sameTarget?.bingeGroup,
             bingeAddonName = sameTarget?.bingeAddonName,
             displayTitle = sameTarget?.displayTitle,
+            displayYear = sameTarget?.displayYear,
             tmdbId = sameTarget?.tmdbId,
             seasonCount = sameTarget?.seasonCount
         )
@@ -863,7 +870,8 @@ class StreamsViewModel @Inject constructor(
         bingeAddonName: String? = null,
         displayTitle: String? = null,
         tmdbId: Int? = null,
-        seasonCount: Int? = null
+        seasonCount: Int? = null,
+        displayYear: Int? = null
     ) {
         lastRequest = StreamsRequest(
             contentType = contentType,
@@ -873,7 +881,8 @@ class StreamsViewModel @Inject constructor(
             bingeGroup = bingeGroup,
             bingeAddonName = bingeAddonName,
             tmdbId = tmdbId,
-            seasonCount = seasonCount
+            seasonCount = seasonCount,
+            displayYear = displayYear
         )
     }
 
@@ -1178,12 +1187,12 @@ class StreamsViewModel @Inject constructor(
         // all. Empty without a debrid account: a debrid-first add-on serves
         // nothing then, and the HTTP fast start stays exactly as it was.
         //
-        // Classified from all three names an install holds (id, manifest name,
-        // custom name) by [DebridAddons.isDebridCapable], so a decorated or
-        // renamed AIOStreams still keeps the press listening, and since spec
-        // 2026-12-11 (F2) the same family set is what the ranker's debrid tier
-        // reads (see [debridBackedAddons]) - one identity rule for waiting,
-        // ranking and attribution (F3).
+        // Classified by URL identity plus capability declaration through
+        // [DebridAddons.isDebridAddon], never by a display name (Batch D4), so
+        // a spoof name neither buys the debrid tier nor holds the press open.
+        // The same declared set is what the ranker's debrid tier reads (see
+        // [debridBackedAddons]) - one identity rule for waiting, ranking and
+        // attribution (F3).
         //
         // No TorBox-key gate: the add-on is the fact, and its account may live
         // inside the add-on itself. Still gated on the grace, because the
@@ -1191,8 +1200,7 @@ class StreamsViewModel @Inject constructor(
         val debridCapable: Set<Int> =
             if (firstResultGraceMs != null) {
                 streamAddons.indices.filterTo(mutableSetOf()) { index ->
-                    val addon = streamAddons[index]
-                    DebridAddons.isDebridCapable(addon.id, addon.name, addon.customName)
+                    DebridAddons.isDebridAddon(streamAddons[index])
                 }
             } else {
                 emptySet()
@@ -1725,15 +1733,18 @@ class StreamsViewModel @Inject constructor(
         // debrid-family answer owns it - best evidence wins, not whichever
         // answer happened to be written last. Otherwise the first answer keeps
         // it, so the map is still deterministic.
+        val debridCapableNames = streamAddons
+            .filter { DebridAddons.isDebridAddon(it) }
+            .mapTo(mutableSetOf()) { it.name }
         val addonByStream = run {
             val byKey = HashMap<String, String>()
             results.filterIsInstance<AddonLoadResult.Success>().forEach { result ->
-                val debrid = DebridAddons.isDebridCapable(result.addonName)
+                val debrid = result.addonName in debridCapableNames
                 result.streams.forEach { stream ->
                     val key = streamKey(stream)
                     val existing = byKey[key]
                     if (existing == null ||
-                        (debrid && !DebridAddons.isDebridCapable(existing))
+                        (debrid && existing !in debridCapableNames)
                     ) {
                         byKey[key] = result.addonName
                     }
@@ -1778,7 +1789,7 @@ class StreamsViewModel @Inject constructor(
                     prepared.forEach { preparedByStream[it.stream] = it }
                     StreamRanker.rankPrepared(
                         prepared,
-                        addonOf = addonOf,
+                        addonOf = { stream -> stream.addonKey ?: addonOf(stream) },
                         debridAddons = debridAddons
                     )
                 }
@@ -2028,7 +2039,7 @@ class StreamsViewModel @Inject constructor(
                             val groupInput = result.streams.mapNotNull { preparedByStream[it] }
                             StreamRanker.rankPrepared(
                                 groupInput,
-                                addonOf = addonOfGroup,
+                                addonOf = { stream -> stream.addonKey ?: addonOfGroup(stream) },
                                 debridAddons = debridAddons
                             )
                         } else {
@@ -2424,6 +2435,12 @@ class StreamsViewModel @Inject constructor(
         return answered
     }
 
+    /** File-level proof belonging to [activeCachedSet], empty when none. */
+    private fun activeCachedFiles(): Map<String, List<TorBoxCachedFile>> {
+        if (activeCachedSet() == null) return emptyMap()
+        return cachedFilesAnswer
+    }
+
     /**
      * Publishes [streams] and their add-on names through the cached-only filter.
      *
@@ -2500,7 +2517,7 @@ class StreamsViewModel @Inject constructor(
                         context = rankingContext,
                         preferredLanguage = AppLanguage.preferredContentLanguage(getApplication())
                     ),
-                    addonOf = addonOf,
+                    addonOf = { stream -> stream.addonKey ?: addonOf(stream) },
                     debridAddons = debridAddons
                 )
             } else {
@@ -2547,39 +2564,99 @@ class StreamsViewModel @Inject constructor(
      */
     private fun publishEffective() {
         val merge = AppPreferences.getTorboxCloudRows(getApplication()) && cloudMatches.isNotEmpty()
-        val index = if (merge) TorBoxCloudPicker.insertIndex(baseStreams) else -1
         val rows = if (merge) cloudMatches.mapIndexed { index, match ->
             val row = TorBoxCloudPicker.rowStream(match)
             row.copy(sourceKey = row.sourceKey ?: StreamKey.of(row, StreamKey.UNKNOWN_ADDON, index))
         } else emptyList()
-        val streams =
-            if (index < 0) {
-                baseStreams
+        val cloudAddons: List<String?> = List(rows.size) { null }
+        val addonByRow = java.util.IdentityHashMap<Stream, String?>()
+        baseStreams.forEachIndexed { index, row ->
+            addonByRow[row] = baseAddons.getOrNull(index) ?: row.addonName
+        }
+        val streams: List<Stream>
+        val addons: List<String?>
+        if (!merge) {
+            streams = baseStreams
+            addons = baseAddons
+        } else {
+            // SourcePicker Batch D6: cloud rows enter the same ranked list by
+            // tier/score, sorted among themselves and deduped against add-on rows.
+            val freshCloud = TorBoxCloudPicker.dedupeAgainstAddonRows(baseStreams, rows)
+            val requestedEpisode = EpisodeMatch.requestedFrom(lastRequest?.streamId)
+            val useRanker = AppPreferences.getUseStreamRanker(getApplication())
+            val allRows = baseStreams + freshCloud
+            val rankingContext = currentMatchContext(
+                streamId = lastRequest?.streamId,
+                runtimeMinutes = lastRequest?.runtimeMinutes,
+                streams = allRows,
+                season = requestedEpisode?.first
+            )
+            val preferred = AppLanguage.preferredContentLanguage(getApplication())
+            val addonOfForRank: (Stream) -> String? = { stream ->
+                stream.addonKey ?: addonByRow[stream] ?: stream.addonName
+            }
+            val rankedCloud = if (useRanker) {
+                StreamRanker.rankPrepared(
+                    StreamRanker.prepare(
+                        allRows,
+                        requestedEpisode,
+                        dolbyVisionUseful,
+                        lastRequest?.runtimeMinutes,
+                        cachedHashes = TorBoxClient.knownCached(allRows.map { it.infoHash }),
+                        context = rankingContext,
+                        preferredLanguage = preferred
+                    ),
+                    addonOf = addonOfForRank,
+                    debridAddons = debridBackedAddons()
+                )
             } else {
-                ArrayList<Stream>(baseStreams.size + rows.size).apply {
-                    addAll(baseStreams.take(index))
-                    addAll(rows)
-                    addAll(baseStreams.drop(index))
+                baseStreams + if (freshCloud.isNotEmpty()) {
+                    StreamRanker.rankPrepared(
+                        StreamRanker.prepare(
+                            freshCloud,
+                            requestedEpisode,
+                            dolbyVisionUseful,
+                            lastRequest?.runtimeMinutes,
+                            cachedHashes = TorBoxClient.knownCached(freshCloud.map { it.infoHash }),
+                            context = rankingContext,
+                            preferredLanguage = preferred
+                        ),
+                        addonOf = addonOfForRank,
+                        debridAddons = debridBackedAddons()
+                    )
+                } else {
+                    emptyList()
                 }
             }
-        val addons =
-            if (index < 0) {
-                baseAddons
-            } else {
-                // A cloud row came from the account, not an add-on: its name is
-                // null, the same answer a direct link gets.
-                baseAddons.take(index) + List(rows.size) { null } + baseAddons.drop(index)
+            streams = rankedCloud
+            addons = streams.map { row ->
+                if (TorBoxCloudPicker.isCloudRow(row)) {
+                    cloudAddons.getOrNull(0)
+                } else {
+                    addonByRow[row] ?: row.addonName
+                }
             }
+        }
 
         unfilteredStreams = streams
         unfilteredAddons = addons
         val cached = activeCachedSet()
-        val kept = cached?.let { CachedOnlyVisible.keptIndices(streams, it) }
-        _streams.value = if (kept == null) streams else kept.map { streams[it] }
+        val files = activeCachedFiles()
+        val kept = cached?.let { CachedOnlyVisible.keptIndices(streams, it, files) }
+        val failOpen = cached != null && kept != null &&
+            CachedOnlyVisible.failsOpen(streams.size, kept.size)
+        _streams.value =
+            if (kept == null || failOpen) streams else kept.map { streams[it] }
         _sourceAddons.value =
-            if (kept == null) addons
-            else CachedOnlyVisible.alongside(addons, streams.size, kept)
-        publishCachedOnlyState(hidden = if (kept == null) 0 else streams.size - kept.size)
+            if (kept == null || failOpen) {
+                addons
+            } else {
+                CachedOnlyVisible.alongside(addons, streams.size, kept)
+            }
+        publishCachedOnlyState(
+            hidden = if (kept == null || failOpen) 0 else streams.size - kept.size,
+            nothingProven = failOpen
+        )
     }
 
     /**
@@ -2596,9 +2673,11 @@ class StreamsViewModel @Inject constructor(
     private fun requestCloudRows(
         contentType: String,
         streamId: String,
-        displayTitle: String?
+        displayTitle: String?,
+        displayYear: Int? = null
     ) {
         val title = displayTitle?.takeIf { it.isNotBlank() } ?: lastRequest?.displayTitle
+        val year = displayYear ?: lastRequest?.displayYear
         if (title.isNullOrBlank()) return
         if (contentType != "series" && contentType != "movie") return
         if (!hasDebridServiceConfigured()) return
@@ -2619,14 +2698,14 @@ class StreamsViewModel @Inject constructor(
                 torrents = torrents,
                 mediaType = contentType,
                 title = title,
-                year = null,
+                year = year,
                 season = episode?.first,
                 episode = episode?.second
             ) + TorBoxCloudPicker.matchesWebDownloads(
                 downloads = webDownloads,
                 mediaType = contentType,
                 title = title,
-                year = null,
+                year = year,
                 season = episode?.first,
                 episode = episode?.second
             )
@@ -2648,11 +2727,12 @@ class StreamsViewModel @Inject constructor(
     fun ensureCloudRows(
         title: String,
         contentType: String,
-        streamId: String
+        streamId: String,
+        year: Int? = null
     ) {
         val key = "$contentType:$streamId"
         if (cloudTargetKey == key) return
-        requestCloudRows(contentType, streamId, title)
+        requestCloudRows(contentType, streamId, title, year)
     }
 
     /**
@@ -2676,14 +2756,24 @@ class StreamsViewModel @Inject constructor(
     private fun publishGroups(groups: List<StreamAddonGroup>) {
         unfilteredGroups = groups
         val cached = activeCachedSet()
-        _addonGroups.value = if (cached == null) groups else CachedOnlyVisible.groups(groups, cached)
+        if (cached == null) {
+            _addonGroups.value = groups
+            return
+        }
+        val filtered = CachedOnlyVisible.groups(groups, cached, activeCachedFiles())
+        _addonGroups.value = if (filtered.isEmpty() && groups.any { it.streams.isNotEmpty() }) {
+            groups
+        } else {
+            filtered
+        }
     }
 
-    private fun publishCachedOnlyState(hidden: Int) {
+    private fun publishCachedOnlyState(hidden: Int, nothingProven: Boolean = false) {
         val on = AppPreferences.getTorboxCachedOnly(getApplication())
         _cachedOnly.value = CachedOnlyState(
             hidden = if (on) hidden else 0,
-            keyMissing = on && !hasDebridServiceConfigured()
+            keyMissing = on && !hasDebridServiceConfigured(),
+            nothingProven = on && nothingProven
         )
     }
 
@@ -2726,6 +2816,7 @@ class StreamsViewModel @Inject constructor(
                 is TorBoxCachedAnswer.Answered -> answer.cached
             }
             cachedAnswer = cached
+            cachedFilesAnswer = (answer as? TorBoxCachedAnswer.Answered)?.filesByHash.orEmpty()
             cachedAnswerGeneration = generation
             // An ANSWERED empty set is not an early return: it draws no chip and
             // still hides every hash row, which is exactly what it means.
@@ -2912,7 +3003,7 @@ class StreamsViewModel @Inject constructor(
                         context = rankingContext,
                         preferredLanguage = AppLanguage.preferredContentLanguage(getApplication())
                     ),
-                    addonOf = addonOf,
+                    addonOf = { stream -> stream.addonKey ?: addonOf(stream) },
                     debridAddons = debridAddons
                 )
             } else {

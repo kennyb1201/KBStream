@@ -336,7 +336,10 @@ fun StreamsScreen(
         // minted from the account on the press) - see TorBoxResolve.
         if (!TorBoxResolve.needsPreparation(selected)) {
             rememberManualPick(selected)
-            onStreamSelected(selected, allSources, addonsFor(allSources), selectedAddon)
+            // SourcePicker Batch D6: never hand an un-pressed cloud reference to
+            // the player as a source, even on a normal row press.
+            val handedSources = TorBoxCloudPicker.forPlayer(allSources)
+            onStreamSelected(selected, handedSources, addonsFor(handedSources), selectedAddon)
             return
         }
         resolveScope.launch {

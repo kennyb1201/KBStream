@@ -181,7 +181,16 @@ data class Stream(
     val addonKey: String? = null,
 
     /** Structured arrival identity: addon + hash + fileIdx + URL (+ ordinal). */
-    val sourceKey: String? = null
+    val sourceKey: String? = null,
+
+    /** SourcePicker Batch D5: every add-on attribution a collapsed row carries. */
+    val addonNames: List<String> = emptyList(),
+
+    /** SourcePicker Batch D5: an instant claim inherited from a deduped twin. */
+    val instantHint: String? = null,
+
+    /** SourcePicker Batch D6: release year carried by a cloud row. */
+    val releaseYear: Int? = null
 ) {
     /**
      * The link to open in another app when this row is a LINK rather than a
@@ -409,7 +418,14 @@ data class AddonManifest(
      * accept-all by the meta probe ordering.
      */
     @Json(name = "idPrefixes")
-    val idPrefixes: List<String>? = null
+    val idPrefixes: List<String>? = null,
+
+    /** SourcePicker Batch D4: explicit capability declaration (e.g. debrid). */
+    val capabilities: List<String>? = null,
+
+    /** SourcePicker Batch D4: manifest-level debrid capability declaration. */
+    @Json(name = "debrid")
+    val debridCapable: Boolean? = null
 ) {
     /** Full resource entries from object-form manifests, with names only for
      * legacy string-form entries. */
@@ -619,7 +635,10 @@ data class InstalledAddon(
 
     /** Per-resource declarations from object-form manifests; empty for legacy
      * string-form manifests, which fall back to manifest-level types/prefixes. */
-    val resourceDeclarations: List<ManifestResource> = emptyList()
+    val resourceDeclarations: List<ManifestResource> = emptyList(),
+
+    /** SourcePicker Batch D4: capability declaration kept from the manifest. */
+    val capabilities: List<String> = emptyList()
 ) {
     val displayName: String
         get() = customName

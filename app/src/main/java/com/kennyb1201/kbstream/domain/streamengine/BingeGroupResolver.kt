@@ -249,9 +249,11 @@ object BingeGroupResolver {
         cachedHashes: Set<String>
     ): Boolean {
         if (StreamRanker.isDebridServed(stream)) return true
-        if (StreamRanker.isDebridBackedByAddon(addonOf(stream), debridAddons)) return true
-        val hash = StreamKey.normalizeHash(stream.infoHash)
-        return stream.url.isNullOrBlank() && hash.isNotEmpty() && hash in cachedHashes
+        if (StreamRanker.isDebridBackedByStream(stream, addonOf, debridAddons)) return true
+        val hash = StreamDedup.normalizeHash(stream.infoHash) ?: return false
+        return cachedHashes.any { raw ->
+            (StreamDedup.normalizeHash(raw) ?: raw.trim().lowercase()) == hash
+        }
     }
 
     /** Lowercase, punctuation-stripped identity for addon-name comparison. */

@@ -1,135 +1,38 @@
 package com.kennyb1201.kbstream.domain.streamengine
 
+import com.kennyb1201.kbstream.data.addon.AddonIdentity
+import com.kennyb1201.kbstream.data.addon.InstalledAddon
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The addon half of the debrid tier.
- *
- * The set is the whole signal: an entry in it promotes an addon's links on the
- * claim that a debrid service will serve them, and the ranker cannot check that
- * claim itself. So the two things worth pinning are that the keys are spelled
- * the way the ranker compares them, and that the list stays small enough to
- * verify - every entry is a promise about an addon's links.
+ * SourcePicker Batch D4: debrid capability is URL identity plus an explicit
+ * declaration, never a display-name prefix.
  */
 class DebridAddonsTest {
 
-    @Test
-    fun `the set the ranker is handed is already normalized`() {
-        assertEquals(
-            "a raw id in the set would never match the normalized addon name the" +
-                " resolve path carries",
-            DebridAddons.KNOWN_DEBRID_ADDON_IDS
-                .mapTo(mutableSetOf()) { SourceAddonPreference.normalize(it) },
-            DebridAddons.normalizedIds()
-        )
-        assertTrue("aiostreams", "aiostreams" in DebridAddons.normalizedIds())
-        assertTrue(
-            "an empty key is never in the set: that is the ranker's \"no addon" +
-                " known\" spelling, and it would match every entry with no addon",
-            "" !in DebridAddons.normalizedIds()
-        )
-    }
+    private val aioManifest = "https://aiostreams.elfhosted.com/manifest.json"
+    private val aioKey = AddonIdentity.keyOf(aioManifest)
+
+    private fun installed(
+        manifestUrl: String,
+        name: String,
+        capabilities: List<String> = emptyList()
+    ) = InstalledAddon(
+        manifestUrl = manifestUrl,
+        id = "test",
+        name = name,
+        resources = emptyList(),
+        catalogs = emptyList(),
+        capabilities = capabilities
+    )
 
     @Test
-    fun `every spelling of a known addon reaches the same key`() {
-        for (spelling in listOf("AIOStreams", "aiostreams", "AIO-Streams", "aiostreams ")) {
-            assertTrue(
-                "\"$spelling\" must key to the known addon",
-                SourceAddonPreference.normalize(spelling) in DebridAddons.normalizedIds()
-            )
-        }
-        // The debrid-first searchers beside AIOStreams, under the manifest
-        // spelling and a punctuated one the normalizer has to absorb.
-        for (spelling in listOf("Comet", "comet", "MediaFusion", "media-fusion", "PeerFlix", "Jackettio")) {
-            assertTrue(
-                "\"$spelling\" must key to a known debrid addon",
-                SourceAddonPreference.normalize(spelling) in DebridAddons.normalizedIds()
-            )
-        }
-    }
-
-    @Test
-    fun `an addon that hands back resolved links is not listed`() {
-        // Torrentio-style addons name the service in the URL they return, so the
-        // host rule already covers them. Listing them would add a second, weaker
-        // answer to a question the link settles on its own.
-        assertTrue("torrentio" !in DebridAddons.normalizedIds())
-        assertTrue(
-            "a decorated display name does not match, which falls back to" +
-                " today's behaviour rather than promoting unverifiable links",
-            SourceAddonPreference.normalize("AIOStreams | ElfHosted") !in
-                DebridAddons.normalizedIds()
-        )
-    }
-
-    // ── the outstanding-wait question (spec F2, 2026-12-10) ────────────────
-
-    @Test
-    fun `a decorated or renamed debrid add-on is still debrid-capable`() {
-        // The exact-name rule stays for the ranker; this broader one only decides
-        // whether a press keeps listening, so the cost of a false positive is a
-        // longer wait, never a wrong pick.
-        for (identity in listOf(
-            "AIOStreams",
-            "AIOStreams | ElfHosted",
-            "aiostreams-elfhosted",
-            "AIOStreams v2",
-            "Comet | Self-hosted",
-            "media-fusion",
-            "PeerFlix"
-        )) {
-            assertTrue(
-                "\"$identity\" must keep the press listening for the debrid row",
-                DebridAddons.isDebridCapable(identity)
-            )
-        }
-    }
-
-    @Test
-    fun `a rename does not lose the family the manifest still declares`() {
-        assertTrue(
-            "the custom name is decoration; the manifest name is the evidence",
-            DebridAddons.isDebridCapable("aiostreams", "AIOStreams", "My Streams")
-        )
-        assertTrue(
-            "and a renamed-only install is still debrid-capable",
-            DebridAddons.isDebridCapable(null, null, "AIOStreams | ElfHosted")
-        )
-    }
-
-    @Test
-    fun `the AIOSInstant feeder beside AIOStreams is named, not invisible`() {
-        // The reported install runs AIOSInstant next to AIOStreams. It matched
-        // no family word, so its rows read as plain HTTP even when the hash was
-        // proven cached, and the wait never counted it (6918, R2/R6).
-        assertTrue(DebridAddons.isDebridCapable("AIOSInstant"))
-        assertTrue(DebridAddons.isDebridCapable("AIOS Instant"))
-        assertTrue(DebridAddons.isDebridCapable("aios-instant"))
-        assertTrue(
-            "and the AIOStreams family still matches on its own spelling",
-            DebridAddons.isDebridCapable("aiostreams")
-        )
-    }
-
-    @Test
-    fun `a non-debrid stream add-on does not keep the press listening`() {
-        for (identity in listOf("HDHub", "Penguplay", "FlixStreams", "Torrentio", "", "   ")) {
-            assertTrue(
-                "\"$identity\" is not debrid-capable: it would hold the HTTP fast start " +
-                    "for a row it can never serve",
-                !DebridAddons.isDebridCapable(identity)
-            )
-        }
-        assertTrue("no name at all settles nothing", !DebridAddons.isDebridCapable(null, null, null))
-    }
-
-    @Test
-    fun `the list is deliberate`() {
-        // An addon goes in only when it is VERIFIED debrid-first: a wrong entry
-        // promotes links that may not resolve at all, which is worse than the
-        // mis-ordering it was meant to fix.
+    fun `the legacy report list stays deliberate`() {
         assertEquals(
             setOf("aiostreams", "comet", "mediafusion", "peerflix", "jackettio"),
             DebridAddons.KNOWN_DEBRID_ADDON_IDS
@@ -137,13 +40,100 @@ class DebridAddonsTest {
     }
 
     @Test
-    fun `the report word names the family, never a plain http for a hash row`() {
-        // 6918 F5/R6: a hash row only plays through the viewer's TorBox, so
-        // calling its add-on `http` described a helper the row never uses.
-        assertEquals("aiostreams", DebridAddons.familyWord("AIOStreams | ElfHosted"))
-        assertEquals("aios-instant", DebridAddons.familyWord("AIOSInstant"))
-        assertEquals("comet", DebridAddons.familyWord("Comet"))
-        assertEquals("debrid-family", DebridAddons.familyWord("MediaFusion"))
+    fun `verified hosted URLs are exact, not name prefixes`() {
+        assertTrue(DebridAddons.isVerifiedDebridUrl(aioManifest))
+        assertTrue(DebridAddons.isVerifiedDebridUrl("https://comet.elfhosted.com/manifest.json"))
+        assertTrue(DebridAddons.isVerifiedDebridUrl("https://aiostreams.viren070.me/manifest.json"))
+        assertFalse(DebridAddons.isVerifiedDebridUrl("https://aiostreams.example/manifest.json"))
+        assertFalse(DebridAddons.isVerifiedDebridUrl("https://faketorbox.example/manifest.json"))
+        assertFalse(DebridAddons.isVerifiedDebridUrl("AIOStreams | ElfHosted"))
+        assertFalse(DebridAddons.isVerifiedDebridUrl(null))
+    }
+
+    @Test
+    fun `a display name never makes an add-on debrid capable`() {
+        for (spoof in listOf(
+            "AIOStreams",
+            "aiostreams",
+            "AIO-Streams",
+            "Comet",
+            "AIOStreamsInstant",
+            "AIOSInstant",
+            "MediaFusion",
+            "PeerFlix"
+        )) {
+            assertFalse(
+                "\"$spoof\" is only a display name and cannot buy the debrid tier",
+                DebridAddons.isDebridCapable(spoof)
+            )
+        }
+        assertFalse(DebridAddons.isDebridCapable(null, null, null))
+    }
+
+    @Test
+    fun `a manifest URL or capability declaration is proof`() {
+        assertTrue(DebridAddons.isDebridCapable(aioManifest))
+        assertTrue(DebridAddons.declaresDebrid(listOf("debrid")))
+        assertTrue(DebridAddons.isDebridCapable("debrid"))
+        assertNotNull(DebridAddons.identityOf(aioManifest))
+        assertEquals(aioKey, DebridAddons.identityOf(aioManifest))
+    }
+
+    @Test
+    fun `an installed addon is keyed by URL identity plus declaration`() {
+        val verified = installed(aioManifest, "My Streams")
+        assertTrue(DebridAddons.isDebridAddon(verified))
+        assertEquals(aioKey, DebridAddons.identityOf(verified))
+
+        val declared = installed(
+            manifestUrl = "https://selfhosted.example/manifest.json",
+            name = "Self Hosted",
+            capabilities = listOf(DebridAddons.CAPABILITY_DEBRID)
+        )
+        assertTrue(DebridAddons.isDebridAddon(declared))
+        assertEquals(
+            AddonIdentity.keyOf("https://selfhosted.example/manifest.json"),
+            DebridAddons.identityOf(declared)
+        )
+
+        val spoof = installed(
+            manifestUrl = "https://aiostreams.example/manifest.json",
+            name = "AIOStreams | ElfHosted"
+        )
+        assertFalse(DebridAddons.isDebridAddon(spoof))
+        assertNull(DebridAddons.identityOf(spoof))
+    }
+
+    @Test
+    fun `declaredKeys collects only verified installs`() {
+        val verified = installed(aioManifest, "AIOStreams")
+        val declared = installed(
+            "https://selfhosted.example/manifest.json",
+            "Self",
+            listOf(DebridAddons.CAPABILITY_DEBRID)
+        )
+        val spoof = installed("https://aiostreams.example/manifest.json", "AIOStreams Spoof")
+
+        assertEquals(
+            setOf(aioKey, AddonIdentity.keyOf("https://selfhosted.example/manifest.json")),
+            DebridAddons.declaredKeys(listOf(verified, declared, spoof))
+        )
+    }
+
+    @Test
+    fun `normalizedIds carries URL identities, not names`() {
+        assertTrue(aioKey in DebridAddons.normalizedIds())
+        assertFalse("aiostreams" in DebridAddons.normalizedIds())
+        assertFalse("" in DebridAddons.normalizedIds())
+        assertEquals(aioKey, DebridAddons.servedIds(true).firstOrNull { it == aioKey })
+        assertTrue(DebridAddons.servedIds(false).isEmpty())
+    }
+
+    @Test
+    fun `the report word is vocabulary only and never a tier`() {
+        assertEquals("aiostreams", DebridAddons.familyWord(aioManifest))
+        assertEquals("comet", DebridAddons.familyWord("https://comet.elfhosted.com/manifest.json"))
+        assertEquals("http", DebridAddons.familyWord("AIOStreams | ElfHosted"))
         assertEquals("http", DebridAddons.familyWord("HDHub"))
         assertEquals("unknown", DebridAddons.familyWord(null))
         assertEquals("unknown", DebridAddons.familyWord("  "))

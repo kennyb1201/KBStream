@@ -92,6 +92,10 @@ internal object BadgePackCompiler {
             ?: return Compiled(emptyList(), oversized = false)
         val filters = pack.filters.mapNotNull { filter ->
             if (filter.isEnabled == false) return@mapNotNull null
+            // SourcePicker Batch D2: a pack regex never mints a Cached chip.
+            // The proven TorBox chip is the only Cached claim paint accepts.
+            val badgeName = filter.name?.trim().orEmpty()
+            if (badgeName.equals("Cached", ignoreCase = true)) return@mapNotNull null
             val pattern = pattern(filter)
             val regex = runCatching {
                 Regex(pattern, RegexOption.IGNORE_CASE)

@@ -124,13 +124,23 @@ class AutoplayBitrateTest {
 
     @Test
     fun `a debrid-BACKED addon's pick is returned untouched, though its link looks plain`() {
-        // AIOStreams: a bare HTTP row from an add-on that is debrid-first. The
-        // add-on half of the exemption is the one a screen that forgot to pass
-        // the set would silently lose.
+        val manifest = "https://aiostreams.elfhosted.com/manifest.json"
         val heavy = row("heavy", sizeGb = HEAVY_GB)
         val light = row("light", sizeGb = LIGHT_GB)
         assertSame(
             heavy,
+            AutoplayBitrate.gatedPick(
+                candidates = listOf(heavy, light),
+                ceilingMbps = CEILING,
+                runtimeMinutes = RUNTIME_MIN,
+                debridAddons = DebridAddons.normalizedIds(),
+                addonOf = { addon -> if (addon === heavy) manifest else null },
+                fullPick = firstRow
+            )
+        )
+        assertSame(
+            "a display name alone earns no exemption",
+            light,
             AutoplayBitrate.gatedPick(
                 candidates = listOf(heavy, light),
                 ceilingMbps = CEILING,
@@ -383,8 +393,12 @@ class AutoplayBitrateTest {
     fun `a session teaches from the row it played, and only when that row is a plain HTTP row`() {
         val heavy = row("heavy", sizeGb = HEAVY_GB)
         val debrid = row("debrid", url = "https://cdn.torbox.app/x.mkv", sizeGb = HEAVY_GB)
-        val aiostreams = row("aio", sizeGb = HEAVY_GB)
+        val aiostreams = row("aio", sizeGb = HEAVY_GB).copy(
+            addonKey = com.kennyb1201.kbstream.data.addon.AddonIdentity
+                .keyOf("https://aiostreams.elfhosted.com/manifest.json")
+        )
         val sources = listOf(heavy, debrid, aiostreams)
+        val debridSet = DebridAddons.normalizedIds()
 
         assertEquals(
             HEAVY_MBPS,
@@ -393,7 +407,7 @@ class AutoplayBitrateTest {
                 sources = sources,
                 sourceAddons = listOf("Penguplay", "TorBox", "AIOStreams"),
                 runtimeMinutes = RUNTIME_MIN,
-                debridAddons = setOf("aiostreams")
+                debridAddons = debridSet
             )!!,
             0.1
         )
@@ -404,7 +418,7 @@ class AutoplayBitrateTest {
                 sources = sources,
                 sourceAddons = listOf("Penguplay", "TorBox", "AIOStreams"),
                 runtimeMinutes = RUNTIME_MIN,
-                debridAddons = setOf("aiostreams")
+                debridAddons = debridSet
             )
         )
         assertNull(
@@ -414,7 +428,7 @@ class AutoplayBitrateTest {
                 sources = sources,
                 sourceAddons = listOf("Penguplay", "TorBox", "AIOStreams"),
                 runtimeMinutes = RUNTIME_MIN,
-                debridAddons = setOf("aiostreams")
+                debridAddons = debridSet
             )
         )
         assertNull(
@@ -424,7 +438,7 @@ class AutoplayBitrateTest {
                 sources = sources,
                 sourceAddons = listOf("Penguplay", "TorBox", "AIOStreams"),
                 runtimeMinutes = RUNTIME_MIN,
-                debridAddons = setOf("aiostreams")
+                debridAddons = debridSet
             )
         )
         assertNull(

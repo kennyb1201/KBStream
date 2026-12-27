@@ -831,6 +831,12 @@ class AddonsViewModel @Inject constructor(
                         types = manifest.types,
                         idPrefixes = manifest.idPrefixes,
                         resourceDeclarations = manifest.resourceDetails,
+                        capabilities = manifest.capabilities.orEmpty() +
+                            if (manifest.debridCapable == true) {
+                                listOf(com.kennyb1201.kbstream.domain.streamengine.DebridAddons.CAPABILITY_DEBRID)
+                            } else {
+                                emptyList()
+                            },
                         logo = manifest.logo ?: manifest.icon,
                         enabled = true
                     )

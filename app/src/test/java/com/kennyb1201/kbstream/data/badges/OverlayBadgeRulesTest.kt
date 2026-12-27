@@ -20,7 +20,8 @@ class OverlayBadgeRulesTest {
     private val cached = StreamBadge(
         name = TorBoxCachedBadges.BADGE_NAME,
         tagStyle = "filled",
-        tagColor = "#1E7F4F"
+        tagColor = "#1E7F4F",
+        proven = true
     )
 
     @Test
@@ -42,11 +43,16 @@ class OverlayBadgeRulesTest {
     }
 
     @Test
-    fun `a pack result that already carries cached is not duplicated`() {
-        val merged = OverlayBadgeRules.mergeWithCached(listOf(fourK, cached), listOf(cached))
+    fun `a pack chip named cached never mints and never suppresses the proven one`() {
+        val packCached = StreamBadge(name = "cached", imageURL = "https://packs/cached.png")
+        assertFalse("an unproven pack chip is not a cached claim", OverlayBadgeRules.isCached(packCached))
 
-        assertEquals(listOf(fourK, cached), merged)
+        val merged = OverlayBadgeRules.mergeWithCached(listOf(fourK, packCached), listOf(cached))
+        assertEquals("the pack Cached chip is dropped, the proven chip kept once", listOf(fourK, cached), merged)
         assertEquals(1, merged.count(OverlayBadgeRules::isCached))
+
+        val unproven = OverlayBadgeRules.mergeWithCached(listOf(fourK, packCached), emptyList())
+        assertEquals("a pack cannot mint Cached on an unproven row", listOf(fourK), unproven)
     }
 
     @Test

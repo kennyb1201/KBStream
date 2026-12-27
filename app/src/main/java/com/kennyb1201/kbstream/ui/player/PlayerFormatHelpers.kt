@@ -104,7 +104,8 @@ internal fun parseStreamBadges(array: org.json.JSONArray?): List<StreamBadge> {
             tagColor = obj.optString("tagColor", ""),
             tagStyle = obj.optString("tagStyle", ""),
             textColor = obj.optString("textColor", ""),
-            borderColor = obj.optString("borderColor", "")
+            borderColor = obj.optString("borderColor", ""),
+            proven = obj.optBoolean("proven", false)
         )
     }
 }

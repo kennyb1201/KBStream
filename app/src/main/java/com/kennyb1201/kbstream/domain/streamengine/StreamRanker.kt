@@ -496,9 +496,29 @@ object StreamRanker {
      * a plain 4K direct link headed the list over the cached copy the viewer's
      * own addon had deliberately put first.
      */
-    private val INSTANT_HINT = Regex(
-        """\b(cached|instant)\b|\u26a1|\[\s?[a-z]{2,5}\s?\+\s?\]|\b(?:rd|tb)\+"""
-    )
+    private val INSTANT_WORD = Regex("""\b(cached|instant)\b""", RegexOption.IGNORE_CASE)
+
+    /**
+     * SourcePicker Batch D4: instant is a word claim, not a lightning bolt or
+     * an arbitrary bracketed tag. A negation (`not cached`, `never instant`)
+     * is not a claim and must not collect the availability tier.
+     */
+    internal fun hasInstantHint(text: String): Boolean {
+        if (text.isBlank()) return false
+        return INSTANT_WORD.findAll(text).any { match ->
+            val before = text.substring(0, match.range.first).trimEnd()
+            if (before.isEmpty()) return@any true
+            val tail = before.takeLast(24).lowercase()
+            if (NEGATED_INSTANT.matches(tail) || NEGATED_INSTANT_SUFFIX.containsMatchIn(tail)) {
+                false
+            } else {
+                true
+            }
+        }
+    }
+
+    private val NEGATED_INSTANT = Regex("""(?:^|[^a-z])(?:not|never|no|isn't|isnt|aren't|arent|without)\b""")
+    private val NEGATED_INSTANT_SUFFIX = Regex("""(?:not|never|no|n't)\s*[\p{Punct}]?\s*$"""
 
     /**
      * The links a debrid service serves itself: the URLs those services hand
@@ -513,21 +533,19 @@ object StreamRanker {
      * URL's HOST (see [hostOf]): an addon writes its own titles, but it cannot
      * print someone else's domain into the link it serves the file from.
      */
-    private val DEBRID_HOST = Regex("""(debrid|torbox|premiumize|offcloud|put\.io|seedr)\b""")
-
-    /**
-     * The completion tag of a debrid service, spelled with the abbreviation of
-     * whichever service the viewer configured - `[RD+]` Real-Debrid, `[TB+]`
-     * TorBox, `[PM+]` Premiumize, `[AD+]` AllDebrid, `[DL+]` Debrid-Link,
-     * `[OC+]` Offcloud - plus the bare `rd+` and `tb+` spellings some addons
-     * use where there is no bracket to put a tag in.
-     *
-     * Kept apart from [INSTANT_HINT], which is deliberately shape-based: there
-     * the only question is whether the addon claims the copy is ready, here it
-     * is which service is serving it.
-     */
-    private val DEBRID_TAG =
-        Regex("""\[\s?(rd|tb|pm|ad|dl|oc|ed|ez)\s?\+\s?\]|\b(?:rd|tb)\+""")
+    /** Exact DNS labels that belong to a debrid service, never a substring. */
+    private val DEBRID_HOST_LABELS: Set<String> = setOf(
+        "debrid",
+        "real-debrid",
+        "realdebrid",
+        "alldebrid",
+        "torbox",
+        "premiumize",
+        "offcloud",
+        "seedr",
+        "debrid-link",
+        "debridlink"
+    )
 
     /**
      * Peers a release reports, in any of the shapes addons print them: the
@@ -699,15 +717,18 @@ object StreamRanker {
                 val text = searchableText(stream)
                 val claim = audioClaim(stream, preferred)
                 Prepared(
-                    provenCached = stream.url.isNullOrBlank() &&
-                        stream.infoHash?.trim()?.lowercase()?.let { it.isNotEmpty() && it in cachedHashes } == true,
+                    provenCached = StreamDedup.normalizeHash(stream.infoHash)?.let { hash ->
+                        cachedHashes.any { raw ->
+                            (StreamDedup.normalizeHash(raw) ?: raw.trim().lowercase()) == hash
+                        }
+                    } == true,
                     stream = stream,
                     text = text,
                     debridByLink = isDebridServed(stream, text),
                     episodeRank = episodeRank(stream, episode, effectiveContext),
                     playable = isPlayable(stream),
                     knownBad = isKnownBad(text, claim),
-                    instant = INSTANT_HINT.containsMatchIn(text),
+                    instant = hasInstantHint(text) || hasInstantHint(stream.instantHint.orEmpty()),
                     score = score(stream, text, dolbyVisionUseful, runtimeMinutes, preferred),
                     failedRecently = com.kennyb1201.kbstream.data.player.HostFailureMemory
                         .recentlyFailedUrl(stream.url),
@@ -731,7 +752,7 @@ object StreamRanker {
                     stream = item.stream,
                     text = item.text,
                     debridServed = item.debridByLink ||
-                        isDebridBackedByAddon(addonOf(item.stream), debridAddons),
+                        isDebridBackedByStream(item.stream, addonOf, debridAddons),
                     provenCached = item.provenCached,
                     episodeRank = item.episodeRank,
                     playable = item.playable,
@@ -771,13 +792,12 @@ object StreamRanker {
         preferredLanguage: String
     ): Int {
         val text = searchableText(stream)
-        val proven = stream.url.isNullOrBlank() &&
-            stream.infoHash?.trim()?.lowercase()?.let { hash ->
-                hash.isNotEmpty() && com.kennyb1201.kbstream.data.debrid.TorBoxClient
-                    .knownCached(listOf(hash)).isNotEmpty()
-            } == true
+        val proven = StreamDedup.normalizeHash(stream.infoHash)?.let { hash ->
+            com.kennyb1201.kbstream.data.debrid.TorBoxClient
+                .knownCached(listOf(hash)).isNotEmpty()
+        } == true
         val debrid = isDebridServed(stream, text) ||
-            isDebridBackedByAddon(addonOf(stream), debridAddons) ||
+            isDebridBackedByStream(stream, addonOf, debridAddons) ||
             proven
         return (languageClass(stream, preferredLanguage) + 1) * 8 + (if (debrid) 1 else 0)
     }
@@ -922,11 +942,11 @@ object StreamRanker {
             if (episodeRank(stream, episode, effectiveContext) == EPISODE_OTHER) append(" other-episode")
             if (
                 isDebridServed(stream, text) ||
-                isDebridBackedByAddon(addonOf(stream), debridAddons)
+                isDebridBackedByStream(stream, addonOf, debridAddons)
             ) {
                 append(" debrid-served")
             }
-            if (INSTANT_HINT.containsMatchIn(text)) append(" instant")
+            if (hasInstantHint(text) || hasInstantHint(stream.instantHint.orEmpty())) append(" instant")
             if (!dolbyVisionUseful) append(" dv-stripped")
             append(" lang=")
                 .append(claim.languages.joinToString("+").ifEmpty { "unknown" })
@@ -1012,7 +1032,9 @@ object StreamRanker {
     private fun isPlayable(stream: Stream): Boolean {
         val url = stream.url?.lowercase() ?: return false
         return url.startsWith("http://") || url.startsWith("https://") ||
-            url.startsWith("file://") || url.startsWith("rtmp://")
+            url.startsWith("file://") || url.startsWith("rtmp://") ||
+            url.startsWith("kbstream-torbox-cloud://") ||
+            url.startsWith("kbstream-torbox-web://")
     }
 
     /**
@@ -1070,8 +1092,7 @@ object StreamRanker {
      * copy the viewer's own debrid service was already holding.
      */
     internal fun isDebridServed(stream: Stream, text: String): Boolean =
-        DEBRID_HOST.containsMatchIn(hostOf(stream.url)) ||
-            DEBRID_TAG.containsMatchIn(text)
+        isDebridHost(stream)
 
     /**
      * [isDebridServed] for a caller that has not read the stream's text itself.
@@ -1095,7 +1116,30 @@ object StreamRanker {
      * window asks the one question an add-on cannot fake by writing text.
      */
     internal fun isDebridHost(stream: Stream): Boolean =
-        DEBRID_HOST.containsMatchIn(hostOf(stream.url))
+        isCloudRefUrl(stream.url) || isDebridHostName(hostOf(stream.url))
+
+    /** SourcePicker Batch D6: a cloud row is served from the viewer's account. */
+    internal fun isCloudRefUrl(url: String?): Boolean {
+        val value = url?.trim() ?: return false
+        return value.startsWith("kbstream-torbox-cloud://") ||
+            value.startsWith("kbstream-torbox-web://")
+    }
+
+    /**
+     * SourcePicker Batch D4: a debrid host is matched by exact DNS labels, so
+     * `faketorbox.example` and `notdebrid.example` are not debrid. Subdomains
+     * of a real service (`api.torbox.app`) still match on the service label.
+     */
+    internal fun isDebridHostName(host: String): Boolean {
+        val clean = host.trim().lowercase().substringBefore(':')
+        if (clean.isEmpty()) return false
+        if (clean == "put.io" || clean.endsWith(".put.io")) return true
+        val labels = clean.split('.').filter { it.isNotEmpty() }
+        // The service label must be the registrable domain label: a host such
+        // as `torbox.evil.example` or `faketorbox.example` is not the service.
+        val service = labels.getOrNull(labels.size - 2) ?: labels.singleOrNull()
+        return service in DEBRID_HOST_LABELS
+    }
 
     /**
      * True when the addon an entry came from is itself debrid-backed.
@@ -1112,16 +1156,32 @@ object StreamRanker {
      * name is not in [debridAddons] and never will be, so the default path
      * ("caller passed nothing") decides nothing.
      */
-    internal fun isDebridBackedByAddon(addon: String?, debridAddons: Set<String>): Boolean {
-        // Spec 2026-12-11, F3: ONE identity rule. Waiting classified an install
-        // by family (id, manifest name, custom name, decoration ignored) while
-        // ranking compared the exact manifest name, so a renamed `AIOStreams` or
-        // an `AIOStreamsInstant` install kept the press listening and then lost
-        // its rows to HTTP in the ranking. Membership of [debridAddons] now says
-        // only "this install has a debrid-backed add-on"; WHICH add-on is asked
-        // of the same family rule waiting uses.
+    internal fun isDebridBackedByStream(
+        stream: Stream,
+        addonOf: (Stream) -> String?,
+        debridAddons: Set<String>
+    ): Boolean {
         if (debridAddons.isEmpty()) return false
-        return DebridAddons.isDebridCapable(addon)
+        val streamKey = stream.addonKey?.trim()
+        if (!streamKey.isNullOrEmpty() && streamKey in debridAddons) return true
+        return isDebridBackedByAddon(addonOf(stream), debridAddons)
+    }
+
+    internal fun isDebridBackedByAddon(addon: String?, debridAddons: Set<String>): Boolean {
+        // SourcePicker Batch D4: exact URL identity only. Names and name
+        // prefixes never earn a debrid tier or hold the autoplay window.
+        if (debridAddons.isEmpty() || addon.isNullOrBlank()) return false
+        val key = addon.trim()
+        if (key in debridAddons) return true
+        // A caller may still pass a manifest URL; hash it through Addons B.
+        val urlKey = if (key.startsWith("http://", ignoreCase = true) ||
+            key.startsWith("https://", ignoreCase = true)
+        ) {
+            com.kennyb1201.kbstream.data.addon.AddonIdentity.keyOf(key)
+        } else {
+            null
+        }
+        return urlKey != null && urlKey in debridAddons
     }
 
     /**

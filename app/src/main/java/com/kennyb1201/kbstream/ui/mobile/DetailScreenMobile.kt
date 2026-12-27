@@ -1149,7 +1149,9 @@ fun DetailScreenMobile(
                         resumePositionMs = if (fromStart) 0L else resumeInfo?.positionMs ?: 0L,
                         startFromBeginning = fromStart,
                         runtimeMinutes = recordedMinutes
-                            ?: tmdbDetail?.runtime?.takeIf { it > 0 }
+                            ?: tmdbDetail?.runtime?.takeIf { it > 0 },
+                        year = (tmdbDetail?.releaseDate ?: tmdbDetail?.firstAirDate)
+                            ?.take(4)?.toIntOrNull()
                     ),
                     overview,
                     cast,
@@ -2314,7 +2316,9 @@ fun DetailScreenMobile(
                                                 resumePositionMs = 0L,
                                                 totalEpisodesInSeason = pick.episodeCount,
                                                 runtimeMinutes = pick.runtimeMinutes,
-                                                randomEpisodes = true
+                                                randomEpisodes = true,
+                                                year = (tmdbDetail?.releaseDate ?: tmdbDetail?.firstAirDate)
+                                                    ?.take(4)?.toIntOrNull()
                                             ),
                                             overview,
                                             cast

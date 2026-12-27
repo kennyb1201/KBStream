@@ -2886,7 +2886,7 @@ fun AppRoot(
         // fail-soft: they cannot await a network response.
         val debridInstalled = runCatching {
             addonManager.getEnabledAddons().any { addon ->
-                DebridAddons.isDebridCapable(addon.id, addon.name, addon.customName)
+                DebridAddons.isDebridAddon(addon)
             }
         }.getOrDefault(false)
         // F2 (spec 2026-12-14): a replay asks no add-on, so it is the one launch
@@ -2987,8 +2987,9 @@ fun AppRoot(
                         // 2026-12-11, F2 - the fields are `head*` now, so a
                         // paste cannot read them as the walk's pick).
                         head = replay,
-                        headAddon = if (cached.addons.any { name ->
-                                DebridAddons.isDebridCapable(name)
+                        headAddon = if (cached.sources.any { row ->
+                                val key = row.addonKey
+                                !key.isNullOrBlank() && key in DebridAddons.forDevice(context)
                             }
                         ) {
                             "debrid-family"
@@ -5974,6 +5975,7 @@ fun AppRoot(
                         // release name with the title this picker is actually
                         // showing (see StreamsViewModel.requestCloudRows).
                         displayTitle = current.target.title,
+                        displayYear = current.target.year,
                         tmdbId = ImageOverrides.tmdbIdOf(current.parentId),
                         seasonCount = current.target.totalEpisodesInSeason
                     )
@@ -5985,7 +5987,8 @@ fun AppRoot(
                 streamsViewModel.ensureCloudRows(
                     title = current.target.title,
                     contentType = current.target.contentType,
-                    streamId = current.target.streamId
+                    streamId = current.target.streamId,
+                    year = current.target.year
                 )
             }
 
@@ -7015,6 +7018,7 @@ fun AppRoot(
                                             put("tagStyle", badge.tagStyle)
                                             put("textColor", badge.textColor)
                                             put("borderColor", badge.borderColor)
+                                            put("proven", badge.proven)
                                         }
                                     )
                                 }

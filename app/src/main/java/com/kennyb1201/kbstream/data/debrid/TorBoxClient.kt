@@ -103,7 +103,11 @@ internal object TorBoxClient {
         isLenient = true
     }
 
-    private class Entry(val cached: Boolean, val atMs: Long)
+    private class Entry(
+        val cached: Boolean,
+        val atMs: Long,
+        val files: List<TorBoxCachedFile> = emptyList()
+    )
 
     /** Process-wide memo: hash -> (cached, when learned). */
     private val cache = ConcurrentHashMap<String, Entry>()
@@ -142,6 +146,28 @@ internal object TorBoxClient {
                 entry.cached && now - entry.atMs < CACHE_TTL_MS
             }
             .toSet()
+    }
+
+    /** File-level cached proof held by the memo for [hashes], without I/O. */
+    fun knownCachedFiles(hashes: Collection<String?>): Map<String, List<TorBoxCachedFile>> {
+        if (cache.isEmpty()) return emptyMap()
+        val now = System.currentTimeMillis()
+        val out = HashMap<String, List<TorBoxCachedFile>>()
+        hashes.forEach { raw ->
+            val hash = raw?.trim()?.lowercase() ?: return@forEach
+            val normalized = com.kennyb1201.kbstream.domain.streamengine.StreamDedup.normalizeHash(hash)
+            val entry = cache[hash]
+                ?: normalized?.let { cache[it] }
+                ?: cache.entries.firstOrNull { (key, _) ->
+                    com.kennyb1201.kbstream.domain.streamengine.StreamDedup
+                        .normalizeHash(key) == normalized
+                }?.value
+                ?: return@forEach
+            if (entry.cached && entry.files.isNotEmpty() && now - entry.atMs < CACHE_TTL_MS) {
+                out[hash] = entry.files
+            }
+        }
+        return out
     }
 
     /**
@@ -219,6 +245,7 @@ internal object TorBoxClient {
             // answer into a failure and one failed batch cannot hide a chip.
             var answered = toQuery.isEmpty()
             val stamps = Collections.synchronizedMap(HashMap<String, Boolean>())
+            val filesSeen = Collections.synchronizedMap(HashMap<String, List<TorBoxCachedFile>>())
             TorBoxFunnel.checked(toQuery.size)
             val batches = toQuery.chunked(BATCH_SIZE)
             coroutineScope {
@@ -236,9 +263,12 @@ internal object TorBoxClient {
                                     }
                                     .getOrNull()
                                     ?.let { result ->
-                                        TorBoxFunnel.cached(result.count { it in batch })
+                                        TorBoxFunnel.cached(result.cached.count { it in batch })
                                         batch.forEach { hash ->
-                                            stamps[hash] = hash in result
+                                            stamps[hash] = hash in result.cached
+                                        }
+                                        result.filesByHash.forEach { (hash, files) ->
+                                            if (hash in batch) filesSeen[hash] = files
                                         }
                                     }
                             }
@@ -252,7 +282,13 @@ internal object TorBoxClient {
                 // hashes stay unmemoized so the next fetch asks again (spec §2).
                 answered = true
                 val stamp = System.currentTimeMillis()
-                stamps.forEach { (hash, cached) -> cache[hash] = Entry(cached = cached, atMs = stamp) }
+                stamps.forEach { (hash, cached) ->
+                    cache[hash] = Entry(
+                        cached = cached,
+                        atMs = stamp,
+                        files = filesSeen[hash].orEmpty()
+                    )
+                }
                 pruneCache(stamp)
             }
 
@@ -270,15 +306,20 @@ internal object TorBoxClient {
                 val entry = cache[hash] ?: return@filter false
                 entry.cached && at - entry.atMs < CACHE_TTL_MS
             }.toSet()
+            val filesNow = HashMap<String, List<TorBoxCachedFile>>()
+            cachedNow.forEach { hash ->
+                val files = cache[hash]?.files.orEmpty()
+                if (files.isNotEmpty()) filesNow[hash] = files
+            }
             TorBoxTrace.note(
                 "${hashes.size} sources · ${wanted.size} with a hash · " +
                     "${cachedNow.size} cached"
             )
-            TorBoxCachedAnswer.Answered(cachedNow)
+            TorBoxCachedAnswer.Answered(cachedNow).copy(filesByHash = filesNow)
         }
 
-    private fun query(apiKey: String, hashes: List<String>): Set<String> {
-        val url = "$BASE?hash=${hashes.joinToString(",")}&format=list"
+    private fun query(apiKey: String, hashes: List<String>): CachedQueryResult {
+        val url = "$BASE?hash=${hashes.joinToString(",")}&format=list&list_files=true"
         val request = Request.Builder()
             .url(url)
             .header("Authorization", "Bearer $apiKey")
@@ -295,10 +336,16 @@ internal object TorBoxClient {
                 throw IllegalStateException("checkcached HTTP ${response.code}")
             }
             val body = response.body?.string().orEmpty()
-            return parseCachedOrNull(body)
+            val cached = parseCachedOrNull(body)
                 ?: throw IllegalStateException("checkcached body was not the expected shape")
+            return CachedQueryResult(cached, parseCachedFiles(body))
         }
     }
+
+    private data class CachedQueryResult(
+        val cached: Set<String>,
+        val filesByHash: Map<String, List<TorBoxCachedFile>>
+    )
 
     /**
      * Reads the cached hashes out of a `format=list` response.
@@ -316,6 +363,45 @@ internal object TorBoxClient {
      * broken response. [parseCached] keeps its forgiving contract for callers
      * that only want the hashes.
      */
+    /**
+     * Reads file-level proof from a list_files response. Hashes without a files
+     * array are omitted: absence of proof is not proof the file is absent.
+     */
+    internal fun parseCachedFiles(body: String): Map<String, List<TorBoxCachedFile>> {
+        val root = runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject
+            ?: return emptyMap()
+        val out = HashMap<String, List<TorBoxCachedFile>>()
+        fun readFiles(obj: JsonObject): List<TorBoxCachedFile>? {
+            val arr = obj["files"] as? JsonArray ?: return null
+            return arr.mapNotNull { element ->
+                val file = element as? JsonObject ?: return@mapNotNull null
+                val name = ((file["short_name"] as? JsonPrimitive)?.content
+                    ?: (file["name"] as? JsonPrimitive)?.content)
+                    ?.trim()?.takeIf { it.isNotBlank() }
+                    ?: return@mapNotNull null
+                val id = ((file["id"] as? JsonPrimitive)?.content
+                    ?: (file["id_"] as? JsonPrimitive)?.content)
+                    ?.trim()?.toIntOrNull() ?: 0
+                val size = (file["size"] as? JsonPrimitive)?.content?.trim()?.toLongOrNull() ?: 0L
+                TorBoxCachedFile(id = id, name = name, size = size)
+            }
+        }
+        when (val data = root["data"]) {
+            is JsonArray -> data.forEach { element ->
+                val obj = element as? JsonObject ?: return@forEach
+                val hash = (obj["hash"] as? JsonPrimitive)?.content
+                    ?.trim()?.lowercase()?.takeIf { it.isNotBlank() } ?: return@forEach
+                readFiles(obj)?.let { out[hash] = it }
+            }
+            is JsonObject -> data.forEach { (rawHash, value) ->
+                val hash = rawHash.trim().lowercase().takeIf { it.isNotBlank() } ?: return@forEach
+                val obj = value as? JsonObject ?: return@forEach
+                readFiles(obj)?.let { out[hash] = it }
+            }
+        }
+        return out
+    }
+
     private fun parseCachedOrNull(body: String): Set<String>? {
         val root = runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject
             ?: return null

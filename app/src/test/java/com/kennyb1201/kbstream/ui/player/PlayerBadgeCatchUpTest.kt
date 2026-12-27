@@ -22,7 +22,7 @@ import org.junit.Test
 class PlayerBadgeCatchUpTest {
 
     private val fourK = StreamBadge(name = "4K", imageURL = "https://packs/4k.png")
-    private val cached = StreamBadge(name = TorBoxCachedBadges.BADGE_NAME)
+    private val cached = StreamBadge(name = TorBoxCachedBadges.BADGE_NAME, proven = true)
 
     private fun stream(url: String = "https://cdn.example/a.mp4", badges: List<StreamBadge> = emptyList()) =
         Stream(name = "Provider 1080p", url = url, badges = badges)

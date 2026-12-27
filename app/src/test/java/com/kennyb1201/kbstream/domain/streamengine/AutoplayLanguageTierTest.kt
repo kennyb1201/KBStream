@@ -62,7 +62,7 @@ class AutoplayLanguageTierTest {
     @Test
     fun `only a proven debrid english head releases the hold`() {
         val addons = DebridAddons.normalizedIds()
-        val aiostreams = "aiostreams"
+        val aiostreams = "https://aiostreams.elfhosted.com/manifest.json"
         val cached = setOf(hash)
 
         assertTrue(

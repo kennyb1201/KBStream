@@ -1168,6 +1168,10 @@ val catalogOrderVersion: StateFlow<Int> = _catalogOrderVersion.asStateFlow()
                 resourceDeclarations =
                     manifest.resourceDetails,
 
+                capabilities =
+                    manifest.capabilities.orEmpty() +
+                        if (manifest.debridCapable == true) listOf(DebridAddons.CAPABILITY_DEBRID) else emptyList(),
+
                 logo =
                     manifest.logo
                         ?: manifest.icon,

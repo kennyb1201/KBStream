@@ -111,7 +111,7 @@ fun StreamBadgeChip(
 @Composable
 private fun BadgeTextPill(badge: StreamBadge) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        if (badge.name.equals(TorBoxCachedBadges.BADGE_NAME, ignoreCase = true)) {
+        if (badge.proven && badge.name.equals(TorBoxCachedBadges.BADGE_NAME, ignoreCase = true)) {
             Box(
                 modifier = Modifier
                     .padding(end = 4.dp)

@@ -300,6 +300,7 @@ internal object TorBoxResolve {
             // add-on and no cached check in between (spec F1b).
             TorBoxCloudPicker.refOf(stream.url)?.let { ref ->
                 val played = playCloudFile(context, stream, ref)
+                if (played == null && !premint) TorBoxCachedBadges.notePressFailure(stream)
                 return@withContext PlayableResult(played, if (played != null) "played" else "cloud-failed")
             }
             if (!isUnresolved(stream)) return@withContext PlayableResult(null, "skipped")
@@ -349,7 +350,11 @@ internal object TorBoxResolve {
                     ).line()
                 )
             }
-            joined.value
+            val result = joined.value
+            if (result.stream == null && !premint) {
+                TorBoxCachedBadges.notePressFailure(stream)
+            }
+            result
         }
 
     /**
@@ -471,6 +476,9 @@ internal object TorBoxResolve {
             // taken by the caller that uses the link (see [prepare]), so a
             // superseded pre-mint cannot inflate the funnel.
             if (played != null && !premint) TorBoxFunnel.played()
+            // SourcePicker Batch D1: a failed press demotes this row's Cached
+            // claim for the session - what was claimed is not proven playable.
+            if (played == null && !premint) TorBoxCachedBadges.notePressFailure(stream)
             return PlayableResult(played, story.outcome, story.pick)
         }
 

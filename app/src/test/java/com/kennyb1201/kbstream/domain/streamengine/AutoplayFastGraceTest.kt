@@ -33,6 +33,13 @@ class AutoplayFastGraceTest {
     /** The add-ons the ranker treats as debrid-backed, as the ViewModel hands them over. */
     private val debridAddons = DebridAddons.normalizedIds()
 
+    private companion object {
+        const val AIO_MANIFEST = "https://aiostreams.elfhosted.com/manifest.json"
+    }
+
+    private fun manifestFor(addon: String?): String? =
+        if (addon == "AIOStreams") AIO_MANIFEST else addon
+
     private fun goodEnough(
         rows: List<Stream>,
         cap: Int = AutoPlayQuality.CAP_AUTO,
@@ -48,7 +55,7 @@ class AutoplayFastGraceTest {
         runtimeMinutes = null,
         cap = cap,
         cachedHashes = cached,
-        addonOf = { addon },
+        addonOf = { stream -> manifestFor(addon ?: stream.name) },
         debridAddons = debridAddons,
         debridOutstanding = outstanding
     )
@@ -290,7 +297,7 @@ class AutoplayFastGraceTest {
     @Test
     fun `the class the report names is the class the rule decided on`() {
         fun classOf(stream: Stream, cached: Set<String> = emptySet(), addon: String? = null) =
-            AutoPlayQuality.fastClass(stream, { addon }, debridAddons, cached)
+            AutoPlayQuality.fastClass(stream, { manifestFor(addon) }, debridAddons, cached)
 
         assertEquals(
             "a cached hash row is the pre-mint's own word",
