@@ -385,8 +385,8 @@ fun GuideScreen(
     val allGroupLabel = stringResource(R.string.guide_group_all)
     val recentGroupLabel = stringResource(R.string.guide_group_recent)
     val favoritesGroupLabel = stringResource(R.string.guide_group_favorites)
-    // Batch D4: copy debt to Batch E; reuse an existing key until then.
-    val ungroupedGroupLabel = stringResource(R.string.guide_channels)
+    val ungroupedGroupLabel = stringResource(R.string.guide_group_ungrouped)
+    val freeTvDisplayName = stringResource(R.string.guide_free_tv_name)
     if (!guideSetupLocked) {
         suggestedEpgUrl?.let { url ->
             HeaderEpgTrustDialog(
@@ -2183,7 +2183,13 @@ LaunchedEffect(channelListState, groupedChannelIds) {
                                 ungroupedGroupLabel
                             )
                         } else {
-                            playlist?.name?.ifBlank { "IPTV" } ?: "IPTV"
+                            playlist?.name?.trim().orEmpty().let { loadedName ->
+                                when {
+                                    loadedName.isEmpty() -> "IPTV"
+                                    loadedName == FreeLineup.NAME -> freeTvDisplayName
+                                    else -> loadedName
+                                }
+                            }
                         },
                         channelCount = groupedChannels.size,
                         selectedGroup = selectedGroup,
@@ -3768,7 +3774,7 @@ private fun SetupPanel(
         if (pendingRemoveFree) {
             GuideConfirmDialog(
                 title = stringResource(R.string.guide_remove_free_tv),
-                body = stringResource(R.string.addons_remove_body, FreeLineup.NAME),
+                body = stringResource(R.string.guide_remove_free_tv_body),
                 confirmLabel = stringResource(R.string.action_remove),
                 onConfirm = {
                     pendingRemoveFree = false
@@ -3780,10 +3786,7 @@ private fun SetupPanel(
         if (pendingClear) {
             GuideConfirmDialog(
                 title = stringResource(R.string.addons_clear),
-                body = stringResource(
-                    R.string.addons_remove_body,
-                    stringResource(R.string.guide_playlist_setup_2)
-                ),
+                body = stringResource(R.string.guide_clear_body),
                 confirmLabel = stringResource(R.string.addons_clear),
                 onConfirm = {
                     pendingClear = false
@@ -3794,8 +3797,8 @@ private fun SetupPanel(
         }
         if (draftWarning) {
             GuideConfirmDialog(
-                title = stringResource(R.string.addons_url_warning_title),
-                body = stringResource(R.string.addons_url_warning_body),
+                title = stringResource(R.string.guide_url_warning_title),
+                body = stringResource(R.string.guide_url_warning_body),
                 confirmLabel = stringResource(R.string.addons_apply),
                 onConfirm = onConfirmDraftWarning,
                 onDismiss = onDismissDraftWarning
@@ -3812,25 +3815,25 @@ private fun DraftLeaveDialog(
     onStay: () -> Unit
 ) {
     Dialog(onDismissRequest = onStay) {
-        KBDialogPanel(title = stringResource(R.string.profile_edit_unsaved_changes), width = 480.dp) {
+        KBDialogPanel(title = stringResource(R.string.guide_draft_leave_title), width = 480.dp) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 com.kennyb1201.kbstream.ui.components.KBButton(
-                    label = stringResource(R.string.addons_apply),
+                    label = stringResource(R.string.guide_draft_leave_apply),
                     onClick = onApply,
                     modifier = Modifier.weight(1f)
                 )
                 com.kennyb1201.kbstream.ui.components.KBButton(
-                    label = stringResource(R.string.profile_edit_discard),
+                    label = stringResource(R.string.guide_draft_leave_discard),
                     onClick = onDiscard,
                     danger = true,
                     modifier = Modifier.weight(1f)
                 )
             }
             com.kennyb1201.kbstream.ui.components.KBButton(
-                label = stringResource(R.string.profile_edit_keep_editing),
+                label = stringResource(R.string.guide_draft_leave_stay),
                 onClick = onStay,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -3874,7 +3877,7 @@ private fun GuideConfirmDialog(
     }
 }
 
-/** A1: per-field reveal toggle, reusing the existing SHOW/HIDE keys. */
+/** A1: per-field reveal toggle. */
 @Composable
 private fun SetupRevealChip(revealed: Boolean, onToggle: () -> Unit) {
     KBCard(onClick = onToggle) {
@@ -3890,7 +3893,7 @@ private fun SetupRevealChip(revealed: Boolean, onToggle: () -> Unit) {
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = stringResource(if (revealed) R.string.guide_hide else R.string.settings_show),
+                text = stringResource(if (revealed) R.string.guide_mask_field else R.string.guide_reveal_field),
                 color = KBTextHi,
                 style = MaterialTheme.typography.labelMedium
             )
@@ -3968,7 +3971,7 @@ private fun FreeLineupSetupBlock(
                 Spacer(modifier = Modifier.height(8.dp))
                 KBCard(onClick = onRepair) {
                     Text(
-                        text = stringResource(R.string.guide_import_guide),
+                        text = stringResource(R.string.guide_free_tv_repair),
                         color = KBTextHi,
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
@@ -4029,7 +4032,7 @@ private fun FreeLineupSetupBlock(
                 Spacer(modifier = Modifier.height(8.dp))
                 KBCard(onClick = onRepair) {
                     Text(
-                        text = stringResource(R.string.guide_import_guide),
+                        text = stringResource(R.string.guide_free_tv_repair),
                         color = KBTextHi,
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
@@ -4101,9 +4104,9 @@ private fun PlaylistSourceRows(
     }
     pendingRemove?.let { source ->
         GuideConfirmDialog(
-            title = stringResource(R.string.action_remove),
+            title = stringResource(R.string.guide_remove_source_title),
             body = stringResource(
-                R.string.addons_remove_body,
+                R.string.guide_remove_source_body,
                 GuideRefreshStatus.sourceLabel(source.url)
                     .ifBlank { stringResource(R.string.guide_playlist_setup_2) }
             ),
@@ -4151,14 +4154,14 @@ private fun PlaylistSourceStateRows(
                     )
                     if (failed) {
                         Text(
-                            text = stringResource(R.string.addons_refresh_failed),
+                            text = stringResource(R.string.guide_source_failed),
                             color = KBDanger,
                             style = MaterialTheme.typography.labelSmall
                         )
                     }
                 }
                 com.kennyb1201.kbstream.ui.components.KBButton(
-                    label = stringResource(if (disabled) R.string.settings_show else R.string.guide_hide),
+                    label = stringResource(if (disabled) R.string.guide_source_enable else R.string.guide_source_disable),
                     onClick = { onToggle(source, disabled) }
                 )
                 if (!source.isMain) {
@@ -4237,7 +4240,7 @@ private fun EpgSourceRows(
                 }
                 Spacer(modifier = Modifier.width(10.dp))
                 com.kennyb1201.kbstream.ui.components.KBButton(
-                    label = stringResource(if (source.enabled) R.string.guide_hide else R.string.settings_show),
+                    label = stringResource(if (source.enabled) R.string.guide_source_disable else R.string.guide_source_enable),
                     onClick = { onToggle(source, !source.enabled) }
                 )
                 if (!source.isPrimary && !source.isManaged) {
@@ -4264,8 +4267,8 @@ private fun EpgSourceRows(
     }
     pendingRemove?.let { source ->
         GuideConfirmDialog(
-            title = stringResource(R.string.action_remove),
-            body = stringResource(R.string.addons_remove_body, source.label),
+            title = stringResource(R.string.guide_remove_guide_source_title),
+            body = stringResource(R.string.guide_remove_guide_source_body, source.label),
             confirmLabel = stringResource(R.string.action_remove),
             onConfirm = {
                 val chosen = source
@@ -6047,8 +6050,7 @@ private fun HiddenItemsDialog(
     val managerAllLabel = stringResource(R.string.guide_group_all)
     val managerRecentLabel = stringResource(R.string.guide_group_recent)
     val managerFavoritesLabel = stringResource(R.string.guide_group_favorites)
-    // Copy debt to Batch E until guide_group_ungrouped.
-    val managerUngroupedLabel = stringResource(R.string.guide_channels)
+    val managerUngroupedLabel = stringResource(R.string.guide_group_ungrouped)
 
     dialogConfirm?.let { pending ->
         when (pending) {
@@ -6073,7 +6075,7 @@ private fun HiddenItemsDialog(
             )
             is HiddenDialogConfirm.HideAllGroups -> GuideConfirmDialog(
                 title = stringResource(R.string.guide_hide_all_groups),
-                body = stringResource(R.string.guide_n_hidden, pending.groups.size),
+                body = stringResource(R.string.guide_hide_all_groups_body, pending.groups.size),
                 confirmLabel = stringResource(R.string.guide_hide),
                 onConfirm = {
                     dialogConfirm = null
@@ -6083,7 +6085,7 @@ private fun HiddenItemsDialog(
             )
             HiddenDialogConfirm.ShowAllGroups -> GuideConfirmDialog(
                 title = stringResource(R.string.guide_show_all_groups),
-                body = stringResource(R.string.guide_n_hidden, hiddenGroups.size),
+                body = stringResource(R.string.guide_show_all_groups_body, hiddenGroups.size),
                 confirmLabel = stringResource(R.string.guide_show_all),
                 onConfirm = {
                     dialogConfirm = null
@@ -6094,7 +6096,7 @@ private fun HiddenItemsDialog(
             HiddenDialogConfirm.ShowAll -> GuideConfirmDialog(
                 title = stringResource(R.string.guide_show_all),
                 body = stringResource(
-                    R.string.guide_n_hidden,
+                    R.string.guide_show_all_body,
                     hiddenChannels.size + hiddenGroups.size
                 ),
                 confirmLabel = stringResource(R.string.guide_show_all),
@@ -6296,7 +6298,7 @@ private fun HiddenGroupsTab(
         KBTextField(
             value = query,
             onValueChange = { query = it },
-            placeholder = stringResource(R.string.search_field_label),
+            placeholder = stringResource(R.string.guide_manager_search_groups),
             modifier = Modifier.fillMaxWidth(),
             openKeyboardOnFocus = false,
             keepFocusOnDone = true
@@ -6392,7 +6394,7 @@ private fun HiddenChannelsTab(
         KBTextField(
             value = query,
             onValueChange = { query = it },
-            placeholder = stringResource(R.string.search_field_label),
+            placeholder = stringResource(R.string.guide_search_channels),
             modifier = Modifier.fillMaxWidth(),
             openKeyboardOnFocus = false,
             keepFocusOnDone = true
@@ -6429,7 +6431,7 @@ private fun HiddenChannelsTab(
                     HiddenManagerRow(
                         title = item.channel.displayName,
                         subtitle = item.channel.groupTitle?.trim()?.takeIf { it.isNotBlank() }
-                            ?: stringResource(R.string.guide_channels),
+                            ?: stringResource(R.string.guide_group_ungrouped),
                         actionLabel = stringResource(R.string.guide_unhide),
                         onAction = { onUnhideChannel(channelKey(item)) }
                     )

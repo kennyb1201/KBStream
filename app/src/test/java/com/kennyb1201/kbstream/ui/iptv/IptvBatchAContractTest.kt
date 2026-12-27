@@ -77,7 +77,10 @@ class IptvBatchAContractTest {
         assertTrue(vm.contains("IptvUndoRules.withinWindow("))
         assertTrue(vm.contains("fun clearAll()"))
         listOf("TV" to tv, "phone" to mobile).forEach { (name, src) ->
-            assertTrue("$name confirms a source remove", src.contains("addons_remove_body"))
+            assertTrue(
+                "$name confirms a source remove with IPTV copy",
+                src.contains("guide_remove_source_body") && src.contains("guide_clear_body")
+            )
             assertTrue("$name confirms CLEAR", src.contains("R.string.addons_clear"))
             assertTrue("$name names Free Remove", src.contains("R.string.guide_remove_free_tv"))
             assertTrue("$name renders UNDO", src.contains("R.string.app_undo"))
@@ -117,8 +120,8 @@ class IptvBatchAContractTest {
         assertTrue(
             "backup restore names a missing/older IPTV section",
             backup.contains("private fun iptvRestoreNote(") &&
-                backup.contains("This backup carries no IPTV setup") &&
-                backup.contains("older build")
+                backup.contains("IptvText.restoreNoIptv()") &&
+                backup.contains("IptvText.restoreOlderIptv()")
         )
     }
 

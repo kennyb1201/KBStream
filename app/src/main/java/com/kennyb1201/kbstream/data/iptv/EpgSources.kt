@@ -36,7 +36,7 @@ object EpgSources {
             rows += Source(
                 url = trimmed,
                 label = if (trimmed == XumoGuide.SOURCE_KEY) {
-                    FreeLineup.NAME
+                    IptvText.freeTvName()
                 } else {
                     GuideRefreshStatus.sourceLabel(trimmed)
                 },

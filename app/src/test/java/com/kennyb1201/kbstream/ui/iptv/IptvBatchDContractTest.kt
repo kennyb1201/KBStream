@@ -68,7 +68,8 @@ class IptvBatchDContractTest {
         assertTrue(http.contains("IptvUrlPolicy.isDowngrade("))
         assertTrue(http.contains("IptvDowngradeRedirectException"))
         assertTrue(vm.contains("t is IptvDowngradeRedirectException"))
-        assertTrue(vm.contains("R.string.addons_url_warning_body"))
+        assertTrue(vm.contains("IptvText.urlDowngradeWarning()"))
+        assertTrue(strings.contains("guide_url_downgrade_warning"))
 
         assertTrue(logoArt.contains("IptvUrlPolicy.autoFetchUrl"))
         assertTrue(logoArt.contains("IptvUrlPolicy.Kind.LOGO"))
@@ -225,8 +226,8 @@ class IptvBatchDContractTest {
     }
 
     @Test
-    fun `Batch D adds no user-visible strings`() {
-        assertFalse(strings.contains("guide_group_ungrouped"))
+    fun `Batch D zero-string guard holds outside Batch E's landed copy debt`() {
+        // guide_group_ungrouped is Batch E's landed copy debt for D4.
         assertFalse(strings.contains("iptv_url_downgrade"))
         assertFalse(strings.contains("iptv_group_identity"))
     }

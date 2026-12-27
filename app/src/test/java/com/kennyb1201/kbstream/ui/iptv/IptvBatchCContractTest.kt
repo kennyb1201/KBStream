@@ -41,6 +41,7 @@ class IptvBatchCContractTest {
     private val selectionSync by lazy { read("com/kennyb1201/kbstream/data/sync/IptvSelectionSync.kt") }
     private val gridRules by lazy { read("com/kennyb1201/kbstream/ui/iptv/GuideGridRules.kt") }
     private val strings by lazy { File(sourceRoot, "../res/values/strings.xml").readText() }
+    private val iptvText by lazy { read("com/kennyb1201/kbstream/data/iptv/IptvText.kt") }
 
     @Test
     fun `C1 typing edits a draft and Apply or LOAD commits once`() {
@@ -62,9 +63,13 @@ class IptvBatchCContractTest {
                 vm.contains("setAppliedFields(previous)")
         )
         listOf("TV" to tv, "phone" to mobile).forEach { (name, src) ->
-            assertTrue("$name offers Apply", src.contains("R.string.addons_apply"))
-            assertTrue("$name offers Discard", src.contains("R.string.profile_edit_discard"))
-            assertTrue("$name offers Stay", src.contains("R.string.profile_edit_keep_editing"))
+            assertTrue(
+                "$name offers Apply",
+                src.contains("R.string.addons_apply") &&
+                    src.contains("R.string.guide_draft_leave_apply")
+            )
+            assertTrue("$name offers Discard", src.contains("R.string.guide_draft_leave_discard"))
+            assertTrue("$name offers Stay", src.contains("R.string.guide_draft_leave_stay"))
             assertTrue("$name reads draft fields", src.contains("viewModel.draftPlaylistUrl"))
         }
     }
@@ -78,14 +83,17 @@ class IptvBatchCContractTest {
         assertTrue(rules.contains("DUPLICATE_SOURCE"))
         assertTrue(rules.contains("TOO_MANY_SOURCES"))
         assertTrue(vm.contains("IptvSetupRules.validate(composed)"))
-        assertTrue(vm.contains("addons_enter_https_url"))
-        assertTrue(vm.contains("addons_already_installed"))
-        assertTrue(vm.contains("addons_builder_limit"))
+        assertTrue(vm.contains("IptvText.setupInvalidUrl()"))
+        assertTrue(vm.contains("IptvText.setupDuplicateSource()"))
+        assertTrue(vm.contains("IptvText.setupSourceLimit(IptvSetupRules.MAX_SOURCES)"))
+        assertTrue(iptvText.contains("R.string.guide_setup_error_invalid_url"))
+        assertTrue(iptvText.contains("R.string.guide_setup_error_duplicate_source"))
+        assertTrue(iptvText.contains("R.string.guide_setup_error_source_limit"))
         assertTrue(rules.contains("isHttpOrPrivate"))
         assertTrue(vm.contains("validation.insecure"))
         listOf("TV" to tv, "phone" to mobile).forEach { (name, src) ->
-            assertTrue("$name warns with existing keys", src.contains("addons_url_warning_title") &&
-                src.contains("addons_url_warning_body"))
+            assertTrue("$name warns with IPTV copy", src.contains("guide_url_warning_title") &&
+                src.contains("guide_url_warning_body"))
             assertTrue("$name wires the warning confirm", src.contains("onConfirmDraftWarning"))
         }
     }
@@ -118,8 +126,7 @@ class IptvBatchCContractTest {
         assertTrue(vm.contains("val xumoAdded = migrateFreeLineupXumoEpg()") &&
             vm.contains("if (xumoAdded) importXumoAdapterOnly()"))
         assertTrue(vm.contains("_extraPlaylistFailures.value = failures"))
-        assertTrue(vm.contains("addons_refresh_failed") || tv.contains("addons_refresh_failed") ||
-            mobile.contains("addons_refresh_failed"))
+        assertTrue(tv.contains("guide_source_failed") || mobile.contains("guide_source_failed"))
         assertTrue(tv.contains("if (failed)") && !tv.contains("if (failed && noPlaylist)"))
         assertTrue(mobile.contains("freeLineupRepair?.needsRepair == true"))
         assertTrue(tv.contains("repair?.needsRepair == true"))

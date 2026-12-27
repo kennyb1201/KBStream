@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.ui.iptv
 import com.kennyb1201.kbstream.data.format.DateFormats
 import com.kennyb1201.kbstream.data.iptv.IptvChannelWithEpg
 import com.kennyb1201.kbstream.data.iptv.IptvPlaylist
+import com.kennyb1201.kbstream.data.iptv.IptvText
 import com.kennyb1201.kbstream.data.iptv.XmltvProgram
 import java.util.Calendar
 import java.util.Locale
@@ -497,13 +498,13 @@ internal fun buildSetupDiagnosticsText(
     extraEpgUrls: String = ""
 ): String {
     return buildList {
-        add(if (playlistUrl.isBlank()) "Playlist missing" else "Playlist ready")
-        add(if (epgUrl.isBlank()) "EPG optional" else "EPG provided")
+        add(if (playlistUrl.isBlank()) IptvText.diagPlaylistMissing() else IptvText.diagPlaylistReady())
+        add(if (epgUrl.isBlank()) IptvText.diagEpgOptional() else IptvText.diagEpgProvided())
         val extraEpgCount = extraEpgUrls.split('\n', ';').count { it.isNotBlank() }
-        if (extraEpgCount > 0) add("Extra EPG x$extraEpgCount")
-        if (playlist != null) add("Channels $channelCount")
+        if (extraEpgCount > 0) add(IptvText.diagExtraEpg(extraEpgCount))
+        if (playlist != null) add(IptvText.diagChannels(channelCount))
         if (guideImportLabel.isNotBlank()) {
-            add("EPG importing: $guideImportLabel")
+            add(IptvText.diagEpgImporting(guideImportLabel))
         } else if (isImportingGuide) {
             // Never a bare "EPG importing". An open pass always has a label now
             // (see GuideImportProgress.isRunning: "running" and "has numbers" are
@@ -511,9 +512,9 @@ internal fun buildSetupDiagnosticsText(
             // pass opening and its first byte - and even then it says where the
             // pass is instead of only that one exists, which is what left the
             // field reading "EPG importing" at a screen with nothing behind it.
-            add("EPG importing: starting…")
+            add(IptvText.diagEpgStarting())
         }
-        if (playlistName.isNotBlank()) add("Name: $playlistName")
+        if (playlistName.isNotBlank()) add(IptvText.diagName(playlistName))
     }.joinToString("  \u2022  ")
 }
 

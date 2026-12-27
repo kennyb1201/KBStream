@@ -349,16 +349,16 @@ object GuideImportProgress {
         if (state == null) return ""
         val text = state.outcome?.let { outcomeLabel(it) } ?: buildList {
             if (state.replacingStuckImport) {
-                add("replacing stuck import")
+                add(IptvText.importReplacingStuck())
             }
             if (state.sourceCount > 1) {
-                add("source ${state.sourceIndex}/${state.sourceCount}")
+                add(IptvText.importSourceProgress(state.sourceIndex, state.sourceCount))
             }
             if (state.phase == GuideImportPhase.SAVING) {
-                add("saving ${grouped(state.rowsParsed)} programs")
+                add(IptvText.importSavingPrograms(grouped(state.rowsParsed)))
             } else {
-                add("${megabytes(state.bytesRead)} MB")
-                add("${grouped(state.rowsParsed)} programs")
+                add(IptvText.importMegabytes(megabytes(state.bytesRead)))
+                add(IptvText.importPrograms(grouped(state.rowsParsed)))
             }
             add(elapsed(state.startedAtMs, nowMs))
         }.joinToString(" · ")
@@ -383,7 +383,7 @@ object GuideImportProgress {
     ): String {
         if (guideEndsAtMs == null || guideEndsAtMs <= 0L || guideEndsAtMs >= nowMs) return text
         val ended = DateFormats.time(guideEndsAtMs, DateFormats.monthDayClock(use24Hour))
-        return "$text · Guide data ended $ended"
+        return IptvText.importDataEnded(text, ended)
     }
 
     /**
@@ -395,17 +395,19 @@ object GuideImportProgress {
      */
     internal fun outcomeLabel(outcome: GuideImportOutcome): String = when (outcome) {
         is GuideImportOutcome.Imported ->
-            "Imported ${grouped(outcome.programs)} programs"
+            IptvText.importOutcomeImported(grouped(outcome.programs))
 
         is GuideImportOutcome.Unchanged ->
-            "Guide unchanged on server (${grouped(outcome.channels)} channels · " +
-                "${grouped(outcome.programsInWindow)} programs)"
+            IptvText.importOutcomeUnchanged(
+                grouped(outcome.channels),
+                grouped(outcome.programsInWindow)
+            )
 
         is GuideImportOutcome.EmptyFeedKeptLive ->
-            "Feed returned no programs — kept your existing guide"
+            IptvText.importOutcomeEmptyFeed()
 
         is GuideImportOutcome.Cancelled ->
-            "Import cancelled — your guide is unchanged"
+            IptvText.importOutcomeCancelled()
 
         is GuideImportOutcome.Failed -> outcome.message
     }

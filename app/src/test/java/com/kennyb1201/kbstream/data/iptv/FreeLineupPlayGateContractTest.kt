@@ -110,7 +110,7 @@ class FreeLineupPlayGateContractTest {
             "the label stops claiming \"built-in\" where the build cannot offer it",
             policy.contains(
                 "val installedLabel: String get() = if (builtInOfferAllowed) " +
-                    "INSTALLED_LABEL else NAME"
+                    "INSTALLED_LABEL else IptvText.freeTvName()"
             )
         )
         listOf("the TV form" to tvGuide, "the phone form" to mobileGuide).forEach { (form, src) ->

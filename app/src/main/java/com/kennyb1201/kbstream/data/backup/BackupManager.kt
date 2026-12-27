@@ -11,6 +11,7 @@ import com.kennyb1201.kbstream.data.history.WatchHistoryDao
 import com.kennyb1201.kbstream.data.history.WatchHistoryDatabase
 import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
 import com.kennyb1201.kbstream.data.history.looksLikeMarkedWatchedRow
+import com.kennyb1201.kbstream.data.iptv.IptvText
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 import com.kennyb1201.kbstream.data.sync.KidsMode
 import com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier
@@ -512,18 +513,18 @@ object BackupManager {
      * A file with no `iptv_config` section leaves Live TV exactly as it was, and
      * an older IPTV section without the newer source fields leaves those fields
      * alone. Both are named in the restore summary instead of reading as a
-     * silent success. Copy debt is tracked into Batch E.
+     * silent success. The copy lives in the localized IPTV strings (Batch E).
      */
     private fun iptvRestoreNote(parsed: BackupDocument.Parsed): String {
         val iptv = parsed.sections.firstOrNull {
             it.first == PrefsPayloadBuilder.KEY_IPTV
-        }?.second ?: return " This backup carries no IPTV setup, so Live TV sources were left as they are."
+        }?.second ?: return " " + IptvText.restoreNoIptv()
         val missingExtraPlaylists = !iptv.has("extra_playlist_urls")
         val missingExtraEpg = !iptv.has("extra_epg_urls")
         val missingStamp = iptv.optString("updatedAt", "").isBlank()
         return when {
             missingExtraPlaylists || missingExtraEpg || missingStamp ->
-                " This backup's IPTV setup is from an older build; its missing source fields were left as they are."
+                " " + IptvText.restoreOlderIptv()
             else -> ""
         }
     }

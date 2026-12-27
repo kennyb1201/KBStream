@@ -649,7 +649,7 @@ fun GuideScreenMobile(
         val recentGroupLabel = stringResource(R.string.guide_group_recent)
         val favoritesGroupLabel = stringResource(R.string.guide_group_favorites)
         // Batch D4: copy debt to Batch E; reuse an existing key until then.
-        val ungroupedGroupLabel = stringResource(R.string.guide_channels)
+        val ungroupedGroupLabel = stringResource(R.string.guide_group_ungrouped)
         if (!guideSetupLocked) {
             suggestedEpgUrl?.let { url ->
                 HeaderEpgTrustDialog(
@@ -1193,8 +1193,13 @@ fun GuideScreenMobile(
                 .background(KBVoid)
         ) {
             MobileGuideTopBar(
-                title = playlist?.name?.takeIf { it.isNotBlank() }
-                    ?: stringResource(R.string.onboarding_live_tv_title),
+                title = playlist?.name?.trim().orEmpty().let { loadedName ->
+                    when {
+                        loadedName.isEmpty() -> stringResource(R.string.onboarding_live_tv_title)
+                        loadedName == FreeLineup.NAME -> stringResource(R.string.guide_free_tv_name)
+                        else -> loadedName
+                    }
+                },
                 channelCount = unhiddenChannels.size,
                 groupLabel = currentGroup,
                 nowMs = nowMs,
@@ -2260,7 +2265,7 @@ private fun MobileGroupsDialog(
             KBTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = stringResource(R.string.search_field_label),
+                placeholder = stringResource(R.string.guide_manager_search_groups),
                 keyboardType = KeyboardType.Text,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -2337,7 +2342,7 @@ private fun MobileGroupsDialog(
             }
             if (hiddenGroups.isNotEmpty()) {
                 KBButton(
-                    label = stringResource(R.string.guide_show_all),
+                    label = stringResource(R.string.guide_show_all_groups),
                     modifier = Modifier.fillMaxWidth()
                 ) { pendingConfirm = MobileGroupsConfirm.ShowAll }
             }
@@ -2361,7 +2366,7 @@ private fun MobileGroupsDialog(
             )
             is MobileGroupsConfirm.HideAll -> MobileConfirmDialog(
                 title = stringResource(R.string.guide_hide_all_groups),
-                body = stringResource(R.string.guide_n_hidden, pending.groups.size),
+                body = stringResource(R.string.guide_hide_all_groups_body, pending.groups.size),
                 confirmLabel = stringResource(R.string.guide_hide),
                 onConfirm = {
                     pendingConfirm = null
@@ -2370,9 +2375,9 @@ private fun MobileGroupsDialog(
                 onDismiss = { pendingConfirm = null }
             )
             MobileGroupsConfirm.ShowAll -> MobileConfirmDialog(
-                title = stringResource(R.string.guide_show_all),
-                body = stringResource(R.string.guide_n_hidden, hiddenGroups.size),
-                confirmLabel = stringResource(R.string.guide_show_all),
+                title = stringResource(R.string.guide_show_all_groups),
+                body = stringResource(R.string.guide_show_all_groups_body, hiddenGroups.size),
+                confirmLabel = stringResource(R.string.guide_show_all_groups),
                 onConfirm = {
                     pendingConfirm = null
                     onShowAll()
@@ -2393,19 +2398,19 @@ private fun MobileDraftLeaveDialog(
     onStay: () -> Unit
 ) {
     Dialog(onDismissRequest = onStay) {
-        KBDialogPanel(title = stringResource(R.string.profile_edit_unsaved_changes)) {
+        KBDialogPanel(title = stringResource(R.string.guide_draft_leave_title)) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 KBButton(
-                    label = stringResource(R.string.addons_apply),
+                    label = stringResource(R.string.guide_draft_leave_apply),
                     modifier = Modifier.fillMaxWidth()
                 ) { onApply() }
                 KBButton(
-                    label = stringResource(R.string.profile_edit_discard),
+                    label = stringResource(R.string.guide_draft_leave_discard),
                     danger = true,
                     modifier = Modifier.fillMaxWidth()
                 ) { onDiscard() }
                 KBButton(
-                    label = stringResource(R.string.profile_edit_keep_editing),
+                    label = stringResource(R.string.guide_draft_leave_stay),
                     modifier = Modifier.fillMaxWidth()
                 ) { onStay() }
             }
@@ -2642,7 +2647,7 @@ private fun MobileGuideSetup(
                 }
                 if (freeLineupRepair?.needsRepair == true) {
                     KBButton(
-                        label = stringResource(R.string.guide_import_guide),
+                        label = stringResource(R.string.guide_free_tv_repair),
                         modifier = Modifier.fillMaxWidth()
                     ) { onRepairFreeLineup() }
                 }
@@ -2682,7 +2687,7 @@ private fun MobileGuideSetup(
                 }
                 if (freeLineupRepair?.needsRepair == true) {
                     KBButton(
-                        label = stringResource(R.string.guide_import_guide),
+                        label = stringResource(R.string.guide_free_tv_repair),
                         modifier = Modifier.fillMaxWidth()
                     ) { onRepairFreeLineup() }
                 }
@@ -2760,14 +2765,14 @@ private fun MobileGuideSetup(
                                 )
                                 if (failed) {
                                     Text(
-                                        text = stringResource(R.string.addons_refresh_failed),
+                                        text = stringResource(R.string.guide_source_failed),
                                         color = KBDanger,
                                         style = MaterialTheme.typography.labelSmall
                                     )
                                 }
                             }
                             KBButton(
-                                label = stringResource(if (disabled) R.string.settings_show else R.string.guide_hide)
+                                label = stringResource(if (disabled) R.string.guide_source_enable else R.string.guide_source_disable)
                             ) { onToggleSource(source, disabled) }
                             if (!source.isMain) {
                                 val extraIndex = sources.take(index).count { !it.isMain }
@@ -2830,7 +2835,7 @@ private fun MobileGuideSetup(
                                 }
                             }
                             KBButton(
-                                label = stringResource(if (source.enabled) R.string.guide_hide else R.string.settings_show)
+                                label = stringResource(if (source.enabled) R.string.guide_source_disable else R.string.guide_source_enable)
                             ) { onToggleEpgSource(source, !source.enabled) }
                             if (!source.isPrimary && !source.isManaged) {
                                 val sourceIndex = epgSources.indexOf(source)
@@ -3000,8 +3005,13 @@ private fun MobileGuideSetup(
             playlist?.let { loaded ->
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = loaded.name?.takeIf { it.isNotBlank() }
-                            ?: stringResource(R.string.guide_playlist_loaded),
+                        text = loaded.name?.trim().orEmpty().let { loadedName ->
+                            when {
+                                loadedName.isEmpty() -> stringResource(R.string.guide_playlist_loaded)
+                                loadedName == FreeLineup.NAME -> stringResource(R.string.guide_free_tv_name)
+                                else -> loadedName
+                            }
+                        },
                         color = KBTextHi,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
@@ -3073,9 +3083,9 @@ private fun MobileGuideSetup(
     // A2 confirmations, inside the setup composition so they close with it.
     pendingRemoveSource?.let { source ->
         MobileConfirmDialog(
-            title = stringResource(R.string.action_remove),
+            title = stringResource(R.string.guide_remove_source_title),
             body = stringResource(
-                R.string.addons_remove_body,
+                R.string.guide_remove_source_body,
                 GuideRefreshStatus.sourceLabel(source.url)
                     .ifBlank { stringResource(R.string.guide_playlist_setup_2) }
             ),
@@ -3090,8 +3100,8 @@ private fun MobileGuideSetup(
     }
     pendingRemoveEpgSource?.let { source ->
         MobileConfirmDialog(
-            title = stringResource(R.string.action_remove),
-            body = stringResource(R.string.addons_remove_body, source.label),
+            title = stringResource(R.string.guide_remove_guide_source_title),
+            body = stringResource(R.string.guide_remove_guide_source_body, source.label),
             confirmLabel = stringResource(R.string.action_remove),
             onConfirm = {
                 val chosen = source
@@ -3104,7 +3114,7 @@ private fun MobileGuideSetup(
     if (pendingRemoveFree) {
         MobileConfirmDialog(
             title = stringResource(R.string.guide_remove_free_tv),
-            body = stringResource(R.string.addons_remove_body, FreeLineup.NAME),
+            body = stringResource(R.string.guide_remove_free_tv_body),
             confirmLabel = stringResource(R.string.action_remove),
             onConfirm = {
                 pendingRemoveFree = false
@@ -3116,10 +3126,7 @@ private fun MobileGuideSetup(
     if (pendingClear) {
         MobileConfirmDialog(
             title = stringResource(R.string.addons_clear),
-            body = stringResource(
-                R.string.addons_remove_body,
-                stringResource(R.string.guide_playlist_setup_2)
-            ),
+            body = stringResource(R.string.guide_clear_body),
             confirmLabel = stringResource(R.string.addons_clear),
             onConfirm = {
                 pendingClear = false
@@ -3130,8 +3137,8 @@ private fun MobileGuideSetup(
     }
     if (draftWarning) {
         MobileConfirmDialog(
-            title = stringResource(R.string.addons_url_warning_title),
-            body = stringResource(R.string.addons_url_warning_body),
+            title = stringResource(R.string.guide_url_warning_title),
+            body = stringResource(R.string.guide_url_warning_body),
             confirmLabel = stringResource(R.string.addons_apply),
             onConfirm = onConfirmDraftWarning,
             onDismiss = onDismissDraftWarning
@@ -3178,7 +3185,7 @@ private fun SetupField(
                     Icon(
                         imageVector = if (revealed) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
                         contentDescription = stringResource(
-                            if (revealed) R.string.guide_hide else R.string.settings_show
+                            if (revealed) R.string.guide_mask_field else R.string.guide_reveal_field
                         ),
                         tint = KBTextHi
                     )
@@ -3418,7 +3425,7 @@ private fun MobileHiddenChannelsDialog(
             KBTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = stringResource(R.string.search_field_label),
+                placeholder = stringResource(R.string.guide_search_channels),
                 keyboardType = KeyboardType.Text,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -3470,7 +3477,7 @@ private fun MobileHiddenChannelsDialog(
     if (pendingUnhideAll) {
         MobileConfirmDialog(
             title = stringResource(R.string.guide_show_all),
-            body = stringResource(R.string.guide_n_hidden, channels.size),
+            body = stringResource(R.string.guide_show_all_body, channels.size),
             confirmLabel = stringResource(R.string.guide_show_all),
             onConfirm = {
                 pendingUnhideAll = false

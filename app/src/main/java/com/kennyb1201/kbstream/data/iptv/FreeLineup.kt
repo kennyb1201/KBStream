@@ -158,7 +158,7 @@ object FreeLineup {
      * provider, and the row has to be distinguishable from a source they typed
      * in themselves.
      */
-    const val INSTALLED_LABEL = "$NAME (built-in)"
+    val INSTALLED_LABEL: String get() = IptvText.freeTvInstalled()
 
     /**
      * Whether this build may OFFER the built-in lineup.
@@ -183,7 +183,7 @@ object FreeLineup {
      * lineup the profile carries is the viewer's own source, and calling it
      * built-in would claim an offer this build does not make.
      */
-    val installedLabel: String get() = if (builtInOfferAllowed) INSTALLED_LABEL else NAME
+    val installedLabel: String get() = if (builtInOfferAllowed) INSTALLED_LABEL else IptvText.freeTvName()
 
     /**
      * The country an entry's `tvg-id` names, lowercased, or null when the id

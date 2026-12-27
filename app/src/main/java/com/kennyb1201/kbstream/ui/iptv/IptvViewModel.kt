@@ -44,6 +44,8 @@ import com.kennyb1201.kbstream.data.iptv.GuideMatchKey
 import com.kennyb1201.kbstream.data.iptv.IptvDowngradeRedirectException
 import com.kennyb1201.kbstream.data.iptv.IptvRepository
 import com.kennyb1201.kbstream.data.iptv.IptvSetupRules
+import com.kennyb1201.kbstream.data.iptv.IptvText
+import com.kennyb1201.kbstream.data.iptv.XumoPartialWalkException
 import com.kennyb1201.kbstream.data.iptv.IptvUndoRules
 import com.kennyb1201.kbstream.data.iptv.guideWindowFingerprint
 import com.kennyb1201.kbstream.data.iptv.landed
@@ -2862,13 +2864,13 @@ class IptvViewModel @Inject constructor(
 
     private fun validationMessage(error: IptvSetupRules.Error): String = when (error) {
         IptvSetupRules.Error.MISSING_SOURCE ->
-            app.getString(R.string.guide_enter_an_m3u_url_to_load_channels)
+            IptvText.setupMissingSource()
         IptvSetupRules.Error.MALFORMED_URL ->
-            app.getString(R.string.addons_enter_https_url)
+            IptvText.setupInvalidUrl()
         IptvSetupRules.Error.DUPLICATE_SOURCE ->
-            app.getString(R.string.addons_already_installed)
+            IptvText.setupDuplicateSource()
         IptvSetupRules.Error.TOO_MANY_SOURCES ->
-            app.getString(R.string.addons_builder_limit, IptvSetupRules.MAX_SOURCES)
+            IptvText.setupSourceLimit(IptvSetupRules.MAX_SOURCES)
     }
 
     fun discardDraft() {
@@ -3556,7 +3558,7 @@ class IptvViewModel @Inject constructor(
         val name = lineupLoadName()
         // No primary playlist and no extras: there is nothing to load at all.
         if (url.isBlank()) {
-            _error.value = "Playlist URL is required"
+            _error.value = IptvText.setupPlaylistRequired()
             return LoadOutcome.FAILED
         }
         val ownerProfileId = activeProfileId()
@@ -3606,8 +3608,8 @@ class IptvViewModel @Inject constructor(
             }
             if (t is IptvDowngradeRedirectException) {
                 // Batch D1: https->http is refused, never followed. Surface the
-                // existing insecure-connection warning copy to both error lines.
-                val warning = app.getString(R.string.addons_url_warning_body)
+                // downgrade warning copy to both error lines.
+                val warning = IptvText.urlDowngradeWarning()
                 _draftError.value = warning
                 _error.value = warning
                 Log.w(TAG, "PLAYLIST LOAD BLOCKED downgrade source=${Redaction.url(url)}")
@@ -3642,7 +3644,7 @@ class IptvViewModel @Inject constructor(
      */
     private suspend fun loadExtrasOnlyLineup(): IptvPlaylist {
         val entries = extraPlaylistEntries()
-        check(entries.isNotEmpty()) { "No playlist sources are configured" }
+        check(entries.isNotEmpty()) { IptvText.setupNoSources() }
         val channels = ArrayList<IptvChannel>()
         var fetched = 0
         var keptLive = false
@@ -3668,7 +3670,7 @@ class IptvViewModel @Inject constructor(
         }
         _extraPlaylistFailures.value = failures
         if (fetched == 0) {
-            throw lastError ?: IllegalStateException("The playlist sources returned no channels")
+            throw lastError ?: IllegalStateException(IptvText.setupNoChannels())
         }
         return IptvPlaylist(
             name = entries.firstOrNull()?.second ?: FreeLineup.NAME,
@@ -3779,11 +3781,11 @@ class IptvViewModel @Inject constructor(
 
     fun importGuide() {
         if (allEpgUrls().isEmpty()) {
-            _guideError.value = "EPG URL is required"
+            _guideError.value = IptvText.setupEpgRequired()
             return
         }
         if (_isLoading.value) {
-            _guideError.value = "Playlist loading is in progress. Please wait before importing EPG."
+            _guideError.value = IptvText.setupEpgLoading()
             return
         }
         // Always forces the attempt: this is the button the viewer presses
@@ -3976,17 +3978,18 @@ class IptvViewModel @Inject constructor(
     private fun reportFailure(
         target: MutableStateFlow<String?>,
         error: Throwable,
-        prefix: String = ""
+        format: ((String) -> String)? = null
     ) {
         if (isTransientDatabaseError(error)) {
             Log.w(TAG, "IGNORED DATABASE SWAP FAILURE", error)
             return
         }
-        if (error is IptvDowngradeRedirectException) {
-            target.value = prefix + app.getString(R.string.addons_url_warning_body)
-            return
+        val message = if (error is IptvDowngradeRedirectException) {
+            IptvText.urlDowngradeWarning()
+        } else {
+            buildMessage(error)
         }
-        target.value = prefix + buildMessage(error)
+        target.value = format?.invoke(message) ?: message
     }
 
     private suspend fun refreshIfNeeded(forceGuide: Boolean = false) {
@@ -4275,7 +4278,7 @@ class IptvViewModel @Inject constructor(
                 reportFailure(
                     _guideError,
                     lastError,
-                    prefix = "Some EPG sources failed: "
+                    format = IptvText::importSomeSourcesFailed
                 )
                 outcome = GuideImportOutcome.Failed(guideFailureLabel(lastError))
             } else {
@@ -4397,17 +4400,22 @@ class IptvViewModel @Inject constructor(
      */
     private fun guideFailureLabel(error: Throwable): String {
         if (error is IptvDowngradeRedirectException) {
-            return app.getString(R.string.addons_url_warning_body)
+            return IptvText.urlDowngradeWarning()
+        }
+        if (error is XumoPartialWalkException) {
+            return IptvText.importXumoPartial()
         }
         val message = error.message.orEmpty()
         val storageFailure = generateSequence(error as Throwable?) { it.cause }
             .any { it is GuideStorageException }
         val httpCode = Regex("HTTP (\\d{3})").find(message)?.value
         return when {
-            storageFailure -> "Guide storage failed: " + message.ifBlank { "storage full" }.take(120)
-            httpCode != null -> "Guide download failed: $httpCode"
-            message.isNotBlank() -> "Guide download failed: " + message.take(120)
-            else -> "Guide download failed: " + error.javaClass.simpleName
+            storageFailure -> IptvText.importStorageFailed(
+                message.ifBlank { IptvText.importStorageFull() }.take(120)
+            )
+            httpCode != null -> IptvText.importDownloadFailed(httpCode)
+            message.isNotBlank() -> IptvText.importDownloadFailed(message.take(120))
+            else -> IptvText.importDownloadFailed(error.javaClass.simpleName)
         }
     }
 
@@ -4778,9 +4786,7 @@ class IptvViewModel @Inject constructor(
          * finding nothing (see [_catchupError]). Actionable, because a failed
          * provider is usually a connection or a source that is down.
          */
-        const val CATCHUP_FAILED_LABEL =
-            "Couldn't load this channel's catch-up — the guide source didn't answer. " +
-                "Check your connection and try again."
+        val CATCHUP_FAILED_LABEL: String get() = IptvText.catchupFailed()
 
         /** Substrings that mark a channel/group as plausibly kid-focused. */
         const val PREFS_NAME = "iptv_prefs"

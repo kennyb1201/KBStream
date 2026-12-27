@@ -51,12 +51,14 @@ internal data class GuideRefreshStatus(
     fun lastGoodLabel(use24Hour: Boolean): String = when {
         sourceCount == 0 -> ""
         lastGoodSource.isNullOrBlank() || lastGoodAtMs == null || lastGoodAtMs <= 0L ->
-            "Guide not imported on this device yet"
+            IptvText.refreshNotImported()
         else -> {
             val label = sourceLabel(lastGoodSource)
             if (label.isBlank()) ""
-            else "Guide last imported from $label " +
+            else IptvText.refreshLastImported(
+                label,
                 DateFormats.time(lastGoodAtMs, DateFormats.monthDayClock(use24Hour))
+            )
         }
     }
 
@@ -87,7 +89,7 @@ internal data class GuideRefreshStatus(
          * button forces a fresh fetch and skips the stall cooldown, so it is
          * genuinely the recovery rather than a repeat of what just failed.
          */
-        const val FAILING_LABEL = "Guide refresh failing — IMPORT GUIDE retries now"
+        val FAILING_LABEL: String get() = IptvText.refreshFailing()
 
         /**
          * The URL as much of it as a setup row can show: the HOST ONLY.
@@ -101,7 +103,7 @@ internal data class GuideRefreshStatus(
          */
         fun sourceLabel(url: String): String {
             val trimmed = url.trim()
-            if (trimmed.equals(XumoGuide.SOURCE_KEY, ignoreCase = true)) return FreeLineup.NAME
+            if (trimmed.equals(XumoGuide.SOURCE_KEY, ignoreCase = true)) return IptvText.freeTvName()
             val bare = trimmed.substringAfter("://", missingDelimiterValue = trimmed)
             val authority = bare.substringBefore('/').substringBefore('?').substringBefore('#')
             // `user:pass@host` - the credentials are not part of the host.

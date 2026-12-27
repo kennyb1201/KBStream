@@ -145,7 +145,11 @@ class IptvBatchBContractTest {
             assertTrue("$name lists EPG source rows", src.contains("EpgSources.rows("))
             assertTrue("$name wires remove", src.contains("removeEpgSource("))
             assertTrue("$name shows per-source status", src.contains("sourceStatusLabel("))
-            assertTrue("$name reuses the confirm dialog", src.contains("addons_remove_body"))
+            assertTrue(
+                "$name confirms guide-source removal with IPTV copy",
+                src.contains("guide_remove_guide_source_body") &&
+                    src.contains("guide_remove_guide_source_title")
+            )
         }
     }
 
@@ -154,7 +158,9 @@ class IptvBatchBContractTest {
         val strings = File(sourceRoot, "../res/values/strings.xml").canonicalFile
         if (strings.isFile) {
             val text = strings.readText()
-            assertFalse(text.contains("Batch B"))
+            // "Batch B" also names the pre-existing Home hero/billboard copy
+            // section; guard only against an IPTV Batch B section landing here.
+            assertFalse(text.contains("IPTV Batch B"))
         }
     }
 }

@@ -222,7 +222,7 @@ class PlaylistSourceRemovalWiringContractTest {
             val dialog = src.contains("GuideConfirmDialog(") || src.contains("MobileConfirmDialog(")
             assertTrue(
                 "$form confirms remove/free/clear and renders UNDO",
-                src.contains("addons_remove_body") &&
+                src.contains("guide_remove_source_body") &&
                     src.contains("R.string.app_undo") &&
                     dialog
             )

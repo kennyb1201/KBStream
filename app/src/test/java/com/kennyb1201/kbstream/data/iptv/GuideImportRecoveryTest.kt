@@ -441,7 +441,7 @@ class GuideImportRecoveryTest {
         )
         assertTrue(
             "a failure says what failed, with the HTTP code when there is one",
-            vm.contains("httpCode != null -> \"Guide download failed: \$httpCode\"")
+            vm.contains("httpCode != null -> IptvText.importDownloadFailed(httpCode)")
         )
         assertTrue(
             "the outcome line is rendered INSTEAD of the live counters",
