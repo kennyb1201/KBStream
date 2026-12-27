@@ -294,7 +294,8 @@ fun CollectionScreenMobile(
                                         ?: collection?.backdropPath?.takeIf { it.isNotBlank() }
                                 )
                             ),
-                            partCount = collection?.parts?.size
+                            partCount = collection?.parts?.size,
+                            totalCount = collectionRaw?.parts?.size
                         )
                         // The UNWATCHED chip, under the header: the Library
                         // phone page's own chip, labels and styling to the
@@ -392,7 +393,7 @@ fun CollectionScreenMobile(
                         key = "empty",
                         span = { GridItemSpan(maxLineSpan) }
                     ) {
-                        MobileStatus("This collection lists no movies yet.")
+                        MobileStatus(stringResource(R.string.app_this_collection_lists_no_movies_yet))
                     }
 
                     else -> itemsIndexed(
@@ -485,7 +486,7 @@ fun CollectionScreenMobile(
                         mediaType = "movie",
                         imdbId = resolvedIds[viewModel.lookupKey(part.id, "movie")],
                         tmdbId = part.id,
-                        title = part.title ?: part.name ?: "Untitled",
+                        title = part.title ?: part.name ?: stringResource(R.string.media_untitled),
                         year = part.releaseDate?.take(4)?.toIntOrNull(),
                         posterUrl = part.posterPath
                             ?.takeIf { it.isNotBlank() }
@@ -549,7 +550,8 @@ private fun CollectionHeaderMobile(
     overview: String?,
     posterUrl: String?,
     backdropUrl: String?,
-    partCount: Int?
+    partCount: Int?,
+    totalCount: Int? = null
 ) {
     // The same split the TV header makes (spec 2026-11-23, F2): ONE resolution,
     // its still on the thumbnail and its clearlogo as the title, so the phone
@@ -646,13 +648,24 @@ private fun CollectionHeaderMobile(
                         modifier = Modifier.kbHeading()
                     )
                 }
-                partCount?.let { count ->
+                val countText = when {
+                    totalCount != null && partCount != null && partCount != totalCount ->
+                        stringResource(R.string.collection_movie_count_filtered, partCount, totalCount)
+                    totalCount != null -> pluralStringResource(
+                        R.plurals.collection_movie_count_total,
+                        totalCount,
+                        totalCount
+                    )
+                    partCount != null -> pluralStringResource(
+                        R.plurals.collection_movie_count,
+                        partCount,
+                        partCount
+                    )
+                    else -> null
+                }
+                countText?.let { text ->
                     Text(
-                        text = pluralStringResource(
-                            R.plurals.collection_movie_count,
-                            count,
-                            count
-                        ),
+                        text = text,
                         color = KBAccent,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
@@ -694,7 +707,8 @@ private fun CollectionPartTile(
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         val menuActions = com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions(
-            title = part.title ?: part.name ?: "Collection movie",
+            title = part.title ?: part.name
+                ?: stringResource(R.string.collection_movie_fallback),
             tmdbId = part.id,
             mediaType = "movie",
             year = null,
@@ -711,7 +725,8 @@ private fun CollectionPartTile(
             TouchGlobalPosterTile(
                 posterUrl = part.posterPath?.let { "${TmdbRepository.POSTER_BASE}$it" },
                 contentDescription = posterCardLabel(
-                    title = part.title ?: part.name ?: "Collection movie",
+                    title = part.title ?: part.name
+                        ?: stringResource(R.string.collection_movie_fallback),
                     year = part.releaseDate?.take(4),
                     watched = isWatched,
                     partiallyWatched = isPartiallyWatched
@@ -744,7 +759,7 @@ private fun CollectionPartTile(
         // Shared caption block: a collection's parts are titles, so the
         // poster-caption toggles apply to them like to any other tile.
         TouchPosterCaptions(
-            title = part.title ?: part.name ?: "Untitled",
+            title = part.title ?: part.name ?: stringResource(R.string.media_untitled),
             year = part.releaseDate?.take(4),
             rating = part.voteAverage
         )

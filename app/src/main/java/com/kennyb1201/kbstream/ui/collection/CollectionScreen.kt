@@ -493,6 +493,7 @@ fun CollectionScreen(
                         )
                     ),
                     partCount = detail?.parts?.size,
+                    totalCount = collectionRaw?.parts?.size,
                     hideWatched = hideWatched,
                     onToggleHideWatched = { viewModel.toggleHideWatched() },
                     chipFocusRequester = headerFocusRequester
@@ -852,7 +853,7 @@ fun CollectionScreen(
                     tmdbId = part.id,
                     title = part.title
                         ?: part.name
-                        ?: "Untitled",
+                        ?: stringResource(R.string.media_untitled),
                     year = (part.releaseDate)
                         ?.take(4)?.toIntOrNull(),
                     posterUrl = part.posterPath
@@ -956,6 +957,7 @@ private fun CollectionHeader(
     posterUrl: String?,
     backdropUrl: String?,
     partCount: Int?,
+    totalCount: Int? = null,
     hideWatched: Boolean,
     onToggleHideWatched: () -> Unit,
     chipFocusRequester: FocusRequester? = null
@@ -1080,13 +1082,24 @@ private fun CollectionHeader(
                     )
                 }
 
-                partCount?.let { count ->
+                val countText = when {
+                    totalCount != null && partCount != null && partCount != totalCount ->
+                        stringResource(R.string.collection_movie_count_filtered, partCount, totalCount)
+                    totalCount != null -> pluralStringResource(
+                        R.plurals.collection_movie_count_total,
+                        totalCount,
+                        totalCount
+                    )
+                    partCount != null -> pluralStringResource(
+                        R.plurals.collection_movie_count,
+                        partCount,
+                        partCount
+                    )
+                    else -> null
+                }
+                countText?.let { text ->
                     KBBadgePill(
-                        text = pluralStringResource(
-                            R.plurals.collection_movie_count,
-                            count,
-                            count
-                        ),
+                        text = text,
                         dotColor = KBAccent,
                         modifier = Modifier.padding(top = 4.dp)
                     )
@@ -1163,7 +1176,8 @@ private fun CollectionPosterTile(
             .onFocusChanged { focused = it.hasFocus }
     ) {
         val menuActions = com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions(
-            title = part.title ?: part.name ?: "Collection movie",
+            title = part.title ?: part.name
+                ?: stringResource(R.string.collection_movie_fallback),
             tmdbId = part.id,
             mediaType = "movie",
             year = null,
@@ -1177,7 +1191,8 @@ private fun CollectionPosterTile(
         GlobalPosterCard(
             posterUrl = part.posterPath?.let { "https://image.tmdb.org/t/p/w500$it" },
             contentDescription = posterCardLabel(
-                title = part.title ?: part.name ?: "Collection movie",
+                title = part.title ?: part.name
+                    ?: stringResource(R.string.collection_movie_fallback),
                 year = part.releaseDate?.take(4),
                 watched = isWatched,
                 partiallyWatched = isPartiallyWatched

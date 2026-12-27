@@ -905,7 +905,7 @@ fun TagScreen(
                     tmdbId = studioItem.item.id,
                     title = studioItem.item.title
                         ?: studioItem.item.name
-                        ?: "Untitled",
+                        ?: stringResource(R.string.media_untitled),
                     year = (studioItem.item.releaseDate
                         ?: studioItem.item.firstAirDate)
                         ?.take(4)?.toIntOrNull(),
@@ -1122,7 +1122,11 @@ private fun TagHeader(
                 modifier = Modifier.padding(top = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                listOf(null to stringResource(R.string.search_all), 7 to "7+", 8 to "8+").forEach { (rating, label) ->
+                listOf(
+                    null to stringResource(R.string.search_all),
+                    7 to stringResource(R.string.tag_rating_7_plus),
+                    8 to stringResource(R.string.tag_rating_8_plus)
+                ).forEach { (rating, label) ->
                     LibraryFilterChip(
                         label = label,
                         selected = minRating == rating,
@@ -1131,9 +1135,9 @@ private fun TagHeader(
                 }
                 listOf(
                     TagYearFilter.ALL to stringResource(R.string.search_all),
-                    TagYearFilter.Y2020S to "2020s",
-                    TagYearFilter.Y2010S to "2010s",
-                    TagYearFilter.BEFORE_2010 to "≤ 2009"
+                    TagYearFilter.Y2020S to stringResource(R.string.tag_year_2020s),
+                    TagYearFilter.Y2010S to stringResource(R.string.tag_year_2010s),
+                    TagYearFilter.BEFORE_2010 to stringResource(R.string.tag_year_before_2010)
                 ).forEach { (filter, label) ->
                     LibraryFilterChip(
                         label = label,

@@ -4,8 +4,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.browse.studioBrowseScreenKey
 import com.kennyb1201.kbstream.ui.studio.StudioViewModel
 import com.kennyb1201.kbstream.ui.theme.MobileTheme
@@ -84,11 +86,13 @@ fun StudioScreenMobile(
     MobileTheme {
         SectionsBrowseMobile(
             header = SectionsHeader(
-                eyebrow = when {
-                    isService -> "Streaming Service"
-                    companyInfo?.description != null -> "Production Company"
-                    else -> "Network"
-                },
+                eyebrow = stringResource(
+                    when {
+                        isService -> R.string.app_streaming_service
+                        companyInfo?.description != null -> R.string.app_production_company
+                        else -> R.string.app_network
+                    }
+                ),
                 title = companyInfo?.name?.takeIf { it.isNotBlank() } ?: name,
                 meta = listOfNotNull(
                     companyInfo?.originCountry?.takeIf { it.isNotBlank() },
@@ -104,7 +108,7 @@ fun StudioScreenMobile(
             screenKey = remember(id, isNetwork, providerId) {
                 studioBrowseScreenKey(id, isNetwork, providerId)
             },
-            emptyText = "Nothing found for $name",
+            emptyText = stringResource(R.string.app_nothing_found_for, name),
             resolvedIds = resolvedIds,
             watchedKeys = watchedKeys,
             partialWatchedKeys = partialWatchedKeys,

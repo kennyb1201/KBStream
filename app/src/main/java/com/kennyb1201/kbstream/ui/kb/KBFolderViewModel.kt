@@ -4,6 +4,7 @@ import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.addon.Meta
 import com.kennyb1201.kbstream.data.addon.MetaPreview
 import com.kennyb1201.kbstream.data.kb.KBContentItem
@@ -17,6 +18,7 @@ import com.kennyb1201.kbstream.data.kb.KBFolder
 import com.kennyb1201.kbstream.data.kb.KBFilters
 import com.kennyb1201.kbstream.data.kb.KBRail
 import com.kennyb1201.kbstream.data.kb.kbMostVotedSort
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.tmdb.BrowseRailCache
@@ -627,7 +629,7 @@ class KBFolderViewModel @Inject constructor(
             if (folder == null) {
                 _state.value = _state.value.copy(
                     isLoading = false,
-                    error = "Couldn't find this collection."
+                    error = getApplication<Application>().getString(R.string.kb_folder_not_found)
                 )
             } else {
                 // Re-entry after a same-profile ceiling or language change must
@@ -715,7 +717,7 @@ class KBFolderViewModel @Inject constructor(
                     // - a failing source degrades to no rail by design - so the
                     // loader says which (spec 2026-11-30, audit L4).
                     error = if (loaded.rails.isEmpty()) {
-                        kbFolderEmptyCopy(folder.title, loaded.allSourcesFailed)
+                        kbFolderEmptyCopy(folder.title, loaded.allSourcesFailed, getApplication())
                     } else {
                         null
                     }
@@ -729,7 +731,7 @@ class KBFolderViewModel @Inject constructor(
                 Log.e("KB_FOLDER_VM", "load failed: ${e.message}", e)
                 _state.value = _state.value.copy(
                     isLoading = false,
-                    error = "Couldn't load this folder."
+                    error = getApplication<Application>().getString(R.string.kb_folder_load_failed)
                 )
             }
         }
@@ -1332,6 +1334,19 @@ class KBFolderViewModel @Inject constructor(
                 // genuinely different profile is a switch.
                 if (profile?.id == lastProfileId) return@collect
                 lastProfileId = profile?.id
+                dropForProfileSwitch()
+            }
+        }
+        // E1: a language/region change that arrives while this page is open
+        // (synced from another device, or a same-process locale tick) drops
+        // and reloads the same folder so the localized titles and posters
+        // repaint instead of serving the old language until process death.
+        viewModelScope.launch {
+            var lastScope = BrowseRailCache.currentScopeKey()
+            AppLanguage.localeArrivals.collect {
+                val current = BrowseRailCache.currentScopeKey()
+                if (current == lastScope) return@collect
+                lastScope = current
                 dropForProfileSwitch()
             }
         }

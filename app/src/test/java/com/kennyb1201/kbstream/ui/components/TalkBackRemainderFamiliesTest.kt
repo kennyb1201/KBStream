@@ -234,7 +234,14 @@ class TalkBackRemainderFamiliesTest {
         for (showAsGrid in listOf(false, true)) {
             for (watched in listOf(false, true)) {
                 val events = mutableListOf<String>()
-                val spec = kbFolderItemMenuSpec(showAsGrid = showAsGrid, watched = watched)
+                val gridLabel = context.getString(
+                    if (showAsGrid) R.string.kb_show_as_rails else R.string.library_open_in_grid
+                )
+                val spec = kbFolderItemMenuSpec(
+                    showAsGrid = showAsGrid,
+                    watched = watched,
+                    gridToggleLabel = gridLabel
+                )
                 val actions = posterCardMenuActions(
                     context = context,
                     labels = labels,
@@ -249,7 +256,6 @@ class TalkBackRemainderFamiliesTest {
                     callers = mapOf("grid_toggle" to { events += "grid" })
                 )
                 val byLabel = actions.associateBy { it.label }
-                val gridLabel = if (showAsGrid) "Show as Rails" else "Open in Grid"
                 val watchedLabel = context.getString(
                     if (watched) R.string.detail_mark_as_unwatched else R.string.detail_mark_as_watched
                 )

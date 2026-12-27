@@ -3351,4 +3351,38 @@
     <string name="download_notification_title_named">Descargando %1$s</string>
     <string name="download_notification_title_items">Descargando %1$d elementos</string>
     <string name="download_notification_title_downloads">Descargas</string>
+    <string name="media_type_movie">Película</string>
+    <string name="media_type_series">Serie</string>
+    <string name="kb_show_as_rails">Mostrar como filas</string>
+    <string name="kb_use_collection_layout_again">Volver a usar el diseño propio de esta colección</string>
+    <string name="kb_browse_collection_as_poster_grid">Explorar toda esta colección como cuadrícula de carteles</string>
+    <string name="kb_folder_nothing_here_yet">Aún no hay nada que mostrar aquí.</string>
+    <string name="kb_folder_not_found">No se encontró esta colección.</string>
+    <string name="kb_folder_load_failed">No se pudo cargar esta carpeta.</string>
+    <string name="kb_folder_empty_named">Aún no hay nada que mostrar en \"%1$s\".</string>
+    <string name="kb_folder_title_fallback">Colección</string>
+    <string name="kb_folder_no_titles">Sin títulos</string>
+    <plurals name="kb_folder_title_count">
+        <item quantity="one">%1$d título</item>
+        <item quantity="other">%1$d títulos</item>
+    </plurals>
+    <string name="catalog_load_failed">No se pudo cargar este catálogo ahora mismo.</string>
+    <string name="browse_load_failed">No se pudo cargar esta página ahora mismo.</string>
+    <string name="collection_movie_fallback">Película de la colección</string>
+    <string name="browse_rail_originals_series_recent">ORIGINALES · SERIES · RECIENTES</string>
+    <string name="browse_rail_originals_series_popular">ORIGINALES · SERIES · POPULARES</string>
+    <string name="browse_rail_originals_series_top_rated">ORIGINALES · SERIES · MEJOR VALORADAS</string>
+    <string name="browse_rail_originals_movies_recent">ORIGINALES · PELÍCULAS · RECIENTES</string>
+    <string name="browse_rail_originals_movies_popular">ORIGINALES · PELÍCULAS · POPULARES</string>
+    <string name="browse_rail_originals_movies_top_rated">ORIGINALES · PELÍCULAS · MEJOR VALORADAS</string>
+    <string name="tag_rating_7_plus">7+</string>
+    <string name="tag_rating_8_plus">8+</string>
+    <string name="tag_year_2020s">Años 2020</string>
+    <string name="tag_year_2010s">Años 2010</string>
+    <string name="tag_year_before_2010">Hasta 2009</string>
+    <string name="collection_movie_count_filtered">Mostrando %1$d de %2$d películas</string>
+    <plurals name="collection_movie_count_total">
+        <item quantity="one">%1$d película en total</item>
+        <item quantity="other">%1$d películas en total</item>
+    </plurals>
 </resources>

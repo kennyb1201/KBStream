@@ -1,5 +1,8 @@
 package com.kennyb1201.kbstream.ui.kb
 
+import android.content.Context
+import com.kennyb1201.kbstream.R
+
 /**
  * The status line a KB folder shows when it drew no rails (spec 2026-11-30,
  * audit L4).
@@ -15,9 +18,12 @@ package com.kennyb1201.kbstream.ui.kb
  * rather than a new string: both routes now mean the same thing - the folder
  * could not be loaded - and the genuinely empty collection keeps its own copy.
  */
-internal fun kbFolderEmptyCopy(folderTitle: String, allSourcesFailed: Boolean): String =
-    if (allSourcesFailed) {
-        "Couldn't load this folder."
-    } else {
-        "Nothing to show in \"$folderTitle\" yet."
-    }
+internal fun kbFolderEmptyCopy(
+    folderTitle: String,
+    allSourcesFailed: Boolean,
+    context: Context
+): String = if (allSourcesFailed) {
+    context.getString(R.string.kb_folder_load_failed)
+} else {
+    context.getString(R.string.kb_folder_empty_named, folderTitle)
+}

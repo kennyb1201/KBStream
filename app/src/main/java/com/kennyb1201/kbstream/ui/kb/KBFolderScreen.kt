@@ -294,6 +294,14 @@ fun KBFolderScreen(
 
     val folder = state.folder
     val menuContext = LocalContext.current
+    val untitledLabel = stringResource(R.string.media_untitled)
+    val gridToggleLabel = stringResource(
+        if (showAsGrid) R.string.kb_show_as_rails else R.string.library_open_in_grid
+    )
+    val gridToggleDescription = stringResource(
+        if (showAsGrid) R.string.kb_use_collection_layout_again
+        else R.string.kb_browse_collection_as_poster_grid
+    )
     val menuLabels = rememberPosterMenuLabelBundle()
     val menuHost = LocalPosterMenuHost.current
     val menuFeedback = rememberKBFeedback()
@@ -308,12 +316,12 @@ fun KBFolderScreen(
             mediaType = normalizedType,
             imdbId = identity.first,
             tmdbId = identity.second,
-            title = item.title ?: "Untitled",
+            title = item.title ?: untitledLabel,
             year = item.year?.take(4)?.toIntOrNull(),
             posterUrl = item.posterUrl
         )
         val hide = hideTarget(
-            item.title ?: "Untitled",
+            item.title ?: untitledLabel,
             item.type,
             item.posterUrl,
             listOf(
@@ -332,7 +340,8 @@ fun KBFolderScreen(
             partiallyWatched = partiallyWatched,
             hasHide = hide != null,
             hasPlayManually = true,
-            hasPlayFromBeginning = true
+            hasPlayFromBeginning = true,
+            gridToggleLabel = gridToggleLabel
         )
         val openDetail: () -> Unit = {
             viewModel.resolveAndNavigate(
@@ -341,7 +350,7 @@ fun KBFolderScreen(
                     menuFeedback.show(
                         text = menuContext.getString(
                             R.string.library_no_details_page,
-                            item.title ?: "Untitled"
+                            item.title ?: untitledLabel
                         )
                     )
                 }
@@ -415,7 +424,7 @@ fun KBFolderScreen(
                         menuFeedback.show(
                             text = menuContext.getString(
                                 R.string.library_no_details_page,
-                                item.title ?: "Untitled"
+                                item.title ?: untitledLabel
                             )
                         )
                     }
@@ -516,7 +525,7 @@ fun KBFolderScreen(
             )
         }
         PosterContextMenu(
-            title = item.title ?: "Untitled",
+            title = item.title ?: untitledLabel,
             // A KB row carries whatever its add-on sent: an IMDB id, a
             // "tmdb:123" id, or a stream key with the title id in its head
             // (LibraryIds strips that). When the head is a TMDB id, the one
@@ -526,12 +535,12 @@ fun KBFolderScreen(
                 mediaType = normalizedType,
                 imdbId = identity.first,
                 tmdbId = identity.second,
-                title = item.title ?: "Untitled",
+                title = item.title ?: untitledLabel,
                 year = item.year?.take(4)?.toIntOrNull(),
                 posterUrl = item.posterUrl
             ),
             hideTarget = hideTarget(
-                item.title ?: "Untitled",
+                item.title ?: untitledLabel,
                 item.type,
                 item.posterUrl,
                 listOf(
@@ -543,12 +552,8 @@ fun KBFolderScreen(
             ),
             actions = listOf(
                 PosterContextAction(
-                    label = if (showAsGrid) "Show as Rails" else "Open in Grid",
-                    description = if (showAsGrid) {
-                        "Use this collection's own layout again"
-                    } else {
-                        "Browse this whole collection as a poster grid"
-                    }
+                    label = gridToggleLabel,
+                    description = gridToggleDescription
                 ) {
                     // Nothing is leaving the rail here, so the D-pad goes back
                     // on the card that was pressed.
@@ -562,7 +567,7 @@ fun KBFolderScreen(
                 PosterContextAction(
                     menuId = PosterMenuActionId.GO_TO_DETAILS,
                     label = stringResource(R.string.action_go_to_details),
-                    description = "Open this title's detail page"
+                    description = stringResource(R.string.action_open_detail_page)
                 ) {
                     // Capture the return record BEFORE the menu state is
                     // cleared; raise it only once the detail route resolves.
@@ -574,7 +579,7 @@ fun KBFolderScreen(
                             menuFeedback.show(
                                 text = menuContext.getString(
                                     R.string.library_no_details_page,
-                                    item.title ?: "Untitled"
+                                    item.title ?: untitledLabel
                                 )
                             )
                         }
@@ -621,7 +626,8 @@ internal fun kbFolderItemMenuSpec(
     partiallyWatched: Boolean = false,
     hasHide: Boolean = true,
     hasPlayManually: Boolean = false,
-    hasPlayFromBeginning: Boolean = false
+    hasPlayFromBeginning: Boolean = false,
+    gridToggleLabel: String
 ): PosterMenuSpec = PosterMenuSpec(
     hasLibrary = true,
     hasHide = hasHide,
@@ -638,7 +644,7 @@ internal fun kbFolderItemMenuSpec(
     callerRows = listOf(
         PosterMenuCallerRow(
             handlerKey = "grid_toggle",
-            label = if (showAsGrid) "Show as Rails" else "Open in Grid"
+            label = gridToggleLabel
         )
     )
 )

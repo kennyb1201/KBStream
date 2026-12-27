@@ -571,7 +571,7 @@ suspend fun searchCollection(
         @Query("api_key") apiKey: String,
         @Query("page") page: Int = 1,
         @Query("sort_by") sortBy: String? = null,
-        @Query("language") language: String? = TmdbLanguage.metadataLanguage()
+        @Query("language") language: String? = TmdbLanguage.railLanguageTag()
     ): TmdbListDetailResponse
 
     // ---- Studio / network screen support ----

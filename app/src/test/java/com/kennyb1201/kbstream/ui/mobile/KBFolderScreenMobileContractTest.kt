@@ -107,7 +107,7 @@ class KBFolderScreenMobileContractTest {
             "the loading and retry states are the shared touch status, which " +
                 "owns the touch button's retry",
             mobile.contains("com.kennyb1201.kbstream.ui.components.touch.MobileStatus") &&
-                mobile.contains("actionLabel = \"RETRY\"")
+                mobile.contains("actionLabel = stringResource(R.string.action_retry)")
         )
         assertFalse(
             "the mobile folder must not import a tv-material3 widget",

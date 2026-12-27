@@ -3556,4 +3556,38 @@
     <string name="download_notification_title_named">Downloading %1$s</string>
     <string name="download_notification_title_items">Downloading %1$d items</string>
     <string name="download_notification_title_downloads">Downloads</string>
+    <string name="media_type_movie">Movie</string>
+    <string name="media_type_series">Series</string>
+    <string name="kb_show_as_rails">Show as Rails</string>
+    <string name="kb_use_collection_layout_again">Use this collection\'s own layout again</string>
+    <string name="kb_browse_collection_as_poster_grid">Browse this whole collection as a poster grid</string>
+    <string name="kb_folder_nothing_here_yet">Nothing to show here yet.</string>
+    <string name="kb_folder_not_found">Couldn\'t find this collection.</string>
+    <string name="kb_folder_load_failed">Couldn\'t load this folder.</string>
+    <string name="kb_folder_empty_named">Nothing to show in \"%1$s\" yet.</string>
+    <string name="kb_folder_title_fallback">Collection</string>
+    <string name="kb_folder_no_titles">No titles</string>
+    <plurals name="kb_folder_title_count">
+        <item quantity="one">%1$d title</item>
+        <item quantity="other">%1$d titles</item>
+    </plurals>
+    <string name="catalog_load_failed">Couldn\'t load this catalog right now.</string>
+    <string name="browse_load_failed">Couldn\'t load this page right now.</string>
+    <string name="collection_movie_fallback">Collection movie</string>
+    <string name="browse_rail_originals_series_recent">ORIGINALS · SERIES · RECENT</string>
+    <string name="browse_rail_originals_series_popular">ORIGINALS · SERIES · POPULAR</string>
+    <string name="browse_rail_originals_series_top_rated">ORIGINALS · SERIES · TOP RATED</string>
+    <string name="browse_rail_originals_movies_recent">ORIGINALS · MOVIES · RECENT</string>
+    <string name="browse_rail_originals_movies_popular">ORIGINALS · MOVIES · POPULAR</string>
+    <string name="browse_rail_originals_movies_top_rated">ORIGINALS · MOVIES · TOP RATED</string>
+    <string name="tag_rating_7_plus">7+</string>
+    <string name="tag_rating_8_plus">8+</string>
+    <string name="tag_year_2020s">2020s</string>
+    <string name="tag_year_2010s">2010s</string>
+    <string name="tag_year_before_2010">≤ 2009</string>
+    <string name="collection_movie_count_filtered">Showing %1$d of %2$d movies</string>
+    <plurals name="collection_movie_count_total">
+        <item quantity="one">%1$d movie total</item>
+        <item quantity="other">%1$d movies total</item>
+    </plurals>
 </resources>

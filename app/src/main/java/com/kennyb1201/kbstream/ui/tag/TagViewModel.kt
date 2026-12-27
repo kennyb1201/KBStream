@@ -4,6 +4,7 @@ import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.tmdb.BrowseRailCache
 import com.kennyb1201.kbstream.data.tmdb.StudioItem
 import com.kennyb1201.kbstream.data.tmdb.canonicalGenreId
@@ -335,7 +336,7 @@ class TagViewModel @Inject constructor(
                     // exactly as it is - stale beats empty, the same rule the CW
                     // rail follows for a tracker that never answers. Only a
                     // failed first visit has no page to keep.
-                    _error.value = e.message ?: "Failed to load tag"
+                    _error.value = getApplication<Application>().getString(R.string.browse_load_failed)
                 }
                 if (generation == loadGeneration && cached != null) {
                     BrowseRailCache.markRetry(cacheKey)

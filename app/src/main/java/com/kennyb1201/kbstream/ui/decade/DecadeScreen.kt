@@ -922,7 +922,7 @@ fun DecadeScreen(
                     tmdbId = studioItem.item.id,
                     title = studioItem.item.title
                         ?: studioItem.item.name
-                        ?: "Untitled",
+                        ?: stringResource(R.string.media_untitled),
                     year = (studioItem.item.releaseDate
                         ?: studioItem.item.firstAirDate)
                         ?.take(4)?.toIntOrNull(),

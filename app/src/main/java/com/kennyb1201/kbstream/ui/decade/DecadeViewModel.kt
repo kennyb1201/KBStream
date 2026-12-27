@@ -4,6 +4,7 @@ import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.tmdb.BrowseRailCache
 import com.kennyb1201.kbstream.data.tmdb.CrossBase
 import com.kennyb1201.kbstream.data.tmdb.canonicalGenreId
@@ -33,6 +34,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.supervisorScope
 import com.kennyb1201.kbstream.data.runCatchingCancellable
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import java.util.concurrent.ConcurrentHashMap
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -271,7 +273,11 @@ class DecadeViewModel @Inject constructor(
         currentGenreId = canonicalGenre
         _selectedGenreId.value = canonicalGenre
         viewModelScope.launch {
-            runCatchingCancellable { tmdbRepository.getBrowseGenres() }
+            runCatchingCancellable {
+                val language = AppLanguage.uiLanguageTag(getApplication<Application>())
+                tmdbRepository.getLocalizedBrowseGenres(language)
+                    ?: tmdbRepository.getBrowseGenres()
+            }
                 .getOrNull()
                 ?.let { genres ->
                     _browseGenres.value = if (tmdbRepository.kidsMaxAge() != null) {
@@ -354,7 +360,7 @@ class DecadeViewModel @Inject constructor(
                     // A failed REFRESH leaves the cached page on screen - stale
                     // beats empty, the same rule the CW rail follows for a
                     // tracker that never answers.
-                    _error.value = e.message ?: "Failed to load decade"
+                    _error.value = getApplication<Application>().getString(R.string.browse_load_failed)
                 }
                 if (generation == loadGeneration && cached != null) {
                     BrowseRailCache.markRetry(cacheKey)

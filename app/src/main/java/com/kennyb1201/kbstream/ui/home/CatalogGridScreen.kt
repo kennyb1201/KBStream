@@ -510,7 +510,10 @@ fun CatalogGridScreen(
             // recovers in place instead of requiring a trip back to Home.
             refreshState is LoadState.Error && lazyItems.itemCount == 0 -> {
                 KBStatusMessage(
-                    message = stringResource(R.string.error_with_detail, refreshState.error.message.orEmpty()),
+                    message = stringResource(
+                        R.string.error_with_detail,
+                        stringResource(R.string.catalog_load_failed)
+                    ),
                     onRetry = { lazyItems.retry() }
                 )
             }

@@ -4,8 +4,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.browse.decadeBrowseScreenKey
 import com.kennyb1201.kbstream.ui.decade.DecadeViewModel
 import com.kennyb1201.kbstream.ui.theme.MobileTheme
@@ -48,7 +50,7 @@ fun DecadeScreenMobile(
     MobileTheme {
         SectionsBrowseMobile(
             header = SectionsHeader(
-                eyebrow = "Decade",
+                eyebrow = stringResource(R.string.app_decade),
                 title = name
             ),
             onBack = onBack,
@@ -56,7 +58,7 @@ fun DecadeScreenMobile(
             isLoading = isLoading,
             error = error,
             screenKey = remember(decadeStart) { decadeBrowseScreenKey(decadeStart) },
-            emptyText = "Nothing found for $name",
+            emptyText = stringResource(R.string.app_nothing_found_for, name),
             resolvedIds = resolvedIds,
             watchedKeys = watchedKeys,
             partialWatchedKeys = partialWatchedKeys,

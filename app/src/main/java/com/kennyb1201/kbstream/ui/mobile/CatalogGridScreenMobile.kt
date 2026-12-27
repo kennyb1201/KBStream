@@ -465,7 +465,10 @@ fun CatalogGridScreenMobile(
                 when {
                     refreshState is LoadState.Loading && lazyItems.itemCount == 0 -> {
                         item(key = "loading", span = { GridItemSpan(maxLineSpan) }) {
-                            GridStatus(message = "Loading…")
+                            GridStatus(
+                                message = stringResource(R.string.library_loading),
+                                loading = true
+                            )
                         }
                     }
 
@@ -474,8 +477,11 @@ fun CatalogGridScreenMobile(
                     refreshState is LoadState.Error && lazyItems.itemCount == 0 -> {
                         item(key = "error", span = { GridItemSpan(maxLineSpan) }) {
                             GridStatus(
-                                message = "Error: ${refreshState.error.message}",
-                                action = "TRY AGAIN",
+                                message = stringResource(
+                                    R.string.error_with_detail,
+                                    stringResource(R.string.catalog_load_failed)
+                                ),
+                                action = stringResource(R.string.action_try_again),
                                 onAction = { lazyItems.retry() }
                             )
                         }
@@ -493,8 +499,8 @@ fun CatalogGridScreenMobile(
                         item(key = "all_hidden", span = { GridItemSpan(maxLineSpan) }) {
                             val context = LocalContext.current
                             GridStatus(
-                                message = "Every title here is hidden.",
-                                action = "UNHIDE ALL",
+                                message = stringResource(R.string.app_every_title_here_is_hidden),
+                                action = stringResource(R.string.guide_unhide_all),
                                 onAction = { HiddenTitles.unhideAll(context) }
                             )
                         }
@@ -502,7 +508,7 @@ fun CatalogGridScreenMobile(
 
                     lazyItems.itemCount == 0 -> {
                         item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
-                            GridStatus(message = "Nothing to show here.")
+                            GridStatus(message = stringResource(R.string.home_nothing_to_show_here))
                         }
                     }
 
@@ -714,9 +720,9 @@ fun CatalogGridScreenMobile(
                     subtitle = listOfNotNull(
                         target.yearOrNull?.toString(),
                         if (target.type.trim().lowercase() in setOf("tv", "series")) {
-                            "Series"
+                            stringResource(R.string.media_type_series)
                         } else {
-                            "Movie"
+                            stringResource(R.string.media_type_movie)
                         }
                     ).joinToString(" · "),
                     libraryTarget = LibraryAddTarget(
@@ -738,7 +744,7 @@ fun CatalogGridScreenMobile(
                         PosterContextAction(
                             menuId = PosterMenuActionId.GO_TO_DETAILS,
                             label = stringResource(R.string.action_go_to_details),
-                            description = "Open this title's detail page"
+                            description = stringResource(R.string.action_open_detail_page)
                         ) {
                             viewModel.rememberCatalogGridTile(
                                 "${target.type}:${target.id}",
@@ -849,15 +855,16 @@ private fun CatalogTile(
 @Composable
 private fun GridStatus(
     message: String,
+    loading: Boolean = false,
     action: String? = null,
     onAction: (() -> Unit)? = null
 ) {
     KBStatusMessage(
         message = message,
-        loading = message == "Loading…",
+        loading = loading,
         icon = com.kennyb1201.kbstream.ui.components.KB_STATUS_ICON_EMPTY,
         onRetry = if (action != null && onAction != null) onAction else null,
-        actionLabel = action ?: "RETRY",
+        actionLabel = action ?: stringResource(R.string.action_retry),
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 18.dp)

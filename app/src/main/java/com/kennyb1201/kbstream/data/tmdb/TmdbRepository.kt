@@ -987,11 +987,11 @@ class TmdbRepository private constructor(context: Context) :
         if (cacheKey == null) return load(page)
 
         val metadataLanguage = TmdbLanguage.railLanguageTag()
-        val key = if (metadataLanguage == null) {
-            "$cacheKey|$page"
-        } else {
-            "$cacheKey|lang=$metadataLanguage|$page"
-        }
+        val profileId = ProfileManager.activeProfile.value?.id
+        val kidsCeiling = kidsMaxAge()
+        val key = "$cacheKey|p=${profileId ?: "-"}|k=${kidsCeiling ?: "-"}" +
+            (metadataLanguage?.let { "|lang=$it" } ?: "") +
+            "|$page"
         val now = System.currentTimeMillis()
         // F1.2 (spec 2026-11-30): while TMDB has told us to wait, the stored
         // page answers however old it is - the alternative is a browse rail that
@@ -3327,7 +3327,10 @@ class TmdbRepository private constructor(context: Context) :
 
         val now = System.currentTimeMillis()
         val language = TmdbLanguage.railLanguageTag()
-        val languageKey = language ?: "en"
+        val profileId = ProfileManager.activeProfile.value?.id
+        val kidsCeiling = kidsMaxAge()
+        val languageKey = (language ?: "en") +
+            "|p=${profileId ?: "-"}|k=${kidsCeiling ?: "-"}"
 
         return collectionCache[collectionId]
             ?.get(languageKey)
@@ -3642,6 +3645,9 @@ class TmdbRepository private constructor(context: Context) :
         // when no year range is set, so decade/decade-style year filters win.
         val dateGte = yearRange?.first ?: filters?.releaseDateGte
         val dateLte = yearRange?.second ?: filters?.releaseDateLte
+        // Capture once so the cache key and the request can never disagree if
+        // the App Language changes while this page is in flight.
+        val language = TmdbLanguage.railLanguageTag()
         // with_release_type is read against a REGION, and the only country this
         // app ever asks about is the viewer's own - the same one the
         // watch-provider chips use. Sent only with a release type, so a catalog
@@ -3657,13 +3663,14 @@ class TmdbRepository private constructor(context: Context) :
                 filters = filters,
                 profileId = ProfileManager.activeProfile.value?.id,
                 kidsCeiling = kidsMaxAge(),
-                languageTag = TmdbLanguage.railLanguageTag()
+                languageTag = language
             )
         ) {
             if (isTv) {
                 api.discoverTvGeneric(
                     apiKey = apiKey,
                     page = page,
+                    language = language,
                     sortBy = sortBy,
                     withGenres = filters?.withGenres,
                     withoutGenres = filters?.withoutGenres,
@@ -3697,6 +3704,7 @@ class TmdbRepository private constructor(context: Context) :
                 api.discoverMovieGeneric(
                     apiKey = apiKey,
                     page = page,
+                    language = language,
                     sortBy = sortBy,
                     withGenres = filters?.withGenres,
                     withoutGenres = filters?.withoutGenres,
@@ -3826,6 +3834,7 @@ class TmdbRepository private constructor(context: Context) :
         val dateGte = yearRange?.first ?: filters?.releaseDateGte
         val dateLte = yearRange?.second ?: filters?.releaseDateLte
         val releaseRegion = filters?.withReleaseType?.let { filters.watchRegion }
+        val language = TmdbLanguage.railLanguageTag()
         val parkedAtStart = tmdbReadParked()
         val raw = cachedDiscoverPage(
             DiscoverPageKey(
@@ -3835,13 +3844,14 @@ class TmdbRepository private constructor(context: Context) :
                 filters = filters,
                 profileId = ProfileManager.activeProfile.value?.id,
                 kidsCeiling = kidsMaxAge(),
-                languageTag = TmdbLanguage.railLanguageTag()
+                languageTag = language
             )
         ) {
             if (isTv) {
                 api.discoverTvGeneric(
                     apiKey = apiKey,
                     page = page,
+                    language = language,
                     sortBy = sortBy,
                     withGenres = filters?.withGenres,
                     withoutGenres = filters?.withoutGenres,
@@ -3873,6 +3883,7 @@ class TmdbRepository private constructor(context: Context) :
                 api.discoverMovieGeneric(
                     apiKey = apiKey,
                     page = page,
+                    language = language,
                     sortBy = sortBy,
                     withGenres = filters?.withGenres,
                     withoutGenres = filters?.withoutGenres,
@@ -4066,18 +4077,49 @@ class TmdbRepository private constructor(context: Context) :
      * rail renderer does (first_air_date present => series) since /list
      * results carry no media_type field.
      */
+    private data class KBListPageKey(
+        val listId: Int,
+        val page: Int,
+        val profileId: String?,
+        val kidsCeiling: Int?,
+        val languageTag: String?
+    )
+
+    private val kbListPageCache =
+        ConcurrentHashMap<KBListPageKey, Pair<Long, List<TmdbDiscoverItem>>>()
+
     suspend fun getKBListItems(listId: Int, page: Int = 1): List<TmdbDiscoverItem>? {
         if (apiKey.isBlank()) return null
-        return runCatchingCancellable {
-            api.getListItems(listId, apiKey, page).results
-        }.getOrNull()?.let { items ->
-            if (kidsMaxAge() == null) items
-            else kidsFilterItems(
-                items.map {
-                    StudioItem(it, if (it.firstAirDate != null) "series" else "movie")
+        val language = TmdbLanguage.railLanguageTag()
+        val key = KBListPageKey(
+            listId = listId,
+            page = page,
+            profileId = ProfileManager.activeProfile.value?.id,
+            kidsCeiling = kidsMaxAge(),
+            languageTag = language
+        )
+        val now = System.currentTimeMillis()
+        val cached = kbListPageCache[key]
+            ?.takeIf { (storedAt, _) -> now - storedAt < discoverPageTtlMs }
+            ?.second
+        val raw = cached ?: runCatchingCancellable {
+            api.getListItems(listId, apiKey, page, language = language).results
+        }.getOrNull()
+            ?.also { items ->
+                if (items.isNotEmpty()) {
+                    if (kbListPageCache.size >= discoverPageCacheMaxEntries) {
+                        kbListPageCache.clear()
+                    }
+                    kbListPageCache[key] = now to items
                 }
-            ).map { it.item }
-        }
+            }
+            ?: return null
+        return if (kidsMaxAge() == null) raw
+        else kidsFilterItems(
+            raw.map {
+                StudioItem(it, if (it.firstAirDate != null) "series" else "movie")
+            }
+        ).map { it.item }
     }
 
     /** TMDB "COLLECTION" source: the collection's parts. */

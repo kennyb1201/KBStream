@@ -224,8 +224,8 @@ class CatalogGridDeepDiveContractTest {
             "and the phone's status card does the same",
             phone.indexOf("lazyItems.itemCount == 0 && catalogGridServed ->") in
                 0 until phone.indexOf("key = \"empty\"") &&
-                phone.contains("message = \"Every title here is hidden.\"") &&
-                phone.contains("action = \"UNHIDE ALL\"") &&
+                phone.contains("message = stringResource(R.string.app_every_title_here_is_hidden)") &&
+                phone.contains("action = stringResource(R.string.guide_unhide_all)") &&
                 phone.contains("onAction = { HiddenTitles.unhideAll(context) }")
         )
     }

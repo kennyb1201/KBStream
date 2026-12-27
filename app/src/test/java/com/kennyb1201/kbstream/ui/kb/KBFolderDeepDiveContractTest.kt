@@ -79,9 +79,8 @@ class KBFolderDeepDiveContractTest {
                 "load it again, against the incoming profile - the guard that used to " +
                 "answer for a folder it already had is the one that has to fail here",
             drop.contains("_state.value = UiState()") &&
-                viewModel.contains(
-                    "if (_state.value.folder?.id == folderId && !_state.value.isLoading) return"
-                ) &&
+                viewModel.contains("if (_state.value.folder?.id == folderId &&") &&
+                viewModel.contains("loadedScopeKey == scopeKey") &&
                 screen.contains("viewModel.loadById(folderId)")
         )
         assertTrue(
@@ -228,7 +227,7 @@ class KBFolderDeepDiveContractTest {
         assertEquals(
             "each offers the app's one way back from it",
             3,
-            layouts.split("actionLabel = \"UNHIDE ALL\"").size - 1
+            layouts.split("actionLabel = stringResource(R.string.guide_unhide_all)").size - 1
         )
         assertTrue(
             "through the hidden manager's own action, the one Home and the browse pages " +
@@ -246,10 +245,8 @@ class KBFolderDeepDiveContractTest {
         assertTrue(
             "both branches are still reachable: the empty message is what a folder that " +
                 "served nothing keeps",
-            layouts.contains(
-                "FolderStatus(\"Nothing to show here yet.\", icon = KB_STATUS_ICON_EMPTY)"
-            ) &&
-                mobile.contains("message = \"Nothing to show here yet.\",")
+            3 == layouts.split("R.string.kb_folder_nothing_here_yet").size - 1 &&
+                mobile.contains("message = stringResource(R.string.kb_folder_nothing_here_yet),")
         )
     }
 

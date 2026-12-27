@@ -20,15 +20,15 @@ import kotlinx.coroutines.coroutineScope
  * answered with no rows is untouched, which is why the signal has to come from
  * here rather than from `sections.isEmpty()` on the screen.
  *
- * [failedRails] and [railCount] are carried for the screen and for the tests;
- * [message] is what the browse screens render, since they publish the
- * exception's own message as the error text.
+ * [failedRails] and [railCount] are carried for the screen and for the tests.
+ * The browse screens paint the curated localized R.string.browse_load_failed;
+ * this diagnostic message is never rendered as user copy.
  */
 internal class BrowseRailsUnavailableException(
     val failedRails: Int,
     val railCount: Int
 ) : IllegalStateException(
-    "Couldn't reach TMDB: all $railCount rails failed."
+    "browse rails unavailable: $failedRails/$railCount failed"
 )
 
 

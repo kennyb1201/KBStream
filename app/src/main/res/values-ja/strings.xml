@@ -3326,4 +3326,36 @@
     <string name="download_notification_title_named">%1$s をダウンロード中</string>
     <string name="download_notification_title_items">%1$d 件をダウンロード中</string>
     <string name="download_notification_title_downloads">ダウンロード</string>
+    <string name="media_type_movie">映画</string>
+    <string name="media_type_series">シリーズ</string>
+    <string name="kb_show_as_rails">行として表示</string>
+    <string name="kb_use_collection_layout_again">このコレクション本来のレイアウトに戻す</string>
+    <string name="kb_browse_collection_as_poster_grid">このコレクション全体をポスターグリッドで表示</string>
+    <string name="kb_folder_nothing_here_yet">ここに表示するものはまだありません。</string>
+    <string name="kb_folder_not_found">このコレクションが見つかりませんでした。</string>
+    <string name="kb_folder_load_failed">このフォルダーを読み込めませんでした。</string>
+    <string name="kb_folder_empty_named">「%1$s」に表示するものはまだありません。</string>
+    <string name="kb_folder_title_fallback">コレクション</string>
+    <string name="kb_folder_no_titles">タイトルなし</string>
+    <plurals name="kb_folder_title_count">
+        <item quantity="other">%1$d件のタイトル</item>
+    </plurals>
+    <string name="catalog_load_failed">このカタログを読み込めませんでした。</string>
+    <string name="browse_load_failed">このページを読み込めませんでした。</string>
+    <string name="collection_movie_fallback">コレクションの映画</string>
+    <string name="browse_rail_originals_series_recent">オリジナル · シリーズ · 新着</string>
+    <string name="browse_rail_originals_series_popular">オリジナル · シリーズ · 人気</string>
+    <string name="browse_rail_originals_series_top_rated">オリジナル · シリーズ · 高評価</string>
+    <string name="browse_rail_originals_movies_recent">オリジナル · 映画 · 新着</string>
+    <string name="browse_rail_originals_movies_popular">オリジナル · 映画 · 人気</string>
+    <string name="browse_rail_originals_movies_top_rated">オリジナル · 映画 · 高評価</string>
+    <string name="tag_rating_7_plus">7+</string>
+    <string name="tag_rating_8_plus">8+</string>
+    <string name="tag_year_2020s">2020年代</string>
+    <string name="tag_year_2010s">2010年代</string>
+    <string name="tag_year_before_2010">2009年以前</string>
+    <string name="collection_movie_count_filtered">%2$d 本中 %1$d 本の映画を表示</string>
+    <plurals name="collection_movie_count_total">
+        <item quantity="other">%1$d 本の映画 (合計)</item>
+    </plurals>
 </resources>

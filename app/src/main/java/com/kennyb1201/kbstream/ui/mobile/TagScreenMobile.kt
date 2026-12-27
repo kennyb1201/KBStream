@@ -74,7 +74,9 @@ fun TagScreenMobile(
     MobileTheme {
         SectionsBrowseMobile(
             header = SectionsHeader(
-                eyebrow = if (isKeyword) "Keyword" else "Genre",
+                eyebrow = stringResource(
+                    if (isKeyword) R.string.app_keyword else R.string.app_genre
+                ),
                 title = name
             ),
             onBack = onBack,
@@ -85,7 +87,7 @@ fun TagScreenMobile(
             screenKey = remember(id, isKeyword) {
                 tagBrowseScreenKey(id, isKeyword)
             },
-            emptyText = "Nothing found for $name",
+            emptyText = stringResource(R.string.app_nothing_found_for, name),
             resolvedIds = resolvedIds,
             watchedKeys = watchedKeys,
             partialWatchedKeys = partialWatchedKeys,
@@ -99,12 +101,16 @@ fun TagScreenMobile(
                     TagMediaFilter.MOVIES to stringResource(R.string.actor_movies),
                     TagMediaFilter.SERIES to stringResource(R.string.public_lists_series)
                 )
-                val ratingOptions = listOf(null to stringResource(R.string.search_all), 7 to "7+", 8 to "8+")
+                val ratingOptions = listOf(
+                    null to stringResource(R.string.search_all),
+                    7 to stringResource(R.string.tag_rating_7_plus),
+                    8 to stringResource(R.string.tag_rating_8_plus)
+                )
                 val yearOptions = listOf(
                     TagYearFilter.ALL to stringResource(R.string.search_all),
-                    TagYearFilter.Y2020S to "2020s",
-                    TagYearFilter.Y2010S to "2010s",
-                    TagYearFilter.BEFORE_2010 to "≤ 2009"
+                    TagYearFilter.Y2020S to stringResource(R.string.tag_year_2020s),
+                    TagYearFilter.Y2010S to stringResource(R.string.tag_year_2010s),
+                    TagYearFilter.BEFORE_2010 to stringResource(R.string.tag_year_before_2010)
                 )
                 Column(modifier = Modifier.padding(top = 8.dp)) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

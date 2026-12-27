@@ -821,16 +821,21 @@ internal fun SectionsBrowseMobile(
                 )
             }
 
+            val selectedYear = (selected.item.releaseDate ?: selected.item.firstAirDate)
+                ?.take(4)
+            val selectedTypeLabel = stringResource(
+                if (mediaType == "series") R.string.media_type_series
+                else R.string.media_type_movie
+            )
             PosterContextMenu(
                 title = selected.item.title ?: selected.item.name ?: "",
-                subtitle = (selected.item.releaseDate ?: selected.item.firstAirDate)
-                    ?.take(4)
-                    ?.let { year -> "$year · ${if (mediaType == "series") "Series" else "Movie"}" },
+                subtitle = selectedYear?.let { year -> "$year · $selectedTypeLabel" },
                 libraryTarget = LibraryAddTarget(
                     mediaType = mediaType,
                     imdbId = imdbId,
                     tmdbId = selected.item.id,
-                    title = selected.item.title ?: selected.item.name ?: "Untitled",
+                    title = selected.item.title ?: selected.item.name
+                        ?: stringResource(R.string.media_untitled),
                     year = (selected.item.releaseDate ?: selected.item.firstAirDate)
                         ?.take(4)?.toIntOrNull(),
                     posterUrl = selected.item.posterPath
@@ -1079,7 +1084,8 @@ private fun BrowseTile(
             posterHeight = posterSize.height
         )
         TouchPosterCaptions(
-            title = item.item.title ?: item.item.name ?: "Untitled",
+            title = item.item.title ?: item.item.name
+                ?: stringResource(R.string.media_untitled),
             year = (item.item.releaseDate ?: item.item.firstAirDate)?.take(4),
             rating = item.item.voteAverage,
             modifier = Modifier.width(width)

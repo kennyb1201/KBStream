@@ -54,6 +54,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.kennyb1201.kbstream.ui.components.logoRequest
+import com.kennyb1201.kbstream.ui.components.localizedRailTitle
 import com.kennyb1201.kbstream.data.addon.MetaPreview
 import com.kennyb1201.kbstream.data.kb.KBContentItem
 import com.kennyb1201.kbstream.data.kb.KBFolder
@@ -181,7 +182,7 @@ private fun SourceTabs(
         )
         state.rails.forEach { rail ->
             TabChip(
-                label = rail.title,
+                label = localizedRailTitle(rail.title),
                 selected = selectedSourceId == rail.sourceId,
                 onClick = { onSelectSource(rail.sourceId) }
             )
@@ -257,14 +258,14 @@ private fun ColumnScope.FolderStatus(
     // What that action says. Retry is the common case; the all-hidden state
     // below offers UNHIDE ALL, the same action Home's and the browse pages'
     // cards offer for the same fact.
-    actionLabel: String = "RETRY"
+    actionLabel: String? = null
 ) {
     KBStatusMessage(
         message = message,
         loading = loading,
         icon = icon,
         onRetry = onRetry,
-        actionLabel = actionLabel,
+        actionLabel = actionLabel ?: stringResource(R.string.action_retry),
         modifier = Modifier
             .fillMaxWidth()
             .weight(1f)
@@ -292,11 +293,17 @@ private fun RailTitle(
         ?.key
         .orEmpty()
 
+    val localizedTitle = localizedRailTitle(rail.title)
+    val typeLabel = if (showType && type.isNotBlank()) {
+        stringResource(
+            if (type == "series") R.string.media_type_series else R.string.media_type_movie
+        )
+    } else {
+        null
+    }
     val parts = buildList {
-        add(rail.title)
-        if (showType && type.isNotBlank()) {
-            add(type.replaceFirstChar { it.uppercase() })
-        }
+        add(localizedTitle)
+        typeLabel?.let { add(it) }
     }
 
     Text(
@@ -1008,13 +1015,16 @@ private fun FollowHomeLayout(
             // browse pages' own branch close).
             folderAllHidden(state.rails, selectedSourceId, visibleRails) ->
                 FolderStatus(
-                    "Every title here is hidden.",
+                    stringResource(R.string.app_every_title_here_is_hidden),
                     icon = KB_STATUS_ICON_EMPTY,
                     onRetry = { HiddenTitles.unhideAll(context) },
-                    actionLabel = "UNHIDE ALL"
+                    actionLabel = stringResource(R.string.guide_unhide_all)
                 )
             visibleRails.isEmpty() ->
-                FolderStatus("Nothing to show here yet.", icon = KB_STATUS_ICON_EMPTY)
+                FolderStatus(
+                    stringResource(R.string.kb_folder_nothing_here_yet),
+                    icon = KB_STATUS_ICON_EMPTY
+                )
             else -> {
                 LazyColumn(
                     // The screen's state, not one re-created here: a Back out of
@@ -1159,13 +1169,16 @@ private fun RowsLayout(
             // browse pages' own branch close).
             folderAllHidden(state.rails, selectedSourceId, visibleRails) ->
                 FolderStatus(
-                    "Every title here is hidden.",
+                    stringResource(R.string.app_every_title_here_is_hidden),
                     icon = KB_STATUS_ICON_EMPTY,
                     onRetry = { HiddenTitles.unhideAll(context) },
-                    actionLabel = "UNHIDE ALL"
+                    actionLabel = stringResource(R.string.guide_unhide_all)
                 )
             visibleRails.isEmpty() ->
-                FolderStatus("Nothing to show here yet.", icon = KB_STATUS_ICON_EMPTY)
+                FolderStatus(
+                    stringResource(R.string.kb_folder_nothing_here_yet),
+                    icon = KB_STATUS_ICON_EMPTY
+                )
             else -> {
                 LazyColumn(
                     // The screen's state: a Back out of Detail disposes this page
@@ -1484,13 +1497,16 @@ private fun GridLayout(
             // what it holds (see [folderAllHidden]).
             folderAllHidden(state.rails, selectedSourceId, gridRails) ->
                 FolderStatus(
-                    "Every title here is hidden.",
+                    stringResource(R.string.app_every_title_here_is_hidden),
                     icon = KB_STATUS_ICON_EMPTY,
                     onRetry = { HiddenTitles.unhideAll(context) },
-                    actionLabel = "UNHIDE ALL"
+                    actionLabel = stringResource(R.string.guide_unhide_all)
                 )
             gridItems.isEmpty() ->
-                FolderStatus("Nothing to show here yet.", icon = KB_STATUS_ICON_EMPTY)
+                FolderStatus(
+                    stringResource(R.string.kb_folder_nothing_here_yet),
+                    icon = KB_STATUS_ICON_EMPTY
+                )
             else -> {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(6),

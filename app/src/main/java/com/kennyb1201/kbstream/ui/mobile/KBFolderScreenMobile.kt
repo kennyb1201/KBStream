@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +49,7 @@ import com.kennyb1201.kbstream.ui.browse.BrowseReturnFocus
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnTarget
 import com.kennyb1201.kbstream.ui.browse.kbFolderBrowseScreenKey
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
+import com.kennyb1201.kbstream.ui.components.localizedRailTitle
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
 import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
 import com.kennyb1201.kbstream.ui.components.InfiniteScrollGridEffect
@@ -152,6 +154,7 @@ fun KBFolderScreenMobile(
     // hidden-title blob, which is context-side.
     val context = LocalContext.current
     val feedback = rememberKBFeedback()
+    val untitledLabel = stringResource(R.string.media_untitled)
 
     // `key` scopes the saveable scroll record to this folder: a rotation keeps
     // the viewer's place, a different folder opens at the top.
@@ -259,7 +262,8 @@ fun KBFolderScreenMobile(
             Column(modifier = Modifier.fillMaxSize()) {
                 FolderHeaderMobile(
                     onBack = onBack,
-                    title = state.folder?.title?.takeIf { it.isNotBlank() } ?: "Collection",
+                    title = state.folder?.title?.takeIf { it.isNotBlank() }
+                        ?: stringResource(R.string.kb_folder_title_fallback),
                     logoUrl = state.folder?.titleLogoUrl?.takeIf { it.isNotBlank() },
                     logoFailed = titleLogoFailed,
                     onLogoError = { titleLogoFailed = true },
@@ -281,7 +285,7 @@ fun KBFolderScreenMobile(
                         }
                         items(items = state.rails, key = { it.sourceId }) { rail ->
                             FolderSourceChip(
-                                label = rail.title,
+                                label = localizedRailTitle(rail.title),
                                 selected = selectedSourceId == rail.sourceId,
                                 onClick = { viewModel.selectSource(rail.sourceId) }
                             )
@@ -297,7 +301,7 @@ fun KBFolderScreenMobile(
 
                     state.error != null -> MobileStatus(
                         message = state.error.orEmpty(),
-                        actionLabel = "RETRY",
+                        actionLabel = stringResource(R.string.action_retry),
                         onAction = { viewModel.retry(folderId) },
                         modifier = Modifier.weight(1f),
                         centeredVertically = true
@@ -310,15 +314,15 @@ fun KBFolderScreenMobile(
                     // the TV layouts' own all-hidden branch closes).
                     folderAllHidden(state.rails, selectedSourceId, visibleRails) ->
                         MobileStatus(
-                            message = "Every title here is hidden.",
-                            actionLabel = "UNHIDE ALL",
+                            message = stringResource(R.string.app_every_title_here_is_hidden),
+                            actionLabel = stringResource(R.string.guide_unhide_all),
                             onAction = { HiddenTitles.unhideAll(context) },
                             modifier = Modifier.weight(1f),
                             centeredVertically = true
                         )
 
                     items.isEmpty() -> MobileStatus(
-                        message = "Nothing to show here yet.",
+                        message = stringResource(R.string.kb_folder_nothing_here_yet),
                         modifier = Modifier.weight(1f),
                         centeredVertically = true
                     )
@@ -360,7 +364,7 @@ fun KBFolderScreenMobile(
                                                 feedback.show(
                                                     text = context.getString(
                                                         R.string.library_no_details_page,
-                                                        item.title ?: "Untitled"
+                                                        item.title ?: untitledLabel
                                                     )
                                                 )
                                             }
@@ -405,7 +409,7 @@ fun KBFolderScreenMobile(
                                 val tilePartiallyWatched = !tileWatched &&
                                     itemWatchKeys.any { it in partialWatchedKeys }
                                 val menuActions = com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions(
-                                    title = item.title ?: "Untitled",
+                                    title = item.title ?: untitledLabel,
                                     imdbId = itemIdentity.first,
                                     tmdbId = itemIdentity.second,
                                     mediaType = item.type,
@@ -593,17 +597,17 @@ fun KBFolderScreenMobile(
                 )
             }
             PosterContextMenu(
-                title = item.title ?: "Untitled",
+                title = item.title ?: untitledLabel,
                 libraryTarget = LibraryAddTarget(
                     mediaType = normalizedType,
                     imdbId = identity.first,
                     tmdbId = identity.second,
-                    title = item.title ?: "Untitled",
+                    title = item.title ?: untitledLabel,
                     year = item.year?.take(4)?.toIntOrNull(),
                     posterUrl = item.posterUrl
                 ),
                 hideTarget = hideTarget(
-                    item.title ?: "Untitled",
+                    item.title ?: untitledLabel,
                     item.type,
                     item.posterUrl,
                     listOf(
@@ -617,7 +621,7 @@ fun KBFolderScreenMobile(
                     PosterContextAction(
                         menuId = PosterMenuActionId.GO_TO_DETAILS,
                         label = stringResource(R.string.action_go_to_details),
-                        description = "Open this title's detail page"
+                        description = stringResource(R.string.action_open_detail_page)
                     ) {
                         menuTarget = null
                         val position = items.indexOf(item)
@@ -627,7 +631,7 @@ fun KBFolderScreenMobile(
                                 feedback.show(
                                     text = context.getString(
                                         R.string.library_no_details_page,
-                                        item.title ?: "Untitled"
+                                        item.title ?: untitledLabel
                                     )
                                 )
                             }
@@ -697,9 +701,12 @@ private fun FolderHeaderMobile(
                 }
                 KBBadgePill(
                     text = when (count) {
-                        0 -> "No titles"
-                        1 -> "1 title"
-                        else -> "$count titles"
+                        0 -> stringResource(R.string.kb_folder_no_titles)
+                        else -> pluralStringResource(
+                            R.plurals.kb_folder_title_count,
+                            count,
+                            count
+                        )
                     },
                     modifier = Modifier.padding(top = 4.dp)
                 )

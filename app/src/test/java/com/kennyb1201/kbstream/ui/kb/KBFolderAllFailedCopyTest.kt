@@ -1,5 +1,8 @@
 package com.kennyb1201.kbstream.ui.kb
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.kb.KBSourceOutcome
 import com.kennyb1201.kbstream.data.kb.allKbSourcesFailed
 import java.io.File
@@ -7,6 +10,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
 /**
  * The KB folder's "no rails" copy, told apart from a real empty collection
@@ -17,7 +22,11 @@ import org.junit.Test
  * retrying. The two rules below are the whole distinction: the loader's
  * all-failed summary, and the copy the ViewModel picks from it.
  */
+@RunWith(RobolectricTestRunner::class)
 class KBFolderAllFailedCopyTest {
+
+    private val context: Context
+        get() = ApplicationProvider.getApplicationContext()
 
     // ── the loader's summary ────────────────────────────────────────────
 
@@ -63,8 +72,8 @@ class KBFolderAllFailedCopyTest {
         assertEquals(
             "the same line the thrown route already used, so both routes mean " +
                 "the same thing and no new copy is invented",
-            "Couldn't load this folder.",
-            kbFolderEmptyCopy("Sci-Fi", allSourcesFailed = true)
+            context.getString(R.string.kb_folder_load_failed),
+            kbFolderEmptyCopy("Sci-Fi", allSourcesFailed = true, context = context)
         )
     }
 
@@ -73,8 +82,8 @@ class KBFolderAllFailedCopyTest {
         assertEquals(
             "no failure copy for a folder that answered nothing on a working " +
                 "connection - that would be a false alarm",
-            "Nothing to show in \"Sci-Fi\" yet.",
-            kbFolderEmptyCopy("Sci-Fi", allSourcesFailed = false)
+            context.getString(R.string.kb_folder_empty_named, "Sci-Fi"),
+            kbFolderEmptyCopy("Sci-Fi", allSourcesFailed = false, context = context)
         )
     }
 
@@ -105,7 +114,7 @@ class KBFolderAllFailedCopyTest {
 
         assertTrue(
             "an empty folder must not go straight to the empty-collection copy",
-            vm.contains("kbFolderEmptyCopy(folder.title, loaded.allSourcesFailed)")
+            vm.contains("kbFolderEmptyCopy(folder.title, loaded.allSourcesFailed, getApplication())")
         )
         assertTrue(
             "the copy itself now lives in the rule, so the two branches cannot " +
