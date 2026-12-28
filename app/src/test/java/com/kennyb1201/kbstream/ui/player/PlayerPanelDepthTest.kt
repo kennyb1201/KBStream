@@ -387,8 +387,7 @@ class PlayerPanelDepthTest {
         val extension = layer.findViewById<ViewGroup>(R.id.chrome_panel_extension)
         val scroller = extension.getChildAt(0) as ScrollView
         assertEquals(View.VISIBLE, extension.visibility)
-        val stops = focusStops(layer)
-        assertEquals(stops.first(), layer.findFocus())
+        assertEquals("panel opens focused on its scroller", scroller, layer.findFocus())
         assertEquals(0, scroller.scrollY)
         val texts = panelTexts(layer)
         assertTrue(texts.contains(context.getString(R.string.panel_about)))
@@ -399,11 +398,11 @@ class PlayerPanelDepthTest {
 
         // Reopen after scrolling to the bottom still starts at the top.
         scroller.scrollTo(0, 10_000)
-        stops.first().dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
+        scroller.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
         shadowOf(Looper.getMainLooper()).idle()
         openFromCast(layer)
         assertEquals(0, scroller.scrollY)
-        assertEquals(stops.first(), layer.findFocus())
+        assertEquals("panel reopens focused on its scroller", scroller, layer.findFocus())
     }
 
     @Test

@@ -397,13 +397,14 @@ class PlayerChrome(
     private val panelGroups: MutableList<MutableList<View>> = mutableListOf()
     private val panelChapterRows: MutableList<Pair<View, Long>> = mutableListOf()
     private var panelShown = false
+    private var panelStillViewer: FrameLayout? = null
+    private var panelStillReturnFocus: View? = null
 
     /** A1: chapter data changed while the panel was not bound; bind on summon. */
     private var panelChaptersDirty = false
 
     /** A10: cast band data changed while the panel was open; refresh on next summon/close. */
     private var castRefreshDeferred = false
-    private var panelTopStop: View? = null
     private var panelPersonSlot: LinearLayout? = null
     private var panelPersonCardView: LinearLayout? = null
     private var panelPersonOverlay: LinearLayout? = null
@@ -1549,6 +1550,14 @@ class PlayerChrome(
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        if (hasFocus()) {
+                            val first = panelGroups.firstOrNull()?.firstOrNull()
+                                ?: panelInteractive.firstOrNull()
+                            if (first != null) {
+                                first.requestFocus()
+                                return@setOnKeyListener true
+                            }
+                        }
                         if (panelInteractive.isNotEmpty()) return@setOnKeyListener false
                         if (canScrollVertically(1)) {
                             smoothScrollBy(0, panelDp(110))
@@ -1559,6 +1568,14 @@ class PlayerChrome(
                         }
                     }
                     KeyEvent.KEYCODE_DPAD_UP -> {
+                        if (hasFocus()) {
+                            if (canScrollVertically(-1)) {
+                                smoothScrollBy(0, -panelDp(110))
+                            } else {
+                                hidePanel(returnFocus = true)
+                            }
+                            return@setOnKeyListener true
+                        }
                         if (panelInteractive.isNotEmpty()) return@setOnKeyListener false
                         if (canScrollVertically(-1)) {
                             smoothScrollBy(0, -panelDp(110))
@@ -1574,7 +1591,9 @@ class PlayerChrome(
             setOnFocusChangeListener { _, hasFocus ->
                 if (!hasFocus) {
                     root.post {
-                        if (panelShown && panelScroll?.findFocus() == null) hidePanel(returnFocus = false)
+                        if (panelShown && panelStillViewer == null && panelScroll?.findFocus() == null) {
+                            hidePanel(returnFocus = false)
+                        }
                     }
                 }
             }
@@ -1798,6 +1817,99 @@ class PlayerChrome(
         content.addView(hsv, lp)
     }
 
+    private fun panelStillTile(ctx: android.content.Context, url: String, label: String): FrameLayout {
+        val image = ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            contentDescription = null
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            runCatching { load(url) }
+        }
+        return FrameLayout(ctx).apply {
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            defaultFocusHighlightEnabled = false
+            background = panelRowBackground()
+            setPadding(panelDp(2), panelDp(2), panelDp(2), panelDp(2))
+            contentDescription = label
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            addView(image, FrameLayout.LayoutParams(panelDp(144), panelDp(81)))
+            setOnClickListener { showPanelStillViewer(url, label, this) }
+        }
+    }
+
+    private fun showPanelStillViewer(url: String, label: String, anchor: View?) {
+        dismissPanelStillViewer(restoreFocus = false)
+        val container = root as? ViewGroup ?: return
+        val ctx = root.context
+        val viewer = FrameLayout(ctx).apply {
+            tag = PANEL_STILL_VIEWER_TAG
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            defaultFocusHighlightEnabled = false
+            setBackgroundColor(0xF2000000.toInt())
+            setPadding(panelDp(16), panelDp(16), panelDp(16), panelDp(16))
+            clipToPadding = false
+            elevation = panelDp(24).toFloat()
+            contentDescription = label
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            setOnClickListener { dismissPanelStillViewer(restoreFocus = true) }
+            setOnKeyListener { _, keyCode, event ->
+                if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                when (keyCode) {
+                    KeyEvent.KEYCODE_BACK,
+                    KeyEvent.KEYCODE_ESCAPE,
+                    KeyEvent.KEYCODE_ENTER,
+                    KeyEvent.KEYCODE_DPAD_CENTER,
+                    KeyEvent.KEYCODE_SPACE -> {
+                        dismissPanelStillViewer(restoreFocus = true)
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_UP,
+                    KeyEvent.KEYCODE_DPAD_DOWN,
+                    KeyEvent.KEYCODE_DPAD_LEFT,
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> true
+                    else -> false
+                }
+            }
+        }
+        val image = ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = label
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            runCatching { load(url) }
+        }
+        viewer.addView(
+            image,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        panelStillReturnFocus = anchor
+        panelStillViewer = viewer
+        container.addView(
+            viewer,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        viewer.requestFocus()
+    }
+
+    private fun dismissPanelStillViewer(restoreFocus: Boolean) {
+        val viewer = panelStillViewer ?: return
+        panelStillViewer = null
+        (viewer.parent as? ViewGroup)?.removeView(viewer)
+        val anchor = panelStillReturnFocus
+        panelStillReturnFocus = null
+        if (restoreFocus && anchor != null) {
+            runCatching { anchor.requestFocus() }
+        }
+    }
+
     private fun addPanelText(
         content: LinearLayout,
         view: TextView,
@@ -1852,7 +1964,6 @@ class PlayerChrome(
         panelInteractive.clear()
         panelGroups.clear()
         panelChapterRows.clear()
-        panelTopStop = null
         panelContextView = null
         panelContextSlot = null
         val ctx = root.context
@@ -1885,51 +1996,28 @@ class PlayerChrome(
         panelContextSlot = contextSlot
         panelContextView = contextText
 
-        // Batch D: fixed focused-person slot (not a chain stop). It sits at the
-        // top of the extension and never changes the fixed chrome bounds.
-        panelPersonSlot = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-            isFocusable = false
-            isClickable = false
-        }
-        content.addView(
-            panelPersonSlot,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-        )
-
         // About (episode or title), Batch C deduped against the overlay copy.
         val badgeRes = episodeTypeBadge(data.episodeType)
         if (data.title != null || data.overview != null || data.stillUrl != null || badgeRes != null) {
-            val aboutHeading = addPanelSectionHeading(
+            addPanelSectionHeading(
                 content,
                 if (data.isMovie) R.string.panel_about_title else R.string.panel_about
             )
-            // Batch A: the top block is a focus stop (non-clickable) so entry
-            // lands at the top of the panel, not at crew/chapters.
-            aboutHeading.apply {
-                isFocusable = true
-                isFocusableInTouchMode = true
-                isClickable = false
-                defaultFocusHighlightEnabled = false
-                background = panelRowBackground()
-                setPadding(panelDp(10), panelDp(5), panelDp(10), panelDp(5))
-                (layoutParams as? LinearLayout.LayoutParams)?.width = LinearLayout.LayoutParams.MATCH_PARENT
-                contentDescription = text
-            }
-            panelTopStop = aboutHeading
             if (data.stillUrl != null) {
-                val still = ImageView(ctx).apply {
-                    scaleType = ImageView.ScaleType.CENTER_CROP
-                    contentDescription = data.title
-                    runCatching { load(data.stillUrl) }
-                }
-                val lp = LinearLayout.LayoutParams(panelDp(144), panelDp(81))
+                val still = panelStillTile(
+                    ctx,
+                    data.stillUrl,
+                    data.title?.trim()?.takeIf { it.isNotBlank() }
+                        ?: ctx.getString(R.string.panel_stills)
+                )
+                val lp = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
                 lp.topMargin = panelDp(6)
                 content.addView(still, lp)
+                panelInteractive += still
+                panelGroups += mutableListOf(still)
             }
             val overlayTitle = info.episodeTitle?.trim().orEmpty()
             val overlayLabel = info.episodeLabel?.trim().orEmpty()
@@ -2009,6 +2097,22 @@ class PlayerChrome(
                 }
             }
         }
+
+        // Batch D: focused-person slot (not a chain stop). It sits below About,
+        // never above it, and never changes the fixed chrome bounds.
+        panelPersonSlot = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            isFocusable = false
+            isClickable = false
+        }
+        content.addView(
+            panelPersonSlot,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
 
         // Next episode (Batch C, series only; absent collapses cleanly).
         data.nextEpisode?.let { next -> renderNextEpisode(content, next, sep) }
@@ -2329,20 +2433,28 @@ class PlayerChrome(
             }
         }
 
-        // Stills (Batch G: language-filtered backdrops, non-interactive).
+        // Stills (Batch G: language-filtered backdrops, focusable tile band).
         if (data.stills.isNotEmpty()) {
             addPanelSectionHeading(content, R.string.panel_stills)
             val stillRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-            data.stills.forEach { url ->
-                val image = ImageView(ctx).apply {
-                    scaleType = ImageView.ScaleType.CENTER_CROP
-                    contentDescription = null
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                    runCatching { load(url) }
-                }
-                val lp = LinearLayout.LayoutParams(panelDp(144), panelDp(81))
+            val stillTiles = mutableListOf<View>()
+            data.stills.forEachIndexed { index, url ->
+                val image = panelStillTile(
+                    ctx,
+                    url,
+                    "${ctx.getString(R.string.panel_stills)} ${index + 1}"
+                )
+                val lp = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
                 lp.marginEnd = panelDp(6)
                 stillRow.addView(image, lp)
+                stillTiles += image
+            }
+            if (stillTiles.isNotEmpty()) {
+                panelInteractive += stillTiles
+                panelGroups += stillTiles
             }
             val hsv = HorizontalScrollView(ctx)
             addPanelBandRow(content, stillRow, hsv)
@@ -2421,46 +2533,15 @@ class PlayerChrome(
             refreshPanelContext()
             return
         }
-        // Batch A: the top block is a focus stop so entry lands at the top of
-        // the panel. Other non-interactive sections are scrolled past in
-        // painted order, never skipped by a focus jump.
-        if (panelTopStop == null) {
-            val fallback = panelBody(
-                ctx.getString(if (data.isMovie) R.string.panel_about_title else R.string.panel_about),
-                sizeSp = 10f,
-                colorRes = R.color.kb_text_hi,
-                maxLines = 1,
-                fontRes = R.font.inter_medium
-            ).apply {
-                isFocusable = true
-                isFocusableInTouchMode = true
-                isClickable = false
-                defaultFocusHighlightEnabled = false
-                background = panelRowBackground()
-                setPadding(panelDp(10), panelDp(5), panelDp(10), panelDp(5))
-                setTextColor(themeAccentColor(ctx))
-                contentDescription = text
-            }
-            val lp = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-            lp.topMargin = panelDp(6)
-            content.addView(fallback, minOf(1, content.childCount), lp)
-            panelTopStop = fallback
-        }
-        val topStop = panelTopStop ?: return refreshPanelContext()
-
-        // The TV focus chain matches painted order: top stop -> each
-        // interactive band/row -> seek bar. A horizontal band is one vertical
-        // stop, walked Left/Right inside with edges consumed. Up reverses.
+        // The TV focus chain matches painted order: each interactive band/row ->
+        // seek bar. A horizontal band is one vertical stop, walked Left/Right
+        // inside with edges consumed. Up reverses. The panel itself starts
+        // focused on the ScrollView at scrollY 0, so no heading is a focus stop.
         panelInteractive.forEach { row ->
             row.id = View.generateViewId()
             row.defaultFocusHighlightEnabled = false
         }
-        topStop.id = View.generateViewId()
-        val topGroup = listOf(topStop)
-        val groups = listOf(topGroup) + panelGroups.filter { it.isNotEmpty() }
+        val groups = panelGroups.filter { it.isNotEmpty() }
         val castUpTarget = lastCastTile?.id ?: R.id.chrome_seekbar
         groups.forEachIndexed { groupIndex, group ->
             val upTarget = if (groupIndex == 0) {
@@ -2490,7 +2571,7 @@ class PlayerChrome(
                     } else {
                         onPanelPersonFocusLost(row)
                         root.post {
-                            if (panelShown && panelScroll?.findFocus() == null) {
+                            if (panelShown && panelStillViewer == null && panelScroll?.findFocus() == null) {
                                 hidePanel(returnFocus = false)
                             }
                         }
@@ -2976,12 +3057,7 @@ class PlayerChrome(
 
     private fun applyPanelFirstUpTarget() {
         val target = lastCastTile?.id ?: R.id.chrome_seekbar
-        val top = panelTopStop
-        if (top != null) {
-            top.nextFocusUpId = target
-        } else {
-            panelGroups.firstOrNull()?.forEach { it.nextFocusUpId = target }
-        }
+        panelGroups.firstOrNull()?.forEach { it.nextFocusUpId = target }
     }
 
     /**
@@ -3042,9 +3118,14 @@ class PlayerChrome(
         // Batch A: reset to the top while still GONE so no frame can paint the
         // old offset; every entry path (cast, cast-empty, swipe) opens at top.
         scroller.scrollTo(0, 0)
-        val rootHeight = root.height
-        val cap = if (rootHeight > 0) (rootHeight * 0.60f).toInt() else panelDp(300)
-        val height = minOf(panelDp(300), cap).coerceAtLeast(panelDp(140))
+        // Open almost the whole screen height so the panel does not stop around
+        // the middle of the display. Keep a 16dp gutter at top and bottom.
+        val rootHeight = if (root.height > 0) {
+            root.height
+        } else {
+            root.resources.displayMetrics.heightPixels
+        }
+        val height = (rootHeight - panelDp(32)).coerceAtLeast(panelDp(140))
         scroller.layoutParams = (scroller.layoutParams as? FrameLayout.LayoutParams
             ?: FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, height)).apply {
             this.height = height
@@ -3052,14 +3133,13 @@ class PlayerChrome(
         panelPersonOverlay?.visibility = View.GONE
         container.visibility = View.VISIBLE
         panelShown = true
-        val firstTarget = panelTopStop ?: panelGroups.firstOrNull()?.firstOrNull()
-            ?: panelInteractive.firstOrNull() ?: scroller
-        firstTarget.requestFocus()
+        scroller.requestFocus()
         if (returnFocus) keepVisible()
         return true
     }
 
     private fun hidePanel(returnFocus: Boolean) {
+        dismissPanelStillViewer(restoreFocus = false)
         val container = panelExtension ?: return
         if (container.visibility == View.GONE && !panelShown) return
         val hadFocus = panelShown && (panelScroll?.findFocus() != null || container.findFocus() != null)
@@ -3271,6 +3351,7 @@ class PlayerChrome(
          * written now.
          */
         const val AUTO_HIDE_MS = 6_000L
+        internal const val PANEL_STILL_VIEWER_TAG = "kbstream.panelStillViewer"
 
         /** The bar's own resolution; the existing bars used the same 1000. */
         private const val SEEKBAR_MAX = 1000

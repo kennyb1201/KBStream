@@ -224,8 +224,17 @@ class BrowseScreensMobileContractTest {
             shared.substringBefore("sections.firstOrNull { it.title == expandedRailTitle }")
                 .contains("LazyVerticalGrid(")
         )
+        assertFalse(
+            "discover rail headers have no SEE ALL button",
+            shared.contains("R.string.home_see_all")
+        )
         assertTrue(
-            "SEE ALL expands one rail into a full-screen grid",
+            "long-press menu opens the rail in the full-screen grid",
+            shared.contains("R.string.library_open_in_grid") &&
+                shared.contains("expandedRailTitle = railKey")
+        )
+        assertTrue(
+            "the long-press grid action expands one rail into a full-screen grid",
             shared.substringAfter("sections.firstOrNull { it.title == expandedRailTitle }")
                 .contains("LazyVerticalGrid(")
         )

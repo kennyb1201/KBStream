@@ -48,12 +48,12 @@ import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBVoid
 
 /**
- * Full-screen grid for one Browse rail (the rail header's SEE ALL action).
+ * Full-screen grid for one Browse rail (the long-press Open in Grid action).
  *
  * Uses the same poster tile and watched badges as the rail itself. A card
  * press hands the item and its position to [onOpen], so the caller can raise
  * the normal Browse return record before opening Detail. Back closes the grid
- * and the caller restores focus to the rail header action.
+ * and the caller restores focus to the card that opened it.
  */
 @Composable
 fun BrowseRailSeeAllGrid(

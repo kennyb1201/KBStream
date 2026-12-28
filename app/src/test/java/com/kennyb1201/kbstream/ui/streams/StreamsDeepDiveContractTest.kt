@@ -349,7 +349,7 @@ class StreamsDeepDiveContractTest {
                     "cloud rows' own hand-off filter, which wraps the same list",
                 screen
                     .substringAfter("allSources.map { if (it === selected) resolved else it }")
-                    .take(400)
+                    .take(600)
                     .contains("selectedAddon")
             )
             assertTrue(

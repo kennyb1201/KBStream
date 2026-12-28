@@ -61,7 +61,6 @@ import com.kennyb1201.kbstream.ui.components.kbHeading
 import com.kennyb1201.kbstream.ui.components.posterCardLabel
 import com.kennyb1201.kbstream.ui.components.GenreChipRow
 import com.kennyb1201.kbstream.ui.components.KBSkeletonRailStack
-import com.kennyb1201.kbstream.ui.components.KBButton
 import com.kennyb1201.kbstream.ui.components.RailRow
 import androidx.compose.ui.text.style.TextOverflow
 import com.kennyb1201.kbstream.ui.components.posterEdgeShape
@@ -762,10 +761,6 @@ fun StudioScreen(
                         resolvedIds = resolvedIds,
                         onNavigateDetail = onNavigateDetail,
                         onLoadMore = { viewModel.loadMoreSection(section.title) },
-                        onSeeAll = { requester ->
-                            seeAllSectionTitle = section.title
-                            seeAllReturnRequester = requester
-                        },
                         hasMore = pagingState.hasMore,
                         isLoadingMore = pagingState.isLoadingMore,
                         loadFailed = pagingState.loadFailed,
@@ -925,6 +920,20 @@ fun StudioScreen(
                 )
             }
 
+            val openInGridAction =
+                menuReturnTarget?.railKey?.let { railKey ->
+                    PosterContextAction(
+                        menuId = PosterMenuActionId.OPEN_IN_GRID,
+                        label = stringResource(R.string.library_open_in_grid),
+                        description = stringResource(R.string.library_browse_this_whole_list_as_a_poster)
+                    ) {
+                        menuItem = null
+                        menuReturnTarget = null
+                        seeAllSectionTitle = railKey
+                        seeAllReturnRequester = lastRailFocusRequester
+                    }
+                }
+
             PosterContextMenu(
                 title = studioItem.item.title
                     ?: studioItem.item.name
@@ -971,7 +980,8 @@ fun StudioScreen(
                         ]
                     )
                 ),
-                actions = listOf(
+                actions = listOfNotNull(
+                    openInGridAction,
                     PosterContextAction(
                         menuId = PosterMenuActionId.GO_TO_DETAILS,
                         label = stringResource(R.string.action_go_to_details),
@@ -1215,7 +1225,6 @@ private fun StudioRailRow(
     resolvedIds: Map<String, String>,
     onNavigateDetail: (String, String) -> Unit,
     onLoadMore: () -> Unit,
-    onSeeAll: (FocusRequester) -> Unit,
     hasMore: Boolean,
     isLoadingMore: Boolean,
     loadFailed: Boolean,
@@ -1241,8 +1250,6 @@ private fun StudioRailRow(
     onOpenPosterMenu: (StudioItem, FocusRequester, cardKey: String, index: Int) -> Unit
 ) {
     val rowState = remember(scrollKey) { LazyListState() }
-
-    val seeAllRequester = remember { FocusRequester() }
     // Every card's own requester is hoisted to the page so a hide/mark can arm
     // a successor before removal.
     val railHandFocusBack = rememberFocusHandBack()
@@ -1294,11 +1301,6 @@ private fun StudioRailRow(
                 modifier = Modifier
                     .weight(1f)
                     .kbHeading()
-            )
-            KBButton(
-                label = stringResource(R.string.home_see_all),
-                modifier = Modifier.focusRequester(seeAllRequester),
-                onClick = { onSeeAll(seeAllRequester) }
             )
         }
 

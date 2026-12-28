@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.kennyb1201.kbstream.R
+import com.kennyb1201.kbstream.data.iptv.ChannelLogos
 import com.kennyb1201.kbstream.data.iptv.IptvChannelWithEpg
 import com.kennyb1201.kbstream.data.iptv.KidsLiveTvFilter
 import com.kennyb1201.kbstream.data.notifications.ReminderRules
@@ -403,10 +404,7 @@ internal fun GuideGridMobileView(
             }
         ) { index ->
             rows.getOrNull(index)?.first?.let { row ->
-                com.kennyb1201.kbstream.data.iptv.ChannelLogos.bestLogoUrl(
-                    row.channel.logoUrl,
-                    row.epgChannel?.iconUrl
-                )
+                ChannelLogos.bestLogoUrl(row.channel.logoUrl, row.epgChannel?.iconUrl)
             }
         }
 
@@ -610,7 +608,7 @@ private fun MobileChannelCell(
             .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val logoUrl = com.kennyb1201.kbstream.data.iptv.ChannelLogos.bestLogoUrl(
+        val logoUrl = ChannelLogos.bestLogoUrl(
             item.channel.logoUrl,
             item.epgChannel?.iconUrl
         )
@@ -638,7 +636,7 @@ private fun MobileChannelCell(
                 // F5: name only, never a broken-image box (F2f); initials come
                 // from the same shared rule as every other surface.
                 Text(
-                    text = com.kennyb1201.kbstream.data.iptv.ChannelLogos.initials(
+                    text = ChannelLogos.initials(
                         item.channel.displayName
                     ),
                     color = KBTextLo,

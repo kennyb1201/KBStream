@@ -286,13 +286,11 @@ class PlayerPanelUiTest {
         val extension = layer.findViewById<View>(R.id.chrome_panel_extension)
         assertEquals(View.VISIBLE, extension.visibility)
         val stops = panelFocusStops(layer)
-        assertEquals("top stop + chapter", 2, stops.size)
-        val top = stops.first()
-        val chapter = stops.last()
-        assertEquals("top stop is the entry focus when About is absent", top, layer.findFocus())
-        assertEquals(castTiles(layer).first().id, top.nextFocusUpId)
-        assertEquals(chapter.id, top.nextFocusDownId)
-        assertEquals(top.id, chapter.nextFocusUpId)
+        assertEquals("only the chapter is a focus stop", 1, stops.size)
+        val chapter = stops.single()
+        val scroller = (extension as ViewGroup).getChildAt(0) as ScrollView
+        assertEquals("panel opens focused on the scroller, not a heading", scroller, layer.findFocus())
+        assertEquals(castTiles(layer).first().id, chapter.nextFocusUpId)
         assertEquals(R.id.chrome_seekbar, chapter.nextFocusDownId)
         // No crew, video, keyword, awards, review, origin or previously-on shell.
         val texts = panelTexts(layer)
@@ -353,8 +351,9 @@ class PlayerPanelUiTest {
             seek.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_UP))
         )
         assertEquals(View.VISIBLE, extension.visibility)
+        val scroller = (extension as ViewGroup).getChildAt(0) as ScrollView
+        assertEquals("panel opens focused on the scroller on cast-empty entry", scroller, layer.findFocus())
         val first = panelFocusStops(layer).first()
-        assertEquals("top stop is the entry focus on cast-empty entry", first, layer.findFocus())
         assertEquals(R.id.chrome_seekbar, first.nextFocusUpId)
         first.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
         assertEquals(View.GONE, extension.visibility)
@@ -456,7 +455,7 @@ class PlayerPanelUiTest {
     // ── TV focus chain + overlay look ─────────────────────────────────────
 
     @Test
-    fun `TV focus chain matches painted order with top stop and excludes non-interactive sections`() {
+    fun `TV focus chain matches painted order and excludes headings and non-interactive sections`() {
         val host = baseHost(richEpisodePanel())
         val layer = inflateChrome()
         val chrome = PlayerChrome(layer, host)
@@ -473,37 +472,37 @@ class PlayerPanelUiTest {
 
         val tile0 = castTiles(layer).first()
         val focusStops = panelFocusStops(layer)
-        val topStop = focusStops[0]
-        val crew0 = focusStops[1]
-        val crew1 = focusStops[2]
-        val chapter0 = focusStops[3]
-        val chapter1 = focusStops[4]
-        val video0 = focusStops[5]
-        val video1 = focusStops[6]
-        assertEquals("top stop is not clickable", false, topStop.isClickable)
+        assertEquals(6, focusStops.size)
+        val crew0 = focusStops[0]
+        val crew1 = focusStops[1]
+        val chapter0 = focusStops[2]
+        val chapter1 = focusStops[3]
+        val video0 = focusStops[4]
+        val video1 = focusStops[5]
+        val aboutHeading = descendants(panelContent(layer)).filterIsInstance<TextView>()
+            .first { it.text.toString() == context.getString(R.string.panel_about) }
+        assertFalse("About heading must not be focusable", aboutHeading.isFocusable)
 
-        // Down past the cast tile lands at the top stop, not at crew.
-        assertEquals(topStop, layer.findFocus())
+        // The panel opens on its scroller at the top; no heading is a focus stop.
         val scroll = ((extension as ViewGroup).getChildAt(0) as ScrollView)
+        assertEquals(scroll, layer.findFocus())
         assertEquals(0, scroll.scrollY)
         val byId = focusStops.associateBy { it.id }
-        assertEquals(tile0.id, topStop.nextFocusUpId)
-        assertEquals(crew0.id, topStop.nextFocusDownId)
+        assertEquals(tile0.id, crew0.nextFocusUpId)
+        assertEquals(tile0.id, crew1.nextFocusUpId)
         // Horizontal band walks Left/Right inside the crew row.
         assertEquals(crew1.id, crew0.nextFocusRightId)
         assertEquals(crew0.id, crew1.nextFocusLeftId)
         assertEquals(View.NO_ID, crew1.nextFocusRightId)
-        assertEquals(topStop.id, crew0.nextFocusUpId)
-        assertEquals(topStop.id, crew1.nextFocusUpId)
-        // Down walks the vertical stops in painted order, starting at top.
+        // Down walks the vertical stops in painted order from the first group.
         val downWalk = mutableListOf<View>()
-        var cursor: View? = topStop
+        var cursor: View? = crew0
         while (cursor != null) {
             downWalk += cursor
             val nextId = cursor.nextFocusDownId
             cursor = if (nextId == R.id.chrome_seekbar) null else byId[nextId]
         }
-        assertEquals(listOf(topStop, crew0, chapter0, chapter1, video0, video1), downWalk)
+        assertEquals(listOf(crew0, chapter0, chapter1, video0, video1), downWalk)
         assertEquals(chapter0.id, crew0.nextFocusDownId)
         assertEquals(chapter0.id, crew1.nextFocusDownId)
         assertEquals(crew0.id, chapter0.nextFocusUpId)
@@ -515,7 +514,7 @@ class PlayerPanelUiTest {
         assertEquals(video0.id, video1.nextFocusUpId)
         assertEquals(R.id.chrome_seekbar, video1.nextFocusDownId)
 
-        // Non-interactive text views other than the top stop stay off the chain.
+        // Non-interactive text views, headings included, stay off the chain.
         val nonInteractive = descendants(panelContent(layer))
             .filterIsInstance<TextView>()
             .filter { it !in focusStops }
@@ -533,6 +532,49 @@ class PlayerPanelUiTest {
         crew0.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
         assertEquals(View.GONE, extension.visibility)
         assertEquals(tile0, layer.findFocus())
+    }
+
+    @Test
+    fun `stills are focusable tiles and sit in the focus chain`() {
+        val panel = richEpisodePanel().copy(
+            stillUrl = "https://img/hero.jpg",
+            stills = listOf("https://img/one.jpg", "https://img/two.jpg")
+        )
+        val host = baseHost(panel)
+        val layer = inflateChrome()
+        val chrome = PlayerChrome(layer, host)
+        chrome.refreshTitle()
+        openPanelFromFirstCast(layer)
+        val scroller = (layer.findViewById<ViewGroup>(R.id.chrome_panel_extension).getChildAt(0) as ScrollView)
+        val focus = panelFocusStops(layer)
+        val hero = focus.first { it.contentDescription.toString() == "The Long Goodbye" }
+        val gallery = focus.filter {
+            it.contentDescription.toString().startsWith(context.getString(R.string.panel_stills) + " ")
+        }
+        assertEquals(2, gallery.size)
+        assertTrue("episode still is focusable", hero.isFocusable)
+        assertTrue("gallery stills are focusable", gallery.all { it.isFocusable })
+        assertTrue("stills have a click action", hero.isClickable && gallery.all { it.isClickable })
+        assertTrue(
+            "Down from the top panel scroller lands on the first still",
+            scroller.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN))
+        )
+        assertEquals("first still receives focus", hero, layer.findFocus())
+
+        assertTrue("clicking the still opens the fullscreen viewer", hero.performClick())
+        val viewer = descendants(layer).firstOrNull {
+            it.tag == "kbstream.panelStillViewer"
+        }
+        assertTrue("the fullscreen still viewer is shown", viewer != null)
+        assertTrue(
+            "Back closes the fullscreen still viewer",
+            viewer!!.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
+        )
+        assertTrue(
+            "the fullscreen still viewer closes",
+            descendants(layer).none { it.tag == "kbstream.panelStillViewer" }
+        )
+        assertEquals("closing returns focus to the still", hero, layer.findFocus())
     }
 
     @Test

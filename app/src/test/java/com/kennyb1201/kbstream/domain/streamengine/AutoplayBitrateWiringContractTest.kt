@@ -171,8 +171,13 @@ class AutoplayBitrateWiringContractTest {
         assertFalse(
             "no second size parser, and no resolution label read as a bitrate",
             bitrate.contains("videoSize") ||
-                bitrate.contains("Regex(") ||
-                bitrate.contains("resolutionRank")
+                bitrate.contains("resolutionRank") ||
+                bitrate.contains("SIZE_IN_TEXT")
+        )
+        assertTrue(
+            "only the debrid completion marker may use a regex",
+            bitrate.contains("private val COMPLETION_TAG = Regex(") &&
+                Regex("\\bRegex\\(").findAll(bitrate).count() == 1
         )
     }
 

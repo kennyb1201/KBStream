@@ -544,8 +544,7 @@ internal fun SectionsBrowseMobile(
                     Column {
                         BrowseRailTitle(
                             title = localizedRailTitle(section.title),
-                            loadingMore = pagingState.isLoadingMore,
-                            onSeeAll = { expandedRailTitle = section.title }
+                            loadingMore = pagingState.isLoadingMore
                         )
 
                         LazyRow(
@@ -661,7 +660,7 @@ internal fun SectionsBrowseMobile(
         }
         }
 
-        // Full-screen grid for one rail's SEE ALL action.
+        // Full-screen grid for one rail, opened from the long-press menu.
         sections.firstOrNull { it.title == expandedRailTitle }?.let { section ->
             val railIndex = sections.indexOf(section)
             val pagingState = paging(section.title)
@@ -842,6 +841,21 @@ internal fun SectionsBrowseMobile(
                 if (mediaType == "series") R.string.media_type_series
                 else R.string.media_type_movie
             )
+            val openInGridAction =
+                if (expandedRailTitle == null) {
+                    target.railKey?.let { railKey ->
+                        PosterContextAction(
+                            menuId = PosterMenuActionId.OPEN_IN_GRID,
+                            label = stringResource(R.string.library_open_in_grid),
+                            description = stringResource(R.string.library_browse_this_whole_list_as_a_poster)
+                        ) {
+                            menu = null
+                            expandedRailTitle = railKey
+                        }
+                    }
+                } else {
+                    null
+                }
             PosterContextMenu(
                 title = selected.item.title ?: selected.item.name ?: "",
                 subtitle = selectedYear?.let { year -> "$year · $selectedTypeLabel" },
@@ -867,7 +881,8 @@ internal fun SectionsBrowseMobile(
                     year = (selected.item.releaseDate ?: selected.item.firstAirDate)
                         ?.take(4)?.toIntOrNull()
                 ),
-                actions = listOf(
+                actions = listOfNotNull(
+                    openInGridAction,
                     PosterContextAction(
                         menuId = PosterMenuActionId.GO_TO_DETAILS,
                         label = stringResource(R.string.action_go_to_details),
@@ -1013,7 +1028,7 @@ private fun BrowseHeaderPanel(
  * flight - the phone's stand-in for the TV pendant that hangs off the rail.
  */
 @Composable
-private fun BrowseRailTitle(title: String, loadingMore: Boolean, onSeeAll: () -> Unit) {
+private fun BrowseRailTitle(title: String, loadingMore: Boolean) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1041,7 +1056,6 @@ private fun BrowseRailTitle(title: String, loadingMore: Boolean, onSeeAll: () ->
                 maxLines = 1
             )
         }
-        KBButton(label = stringResource(R.string.home_see_all), onClick = onSeeAll)
     }
 }
 

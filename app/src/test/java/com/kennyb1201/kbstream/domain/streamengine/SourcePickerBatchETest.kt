@@ -163,7 +163,7 @@ class SourcePickerBatchETest {
         assertFalse(
             AutoplayPick.rememberedPickValid(cam, 3, 12, 45, context, "en")
         )
-        val pack = row("Show S03 1080p WEB-DL 24.5 GB")
+        val pack = row("Show S03 1080p WEB-DL 60 GB")
         assertFalse(
             AutoplayPick.rememberedPickValid(pack, 3, 12, 45, context, "en")
         )

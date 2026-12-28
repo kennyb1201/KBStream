@@ -74,7 +74,6 @@ import com.kennyb1201.kbstream.ui.components.kbHeading
 import com.kennyb1201.kbstream.ui.components.posterCardLabel
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.KBSkeletonRailStack
-import com.kennyb1201.kbstream.ui.components.KBButton
 import com.kennyb1201.kbstream.ui.components.RailRow
 import com.kennyb1201.kbstream.ui.components.posterEdgeShape
 import com.kennyb1201.kbstream.ui.components.KB_STATUS_ICON_EMPTY
@@ -735,10 +734,6 @@ fun TagScreen(
                         resolvedIds = resolvedIds,
                         onNavigateDetail = onNavigateDetail,
                         onLoadMore = { viewModel.loadMoreSection(section.title) },
-                        onSeeAll = { requester ->
-                            seeAllSectionTitle = section.title
-                            seeAllReturnRequester = requester
-                        },
                         hasMore = pagingState.hasMore,
                         isLoadingMore = pagingState.isLoadingMore,
                         loadFailed = pagingState.loadFailed,
@@ -898,6 +893,20 @@ fun TagScreen(
                 )
             }
 
+            val openInGridAction =
+                menuReturnTarget?.railKey?.let { railKey ->
+                    PosterContextAction(
+                        menuId = PosterMenuActionId.OPEN_IN_GRID,
+                        label = stringResource(R.string.library_open_in_grid),
+                        description = stringResource(R.string.library_browse_this_whole_list_as_a_poster)
+                    ) {
+                        menuItem = null
+                        menuReturnTarget = null
+                        seeAllSectionTitle = railKey
+                        seeAllReturnRequester = lastRailFocusRequester
+                    }
+                }
+
             PosterContextMenu(
                 title = studioItem.item.title
                     ?: studioItem.item.name
@@ -944,7 +953,8 @@ fun TagScreen(
                         ]
                     )
                 ),
-                actions = listOf(
+                actions = listOfNotNull(
+                    openInGridAction,
                     PosterContextAction(
                         menuId = PosterMenuActionId.GO_TO_DETAILS,
                         label = stringResource(R.string.action_go_to_details),
@@ -1220,7 +1230,6 @@ private fun TagRailRow(
     resolvedIds: Map<String, String>,
     onNavigateDetail: (String, String) -> Unit,
     onLoadMore: () -> Unit,
-    onSeeAll: (FocusRequester) -> Unit,
     hasMore: Boolean,
     isLoadingMore: Boolean,
     loadFailed: Boolean,
@@ -1244,7 +1253,6 @@ private fun TagRailRow(
     onOpenPosterMenu: (StudioItem, FocusRequester, cardKey: String, index: Int) -> Unit
 ) {
     val rowState = remember(scrollKey) { LazyListState() }
-    val seeAllRequester = remember { FocusRequester() }
 
     // Every card's own requester is hoisted to the page (see
     // railCardFocusRequesters) so a hide/mark can arm a successor.
@@ -1297,11 +1305,6 @@ private fun TagRailRow(
                 modifier = Modifier
                     .weight(1f)
                     .kbHeading()
-            )
-            KBButton(
-                label = stringResource(R.string.home_see_all),
-                modifier = Modifier.focusRequester(seeAllRequester),
-                onClick = { onSeeAll(seeAllRequester) }
             )
         }
 

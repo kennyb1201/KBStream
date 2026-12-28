@@ -179,7 +179,8 @@ class OverlayBadgeWiringContractTest {
         assertTrue(
             "the Exo engine must read the shared parser, not its own copy",
             flat(native).contains(
-                "val parsedSources = parseSourcesJson(intent.playerPayload(this, \"sources_json\"))"
+                "val parsedSources = parseSourcesJson( intent.playerPayload(this, \"sources_json\"), " +
+                    "intent.playerPayload(this, \"source_addons\") )"
             )
         )
         assertFalse(

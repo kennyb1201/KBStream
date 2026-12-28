@@ -29,7 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
-import com.kennyb1201.kbstream.ui.components.KBButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -752,10 +751,6 @@ fun DecadeScreen(
                         resolvedIds = resolvedIds,
                         onNavigateDetail = onNavigateDetail,
                         onLoadMore = { viewModel.loadMoreSection(section.title) },
-                        onSeeAll = { requester ->
-                            seeAllSectionTitle = section.title
-                            seeAllReturnRequester = requester
-                        },
                         hasMore = pagingState.hasMore,
                         isLoadingMore = pagingState.isLoadingMore,
                         loadFailed = pagingState.loadFailed,
@@ -915,6 +910,20 @@ fun DecadeScreen(
                 )
             }
 
+            val openInGridAction =
+                menuReturnTarget?.railKey?.let { railKey ->
+                    PosterContextAction(
+                        menuId = PosterMenuActionId.OPEN_IN_GRID,
+                        label = stringResource(R.string.library_open_in_grid),
+                        description = stringResource(R.string.library_browse_this_whole_list_as_a_poster)
+                    ) {
+                        menuItem = null
+                        menuReturnTarget = null
+                        seeAllSectionTitle = railKey
+                        seeAllReturnRequester = lastRailFocusRequester
+                    }
+                }
+
             PosterContextMenu(
                 title = studioItem.item.title
                     ?: studioItem.item.name
@@ -961,7 +970,8 @@ fun DecadeScreen(
                         ]
                     )
                 ),
-                actions = listOf(
+                actions = listOfNotNull(
+                    openInGridAction,
                     PosterContextAction(
                         menuId = PosterMenuActionId.GO_TO_DETAILS,
                         label = stringResource(R.string.action_go_to_details),
@@ -1178,7 +1188,6 @@ private fun DecadeRailRow(
     resolvedIds: Map<String, String>,
     onNavigateDetail: (String, String) -> Unit,
     onLoadMore: () -> Unit,
-    onSeeAll: (FocusRequester) -> Unit,
     hasMore: Boolean,
     isLoadingMore: Boolean,
     loadFailed: Boolean,
@@ -1202,7 +1211,6 @@ private fun DecadeRailRow(
     onOpenPosterMenu: (StudioItem, FocusRequester, cardKey: String, index: Int) -> Unit
 ) {
     val rowState = remember(scrollKey) { LazyListState() }
-    val seeAllRequester = remember { FocusRequester() }
 
     // Every card's own requester is hoisted to the page so a hide/mark can arm
     // a successor before removal.
@@ -1255,11 +1263,6 @@ private fun DecadeRailRow(
                 modifier = Modifier
                     .weight(1f)
                     .kbHeading()
-            )
-            KBButton(
-                label = stringResource(R.string.home_see_all),
-                modifier = Modifier.focusRequester(seeAllRequester),
-                onClick = { onSeeAll(seeAllRequester) }
             )
         }
 

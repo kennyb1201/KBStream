@@ -212,9 +212,9 @@ class UiUniformityBatchDContractTest {
                 .contains("text = fallbackTitle, color = KBTextHi, style = MaterialTheme.typography.titleSmall,")
         )
         assertEquals(
-            "Home's Up-Next cards and the TV see-all stop agree on the title slot, " +
+            "Home's Up-Next and Continue Watching cards agree on the title slot, " +
                 "where the upcoming card wrote 12sp and its sibling 14sp",
-            3,
+            2,
             count(source("ui/home/HomeScreen.kt"), "style = MaterialTheme.typography.titleSmall,")
         )
         assertTrue(
