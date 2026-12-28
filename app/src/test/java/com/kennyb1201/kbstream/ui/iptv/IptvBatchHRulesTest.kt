@@ -5,6 +5,8 @@ import com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate
 import com.kennyb1201.kbstream.data.iptv.M3uParser
 import com.kennyb1201.kbstream.data.iptv.PlaylistDiagSource
 import com.kennyb1201.kbstream.data.iptv.PlaylistDiagnostics
+import com.kennyb1201.kbstream.data.iptv.claimPreview
+import com.kennyb1201.kbstream.data.iptv.claimTune
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull

@@ -105,7 +105,7 @@ class IptvBatchFRulesTest {
     }
 
     @Test
-    fun `logo rules are shared: initials, EPG fallback, relative URL resolution`() {
+    fun `logo rules are shared with initials, EPG fallback and relative URL resolution`() {
         assertEquals("CN", ChannelLogos.initials("CNN"))
         assertEquals("BN", ChannelLogos.initials("BBC News"))
         assertEquals("SS", ChannelLogos.initials("Sky Sports F1"))

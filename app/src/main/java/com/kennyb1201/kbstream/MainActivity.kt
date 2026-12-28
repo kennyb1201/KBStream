@@ -6109,9 +6109,9 @@ fun AppRoot(
                             showPillToast(
                                 context,
                                 if (kidsMaxAge != null) {
-                                    context.getString(R.string.streams_kids_link_blocked)
+                                    kbResources.getString(R.string.streams_kids_link_blocked)
                                 } else {
-                                    context.getString(R.string.streams_no_app_can_open)
+                                    kbResources.getString(R.string.streams_no_app_can_open)
                                 }
                             )
                             return@streamPick
@@ -6125,7 +6125,7 @@ fun AppRoot(
                             // Nothing on the box can open it: say so rather than
                             // swallow the press, the same rule the picker's own
                             // no-source answers follow.
-                            showPillToast(context, context.getString(R.string.streams_no_app_can_open))
+                            showPillToast(context, kbResources.getString(R.string.streams_no_app_can_open))
                         }
                         return@streamPick
                     }
@@ -6142,9 +6142,9 @@ fun AppRoot(
                         showPillToast(
                             context,
                             if (kidsMaxAge != null) {
-                                context.getString(R.string.streams_kids_link_blocked)
+                                kbResources.getString(R.string.streams_kids_link_blocked)
                             } else {
-                                context.getString(R.string.streams_no_app_can_open)
+                                kbResources.getString(R.string.streams_no_app_can_open)
                             }
                         )
                         return@streamPick
@@ -6256,7 +6256,7 @@ fun AppRoot(
                         // with a named message instead of doing nothing.
                         showPillToast(
                             context,
-                            context.getString(R.string.download_reason_no_source)
+                            kbResources.getString(R.string.download_reason_no_source)
                         )
                     }
                 },

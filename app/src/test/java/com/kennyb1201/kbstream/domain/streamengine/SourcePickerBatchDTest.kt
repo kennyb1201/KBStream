@@ -12,6 +12,7 @@ import com.kennyb1201.kbstream.data.debrid.TorBoxCachedFile
 import com.kennyb1201.kbstream.data.debrid.TorBoxCachedOnly
 import com.kennyb1201.kbstream.data.debrid.TorBoxClient
 import com.kennyb1201.kbstream.data.debrid.TorBoxCloudPicker
+import com.kennyb1201.kbstream.ui.streams.CachedOnlyVisible
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
