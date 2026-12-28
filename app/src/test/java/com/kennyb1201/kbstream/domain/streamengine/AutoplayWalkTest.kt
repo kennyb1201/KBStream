@@ -248,7 +248,7 @@ class AutoplayWalkTest {
             canRace = { _, _ -> error("a url rival must not be raced") },
             onRace = { error("no race was allowed") }
         )
-        assertSame("only the hash was resolved", listOf(hashRow), tried)
+        assertEquals("only the hash was resolved", listOf(hashRow), tried)
         assertSame("the url row behind it is the answer", free, start?.stream)
         assertFalse(start!!.resolved)
     }

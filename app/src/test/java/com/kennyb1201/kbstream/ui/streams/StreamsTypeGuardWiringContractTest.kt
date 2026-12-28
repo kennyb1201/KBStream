@@ -117,11 +117,11 @@ class StreamsTypeGuardWiringContractTest {
             )
             assertTrue(
                 "$path must name the saved numbering in the empty state",
-                source.contains("show's saved episode numbering is wrong")
+                source.contains("R.string.streams_empty_mismatch_numbering")
             )
             assertTrue(
                 "$path must count what the type guard hid",
-                source.contains("source(s) were hidden because they did not")
+                source.contains("R.plurals.streams_hidden_type_guard")
             )
         }
     }

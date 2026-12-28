@@ -139,20 +139,20 @@ class FailureNotEmptinessContractTest {
         val registry = source("com/kennyb1201/kbstream/data/iptv/LiveChannelZapRegistry.kt")
         assertTrue(
             "the chno list is built once when the group is published",
-            registry.contains("channelNumbers = group.channels.map { it.chno }")
+            registry.contains("numberChannelsNumbers = numberChannels.map { it.chno }")
         )
         assertTrue(
             "and the typed-number lookup reads it, so a committed number is a read " +
                 "rather than another full-lineup map on the main thread",
-            registry.contains("ChannelNumberEntry.target(channelNumbers, entry)")
+            registry.contains("ChannelNumberEntry.target(numberChannelsNumbers, entry)")
         )
         assertFalse(
             "the per-call mapping is what this replaced",
-            registry.contains("ChannelNumberEntry.target(channels.map { it.chno }, entry)")
+            registry.contains("ChannelNumberEntry.target(numberChannels.map { it.chno }, entry)")
         )
         assertTrue(
             "every place that empties the lineup empties the numbers with it",
-            registry.split("channelNumbers = emptyList()").size > 2
+            registry.split("numberChannelsNumbers = emptyList()").size > 2
         )
     }
 

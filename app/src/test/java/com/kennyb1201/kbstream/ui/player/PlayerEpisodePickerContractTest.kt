@@ -168,7 +168,7 @@ class PlayerEpisodePickerContractTest {
             "F2: a watched episode carries the checkmark, and an unaired one the " +
                 "UNAVAILABLE chip",
             rows.contains("watched = watched.contains(episode.episodeNumber)") &&
-                adapter.contains("\"\\u2713 ${'$'}{item.label}\"") &&
+                adapter.contains("\"\\u2713 ${'$'}{bidiIsolate(item.label)}\"") &&
                 adapter.contains("internal const val UNAVAILABLE_LABEL = \"UNAVAILABLE\"")
         )
     }

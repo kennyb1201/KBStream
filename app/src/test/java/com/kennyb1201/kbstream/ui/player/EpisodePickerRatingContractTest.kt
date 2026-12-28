@@ -109,7 +109,7 @@ class EpisodePickerRatingContractTest {
         assertTrue(
             "and the rating chip leaves the gap the badge chips use, so it reads " +
                 "as the row's own chip beside them",
-            chips.contains("if (row.childCount > 0) marginStart = (BADGE_CHIP_GAP_DP * density).toInt()")
+            chips.contains("if (line.childCount > 0) marginStart = (BADGE_CHIP_GAP_DP * density).toInt()")
         )
         assertTrue(
             "the UNAVAILABLE chip still appends to that same row",

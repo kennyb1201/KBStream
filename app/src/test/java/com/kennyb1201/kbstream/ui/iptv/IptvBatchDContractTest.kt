@@ -213,7 +213,7 @@ class IptvBatchDContractTest {
                 src.contains("IptvGroupOrderSync.STATE_KEY, \"group_order\""))
         }
         assertTrue(payload.contains("IptvGroupOrderSync.readState(guidePrefs)"))
-        assertTrue(payload.contains("IptvGroupOrderSync.newestAt"))
+        assertTrue(payload.contains("IptvGroupOrderSync.readState(guidePrefs).newestAt"))
         val apply = payload.substringAfter("private fun applyIptv(")
             .substringBefore("private fun applyWatchedOverrides(")
         val mergeAt = apply.indexOf("IptvGroupOrderSync.merge(localOrderState, remoteOrderState)")

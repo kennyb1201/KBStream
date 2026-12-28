@@ -3495,9 +3495,9 @@
     <string name="guide_override_clear_all_title">すべてのチャンネル上書きを消去しますか？</string>
     <string name="guide_override_clear_all_body">このプロファイルの全チャンネルをプレイリストの名前、番号、ロゴ、順序に戻しますか？</string>
     <string name="settings_guide_refresh_metered">従量制ネットワークでのガイド更新</string>
-    <string name="settings_guide_refresh_metered_desc">従量制の接続でプレイリストとガイドのダウンロードを許可します。オフの場合は Wi-Fi を待ちます。</string>
+    <string name="settings_guide_refresh_metered_desc">従量制の接続でも Wi-Fi を待たずにプレイリストとガイドをダウンロードできるようにします。</string>
     <string name="settings_app_update_metered">従量制ネットワークでのアプリ更新</string>
-    <string name="settings_app_update_metered_desc">従量制の接続でアプリ更新のダウンロードを許可します。オフの場合は Wi-Fi を待ちます。</string>
+    <string name="settings_app_update_metered_desc">従量制の接続でも Wi-Fi を待たずにアプリを更新できるようにします。</string>
     <!-- SourcePicker Batch H: shared picker copy, en/es/de/ja same commit. -->
     <plurals name="streams_sources_found">
         <item quantity="other">%1$s 件のソースが見つかりました</item>

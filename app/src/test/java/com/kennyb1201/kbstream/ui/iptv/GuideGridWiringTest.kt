@@ -141,7 +141,7 @@ class GuideGridWiringTest {
             "group membership is folded in one remembered pass, not by filtering " +
                 "the whole lineup per sidebar row",
             screen.contains(
-                "val channelsByGroup = remember(unhiddenChannels, favorites, recentChannelKeys)"
+                "val channelsByGroup = remember(unhiddenChannels, favorites, recentChannelKeys, favoriteOrder)"
             ) && screen.contains("val groupCounts = remember(channelsByGroup)")
         )
         assertTrue(

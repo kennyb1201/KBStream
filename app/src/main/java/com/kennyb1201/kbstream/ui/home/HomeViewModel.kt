@@ -2498,8 +2498,13 @@ class HomeViewModel @Inject constructor(
         // may never come.
         lastWarmedHero = item
 
-        // NOTHING is cleared here any more (spec 2026-11-16, scrolling round
-        // three F1).
+        // A new resolve invalidates the previous card's settle marker at once.
+        // The held-over fields stay for a flash-free switch, but no panel may
+        // gate them as this card's answer while this resolve is in flight.
+        _heroSettledKey.value = null
+
+        // No resolved hero value is cleared here any more (spec 2026-11-16,
+        // scrolling round three F1); only the settle marker above is reset.
         //
         // This used to null `_heroMeta` / `_heroTmdbDetail` /
         // `_heroTrailerKey` synchronously, before the 150 ms dwell - three
@@ -2728,9 +2733,51 @@ class HomeViewModel @Inject constructor(
                     // refines the same fields in place afterwards, exactly as the
                     // text already does.
                     val readyLegs = java.util.concurrent.atomic.AtomicInteger(0)
+                    val earlyArtForSettle =
+                        java.util.concurrent.atomic.AtomicReference<HeroArtwork?>(null)
+                    val earlyDetailForSettle =
+                        java.util.concurrent.atomic.AtomicReference<TmdbDetail?>(null)
                     fun markHeroLegReady() {
                         if (readyLegs.incrementAndGet() != 2) return
+                        val earlyArt = earlyArtForSettle.get()
+                        val earlyDetail = earlyDetailForSettle.get()
+                        val earlyBackdropPicture = sequenceOf(
+                            earlyArt?.backdropUrl,
+                            earlyDetail?.backdropPath
+                                ?.takeIf { it.isNotBlank() }
+                                ?.let { TmdbRepository.BACKDROP_BASE + it },
+                            item.background
+                        ).firstOrNull { !it.isNullOrBlank() }
+                        val earlyBackdrop = heroFirstBackdrop(
+                            warm = earlyArt?.backdropUrl ?: warmArt?.backdropUrl,
+                            artworkCache = cachedArt?.backdropUrl,
+                            detailBackdrop = earlyDetail?.backdropPath
+                                ?.takeIf { it.isNotBlank() }
+                                ?.let { TmdbRepository.BACKDROP_BASE + it },
+                            cardBackground = item.background
+                        ) ?: earlyDetail?.alternatePosterPath()
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { tmdbImage(it, "w780") }
+                            ?: item.poster?.takeIf { it.isNotBlank() }
+                        val earlyLogo = heroFirstLogo(
+                            earlyArt?.logoUrl,
+                            heroFirstLogo(warmArt?.logoUrl, cachedArt?.logoUrl)
+                        )
                         heroRequestGuard.publish(request, switchKey) {
+                            _heroMeta.value = buildHeroMeta(
+                                item = item,
+                                requestedId = requestedId,
+                                requestedType = requestedType,
+                                addonMeta = null,
+                                tmdb = earlyDetail,
+                                backdrop = earlyBackdrop,
+                                logo = earlyLogo
+                            )
+                            _heroBackdropUrl.value = earlyBackdrop
+                            _heroBackdropPicture.value = earlyBackdropPicture
+                            _heroLogoUrl.value = earlyLogo
+                            _heroTmdbDetail.value = earlyDetail
+                            _heroTrailerKey.value = heroTrailerKeyOf(earlyDetail)
                             _heroSettledKey.value = "$requestedId:$requestedType"
                         }
                     }
@@ -2776,6 +2823,7 @@ class HomeViewModel @Inject constructor(
                                 )
                             )
                         }
+                        earlyArtForSettle.set(earlyArt)
                         // A title with no backdrop is an answer too: the hero has
                         // nothing to wait for, so the marker must not wait either.
                         markHeroLegReady()
@@ -2837,6 +2885,7 @@ class HomeViewModel @Inject constructor(
                                 logo = null
                             )
                         }
+                        earlyDetailForSettle.set(earlyDetail)
                         // Text is the marker's other leg (see markHeroLegReady).
                         markHeroLegReady()
                     }

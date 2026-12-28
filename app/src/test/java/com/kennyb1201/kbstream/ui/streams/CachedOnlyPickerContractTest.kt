@@ -131,8 +131,8 @@ class CachedOnlyPickerContractTest {
         assertTrue(
             "and the helper keeps the raw rows, which is what makes the toggle a " +
                 "re-publish instead of a re-fetch",
-            model.contains("unfilteredStreams = streams") &&
-                model.contains("unfilteredAddons = addons") &&
+            model.contains("unfilteredStreams = cappedStreams") &&
+                model.contains("unfilteredAddons = cappedAddons") &&
                 model.contains("unfilteredGroups = groups")
         )
     }
@@ -143,7 +143,7 @@ class CachedOnlyPickerContractTest {
             "a filtered row shifted a name onto the next add-on's source, and the " +
                 "player then blamed the wrong add-on for a dead link",
             source(VIEW_MODEL).contains(
-                "CachedOnlyVisible.alongside(addons, streams.size, kept)"
+                "CachedOnlyVisible.alongside(cappedAddons, cappedStreams.size, kept)"
             )
         )
     }

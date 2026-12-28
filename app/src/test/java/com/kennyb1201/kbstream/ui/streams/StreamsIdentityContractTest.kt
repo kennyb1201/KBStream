@@ -60,7 +60,8 @@ class StreamsIdentityContractTest {
                 "heading the TorBox cloud match reads included",
             Regex(
                 "noteRequest\\(\\s*contentType,\\s*streamId,\\s*runtimeMinutes,\\s*bingeGroup," +
-                    "\\s*bingeAddonName,\\s*displayTitle,\\s*tmdbId,\\s*seasonCount\\s*\\)"
+                    "\\s*bingeAddonName,\\s*displayTitle,\\s*tmdbId,\\s*seasonCount," +
+                    "\\s*displayYear\\s*\\)"
             ).containsMatchIn(load)
         )
         assertEquals(

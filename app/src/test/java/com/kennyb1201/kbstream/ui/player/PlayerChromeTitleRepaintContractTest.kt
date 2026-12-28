@@ -109,7 +109,7 @@ class PlayerChromeTitleRepaintContractTest {
             "and it is Coil's builder-block form, not a pre-built request: the " +
                 "player issues during setup, before its views are attached " +
                 "(spec 2026-11-24 round 3, F2)",
-            logoArt.contains("load(url) {") && logoArt.contains("logoArt()")
+            logoArt.contains("load(safeUrl) {") && logoArt.contains("logoArt()")
         )
         assertTrue(
             "the reason is Coil's own error class, never its message or the URL",

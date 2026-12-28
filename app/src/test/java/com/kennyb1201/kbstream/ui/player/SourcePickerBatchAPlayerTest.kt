@@ -3,7 +3,6 @@ package com.kennyb1201.kbstream.ui.player
 import com.kennyb1201.kbstream.data.addon.StreamBehaviorHints
 import com.kennyb1201.kbstream.data.addon.StreamDrm
 import com.kennyb1201.kbstream.data.addon.StreamProxyHeaders
-import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -38,7 +37,7 @@ class SourcePickerBatchAPlayerTest {
         for (drop in rows.indices) {
             val keptRows = rows.filterIndexed { index, _ -> index != drop }
             val keptNames = expected.filterIndexed { index, _ -> index != drop }
-            val parsed = parseSourcesJson(JSONArray(keptRows).toString())
+            val parsed = parseSourcesJson("[" + keptRows.joinToString(",") + "]")
             assertEquals(keptRows.size, parsed.size)
             assertEquals(keptNames, addonsFor(parsed))
             assertEquals(keptNames, parsed.map { it.addonName })

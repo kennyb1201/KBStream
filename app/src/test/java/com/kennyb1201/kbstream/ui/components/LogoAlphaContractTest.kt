@@ -508,7 +508,7 @@ class LogoAlphaContractTest {
             .substringBefore("/** One token for a Coil failure")
         assertTrue(
             "loadLogo must apply logoArt() inside Coil's builder block",
-            body.contains("load(url) {") && body.contains("logoArt()")
+            body.contains("load(safeUrl) {") && body.contains("logoArt()")
         )
         assertFalse(
             "and it must never hand Coil a pre-built request again",

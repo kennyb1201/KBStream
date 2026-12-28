@@ -101,7 +101,7 @@ class StreamBadgeAnrContractTest {
         )
         assertTrue(
             "and hand it to the block the diagnostics report prints",
-            flat(viewModel).contains("notes = listOfNotNull(typeGuardLine, schemeLine, badgesLine)")
+            flat(viewModel).contains("notes = listOfNotNull(typeGuardLine, rankerDropLine, schemeLine, badgesLine)")
         )
         assertTrue(
             "the line's own fields are the ones the field check reads",

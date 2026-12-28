@@ -204,7 +204,7 @@ class WarmCoverageWiringContractTest {
         )
         assertTrue(
             "and it warms the logo the row actually shows, EPG icon included",
-            warm.contains("row.channel.logoUrl ?: row.epgChannel?.iconUrl")
+            warm.contains("ChannelLogos.bestLogoUrl(row.channel.logoUrl, row.epgChannel?.iconUrl)")
         )
     }
 

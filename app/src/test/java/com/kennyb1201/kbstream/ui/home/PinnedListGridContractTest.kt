@@ -213,8 +213,9 @@ class PinnedListGridContractTest {
             tvHome.contains("posterMenu = PosterMenuTarget(meta)")
         )
         assertTrue(
-            "TV pinned rails carry the same see-all stop into the grid door",
-            tvHome.contains("onSeeAll = { onOpenPinnedListGrid(rail) }")
+            "TV pinned rails keep the grid door only on the long-press menu",
+            !tvHome.contains("HomeSeeAllStop(") &&
+                !tvHome.contains("onSeeAll = { onOpenPinnedListGrid(rail) }")
         )
     }
 

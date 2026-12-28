@@ -183,7 +183,7 @@ class EpisodePickerLayoutContractTest {
         assertTrue("then NOW PLAYING", nowPlaying < unavailable)
         assertTrue(
             "each appends with the row's own gap, so a combination never runs together",
-            adapter.contains("if (row.childCount > 0) marginStart = (BADGE_CHIP_GAP_DP * density).toInt()")
+            adapter.contains("if (line.childCount > 0) marginStart = (BADGE_CHIP_GAP_DP * density).toInt()")
         )
         assertTrue(
             "and a row with no chips draws no badges row",

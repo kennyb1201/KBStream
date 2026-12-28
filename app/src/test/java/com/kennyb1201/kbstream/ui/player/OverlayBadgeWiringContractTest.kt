@@ -159,9 +159,13 @@ class OverlayBadgeWiringContractTest {
             resolve.contains("The filename is kept too (spec 2026-12-14, F3)")
         )
         val launch = read("MainActivity.kt")
+        val extras = read("ui/player/PlayerSourceExtras.kt")
         assertTrue(
             "the launch payload must carry it",
-            flat(launch).contains("stream.behaviorHints?.filename ?.takeIf { it.isNotBlank() } ?.let { put(\"filename\", it) }")
+            flat(launch).contains("sourcesJsonForLaunch(") &&
+                flat(extras).contains(
+                    "stream.behaviorHints?.filename ?.takeIf { it.isNotBlank() } ?.let { put(\"filename\", it) }"
+                )
         )
         assertTrue(
             "and the shared player parse must read it back",

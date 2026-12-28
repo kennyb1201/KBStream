@@ -2545,7 +2545,8 @@ private fun GameDetailSheetMobile(
         KBDialogPanel(
             title = stringResource(R.string.sports_matchup),
             subtitle = SportsDetailRules.matchupTitle(game),
-            modifier = Modifier.fillMaxHeight(0.92f)
+            modifier = Modifier.fillMaxHeight(0.92f),
+            fillHeight = true
         ) {
             DetailHeaderMobile(game = game)
 
@@ -2939,7 +2940,8 @@ private fun TournamentDetailSheetMobile(
         KBDialogPanel(
             title = stringResource(R.string.sports_tournament),
             subtitle = event.name.ifBlank { event.league },
-            modifier = Modifier.fillMaxHeight(0.92f)
+            modifier = Modifier.fillMaxHeight(0.92f),
+            fillHeight = true
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),

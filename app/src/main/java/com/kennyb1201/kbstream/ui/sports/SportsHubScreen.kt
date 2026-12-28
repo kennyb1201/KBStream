@@ -5565,6 +5565,12 @@ private fun ColumnScope.SheetScrollBody(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            // The same slack at the top as at the bottom: a backup pill near
+            // the start of the body cannot scroll above offset 0, so without
+            // this room its top border and focus glow are cut flat by the
+            // scroll clip when the viewer scrolls back up to it. The hub's
+            // card lists keep the same leading room (see HubList/HubGrid).
+            Spacer(modifier = Modifier.height(KBFocusRowInset))
             content()
             Spacer(modifier = Modifier.height(KBFocusRowInset))
         }

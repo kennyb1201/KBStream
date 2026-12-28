@@ -63,7 +63,6 @@ import com.kennyb1201.kbstream.data.debrid.TorBoxCloudPicker
 import com.kennyb1201.kbstream.data.debrid.TorBoxInstantRules
 import com.kennyb1201.kbstream.data.debrid.TorBoxResolve
 import com.kennyb1201.kbstream.data.player.PlayedLinkCache
-import com.kennyb1201.kbstream.data.player.episodeMatchContext
 import com.kennyb1201.kbstream.data.player.SourcePickMemory
 import com.kennyb1201.kbstream.data.images.ImageOverrides
 import com.kennyb1201.kbstream.data.download.DownloadGate
@@ -77,7 +76,6 @@ import com.kennyb1201.kbstream.data.reporting.StreamRankReport
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.streamNavigationKey
 import com.kennyb1201.kbstream.data.player.BingeGroupMemory
-import com.kennyb1201.kbstream.domain.streamengine.AutoPlayQuality
 import com.kennyb1201.kbstream.domain.streamengine.AutoplayPick
 import com.kennyb1201.kbstream.domain.streamengine.AutoplayWalk
 import com.kennyb1201.kbstream.domain.streamengine.CachedInstantPromotion
@@ -105,14 +103,12 @@ import com.kennyb1201.kbstream.ui.streams.pickerCount
 import com.kennyb1201.kbstream.ui.streams.pickerDeclaredLabel
 import com.kennyb1201.kbstream.ui.streams.pickerLanguageName
 import com.kennyb1201.kbstream.ui.streams.pickerLocalizedContext
-import com.kennyb1201.kbstream.ui.streams.pickerPaddedNumber
 import com.kennyb1201.kbstream.ui.streams.SourcePickerDerived
 import com.kennyb1201.kbstream.ui.streams.SourcePickerFilterState
 import com.kennyb1201.kbstream.ui.streams.SourcePickerFilters
 import com.kennyb1201.kbstream.ui.streams.SourcePickerFocusRules
 import com.kennyb1201.kbstream.ui.streams.SourcePickerReturnMemory
 import com.kennyb1201.kbstream.ui.streams.SourceRowMenuActions
-import com.kennyb1201.kbstream.ui.streams.SourceRowMenuRecord
 import com.kennyb1201.kbstream.ui.streams.SourceRowMenuRules
 import com.kennyb1201.kbstream.ui.streams.StreamItemKeys
 import com.kennyb1201.kbstream.ui.streams.StreamsViewModel
@@ -555,7 +551,7 @@ fun StreamsScreenMobile(
         val preferredLanguage = remember(context) {
             com.kennyb1201.kbstream.data.settings.AppLanguage.preferredContentLanguage(context)
         }
-        val cachedOnlySetting = remember(context, loadedKey) {
+        val cachedOnlySetting = remember(context, loadedKey, syncedRevision) {
             AppPreferences.getTorboxCachedOnly(context)
         }
         val tabStreams =
@@ -1627,7 +1623,7 @@ private fun MobileStreamFilterBar(
                 }
             )
             MobileFilterChip(
-                label = "$languageLabel: $languageValue",
+                label = languageLabel + ": " + languageValue,
                 selected = state.language != PickerLanguageFilter.ALL,
                 onClick = {
                     val values = PickerLanguageFilter.values()
@@ -1641,7 +1637,7 @@ private fun MobileStreamFilterBar(
                 onClick = { onStateChange(state.copy(cachedOnly = !state.cachedOnly)) }
             )
             MobileFilterChip(
-                label = "$sizeLabel: $sizeValue",
+                label = sizeLabel + ": " + sizeValue,
                 selected = state.size != PickerSizeFilter.ALL,
                 onClick = {
                     val values = PickerSizeFilter.values()
@@ -1650,7 +1646,7 @@ private fun MobileStreamFilterBar(
                 }
             )
             MobileFilterChip(
-                label = "$sortPrefix$sortValue",
+                label = sortPrefix + sortValue,
                 selected = state.sort != PickerSortFilter.RANKED,
                 onClick = {
                     val values = PickerSortFilter.values()
@@ -1858,7 +1854,7 @@ private fun MobileStreamCard(
             }
             if (onLongClick != null) {
                 Text(
-                    text = "\u22EE",
+                    text = "⋮",
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.padding(top = 2.dp)

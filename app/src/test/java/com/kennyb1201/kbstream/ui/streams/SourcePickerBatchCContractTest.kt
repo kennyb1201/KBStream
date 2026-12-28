@@ -203,7 +203,7 @@ class SourcePickerBatchCContractTest {
         assertTrue(
             "blank press paints a named message",
             main.contains("R.string.download_reason_no_source") &&
-                main.contains("showPillToast( context, context.getString(R.string.download_reason_no_source)")
+                main.contains("showPillToast( context, kbResources.getString(R.string.download_reason_no_source)")
         )
         listOf(
             "com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt",

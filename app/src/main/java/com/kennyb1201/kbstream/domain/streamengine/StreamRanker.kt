@@ -1559,7 +1559,10 @@ object StreamRanker {
     private fun searchableText(stream: Stream): String =
         listOf(listingText(stream), filenameText(stream))
             .filter { it.isNotBlank() }
-            .joinToString(" ")
+            // Keep a field boundary between the listing and the URL filename:
+            // a filename word like "clip" must not turn an ending SAMPLE/CAM
+            // tag into a title phrase ("sample clip").
+            .joinToString(" | ")
             .lowercase()
 
     /**

@@ -70,7 +70,7 @@ class SpotlightLogoContractTest {
         val host = source(HOST)
         assertTrue("the host takes the settled logo", host.contains("settledLogoUrl: String? = null"))
         val panelCall = host.substringAfter("SpotlightPreviewPanel(\n            snapshot = panel")
-            .substringBefore("trailerKey = trailerKey")
+            .substringBefore("trailerKey = panelTrailerKey")
         assertTrue(
             "the same key check as the picture: never one title's logo under another's name",
             panelCall.contains("logoUrl = panel.heroTitleKey()") &&

@@ -101,6 +101,13 @@ internal class NavSeam(
 
     fun navigateTo(value: Screen) {
         generation += 1
+        // A player launched from a matchup sheet returns to the hub with that
+        // sheet's game/tournament id. That return must build the hub again even
+        // when the route already names the same id - the hub cleared its local
+        // sheet when playback started, so the one-shot reopen has to run again
+        // when the viewer backs out. Dropping equal routes left them on the
+        // bare hub instead of the matchup sheet with its links.
+        val returningFromPlayer = playerLaunch != null
         // Only the navigation being made right now can carry an intent: anything
         // else that happens between this call and the page's first frame means
         // the viewer has moved on, and a stale instruction must not survive to
@@ -136,6 +143,12 @@ internal class NavSeam(
         // new returnTo, a fresh one-shot) still navigates - only a press that
         // asks for what is already on screen is dropped, which is also what
         // keeps a screen that reflects its own state from navigating in a loop.
+        val reopenSportsSheet = returningFromPlayer && value is Screen.Sports &&
+            (value.detailGameId != null || value.detailTournamentId != null)
+        if (reopenSportsSheet) {
+            navigateNow(target)
+            return
+        }
         if (NavRoutes.screenOfEntry(current) == value) return
         navigateNow(target)
     }

@@ -3727,9 +3727,9 @@
     <string name="guide_override_clear_all_title">Clear all channel overrides?</string>
     <string name="guide_override_clear_all_body">Return every channel in this profile to its playlist name, number, logo and order?</string>
     <string name="settings_guide_refresh_metered">Guide refresh on metered networks</string>
-    <string name="settings_guide_refresh_metered_desc">Allow playlist and guide downloads while on a metered connection. Off, they wait for Wi-Fi.</string>
+    <string name="settings_guide_refresh_metered_desc">Allow playlist and guide downloads on metered connections instead of waiting for Wi-Fi.</string>
     <string name="settings_app_update_metered">App updates on metered networks</string>
-    <string name="settings_app_update_metered_desc">Allow app update downloads while on a metered connection. Off, updates wait for Wi-Fi.</string>
+    <string name="settings_app_update_metered_desc">Allow app updates on metered connections instead of waiting for Wi-Fi.</string>
     <!-- SourcePicker Batch H: shared picker copy, en/es/de/ja same commit. -->
     <plurals name="streams_sources_found">
         <item quantity="one">%1$s source found</item>

@@ -110,18 +110,36 @@ internal object AutoplayBitrate {
         return estimate.toFloat().takeIf { it > current }
     }
 
+    /** A service's completion marker ("[TB+]", "[RD+]", or the lightning bolt). */
+    private val COMPLETION_TAG = Regex(
+        """(?:\[\s*(?:RD|TB|PM|AD|DL|OC|ED|EZ)\+\s*]|⚡)""",
+        RegexOption.IGNORE_CASE
+    )
+
     /**
      * True when the row's bytes are served by the viewer's debrid account: the
      * link's host or its completion tag says so, or the add-on it came from is
      * debrid-first (see [StreamRanker.isDebridServed] and
      * [StreamRanker.isDebridBackedByAddon]).
+     *
+     * The completion tag is checked here only for the bitrate gate: the ranker
+     * still refuses to promote a tagged non-debrid host into its debrid tier.
      */
     fun isDebrid(
         stream: Stream,
         addonOf: (Stream) -> String?,
         debridAddons: Set<String>
-    ): Boolean = StreamRanker.isDebridServed(stream) ||
-        StreamRanker.isDebridBackedByStream(stream, addonOf, debridAddons)
+    ): Boolean {
+        if (StreamRanker.isDebridServed(stream)) return true
+        if (StreamRanker.isDebridBackedByStream(stream, addonOf, debridAddons)) return true
+        val text = listOfNotNull(
+            stream.name,
+            stream.title,
+            stream.description,
+            stream.behaviorHints?.filename
+        ).joinToString(" ")
+        return COMPLETION_TAG.containsMatchIn(text)
+    }
 
     /**
      * The estimate a PLAYED session may teach the ceiling, or null when this

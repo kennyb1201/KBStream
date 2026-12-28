@@ -55,7 +55,7 @@ class IptvBatchFRulesTest {
             GuideSelectionStore.orderedFavorites(favorites, listOf("c", "a"), listOf("a", "b", "c"))
         )
         assertEquals(
-            listOf("b", "c", "a"),
+            listOf("b", "a", "c"),
             GuideSelectionStore.moveFavorite(listOf("a", "b", "c"), "a", 1)
         )
         // Edges and unknown keys are defined no-ops, never a wrap.

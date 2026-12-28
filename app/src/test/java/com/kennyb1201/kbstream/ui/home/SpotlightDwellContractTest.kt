@@ -250,10 +250,10 @@ class SpotlightDwellContractTest {
                 home.contains("metaFailed = heroMetaFailedState.value,")
         )
         assertTrue(
-            "and the host hands them to the panel it is already drawing",
-            host.contains("meta = meta,") &&
-                host.contains("metaLoading = metaLoading,") &&
-                host.contains("metaFailed = metaFailed,")
+            "and the host hands the panel only the details for its own card",
+            host.contains("meta = panelMeta,") &&
+                host.contains("metaLoading = panelMetaLoading,") &&
+                host.contains("metaFailed = panelMetaFailed,")
         )
         val panel = source(SPOTLIGHT_PREVIEW)
         assertTrue(

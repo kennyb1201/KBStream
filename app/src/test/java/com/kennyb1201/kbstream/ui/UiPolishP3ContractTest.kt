@@ -98,9 +98,16 @@ class UiPolishP3ContractTest {
 
     @Test
     fun `the mismatch notice says the sources HOLD the episode`() {
+        val strings = File(findMainSourceRoot(), "../res/values/strings.xml")
+            .canonicalFile.readText()
         assertTrue(
             "the sentence is about what each source carries",
-            source(STREAMS).contains("None of these sources holds S%02dE%02d")
+            source("${UI}streams/StreamsViewModel.kt")
+                .contains("R.string.streams_wrong_episode_notice") &&
+                strings.contains(
+                    "None of these sources holds S%1\$sE%2\$s - each says it holds " +
+                        "a different episode of this season."
+                )
         )
     }
 

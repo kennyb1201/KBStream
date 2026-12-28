@@ -177,9 +177,9 @@ class UiUniformityBatchCContractTest {
         )
         val guide = source("ui/iptv/GuideScreen.kt")
         assertEquals(
-            "the guide's dialogs all draw it (the reminder BANNER is not a " +
-                "dialog and keeps its own plate)",
-            4,
+            "the guide's dialogs all draw it, manager and edit plates included " +
+                "(the reminder BANNER is not a dialog and keeps its own plate)",
+            16,
             count(guide, "KBDialogPanel(")
         )
         // Two since the parent-PIN gate: the profile's own PIN prompt, and the
@@ -251,8 +251,8 @@ class UiUniformityBatchCContractTest {
             source("ui/profiles/ProfileEditScreen.kt").contains("private fun ProfileActionButton(")
         )
         assertEquals(
-            "the guide's channel-options and source rows are buttons, not hand-rolled cards",
-            10,
+            "the guide's channel-options, source rows and dialogs use the shared button",
+            30,
             count(source("ui/iptv/GuideScreen.kt"), "KBButton(")
         )
     }

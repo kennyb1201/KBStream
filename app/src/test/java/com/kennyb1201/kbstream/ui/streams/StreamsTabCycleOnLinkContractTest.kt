@@ -31,8 +31,8 @@ class StreamsTabCycleOnLinkContractTest {
             "the column intercepts the direction keys on the preview pass",
             column.contains(".onPreviewKeyEvent { event ->") &&
                 column.contains("event.type != KeyEventType.KeyDown") &&
-                column.contains("Key.DirectionRight -> cycleTab(1)") &&
-                column.contains("Key.DirectionLeft -> cycleTab(-1)")
+                column.contains("Key.DirectionRight -> cycleTab(if (layoutRtl) -1 else 1)") &&
+                column.contains("Key.DirectionLeft -> cycleTab(if (layoutRtl) 1 else -1)")
         )
         assertFalse(
             "it must not touch UP: that is the first row's own answer (see " +
@@ -51,7 +51,7 @@ class StreamsTabCycleOnLinkContractTest {
     fun `a switch sets the same name a chip press sets, so it survives a reorder`() {
         val screen = read()
         val cycle = screen.substringAfter("val cycleTab: (Int) -> Boolean = cycle@{ direction ->")
-            .substringBefore("// The one case where auto-play deliberately starts nothing")
+            .substringBefore("// SourcePicker Batch I2: these two notices")
         assertTrue(
             "the ring decides, not an ad-hoc +1/-1",
             cycle.contains("val next = cycleAddonTab(selectedAddonTab, direction, addonGroups.size)")
@@ -73,7 +73,7 @@ class StreamsTabCycleOnLinkContractTest {
     fun `focus lands on the new tab's first link, not on a row that just left`() {
         val screen = read()
         val cycle = screen.substringAfter("val cycleTab: (Int) -> Boolean = cycle@{ direction ->")
-            .substringBefore("// The one case where auto-play deliberately starts nothing")
+            .substringBefore("// SourcePicker Batch I2: these two notices")
         assertTrue(
             "the claim is the entry focus's requester - the one attached to the first row",
             cycle.contains("firstStreamFocusRequester.requestFocus()")
@@ -105,7 +105,7 @@ class StreamsTabCycleOnLinkContractTest {
     fun `with one add-on the keys stay dead, and refresh is never a stop`() {
         val screen = read()
         val cycle = screen.substringAfter("val cycleTab: (Int) -> Boolean = cycle@{ direction ->")
-            .substringBefore("// The one case where auto-play deliberately starts nothing")
+            .substringBefore("// SourcePicker Batch I2: these two notices")
         assertTrue(
             "no ring means no switch - cycleAddonTab answers the selection unchanged",
             cycle.contains("if (next == selectedAddonTab) return@cycle false")

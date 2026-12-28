@@ -281,7 +281,8 @@ class GuideScreenMobileContractTest {
         )
         assertTrue(
             "favourite must be written to the tv guide's own store and synced",
-            mobile.contains("putStringSet(\"favorites\"") &&
+            mobile.contains("writePhoneSet(\"favorites\"") &&
+                mobile.contains("putStringSet(key, next)") &&
                 mobile.contains("SupabaseSync.enqueuePrefs(") &&
                 mobile.contains("PrefsPayloadBuilder.KEY_IPTV")
         )
@@ -461,7 +462,7 @@ class GuideScreenMobileContractTest {
         assertTrue(
             "tuning a channel must feed the ordered Recent queue, as on TV",
             mobile.contains("nextRecentKeys(") &&
-                mobile.contains("putString(\"recent_channels_ordered\"") &&
+                mobile.contains("savePhoneRecents(") &&
                 !mobile.contains("putStringSet(\"recent_channels\"")
         )
     }

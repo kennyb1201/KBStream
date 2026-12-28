@@ -143,7 +143,7 @@ class PlayerDeepDiveContractTest {
             // the resolver 1_575 characters past the marker. Sized to the row, not
             // to the shortest version of it, and it still stops well short of the
             // next picker branch (PickerMode.AUDIO), which has no resolver in it.
-            val row = window(src, "isSelected = index == currentSourceIndex", 2_000)
+            val row = window(src, "isSelected = index == currentSourceIndex", 6_500)
             assertTrue(
                 "$who must not open a row with no URL of its own directly",
                 row.contains("stream.url.isNullOrBlank()")

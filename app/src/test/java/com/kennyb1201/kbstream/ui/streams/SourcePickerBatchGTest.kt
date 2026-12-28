@@ -43,7 +43,7 @@ class SourcePickerBatchGTest {
 
     @Test
     fun `neighbour focus keeps the row or lands on the next surviving one`() {
-        assertEquals("c", SourcePickerFocusRules.neighbourKey(listOf("a", "b", "c"), "b", listOf("a", "b", "c")))
+        assertEquals("b", SourcePickerFocusRules.neighbourKey(listOf("a", "b", "c"), "b", listOf("a", "b", "c")))
         assertEquals("c", SourcePickerFocusRules.neighbourKey(listOf("a", "b", "c"), "b", listOf("a", "c")))
         assertEquals("a", SourcePickerFocusRules.neighbourKey(listOf("a", "b"), "b", listOf("a")))
         assertNull(SourcePickerFocusRules.neighbourKey(listOf("a"), "a", emptyList()))

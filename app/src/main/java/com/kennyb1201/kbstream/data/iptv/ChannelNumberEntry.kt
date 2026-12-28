@@ -71,19 +71,14 @@ internal object ChannelNumberEntry {
     fun target(chnos: List<String?>, entry: String): Int {
         val wanted = normalize(entry)
         if (wanted.isEmpty()) return -1
-        val explicit = chnos.indexOfFirst { raw ->
-            val value = normalize(raw.orEmpty())
-            value.isNotEmpty() && value == wanted
+        // Painted numbers are the contract: a playlist number when present,
+        // otherwise the 1-based lineup position. Searching them in lineup order
+        // makes an unnumbered channel at position 1 win its painted "1", and
+        // still resolves duplicates first-in-lineup.
+        val painted = chnos.mapIndexed { index, raw ->
+            normalize(displayNumber(raw, index))
         }
-        if (explicit >= 0) return explicit
-        // A subchannel (7.1) is never a positional fallback.
-        if (wanted.contains('.')) return -1
-        val position = entry.trim().toIntOrNull() ?: return -1
-        val index = position - 1
-        if (index !in chnos.indices) return -1
-        // The fallback belongs to an unnumbered channel only; an explicit
-        // number at that position is not the same channel.
-        return if (chnos[index].isNullOrBlank()) index else -1
+        return painted.indexOfFirst { it == wanted }
     }
 
     /**

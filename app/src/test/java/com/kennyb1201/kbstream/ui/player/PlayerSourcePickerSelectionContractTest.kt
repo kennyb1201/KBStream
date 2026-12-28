@@ -21,7 +21,7 @@ class PlayerSourcePickerSelectionContractTest {
             )
             assertTrue(
                 "$name must still build the source rows with their index",
-                source.contains("sources.mapIndexed { index, stream ->")
+                source.contains("sources.forEachIndexed { index, row ->")
             )
         }
     }

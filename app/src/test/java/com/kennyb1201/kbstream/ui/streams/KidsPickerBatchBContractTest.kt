@@ -111,7 +111,7 @@ class KidsPickerBatchBContractTest {
         assertTrue(main.contains("stream.externalTargetUrl"))
         assertTrue(main.contains("allowedExternalTargetUrl(externalTarget)"))
         assertTrue(main.contains("activeProfile.value?.kidsMaxAge"))
-        assertTrue(main.contains("R.string.detail_kids_blocked"))
+        assertTrue(main.contains("R.string.streams_kids_link_blocked"))
         assertTrue(main.contains("externalTargetRefusedOf("))
         assertTrue(main.contains("Intent(Intent.ACTION_VIEW, Uri.parse(externalTarget))"))
 
@@ -119,7 +119,7 @@ class KidsPickerBatchBContractTest {
         val mpv = flat("com/kennyb1201/kbstream/ui/player/MpvPlayerActivity.kt")
         listOf("native" to native, "MPV" to mpv).forEach { (name, player) ->
             assertTrue("$name must gate link rows", player.contains("allowedExternalTargetUrl(externalTarget)"))
-            assertTrue("$name must show the kids notice", player.contains("R.string.detail_kids_blocked"))
+            assertTrue("$name must show the kids notice", player.contains("R.string.streams_kids_link_blocked"))
         }
     }
 }

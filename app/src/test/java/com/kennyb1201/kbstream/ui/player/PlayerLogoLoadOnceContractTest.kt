@@ -141,7 +141,7 @@ class PlayerLogoLoadOnceContractTest {
         // paste shares.
         assertTrue(
             "the load goes through Coil's builder block, with the opt-out inside it",
-            wrapper.contains("load(url) {") && wrapper.contains("logoArt()")
+            wrapper.contains("load(safeUrl) {") && wrapper.contains("logoArt()")
         )
         listOf("chrome", "splash").forEach { surface ->
             assertTrue(

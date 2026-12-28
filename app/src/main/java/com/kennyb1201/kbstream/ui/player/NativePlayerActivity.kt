@@ -5204,7 +5204,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // A downloaded session has no streaming source list: it plays only its
         // own cached bytes, so any sources payload from a cloned launch intent
         // is ignored and CHANGE SOURCE stays absent.
-        val parsedSources = parseSourcesJson(intent.playerPayload(this, "sources_json"))
+        val parsedSources = parseSourcesJson(
+            intent.playerPayload(this, "sources_json"),
+            intent.playerPayload(this, "source_addons")
+        )
         val selectedSources = if (downloadId != null) { emptyList() } else parsedSources
         sources = selectedSources.withCurrentSource(selectedStream)
         // Offer the source controls only where there is more than the playing
@@ -14849,7 +14852,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                         allowBadgeImages = !isKids,
                         onLongClick = {
                             val menu = sourceRowMenu ?: PickerEpisodeMenu(this@NativePlayerActivity) {
-                                if (isPickerShowing) pickerList.requestFocus()
+                                if (isPickerShowing) reassertPickerFocus()
                             }.also { sourceRowMenu = it }
                             PlayerSourceRowMenu.show(
                                 activity = this@NativePlayerActivity,

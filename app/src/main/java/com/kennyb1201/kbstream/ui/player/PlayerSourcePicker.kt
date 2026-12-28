@@ -16,7 +16,6 @@ import com.kennyb1201.kbstream.data.addon.KidsStreamSanitizer
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.player.BingeGroupMemory
 import com.kennyb1201.kbstream.data.player.SourcePickMemory
-import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.domain.streamengine.AutoplayPick
 import com.kennyb1201.kbstream.domain.streamengine.DebridAddons

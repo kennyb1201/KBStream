@@ -163,6 +163,10 @@ class BatchO2StringsContractTest {
                 "ui/mobile/GuideGridMobileView.kt" -> listOf(
                     "text = \"★\""
                 )
+                "ui/streams/StreamsScreen.kt",
+                "ui/mobile/StreamsScreenMobile.kt" -> listOf(
+                    "text = \"⋮\""
+                )
                 else -> null
             }
             if (allowed != null) {

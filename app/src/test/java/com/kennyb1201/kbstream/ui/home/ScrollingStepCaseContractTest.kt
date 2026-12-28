@@ -171,7 +171,8 @@ class ScrollingStepCaseContractTest {
             "the panel host takes the state and reads it, rather than Home " +
                 "resolving an id per focus change",
             spotlight.contains("focusedItemState: State<MetaPreview?>") &&
-                spotlight.contains("ImdbTrailerData.imdbIdOf(focusedItemState.value?.id)") &&
+                spotlight.contains("ImdbTrailerData.imdbIdOf(panel.id)") &&
+                spotlight.contains("focusedItemState.value?.let") &&
                 !home.contains("imdbIdOf(focusedItemState.value?.id)")
         )
         // The dwell is unchanged (S3 reads behaviour, not timings).

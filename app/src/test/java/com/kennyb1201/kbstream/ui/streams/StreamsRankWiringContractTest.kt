@@ -331,7 +331,7 @@ class StreamsRankWiringContractTest {
             "a DV decoder on the box is not enough: the viewer can say their " +
                 "display has none (Strip All)",
             viewModel.contains("DolbyVisionCapability.supportsNativeDolbyVision") &&
-                viewModel.contains("AppPreferences.getDvCompatMode(application) !=") &&
+                viewModel.contains("AppPreferences.getDvCompatMode(getApplication<Application>()) !=") &&
                 viewModel.contains("AppPreferences.DV_COMPAT_ALL")
         )
     }

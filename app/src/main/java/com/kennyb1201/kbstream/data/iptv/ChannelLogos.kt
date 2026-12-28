@@ -33,7 +33,12 @@ object ChannelLogos {
      */
     fun resolveUrl(raw: String?, baseUrl: String?): String? {
         val value = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        if (IptvUrlPolicy.schemeOf(value) != null) return value
+        val absoluteScheme = IptvUrlPolicy.schemeOf(value)
+        if (absoluteScheme != null) {
+            return value.takeIf {
+                absoluteScheme == "http" || absoluteScheme == "https"
+            }
+        }
         if (value.startsWith("//")) {
             val scheme = IptvUrlPolicy.schemeOf(baseUrl) ?: return null
             if (scheme != "http" && scheme != "https") return null

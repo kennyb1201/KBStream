@@ -132,7 +132,6 @@ import com.kennyb1201.kbstream.data.iptv.IptvReminderStore
 import com.kennyb1201.kbstream.data.iptv.KidsLiveTvFilter
 import com.kennyb1201.kbstream.data.iptv.IptvGroupIdentity
 import com.kennyb1201.kbstream.data.iptv.LiveChannelZapRegistry
-import com.kennyb1201.kbstream.data.sync.IptvChannelOverrideSync
 import com.kennyb1201.kbstream.data.sync.IptvGroupOrderSync
 import com.kennyb1201.kbstream.data.sync.IptvOrderedSync
 import com.kennyb1201.kbstream.data.sync.SupabaseSync

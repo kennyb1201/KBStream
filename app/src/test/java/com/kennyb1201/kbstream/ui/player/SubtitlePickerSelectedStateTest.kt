@@ -491,10 +491,16 @@ class SubtitlePickerSelectedStateTest {
     }
 
     private fun playingChip(row: LinearLayout): TextView {
-        val chip = (0 until row.childCount)
-            .map { row.getChildAt(it) }
-            .filterIsInstance<TextView>()
-            .firstOrNull { it.text == PickerAdapter.NOW_PLAYING_LABEL }
+        fun find(view: View): TextView? {
+            if (view is TextView && view.text == PickerAdapter.NOW_PLAYING_LABEL) return view
+            if (view is android.view.ViewGroup) {
+                for (i in 0 until view.childCount) {
+                    find(view.getChildAt(i))?.let { return it }
+                }
+            }
+            return null
+        }
+        val chip = find(row)
         assertNotNull("NOW PLAYING chip missing", chip)
         return chip!!
     }

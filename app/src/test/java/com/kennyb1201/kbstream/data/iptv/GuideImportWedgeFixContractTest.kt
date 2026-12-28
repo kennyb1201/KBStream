@@ -83,7 +83,8 @@ class GuideImportWedgeFixContractTest {
             "the replacement pass is marked as replacing and says so",
             launcher.contains("GuideImportProgress.replacingStuckImport()") &&
                 progress.contains("fun replacingStuckImport()") &&
-                progress.contains("replacing stuck import")
+                progress.contains("IptvText.importReplacingStuck()") &&
+                IptvText.importReplacingStuck() == "replacing stuck import"
         )
     }
 

@@ -104,7 +104,6 @@ import com.kennyb1201.kbstream.data.player.SourcePickMemory
 import com.kennyb1201.kbstream.streamNavigationKey
 import com.kennyb1201.kbstream.data.reporting.StreamRankReport
 import com.kennyb1201.kbstream.data.player.BingeGroupMemory
-import com.kennyb1201.kbstream.domain.streamengine.AutoPlayQuality
 import com.kennyb1201.kbstream.domain.streamengine.AutoplayPick
 import com.kennyb1201.kbstream.domain.streamengine.AutoplayWalk
 import com.kennyb1201.kbstream.domain.streamengine.CachedInstantPromotion
@@ -114,12 +113,10 @@ import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
 import com.kennyb1201.kbstream.ui.player.addonsFor
 import com.kennyb1201.kbstream.data.images.ImageOverrides
 import com.kennyb1201.kbstream.data.player.PlayerEngine
-import com.kennyb1201.kbstream.data.player.episodeMatchContext
 import com.kennyb1201.kbstream.data.download.DownloadGate
 import com.kennyb1201.kbstream.data.download.DownloadIdentity
 import com.kennyb1201.kbstream.data.download.DownloadText
 import com.kennyb1201.kbstream.data.download.DownloadsManager
-import com.kennyb1201.kbstream.data.download.DownloadTarget
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.ui.components.GlideRowRegistry
 import com.kennyb1201.kbstream.ui.components.KBButton
@@ -142,7 +139,6 @@ import com.kennyb1201.kbstream.ui.components.formatRuntimeMinutes
 import com.kennyb1201.kbstream.ui.mobile.DownloadActionKind
 import com.kennyb1201.kbstream.ui.mobile.downloadActionLabel
 import com.kennyb1201.kbstream.ui.mobile.downloadFor
-import com.kennyb1201.kbstream.ui.mobile.downloadGate
 import com.kennyb1201.kbstream.ui.mobile.downloadPlan
 import com.kennyb1201.kbstream.ui.mobile.downloadPress
 import com.kennyb1201.kbstream.ui.mobile.downloadTargetFor
@@ -1827,7 +1823,7 @@ private fun StreamFilterBar(
                 onStateChange(state.copy(quality = next))
             }
             FilterCycleChip(
-                label = "$languageLabel: $languageValue",
+                label = languageLabel + ": " + languageValue,
                 selected = state.language != PickerLanguageFilter.ALL
             ) {
                 val values = PickerLanguageFilter.values()
@@ -1839,7 +1835,7 @@ private fun StreamFilterBar(
                 selected = state.cachedOnly
             ) { onStateChange(state.copy(cachedOnly = !state.cachedOnly)) }
             FilterCycleChip(
-                label = "$sizeLabel: $sizeValue",
+                label = sizeLabel + ": " + sizeValue,
                 selected = state.size != PickerSizeFilter.ALL
             ) {
                 val values = PickerSizeFilter.values()
@@ -1847,7 +1843,7 @@ private fun StreamFilterBar(
                 onStateChange(state.copy(size = next))
             }
             FilterCycleChip(
-                label = "$sortPrefix$sortValue",
+                label = sortPrefix + sortValue,
                 selected = state.sort != PickerSortFilter.RANKED
             ) {
                 val values = PickerSortFilter.values()
@@ -2297,7 +2293,7 @@ private fun StreamCard(
             }
             if (onLongClick != null) {
                 Text(
-                    text = "\u22EE",
+                    text = "⋮",
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.padding(top = 2.dp)

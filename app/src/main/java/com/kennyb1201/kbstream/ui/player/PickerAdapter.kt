@@ -833,7 +833,7 @@ class PickerAdapter(
                         )
                     ) {
                         chip.addView(TextView(context).apply {
-                            text = "\u25CF"
+                            text = "●"
                             textSize = BADGE_LABEL_SIZE_SP - 2f
                             setTextColor(0xFF3DBB6A.toInt())
                             setPadding(0, 0, (4 * density).toInt(), 0)

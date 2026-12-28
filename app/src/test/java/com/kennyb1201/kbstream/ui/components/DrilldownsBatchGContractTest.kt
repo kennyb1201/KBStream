@@ -6,6 +6,7 @@ import com.kennyb1201.kbstream.data.reporting.DrilldownsTrace
 import com.kennyb1201.kbstream.ui.search.TitleTypeFilter
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -159,17 +160,16 @@ class DrilldownsBatchGContractTest {
     }
 
     @Test
-    fun `TV Home rails carry a visible see-all stop after the last card`() {
+    fun `TV Home rails do not add a see-all stop after the last card`() {
         val home = source("com/kennyb1201/kbstream/ui/home/HomeScreen.kt")
-        assertTrue(home.contains("private fun HomeSeeAllStop("))
-        assertTrue(home.contains("key = \"seeall|\" + rail.pin.key"))
-        assertTrue(home.contains("key = \"seeall:\" + tailKey"))
-        assertTrue(home.contains("onSeeAll = { onOpenPinnedListGrid(rail) }"))
-        assertTrue(home.contains("onOpenCatalogGrid(rail)"))
-        assertTrue(home.contains("R.string.home_see_all"))
+        assertFalse("the end-of-rail see-all button is gone", home.contains("HomeSeeAllStop("))
+        assertFalse("no catalog or pinned rail appends a see-all item", home.contains("key = \"seeall"))
+        assertFalse("the removed stop used the see-all label", home.contains("R.string.home_see_all"))
         assertTrue(
-            "the stop paints after the rail cards",
-            home.indexOf("key = \"seeall:\" + tailKey") > home.indexOf("catalogCardKeyPrefix")
+            "long-press still opens the grid",
+            home.contains("R.string.library_open_in_grid") &&
+                home.contains("onOpenCatalogGrid") &&
+                home.contains("onOpenPinnedListGrid")
         )
     }
 

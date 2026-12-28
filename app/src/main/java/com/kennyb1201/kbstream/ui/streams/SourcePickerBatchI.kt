@@ -1,10 +1,26 @@
 package com.kennyb1201.kbstream.ui.streams
 
-import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Color as AndroidColor
+import android.graphics.drawable.ColorDrawable
 import android.os.SystemClock
+import android.view.ViewGroup
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.addon.KidsStreamSanitizer
 import com.kennyb1201.kbstream.data.addon.Stream
@@ -15,7 +31,11 @@ import com.kennyb1201.kbstream.data.reporting.Redaction
 import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
 import com.kennyb1201.kbstream.domain.streamengine.StreamKey
 import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
+import com.kennyb1201.kbstream.ui.components.KBButton
+import com.kennyb1201.kbstream.ui.components.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.showPillToast
+import com.kennyb1201.kbstream.ui.theme.KBStreamTheme
+import com.kennyb1201.kbstream.ui.theme.KBTextHi
 
 /**
  * SourcePicker Batch I: picker performance, row menu records and presentation
@@ -201,11 +221,48 @@ internal object SourceRowMenuActions {
 
     fun showDetails(context: Context, record: SourceRowMenuRecord) {
         val message = SourceRowMenuRules.detailsText(record, context)
-        AlertDialog.Builder(context)
-            .setTitle(record.heading)
-            .setMessage(message)
-            .setPositiveButton(android.R.string.ok, null)
-            .show()
+        val dialog = android.app.Dialog(
+            context,
+            android.R.style.Theme_Translucent_NoTitleBar
+        )
+        val content = ComposeView(context)
+        content.setContent {
+            KBStreamTheme {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.6f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    KBDialogPanel(title = record.heading, width = 520.dp) {
+                        Text(
+                            text = message,
+                            color = KBTextHi,
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(
+                                12.dp,
+                                Alignment.End
+                            )
+                        ) {
+                            KBButton(
+                                label = stringResource(R.string.action_close),
+                                onClick = { dialog.dismiss() }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        dialog.setContentView(content)
+        dialog.window?.setLayout(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        dialog.window?.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
+        dialog.show()
     }
 
     fun markDead(stream: Stream): Boolean = SourceRowMenuRules.markDead(stream)

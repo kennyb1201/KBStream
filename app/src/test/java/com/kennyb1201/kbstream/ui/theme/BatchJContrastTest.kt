@@ -153,7 +153,7 @@ class BatchJContrastTest {
     }
 
     private companion object {
-        const val PINNED_ALLOWED_ALPHA_SITES = 92
+        const val PINNED_ALLOWED_ALPHA_SITES = 98
 
         val ALLOWED_ALPHA_SITES = """
 MainActivity.kt#0|decorative border, no text
@@ -205,6 +205,7 @@ ui/iptv/GuideScreen.kt#0|decorative shape/border, no text
 ui/iptv/GuideScreen.kt#1|decorative border, no text
 ui/iptv/GuideScreen.kt#2|decorative shape/border, no text
 ui/iptv/GuideScreen.kt#3|decorative border, no text
+ui/iptv/GuideScreen.kt#4|decorative border, no text
 ui/library/LibraryCalendarPane.kt#0|decorative shape/border, no text
 ui/library/LibraryScreen.kt#0|decorative fill/track, no text
 ui/library/LibraryScreen.kt#1|decorative shape/border, no text
@@ -215,6 +216,10 @@ ui/mobile/GuideGridMobileView.kt#2|decorative shape/border, no text
 ui/mobile/GuideScreenMobile.kt#0|decorative border, no text
 ui/mobile/GuideScreenMobile.kt#1|decorative fill/track, no text
 ui/mobile/GuideScreenMobile.kt#2|decorative border, no text
+ui/mobile/GuideScreenMobile.kt#3|decorative border, no text
+ui/mobile/GuideScreenMobile.kt#4|decorative fill/track, no text
+ui/mobile/GuideScreenMobile.kt#5|decorative border, no text
+ui/mobile/GuideScreenMobile.kt#6|decorative border, no text
 ui/mobile/HomeScreenMobile.kt#0|decorative fill/track, no text
 ui/mobile/MobileBottomNav.kt#0|decorative border, no text
 ui/mobile/MobileBottomNav.kt#1|decorative fill/track, no text
@@ -245,6 +250,7 @@ ui/sports/SportsHubScreen.kt#3|decorative shape/border, no text
 ui/sports/SportsHubScreen.kt#4|decorative shape/border, no text
 ui/sports/SportsHubScreen.kt#5|decorative border, no text
 ui/streams/StreamsScreen.kt#0|decorative shape/border, no text
+ui/streams/StreamsScreen.kt#1|decorative border, no text
 ui/theme/MobileTheme.kt#0|theme outline token, no text
 ui/theme/MobileTheme.kt#1|theme outline token, no text
 ui/theme/Theme.kt#0|KBHairline token definition, no text

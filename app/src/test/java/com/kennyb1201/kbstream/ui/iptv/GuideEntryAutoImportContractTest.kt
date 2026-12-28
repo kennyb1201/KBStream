@@ -55,7 +55,12 @@ class GuideEntryAutoImportContractTest {
         )
         assertTrue(
             "and inside the load job, so it runs after that job's own work",
-            body("fun load() {").contains("loadJob = viewModelScope.launch { loadLineup() }")
+            body("fun load() {").contains(
+                "applyDraftInternal(loadAfter = true, forceGuide = false, allowInsecure = false)"
+            ) &&
+                body("private fun applyDraftInternal(").contains(
+                    "loadLineup(forceGuideRefresh = forceGuide)"
+                )
         )
     }
 

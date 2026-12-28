@@ -75,7 +75,9 @@ class GuideSetupImportTrapContractTest {
         )
         assertTrue(
             "the fallback carries state instead",
-            rules.contains("add(\"EPG importing: starting…\")")
+            rules.contains("add(IptvText.diagEpgStarting())") &&
+                read("com/kennyb1201/kbstream/data/iptv/IptvText.kt")
+                    .contains("\"EPG importing: starting…\"")
         )
     }
 
@@ -207,7 +209,9 @@ class GuideSetupImportTrapContractTest {
         )
         assertTrue(
             "with the viewer's wording",
-            progress.contains("\"Import cancelled — your guide is unchanged\"")
+            progress.contains("IptvText.importOutcomeCancelled()") &&
+                read("com/kennyb1201/kbstream/data/iptv/IptvText.kt")
+                    .contains("\"Import cancelled — your guide is unchanged\"")
         )
     }
 

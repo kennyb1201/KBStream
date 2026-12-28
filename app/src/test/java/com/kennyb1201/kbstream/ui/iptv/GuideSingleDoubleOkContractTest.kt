@@ -220,10 +220,10 @@ class GuideSingleDoubleOkContractTest {
     @Test
     fun `preview retune keys headers per channel and keeps one player at a time`() {
         assertTrue(
-            "player and failure state are keyed on channel id, URL and headers",
+            "player and failure state are keyed on channel id, URL, headers and explicit tune",
             preview.contains("remember(channel.id, channel.streamUrl, channel.headers)") &&
-                preview.contains("var failed by remember(previewSource)") &&
-                preview.contains("val previewPlayer = remember(previewSource)")
+                preview.contains("var failed by remember(previewSource, explicit)") &&
+                preview.contains("val previewPlayer = remember(previewSource, explicit)")
         )
         assertTrue(
             "headers are applied to the factory every time a player is built",

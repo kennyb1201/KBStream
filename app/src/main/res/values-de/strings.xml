@@ -3522,9 +3522,9 @@
     <string name="guide_override_clear_all_title">Alle Kanal-Überschreibungen löschen?</string>
     <string name="guide_override_clear_all_body">Alle Kanäle in diesem Profil auf Name, Nummer, Logo und Reihenfolge der Playlist zurücksetzen?</string>
     <string name="settings_guide_refresh_metered">Guide-Aktualisierung in getakteten Netzwerken</string>
-    <string name="settings_guide_refresh_metered_desc">Erlaubt das Herunterladen von Playlists und Guides in einer getakteten Verbindung. Ausgeschaltet warten sie auf WLAN.</string>
+    <string name="settings_guide_refresh_metered_desc">Erlaubt Playlist- und Guide-Downloads über getaktete Verbindungen, statt auf WLAN zu warten.</string>
     <string name="settings_app_update_metered">App-Updates in getakteten Netzwerken</string>
-    <string name="settings_app_update_metered_desc">Erlaubt das Herunterladen von App-Updates in einer getakteten Verbindung. Ausgeschaltet warten sie auf WLAN.</string>
+    <string name="settings_app_update_metered_desc">Erlaubt App-Updates über getaktete Verbindungen, statt auf WLAN zu warten.</string>
     <!-- SourcePicker Batch H: shared picker copy, en/es/de/ja same commit. -->
     <plurals name="streams_sources_found">
         <item quantity="one">%1$s Quelle gefunden</item>

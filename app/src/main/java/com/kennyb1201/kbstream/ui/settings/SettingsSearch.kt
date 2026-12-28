@@ -932,6 +932,18 @@ internal object SettingsSearchIndex {
             "Updates on mobile data",
             "metered mobile data updates guide refreshes downloads connection"
         ),
+        SettingSearchEntry(
+            "about.guide-refresh-metered",
+            SettingsPane.ABOUT,
+            "Guide refresh on metered networks",
+            "metered mobile data guide playlists downloads refresh connection wifi"
+        ),
+        SettingSearchEntry(
+            "about.app-updates-metered",
+            SettingsPane.ABOUT,
+            "App updates on metered networks",
+            "metered mobile data app updates downloads connection wifi"
+        ),
 
         // ── Sync keys ring row (TV SyncSection and phone Sync pane) ──────────
         SettingSearchEntry(

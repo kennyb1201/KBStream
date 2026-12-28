@@ -3522,9 +3522,9 @@
     <string name="guide_override_clear_all_title">¿Borrar todos los cambios de canal?</string>
     <string name="guide_override_clear_all_body">¿Devolver todos los canales de este perfil a su nombre, número, logo y orden de la lista?</string>
     <string name="settings_guide_refresh_metered">Actualización de la guía en redes con límite de datos</string>
-    <string name="settings_guide_refresh_metered_desc">Permite descargar listas y guías con una conexión con límite de datos. Desactivado, esperan a Wi-Fi.</string>
+    <string name="settings_guide_refresh_metered_desc">Permite descargar listas y guías con conexión limitada en lugar de esperar a Wi-Fi.</string>
     <string name="settings_app_update_metered">Actualizaciones de la aplicación en redes con límite de datos</string>
-    <string name="settings_app_update_metered_desc">Permite descargar actualizaciones de la aplicación con una conexión con límite de datos. Desactivado, esperan a Wi-Fi.</string>
+    <string name="settings_app_update_metered_desc">Permite descargar actualizaciones de la aplicación con conexión limitada en lugar de esperar a Wi-Fi.</string>
     <!-- SourcePicker Batch H: shared picker copy, en/es/de/ja same commit. -->
     <plurals name="streams_sources_found">
         <item quantity="one">%1$s fuente encontrada</item>

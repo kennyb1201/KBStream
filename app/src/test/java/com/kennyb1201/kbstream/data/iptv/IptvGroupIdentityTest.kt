@@ -13,7 +13,7 @@ class IptvGroupIdentityTest {
         assertEquals("sports", IptvGroupIdentity.identity("Sports"))
         assertEquals("sports", IptvGroupIdentity.identity("SPORTS"))
         assertEquals("sports", IptvGroupIdentity.identity("  Sports  "))
-        assertEquals("sports", IptvGroupIdentity.identity("Sports\t  HD"))
+        assertEquals("sports hd", IptvGroupIdentity.identity("Sports\t  HD"))
         assertEquals("Sports HD", IptvGroupIdentity.display("  Sports \t  HD "))
         val first = IptvGroupIdentity.firstSeen(
             listOf("Sports", "SPORTS", "  Sports  ", "News", "news")

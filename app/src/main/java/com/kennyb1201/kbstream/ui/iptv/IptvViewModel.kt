@@ -5,7 +5,6 @@ import android.content.SharedPreferences
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.db.retryOnDatabaseSwap
 import com.kennyb1201.kbstream.data.db.DB_SWAP_RETRY_LONG_ATTEMPTS
 import com.kennyb1201.kbstream.data.db.isTransientDatabaseError

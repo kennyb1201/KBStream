@@ -523,7 +523,6 @@ internal fun SpotlightPreviewHost(
     // its body count per gesture is the number that says whether the step's
     // animation work starts here (see ComposeChurn).
     ComposeChurn.note("spotlight.panel")
-    val imdbId = ImdbTrailerData.imdbIdOf(focusedItemState.value?.id)
     var expanded by remember { mutableStateOf<ExpandedPanel?>(null) }
     val snapshot = tracker.snapshot
     // The card the viewer is HELD on, as a NODE (spec 2026-11-12, F5).
@@ -725,6 +724,21 @@ internal fun SpotlightPreviewHost(
         runCatching { tracker.cardRequester?.requestFocus() }
     }
     val panel = expanded?.snapshot ?: return
+    // The hero's resolved meta, trailer and ids can still belong to the card
+    // focused just before (or as focus moves, just after) this panel's card.
+    // Gate every resolved field on the panel's own title key, the settled key
+    // and the card focus now, so the panel only shows this card's information.
+    val panelTitleKey = panel.heroTitleKey()
+    val focusedTitleKey = focusedItemState.value?.let { "${it.id}:${it.type}" }
+    val panelIsFocused = panelTitleKey != null && panelTitleKey == focusedTitleKey
+    val panelSettled = panelTitleKey != null &&
+        panelTitleKey == settledTitleKey &&
+        panelIsFocused
+    val panelMeta = meta.takeIf { panelSettled }
+    val panelTrailerKey = trailerKey.takeIf { panelSettled }
+    val panelTmdbId = tmdbId.takeIf { panelSettled }
+    val panelMetaFailed = !panelSettled && panelIsFocused && metaFailed
+    val panelMetaLoading = !panelSettled && !panelMetaFailed
 
     Box(modifier = modifier.fillMaxSize().zIndex(SPOTLIGHT_PANEL_Z)) {
         // The overlay's own size is the viewport the panel clamps to: it is the
@@ -734,44 +748,50 @@ internal fun SpotlightPreviewHost(
         Box(modifier = Modifier.fillMaxSize().onSizeChanged { viewport = it })
         SpotlightPreviewPanel(
             snapshot = panel,
-            meta = meta,
+            meta = panelMeta,
             // The picture for THIS card's title, or nothing (F1): the settle key
             // must name the card the panel is showing before its backdrop is
             // allowed to draw.
             backdropUrl = panel.heroTitleKey()
                 ?.takeIf { it == settledTitleKey }
+                ?.takeIf { panelIsFocused }
                 ?.let { settledBackdropUrl },
             // ...and whether that title's resolve has finished, so the tile can
             // be a wait (loading) or the answer (none) rather than both.
             backdropSettled = panel.heroTitleKey() != null &&
-                panel.heroTitleKey() == settledTitleKey,
+                panel.heroTitleKey() == settledTitleKey &&
+                panelIsFocused,
             // The counts follow the backdrop's gate exactly (spec 2026-11-15):
             // the settled title's counts, or none - never the previous card's
             // seasons under this card's title.
             seasonEpisodeCount = panel.heroTitleKey()
                 ?.takeIf { it == settledTitleKey }
+                ?.takeIf { panelIsFocused }
                 ?.let { settledSeasonEpisodeCount },
             yearRange = panel.heroTitleKey()
                 ?.takeIf { it == settledTitleKey }
+                ?.takeIf { panelIsFocused }
                 ?.let { settledYearRange },
             statusLabel = panel.heroTitleKey()
                 ?.takeIf { it == settledTitleKey }
+                ?.takeIf { panelIsFocused }
                 ?.let { settledStatusLabel },
             // ...and the settled title's wordmark under the same gate (F1): the
             // panel draws it in the title's box, or draws the text title.
             logoUrl = panel.heroTitleKey()
                 ?.takeIf { it == settledTitleKey }
+                ?.takeIf { panelIsFocused }
                 ?.let { settledLogoUrl },
-            trailerKey = trailerKey,
-            imdbId = imdbId,
-            tmdbId = tmdbId,
+            trailerKey = panelTrailerKey,
+            imdbId = ImdbTrailerData.imdbIdOf(panel.id),
+            tmdbId = panelTmdbId,
             trailerMode = trailerMode,
             trailerMuted = trailerMuted,
             heroTrailerAutoplay = heroTrailerAutoplay,
             trailerDelayMs = SpotlightTrailerRule.expandedCardDelayMs(trailerDelayMs),
             viewport = viewport,
-            metaLoading = metaLoading,
-            metaFailed = metaFailed,
+            metaLoading = panelMetaLoading,
+            metaFailed = panelMetaFailed,
             onTrailerPlayingChange = onTrailerPlayingChange
         )
     }

@@ -134,7 +134,7 @@ class IptvBatchDRulesTest {
         )
         assertEquals(
             listOf("2"),
-            filterManagerItems(channels, "news", { it.channel.displayName })
+            filterManagerItems(channels, "news", { it.channel.groupTitle })
                 .map { it.channel.id }
         )
     }
