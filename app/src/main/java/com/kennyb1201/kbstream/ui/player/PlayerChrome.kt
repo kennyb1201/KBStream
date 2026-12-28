@@ -1550,13 +1550,11 @@ class PlayerChrome(
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
-                        if (hasFocus()) {
-                            val first = panelGroups.firstOrNull()?.firstOrNull()
-                                ?: panelInteractive.firstOrNull()
-                            if (first != null) {
-                                first.requestFocus()
-                                return@setOnKeyListener true
-                            }
+                        val first = panelGroups.firstOrNull()?.firstOrNull()
+                            ?: panelInteractive.firstOrNull()
+                        if (first != null) {
+                            first.requestFocus()
+                            return@setOnKeyListener true
                         }
                         if (panelInteractive.isNotEmpty()) return@setOnKeyListener false
                         if (canScrollVertically(1)) {
@@ -1719,6 +1717,7 @@ class PlayerChrome(
     private fun addPanelSectionHeading(content: LinearLayout, resId: Int): TextView {
         val heading = panelText(resId, 10f, R.color.kb_text_lo, R.font.inter_medium, heading = true)
         heading.setTextColor(themeAccentColor(root.context))
+        heading.defaultFocusHighlightEnabled = false
         val lp = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
