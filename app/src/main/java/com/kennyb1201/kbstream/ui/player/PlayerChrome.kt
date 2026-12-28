@@ -1550,11 +1550,13 @@ class PlayerChrome(
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
-                        val first = panelGroups.firstOrNull()?.firstOrNull()
-                            ?: panelInteractive.firstOrNull()
-                        if (first != null) {
-                            first.requestFocus()
-                            return@setOnKeyListener true
+                        if (hasFocus()) {
+                            val first = panelGroups.firstOrNull()?.firstOrNull()
+                                ?: panelInteractive.firstOrNull()
+                            if (first != null) {
+                                first.requestFocus()
+                                return@setOnKeyListener true
+                            }
                         }
                         if (panelInteractive.isNotEmpty()) return@setOnKeyListener false
                         if (canScrollVertically(1)) {

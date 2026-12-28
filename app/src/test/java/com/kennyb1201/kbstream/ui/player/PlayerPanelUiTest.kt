@@ -545,6 +545,7 @@ class PlayerPanelUiTest {
         val chrome = PlayerChrome(layer, host)
         chrome.refreshTitle()
         openPanelFromFirstCast(layer)
+        layoutAt(layer, 1920, 1080)
         val scroller = (layer.findViewById<ViewGroup>(R.id.chrome_panel_extension).getChildAt(0) as ScrollView)
         val focus = panelFocusStops(layer)
         val hero = focus.first { it.contentDescription.toString() == "The Long Goodbye" }
@@ -562,6 +563,7 @@ class PlayerPanelUiTest {
         assertEquals("first still receives focus", hero, layer.findFocus())
 
         assertTrue("clicking the still opens the fullscreen viewer", hero.performClick())
+        layoutAt(layer, 1920, 1080)
         val viewer = descendants(layer).firstOrNull {
             it.tag == "kbstream.panelStillViewer"
         }
