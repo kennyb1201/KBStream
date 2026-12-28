@@ -97,7 +97,14 @@ class SubtitleBitmapWiringContractTest {
     @Test
     fun `the ass overlay keeps its own sizing`() {
         val ass = activity.slice("private fun applyAssOverlayStyle()", "private fun selectedTextTrackPosition(")
-        assertTrue(ass.contains("SubtitleOverlayStyle.scaleForSize("))
+        assertTrue(
+            "the ASS overlay resets whole-frame transforms so authored placement is kept",
+            ass.contains("view.scaleX = 1f") && ass.contains("view.translationY = 0f")
+        )
+        assertTrue(
+            "the viewer's style reaches the ASS script through the shared style rule",
+            activity.contains("AssSubtitleSource.applyViewerStyle(content, style.size, style.position)")
+        )
         assertFalse("the ASS overlay must not adopt the bitmap rule", ass.contains("bitmapScaleForSize("))
     }
 
@@ -105,7 +112,9 @@ class SubtitleBitmapWiringContractTest {
     fun `a track is named bitmap only after it has drawn one`() {
         assertTrue(
             "the picker badges a row only from the proof set",
-            activity.contains("if (position in provenPositions) \"Bitmap\" else null")
+            activity.contains("val provenPositions = provenBitmapPositionsForTextGroups(textGroups)") &&
+                activity.contains("bitmap = position in provenPositions") &&
+                activity.contains("bitmapNote = if (bitmap) \"Bitmap\" else null")
         )
         assertTrue(
             "and the proof set comes from the session's drawn tracks plus the stored records",

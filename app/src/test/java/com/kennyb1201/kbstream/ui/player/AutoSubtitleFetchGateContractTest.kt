@@ -188,7 +188,7 @@ class AutoSubtitleFetchGateContractTest {
         // this gate is about - the file THIS route downloaded is the one whose
         // announcement has to come after the check.
         val mpvCheck = mpvAuto.indexOf(gate)
-        val mpvAttach = mpvAuto.indexOf("applyDownloadedSubtitle(pick, uri)")
+        val mpvAttach = mpvAuto.indexOf("applyDownloadedSubtitle(pick.fileName, uri)")
         val mpvToast = mpvAuto.lastIndexOf("R.string.player_toast_subtitles_named")
         assertTrue("mpv must gate before attaching", mpvCheck in 0 until mpvAttach)
         assertTrue("mpv must gate before announcing its own download", mpvCheck in 0 until mpvToast)

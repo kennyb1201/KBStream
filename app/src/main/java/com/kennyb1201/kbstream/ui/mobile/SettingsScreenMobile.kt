@@ -3661,7 +3661,7 @@ private fun SubtitlesPaneMobile() {
         mutableStateOf(AppPreferences.getPreferredSubtitleLanguage(context))
     }
     val profileRowKey = rememberProfileRowKey()
-    var hearingPreference by remember(profileRowKey, syncedRevision) {
+    var hearingPreference by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getHearingPreference(context))
     }
 

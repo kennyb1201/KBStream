@@ -153,7 +153,7 @@ class BatchJContrastTest {
     }
 
     private companion object {
-        const val PINNED_ALLOWED_ALPHA_SITES = 98
+        const val PINNED_ALLOWED_ALPHA_SITES = 97
 
         val ALLOWED_ALPHA_SITES = """
 MainActivity.kt#0|decorative border, no text
@@ -250,7 +250,6 @@ ui/sports/SportsHubScreen.kt#3|decorative shape/border, no text
 ui/sports/SportsHubScreen.kt#4|decorative shape/border, no text
 ui/sports/SportsHubScreen.kt#5|decorative border, no text
 ui/streams/StreamsScreen.kt#0|decorative shape/border, no text
-ui/streams/StreamsScreen.kt#1|decorative border, no text
 ui/theme/MobileTheme.kt#0|theme outline token, no text
 ui/theme/MobileTheme.kt#1|theme outline token, no text
 ui/theme/Theme.kt#0|KBHairline token definition, no text

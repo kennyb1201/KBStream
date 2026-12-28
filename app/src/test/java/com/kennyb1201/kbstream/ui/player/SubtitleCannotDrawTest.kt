@@ -73,7 +73,7 @@ class SubtitleCannotDrawTest {
         )
         assertTrue(
             "and it must be part of the row, or the viewer still cannot tell",
-            player.contains("cannotDraw\n                            ).joinToString(\" \\u00b7 \")")
+            player.contains("listOfNotNull(language, kinds, title, formatLabel, bitmapNote, cannotDraw)")
         )
         val press = player.substringAfter("if (cannotDraw != null) {")
         assertTrue(

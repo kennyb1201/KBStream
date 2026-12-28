@@ -145,8 +145,9 @@ class ScrollingDigFiveContractTest {
         val adapter = source("com/kennyb1201/kbstream/ui/player/PickerAdapter.kt")
         assertTrue("DiffUtil is used", adapter.contains("DiffUtil.calculateDiff("))
         assertTrue(
-            "row identity is the label the row already shows",
-            adapter.contains("old[oldPosition].label == newItems[newPosition].label")
+            "row identity and content compare existing fields",
+            adapter.contains("old[oldPosition].identity() == newItems[newPosition].identity()") &&
+                adapter.contains("before.label == after.label")
         )
         val submit = adapter.substringAfter("fun submit(newItems: List<PickerItem>)")
             .substringBefore("\n    class ViewHolder")

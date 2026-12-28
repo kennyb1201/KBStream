@@ -41,7 +41,7 @@ class MpvAudioMemoryContractTest {
         assertTrue(
             "the language the other engine stored must load here, canonicalized the " +
                 "way every other audio path canonicalizes it",
-            mpv.contains("audioLanguage = LanguageMatch.canonical(remembered?.audioLang).orEmpty()")
+            mpv.contains("audioLanguage = PlayerTrackBridge.canonicalLanguageCode(remembered?.audioLang)")
         )
         assertTrue(
             "and the specific track too",

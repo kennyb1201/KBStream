@@ -183,7 +183,7 @@ class MpvSubtitleSizeContractTest {
     fun `both engines answer the one setting from the one step list`() {
         assertTrue(
             "renderText must size text from the shared steps",
-            nativePlayer.contains("SubtitleOverlayStyle.exoTextSp(subtitleSize)")
+            nativePlayer.contains("SubtitleOverlayStyle.exoTextSp(style.size)")
         )
         assertFalse(
             "and must not keep a second copy of them, which is how the two engines diverged",

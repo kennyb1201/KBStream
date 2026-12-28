@@ -263,7 +263,7 @@ class PlayerDeepDiveContractTest {
 
     @Test
     fun `a refused picker handoff falls back to a fetched subtitle, as the auto path does`() {
-        val refused = window(native, "This subtitle needs the MPV player", 1_600)
+        val refused = window(native, "if (cannotDraw != null) {", 3_000)
         assertTrue(
             "the viewer pressed a subtitle track: refusing the engine handoff must not be " +
                 "the end of the road when a fetched text track would render here",

@@ -222,9 +222,8 @@ class UiUniformityBatchEContractTest {
             )
         }
         assertFalse(
-            "Solid used to be fully opaque under MPV and 90% under the main " +
-                "player",
-            mpv.contains("\"#FF000000\"")
+            "Solid background must not be fully opaque under MPV; #FF000000 is only the border colour",
+            mpv.contains("\"sub-back-color\", \"#FF000000\"")
         )
         assertFalse(
             "and Text was an outlined-DVD look (`sub-border-size 2.4`) while the " +

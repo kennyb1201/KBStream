@@ -51,7 +51,8 @@ class PlaybackContentKindSweepContractTest {
         val addon = source("AddonSubtitles.kt")
         assertTrue(
             "addon subtitle discovery must classify with the catch-up flag",
-            addon.contains("if (PlaybackContentKind.isLive(parentType, catchUp)) return")
+            addon.contains("if (PlaybackContentKind.isLive(parentType, catchUp)) {") &&
+                addon.contains("finishDiscovery()")
         )
         val external = source("ExternalPlayerActivity.kt")
         assertTrue(

@@ -95,23 +95,28 @@ class FrameRateResumeContractTest {
 
     @Test
     fun `a resume re-arms the panel from the remembered rate`() {
-        val exoHook = "override fun onResume() { super.onResume() installManualSwitchFeedback() " +
-            "rearmFrameRateMatch() }"
+        val exoResume = native.substringAfter("override fun onResume() {")
+            .substringBefore("\n    }\n")
         assertTrue(
             "the native player's resume hook is where its existing onResume already was",
-            native.contains(exoHook)
+            exoResume.contains("super.onResume()") &&
+                exoResume.contains("installManualSwitchFeedback()") &&
+                exoResume.contains("rearmFrameRateMatch()")
         )
+        val mpvResume = mpv.substringAfter("override fun onResume() {")
+            .substringBefore("\n    }\n")
         assertTrue(
             "the mpv player gets its own resume hook: onStart's re-offer can only say what mpv " +
                 "reports, which for an addon stream is nothing",
-            mpv.contains("override fun onResume() { super.onResume() rearmFrameRateMatch() }")
+            mpvResume.contains("super.onResume()") &&
+                mpvResume.contains("rearmFrameRateMatch()")
         )
         listOf("the native player" to native, "the mpv player" to mpv).forEach { (who, src) ->
             assertTrue(
                 "$who must ask the SETTING, not the matcher's existence: it can be switched off " +
                     "while the player is away, and release() leaves the matcher alive",
-                src.contains("private fun rearmFrameRateMatch() { " +
-                    "if (!AppPreferences.getMatchFrameRate(this)) {")
+                src.contains("private fun rearmFrameRateMatch()") &&
+                    src.contains("if (!AppPreferences.getMatchFrameRate(this)) {")
             )
             assertTrue(
                 "$who must put the panel back when the setting was switched off while away: " +

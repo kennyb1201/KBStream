@@ -69,7 +69,8 @@ class BatchHIMNPQFifthSweepContractTest {
     @Test
     fun `batch M wires system captions, descriptive audio and reduced font growth`() {
         val prefs = read("app/src/main/java/com/kennyb1201/kbstream/data/settings/AppPreferences.kt")
-        assertTrue(prefs.contains("CaptioningManager"))
+        val captionReader = read("app/src/main/java/com/kennyb1201/kbstream/ui/player/SystemCaptionReader.kt")
+        assertTrue(captionReader.contains("CaptioningManager"))
         assertTrue(prefs.contains("getPreferDescriptiveAudio"))
         assertTrue(prefs.contains("KEY_PREFER_DESCRIPTIVE_AUDIO"))
         val sync = read("app/src/main/java/com/kennyb1201/kbstream/data/sync/SyncPrefsPayload.kt")

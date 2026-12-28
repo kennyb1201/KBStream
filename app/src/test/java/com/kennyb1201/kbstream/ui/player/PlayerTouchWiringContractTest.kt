@@ -230,12 +230,16 @@ class PlayerTouchWiringContractTest {
             val src = mainSource(player + name)
 
             assertTrue("$name applies the stage", src.contains("PlayerPortraitStage.apply("))
+            val onConfig = src
+                .substringAfter(
+                    "override fun onConfigurationChanged(" +
+                        "newConfig: android.content.res.Configuration) {"
+                )
+                .substringBefore("\n    }\n")
             assertTrue(
                 "$name re-applies it after a rotation, since configChanges keeps the activity alive",
-                src.contains(
-                    "override fun onConfigurationChanged(" +
-                        "newConfig: android.content.res.Configuration)"
-                ) && src.contains("super.onConfigurationChanged(newConfig)\n        applyPlayerPortraitStage()")
+                onConfig.contains("super.onConfigurationChanged(newConfig)") &&
+                    onConfig.contains("applyPlayerPortraitStage()")
             )
         }
     }

@@ -92,12 +92,18 @@ class TrailerSubtitlePolicyContractTest {
                 exo.contains("if (isLiveChannel || isTrailerSession) return")
         )
         assertTrue(
-            "the sidecar restore and the addon bind are skipped",
-            exo.contains("if (!isLiveChannel && !isTrailerSession) { PlayerTrackMemory.rememberedSubtitle")
+            "the sidecar restore is skipped on a trailer",
+            Regex(
+                "if \\(!isLiveChannel && !isTrailerSession[^\\n]*\\) \\{\\s*" +
+                    "PlayerTrackMemory\\.rememberedSubtitle"
+            ).containsMatchIn(exo)
         )
         assertTrue(
-            "the addon bind too",
-            exo.contains("if (!isLiveChannel && !isTrailerSession) { addonSubtitleController.bind(")
+            "the addon bind is skipped too",
+            Regex(
+                "if \\(!isLiveChannel && !isTrailerSession\\) \\{\\s*" +
+                    "addonSubtitleController\\.bind\\("
+            ).containsMatchIn(exo)
         )
         listOf(
             "private fun attachExternalSubtitle(" to "attach",

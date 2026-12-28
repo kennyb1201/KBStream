@@ -1005,7 +1005,7 @@ fun SettingsScreen(
     var subtitleMode by remember(syncedRevision) {
         LazySeed { SubtitleModeRules.normalized(AppPreferences.getSubtitleMode(context)) }
     }
-    var hearingPreference by remember(profileRowKey, syncedRevision) {
+    var hearingPreference by remember(syncedRevision) {
         LazySeed { AppPreferences.getHearingPreference(context) }
     }
     var backupStatus by remember { mutableStateOf<String?>(null) }

@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -26,6 +25,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.player.SubtitleOverlayStyle
+import com.kennyb1201.kbstream.ui.theme.KBShapeRow
+import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
 
 /**
  * Batch I2: live preview of every subtitle style control over a sample frame.
@@ -73,7 +74,7 @@ internal fun SubtitleStylePreview(
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(16f / 9f)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(KBShapeRow)
             .background(
                 Brush.verticalGradient(
                     listOf(Color(0xFF20324A), Color(0xFF0B111A))
@@ -100,7 +101,7 @@ internal fun SubtitleStylePreview(
                 ),
                 modifier = Modifier
                     .align(alignment)
-                    .background(bgColor, RoundedCornerShape(6.dp))
+                    .background(bgColor, KBShapeSmall)
                     .padding(horizontal = if (background == 0) 2.dp else 8.dp, vertical = 2.dp)
             )
         }
