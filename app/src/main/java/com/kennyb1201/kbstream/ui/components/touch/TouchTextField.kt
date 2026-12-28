@@ -107,13 +107,16 @@ fun KBTextField(
     errorText: String? = null,
     imeAction: ImeAction = ImeAction.Done,
     onImeAction: (() -> Unit)? = null,
-    autofillContentType: ContentType? = null
+    autofillContentType: ContentType? = null,
+    /** View-only: focus is allowed but the value cannot be edited, pasted or cleared. */
+    readOnly: Boolean = false
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
 
     OutlinedTextField(
         value = value,
-        onValueChange = onValueChange,
+        onValueChange = { if (!readOnly) onValueChange(it) },
+        readOnly = readOnly,
         singleLine = !multiline,
         maxLines = if (multiline) MULTILINE_FIELD_MAX_LINES else 1,
         placeholder = {
@@ -125,7 +128,7 @@ fun KBTextField(
             )
         },
         leadingIcon = leading,
-        trailingIcon = onClear?.let { clear ->
+        trailingIcon = onClear?.takeIf { !readOnly }?.let { clear ->
             {
                 IconButton(onClick = clear) {
                     Icon(

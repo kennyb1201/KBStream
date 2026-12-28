@@ -15621,7 +15621,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     val format = group.getTrackFormat(trackIdx)
                     PickerItem(
                         label = audioLabels[rowIndex],
-                        key = "audio:${format.id ?: format.language.orEmpty() + "|" + format.codecs.orEmpty() + "|" + format.channels + "|" + format.bitrate}:$groupIdx:$trackIdx",
+                        key = "audio:${format.id ?: format.language.orEmpty() + "|" + format.codecs.orEmpty() + "|" + format.channelCount + "|" + format.bitrate}:$groupIdx:$trackIdx",
                         isSelected = group.isTrackSelected(trackIdx),
                         onClick = {
                             // Through the bridge, not the player directly: a

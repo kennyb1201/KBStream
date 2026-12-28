@@ -5626,7 +5626,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             }
             if (!autoFetchIntentStillWanted(launchSerial, null)) return false
             applyDownloadedSubtitle(
-                addonSubtitleRowLabel(offer),
+                addonSubtitleRowLabel(offer) ?: getString(R.string.player_addon_subtitle),
                 cached,
                 rowKey = addonSubtitleRowKey(url)
             )
@@ -9153,7 +9153,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (resolved != null && raw.startsWith("tt", ignoreCase = true)) {
             PlayerTitlePrefs.migrateTwinTitleKeys(this, parentType, raw, resolved)
         }
-        if (!isLiveChannel) {
+        if (!isLiveContent) {
             titleKey = PlayerTitlePrefs.titleKeyFor(parentId, historyId, parentType, resolved)
         }
         return resolved

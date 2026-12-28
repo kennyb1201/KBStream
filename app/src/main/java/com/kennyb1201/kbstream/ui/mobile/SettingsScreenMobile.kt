@@ -6375,7 +6375,9 @@ private fun SyncedToggleMobile(
      * before that answer: flipping it and then asking is a state they cannot
      * undo from the question itself.
      */
-    beforeDisable: ((proceed: () -> Unit) -> Unit)? = null
+    beforeDisable: ((proceed: () -> Unit) -> Unit)? = null,
+    /** See [SettingsToggleMobile]'s `searchKey` (settings reorg §15.2.5). */
+    searchKey: String? = null
 ) {
     val context = LocalContext.current
     val revision by PrefsPayloadApplier.revision.collectAsStateWithLifecycle()
@@ -6383,6 +6385,7 @@ private fun SyncedToggleMobile(
     SettingsToggleMobile(
         label = label,
         description = description,
+        searchKey = searchKey,
         checked = checked,
         onChange = { enabled ->
             if (!enabled && beforeDisable != null) {

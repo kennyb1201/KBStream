@@ -221,7 +221,7 @@ class AddonSubtitleController(
      * failures preserved so the picker can note a partial/all failure instead
      * of hiding it behind the successful offers.
      */
-    var onDiscoveryResult: ((AddonDiscoveryResult) -> Unit)? = null
+    internal var onDiscoveryResult: ((AddonDiscoveryResult) -> Unit)? = null
 
     private val validationListener = object : Player.Listener {
         override fun onTracksChanged(tracks: Tracks) {
@@ -428,10 +428,10 @@ class AddonSubtitleController(
     fun currentOffers(): List<SubtitleEntry> = offers
 
     /** F2: per-addon failures from the latest discovery, for the picker note. */
-    fun currentDiscoveryFailures(): List<AddonDiscoveryFailure> = discoveryFailures
+    internal fun currentDiscoveryFailures(): List<AddonDiscoveryFailure> = discoveryFailures
 
     /** F2: the full latest discovery result (offers plus failures). */
-    fun currentDiscoveryResult(): AddonDiscoveryResult = discoveryResult
+    internal fun currentDiscoveryResult(): AddonDiscoveryResult = discoveryResult
 
     private fun finishDiscovery() {
         discoveryCompleted?.complete(Unit)
