@@ -181,6 +181,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import org.json.JSONArray
 import java.io.File
@@ -507,7 +508,7 @@ private const val ZAP_EPG_LOOKAHEAD_MS = 6L * 60L * 60L * 1000L
 private const val INFO_ENGINE_CHIP_TAG = "info_engine_chip"
 
 /** One press of the settings panel's own subtitle-offset pads, in ms. */
-private const val SUBTITLE_OFFSET_STEP_MS = 500
+private const val SUBTITLE_OFFSET_STEP_MS = 100
 
 /**
  * What that chip reads. This activity IS the ExoPlayer engine - the MPV engine
@@ -613,6 +614,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         super.onResume()
         installManualSwitchFeedback()
         rearmFrameRateMatch()
+        // Follow-system captions are re-read continuously (Batch I3): a system
+        // style change while the player was backgrounded lands on return.
+        if (::subtitleText.isInitialized) refreshSubtitleStyleCache(applyNow = true)
     }
 
     override fun onUserInteraction() {
@@ -881,6 +885,18 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             mime == MimeTypes.AUDIO_DTS_HD ||
             mime == MimeTypes.AUDIO_TRUEHD
     }
+
+    /**
+     * True while audio bypasses the app's PCM processors: either the sink is
+     * bitstreaming a passthrough codec without decode-to-PCM, or this player
+     * build engaged hardware tunneling. The delay processor never sees either
+     * stream, so a non-zero audio delay there would be a silent no-op.
+     */
+    internal fun audioPassthroughActive(): Boolean =
+        audioTunneledActive || (!audioDecodeToPcmActive && audioFormatIsBitstream())
+
+    /** Whether the Exo audio-delay pills may change the live offset. */
+    internal fun audioDelayAvailable(): Boolean = !audioPassthroughActive()
 
     /**
      * Rebuilds the player when a dialogue step turns the audio tuning on or off
@@ -1757,6 +1773,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private var negativeOffsetDisclosed = false
     private var subtitleSize = 1
     private var subtitleBackground = 0
+    private var hdrSubtitleDimmed = false
+
+    /** Cached style snapshot: cue/ASS paths never read preferences per frame. */
+    @Volatile
+    private var subtitleStyleSnapshot = SubtitleStyleSnapshot()
 
     /** Clean SDH (Settings → Subtitles): see [SdhCaptionCleaner]. */
     private var cleanSdhCaptions = false
@@ -1843,6 +1864,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     /** The script being rendered. Survives a player rebuild; only the native instance does not. */
     private var assSubtitleContent: String? = null
+
+    /** Style snapshot last applied to the ASS renderer; avoids per-frame prefs reads. */
+    private var assAppliedStyle = SubtitleStyleSnapshot()
 
     /** The overlay's current owner (sidecar whole-file, addon whole-file, or embedded streaming). */
     private var assOverlaySource = AssOverlaySource.NONE
@@ -1968,6 +1992,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     // state what the receiver is — or is not — being handed. A false value
     // only means passthrough is ALLOWED; the sink decides per track.
     private var audioDecodeToPcmActive = false
+    // True only when THIS player build engaged TrackSelector tunneling. It is
+    // cleared at the start of every createPlayer() so a rebuild cannot inherit
+    // the previous player's tunnel state.
+    private var audioTunneledActive = false
     // One-shot latch: P5 is only known after onTracksChanged delivers the
     // declared (pre-rewrite) codec, which is after the player was built. When
     // that happens before the first frame, rebuild once so the GLES/FFmpeg
@@ -3403,9 +3431,13 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private var externalSubtitleLabel: String? = null
     private var externalSubtitleSource: String? = null
     private var externalSubtitleFetchedFor: String? = null
+    // Picker row identity of the sidecar the viewer picked (online search row),
+    // so reopening the picker selects that row instead of OPEN FILE.
+    private var activeSubtitleRowKey: String? = null
     // Online subtitle search (OpenSubtitles): pending query results, loading
     // flag for the picker, and the resolved uri being applied right now.
     private var onlineSubResults: List<SubtitleSearchResult> = emptyList()
+    private var onlineSearchSerial = 0
     private var onlineSubLoading = false
     private var startPositionMs = 0L
 
@@ -3681,13 +3713,20 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private fun applyHdrDim(colorTransfer: Int) {
         val types = displayFor(this)?.hdrCapabilities?.supportedHdrTypes
-        chrome?.setHdrDim(
-            PlayerHdrDim.shouldDim(
-                contentHdr = PlayerHdrDim.isHdrTransfer(colorTransfer),
-                displayHdrTypes = types,
-                dimEnabled = AppPreferences.getHdrChromeDim(this)
-            )
+        val dimmed = PlayerHdrDim.shouldDim(
+            contentHdr = PlayerHdrDim.isHdrTransfer(colorTransfer),
+            displayHdrTypes = types,
+            dimEnabled = AppPreferences.getHdrChromeDim(this)
         )
+        chrome?.setHdrDim(dimmed)
+        // Batch I2: the same HDR overlay setting dims text subtitles.
+        hdrSubtitleDimmed = dimmed
+        if (::subtitleText.isInitialized) {
+            subtitleText.alpha = PlayerHdrDim.subtitleAlpha(dimmed)
+        }
+        if (::subtitleAssImage.isInitialized) {
+            subtitleAssImage.alpha = PlayerHdrDim.subtitleAlpha(dimmed)
+        }
     }
 
     private fun effectiveIntroStamps(): List<IntroDbStamp> {
@@ -3951,6 +3990,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // A trailer has no subtitle control (F3), and this is the belt to that
         // brace: even a route that reached it attaches nothing.
         if (isTrailerSession) return
+        // Kids and live channels hide this row; no arbitrary text file either.
+        if (isLiveChannel || activeKidsMaxAge() != null) return
         val mimeTypes = arrayOf("text/plain", "text/*", "application/octet-stream")
         try {
             externalSubtitlePicker.launch(mimeTypes)
@@ -3977,6 +4018,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     private fun handleExternalSubtitleUri(uri: Uri?) {
         if (uri == null) return
+        subtitleChoiceSerial++
         try {
             contentResolver.takePersistableUriPermission(
                 uri,
@@ -4001,7 +4043,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             parentId = parentId,
             mediaId = historyId,
             season = season,
-            episode = episode
+            episode = episode,
+            isSeries = parentType.equals("series", ignoreCase = true)
         )
 
     /**
@@ -4032,11 +4075,15 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
          */
         label: String? = null,
         source: String? = null,
-        fetchedFor: String? = null
+        fetchedFor: String? = null,
+        /** Picker row this pick came from, when it was a search result. */
+        rowKey: String? = null
     ) {
         // No sidecar attaches to a trailer, from any route (2026-12-07).
         if (isTrailerSession) return
+        PlayerTrackBridge.markExternalSubtitleSelected(this)
         externalSubtitleUri = uri
+        activeSubtitleRowKey = rowKey
         // Kept beside the URI because that is the only thing the attach retains:
         // INFO could say "external subtitle file" and nothing else, so the
         // wrong-episode sidecar (the Rubble & Crew report) had no diagnosis at
@@ -4099,6 +4146,42 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     /**
+     * Stops every form of external sidecar for a per-show OFF: the
+     * app-rendered track, an engine-armed sidecar (including its ASS overlay),
+     * the remembered URI, and this video's sidecar memory itself. Without the
+     * memory forget, top-level OFF restored the file on the next open; without
+     * clearing the URI, the next player rebuild re-attached it in this same
+     * session.
+     */
+    private fun releaseSidecarForOff() {
+        releaseAppRenderedSidecar()
+        if (assOverlaySource == AssOverlaySource.SIDECAR) detachAssSubtitle()
+        sidecarRenderedByApp = false
+        externalSubtitleCues = emptyList()
+        subtitleCueHandler?.releasePositionDriven()
+        externalSubtitleUri = null
+        externalSubtitleLabel = null
+        externalSubtitleSource = null
+        externalSubtitleFetchedFor = null
+        activeSubtitleRowKey = null
+        PlayerTrackMemory.forget(this, subtitleMemoryKey())
+    }
+
+    /** F1: four distinct painted states for key/quota/server/empty. */
+    private fun subtitleSearchFailureMessage(outcome: SubtitleSearchOutcome.Failed): String {
+        val base = when (outcome.kind) {
+            SubtitleSearchFailureKind.API_KEY ->
+                getString(R.string.player_toast_need_opensubtitles_key)
+            SubtitleSearchFailureKind.QUOTA ->
+                getString(R.string.player_toast_subtitles_unavailable)
+            SubtitleSearchFailureKind.SERVER ->
+                getString(R.string.player_toast_subtitle_download_failed)
+        }
+        return if (outcome.kind == SubtitleSearchFailureKind.API_KEY) base
+        else "$base: ${outcome.reason}"
+    }
+
+    /**
      * Queries OpenSubtitles for the playing item, then re-opens the subtitle
      * picker with the results as rows. Empty result set surfaces a toast.
      */
@@ -4106,6 +4189,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // An online search for a trailer would query the movie's whole subtitle
         // set and attach it to a two-minute clip (2026-12-07).
         if (isTrailerSession) return
+        if (isLiveChannel || activeKidsMaxAge() != null) return
         if (onlineSubLoading) return
         val queryTitle = itemName
         if (AppPreferences.getOpensubtitlesApiKey(this).isBlank()) {
@@ -4117,21 +4201,50 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             return
         }
         onlineSubLoading = true
-        val lang = AppPreferences.getPreferredSubtitleLanguage(this)
+        val searchSerial = ++onlineSearchSerial
+        // Per-title remembered subtitle language wins over the global setting.
+        val lang = LanguageMatch.canonical(
+            PlayerTitlePrefs.get(this, titleKey)?.subtitleLang
+        ).orEmpty().ifBlank { AppPreferences.getPreferredSubtitleLanguage(this) }
+        val searchIdentity = subtitleSearchIdentity(
+            title = queryTitle,
+            season = season,
+            episode = episode,
+            parentId = parentId,
+            parentType = parentType,
+            panel = panelData
+        )
         lifecycleScope.launch {
-            val results = SubtitleSearchHelper.search(
+            val outcome = SubtitleSearchHelper.search(
                 this@NativePlayerActivity,
-                title = queryTitle,
-                season = season,
-                episode = episode,
-                languageHint = lang
+                searchIdentity,
+                lang,
+                withOutcome = true
             )
+            if (searchSerial != onlineSearchSerial) return@launch
             onlineSubLoading = false
-            onlineSubResults = results
-            if (results.isEmpty()) {
-                showPillToast(this@NativePlayerActivity, getString(R.string.player_toast_no_subtitles))
-            } else {
-                showPicker(PickerMode.SUBTITLE)
+            when (outcome) {
+                is SubtitleSearchOutcome.Results -> {
+                    onlineSubResults = outcome.results
+                    showPicker(PickerMode.SUBTITLE)
+                }
+
+                SubtitleSearchOutcome.Empty -> {
+                    onlineSubResults = emptyList()
+                    showPillToast(
+                        this@NativePlayerActivity,
+                        getString(R.string.player_toast_no_subtitles)
+                    )
+                }
+
+                is SubtitleSearchOutcome.Failed -> {
+                    onlineSubResults = emptyList()
+                    showPillToast(
+                        this@NativePlayerActivity,
+                        subtitleSearchFailureMessage(outcome),
+                        long = true
+                    )
+                }
             }
         }
     }
@@ -4145,6 +4258,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private fun downloadOnlineSubtitle(hit: SubtitleSearchResult) {
         if (isTrailerSession) return
+        if (isLiveChannel || activeKidsMaxAge() != null) return
+        subtitleChoiceSerial++
+        val launchSerial = subtitleChoiceSerial
         showPillToast(this, getString(R.string.player_toast_loading_subtitle))
         lifecycleScope.launch {
             when (val result = SubtitleSearchHelper.download(this@NativePlayerActivity, hit)) {
@@ -4165,11 +4281,13 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                         showPillToast(this@NativePlayerActivity, getString(R.string.player_toast_subtitle_unusable), long = true)
                         return@launch
                     }
+                    if (launchSerial != subtitleChoiceSerial) return@launch
                     val uri = SubtitleSearchHelper.toCacheUri(this@NativePlayerActivity, hit, result.body)
                     attachExternalSubtitle(
                         uri,
                         label = hit.fileName,
-                        source = "picked from online search (OpenSubtitles)"
+                        source = "picked from online search (OpenSubtitles)",
+                        rowKey = onlineSubtitleRowKey(hit.fileId, hit.fileName)
                     )
                 }
             }
@@ -4468,6 +4586,23 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         noteStillThereInteraction(this)
+        // H4: the dedicated captions/audio keys stay live while the picker is
+        // open: the same key closes its own picker, and the other one switches
+        // to its picker instead of dying on the focused row.
+        if (isPickerShowing && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_CAPTIONS -> {
+                    if (pickerMode == PickerMode.SUBTITLE) dismissPicker()
+                    else showPicker(PickerMode.SUBTITLE)
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK -> {
+                    if (pickerMode == PickerMode.AUDIO) dismissPicker()
+                    else showPicker(PickerMode.AUDIO)
+                    return true
+                }
+            }
+        }
         // Long-press OK opens the channel guide. Timed with our own Handler
         // rather than read off KeyEvent repeats, because the first OK press
         // raises the controls overlay and hands focus to it - so the repeats
@@ -4765,6 +4900,30 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 showPillToast(this, getString(R.string.player_toast_subtitles_unavailable))
             }
         }
+        // E3: a remote-attached addon subtitle that fails selection-time
+        // validation is refused with the existing honest state, not silent.
+        addonSubtitleController.onSubtitleRejected = {
+            showPillToast(this, getString(R.string.player_toast_subtitle_unusable))
+        }
+        // F2: keep the per-addon failures visible; all-failed speaks immediately
+        // and a partial failure rides the subtitle picker note instead of hiding.
+        addonSubtitleController.onDiscoveryResult = { result ->
+            addonDiscoveryFailures = result.failures
+            if (result.allFailed) {
+                val note = addonDiscoveryFailureNote(result.failures)
+                if (note != null) {
+                    showPillToast(
+                        this,
+                        getString(R.string.player_toast_subtitles_unavailable) + ": " + note,
+                        long = true
+                    )
+                }
+            }
+            if (isPickerShowing && pickerMode == PickerMode.SUBTITLE) {
+                // H3: offers/failures that arrive mid-picker refresh in place.
+                showPicker(PickerMode.SUBTITLE)
+            }
+        }
         // Fire TV workaround: the native window can be lost during activity
         // startup before ExoPlayer initializes, so the decoder configures its
         // output surface against a dead window and never produces a frame.
@@ -5016,10 +5175,17 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         streamHeaders = parseHeaders(intent.getStringExtra(EXTRA_HEADERS).orEmpty())
         drmLicenseUrl = intent.getStringExtra(EXTRA_DRM_LICENSE_URL)
         drmHeaders = parseHeaders(intent.getStringExtra(EXTRA_DRM_HEADERS).orEmpty())
-        titleKey = if (isLiveChannel) {
+        val legacyTitleKey = if (isLiveChannel) {
             null
         } else {
             PlayerTitlePrefs.titleKeyFor(parentId, historyId)
+        }
+        titleKey = if (isLiveChannel) {
+            null
+        } else {
+            PlayerTitlePrefs.titleKeyFor(parentId, historyId, parentType).also { typed ->
+                PlayerTitlePrefs.migrateLegacyTitleKey(this, legacyTitleKey, typed)
+            }
         }
         playbackSpeed = handoffPlaybackSpeed
             ?: AppPreferences.getPlaybackSpeed(this)
@@ -5031,10 +5197,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // Applied in createPlayer(); no-op until the content frame exists.
         enableTunneling = AppPreferences.getEnableTunneling(this)
         bufferMode = AppPreferences.getDefaultBufferMode(this)
-        subtitleSize = AppPreferences.getDefaultSubtitleSize(this)
-        subtitleBackground = AppPreferences.getDefaultSubtitleBackground(this)
         cleanSdhCaptions = AppPreferences.getCleanSdhCaptions(this)
-        subtitlePosition = AppPreferences.getDefaultSubtitlePosition(this)
+        subtitleStyleSnapshot = readSubtitleStyleSnapshot(this)
+        subtitleSize = subtitleStyleSnapshot.size
+        subtitleBackground = subtitleStyleSnapshot.background
+        subtitlePosition = subtitleStyleSnapshot.position
         autoPlayNext = AppPreferences.getAutoPlayNext(this)
         autoSkipIntros = AppPreferences.getAutoSkipIntro(this)
         autoSkipCredits = AppPreferences.getAutoSkipCredits(this)
@@ -5056,6 +5223,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // languages on every ready transition (a rebuffer is enough), and a
         // session set to Off must not have a subtitle track armed behind it.
         PlayerTrackBridge.setSubtitleMode(AppPreferences.getSubtitleMode(this))
+        PlayerTrackBridge.setHearingPreference(AppPreferences.getHearingPreference(this))
         PlayerTrackBridge.loadFor(
             context = this,
             titleKey = titleKey,
@@ -5106,7 +5274,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             // drops the auto-pick marker, so F1's re-pick cannot move the
             // caption the viewer chose by hand - including the bitmap itself.
             onManualSubtitlePick = {
-                bridgeSelf.get()?.subtitleArmedByAutoPick = false
+                bridgeSelf.get()?.let { activity ->
+                    activity.subtitleArmedByAutoPick = false
+                    activity.subtitleChoiceSerial++
+                }
             },
             // Lets the panel list the file's real audio tracks and override
             // directly; resolved lazily because the player is built later.
@@ -5138,7 +5309,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // URI is seeded here: createPlayer() turns it into the sidecar
         // SubtitleConfiguration, and setting it early is what makes the
         // restored track appear without a second player rebuild.
-        if (!isLiveChannel && !isTrailerSession) {
+        if (!isLiveChannel && !isTrailerSession && !PlayerTrackBridge.subtitlesOff) {
             PlayerTrackMemory.rememberedSubtitle(this, subtitleMemoryKey())
                 ?.uri
                 ?.let { remembered ->
@@ -5427,6 +5598,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // The panel must not re-arm text on a trailer (F2): its subtitle rows are
         // hidden, and this is the guard for anything that still calls it.
         if (isTrailerSession) return
+        subtitleChoiceSerial++
         preferredSubtitleLang = code
         // The proven-bitmap set travels with the language pass for the same
         // reason the initial selection reads it: this pass re-arms a track on
@@ -5448,9 +5620,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     /** Subtitle offset chosen in the panel: same path as the +/- buttons. */
     private fun applyChosenSubtitleOffset(ms: Int) {
-        subtitleOffsetMs = ms
-        runCatching { subtitleOffsetValue.text = getString(R.string.settings_1_value, ms.toString()) }
-        discloseNegativeOffsetIfItCannotApply(ms)
+        val clamped = ms.coerceIn(-10_000, 10_000)
+        subtitleOffsetMs = clamped
+        refreshSubtitleOffsetControl()
+        if (assOverlaySource != AssOverlaySource.NONE) rearmAssFrameTick()
+        discloseNegativeOffsetIfItCannotApply(clamped)
     }
 
     /**
@@ -5472,8 +5646,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private fun discloseNegativeOffsetIfItCannotApply(ms: Int) {
         if (ms >= 0) return
+        if (subtitleCueHandler?.hasDrawnBitmapCues == true) return
         if (externalSubtitleCues.isNotEmpty()) return
         if (sidecarRenderedByApp) return
+        if (assOverlayOwns()) return
         if (negativeOffsetDisclosed) return
         negativeOffsetDisclosed = true
         showPillToast(
@@ -5494,11 +5670,15 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * canceled so the line on screen re-times at once.
      */
     private fun nudgeSubtitleOffset(stepMs: Int) {
+        if (subtitleCueHandler?.hasDrawnBitmapCues == true) {
+            refreshSubtitleOffsetControl()
+            return
+        }
         PlayerTrackBridge.chooseSubtitleOffset(this, subtitleOffsetMs + stepMs)
         subtitleCueHandler?.reapplyOffset()
         // The pads go through the bridge, so the panel's label path is not the
         // one they take - the disclosure is checked here too (spec C23).
-        discloseNegativeOffsetIfItCannotApply(subtitleOffsetMs + stepMs)
+        discloseNegativeOffsetIfItCannotApply(subtitleOffsetMs)
     }
 
     /**
@@ -5551,12 +5731,22 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * on every cue but never its translation, so one pass is enough.
      */
     private fun applySubtitlePosition() {
-        val lift = when (subtitlePosition) {
-            1 -> -56
-            2 -> -112
-            else -> 0
-        }
+        if (!::subtitleText.isInitialized) return
+        val lift = SubtitleOverlayStyle.liftDpForPosition(subtitlePosition)
         subtitleText.translationY = lift * resources.displayMetrics.density
+    }
+
+    /** Reloads the cached style snapshot and applies it to all renderers. */
+    private fun refreshSubtitleStyleCache(applyNow: Boolean) {
+        val snapshot = readSubtitleStyleSnapshot(this)
+        subtitleStyleSnapshot = snapshot
+        subtitleSize = snapshot.size
+        subtitleBackground = snapshot.background
+        subtitlePosition = snapshot.position
+        if (!applyNow) return
+        applySubtitlePosition()
+        updateSubtitleSettings()
+        applySubtitleStyle()
     }
 
     // GestureBackNavigation: the settings sheet, picker and channel guide each
@@ -6284,41 +6474,34 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
         // Subtitle size
         btnSubSmall.setOnClickListener {
-            subtitleSize = 0; AppPreferences.setDefaultSubtitleSize(this, 0)
-            updateSubtitleSettings()
-            applySubtitleStyle()
+            AppPreferences.setDefaultSubtitleSize(this, 0)
+            refreshSubtitleStyleCache(applyNow = true)
         }
         btnSubNormal.setOnClickListener {
-            subtitleSize = 1; AppPreferences.setDefaultSubtitleSize(this, 1)
-            updateSubtitleSettings()
-            applySubtitleStyle()
+            AppPreferences.setDefaultSubtitleSize(this, 1)
+            refreshSubtitleStyleCache(applyNow = true)
         }
         btnSubLarge.setOnClickListener {
-            subtitleSize = 2; AppPreferences.setDefaultSubtitleSize(this, 2)
-            updateSubtitleSettings()
-            applySubtitleStyle()
+            AppPreferences.setDefaultSubtitleSize(this, 2)
+            refreshSubtitleStyleCache(applyNow = true)
         }
 
         // Subtitle background
         btnSubBgNone.setOnClickListener {
-            subtitleBackground = 0; AppPreferences.setDefaultSubtitleBackground(this, 0)
-            updateSubtitleSettings()
-            applySubtitleStyle()
+            AppPreferences.setDefaultSubtitleBackground(this, 0)
+            refreshSubtitleStyleCache(applyNow = true)
         }
         btnSubBgSemi.setOnClickListener {
-            subtitleBackground = 1; AppPreferences.setDefaultSubtitleBackground(this, 1)
-            updateSubtitleSettings()
-            applySubtitleStyle()
+            AppPreferences.setDefaultSubtitleBackground(this, 1)
+            refreshSubtitleStyleCache(applyNow = true)
         }
         btnSubBgSolid.setOnClickListener {
-            subtitleBackground = 2; AppPreferences.setDefaultSubtitleBackground(this, 2)
-            updateSubtitleSettings()
-            applySubtitleStyle()
+            AppPreferences.setDefaultSubtitleBackground(this, 2)
+            refreshSubtitleStyleCache(applyNow = true)
         }
         btnSubBgText.setOnClickListener {
-            subtitleBackground = 3; AppPreferences.setDefaultSubtitleBackground(this, 3)
-            updateSubtitleSettings()
-            applySubtitleStyle()
+            AppPreferences.setDefaultSubtitleBackground(this, 3)
+            refreshSubtitleStyleCache(applyNow = true)
         }
 
         // Subtitle offset: through the bridge, so an offset dialled in here is
@@ -6725,6 +6908,20 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 keyCode == KeyEvent.KEYCODE_MEDIA_STOP
             if (!mediaKey) return super.onKeyDown(keyCode, event)
         }
+        if (isPickerShowing && (event?.repeatCount ?: 0) == 0) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_CAPTIONS -> {
+                    if (pickerMode == PickerMode.SUBTITLE) dismissPicker()
+                    else showPicker(PickerMode.SUBTITLE)
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK -> {
+                    if (pickerMode == PickerMode.AUDIO) dismissPicker()
+                    else showPicker(PickerMode.AUDIO)
+                    return true
+                }
+            }
+        }
         if (isPickerShowing ||
             showSettingsPanel ||
             infoPanel.visibility == View.VISIBLE
@@ -7065,6 +7262,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        // Follow-system captions are read continuously; a configuration change
+        // (locale, caption size, display scale) re-applies live from the cache.
+        refreshSubtitleStyleCache(applyNow = true)
         applyPlayerPortraitStage()
         PlayerFit.fitPanels(
             infoPanel,
@@ -7740,6 +7940,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         val decodeToPcm = PlayerAudioTuning.requiresDecode(audioOutputMode)
         // Remembered for the info panel (see buildInfoPanel).
         audioDecodeToPcmActive = decodeToPcm
+        audioTunneledActive = false
         val audioExtMode = if (decodeToPcm) {
             DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
         } else when (audioDecoderPriority) {
@@ -8187,6 +8388,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     trackSelectionParameters = androidx.media3.exoplayer.trackselection.DefaultTrackSelector
                         .Parameters.Builder(this@NativePlayerActivity)
                         .setTunnelingEnabled(true).build()
+                    audioTunneledActive = true
                     Log.i("PLAYER_TUNNEL", "Tunneled via TrackSelector")
                 } else if (enableTunneling && frameRateMatchActive && !isLiveChannel) {
                     Log.i(
@@ -8618,6 +8820,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 fromActorReturn = false
                 armStallWatchdog()
                 armLiveWatchdog()
+                // Resume the sidecar position tick that idled while paused.
+                subtitleCueHandler?.updateFromPosition()
                 if (controlsVisible && !showSettingsPanel && !isPickerShowing) {
                     scheduleAutoHide()
                 }
@@ -9068,6 +9272,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 }
             }
             handleAssTrackSelection(tracks)
+            refreshSettingsPanelIfVisible()
             if (exoPlayer?.playbackState == Player.STATE_READY) auditAudioLanguageAtReady()
             // A track no renderer claims is the one failure media3 does not
             // report: the audio renderer is left disabled and the file plays on
@@ -9568,12 +9773,19 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 // unavailable on this device, or this launch cannot be
                 // handed over (live TV, DRM): the stream really is
                 // unplayable here.
-                retryExhausted = true
+                                retryExhausted = true
                 updateUIError()
             }
-    }
+            if (isPickerShowing) {
+                when (pickerMode) {
+                    PickerMode.AUDIO -> showPicker(PickerMode.AUDIO)
+                    PickerMode.SUBTITLE -> showPicker(PickerMode.SUBTITLE)
+                    else -> Unit
+                }
+            }
+        }
 
-}
+    }
 
     /**
      * Session-level playback-quality stats, retained for the diagnostics export.
@@ -11636,8 +11848,25 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private var autoSubtitleFetchTried = false
 
+    /**
+     * F6: true only when this episode's auto-fetch actually attached a
+     * subtitle. Prefetch during credits checks this instead of merely "tried"
+     * so a failed/no-match auto-fetch never spends a prefetch download.
+     */
+    private var autoSubtitleFetchAttached = false
+
     /** True while an automatic fetch is in flight, so a re-read cannot start a second. */
     private var autoSubtitleFetchInFlight = false
+
+    /** F2: per-addon failures from the latest subtitle discovery, for the picker. */
+    private var addonDiscoveryFailures: List<AddonDiscoveryFailure> = emptyList()
+
+    /**
+     * Incremented on every viewer subtitle choice (manual track, OFF, file,
+     * online pick, panel language). An auto-fetch captures it at launch and
+     * drops its stale result if the viewer decided while it was in flight.
+     */
+    private var subtitleChoiceSerial = 0
 
     /**
      * The video an automatic subtitle fetch belongs to: the title and the
@@ -11663,6 +11892,36 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (videoIdentity() == identity) return true
         Log.i("PLAYER_LANG", "auto subtitle fetch: the video changed while fetching; ignoring the download")
         return false
+    }
+
+    /**
+     * Re-checks viewer intent at auto-fetch completion: a manual pick, OFF, an
+     * external file, or an addon track that arrived while the search ran wins;
+     * the stale fetched result is dropped before it can attach or be remembered.
+     */
+    private fun autoFetchIntentStillWanted(launchSerial: Int, lang: String): Boolean {
+        if (launchSerial != subtitleChoiceSerial) return false
+        if (PlayerTrackBridge.subtitlesOff) return false
+        if (externalSubtitleUri != null || sidecarRenderedByApp) return false
+        if (SubtitleModeRules.normalized(AppPreferences.getSubtitleMode(this)) !=
+            SubtitleModeRules.ON
+        ) {
+            return false
+        }
+        // An addon track that arrived while the search was running wins.
+        if (addonSubtitleController.currentOffers().any {
+                addonSubtitleMatchesLanguage(it.lang, lang)
+            }
+        ) {
+            return false
+        }
+        // Any text track selected during the wait also means the viewer (or a
+        // late addon attach) has already chosen what should play.
+        val selectedText = exoPlayer?.currentTracks?.groups.orEmpty()
+            .filter { it.type == C.TRACK_TYPE_TEXT }
+            .any { group -> (0 until group.length).any { group.isTrackSelected(it) } }
+        if (selectedText) return false
+        return true
     }
 
     /**
@@ -11825,6 +12084,15 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             val audioTracks = tracks.groups
                 .filter { it.type == C.TRACK_TYPE_AUDIO }
                 .flatMap { group -> (0 until group.length).map { i -> group to i } }
+                // G4: only main audio can auto-arm; commentary and AD tracks
+                // are filtered out before both the language match and the
+                // avoid-known-wrong fallback. isDescriptiveLabel and
+                // isCommentaryLabel are both covered by isMainAudioLabel.
+                .filter { (group, i) ->
+                    com.kennyb1201.kbstream.data.player.SystemCaptionRules.isMainAudioLabel(
+                        audioTrackLabel(group.getTrackFormat(i))
+                    )
+                }
             val preferDescriptive = AppPreferences.getPreferDescriptiveAudio(this)
             val pick = com.kennyb1201.kbstream.data.player.SystemCaptionRules
                 .preferredAudioIndex(
@@ -11887,27 +12155,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             }
         }
 
-        // Batch M: descriptive audio preference also applies when no language
-        // preference is set; language rules above already outrank it.
-        if (!changed && AppPreferences.getPreferDescriptiveAudio(this)) {
-            val audioTracks = tracks.groups
-                .filter { it.type == C.TRACK_TYPE_AUDIO }
-                .flatMap { group -> (0 until group.length).map { i -> group to i } }
-            val ad = audioTracks.firstOrNull { (group, i) ->
-                com.kennyb1201.kbstream.data.player.SystemCaptionRules
-                    .isDescriptiveLabel(group.getTrackFormat(i).label)
-            }
-            if (ad != null) {
-                player.trackSelectionParameters = player.trackSelectionParameters
-                    .buildUpon()
-                    .setOverrideForType(
-                        TrackSelectionOverride(ad.first.mediaTrackGroup, ad.second)
-                    )
-                    .build()
-                changed = true
-                Log.i("PLAYER_LANG", "Auto-selected descriptive audio")
-            }
-        }
+        // G4: commentary/descriptive audio never auto-arms. The old Batch M
+        // block that selected AD when no language preference existed is gone;
+        // a manual pick remains the way to choose AD or commentary.
 
         // ── Subtitle ──────────────────────────────────────────
         // Live TV never arms a subtitle on its own, in any mode. A channel is a
@@ -12010,12 +12260,14 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 }
             }
 
+            val hearingPreference = AppPreferences.getHearingPreference(this)
             when (
                 val choice = SubtitleTrackRules.choose(
                     candidates,
                     preferredSubtitleLang,
                     subtitleMode,
-                    provenPositions
+                    provenPositions,
+                    hearingPreference
                 )
             ) {
                 is SubtitleTrackRules.Choice.Show -> {
@@ -12149,20 +12401,33 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * failure just leaves the auto-fetch to do exactly what it did before.
      */
     private fun prefetchNextEpisodeSubtitle(nextSeason: Int, nextEpisode: Int) {
-        if (subtitlePrefetchStarted || !autoSubtitleFetchTried) return
+        if (subtitlePrefetchStarted || !autoSubtitleFetchTried || !autoSubtitleFetchAttached) return
         if (isLiveChannel || isTrailerSession) return
         val queryTitle = itemName
         if (queryTitle.isBlank()) return
-        val lang = AppPreferences.getPreferredSubtitleLanguage(this)
+        // Per-title remembered subtitle language wins over the global setting.
+        val lang = LanguageMatch.canonical(
+            PlayerTitlePrefs.get(this, titleKey)?.subtitleLang
+        ).orEmpty().ifBlank { AppPreferences.getPreferredSubtitleLanguage(this) }
         if (lang.isBlank()) return
+        val searchIdentity = subtitleSearchIdentity(
+            title = queryTitle,
+            season = nextSeason,
+            episode = nextEpisode,
+            parentId = parentId,
+            parentType = parentType,
+            panel = panelData
+        )
+        val expectedFps = lastContentFps
+        val expectedRelease = currentSourceLabel
         subtitlePrefetchStarted = true
         lifecycleScope.launch {
             SubtitlePrefetch.prefetchFor(
                 this@NativePlayerActivity,
-                title = queryTitle,
-                season = nextSeason,
-                episode = nextEpisode,
-                language = lang
+                searchIdentity,
+                lang,
+                expectedFps = expectedFps,
+                expectedRelease = expectedRelease
             )
         }
     }
@@ -12188,18 +12453,58 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             return
         }
         if (autoSubtitleFetchTried || autoSubtitleFetchInFlight) return
+        if (PlayerTrackBridge.subtitlesOff) return
         if (!AppPreferences.getAutoFetchSubtitles(this)) return
         if (AppPreferences.getOpensubtitlesApiKey(this).isBlank()) return
         val queryTitle = itemName
         if (queryTitle.isBlank()) return
+        // B1: no preferred subtitle language means no search - never a
+        // language-less OpenSubtitles request that attaches any language.
+        // Per-title remembered language wins over the global setting (B2).
+        val lang = LanguageMatch.canonical(
+            PlayerTitlePrefs.get(this, titleKey)?.subtitleLang
+        ).orEmpty().ifBlank { AppPreferences.getPreferredSubtitleLanguage(this) }
+        if (lang.isBlank()) return
         autoSubtitleFetchTried = true
         autoSubtitleFetchInFlight = true
         // Captured before the first request goes out and re-checked before the
         // attach (see [stillSameVideo]): everything below this line is async.
         val launchIdentity = videoIdentity()
-        val lang = AppPreferences.getPreferredSubtitleLanguage(this)
+        val launchSubtitleChoice = subtitleChoiceSerial
+        val searchIdentity = subtitleSearchIdentity(
+            title = queryTitle,
+            season = season,
+            episode = episode,
+            parentId = parentId,
+            parentType = parentType,
+            panel = panelData
+        )
+        val expectedFps = lastContentFps
+        val expectedRelease = currentSourceLabel
         lifecycleScope.launch {
             try {
+                // B4: let addon subtitle discovery answer (offers or honest
+                // none) before spending an OpenSubtitles search. A matching
+                // addon offer wins with zero OpenSubtitles requests; a timeout
+                // proceeds after the stated bound instead of waiting forever.
+                val addonOffers = withTimeoutOrNull(
+                    AddonSubtitleSource.DISCOVERY_WAIT_BOUND_MS
+                ) {
+                    addonSubtitleController.awaitDiscovery()
+                } ?: addonSubtitleController.currentOffers()
+                val hearingPreference = AppPreferences.getHearingPreference(
+                    this@NativePlayerActivity
+                )
+                val rankedAddonOffers = if (hearingPreference == "prefer_regular") {
+                    AutoSubtitleRules.rankAddonOffers(addonOffers, lang)
+                } else {
+                    AutoSubtitleRules.rankAddonOffers(addonOffers, lang, hearingPreference)
+                }
+                if (rankedAddonOffers.isNotEmpty()) {
+                    Log.i("PLAYER_LANG", "auto subtitle fetch: addon offer available")
+                    autoSubtitleFetchAttached = true
+                    return@launch
+                }
                 // Fetched while the PREVIOUS episode's credits rolled: the
                 // search and the download are already done, so attach what is
                 // on disk and never touch the network. Every guard the rest of
@@ -12207,12 +12512,14 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 // that decided there is no usable track here.
                 SubtitlePrefetch.get(
                     this@NativePlayerActivity,
-                    title = queryTitle,
-                    season = season,
-                    episode = episode,
-                    language = lang
+                    searchIdentity,
+                    lang
                 )?.let { hit ->
-                    if (!stillSameVideo(launchIdentity)) return@launch
+                    if (!stillSameVideo(launchIdentity) ||
+                        !autoFetchIntentStillWanted(launchSubtitleChoice, lang)
+                    ) {
+                        return@launch
+                    }
                     Log.i("PLAYER_LANG", "auto subtitle fetch: using prefetched ${hit.fileName}")
                     // No rebuild and no toast: an automatically fetched track is
                     // not an event the viewer needs announcing, and the rebuild
@@ -12225,21 +12532,49 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                         source = "prefetch (OpenSubtitles)",
                         fetchedFor = "S${season}E$episode"
                     )
+                    autoSubtitleFetchAttached = true
                     return@launch
                 }
-                val results = SubtitleSearchHelper.search(
+                val outcome = SubtitleSearchHelper.search(
                     this@NativePlayerActivity,
-                    title = queryTitle,
-                    season = season,
-                    episode = episode,
-                    languageHint = lang
+                    searchIdentity,
+                    lang,
+                    withOutcome = true
                 )
-                val pick = AutoSubtitleRules.pick(results, lang) ?: return@launch
-                when (val result = SubtitleSearchHelper.download(this@NativePlayerActivity, pick)) {
-                    is SubtitleDownload.Failed -> Log.w(
-                        "PLAYER_LANG",
-                        "auto subtitle fetch came up empty: ${result.reason}"
+                val results = when (outcome) {
+                    is SubtitleSearchOutcome.Results -> outcome.results
+                    SubtitleSearchOutcome.Empty -> return@launch
+                    is SubtitleSearchOutcome.Failed -> {
+                        Log.w(
+                            "PLAYER_LANG",
+                            "auto subtitle fetch failed: ${outcome.reason}"
+                        )
+                        surfaceAutoSubtitleFailure(subtitleSearchFailureMessage(outcome))
+                        return@launch
+                    }
+                }
+                val pick = AutoSubtitleRules.pick(
+                    results,
+                    lang,
+                    expectedFps = expectedFps,
+                    expectedRelease = expectedRelease,
+                    hearingPreference = AppPreferences.getHearingPreference(
+                        this@NativePlayerActivity
                     )
+                ) ?: run {
+                    surfaceAutoSubtitleFailure(
+                        getString(R.string.player_toast_subtitles_unavailable)
+                    )
+                    return@launch
+                }
+                when (val result = SubtitleSearchHelper.download(this@NativePlayerActivity, pick)) {
+                    is SubtitleDownload.Failed -> {
+                        Log.w(
+                            "PLAYER_LANG",
+                            "auto subtitle fetch came up empty: ${result.reason}"
+                        )
+                        surfaceAutoSubtitleFailure(result.reason)
+                    }
 
                     is SubtitleDownload.Ready -> {
                         // Validate before the player is ever touched: a 200 with
@@ -12260,9 +12595,14 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                             return@launch
                         }
                         // Last gate before the player is touched: the download
-                        // belongs to the video that asked for it, not to
-                        // whatever is playing now.
-                        if (!stillSameVideo(launchIdentity)) return@launch
+                        // belongs to the video that asked for it, and the
+                        // viewer has not picked a track or OFF, nor has an addon
+                        // track arrived, since the search began (B3).
+                        if (!stillSameVideo(launchIdentity) ||
+                            !autoFetchIntentStillWanted(launchSubtitleChoice, lang)
+                        ) {
+                            return@launch
+                        }
                         val uri = SubtitleSearchHelper.toCacheUri(
                             this@NativePlayerActivity,
                             pick,
@@ -12279,12 +12619,21 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                             source = "auto-fetch (OpenSubtitles)",
                             fetchedFor = "S${season}E$episode"
                         )
+                        autoSubtitleFetchAttached = true
                     }
                 }
             } finally {
                 autoSubtitleFetchInFlight = false
             }
         }
+    }
+
+    /**
+     * F1: surfaces an auto-fetch failure without putting a success-style toast
+     * in the automatic path itself (the no-announcement fence stays intact).
+     */
+    private fun surfaceAutoSubtitleFailure(message: String) {
+        showPillToast(this, message, long = true)
     }
 
     private fun updateSeekBarPosition(posMs: Long, durationMs: Long) {
@@ -12922,6 +13271,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
 }
 
+    private fun refreshSettingsPanelIfVisible() {
+        if (::settingsContainer.isInitialized && settingsContainer.visibility == View.VISIBLE) {
+            settingsPanelSection?.refresh()
+        }
+    }
+
     private fun updateSettingsPanelState() {
         // The sleep-timer rows take part in the panel's own refresh, so opening
         // the panel always shows the state the timer is really in.
@@ -13073,65 +13428,79 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 }
 
     private fun updateSubtitleSettings() {
+        if (!::btnSubSmall.isInitialized || !::btnSubNormal.isInitialized ||
+            !::btnSubLarge.isInitialized
+        ) {
+            return
+        }
         listOf(btnSubSmall to 0, btnSubNormal to 1, btnSubLarge to 2).forEach { (btn, idx) ->
             applyPillState(btn, subtitleSize == idx)
         }
         listOf(btnSubBgNone to 0, btnSubBgSemi to 1, btnSubBgSolid to 2, btnSubBgText to 3).forEach { (btn, idx) ->
             applyPillState(btn, subtitleBackground == idx)
         }
-        subtitleOffsetValue.text = getString(R.string.settings_1_value, subtitleOffsetMs.toString())
+        refreshSubtitleOffsetControl()
+    }
 
-        // Focus styling for offset +/- buttons
+    /**
+     * Paints the offset row from the current time policy. A bitmap track has no
+     * app-controlled delay API, so the controls say so before any press instead
+     * of moving a number that would change nothing.
+     */
+    private fun refreshSubtitleOffsetControl() {
+        if (!::btnOffsetMinus.isInitialized || !::btnOffsetPlus.isInitialized ||
+            !::subtitleOffsetValue.isInitialized
+        ) return
+        val limited = subtitleCueHandler?.hasDrawnBitmapCues == true
         listOf(btnOffsetMinus, btnOffsetPlus).forEach { btn ->
+            btn.isEnabled = !limited
+            btn.alpha = if (limited) 0.35f else 1f
             btn.setOnFocusChangeListener { v, focused ->
                 val tv = v as TextView
                 applyPillBackground(tv, false, focused)
             }
         }
+        subtitleOffsetValue.text = if (limited) {
+            getString(R.string.player_picker_unavailable)
+        } else {
+            getString(R.string.settings_1_value, subtitleOffsetMs.toString())
+        }
+        subtitleOffsetValue.alpha = if (limited) 0.7f else 1f
     }
 
     private fun applySubtitleStyle() {
         // Cues are rendered by SubtitleCueHandler; re-rendering applies the
-        // new size/background to whatever is on screen now.
+        // cached size/background/colour/edge/style to whatever is on screen now.
         subtitleCueHandler?.refreshStyle()
-        // The libass overlay is a second renderer with its own picture, so it
-        // needs the same treatment: size and position reach it as a view scale
-        // and a lift (audit U-F14 - these settings used to reach text cues
-        // only, and this path did not exist at all).
+        // ASS uses the same stated rule as MPV now: the viewer's style
+        // controls restyle the script's style lines, never the whole frame.
         applyAssOverlayStyle()
     }
 
     /**
-     * Applies the size and position settings to the libass overlay.
-     *
-     * An ASS script typesets itself: font sizes, margins and \\pos values are
-     * authored in the file, so the app cannot restyle the line the way
-     * [SubtitleCueHandler.renderText] restyles a caption. What it CAN do - and
-     * what the bitmap path does with the same two settings - is scale the whole
-     * picture and lift it into the chosen band. The background setting has no
-     * equivalent here for the same reason: the script's own BackColour is the
-     * authored box, and painting the app's plate over the frame would cover the
-     * picture rather than the text.
+     * Applies the cached ASS style (Batch I1). Exo no longer scales or lifts
+     * the whole finished frame - that flattened top signs and fought MPV's
+     * authored placement. Size/position reach the script through the same
+     * style rule as MPV ([AssSubtitleSource.applyViewerStyle]) and a style
+     * change reloads the whole-script renderer once. Reads only the cached
+     * snapshot, never AppPreferences, so the frame tick stays preference-free
+     * (Batch I7).
      */
     private fun applyAssOverlayStyle() {
         if (!::subtitleAssImage.isInitialized) return
         val view = subtitleAssImage
-        val size = SubtitleOverlayStyle.scaleForSize(
-            AppPreferences.getDefaultSubtitleSize(applicationContext)
-        )
-        val lift = SubtitleOverlayStyle.liftPxForPosition(
-            AppPreferences.getDefaultSubtitlePosition(applicationContext),
-            view.height
-        )
-        if (view.scaleX == size && view.translationY == lift) return
-        // Bottom-centre pivot: the baseline a subtitle rests on stays put, so a
-        // larger line grows upward instead of dropping off the surface.
-        view.pivotX = view.width / 2f
-        view.pivotY = view.height.toFloat()
-        view.scaleX = size
-        view.scaleY = size
-        view.translationY = lift
-        view.invalidate()
+        if (view.scaleX != 1f) view.scaleX = 1f
+        if (view.scaleY != 1f) view.scaleY = 1f
+        if (view.translationY != 0f) view.translationY = 0f
+        val style = subtitleStyleSnapshot
+        if (style.sameRenderStyle(assAppliedStyle)) return
+        assAppliedStyle = style
+        val script = assSubtitleContent
+        if (script != null && assOverlaySource != AssOverlaySource.NONE) {
+            // Rebuild once from the stored script with the new style lines.
+            releaseAssRenderer()
+            rearmAssFrameTick()
+        }
     }
 
     /**
@@ -13286,7 +13655,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             preferredLanguage = preferredSubtitleLang,
             // Read AFTER the record: the position that just drew is what makes
             // the armed track a bitmap in this computation.
-            provenBitmapPositions = provenBitmapPositionsForTextGroups(groups)
+            provenBitmapPositions = provenBitmapPositionsForTextGroups(groups),
+            hearingPreference = AppPreferences.getHearingPreference(this)
         )
         if (target == null) {
             Log.i(
@@ -13314,14 +13684,27 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     /**
+     * One pipeline cue-group hand-off, with the authored playhead position
+     * where Media3 emitted it. Positive offsets shift the whole authored
+     * window forward, keeping the authored duration until the pipeline emits
+     * the group's end/next hand-off.
+     */
+    private class PipelineSegment(
+        val cues: List<Cue>,
+        val startAuthoredMs: Long,
+        var endAuthoredMs: Long? = null
+    )
+
+    /**
      * Renders text cues into [subtitleText] instead of Media3's built-in
      * SubtitleView. That view cannot take the pill background (its
      * exo_subtitle child is a SubtitleView container, not a TextView, so the
      * old reflection approach always no-op'd), and Media3 has no
      * subtitle-delay API at all — so cues are intercepted here: size and
      * background come from the player/global settings, and a positive offset
-     * delays each cue block's appearance. A negative offset shows cues
-     * immediately (text cannot appear in the past).
+     * delays each cue block's appearance while keeping its authored duration.
+     * A negative offset advances app-owned cue lists (sidecar/ASS); embedded
+     * cues can only be delayed and are disclosed as such.
      *
      * Bitmap cue groups are the exception, and they do not go through this
      * view at all: a PGS cue carries an authored IMAGE (Cue.bitmap), which only
@@ -13376,7 +13759,15 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 it in provenBitmapTrackPositions
             } == true
 
-        private val delayedShow = Runnable { renderText(currentCueText()) }
+        /**
+         * Cues remembered from the pipeline across the shifted window. Media3
+         * emits a group at its AUTHORED start/end, so a positive offset has to
+         * hold the previous line until authoredEnd + offset while the next line
+         * waits for authoredStart + offset - the cue's own duration is kept.
+         */
+        private val pipelineSegments = mutableListOf<PipelineSegment>()
+        private var lastPipelineText: String? = null
+        private val delayedShow = Runnable { reconcilePipelineCues() }
         private val positionTick = Runnable { updateFromPosition() }
 
         /** Last text [updateFromPosition] drew, so an unchanged 500 ms tick is free. */
@@ -13389,10 +13780,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         private var assGateSuppressed = false
 
         /**
-         * True when an external subtitle file is loaded AND the offset is
-         * negative: the pipeline only ever emits cues at their authored
-         * time, so "show earlier" needs this handler to drive rendering
-         * from the playback position instead.
+         * True when an external subtitle file is loaded and either rendered by
+         * this app or advanced by a negative offset; in both cases the handler
+         * drives rendering from the shifted playhead instead of the pipeline.
          */
         private val positionDriven: Boolean
             get() = externalSubtitleCues.isNotEmpty() &&
@@ -13436,6 +13826,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 // would double the subtitle up in two different styles.
                 handler.removeCallbacks(delayedShow)
                 currentCues = emptyList()
+                pipelineSegments.clear()
+                lastPipelineText = null
                 renderText("")
                 clearBitmapCues()
                 return
@@ -13453,12 +13845,16 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 // no bitmap group to forward either.
                 handler.removeCallbacks(delayedShow)
                 currentCues = emptyList()
+                pipelineSegments.clear()
+                lastPipelineText = null
                 renderText("")
                 // No offset: an authored image has no "appear earlier", and
                 // Media3 has no bitmap-delay API. Size and position DO apply
                 // (as a view scale and a lift, see [applyBitmapCueGeometry]);
                 // the background setting stays text-only, because the plate is
-                // a text box and an authored image has none to fill.
+                // a text box and an authored image has none to fill. The offset
+                // pads paint UNAVAILABLE and stay disabled while this track is
+                // live (see [refreshSubtitleOffsetControl]).
                 showBitmapCues(cueGroup)
                 return
             }
@@ -13467,17 +13863,16 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 // Position-driven mode: suppress pipeline rendering entirely.
                 handler.removeCallbacks(delayedShow)
                 currentCues = emptyList()
+                pipelineSegments.clear()
+                lastPipelineText = null
                 renderText("")
                 updateFromPosition()
                 return
             }
-            currentCues = cueGroup.cues
+            val nowMs = exoPlayer?.currentPosition ?: 0L
             handler.removeCallbacks(delayedShow)
-            if (subtitleOffsetMs <= 0) {
-                renderText(currentCueText())
-            } else {
-                handler.postDelayed(delayedShow, subtitleOffsetMs.toLong())
-            }
+            rememberPipelineGroup(cueGroup, nowMs)
+            reconcilePipelineCues()
         }
 
         /**
@@ -13501,6 +13896,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             handler.removeCallbacks(delayedShow)
             handler.removeCallbacks(positionTick)
             currentCues = emptyList()
+            pipelineSegments.clear()
+            lastPipelineText = null
             renderText("")
             // A rebuilt player, a live zap, or a teardown must not leave the
             // last bitmap frame on screen: the view belongs to the surface, not
@@ -13520,6 +13917,102 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
          */
         fun releasePositionDriven() {
             handler.removeCallbacks(positionTick)
+            renderText("")
+        }
+
+        /**
+         * Embedded cues can be delayed, never advanced: Media3 only emits them
+         * at their authored time. Positive offsets use the shifted window
+         * [start + offset, end + offset), so a cue keeps its authored duration.
+         */
+        private fun embeddedOffsetMs(): Int = subtitleOffsetMs.coerceAtLeast(0)
+
+        /**
+         * Collects the authored cue-group hand-offs as Media3 emits them.
+         *
+         * A positive offset means the shown window is shifted forward, but
+         * Media3 still sends the NEXT group at its authored start (and an empty
+         * group at authored end). Closing the open segment at this authored
+         * position and opening the new one here gives each group its real
+         * authored start/end, so the previous line is held for its full
+         * delayed duration while the next waits for its own shifted start.
+         */
+        private fun rememberPipelineGroup(cueGroup: CueGroup, nowMs: Long) {
+            val offsetMs = embeddedOffsetMs()
+            val axisNow = nowMs - offsetMs
+            val open = pipelineSegments.lastOrNull { it.endAuthoredMs == null }
+            if (open != null) open.endAuthoredMs = nowMs
+            pipelineSegments.removeAll { segment ->
+                val end = segment.endAuthoredMs
+                (end != null && end <= segment.startAuthoredMs) ||
+                    (end != null && end <= axisNow)
+            }
+            if (cueGroup.cues.isNotEmpty()) {
+                pipelineSegments.add(PipelineSegment(cueGroup.cues, nowMs))
+            }
+        }
+
+        /**
+         * Re-evaluates embedded timing at the current playhead and schedules
+         * the next shift boundary. Shared by cue arrival, offset re-time and
+         * style re-render, so a mid-cue nudge never falls back to an immediate
+         * render of a cue that has not reached its delayed start yet.
+         */
+        private fun reconcilePipelineCues() {
+            handler.removeCallbacks(delayedShow)
+            if (assOwned() || positionDriven || bitmapCuesDrawn) return
+            val player = exoPlayer ?: return
+            val nowMs = player.currentPosition
+            val offsetMs = embeddedOffsetMs()
+            val axisMs = nowMs - offsetMs
+            pipelineSegments.removeAll { segment ->
+                val end = segment.endAuthoredMs
+                (end != null && end <= segment.startAuthoredMs) ||
+                    (end != null && end <= axisMs)
+            }
+            val active = activePipelineCues
+            active.clear()
+            pipelineSegments.forEach { segment ->
+                val end = segment.endAuthoredMs
+                if (segment.startAuthoredMs <= axisMs && (end == null || axisMs < end)) {
+                    active.addAll(segment.cues)
+                }
+            }
+            currentCues = active
+            val text = currentCueText()
+            if (text != lastPipelineText ||
+                (text.isNotEmpty() && subtitleText.visibility != View.VISIBLE)
+            ) {
+                lastPipelineText = text
+                renderText(text)
+            }
+            var nextBoundary = Long.MAX_VALUE
+            pipelineSegments.forEach { segment ->
+                val startAt = segment.startAuthoredMs + offsetMs
+                if (startAt > nowMs && startAt < nextBoundary) nextBoundary = startAt
+                val endAuthoredMs = segment.endAuthoredMs
+                if (endAuthoredMs != null) {
+                    val endAt = endAuthoredMs + offsetMs
+                    if (endAt > nowMs && endAt < nextBoundary) nextBoundary = endAt
+                }
+            }
+            if (nextBoundary != Long.MAX_VALUE) {
+                handler.postDelayed(delayedShow, (nextBoundary - nowMs).coerceIn(1L, 500L))
+            }
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int
+        ) {
+            handler.removeCallbacks(delayedShow)
+            if (assOwned() || positionDriven || bitmapCuesDrawn) return
+            // A jump (seek, repeat, source change) invalidates the authored
+            // hand-off timeline; the next cue group starts a fresh one.
+            pipelineSegments.clear()
+            lastPipelineText = null
+            currentCues = emptyList()
             renderText("")
         }
 
@@ -13572,6 +14065,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                         "sizeIndex=${AppPreferences.getDefaultSubtitleSize(applicationContext)}"
                 )
             }
+            refreshSubtitleOffsetControl()
         }
 
         /**
@@ -13580,20 +14074,22 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
          * twice and no stale bitmap frame survives a track switch.
          */
         private fun clearBitmapCues() {
-            if (!bitmapCuesDrawn) return
-            bitmapCuesDrawn = false
-            // The geometry belongs to the frame being dropped: a text line must
-            // not inherit its scale, and refreshStyle must not re-apply it.
-            bitmapGeometry.clear()
-            playerView.subtitleView?.setCues(null)
-            playerView.subtitleView?.visibility = View.GONE
-            // Back to neutral: the text path positions itself with its own
-            // gravity, and a leftover scale/offset here would move it.
-            playerView.subtitleView?.apply {
-                scaleX = 1f
-                scaleY = 1f
-                translationY = 0f
+            if (bitmapCuesDrawn) {
+                bitmapCuesDrawn = false
+                // The geometry belongs to the frame being dropped: a text line must
+                // not inherit its scale, and refreshStyle must not re-apply it.
+                bitmapGeometry.clear()
+                playerView.subtitleView?.setCues(null)
+                playerView.subtitleView?.visibility = View.GONE
+                // Back to neutral: the text path positions itself with its own
+                // gravity, and a leftover scale/offset here would move it.
+                playerView.subtitleView?.apply {
+                    scaleX = 1f
+                    scaleY = 1f
+                    translationY = 0f
+                }
             }
+            refreshSubtitleOffsetControl()
         }
 
         /**
@@ -13630,13 +14126,14 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 ?: 0
             val surfaceWidthPx = view.width.takeIf { it > 0 } ?: playerView.width
             lastBitmapSurfaceHeightPx = surfaceHeightPx
+            val style = subtitleStyleSnapshot
             val size = bitmapGeometry.scaleFor(
-                sizeIndex = AppPreferences.getDefaultSubtitleSize(applicationContext),
+                sizeIndex = style.size,
                 scaledDensity = resources.displayMetrics.scaledDensity,
                 viewHeightPx = surfaceHeightPx
             )
             val lift = SubtitleOverlayStyle.liftPxForPosition(
-                AppPreferences.getDefaultSubtitlePosition(applicationContext),
+                style.position,
                 surfaceHeightPx
             )
             view.scaleX = size
@@ -13667,7 +14164,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 updateFromPosition()
                 return
             }
-            renderText(currentCueText())
+            if (bitmapCuesDrawn) return
+            lastPipelineText = null
+            reconcilePipelineCues()
         }
 
         /** Re-renders with the new size/background (offset unchanged). */
@@ -13687,14 +14186,15 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 return
             }
             handler.removeCallbacks(delayedShow)
-            renderText(currentCueText())
+            lastPipelineText = null
+            reconcilePipelineCues()
         }
 
         /**
          * Position-driven rendering: shows the cue covering
-         * (position + offset) and re-checks at every 500 ms tick, so seeks
+         * (position - offset) and re-checks at every 500 ms tick, so seeks
          * and offset changes re-sync quickly while cue boundaries stay
-         * visually exact.
+         * visually exact. Positive offset delays a cue; negative advances it.
          */
         fun updateFromPosition() {
             handler.removeCallbacks(positionTick)
@@ -13703,7 +14203,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 return
             }
             val player = exoPlayer ?: return
-            val pos = player.currentPosition + subtitleOffsetMs.toLong()
+            val pos = player.currentPosition - subtitleOffsetMs.toLong()
             // Cues are sorted by start (SubtitleFileParser sorts), so a binary
             // search finds the covering cue and the next boundary without
             // walking the whole file twice on every 500 ms tick.
@@ -13715,6 +14215,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 lastPositionText = text
                 renderText(text)
             }
+            // Sidecar tick idles while paused (Batch I7): one pass paints the
+            // paused cue, then nothing reschedules until playback resumes.
+            if (!player.isPlaying) return
             val nextBoundary = cue?.endMs ?: nextCueStartAfter(pos) ?: (pos + 500L)
             val delay = (nextBoundary - pos).coerceIn(1L, 500L)
             handler.postDelayed(positionTick, delay)
@@ -13752,8 +14255,22 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             return next
         }
 
-        private fun currentCueText(): String =
-            currentCues.mapNotNull { it.text }.joinToString("\n").trim()
+        private fun currentCueText(): String {
+            cueTextBuilder.clear()
+            var first = true
+            currentCues.forEach { cue ->
+                val part = cue.text ?: return@forEach
+                if (!first) cueTextBuilder.append('\n')
+                cueTextBuilder.append(part)
+                first = false
+            }
+            return cueTextBuilder.toString().trim()
+        }
+
+        /** Reused cue-path buffers: no per-cue SpannableString/String list. */
+        private val stripBuilder = android.text.SpannableStringBuilder()
+        private val cueTextBuilder = StringBuilder()
+        private val activePipelineCues = mutableListOf<Cue>()
 
         private fun renderText(text: String) {
             if (text.isEmpty()) {
@@ -13762,18 +14279,34 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 return
             }
             // One step list, shared with the MPV engine: its regular subtitles
-            // are sized from these same three numbers (see
+            // are sized from these same numbers (see
             // SubtitleOverlayStyle.mpvFontSize), so one setting cannot mean 18sp
-            // here and something else there.
-            // getOrElse, not [] (inside exoTextSp): subtitleSize is a SYNCED
-            // preference, so a blob written by another build (a fourth size that
-            // exists there and not here), a downgrade/sideload, or a corrupt value
-            // can carry an index outside this list - and the throw happens on the
-            // first cue of every launch, with no way out but clearing prefs.
+            // here and something else there. getOrElse inside exoTextSp keeps a
+            // corrupt/synced index from throwing on the first cue of launch.
+            val style = subtitleStyleSnapshot
             subtitleText.setTextSize(
                 TypedValue.COMPLEX_UNIT_SP,
-                SubtitleOverlayStyle.exoTextSp(subtitleSize)
+                SubtitleOverlayStyle.exoTextSp(style.size)
             )
+            subtitleText.setTextColor(
+                PlayerHdrDim.dimSubtitleColor(
+                    SubtitleOverlayStyle.applyOpacity(style.color, style.opacity),
+                    hdrSubtitleDimmed
+                )
+            )
+            subtitleText.typeface = when (style.typeface) {
+                1 -> android.graphics.Typeface.SERIF
+                2 -> android.graphics.Typeface.MONOSPACE
+                else -> android.graphics.Typeface.DEFAULT
+            }
+            val density = resources.displayMetrics.density
+            when (style.edge) {
+                SubtitleOverlayStyle.EDGE_OUTLINE ->
+                    subtitleText.setShadowLayer(3f * density, 0f, 0f, 0xFF000000.toInt())
+                SubtitleOverlayStyle.EDGE_SHADOW ->
+                    subtitleText.setShadowLayer(4f * density, 0f, 2f * density, 0xFF000000.toInt())
+                else -> subtitleText.setShadowLayer(0f, 0f, 0f, 0)
+            }
             // Embedded styling (ASS BackColour, styled WebVTT) can carry its
             // own background spans on the cue text (position-driven external
             // subs pass Cue.text through raw). Strip them so the box never
@@ -13790,7 +14323,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 return
             }
             val clean = withoutEmbeddedBoxes(body)
-            when (subtitleBackground) {
+            when (style.background) {
                 1 -> renderStrip(clean, 0x80000000.toInt(), padded = true)
                 2 -> renderStrip(clean, 0xE5000000.toInt(), padded = true)
                 3 -> renderStrip(clean, 0xB3000000.toInt(), padded = false)
@@ -13808,20 +14341,22 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
          * from cue text so no stream can paint its own box behind subtitles.
          * Non-background styling (italics, speaker colors) is preserved.
          */
-        private fun withoutEmbeddedBoxes(text: String): CharSequence {
-            return runCatching {
-                val spanned = android.text.SpannableString(text)
-                var removed = false
-                for (span in spanned.getSpans(0, spanned.length, Object::class.java)) {
-                    if (span is android.text.style.BackgroundColorSpan ||
-                        span is android.text.style.LineBackgroundSpan
-                    ) {
-                        spanned.removeSpan(span)
-                        removed = true
-                    }
+        private fun withoutEmbeddedBoxes(text: CharSequence): CharSequence {
+            // Fast path: plain cue text has no spans at all. The old code made
+            // a SpannableString on every cue just to discover that.
+            if (text !is android.text.Spanned) return text
+            var removed = false
+            val spans = text.getSpans(0, text.length, Object::class.java)
+            val copy by lazy { android.text.SpannableString(text) }
+            for (span in spans) {
+                if (span is android.text.style.BackgroundColorSpan ||
+                    span is android.text.style.LineBackgroundSpan
+                ) {
+                    removed = true
+                    copy.removeSpan(span)
                 }
-                if (removed) spanned else text
-            }.getOrDefault(text)
+            }
+            return if (removed) copy else text
         }
 
         /**
@@ -13835,30 +14370,41 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         private fun renderStrip(text: CharSequence, color: Int, padded: Boolean) {
             subtitleText.background = null
             subtitleText.setPadding(0, 0, 0, 0)
+            val out = stripBuilder
+            out.clear()
             if (!padded) {
-                val spannable = android.text.SpannableString(text)
-                spannable.setSpan(
-                    android.text.style.BackgroundColorSpan(color),
-                    0,
-                    spannable.length,
-                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                )
-                subtitleText.text = spannable
-                return
-            }
-            val pad = "\u00A0"
-            val out = android.text.SpannableStringBuilder()
-            text.toString().lines().forEachIndexed { index, line ->
-                if (index > 0) out.append("\n")
-                if (line.isEmpty()) return@forEachIndexed
-                val start = out.length
-                out.append(pad).append(line).append(pad)
+                out.append(text)
                 out.setSpan(
                     android.text.style.BackgroundColorSpan(color),
-                    start,
+                    0,
                     out.length,
                     android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                 )
+                subtitleText.text = out
+                return
+            }
+            var start = 0
+            var lineIndex = 0
+            val length = text.length
+            while (start <= length) {
+                var end = start
+                while (end < length && text[end] != '\n') end++
+                if (lineIndex > 0) out.append('\n')
+                if (end > start) {
+                    val spanStart = out.length
+                    out.append('\u00A0')
+                    out.append(text, start, end)
+                    out.append('\u00A0')
+                    out.setSpan(
+                        android.text.style.BackgroundColorSpan(color),
+                        spanStart,
+                        out.length,
+                        android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
+                }
+                if (end >= length) break
+                start = end + 1
+                lineIndex++
             }
             subtitleText.text = out
         }
@@ -13867,8 +14413,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     /**
      * Reads a subtitle source, bounded by [MAX_SUBTITLE_FILE_BYTES]: a file
      * larger than the cap is refused (null) rather than pulled into memory, so
-     * a mislabeled or hostile source cannot OOM the player. UTF-8, matching the
-     * previous readText() behaviour.
+     * a mislabeled or hostile source cannot OOM the player. E4: bytes decode by
+     * detected charset (BOM + declared + heuristic), never the platform
+     * charset.
      */
     private fun readSubtitleText(uri: Uri): String? =
         runCatching {
@@ -13884,7 +14431,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     if (total > MAX_SUBTITLE_FILE_BYTES) return@runCatching null
                     out.write(buffer, 0, read)
                 }
-                out.toString(Charsets.UTF_8.name())
+                SubtitlePayload.decodeText(out.toByteArray())
             }
         }.getOrNull()
 
@@ -13918,6 +14465,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             // actually waits for, and a failure in the Main block is thrown
             // here instead of into a sibling launch nobody joins.
             withContext(Dispatchers.Main) {
+                // OFF (or a newer pick) while the file was parsing must not let
+                // this stale parse put the old sidecar back on screen.
+                if (externalSubtitleUri != uri || PlayerTrackBridge.subtitlesOff) {
+                    return@withContext
+                }
                 if (assScript != null) {
                     attachAssSubtitle(assScript, AssOverlaySource.SIDECAR)
                     return@withContext
@@ -14038,8 +14590,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             )
             renderer.setViewport(viewport[0], viewport[1])
         }
-        // The user's offset shifts ASS exactly as it shifts text cues.
-        val timeMs = (player.currentPosition + subtitleOffsetMs).coerceAtLeast(0L)
+        // The user's offset shifts ASS exactly as it shifts text cues:
+        // positive delays (playhead - offset), negative advances it.
+        val timeMs = player.currentPosition - subtitleOffsetMs
         if (!assRenderBusy.compareAndSet(false, true)) return
         assRenderExecutor.execute {
             val frame = runCatching { renderer.render(timeMs) }.getOrNull()
@@ -14063,7 +14616,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     exoPlayer?.isPlaying != true -> ASS_IDLE_INTERVAL_MS
                     changed -> ASS_FRAME_INTERVAL_MS
                     else -> assStaticHoldMs(
-                        (exoPlayer?.currentPosition ?: 0L) + subtitleOffsetMs
+                        (exoPlayer?.currentPosition ?: 0L) - subtitleOffsetMs
                     )
                 }
                 handler.removeCallbacks(assFrameTick)
@@ -14143,7 +14696,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // user dropped into the app's own folder, which fontconfig cannot see.
         val configPath = AssSubtitleRenderer.installFontConfig(assets, filesDir)
         val fonts = AssSubtitleSource.collectFonts(listOf(File(filesDir, ASS_FONT_DIR)))
-        return renderer.load(content, fonts, configPath, cacheDir.absolutePath)
+        val style = subtitleStyleSnapshot
+        val styled = AssSubtitleSource.applyViewerStyle(content, style.size, style.position)
+        return renderer.load(styled, fonts, configPath, cacheDir.absolutePath)
     }
 
     /**
@@ -14465,7 +15020,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         lifecycleScope.launch(Dispatchers.IO) {
             val text = readSubtitleText(uri) ?: return@launch
             if (!AssSubtitleSource.isAssContent(text)) return@launch
-            withContext(Dispatchers.Main) { attachAssSubtitle(text, AssOverlaySource.SIDECAR) }
+            withContext(Dispatchers.Main) {
+                if (externalSubtitleUri != uri || PlayerTrackBridge.subtitlesOff) {
+                    return@withContext
+                }
+                attachAssSubtitle(text, AssOverlaySource.SIDECAR)
+            }
         }
     }
 
@@ -14755,6 +15315,60 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             }
         )
 
+    /** The drawing sidecar's display name, or null when none is drawing. */
+    internal fun subtitleExternalDisplay(): String? {
+        val groups = exoPlayer?.currentTracks?.groups.orEmpty()
+            .filter { it.type == C.TRACK_TYPE_TEXT }
+        if (!externalSubtitleActive(groups)) return null
+        return externalSubtitleLabel?.takeIf { it.isNotBlank() }
+            ?: externalSubtitleUri?.lastPathSegment
+    }
+
+    /** D1: the panel paints this title's OFF state, not just a stored code. */
+    internal fun subtitlesOffSelected(): Boolean = PlayerTrackBridge.subtitlesOff
+
+    /** Batch H2/H7: language name + distinguishing audio facts. */
+    private fun nativeAudioPickerBaseLabel(format: androidx.media3.common.Format): String {
+        val language = trackLanguageName(this, format.language)
+        val raw = audioTrackLabel(format)
+        val rawLanguage = format.language
+            ?.takeIf { LanguageMatch.canonical(it) != null }
+            ?.uppercase()
+        val details = raw.split(" \u2022 ").let { parts ->
+            if (parts.firstOrNull()?.equals(rawLanguage, ignoreCase = true) == true) parts.drop(1) else parts
+        }
+        val detail = pickerTitleExtra(details.joinToString(" \u2022 "), language, null, null)
+        return listOfNotNull(language, detail).joinToString(" \u00b7 ")
+    }
+
+    /** Batch H2/H7: language name, kind, distinguishing title, format and notes. */
+    private fun nativeSubtitlePickerBaseLabel(
+        format: androidx.media3.common.Format,
+        cannotDraw: String?,
+        bitmap: Boolean
+    ): String {
+        val language = trackLanguageName(this, format.language)
+        val forced = (format.selectionFlags and C.SELECTION_FLAG_FORCED) != 0
+        val namedKind = SubtitleKindRules.tagText(format.label)
+        val kinds = when {
+            forced && namedKind?.contains(SubtitleKindRules.FORCED) != true ->
+                listOfNotNull(namedKind, SubtitleKindRules.FORCED).joinToString(" \u00b7 ")
+            else -> namedKind
+        }
+        val formatLabel = SubtitleTrackRules.formatLabel(format.sampleMimeType, format.label)
+        val addonLabel = if (AddonAssTracks.urlFromAnyConfigId(format.id) != null) {
+            format.label?.trim()?.takeIf {
+                it.isNotEmpty() && it.lowercase() !in setOf("und", "unknown", "mul", "zxx")
+            }
+        } else {
+            null
+        }
+        val title = addonLabel ?: pickerTitleExtra(format.label, language, kinds, formatLabel)
+        val bitmapNote = if (bitmap) "Bitmap" else null
+        return listOfNotNull(language, kinds, title, formatLabel, bitmapNote, cannotDraw)
+            .joinToString(" \u00b7 ")
+    }
+
     private fun showPicker(mode: PickerMode) {
         // A trailer has no subtitle picker: the button is gone, and this refuses
         // the route anyway (F3).
@@ -14772,6 +15386,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // SOURCE mode gets the same empty guard MPV already has (see
         // MpvPlayerActivity.showPicker).
         val tracks = exoPlayer?.currentTracks
+        val refreshInPlace = isPickerShowing && pickerMode == mode && mode != PickerMode.SOURCE
         if (mode != PickerMode.SOURCE) sourceFilterBar?.hide()
 
         val items = when (mode) {
@@ -14967,37 +15582,72 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 // in the next episode (see PlayerTrackBridge.signatureOf).
                 val audioTrackCount = audioGroups.sumOf { it.length }
                 val audioPrefixes = audioGroups.runningFold(0) { sum, group -> sum + group.length }
-                audioGroups.flatMapIndexed { groupIdx, group ->
+                val audioEntries = audioGroups.flatMapIndexed { groupIdx, group ->
                     (0 until group.length).map { trackIdx ->
                         val format = group.getTrackFormat(trackIdx)
-                        val audioPosition = audioPrefixes[groupIdx] + trackIdx
-                        // Language AND format, via the same label the settings
-                        // panel's track rows use: one language is often listed
-                        // several times in one file (5.1 vs stereo, dub vs
-                        // commentary), and the codec, channels and bitrate are
-                        // what separate those rows. "Track" means the format
-                        // carried neither a language nor a codec.
-                        PickerItem(
-                            label = audioTrackLabel(format)
-                                .takeIf { it != "Track" } ?: "Track ${groupIdx + 1}",
-                            isSelected = group.isTrackSelected(trackIdx),
-                            onClick = {
-                                // Through the bridge, not the player directly: a
-                                // raw write here outlived nothing - the bridge's
-                                // ready-time pass re-applied the language prefs
-                                // on the next rebuffer and reverted the pick.
-                                PlayerTrackBridge.chooseAudioTrack(
-                                    this@NativePlayerActivity,
-                                    PlayerTrackBridge.signatureOf(
-                                        format,
-                                        audioPosition,
-                                        audioTrackCount
-                                    )
-                                )
-                                dismissPicker()
-                            }
+                        Triple(
+                            groupIdx,
+                            trackIdx,
+                            audioPrefixes[groupIdx] + trackIdx
                         )
                     }
+                }
+                val audioLabels = distinctTrackRowLabels(
+                    audioEntries.map { (groupIdx, trackIdx, _) ->
+                        nativeAudioPickerBaseLabel(audioGroups[groupIdx].getTrackFormat(trackIdx))
+                    }
+                ) { pickerTrackOrdinal(this, it) }
+                listOf(
+                    PickerItem(
+                        label = pickerAutoLabel(this, audio = true),
+                        isSelected = PlayerTrackBridge.audioTrackSignature.isBlank(),
+                        key = "audio:auto",
+                        onClick = {
+                            PlayerTrackBridge.chooseAudioTrack(this@NativePlayerActivity, "")
+                            val success = PlayerTrackBridge.lastTrackSwitchApplied
+                            val message = trackSwitchMessage(
+                                this@NativePlayerActivity,
+                                success,
+                                pickerAutoLabel(this@NativePlayerActivity, audio = true),
+                                audio = true
+                            )
+                            showPillToast(this@NativePlayerActivity, message)
+                            window.decorView.announceForAccessibility(message)
+                            if (success) dismissPicker()
+                        }
+                    )
+                ) + audioEntries.mapIndexed { rowIndex, (groupIdx, trackIdx, audioPosition) ->
+                    val group = audioGroups[groupIdx]
+                    val format = group.getTrackFormat(trackIdx)
+                    PickerItem(
+                        label = audioLabels[rowIndex],
+                        key = "audio:${format.id ?: format.language.orEmpty() + "|" + format.codecs.orEmpty() + "|" + format.channels + "|" + format.bitrate}:$groupIdx:$trackIdx",
+                        isSelected = group.isTrackSelected(trackIdx),
+                        onClick = {
+                            // Through the bridge, not the player directly: a
+                            // raw write here outlived nothing - the bridge's
+                            // ready-time pass re-applied the language prefs
+                            // on the next rebuffer and reverted the pick.
+                            PlayerTrackBridge.chooseAudioTrack(
+                                this@NativePlayerActivity,
+                                PlayerTrackBridge.signatureOf(
+                                    format,
+                                    audioPosition,
+                                    audioTrackCount
+                                )
+                            )
+                            val success = PlayerTrackBridge.lastTrackSwitchApplied
+                            val message = trackSwitchMessage(
+                                this@NativePlayerActivity,
+                                success,
+                                audioLabels[rowIndex],
+                                audio = true
+                            )
+                            showPillToast(this@NativePlayerActivity, message)
+                            window.decorView.announceForAccessibility(message)
+                            if (success) dismissPicker()
+                        }
+                    )
                 }
             }
             PickerMode.SUBTITLE -> {
@@ -15007,19 +15657,30 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 val anySelected = textGroups.any { g -> (0 until g.length).any { g.isTrackSelected(it) } }
                 val externalActive = externalSubtitleActive(textGroups)
                 val selection = subtitlePickerSelection(anySelected, externalActive)
-                val openFileItem = PickerItem(
+                // A picked search result owns the single selected mark on
+                // reopen; OPEN FILE only owns a sidecar with no row identity.
+                val pickedOnlineKey = activeSubtitleRowKey?.takeIf { key ->
+                    onlineSubResults.any {
+                        onlineSubtitleRowKey(it.fileId, it.fileName) == key
+                    }
+                }
+                // Kids and live channels hide both doors: no household-quota
+                // burn, no arbitrary text file, and no sidecar by channel name.
+                val kidsProfile = activeKidsMaxAge() != null
+                val allowOnlineOrFile = !isLiveChannel && !kidsProfile
+                val openFileItem = if (allowOnlineOrFile) PickerItem(
                     label = getString(R.string.search_open_subtitle_file),
-                    isSelected = selection.openFileSelected,
+                    isSelected = selection.openFileSelected && pickedOnlineKey == null,
                     onClick = {
                         launchExternalSubtitlePicker()
                         dismissPicker()
                     }
-                )
+                ) else null
                 // Online search entry: only when a key is configured. Shows
                 // results inline on re-open; a result row downloads and
                 // attaches through the shared sidecar path.
                 val subsKeyPresent = AppPreferences.getOpensubtitlesApiKey(this).isNotBlank()
-                val searchItem = if (subsKeyPresent) PickerItem(
+                val searchItem = if (allowOnlineOrFile && subsKeyPresent) PickerItem(
                     label = getString(R.string.search_search_subtitles_online),
                     onClick = {
                         dismissPicker()
@@ -15028,18 +15689,48 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 ) else null
                 // Resolved results from the last search render as rows above
                 // the embedded tracks; picking one downloads and attaches it.
-                val onlineRows = onlineSubResults.map { hit ->
+                val onlineLabels = distinctTrackRowLabels(
+                    onlineSubResults.map { hit ->
+                        listOfNotNull(
+                            SubtitleKindRules.tagText(hit),
+                            getString(
+                                R.string.search_1_value_2_value_3_value,
+                                trackLanguageName(this@NativePlayerActivity, hit.language),
+                                hit.fileName,
+                                hit.downloads.toString()
+                            )
+                        ).joinToString(" \u00b7 ")
+                    }
+                ) { pickerTrackOrdinal(this, it) }
+                val onlineRows = onlineSubResults.mapIndexed { index, hit ->
                     PickerItem(
-                        label = getString(R.string.search_1_value_2_value_3_value, hit.language.uppercase(), hit.fileName, hit.downloads.toString()),
+                        label = onlineLabels[index],
+                        key = "online:${onlineSubtitleRowKey(hit.fileId, hit.fileName)}",
+                        isSelected = activeSubtitleRowKey != null &&
+                            activeSubtitleRowKey == onlineSubtitleRowKey(hit.fileId, hit.fileName),
                         onClick = {
                             dismissPicker()
                             downloadOnlineSubtitle(hit)
                         }
                     )
                 }
-                val subtitleItems = listOfNotNull(searchItem, openFileItem) + onlineRows
+                val addonFailureNote = addonDiscoveryFailureNote(
+                    addonDiscoveryFailures.ifEmpty {
+                        addonSubtitleController.currentDiscoveryFailures()
+                    }
+                )
+                val addonFailureRows = listOfNotNull(
+                    addonFailureNote?.let { note ->
+                        PickerItem(
+                            label = getString(R.string.player_toast_subtitles_unavailable) +
+                                ": " + note,
+                            onClick = {}
+                        )
+                    }
+                )
                 val offItem = PickerItem(
                     label = getString(R.string.addons_off_pill),
+                    key = "subtitle:off",
                     // OFF is selected only when nothing is drawing: an
                     // embedded/addon track or an active external sidecar wins.
                     isSelected = selection.offSelected,
@@ -15048,14 +15739,46 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                         // itself (see [sidecarRenderedByApp]); the engine-side
                         // track selection below cannot do it, because that
                         // sidecar has no track.
-                        releaseAppRenderedSidecar()
+                        subtitleChoiceSerial++
+                        releaseSidecarForOff()
                         // Through the bridge: OFF is remembered per show, so the
                         // ready-time language pass cannot turn subtitles back on
                         // at the next rebuffer.
                         PlayerTrackBridge.chooseSubtitlesOff(this@NativePlayerActivity)
+                        val offLabel = getString(R.string.addons_off_pill)
+                        val message = trackSwitchMessage(
+                            this@NativePlayerActivity,
+                            PlayerTrackBridge.lastTrackSwitchApplied,
+                            offLabel,
+                            audio = false
+                        )
+                        showPillToast(this@NativePlayerActivity, message)
+                        window.decorView.announceForAccessibility(message)
                         dismissPicker()
                     }
                 )
+                val autoItem = PickerItem(
+                    label = pickerAutoLabel(this, audio = false),
+                    key = "subtitle:auto",
+                    isSelected = PlayerTrackBridge.subtitleTrackSignature.isBlank() &&
+                        !PlayerTrackBridge.subtitlesOff && !externalActive,
+                    onClick = {
+                        activeSubtitleRowKey = null
+                        releaseAppRenderedSidecar()
+                        PlayerTrackBridge.chooseSubtitleAuto(this@NativePlayerActivity)
+                        val success = PlayerTrackBridge.lastTrackSwitchApplied
+                        val message = trackSwitchMessage(
+                            this@NativePlayerActivity,
+                            success,
+                            pickerAutoLabel(this@NativePlayerActivity, audio = false),
+                            audio = false
+                        )
+                        showPillToast(this@NativePlayerActivity, message)
+                        window.decorView.announceForAccessibility(message)
+                        if (success) dismissPicker()
+                    }
+                )
+                val priorityRows = listOfNotNull(openFileItem, offItem, autoItem, searchItem)
                 // The same position math as the audio rows above, for the same
                 // reason: two same-language text tracks have identical
                 // identities (two English SRT tracks both read "eng|srt|0"),
@@ -15071,7 +15794,29 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 // answer this (a factory-parsed SRT track says x-media3-cues too),
                 // so an unproven row says nothing rather than guessing.
                 val provenPositions = provenBitmapPositionsForTextGroups(textGroups)
-                subtitleItems + listOf(offItem) + textGroups.flatMapIndexed { groupIdx, group ->
+                val listedTextRows = textGroups.flatMapIndexed { groupIdx, group ->
+                    (0 until group.length).mapNotNull { trackIdx ->
+                        val format = group.getTrackFormat(trackIdx)
+                        if (!nativeSubtitleTrackListed(format.id)) return@mapNotNull null
+                        val position = textPrefixes[groupIdx] + trackIdx
+                        val cannotDraw = SubtitleTrackRules.cannotDrawNote(
+                            mimeType = format.sampleMimeType,
+                            supported = group.isTrackSupported(trackIdx)
+                        )
+                        position to nativeSubtitlePickerBaseLabel(
+                            format = format,
+                            cannotDraw = cannotDraw,
+                            bitmap = position in provenPositions
+                        )
+                    }
+                }
+                val distinctTextLabels = distinctTrackRowLabels(
+                    listedTextRows.map { it.second }
+                ) { pickerTrackOrdinal(this, it) }
+                val textLabelByPosition = listedTextRows.map { it.first }
+                    .zip(distinctTextLabels)
+                    .toMap()
+                val textBoostRows = textGroups.flatMapIndexed { groupIdx, group ->
                     (0 until group.length).mapNotNull { trackIdx ->
                         val format = group.getTrackFormat(trackIdx)
                         // The engine-armed sidecar is represented by OPEN
@@ -15086,44 +15831,21 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                             mimeType = format.sampleMimeType,
                             supported = group.isTrackSupported(trackIdx)
                         )
+                        val rowLabel = textLabelByPosition[position] ?: nativeSubtitlePickerBaseLabel(
+                            format = format,
+                            cannotDraw = cannotDraw,
+                            bitmap = position in provenPositions
+                        )
                         PickerItem(
-                            // Language plus the kind and the format, so a PGS row
-                            // says "PGS" and an SDH row says "SDH" before the
-                            // press rather than after. The format badge is pure
-                            // information now that PGS draws here: whether THIS
-                            // engine can draw the track is cannotDraw below, and
-                            // a VobSub or DVB row still says "needs MPV" there.
-                            // An ASS track is typeset by libass when the build
-                            // carries it, and flattened to plain cues otherwise.
-                            label = listOfNotNull(
-                                SubtitleTrackRules.pickerLabel(
-                                    language = format.language,
-                                    mimeType = format.sampleMimeType,
-                                    fallback = "Track ${groupIdx + 1}",
-                                    // The track's own name is where an SDH /
-                                    // signs / commentary track says what it is
-                                    // (the language tag never does), and the
-                                    // container's forced flag is the other half
-                                    // of it.
-                                    title = format.label,
-                                    forced = (format.selectionFlags and
-                                        C.SELECTION_FLAG_FORCED) != 0
-                                ),
-                                // Named by what it DREW, not by its mime: only a
-                                // track that has actually rendered an image says
-                                // "Bitmap" (F2).
-                                if (position in provenPositions) "Bitmap" else null,
-                                cannotDraw
-                            ).joinToString(" \u00b7 "),
-                            isSelected = group.isTrackSelected(trackIdx),
+                            label = rowLabel,
+                            key = "text:${format.id ?: format.language.orEmpty() + "|" + format.label.orEmpty() + "|" + format.sampleMimeType.orEmpty()}:$groupIdx:$trackIdx",
+                            isSelected = subtitleTrackRowSelected(
+                                group.isTrackSelected(trackIdx),
+                                externalActive
+                            ),
                             onClick = {
-                                dismissPicker()
-                                // Picking a track hands the subtitle area back to
-                                // the engine: an app-rendered sidecar would keep
-                                // painting over the track just chosen (it asks
-                                // the cue pipeline to stand down while it runs).
-                                releaseAppRenderedSidecar()
                                 if (cannotDraw != null) {
+                                    dismissPicker()
                                     // Arming it here would draw nothing and
                                     // report nothing, which is exactly the
                                     // "picked a subtitle and got no subtitle"
@@ -15140,11 +15862,14 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                                         // Refused: live TV, a DRM session, no
                                         // libmpv. Say so, rather than leave the
                                         // press looking like it did nothing.
-                                        showPillToast(
-                                            this,
-                                            "This subtitle needs the MPV player, " +
-                                                "which is unavailable here"
+                                        val message = trackSwitchMessage(
+                                            this@NativePlayerActivity,
+                                            false,
+                                            rowLabel,
+                                            audio = false
                                         )
+                                        showPillToast(this@NativePlayerActivity, message)
+                                        window.decorView.announceForAccessibility(message)
                                         // And do what the AUTO path does on the
                                         // same refusal: fetch a text track, which
                                         // this engine CAN draw. Without it a
@@ -15156,6 +15881,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                                         // its own gates (mode, key, title, once a
                                         // session).
                                         maybeAutoFetchSubtitle()
+                                    } else {
+                                        activeSubtitleRowKey = null
+                                        releaseAppRenderedSidecar()
                                     }
                                 } else {
                                     // Through the bridge for the same reason as
@@ -15171,11 +15899,30 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                                             trackCount = totalTextTracks
                                         )
                                     )
+                                    val success = PlayerTrackBridge.lastTrackSwitchApplied
+                                    val message = trackSwitchMessage(
+                                        this@NativePlayerActivity,
+                                        success,
+                                        rowLabel,
+                                        audio = false
+                                    )
+                                    showPillToast(this@NativePlayerActivity, message)
+                                    window.decorView.announceForAccessibility(message)
+                                    if (success) {
+                                        // Picking a track hands the subtitle area
+                                        // back to the engine: an app-rendered
+                                        // sidecar would keep painting over the
+                                        // track just chosen.
+                                        activeSubtitleRowKey = null
+                                        releaseAppRenderedSidecar()
+                                        dismissPicker()
+                                    }
                                 }
                             }
                         )
                     }
                 }
+                priorityRows + textBoostRows + onlineRows + addonFailureRows
             }
             PickerMode.SPEED -> {
                 pickerTitle.text = getString(R.string.search_speed)
@@ -15204,6 +15951,23 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // as a button that ignored the press (audit U-F12, 2026-10-27).
         if (items.isEmpty()) {
             showPillToast(this, emptyPickerMessage(mode))
+            return
+        }
+
+        when (mode) {
+            PickerMode.AUDIO -> pickerHeadingNumber(pickerTitle, items.size, getString(R.string.search_audio))
+            PickerMode.SUBTITLE -> pickerHeadingNumber(pickerTitle, items.size, getString(R.string.search_subtitles))
+            PickerMode.SPEED -> pickerHeadingNumber(pickerTitle, items.size, getString(R.string.search_speed))
+            else -> Unit
+        }
+        // Batch H3: a late addon/online arrival rebuilt while the same picker
+        // is still open must not reset focus or scroll. Submit the rows to the
+        // same adapter; its diff keeps focus on the viewer's row by identity.
+        if (refreshInPlace) {
+            pickerMode = mode
+            val adapter = pickerList.adapter as? PickerAdapter
+            if (adapter != null) adapter.submit(items) else pickerList.adapter = PickerAdapter(items)
+            announcePickerHeading(pickerTitle)
             return
         }
 
@@ -15239,6 +16003,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // belongs to the episode picker alone (F1), so those panels keep the box
         // they always had.
         pickerSeasons.visibility = View.GONE
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            pickerTitle.isAccessibilityHeading = true
+        }
+        announcePickerHeading(pickerTitle)
         pickerList.adapter = PickerAdapter(items)
         pickerLastFocus = null
         pickerList.post {
@@ -18840,6 +19608,17 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 parentType = parentType
             )
         }
+        // An IMDb-keyed session that resolved its TMDB id now holds the proof
+        // that the two id flavours are one title: merge their memories under
+        // the canonical typed key (D5).
+        resolvedParentTmdbId?.let { tmdb ->
+            if (parentId.trim().startsWith("tt", ignoreCase = true)) {
+                PlayerTitlePrefs.migrateTwinTitleKeys(this, parentType, parentId, tmdb)
+            }
+            if (!isLiveChannel) {
+                titleKey = PlayerTitlePrefs.titleKeyFor(parentId, historyId, parentType, tmdb)
+            }
+        }
         return resolvedParentTmdbId
     }
 
@@ -19985,6 +20764,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         val newUrl = stream.url ?: return
         claimTuneLease(newUrl)
         if (newUrl == currentUrl) return
+        // H1: online results belong to one title/session and never follow a
+        // new source; invalidate any in-flight search as well.
+        onlineSearchSerial++
+        onlineSubResults = emptyList()
+        onlineSubLoading = false
         // An in-player source press is manual from here on; an automatic
         // recovery (including a language advance) keeps the launch's provenance.
         if (!isAutoRecovery) sourceOrigin = AudioLanguageGuard.MANUAL

@@ -199,9 +199,19 @@ class SubtitleTrackRulesProofTest {
             text("en", MimeTypes.APPLICATION_SUBRIP)
         )
         assertEquals(
-            "SDH outranks a regular track of the same language, as always",
-            SubtitleTrackRules.Choice.Show(0),
+            "default prefer regular picks the regular text track",
+            SubtitleTrackRules.Choice.Show(1),
             SubtitleTrackRules.choose(candidates, "en", emptySet<Int>())
+        )
+        assertEquals(
+            "prefer-SDH still picks the SDH track",
+            SubtitleTrackRules.Choice.Show(0),
+            SubtitleTrackRules.choose(
+                candidates,
+                "en",
+                emptySet<Int>(),
+                com.kennyb1201.kbstream.data.player.HearingPreferenceRules.PREFER_SDH
+            )
         )
     }
 

@@ -8,13 +8,20 @@ import org.junit.Test
 
 class SystemCaptionRulesTest {
     @Test
-    fun `system font scale maps to the three subtitle steps`() {
+    fun `system font scale maps to the four subtitle steps and edge types map forward`() {
         assertEquals(0, SystemCaptionRules.sizeIndexFor(0.75f))
         assertEquals(1, SystemCaptionRules.sizeIndexFor(1.0f))
         assertEquals(2, SystemCaptionRules.sizeIndexFor(1.5f))
+        assertEquals(3, SystemCaptionRules.sizeIndexFor(1.8f))
+        // Corrected edge mapping: Android edge types are NOT backgrounds.
+        assertEquals(0, SystemCaptionRules.edgeIndexFor(0))
+        assertEquals(1, SystemCaptionRules.edgeIndexFor(1))
+        assertEquals(2, SystemCaptionRules.edgeIndexFor(2))
+        assertEquals(1, SystemCaptionRules.edgeIndexFor(3))
+        assertEquals(1, SystemCaptionRules.edgeIndexFor(4))
         assertEquals(0, SystemCaptionRules.backgroundIndexFor(0))
+        assertEquals(1, SystemCaptionRules.backgroundIndexFor(1))
         assertEquals(1, SystemCaptionRules.backgroundIndexFor(2))
-        assertEquals(2, SystemCaptionRules.backgroundIndexFor(1))
     }
 
     @Test
@@ -25,7 +32,27 @@ class SystemCaptionRulesTest {
             preferredLanguage = "en",
             preferDescriptive = true
         ) { tag, want -> tag == want }
-        assertEquals(1, picked)
+        // G4: AD never auto-arms even when the preference is set.
+        assertEquals(0, picked)
+        assertNull(
+            SystemCaptionRules.preferredAudioIndex(
+                languages = listOf("en"),
+                labels = listOf("Director's Commentary"),
+                preferredLanguage = "en",
+                preferDescriptive = true
+            ) { tag, want -> tag == want }
+        )
+        assertNull(
+            SystemCaptionRules.preferredAudioIndex(
+                languages = listOf("en"),
+                labels = listOf("English (AD)"),
+                preferredLanguage = "en",
+                preferDescriptive = true
+            ) { tag, want -> tag == want }
+        )
+        assertFalse(SystemCaptionRules.isMainAudioLabel("Director's Commentary"))
+        assertFalse(SystemCaptionRules.isMainAudioLabel("English (AD)"))
+        assertTrue(SystemCaptionRules.isMainAudioLabel("English 5.1"))
     }
 
     @Test

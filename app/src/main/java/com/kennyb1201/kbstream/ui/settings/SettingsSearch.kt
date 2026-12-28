@@ -660,6 +660,42 @@ internal object SettingsSearchIndex {
             "Position",
             "subtitle position low mid high captions lift letterbox bottom"
         ),
+        SettingSearchEntry(
+            "subtitles.color",
+            SettingsPane.SUBTITLES,
+            "Subtitle colour",
+            "subtitle colour color white yellow cyan green orange captions"
+        ),
+        SettingSearchEntry(
+            "subtitles.edge",
+            SettingsPane.SUBTITLES,
+            "Subtitle edge",
+            "subtitle edge outline shadow none captions"
+        ),
+        SettingSearchEntry(
+            "subtitles.opacity",
+            SettingsPane.SUBTITLES,
+            "Subtitle opacity",
+            "subtitle opacity transparency captions"
+        ),
+        SettingSearchEntry(
+            "subtitles.typeface",
+            SettingsPane.SUBTITLES,
+            "Subtitle typeface",
+            "subtitle typeface font serif monospace captions"
+        ),
+        SettingSearchEntry(
+            "subtitles.follow-system",
+            SettingsPane.SUBTITLES,
+            "Follow system captions",
+            "follow system captions device accessibility subtitle style"
+        ),
+        SettingSearchEntry(
+            "subtitles.hearing",
+            SettingsPane.SUBTITLES,
+            "Hearing-impaired subtitles",
+            "hearing impaired sdh prefer regular captions"
+        ),
 
         // ── Interface ─────────────────────────────────────────────────────────
         SettingSearchEntry(

@@ -106,9 +106,8 @@ class SubtitleBitmapNamedTest {
     @Test
     fun `the stated remainder - a bare label keeps the old behavior`() {
         assertEquals(
-            "a bitmap labelled only `English SDH` carries no first-play signal, so it " +
-                "still wins its kind step until the proven record exists",
-            SubtitleTrackRules.Choice.Show(0),
+            "G3: default prefer regular keeps the regular text track ahead of the SDH mime twin",
+            SubtitleTrackRules.Choice.Show(1),
             SubtitleTrackRules.choose(
                 listOf(
                     cues("en", title = "English SDH", position = 0),
@@ -181,8 +180,8 @@ class SubtitleBitmapNamedTest {
         )
         assertEquals(
             "and the chooser agrees: a text track mislabelled PGS is still text, so " +
-                "SDH kind order is untouched",
-            SubtitleTrackRules.Choice.Show(0),
+                "default prefer regular picks the regular track",
+            SubtitleTrackRules.Choice.Show(1),
             SubtitleTrackRules.choose(
                 listOf(
                     srt("en", title = "English SDH (PGS)", position = 0),

@@ -32,6 +32,7 @@ internal object SubtitleOverlayStyle {
     const val SIZE_SMALL = 0
     const val SIZE_NEUTRAL = 1
     const val SIZE_LARGE = 2
+    const val SIZE_XL = 3
 
     /** The position steps, as the preference stores them. */
     const val POSITION_LOW = 0
@@ -41,9 +42,30 @@ internal object SubtitleOverlayStyle {
     /** +/-15/20% around the authored picture, matching the text steps. */
     const val SCALE_SMALL = 0.85f
     const val SCALE_LARGE = 1.2f
+    const val SCALE_XL = 1.45f
 
-    /** How far one position step lifts the picture, in dp. */
-    const val POSITION_STEP_DP = 40f
+    /**
+     * How far one position step lifts the picture, in dp. Unified with the
+     * Exo text renderer's Low/Mid/High bands (56dp / 112dp), so the same
+     * position setting lands in the same band on both engines.
+     */
+    const val POSITION_STEP_DP = 56f
+
+    /** Edge styles shared by the text renderer and the MPV engine. */
+    const val EDGE_NONE = 0
+    const val EDGE_OUTLINE = 1
+    const val EDGE_SHADOW = 2
+
+    /** Colour presets: ARGB values the style controls paint. */
+    const val COLOR_WHITE = 0xFFFFFFFF.toInt()
+    const val COLOR_YELLOW = 0xFFFFEB3B.toInt()
+    const val COLOR_CYAN = 0xFF80DEEA.toInt()
+    const val COLOR_GREEN = 0xFFA5D6A7.toInt()
+    const val COLOR_ORANGE = 0xFFFFB74D.toInt()
+
+    val COLOR_PRESETS: IntArray = intArrayOf(
+        COLOR_WHITE, COLOR_YELLOW, COLOR_CYAN, COLOR_GREEN, COLOR_ORANGE
+    )
 
     /**
      * The view scale for a size index. An out-of-range index (a synced blob
@@ -53,6 +75,7 @@ internal object SubtitleOverlayStyle {
     fun scaleForSize(sizeIndex: Int): Float = when (sizeIndex) {
         SIZE_SMALL -> SCALE_SMALL
         SIZE_LARGE -> SCALE_LARGE
+        SIZE_XL -> SCALE_XL
         else -> 1f
     }
 
@@ -125,7 +148,7 @@ internal object SubtitleOverlayStyle {
      * set of its own, because one shared setting cannot mean 18sp on one engine
      * and something else on the other.
      */
-    private val EXO_TEXT_SP = floatArrayOf(11f, 14f, 18f)
+    private val EXO_TEXT_SP = floatArrayOf(11f, 14f, 18f, 22f)
 
     /** The Exo size step for a size index, in sp. Out of range reads as neutral. */
     fun exoTextSp(sizeIndex: Int): Float =
@@ -180,8 +203,34 @@ internal object SubtitleOverlayStyle {
     fun mpvFallbackFontSize(sizeIndex: Int): Double = when (sizeIndex) {
         SIZE_SMALL -> 44.0
         SIZE_LARGE -> 66.0
+        SIZE_XL -> 81.0
         else -> 55.0
     }
+
+    /**
+     * MPV's `sub-pos` for a position index, derived from the Exo lift bands so
+     * Mid/High no longer sit far higher on MPV. 100 is mpv's bottom anchor and
+     * each Exo step is [POSITION_STEP_DP] against [REFERENCE_HEIGHT_DP].
+     */
+    fun mpvSubPosForPosition(positionIndex: Int): Double {
+        val lift = -liftDpForPosition(positionIndex)
+        return (100f - (lift / REFERENCE_HEIGHT_DP) * 100f)
+            .coerceIn(0f, 100f)
+            .toDouble()
+    }
+
+    /** MPV `sub-scale` for bitmap subtitles at a size index (>1 only for XL). */
+    fun mpvBitmapScaleForSize(sizeIndex: Int): Double = scaleForSize(sizeIndex).toDouble()
+
+    /** Text colour with [opacityPercent] applied (0..100), preserving RGB. */
+    fun applyOpacity(color: Int, opacityPercent: Int): Int {
+        val alpha = ((opacityPercent.coerceIn(0, 100) / 100f) * 255f).toInt()
+        return (color and 0x00FFFFFF) or (alpha shl 24)
+    }
+
+    /** Hex ARGB string for mpv options, with opacity applied. */
+    fun argbHex(color: Int, opacityPercent: Int): String =
+        String.format("#%08X", applyOpacity(color, opacityPercent))
 
     /** The lift for a position index, in dp (negative is up). */
     fun liftDpForPosition(positionIndex: Int): Float = when (positionIndex) {

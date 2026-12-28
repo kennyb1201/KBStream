@@ -61,9 +61,15 @@ object AppPreferences {
     // G1: playback speed is profile-scoped, so episode/title changes keep it and
     // a profile switch starts that profile's own speed.
     private const val KEY_PLAYBACK_SPEED = "player_playback_speed"
-    private const val KEY_DEFAULT_SUBTITLE_SIZE = "default_subtitle_size"   // 0=small, 1=normal, 2=large
-    private const val KEY_DEFAULT_SUBTITLE_BG = "default_subtitle_bg"       // 0=none, 1=semi, 2=solid
+    private const val KEY_DEFAULT_SUBTITLE_SIZE = "default_subtitle_size"   // 0=small, 1=normal, 2=large, 3=XL
+    private const val KEY_DEFAULT_SUBTITLE_BG = "default_subtitle_bg"       // 0=none, 1=semi, 2=solid, 3=text
     private const val KEY_DEFAULT_SUBTITLE_POSITION = "default_subtitle_position" // 0=low, 1=mid, 2=high
+    private const val KEY_DEFAULT_SUBTITLE_COLOR = "default_subtitle_color"
+    private const val KEY_DEFAULT_SUBTITLE_EDGE = "default_subtitle_edge"   // 0=none, 1=outline, 2=shadow
+    private const val KEY_DEFAULT_SUBTITLE_OPACITY = "default_subtitle_opacity" // 0..100
+    private const val KEY_DEFAULT_SUBTITLE_TYPEFACE = "default_subtitle_typeface" // 0 default, 1 serif, 2 mono
+    private const val KEY_SUBTITLE_FOLLOW_SYSTEM = "subtitle_follow_system"
+    private const val KEY_PLAYER_TITLE_PREFS = "player_title_prefs"         // synced per-show memory JSON
     private const val KEY_SUBTITLE_MODE = "subtitle_mode"                   // 0=off, 1=forced only, 2=on
     private const val KEY_AUTO_PLAY_NEXT = "auto_play_next"
     private const val KEY_PREWARM_NEXT_EPISODE = "prewarm_next_episode"
@@ -164,6 +170,7 @@ object AppPreferences {
     private const val KEY_PREFERRED_AUDIO_LANG = "preferred_audio_language"   // BCP-47 tag or "" for auto
     private const val KEY_PREFER_DESCRIPTIVE_AUDIO = "prefer_descriptive_audio" // prefer AD track when present
     private const val KEY_PREFERRED_SUBTITLE_LANG = "preferred_subtitle_language" // BCP-47 tag or "" for auto
+    private const val KEY_PREFER_SDH_SUBTITLES = "prefer_sdh_subtitles" // prefer_sdh / prefer_regular / none
     private const val KEY_HERO_TRAILER_AUTOPLAY = "hero_trailer_autoplay"
     private const val KEY_HERO_TRAILER_MUTED = "hero_trailer_muted"
     private const val KEY_HERO_TRAILER_DELAY_MS = "hero_trailer_delay_ms"
@@ -560,16 +567,18 @@ object AppPreferences {
     // stores an Int, the sync applier stores a Long, and a raw getInt on a
     // Long-stored value throws — mid-recomposition in Settings or at player
     // start, which is the worst possible place for it.
+    fun getSubtitleFollowSystem(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_SUBTITLE_FOLLOW_SYSTEM, false)
+
+    fun setSubtitleFollowSystem(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SUBTITLE_FOLLOW_SYSTEM, enabled).apply()
+        syncDisplayPrefsBlob(context)
+    }
+
     fun getDefaultSubtitleSize(context: Context): Int {
-        val p = prefs(context)
-        if (!p.contains(KEY_DEFAULT_SUBTITLE_SIZE)) {
-            val cm = runCatching {
-                context.getSystemService(Context.CAPTIONING_SERVICE) as? android.view.accessibility.CaptioningManager
-            }.getOrNull()
-            if (cm?.isEnabled == true) {
-                return com.kennyb1201.kbstream.data.player.SystemCaptionRules
-                    .sizeIndexFor(cm.fontScale)
-            }
+        if (getSubtitleFollowSystem(context)) {
+            return com.kennyb1201.kbstream.ui.player.SystemCaptionReader
+                .subtitleSizeIndex(context)
         }
         return readIntPref(context, KEY_DEFAULT_SUBTITLE_SIZE, 1)
     }
@@ -581,15 +590,9 @@ object AppPreferences {
 
     // ── Subtitle background ──────────────────────────────────────────
     fun getDefaultSubtitleBackground(context: Context): Int {
-        val p = prefs(context)
-        if (!p.contains(KEY_DEFAULT_SUBTITLE_BG)) {
-            val cm = runCatching {
-                context.getSystemService(Context.CAPTIONING_SERVICE) as? android.view.accessibility.CaptioningManager
-            }.getOrNull()
-            if (cm?.isEnabled == true) {
-                return com.kennyb1201.kbstream.data.player.SystemCaptionRules
-                    .backgroundIndexFor(cm.userStyle?.edgeType ?: 0)
-            }
+        if (getSubtitleFollowSystem(context)) {
+            return com.kennyb1201.kbstream.ui.player.SystemCaptionReader
+                .subtitleBackgroundIndex(context)
         }
         return readIntPref(context, KEY_DEFAULT_SUBTITLE_BG, 0)
     }
@@ -607,6 +610,72 @@ object AppPreferences {
 
     fun setDefaultSubtitlePosition(context: Context, position: Int) {
         prefs(context).edit().putInt(KEY_DEFAULT_SUBTITLE_POSITION, position).apply()
+        syncDisplayPrefsBlob(context)
+    }
+
+    // ── Subtitle colour / edge / opacity / typeface (Batch I2/I3) ────
+    fun getDefaultSubtitleColor(context: Context): Int =
+        if (getSubtitleFollowSystem(context)) {
+            com.kennyb1201.kbstream.ui.player.SystemCaptionReader.subtitleColor(context)
+        } else {
+            readIntPref(
+                context,
+                KEY_DEFAULT_SUBTITLE_COLOR,
+                com.kennyb1201.kbstream.ui.player.SubtitleOverlayStyle.COLOR_WHITE
+            )
+        }
+
+    fun setDefaultSubtitleColor(context: Context, color: Int) {
+        prefs(context).edit().putInt(KEY_DEFAULT_SUBTITLE_COLOR, color).apply()
+        syncDisplayPrefsBlob(context)
+    }
+
+    fun getDefaultSubtitleEdge(context: Context): Int =
+        if (getSubtitleFollowSystem(context)) {
+            com.kennyb1201.kbstream.ui.player.SystemCaptionReader.subtitleEdgeIndex(context)
+        } else {
+            readIntPref(
+                context,
+                KEY_DEFAULT_SUBTITLE_EDGE,
+                com.kennyb1201.kbstream.ui.player.SubtitleOverlayStyle.EDGE_SHADOW
+            )
+        }
+
+    fun setDefaultSubtitleEdge(context: Context, edge: Int) {
+        prefs(context).edit().putInt(KEY_DEFAULT_SUBTITLE_EDGE, edge).apply()
+        syncDisplayPrefsBlob(context)
+    }
+
+    fun getDefaultSubtitleOpacity(context: Context): Int =
+        if (getSubtitleFollowSystem(context)) {
+            com.kennyb1201.kbstream.ui.player.SystemCaptionReader.subtitleOpacityPercent(context)
+        } else {
+            readIntPref(context, KEY_DEFAULT_SUBTITLE_OPACITY, 100).coerceIn(0, 100)
+        }
+
+    fun setDefaultSubtitleOpacity(context: Context, opacity: Int) {
+        prefs(context).edit().putInt(KEY_DEFAULT_SUBTITLE_OPACITY, opacity.coerceIn(0, 100)).apply()
+        syncDisplayPrefsBlob(context)
+    }
+
+    fun getDefaultSubtitleTypeface(context: Context): Int =
+        if (getSubtitleFollowSystem(context)) {
+            com.kennyb1201.kbstream.ui.player.SystemCaptionReader.subtitleTypefaceIndex(context)
+        } else {
+            readIntPref(context, KEY_DEFAULT_SUBTITLE_TYPEFACE, 0)
+        }
+
+    fun setDefaultSubtitleTypeface(context: Context, typeface: Int) {
+        prefs(context).edit().putInt(KEY_DEFAULT_SUBTITLE_TYPEFACE, typeface).apply()
+        syncDisplayPrefsBlob(context)
+    }
+
+    // ── Synced per-show player memory (Batch I5) ─────────────────────
+    fun getPlayerTitlePrefsJson(context: Context): String? =
+        prefs(context).getString(KEY_PLAYER_TITLE_PREFS, null)
+
+    fun setPlayerTitlePrefsJson(context: Context, json: String) {
+        prefs(context).edit().putString(KEY_PLAYER_TITLE_PREFS, json).apply()
         syncDisplayPrefsBlob(context)
     }
 
@@ -2038,11 +2107,34 @@ object AppPreferences {
 
     // ── Preferred subtitle language ───────────────────────────────────
     // Empty string = auto (don't force any subtitle)
-    fun getPreferredSubtitleLanguage(context: Context): String =
-        prefs(context).getString(KEY_PREFERRED_SUBTITLE_LANG, "") ?: ""
+    fun getPreferredSubtitleLanguage(context: Context): String {
+        if (getSubtitleFollowSystem(context)) {
+            return com.kennyb1201.kbstream.ui.player.SystemCaptionReader
+                .subtitleLocaleLanguage(context)
+        }
+        return prefs(context).getString(KEY_PREFERRED_SUBTITLE_LANG, "") ?: ""
+    }
 
     fun setPreferredSubtitleLanguage(context: Context, lang: String) {
         prefs(context).edit().putString(KEY_PREFERRED_SUBTITLE_LANG, lang).apply()
+        syncDisplayPrefsBlob(context)
+    }
+
+    // ── Hearing-impaired preference: prefer SDH / prefer regular / none ──
+    // Default prefer regular. Stored as a short string so sync carries the
+    // profile's choice like the subtitle language and mode.
+    fun getHearingPreference(context: Context): String =
+        com.kennyb1201.kbstream.data.player.HearingPreferenceRules.normalize(
+            prefs(context).getString(KEY_PREFER_SDH_SUBTITLES, null)
+        )
+
+    fun setHearingPreference(context: Context, preference: String) {
+        prefs(context).edit()
+            .putString(
+                KEY_PREFER_SDH_SUBTITLES,
+                com.kennyb1201.kbstream.data.player.HearingPreferenceRules.normalize(preference)
+            )
+            .apply()
         syncDisplayPrefsBlob(context)
     }
 
@@ -2054,12 +2146,12 @@ object AppPreferences {
     // layer's SubtitleModeRules - this layer must not depend on ui.player, so
     // the default is spelled here and pinned by a test against that object.
     fun getSubtitleMode(context: Context): Int {
-        val p = prefs(context)
-        if (!p.contains(KEY_SUBTITLE_MODE)) {
-            val cm = runCatching {
-                context.getSystemService(Context.CAPTIONING_SERVICE) as? android.view.accessibility.CaptioningManager
-            }.getOrNull()
-            if (cm?.isEnabled == true) return 2
+        if (getSubtitleFollowSystem(context)) {
+            return if (com.kennyb1201.kbstream.ui.player.SystemCaptionReader.read(context).enabled) {
+                2
+            } else {
+                0
+            }
         }
         return readIntPref(context, KEY_SUBTITLE_MODE, 2)
     }

@@ -85,6 +85,70 @@ internal object AssSubtitleSource {
      * rebuilding it would only produce a second copy of it, and this runs on
      * every attach. Only a file that needs a repair is rebuilt.
      */
+    /**
+     * Applies the viewer's size/position controls to an ASS script's Style
+     * lines (Batch I1). Exo no longer scales the finished overlay frame, so
+     * authored \\pos/an placements and top signs stay where the script put
+     * them; only the style's font size and bottom margin move. Both engines
+     * answer the same settings through their own ASS style path.
+     */
+    fun applyViewerStyle(raw: String, sizeIndex: Int, positionIndex: Int): String {
+        if (raw.isEmpty()) return raw
+        val playResY = Regex("(?im)^PlayResY:\\s*(\\d+)").find(raw)
+            ?.groupValues?.getOrNull(1)?.toFloatOrNull()?.takeIf { it > 0f } ?: 288f
+        val fontScale = SubtitleOverlayStyle.scaleForSize(sizeIndex)
+        val lift = -SubtitleOverlayStyle.liftDpForPosition(positionIndex) /
+            360f * playResY
+        var formatColumns: List<String>? = null
+        val out = StringBuilder(raw.length + 64)
+        raw.lineSequence().forEach { line ->
+            val trimmed = line.trimStart()
+            if (trimmed.startsWith("Format:", ignoreCase = true)) {
+                formatColumns = trimmed.substringAfter(':')
+                    .split(',').map { it.trim().lowercase() }
+                out.append(line).append('\n')
+                return@forEach
+            }
+            if (trimmed.startsWith("Style:", ignoreCase = true)) {
+                val parts = trimmed.substringAfter(':').split(',').toMutableList()
+                val columns = formatColumns ?: V4_PLUS_STYLE_COLUMNS
+                val fontAt = columns.indexOf("fontsize")
+                val marginAt = columns.indexOf("marginv")
+                val alignAt = columns.indexOf("alignment")
+                val alignment = if (alignAt in parts.indices) {
+                    parts[alignAt].trim().toIntOrNull() ?: 2
+                } else {
+                    2
+                }
+                // Top-aligned signs keep their authored edge (nit 7/8/9);
+                // moving their margin would push them toward centre.
+                val topAnchored = alignment == 7 || alignment == 8 || alignment == 9
+                if (fontAt in parts.indices) {
+                    val old = parts[fontAt].trim().toFloatOrNull()
+                    if (old != null) parts[fontAt] = (old * fontScale).formatStyleNumber()
+                }
+                if (marginAt in parts.indices && lift != 0f && !topAnchored) {
+                    val old = parts[marginAt].trim().toFloatOrNull() ?: 0f
+                    parts[marginAt] = (old + lift).coerceAtLeast(0f).formatStyleNumber()
+                }
+                out.append("Style:").append(parts.joinToString(",")).append('\n')
+                return@forEach
+            }
+            out.append(line).append('\n')
+        }
+        return out.toString()
+    }
+
+    private fun Float.formatStyleNumber(): String =
+        if (this == toInt().toFloat()) toInt().toString() else String.format(java.util.Locale.US, "%.2f", this)
+
+    private val V4_PLUS_STYLE_COLUMNS = listOf(
+        "name", "fontname", "fontsize", "primarycolour", "secondarycolour",
+        "outlinecolour", "backcolour", "bold", "italic", "underline", "strikeout",
+        "scalex", "scaley", "spacing", "angle", "borderstyle", "outline", "shadow",
+        "alignment", "marginl", "marginr", "marginv", "encoding"
+    )
+
     fun normalize(raw: String): String {
         if (raw.isEmpty()) return raw
         val text = raw.removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')

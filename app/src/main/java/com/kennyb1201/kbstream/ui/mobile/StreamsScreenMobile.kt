@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -38,10 +37,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
@@ -50,7 +47,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -1533,7 +1529,7 @@ private fun MobileAddonChip(label: String, selected: Boolean, onClick: () -> Uni
     MobileFilterChip(label = label, selected = selected, onClick = onClick)
 }
 
-/** SourcePicker Batch F4: phone filter / sort / search over the visible tab rows. */
+/** SourcePicker Batch F4: phone filter / sort over the visible tab rows. */
 @Composable
 private fun MobileStreamFilterBar(
     state: SourcePickerFilterState,
@@ -1551,7 +1547,6 @@ private fun MobileStreamFilterBar(
     val languageLabel = localized.getString(R.string.player_info_label_language)
     val sizeLabel = localized.getString(R.string.player_sub_size)
     val sortPrefix = localized.getString(R.string.settings_sort_label, "")
-    val searchHint = localized.getString(R.string.settings_search_files)
     val clearLabel = localized.getString(R.string.app_clear)
     val defaultSortLabel = localized.getString(R.string.streams_sort_default)
     val smallLabel = localized.getString(R.string.streams_size_small)
@@ -1579,29 +1574,6 @@ private fun MobileStreamFilterBar(
             .fillMaxWidth()
             .padding(start = 16.dp, end = 16.dp, top = 8.dp)
     ) {
-        BasicTextField(
-            value = state.query,
-            onValueChange = { next -> onStateChange(state.copy(query = next)) },
-            singleLine = true,
-            textStyle = TextStyle(color = KBTextHi, fontSize = 14.sp),
-            cursorBrush = SolidColor(KBAccent),
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(KBSurface, KBShapeSmall)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            decorationBox = { inner ->
-                Box {
-                    if (state.query.isEmpty()) {
-                        Text(
-                            text = searchHint,
-                            color = KBTextLo,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-                    inner()
-                }
-            }
-        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()

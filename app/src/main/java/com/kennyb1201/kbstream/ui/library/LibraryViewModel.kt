@@ -3259,9 +3259,12 @@ class LibraryViewModel @Inject constructor(
         val ceilinged = if (tmdbRepository.kidsMaxAge() == null) {
             items
         } else {
-            tmdbRepository.kidsFilter(items) { row ->
-                (row.tmdbId ?: -1) to row.libraryMediaType()
-            }
+            tmdbRepository.kidsFilterByIdentity(
+                items = items,
+                tmdbId = { row -> row.tmdbId },
+                imdbId = { row -> row.imdbId },
+                mediaType = { row -> row.libraryMediaType() }
+            )
         }
         return releaseFiltered(ceilinged)
     }

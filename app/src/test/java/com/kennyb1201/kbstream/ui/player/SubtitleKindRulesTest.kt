@@ -59,7 +59,35 @@ class SubtitleKindRulesTest {
     }
 
     @Test
+    fun `search result flags name the kind and a regular row stays untagged`() {
+        val forced = SubtitleSearchResult(1L, "Show.S02E05.srt", "en", 10, foreignPartsOnly = true)
+        val sdh = SubtitleSearchResult(2L, "Show.S02E05.srt", "en", 10, hearingImpaired = true)
+        val mt = SubtitleSearchResult(3L, "Show.S02E05.srt", "en", 10, machineTranslated = true)
+        val ai = SubtitleSearchResult(4L, "Show.S02E05.srt", "en", 10, aiTranslated = true)
+        val regular = SubtitleSearchResult(5L, "Show.S02E05.1080p.WEB-DL.srt", "en", 10)
+
+        assertEquals("FORCED", SubtitleKindRules.tagText(forced))
+        assertEquals("SDH", SubtitleKindRules.tagText(sdh))
+        assertEquals("MT", SubtitleKindRules.tagText(mt))
+        assertEquals("AI", SubtitleKindRules.tagText(ai))
+        assertNull(SubtitleKindRules.tagText(regular))
+    }
+
+    @Test
+    fun `the talkback label carries the kind painted on the result row`() {
+        val hit = SubtitleSearchResult(1L, "Show.S02E05.srt", "en", 12, foreignPartsOnly = true)
+        val label = listOfNotNull(SubtitleKindRules.tagText(hit), "EN \u00b7 Show.S02E05.srt \u00b7 12\u2193")
+            .joinToString(" \u00b7 ")
+
+        val description = pickerItemAccessibilityDescription(PickerItem(label = label) {})
+
+        assertTrue(description.contains("FORCED"))
+        assertTrue(description.contains("Show.S02E05.srt"))
+    }
+
+    @Test
     fun `the picker row carries the kind between the language and the format`() {
+        assertEquals("AI", SubtitleKindRules.tagText("English AI translated"))
         assertEquals(
             "EN · SDH · SRT",
             SubtitleTrackRules.pickerLabel("en", MimeTypes.APPLICATION_SUBRIP, "Track 1", "English SDH")

@@ -175,6 +175,21 @@ interface TraktApiService {
         @Query("page") page: Int = 1
     ): Response<List<TraktListItem>>
 
+    /**
+     * One media-type half of the watchlist (`movies` or `shows`).
+     *
+     * The documented watchlist route takes the media type as a path segment;
+     * the bare endpoint above is kept only as a fallback for older responses.
+     */
+    @GET("sync/watchlist/{type}/rank/asc")
+    suspend fun watchlistByRank(
+        @Header("Authorization") authorization: String,
+        @Path("type") type: String,
+        @Query("extended") extended: String = "full,images",
+        @Query("limit") limit: Int = 100,
+        @Query("page") page: Int = 1
+    ): Response<List<TraktListItem>>
+
     /** `POST /sync/watchlist` - the Library's add mirror. */
     @POST("sync/watchlist")
     suspend fun addToWatchlist(

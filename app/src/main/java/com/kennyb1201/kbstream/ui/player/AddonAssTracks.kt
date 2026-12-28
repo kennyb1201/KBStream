@@ -66,6 +66,16 @@ internal object AddonAssTracks {
             ?.takeIf { it.isNotBlank() }
 
     /**
+     * The addon URL any tagged track (ASS or not) names, or null for an
+     * untagged / foreign track. Used by the selection-time validation gate so
+     * a remote attach cannot bypass the download validation.
+     */
+    fun urlFromAnyConfigId(id: String?): String? =
+        urlFromConfigId(id) ?: id?.takeIf { it.startsWith(SUBTITLE_CONFIG_ID_PREFIX) }
+            ?.removePrefix(SUBTITLE_CONFIG_ID_PREFIX)
+            ?.takeIf { it.isNotBlank() }
+
+    /**
      * The addon ASS source URL [format] names, or null when it is not an addon
      * ASS track.
      *

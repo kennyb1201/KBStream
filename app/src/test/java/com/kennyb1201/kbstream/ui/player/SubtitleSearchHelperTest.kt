@@ -309,12 +309,98 @@ class SubtitleSearchHelperTest {
     }
 
     @Test
-    fun `the result list is capped`() {
-        val rows = (1..30).joinToString(",") {
+    fun `the result list is bounded by the api page size, not a silent twelve`() {
+        val rows = (1..(SubtitleSearchHelper.API_PAGE_SIZE + 10)).joinToString(",") {
             """{"attributes":{"language":"en","files":[{"file_id":$it,"file_name":"$it.srt"}]}}"""
         }
 
-        assertEquals(12, SubtitleSearchHelper.parseSearchResults("""{"data":[$rows]}""").size)
+        assertEquals(
+            SubtitleSearchHelper.API_PAGE_SIZE,
+            SubtitleSearchHelper.parseSearchResults("""{"data":[$rows]}""").size
+        )
+    }
+
+    @Test
+    fun `an episode search uses season_number and episode_number`() {
+        val identity = SubtitleSearchIdentity(title = "Show", season = 2, episode = 5, type = "series")
+
+        val url = SubtitleSearchHelper.buildSearchUrl(identity, "en")
+
+        assertTrue(url, url.contains("season_number=2&episode_number=5"))
+        assertFalse("bare season= must be gone", url.contains("&season="))
+        assertFalse("bare episode= must be gone", url.contains("&episode="))
+        assertTrue("downloads order requested", url.contains("order_by=download_count"))
+    }
+
+    @Test
+    fun `id-keyed search sends parent ids and omits the title query`() {
+        val identity = SubtitleSearchIdentity(
+            title = "The Office",
+            season = 2,
+            episode = 5,
+            imdbId = "tt0386676",
+            tmdbId = 2316,
+            year = 2005,
+            type = "series"
+        )
+
+        val url = SubtitleSearchHelper.buildSearchUrl(identity, "es")
+
+        assertTrue(url, url.contains("parent_imdb_id=386676"))
+        assertTrue(url, url.contains("tmdb_id=2316"))
+        assertTrue(url, url.contains("year=2005"))
+        assertTrue(url, url.contains("type=episode"))
+        assertTrue(url, url.contains("season_number=2&episode_number=5"))
+        assertFalse("an id-keyed request must not fall back to title text", url.contains("query="))
+    }
+
+    @Test
+    fun `id-less remake search falls back to title plus year and type`() {
+        val identity = SubtitleSearchIdentity(title = "Dune", year = 2021, type = "movie")
+
+        val url = SubtitleSearchHelper.buildSearchUrl(identity, "en")
+
+        assertTrue(url, url.contains("query=Dune"))
+        assertTrue(url, url.contains("year=2021"))
+        assertTrue(url, url.contains("type=movie"))
+        assertFalse(url.contains("imdb_id="))
+        assertFalse(url.contains("tmdb_id="))
+    }
+
+    @Test
+    fun `a full twenty-row page parses with kind fields intact`() {
+        val rows = (1..20).joinToString(",") { index ->
+            val kind = if (index == 13) {
+                "\"foreign_parts_only\":true,\"hearing_impaired\":false,"
+            } else {
+                "\"foreign_parts_only\":false,\"hearing_impaired\":true,"
+            }
+            """{"attributes":{"language":"en","download_count":${index * 10},
+                "release":"Show.S02E05.1080p","fps":23.976,
+                $kind"machine_translated":false,"ai_translated":false,
+                "files":[{"file_id":$index,"file_name":"$index.srt"}]}}"""
+        }
+        val body = """{"per_page":50,"page":1,"data":[$rows]}"""
+
+        val parsed = SubtitleSearchHelper.parseSearchResults(body)
+
+        assertEquals(20, parsed.size)
+        assertTrue("row 13 must not be truncated", parsed.any { it.fileId == 13L })
+        val forced = parsed.first { it.fileId == 13L }
+        assertTrue(forced.foreignPartsOnly)
+        assertEquals(23.976, forced.fps ?: 0.0, 0.0001)
+        assertEquals("Show.S02E05.1080p", forced.release)
+        assertTrue(parsed.first { it.fileId == 1L }.hearingImpaired)
+    }
+
+    @Test
+    fun `cached subtitle names carry the cache version`() {
+        val row = SubtitleSearchResult(77L, "Show.S02E05.srt", "en", 5)
+
+        val name = SubtitleSearchHelper.cacheFileName(row)
+
+        assertTrue(name, name.startsWith("v${SubtitleSearchHelper.CACHE_VERSION}-"))
+        assertFalse("a pre-upgrade file name must never be reused", name == "77.srt")
     }
 
     @Test

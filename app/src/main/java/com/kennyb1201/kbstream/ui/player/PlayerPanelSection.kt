@@ -36,6 +36,7 @@ internal class PlayerPanelSection(
     private var memory: TextView? = null
     private var syncLabel: TextView? = null
     private var trackColumn: LinearLayout? = null
+    private var subtitleStateLabel: TextView? = null
 
     /** Labels of the track rows currently built; null until built once. */
     private var trackLabels: List<String>? = null
@@ -100,6 +101,20 @@ internal class PlayerPanelSection(
                 PlayerTrackBridge.chooseSubtitleLanguage(context, code)
                 refresh()
             }
+            subtitleStateLabel = label("", topMarginDp = 4).also { column.addView(it) }
+            // Same style disclosure both engines paint (Batch I1/I6).
+            column.addView(
+                label(
+                    context.getString(R.string.player_sub_styled_note),
+                    topMarginDp = 2
+                )
+            )
+            column.addView(
+                label(
+                    context.getString(R.string.settings_subtitle_offset_hint),
+                    topMarginDp = 2
+                )
+            )
         }
 
         // ── A/V SYNC ───────────────────────────────────────────────────
@@ -204,10 +219,12 @@ internal class PlayerPanelSection(
         // matches the pill rows the panel already uses.
         val audioSteps = listOf("-5s" to -5_000, "-0.5s" to -500, "0" to 0, "+0.5s" to 500, "+5s" to 5_000)
         addPillRow(column, 4, audioSteps, audioDelayPills) { step ->
-            if (step == 0) {
-                PlayerTrackBridge.chooseAudioDelay(context, 0)
-            } else {
-                PlayerTrackBridge.chooseAudioDelay(context, PlayerTrackBridge.audioDelayMs + step)
+            if (activity.audioDelayAvailable()) {
+                if (step == 0) {
+                    PlayerTrackBridge.chooseAudioDelay(context, 0)
+                } else {
+                    PlayerTrackBridge.chooseAudioDelay(context, PlayerTrackBridge.audioDelayMs + step)
+                }
             }
             refresh()
         }
@@ -252,13 +269,56 @@ internal class PlayerPanelSection(
             PlayerTrackBridge.refreshAudioTracks()
 
             memory?.text = PlayerTrackBridge.inheritedLanguageSummary()
-            audioPills.forEach { (view, code) ->
-                stylePill(view, PlayerTrackBridge.audioLanguage == code)
+            // Pills paint what is PLAYING, not the stored signature: an
+            // auto-picked audio track reads selected without any hand pick.
+            val playingAudio = PlayerTrackBridge.audioTracks.firstOrNull { it.selected }
+            val playingAudioLanguage = if (playingAudio != null) {
+                playingAudio.language
+            } else {
+                PlayerTrackBridge.audioLanguage
             }
+            audioPills.forEach { (view, code) ->
+                stylePill(
+                    view,
+                    PlayerTrackBridge.languagePillSelected(playingAudioLanguage, code)
+                )
+            }
+            // OFF and a drawing sidecar own the subtitle state; neither leaves
+            // a language pill painted selected.
+            val subtitlesOff = activity.subtitlesOffSelected()
+            val externalSubtitle = activity.subtitleExternalDisplay()
+            val subtitleLanguageLocked = PlayerTrackBridge.isKidsProfile()
             subtitlePills.forEach { (view, code) ->
-                stylePill(view, PlayerTrackBridge.subtitleLanguage == code)
+                view.isEnabled = !subtitleLanguageLocked
+                view.isFocusable = !subtitleLanguageLocked
+                view.alpha = if (subtitleLanguageLocked) 0.35f else 1f
+                stylePill(
+                    view,
+                    !subtitlesOff && externalSubtitle == null &&
+                        PlayerTrackBridge.languagePillSelected(
+                            PlayerTrackBridge.subtitleLanguage,
+                            code
+                        )
+                )
+            }
+            subtitleStateLabel?.text = when {
+                externalSubtitle != null ->
+                    context.getString(R.string.player_sub_loaded, externalSubtitle)
+                subtitlesOff -> context.getString(R.string.player_off)
+                else -> context.getString(R.string.player_sub_none_loaded)
             }
 
+            // A tunneled or bitstreaming session (see
+            // NativePlayerActivity.audioPassthroughActive) never reaches the
+            // PCM delay processor, so the pills are shown as unavailable rather
+            // than writing a stored number that could not be heard. The stored
+            // value stays in the bridge and comes back when passthrough ends.
+            val audioDelayAvailable = activity.audioDelayAvailable()
+            audioDelayPills.forEach { (view, _) ->
+                view.isEnabled = audioDelayAvailable
+                view.isFocusable = audioDelayAvailable
+                view.alpha = if (audioDelayAvailable) 1f else 0.35f
+            }
             audioDelayZeroPill?.let { stylePill(it, PlayerTrackBridge.audioDelayMs == 0) }
             downmixPills.forEach { (view, value) ->
                 stylePill(view, PlayerTrackBridge.audioDownmix == value)
@@ -321,9 +381,7 @@ internal class PlayerPanelSection(
         val labels = tracks.map { it.label }
 
         if (!force && labels == trackLabels) {
-            trackPills.forEach { (view, signature) ->
-                stylePill(view, PlayerTrackBridge.audioTrackSignature == signature)
-            }
+            styleTrackRows(tracks)
             return
         }
         trackLabels = labels
@@ -346,8 +404,22 @@ internal class PlayerPanelSection(
                 refresh()
             }
         }
+        styleTrackRows(tracks)
+    }
+
+    /**
+     * Styling is by the playing track. "Default" is selected only when no track
+     * is playing at all, so an auto-picked track never leaves Default lit.
+     */
+    private fun styleTrackRows(tracks: List<PlayerTrackBridge.AudioTrackOption>) {
+        val playing = tracks.firstOrNull { it.selected }
         trackPills.forEach { (view, signature) ->
-            stylePill(view, PlayerTrackBridge.audioTrackSignature == signature)
+            val selected = if (playing != null) {
+                playing.signature == signature
+            } else {
+                signature.isEmpty() && PlayerTrackBridge.audioTrackSignature.isBlank()
+            }
+            stylePill(view, selected)
         }
     }
 

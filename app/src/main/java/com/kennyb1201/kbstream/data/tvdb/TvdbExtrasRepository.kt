@@ -199,7 +199,25 @@ internal object TvdbExtrasRepository {
         tmdbId: Int
     ): TvdbRatingFill? {
         val extras = extrasForDetail(context, mediaType, tmdbId) ?: return null
-        val fill = tvdbStrictestRating(null, extras.contentRatings) ?: return null
+        val fill = tvdbStrictestRating(null, extras.contentRatings)
+            ?: if (
+                extras.mediaType != "movie" &&
+                extras.genres.any {
+                    val genre = it.trim()
+                    genre.equals("children", ignoreCase = true) ||
+                        genre.equals("kids", ignoreCase = true)
+                }
+            ) {
+                // TVDB has no series-level content rating for many older
+                // children's shows, but tags them Children/Kids. Treat that
+                // explicit tag as the same all-ages band as TV-Y so a kids
+                // profile does not lose an entire kid series to the strict
+                // unknown-rating rule. Trace names the source as tvdb-genre.
+                TvdbRatingFill("TV-Y", "tvdb-genre")
+            } else {
+                null
+            }
+            ?: return null
         val line = tvdbRatingTraceLine(extras.tvdbId, fill.rating, fill.source)
         Log.i(TAG, line)
         TvdbTrace.note(line)

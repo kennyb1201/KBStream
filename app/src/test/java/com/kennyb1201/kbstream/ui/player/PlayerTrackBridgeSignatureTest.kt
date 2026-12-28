@@ -195,14 +195,25 @@ class PlayerTrackBridgeSignatureTest {
             PlayerTrackBridge.TrackIdentity("eng", "srt", 0, title = "SDH"),
             PlayerTrackBridge.TrackIdentity("eng", "srt", 0, title = null)
         )
-        // Stored subrip (another encode's spelling), seat 0.
+        // Stored subrip (another encode's spelling), seat 0. G3 default
+        // prefer regular picks the regular track; prefer-SDH picks SDH.
+        assertEquals(
+            2,
+            PlayerTrackBridge.resolveSignature(
+                "eng|subrip|0|0|3",
+                tracks,
+                allowIdentity = false,
+                rankFallbackByKind = true
+            )
+        )
         assertEquals(
             1,
             PlayerTrackBridge.resolveSignature(
                 "eng|subrip|0|0|3",
                 tracks,
                 allowIdentity = false,
-                rankFallbackByKind = true
+                rankFallbackByKind = true,
+                hearingPreference = com.kennyb1201.kbstream.data.player.HearingPreferenceRules.PREFER_SDH
             )
         )
         // No SDH left: the regular track wins over the forced one.

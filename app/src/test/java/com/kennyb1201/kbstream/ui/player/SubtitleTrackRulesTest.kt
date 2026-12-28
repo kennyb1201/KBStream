@@ -174,14 +174,23 @@ class SubtitleTrackRulesTest {
     // is the report these cases exist to answer.
 
     @Test
-    fun `SDH beats the regular and the forced track in the preferred language`() {
-        // Field check 1: English SDH, English regular, English forced.
+    fun `regular beats SDH and forced by default, while prefer-SDH picks SDH`() {
+        // Field check 1: English SDH, English regular, English forced. Default
+        // ruling 1 is prefer regular; SDH wins only when the profile opts in.
         val tracks = listOf(
             srt("en", forced = true),
             srt("en"),
             srt("en", title = "English SDH")
         )
-        assertEquals(Choice.Show(2), SubtitleTrackRules.choose(tracks, "en"))
+        assertEquals(Choice.Show(1), SubtitleTrackRules.choose(tracks, "en"))
+        assertEquals(
+            Choice.Show(2),
+            SubtitleTrackRules.choose(
+                tracks,
+                "en",
+                com.kennyb1201.kbstream.data.player.HearingPreferenceRules.PREFER_SDH
+            )
+        )
     }
 
     @Test
@@ -204,9 +213,18 @@ class SubtitleTrackRulesTest {
             .forEach { name ->
                 val tracks = listOf(srt("en"), srt("en", title = name))
                 assertEquals(
-                    "an SDH track named \"$name\" has to beat the plain one",
-                    Choice.Show(1),
+                    "default prefer regular keeps the plain track",
+                    Choice.Show(0),
                     SubtitleTrackRules.choose(tracks, "en")
+                )
+                assertEquals(
+                    "prefer-SDH makes the track named \"$name\" win",
+                    Choice.Show(1),
+                    SubtitleTrackRules.choose(
+                        tracks,
+                        "en",
+                        com.kennyb1201.kbstream.data.player.HearingPreferenceRules.PREFER_SDH
+                    )
                 )
             }
     }
@@ -224,7 +242,15 @@ class SubtitleTrackRulesTest {
         // The two signals contradict each other, and the flag is the one this
         // ordering exists to stop trusting.
         val tracks = listOf(srt("en"), srt("en", forced = true, title = "English SDH"))
-        assertEquals(Choice.Show(1), SubtitleTrackRules.choose(tracks, "en"))
+        assertEquals(Choice.Show(0), SubtitleTrackRules.choose(tracks, "en"))
+        assertEquals(
+            Choice.Show(1),
+            SubtitleTrackRules.choose(
+                tracks,
+                "en",
+                com.kennyb1201.kbstream.data.player.HearingPreferenceRules.PREFER_SDH
+            )
+        )
     }
 
     @Test
@@ -234,7 +260,15 @@ class SubtitleTrackRulesTest {
             srt(null),
             srt(null, title = "SDH")
         )
-        assertEquals(Choice.Show(2), SubtitleTrackRules.choose(tracks, "en"))
+        assertEquals(Choice.Show(1), SubtitleTrackRules.choose(tracks, "en"))
+        assertEquals(
+            Choice.Show(2),
+            SubtitleTrackRules.choose(
+                tracks,
+                "en",
+                com.kennyb1201.kbstream.data.player.HearingPreferenceRules.PREFER_SDH
+            )
+        )
     }
 
     @Test
@@ -272,15 +306,15 @@ class SubtitleTrackRulesTest {
     }
 
     @Test
-    fun `the other-language fallback does not lead with its forced track`() {
-        val tracks = listOf(srt("fr", forced = true), srt("fr"))
-        assertEquals(Choice.Show(1), SubtitleTrackRules.choose(tracks, "en"))
-    }
-
-    @Test
-    fun `a forced track in another language is the last thing chosen before off`() {
-        val tracks = listOf(srt("fr", forced = true))
-        assertEquals(Choice.Show(0), SubtitleTrackRules.choose(tracks, "en"))
+    fun `another language is never an automatic fallback (G1)`() {
+        assertEquals(
+            Choice.Off,
+            SubtitleTrackRules.choose(listOf(srt("fr", forced = true), srt("fr")), "en")
+        )
+        assertEquals(
+            Choice.Off,
+            SubtitleTrackRules.choose(listOf(srt("fr", forced = true)), "en")
+        )
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.data.player
 
 import android.content.Context
 import android.util.Log
+import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -18,8 +19,9 @@ import com.kennyb1201.kbstream.data.settings.prefs.Prefs as PrefsStore
  * property of how the user wants *that series* to play, so episode 2 inherits
  * episode 1's choices while a one-off subtitle file deliberately does not.
  *
- * Device-local and profile-scoped, never synced: the whole point is N+1
- * devices not fighting over one user's per-title tweaks.
+ * Profile-scoped and synced per profile (Batch I5): per-title OFF/offset and
+ * language memory follow the viewer to a sibling device, merged per title by
+ * the entry timestamp so one show's newer edit never hides another show's.
  */
 internal object PlayerTitlePrefs {
 
@@ -123,13 +125,119 @@ internal object PlayerTitlePrefs {
     )
 
     /**
-     * Identity of one show: the show's catalog id when there is one, else the
-     * history row's own id (movies). Null when the caller has nothing stable
-     * to key on — the player then simply remembers nothing.
+     * Legacy identity: the show's catalog id when there is one, else the
+     * history row's own id. Kept for download identity and old callers; the
+     * player's title memory now uses the media-typed [titleKeyFor] overload.
      */
     fun titleKeyFor(parentId: String?, mediaId: String?): String? =
         parentId?.takeIf { it.isNotBlank() }
             ?: mediaId?.takeIf { it.isNotBlank() }
+
+    /** Movie/series normalize to two namespaces; other types keep their own. */
+    fun normalizedMediaType(raw: String?): String = when (raw?.trim()?.lowercase()) {
+        "movie" -> "movie"
+        "tv", "series", "show", "anime", "anime.series" -> "series"
+        null, "" -> "unknown"
+        else -> raw.trim().lowercase()
+    }
+
+    /**
+     * One canonical spelling of an id: TMDB ids always spell `tmdb:<n>` (bare
+     * numbers and `tmdb_<n>` normalize to it), IMDb ids keep their `tt...`
+     * form. When a resolved TMDB id is handed in for an IMDb id, the TMDB form
+     * wins so the two twins write the same key.
+     */
+    fun canonicalId(raw: String?, resolvedTmdbId: Int? = null): String? {
+        val id = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        if (id.startsWith("tt", ignoreCase = true)) {
+            if (resolvedTmdbId != null && resolvedTmdbId > 0) return "tmdb:$resolvedTmdbId"
+            return id.lowercase()
+        }
+        val lower = id.lowercase()
+        val digits = when {
+            lower.startsWith("tmdb:") -> id.substringAfter(':').substringBefore(':').trim()
+            lower.startsWith("tmdb_") -> id.substringAfter('_').trim()
+            id.all { it.isDigit() } -> id
+            else -> null
+        }
+        if (!digits.isNullOrEmpty() && digits.all { it.isDigit() }) {
+            return "tmdb:${digits.trimStart('0').ifEmpty { "0" }}"
+        }
+        return id
+    }
+
+    /**
+     * Identity of one title for playback memory: media type + canonical id.
+     * A movie and a series sharing a TMDB number are different titles, while
+     * one title's `tt...` / `tmdb:<n>` spellings collapse when the resolved
+     * TMDB id proves they are the same record.
+     */
+    fun titleKeyFor(
+        parentId: String?,
+        mediaId: String?,
+        mediaType: String?,
+        resolvedTmdbId: Int? = null
+    ): String? {
+        val raw = parentId?.takeIf { it.isNotBlank() }
+            ?: mediaId?.takeIf { it.isNotBlank() }
+            ?: return null
+        val id = canonicalId(raw, resolvedTmdbId) ?: return null
+        return "${normalizedMediaType(mediaType)}::$id"
+    }
+
+    /**
+     * Moves one pre-typed legacy entry onto its typed key, and only when the
+     * canonical id matches. It MOVES (the old key is removed) so a bare
+     * `tmdb:<n>` entry cannot widen onto both a movie and a series sharing
+     * that number. An existing typed entry is never overwritten.
+     */
+    @Synchronized
+    fun migrateLegacyTitleKey(context: Context, legacyKey: String?, typedKey: String?) {
+        if (legacyKey.isNullOrBlank() || typedKey.isNullOrBlank()) return
+        if (legacyKey == typedKey) return
+        runCatching {
+            val entries = LinkedHashMap(read(context).entries)
+            val source = entries[legacyKey] ?: return
+            if (typedKey in entries) return
+            val typedId = typedKey.substringAfter("::", missingDelimiterValue = "")
+            if (typedId.isBlank() || canonicalId(legacyKey) != typedId) return
+            entries[typedKey] = source
+            entries.remove(legacyKey)
+            write(context, Store(entries))
+        }.onFailure {
+            Log.w(TAG, "legacy title prefs migration failed: ${it.message}")
+        }
+    }
+
+    /**
+     * Merges the two provable id flavours for one title into the canonical
+     * TMDB typed key. Callers pass an explicit (imdb, tmdb) pair from a
+     * resolution lookup; without that proof nothing is merged.
+     */
+    @Synchronized
+    fun migrateTwinTitleKeys(
+        context: Context,
+        mediaType: String?,
+        imdbId: String?,
+        tmdbId: Int?
+    ) {
+        val imdb = imdbId?.trim()?.takeIf { it.startsWith("tt", ignoreCase = true) } ?: return
+        val tmdb = tmdbId?.takeIf { it > 0 } ?: return
+        val canonical = titleKeyFor(null, "tmdb:$tmdb", mediaType) ?: return
+        val twin = titleKeyFor(null, imdb, mediaType) ?: return
+        runCatching {
+            val entries = LinkedHashMap(read(context).entries)
+            val sources = listOf(canonical, twin, imdb, "tmdb:$tmdb").distinct()
+            val found = sources.mapNotNull { key -> entries[key]?.let { key to it } }
+            if (found.isEmpty()) return
+            val latest = found.maxByOrNull { it.second.at }?.second ?: return
+            sources.forEach { key -> if (key != canonical) entries.remove(key) }
+            entries[canonical] = latest
+            write(context, Store(entries))
+        }.onFailure {
+            Log.w(TAG, "twin title prefs migration failed: ${it.message}")
+        }
+    }
 
     fun remember(context: Context, key: String?, prefs: Prefs) {
         if (key.isNullOrBlank()) return
@@ -174,7 +282,9 @@ internal object PlayerTitlePrefs {
     }
 
     private fun read(context: Context): Store {
-        val raw = prefs(context).getString(KEY_ENTRIES, null) ?: return Store()
+        val raw = AppPreferences.getPlayerTitlePrefsJson(context)
+            ?: prefs(context).getString(KEY_ENTRIES, null)
+            ?: return Store()
         return runCatching { json.decodeFromString(Store.serializer(), raw) }
             .getOrElse {
                 // A corrupt blob must never affect playback.
@@ -184,9 +294,37 @@ internal object PlayerTitlePrefs {
     }
 
     private fun write(context: Context, store: Store) {
-        prefs(context).edit()
-            .putString(KEY_ENTRIES, json.encodeToString(Store.serializer(), store))
-            .apply()
+        val encoded = json.encodeToString(Store.serializer(), store)
+        AppPreferences.setPlayerTitlePrefsJson(context, encoded)
+        // Keep the old profile file in step for downgrade-safe local reads;
+        // the synced display pref is the source of truth.
+        prefs(context).edit().putString(KEY_ENTRIES, encoded).apply()
+    }
+
+    /**
+     * Per-title merge for the synced blob: an incoming entry wins only when
+     * its timestamp is newer than the local entry for that same canonical key;
+     * untouched titles on either side survive.
+     */
+    fun mergeSyncedJson(localJson: String?, remoteJson: String): String {
+        val local = runCatching {
+            localJson?.let { json.decodeFromString(Store.serializer(), it) }
+        }.getOrNull() ?: Store()
+        val remote = runCatching {
+            json.decodeFromString(Store.serializer(), remoteJson)
+        }.getOrNull() ?: return localJson ?: remoteJson
+        val merged = LinkedHashMap(local.entries)
+        remote.entries.forEach { (key, incoming) ->
+            val existing = merged[key]
+            if (existing == null || incoming.at >= existing.at) merged[key] = incoming
+        }
+        if (merged.size > MAX_ENTRIES) {
+            merged.entries
+                .sortedBy { it.value.at }
+                .take(merged.size - MAX_ENTRIES)
+                .forEach { merged.remove(it.key) }
+        }
+        return json.encodeToString(Store.serializer(), Store(merged))
     }
 
     private fun prefs(context: Context) =

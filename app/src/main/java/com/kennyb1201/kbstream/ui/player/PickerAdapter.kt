@@ -92,8 +92,12 @@ data class PickerItem(
     val downloadState: String? = null,
     /** SourcePicker Batch I4: painted long-press affordance on a source row. */
     val menuAffordance: Boolean = false,
+    /** Batch H: stable row identity so in-place refreshes keep focus/scroll. */
+    val key: String? = null,
     val onClick: () -> Unit
-)
+) {
+    internal fun identity(): String = key ?: label
+}
 
 /**
  * What the subtitle picker paints as selected for its two action rows.
@@ -137,6 +141,24 @@ internal fun mpvExternalSubtitleActive(tracks: List<MpvPlayerView.Track>): Boole
 /** Native: the engine-armed sidecar track is represented by OPEN, not its own row. */
 internal fun nativeSubtitleTrackListed(formatId: String?): Boolean =
     formatId != SIDECAR_TRACK_ID
+
+/**
+ * Provenance wins when an external sidecar and an embedded/addon track are
+ * both flagged selected: OPEN owns the one selected mark, so the track row
+ * must not paint a second one.
+ */
+internal fun subtitleTrackRowSelected(
+    trackSelected: Boolean,
+    externalSubtitleActive: Boolean
+): Boolean = trackSelected && !externalSubtitleActive
+
+/** Stable identity of an online search row across picker reopens. */
+internal fun onlineSubtitleRowKey(fileId: Long, fileName: String): String =
+    "online:$fileId:$fileName"
+
+/** Stable identity of an addon subtitle row across picker reopens. */
+internal fun addonSubtitleRowKey(url: String): String =
+    "addon:${url.trim()}"
 
 /** MPV: external tracks are represented by OPEN, not by duplicate track rows. */
 internal fun mpvSubtitleTrackRows(tracks: List<MpvPlayerView.Track>): List<MpvPlayerView.Track> =
@@ -185,17 +207,40 @@ class PickerAdapter(
     private var items: List<PickerItem>
 ) : RecyclerView.Adapter<PickerAdapter.ViewHolder>() {
 
+    private var recyclerView: RecyclerView? = null
+
+    override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
+        this.recyclerView = recyclerView
+    }
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        if (this.recyclerView === recyclerView) this.recyclerView = null
+    }
+
     /**
-     * Replaces the rows in place (spec 2026-11-13, F2).
+     * Replaces the rows in place (spec 2026-11-13, F2; Batch H3).
      *
      * The watched union's tracker legs land after the panel has painted, and
      * the episode menu repaints the row it touched - both change nothing but a
      * row's ✓. A fresh adapter would drop the focus and scroll the viewer is
      * sitting on, so both hand the new items to the SAME adapter: same holders,
      * same position, only the bound content changes.
+     *
+     * Batch H3: identity is [PickerItem.identity], and a focused row is found
+     * back by that identity after the diff, while the first visible row keeps
+     * its offset. A late addon/online arrival therefore inserts in place without
+     * jumping the viewer or moving their focus to a different row.
      */
     fun submit(newItems: List<PickerItem>) {
         val old = items
+        val recycler = recyclerView
+        val focusedIdentity = focusedItemIdentity(recycler, old)
+        val layout = recycler?.layoutManager as? androidx.recyclerview.widget.LinearLayoutManager
+        val firstPosition = layout?.findFirstVisibleItemPosition()?.takeIf { it in old.indices }
+        val firstIdentity = firstPosition?.let { old[it].identity() }
+        val firstTop = firstPosition?.let { pos ->
+            recycler?.findViewHolderForAdapterPosition(pos)?.itemView?.top
+        }
         items = newItems
         // A watched-mark refresh changes a ✓ on a few rows. notifyDataSetChanged
         // rebound every visible one - re-setting four texts, re-issuing a Coil
@@ -204,9 +249,6 @@ class PickerAdapter(
         // actually changed, so the ✓ lands without dragging the rest of the
         // panel through a rebind.
         //
-        // Identity is the label: it is the row's one stable, human-meaningful
-        // string ("1x03 · Title", "1080p · Addon", "Loading…"), and every item
-        // builder in the tree derives it from the thing the row stands for.
         // Contents are compared field by field because a [PickerItem] carries
         // click lambdas, and a lambda never equals itself across two builds - a
         // plain `==` would report every row changed and buy nothing.
@@ -217,12 +259,13 @@ class PickerAdapter(
                 override fun getNewListSize(): Int = newItems.size
 
                 override fun areItemsTheSame(oldPosition: Int, newPosition: Int): Boolean =
-                    old[oldPosition].label == newItems[newPosition].label
+                    old[oldPosition].identity() == newItems[newPosition].identity()
 
                 override fun areContentsTheSame(oldPosition: Int, newPosition: Int): Boolean {
                     val before = old[oldPosition]
                     val after = newItems[newPosition]
                     return before.label == after.label &&
+                        before.key == after.key &&
                         before.isSelected == after.isSelected &&
                         before.badges == after.badges &&
                         before.thumbnail == after.thumbnail &&
@@ -241,6 +284,40 @@ class PickerAdapter(
             }
         )
         diff.dispatchUpdatesTo(this)
+        if (recycler != null) {
+            recycler.post {
+                if (focusedIdentity != null) {
+                    val newFocusIndex = items.indexOfFirst { it.identity() == focusedIdentity }
+                    if (newFocusIndex >= 0) {
+                        val holder = recycler.findViewHolderForAdapterPosition(newFocusIndex)
+                        if (holder != null) holder.itemView.requestFocus()
+                        else recycler.post {
+                            recycler.findViewHolderForAdapterPosition(newFocusIndex)
+                                ?.itemView
+                                ?.requestFocus()
+                        }
+                    }
+                } else if (firstIdentity != null && firstTop != null) {
+                    val newFirst = items.indexOfFirst { it.identity() == firstIdentity }
+                    val lm = recycler.layoutManager as? androidx.recyclerview.widget.LinearLayoutManager
+                    if (newFirst >= 0 && lm != null) lm.scrollToPositionWithOffset(newFirst, firstTop)
+                }
+            }
+        }
+    }
+
+    private fun focusedItemIdentity(recycler: RecyclerView?, old: List<PickerItem>): String? {
+        val focused = recycler?.findFocus() ?: return null
+        var current: View? = focused
+        while (current != null) {
+            if (current.parent === recycler) {
+                val position = recycler.getChildViewHolder(current).bindingAdapterPosition
+                if (position in old.indices) return old[position].identity()
+                return null
+            }
+            current = current.parent as? View
+        }
+        return null
     }
 
     class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
@@ -278,6 +355,14 @@ class PickerAdapter(
         }
         holder.itemView.alpha = if (item.busy) 0.62f else 1f
         holder.itemView.isSelected = item.isSelected
+        // H5: the focus stop is the clickable row itself, never the inner
+        // label. A focus ring on the label drew over the row plate and an OK
+        // press there did not reach the row's click listener.
+        holder.label.isFocusable = false
+        holder.label.isFocusableInTouchMode = false
+        holder.itemView.isFocusable = true
+        holder.itemView.isFocusableInTouchMode = true
+        holder.itemView.isClickable = true
         holder.label.isSelected = item.isSelected
         holder.label.setTextColor(
             if (item.isSelected) themeAccentColor(context)

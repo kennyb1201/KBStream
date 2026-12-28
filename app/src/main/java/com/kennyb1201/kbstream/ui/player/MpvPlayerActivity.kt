@@ -103,6 +103,7 @@ import com.kennyb1201.kbstream.domain.streamengine.RowMediaType
 import com.kennyb1201.kbstream.domain.streamengine.SourceAddonPreference
 import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import com.kennyb1201.kbstream.data.watched.ContinueWatchingRefreshBus
 import com.kennyb1201.kbstream.data.youtube.TrailerPlayerLauncher
 import com.kennyb1201.kbstream.data.youtube.TrailerPlayerPool
@@ -812,6 +813,13 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     // picker ---------------------------------------------------------------
     private var externalSubtitleUri: Uri? = null
     private var externalSubtitleName: String? = null
+    // Picker row identity of the sidecar the viewer picked (addon or online
+    // search result), so reopening selects that row instead of OPEN FILE.
+    private var activeSubtitleRowKey: String? = null
+
+    /** Addon-pick metadata handed to the next attachExternalSubtitle call. */
+    private var pendingSubtitleDisplayName: String? = null
+    private var pendingSubtitleRowKey: String? = null
 
     /**
      * True once the per-video remembered subtitle has been consulted. One
@@ -822,6 +830,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     /** Addon-published subtitle offers for this video, shown in the picker. */
     private var addonSubtitleOffers: List<SubtitleEntry> = emptyList()
+    private var addonSubtitleFailures: List<AddonDiscoveryFailure> = emptyList()
     private var addonSubtitleFetchJob: Job? = null
     private val addonSubtitleDownloads = mutableMapOf<String, Uri>()
 
@@ -831,6 +840,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     /** Results of the last online search, rendered as rows while they stand. */
     private var onlineSubResults: List<SubtitleSearchResult> = emptyList()
     private var onlineSubLoading = false
+    private var onlineSearchSerial = 0
 
     /**
      * Set once an automatic OpenSubtitles fetch has been attempted this
@@ -840,6 +850,16 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private var autoSubtitleFetchTried = false
     private var autoSubtitleFetchInFlight = false
+
+    /** F6: true only when this episode's auto-fetch actually attached a subtitle. */
+    private var autoSubtitleFetchAttached = false
+
+    /**
+     * Incremented on every viewer subtitle choice (manual track, OFF, file,
+     * online/addon pick, panel language). An auto-fetch captures it at launch
+     * and drops its stale result if the viewer decided while it was in flight.
+     */
+    private var subtitleChoiceSerial = 0
 
     /**
      * Set once the NEXT episode's subtitle has been asked for. The end panels
@@ -1164,13 +1184,14 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             ?.lowercase(java.util.Locale.ROOT)
         val contentHdr = gamma == "pq" || gamma == "hlg"
         val types = displayFor(this)?.hdrCapabilities?.supportedHdrTypes
-        chrome?.setHdrDim(
-            PlayerHdrDim.shouldDim(
-                contentHdr = contentHdr,
-                displayHdrTypes = types,
-                dimEnabled = AppPreferences.getHdrChromeDim(this)
-            )
+        val dimmed = PlayerHdrDim.shouldDim(
+            contentHdr = contentHdr,
+            displayHdrTypes = types,
+            dimEnabled = AppPreferences.getHdrChromeDim(this)
         )
+        chrome?.setHdrDim(dimmed)
+        // Batch I2: the same HDR overlay setting dims text subtitles here too.
+        surface?.setSubtitleHdrDim(dimmed)
     }
 
     /**
@@ -1369,7 +1390,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * download, no online search or external attach, and no subtitle control in
      * the bar.
      */
-    private var isTrailerSession = false
+    internal var isTrailerSession = false
 
     /**
      * The profile this playback session belongs to, pinned at launch and
@@ -1635,7 +1656,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // The same per-title memory the main player keeps, under the same key,
         // so a title remembers its languages, A/V offsets and audio track
         // whichever engine played it last.
-        titleKey = PlayerTitlePrefs.titleKeyFor(parentId, historyId)
+        val legacyTitleKey = PlayerTitlePrefs.titleKeyFor(parentId, historyId)
+        titleKey = PlayerTitlePrefs.titleKeyFor(parentId, historyId, parentType)
+        PlayerTitlePrefs.migrateLegacyTitleKey(this, legacyTitleKey, titleKey)
         loadTitlePreferences()
 
         // Splash art, the same shape as the main player's: backdrop with the
@@ -3478,6 +3501,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        // Follow-system captions are read continuously; a configuration change
+        // (locale, caption size, display scale) re-applies live.
+        if (surface != null) applySubtitleAppearanceNow()
         applyPlayerPortraitStage()
         PlayerFit.fitPanels(
             infoPanel,
@@ -3636,10 +3662,34 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * the file it opened. That is why a SOURCES row and an AUDIO row read the
      * same here as they do there, down to the selection mark.
      */
+    /** Batch H2/H7: language name + distinguishing audio facts. */
+    private fun mpvAudioPickerBaseLabel(track: MpvPlayerView.Track): String {
+        val language = trackLanguageName(this, track.language)
+        val title = pickerTitleExtra(track.title, language, null, null)
+        val codec = track.codec?.uppercase()?.takeIf { it.isNotBlank() }
+        val channels = track.channels?.takeIf { it > 0 }?.let { "${it}ch" }
+        return listOfNotNull(language, title, codec, channels).joinToString(" \u00b7 ")
+    }
+
+    /** Batch H2/H7: language name, kind, title and format. */
+    private fun mpvSubtitlePickerBaseLabel(track: MpvPlayerView.Track): String {
+        val language = trackLanguageName(this, track.language)
+        val namedKind = SubtitleKindRules.tagText(track.title)
+        val kinds = when {
+            track.forced && namedKind?.contains(SubtitleKindRules.FORCED) != true ->
+                listOfNotNull(namedKind, SubtitleKindRules.FORCED).joinToString(" \u00b7 ")
+            else -> namedKind
+        }
+        val format = track.codec?.uppercase()?.takeIf { it.isNotBlank() }
+        val title = pickerTitleExtra(track.title, language, kinds, format)
+        return listOfNotNull(language, kinds, title, format).joinToString(" \u00b7 ")
+    }
+
     private fun showPicker(mode: PickerMode) {
         // A trailer has no subtitle picker (2026-12-07): the button is hidden,
         // and every programmatic route lands here too.
         if (mode == PickerMode.SUBTITLE && isTrailerSession) return
+        val refreshInPlace = pickerOpen && currentPickerMode == mode && mode != PickerMode.SOURCE
         currentPickerMode = mode
         if (mode != PickerMode.SOURCE) sourceFilterBar?.hide()
         val items = when (mode) {
@@ -3829,13 +3879,38 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
             PickerMode.AUDIO -> {
                 pickerTitle?.text = getString(R.string.search_audio)
-                surface?.audioTracks().orEmpty().map { track ->
+                val audioTracks = surface?.audioTracks().orEmpty()
+                val audioLabels = distinctTrackRowLabels(
+                    audioTracks.map { track -> mpvAudioPickerBaseLabel(track) }
+                ) { pickerTrackOrdinal(this, it) }
+                val autoLabel = pickerAutoLabel(this, audio = true)
+                listOf(
                     PickerItem(
-                        label = track.label,
+                        label = autoLabel,
+                        key = "audio:auto",
+                        isSelected = audioTrackSignature.isBlank(),
+                        onClick = {
+                            val hadSurface = surface != null
+                            chooseAudioTrack("")
+                            val message = trackSwitchMessage(this, hadSurface, autoLabel, audio = true)
+                            showToast(message)
+                            window.decorView.announceForAccessibility(message)
+                            if (hadSurface) dismissPicker()
+                        }
+                    )
+                ) + audioTracks.mapIndexed { index, track ->
+                    val rowLabel = audioLabels[index]
+                    PickerItem(
+                        label = rowLabel,
+                        key = "audio:${track.id}",
                         isSelected = track.selected,
                         onClick = {
+                            val hadSurface = surface != null
                             chooseAudioTrackById(track)
-                            dismissPicker()
+                            val message = trackSwitchMessage(this, hadSurface, rowLabel, audio = true)
+                            showToast(message)
+                            window.decorView.announceForAccessibility(message)
+                            if (hadSurface) dismissPicker()
                         }
                     )
                 }
@@ -3851,20 +3926,39 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 val externalActive = externalSubtitleActive(tracks)
                 val anyTrackSelected = embeddedTracks.any { it.selected }
                 val selection = subtitlePickerSelection(anyTrackSelected, externalActive)
+                // A picked addon/online row owns the single selected mark on
+                // reopen; OPEN FILE only owns an external sidecar with no row
+                // identity.
+                val pickedKey = activeSubtitleRowKey
+                val pickedAddonPresent = pickedKey != null &&
+                    addonSubtitleOffers.any { addonSubtitleRowKey(it.url) == pickedKey }
+                val pickedOnlinePresent = pickedKey != null &&
+                    onlineSubResults.any {
+                        onlineSubtitleRowKey(it.fileId, it.fileName) == pickedKey
+                    }
                 // The two ways to bring in a subtitle mpv did not find in the
                 // container, in the same place the main player's picker puts
                 // them: a file off the device, and a search on OpenSubtitles.
-                val openFileItem = PickerItem(
+                // Kids and live channels hide both doors: no household-quota
+                // burn, no arbitrary text file, and no sidecar by channel name.
+                val kidsProfile = activeKidsMaxAge() != null
+                val allowOnlineOrFile = !isLiveContent && !kidsProfile
+                val openFileItem = if (allowOnlineOrFile) PickerItem(
                     label = getString(R.string.search_open_subtitle_file),
-                    isSelected = selection.openFileSelected,
+                    key = "subtitle:open",
+                    isSelected = selection.openFileSelected &&
+                        !pickedAddonPresent && !pickedOnlinePresent,
                     onClick = {
                         dismissPicker()
                         launchExternalSubtitlePicker()
                     }
-                )
-                val searchItem = if (AppPreferences.getOpensubtitlesApiKey(this).isNotBlank()) {
+                ) else null
+                val searchItem = if (allowOnlineOrFile &&
+                    AppPreferences.getOpensubtitlesApiKey(this).isNotBlank()
+                ) {
                     PickerItem(
                         label = getString(R.string.search_search_subtitles_online),
+                        key = "subtitle:search",
                         onClick = {
                             dismissPicker()
                             startOnlineSubtitleSearch()
@@ -3875,9 +3969,25 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 }
                 // Results of the last search, above the embedded tracks;
                 // picking one downloads it and hands the file to mpv.
-                val onlineRows = onlineSubResults.map { hit ->
+                val onlineLabels = distinctTrackRowLabels(
+                    onlineSubResults.map { hit ->
+                        listOfNotNull(
+                            SubtitleKindRules.tagText(hit),
+                            getString(
+                                R.string.search_1_value_2_value_3_value,
+                                trackLanguageName(this@MpvPlayerActivity, hit.language),
+                                hit.fileName,
+                                hit.downloads.toString()
+                            )
+                        ).joinToString(" \u00b7 ")
+                    }
+                ) { pickerTrackOrdinal(this, it) }
+                val onlineRows = onlineSubResults.mapIndexed { index, hit ->
                     PickerItem(
-                        label = getString(R.string.search_1_value_2_value_3_value, hit.language.uppercase(), hit.fileName, hit.downloads.toString()),
+                        label = onlineLabels[index],
+                        key = "online:${onlineSubtitleRowKey(hit.fileId, hit.fileName)}",
+                        isSelected = pickedKey != null &&
+                            pickedKey == onlineSubtitleRowKey(hit.fileId, hit.fileName),
                         onClick = {
                             dismissPicker()
                             downloadOnlineSubtitle(hit)
@@ -3886,50 +3996,114 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 }
                 val offItem = PickerItem(
                     label = getString(R.string.addons_off_pill),
+                    key = "subtitle:off",
                     // OFF is selected only when nothing is drawing: an
                     // embedded track or an active external sidecar wins.
                     isSelected = selection.offSelected,
                     onClick = {
                         chooseSubtitlesOff()
+                        val offLabel = getString(R.string.addons_off_pill)
+                        val message = trackSwitchMessage(
+                            this@MpvPlayerActivity,
+                            true,
+                            offLabel,
+                            audio = false
+                        )
+                        showToast(message)
+                        window.decorView.announceForAccessibility(message)
                         dismissPicker()
+                    }
+                )
+                val autoItem = PickerItem(
+                    label = pickerAutoLabel(this, audio = false),
+                    key = "subtitle:auto",
+                    isSelected = subtitleTrackSignature.isBlank() &&
+                        !subtitlesOff && !externalActive,
+                    onClick = {
+                        activeSubtitleRowKey = null
+                        val applied = chooseSubtitleAuto()
+                        val message = trackSwitchMessage(
+                            this@MpvPlayerActivity,
+                            applied,
+                            pickerAutoLabel(this@MpvPlayerActivity, audio = false),
+                            audio = false
+                        )
+                        showToast(message)
+                        window.decorView.announceForAccessibility(message)
+                        if (applied) dismissPicker()
                     }
                 )
                 // Subtitles the installed addons publish for this video (the
                 // Stremio "subtitles" resource): the same offers the main
                 // player merges, so the picker reads the same on both engines.
                 // Tapping one downloads it and hands the file to libmpv.
-                val addonRows = addonSubtitleOffers.map { offer ->
+                val addonLabels = distinctTrackRowLabels(
+                    addonSubtitleOffers.map { offer -> addonSubtitleLabel(offer) }
+                ) { pickerTrackOrdinal(this, it) }
+                val addonRows = addonSubtitleOffers.mapIndexed { index, offer ->
                     PickerItem(
-                        label = addonSubtitleLabel(offer),
+                        label = addonLabels[index],
+                        key = "addon:${addonSubtitleRowKey(offer.url)}",
+                        isSelected = pickedKey != null &&
+                            pickedKey == addonSubtitleRowKey(offer.url),
                         onClick = {
                             dismissPicker()
                             downloadAddonSubtitle(offer)
                         }
                     )
                 }
-                listOfNotNull(searchItem, openFileItem) + addonRows + onlineRows + listOf(offItem) +
-                    embeddedTracks.map { track ->
+                val addonFailureNote = addonDiscoveryFailureNote(addonSubtitleFailures)
+                val addonFailureRows = listOfNotNull(
+                    addonFailureNote?.let { note ->
                         PickerItem(
-                            // The kind tag (SDH / FORCED / COMMENTARY / MT)
-                            // rides the row: three English tracks used to list
-                            // as three identical "ENG \u00b7 SUBRIP" rows.
-                            label = track.subtitleLabel,
-                            isSelected = track.selected,
-                            onClick = {
-                                // A hand-picked row (an SDH or forced track) is
-                                // not the first track in its language, so it is
-                                // remembered by signature or the next file open
-                                // replaces it.
+                            label = getString(R.string.player_toast_subtitles_unavailable) +
+                                ": " + note,
+                            onClick = {}
+                        )
+                    }
+                )
+                val embeddedLabels = distinctTrackRowLabels(
+                    embeddedTracks.map { track -> mpvSubtitlePickerBaseLabel(track) }
+                ) { pickerTrackOrdinal(this, it) }
+                val priorityRows = listOfNotNull(openFileItem, offItem, autoItem, searchItem)
+                val textRows = embeddedTracks.mapIndexed { index, track ->
+                    val rowLabel = embeddedLabels[index]
+                    PickerItem(
+                        label = rowLabel,
+                        key = "text:${track.id}",
+                        isSelected = subtitleTrackRowSelected(
+                            track.selected,
+                            externalActive
+                        ),
+                        onClick = {
+                            // A hand-picked row (an SDH or forced track) is
+                            // not the first track in its language, so it is
+                            // remembered by signature or the next file open
+                            // replaces it. The track's language follows the
+                            // pick exactly as an audio pick's does.
+                            val hadSurface = surface != null
+                            LanguageMatch.canonical(track.language)
+                                ?.let { subtitleLanguage = it }
+                            subtitleChoiceSerial++
                                 subtitlesOff = false
                                 subtitleTrackSignature = track.signature
                                 persistTitlePreferences()
-                                surface?.selectSubtitleTrack(track.id)
-                                clearExternalSubtitle()
-                                refreshSettings()
-                                dismissPicker()
-                            }
-                        )
-                    }
+                            surface?.selectSubtitleTrack(track.id)
+                            clearExternalSubtitle()
+                            refreshSettings()
+                            val message = trackSwitchMessage(
+                                this@MpvPlayerActivity,
+                                hadSurface,
+                                rowLabel,
+                                audio = false
+                            )
+                            showToast(message)
+                            window.decorView.announceForAccessibility(message)
+                            if (hadSurface) dismissPicker()
+                        }
+                    )
+                }
+                priorityRows + textRows + addonRows + onlineRows + addonFailureRows
             }
 
             PickerMode.SPEED -> {
@@ -3954,6 +4128,29 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // 2026-10-27, the same fix the main player took).
         if (items.isEmpty()) {
             showToast(emptyPickerMessage(mode))
+            return
+        }
+
+        when (mode) {
+            PickerMode.AUDIO -> pickerTitle?.let {
+                pickerHeadingNumber(it, items.size, getString(R.string.search_audio))
+            }
+            PickerMode.SUBTITLE -> pickerTitle?.let {
+                pickerHeadingNumber(it, items.size, getString(R.string.search_subtitles))
+            }
+            PickerMode.SPEED -> pickerTitle?.let {
+                pickerHeadingNumber(it, items.size, getString(R.string.search_speed))
+            }
+            else -> Unit
+        }
+        // Batch H3: late offers/tracks refresh in place while the same picker
+        // stays up; PickerAdapter diffs by identity so focus/scroll do not jump.
+        if (refreshInPlace) {
+            pickerList?.adapter?.let { adapter ->
+                (adapter as? PickerAdapter)?.submit(items)
+                    ?: run { pickerList?.adapter = PickerAdapter(items) }
+            }
+            announcePickerHeading(pickerTitle)
             return
         }
 
@@ -3995,6 +4192,12 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // belongs to the episode picker alone (F1), so those panels keep the box
         // they always had.
         pickerSeasons?.visibility = View.GONE
+        pickerTitle?.let { title ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                title.isAccessibilityHeading = true
+            }
+            announcePickerHeading(title)
+        }
         pickerList?.adapter = PickerAdapter(items)
         pickerLastFocus = null
         pickerList?.post {
@@ -4706,6 +4909,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     /** Opens the device's file picker on the subtitle types it can deliver. */
     private fun launchExternalSubtitlePicker() {
         if (isTrailerSession) return
+        if (isLiveContent || activeKidsMaxAge() != null) return
         runCatching {
             externalSubtitlePicker.launch(subtitleMimeTypes)
         }.onFailure {
@@ -4718,6 +4922,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private fun clearExternalSubtitle() {
         externalSubtitleUri = null
         externalSubtitleName = null
+        activeSubtitleRowKey = null
     }
 
     /**
@@ -4731,7 +4936,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             parentId = parentId,
             mediaId = historyId,
             season = season,
-            episode = episode
+            episode = episode,
+            isSeries = parentType.equals("series", ignoreCase = true)
         )
 
     /**
@@ -4752,6 +4958,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private fun restoreRememberedSubtitle() {
         if (subtitleMemoryRestored) return
+        if (isLiveContent) return
         if (subtitlesOff) return
         subtitleMemoryRestored = true
         if (externalSubtitleUri != null) return
@@ -4769,10 +4976,25 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * whose permission grant dies with this activity would leave the subtitle
      * unreadable part-way through an episode.
      */
-    private fun attachExternalSubtitle(uri: Uri, announce: Boolean = true) {
+    private fun attachExternalSubtitle(
+        uri: Uri,
+        announce: Boolean = true,
+        displayName: String? = null,
+        rowKey: String? = null
+    ) {
         // No sidecar attaches to a trailer, from any route (2026-12-07).
         if (isTrailerSession) return
-        if (announce) showToast(getString(R.string.player_toast_loading_subtitle))
+        if (isLiveContent) return
+        val resolvedDisplayName = displayName ?: pendingSubtitleDisplayName
+        val resolvedRowKey = rowKey ?: pendingSubtitleRowKey
+        pendingSubtitleDisplayName = null
+        pendingSubtitleRowKey = null
+        if (announce) {
+            subtitleChoiceSerial++
+            showToast(getString(R.string.player_toast_loading_subtitle))
+        }
+        val launchSerial = subtitleChoiceSerial
+        val startedOff = subtitlesOff
         lifecycleScope.launch {
             val copied = runCatchingCancellable {
                 withContext(Dispatchers.IO) {
@@ -4792,15 +5014,16 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                     cached ?: run {
                         val stream = contentResolver.openInputStream(uri)
                             ?: return@withContext null
-                        val file = DiskSweep.targetSubtitleFile(
+                        val bytes = stream.use { input ->
+                            SubtitlePayload.readBounded(input, MAX_ADDON_SUBTITLE_BYTES)
+                        } ?: return@withContext null
+                        val text = SubtitlePayload.decodeText(bytes)
+                        DiskSweep.writeSubtitleBytesAtomically(
                             this@MpvPlayerActivity,
                             uri.toString(),
-                            extension
-                        )
-                        stream.use { input ->
-                            file.outputStream().use { output -> input.copyTo(output) }
-                        }
-                        file
+                            extension,
+                            text.toByteArray(Charsets.UTF_8)
+                        ) ?: return@withContext null
                     }
                 }
             }.getOrNull()
@@ -4808,10 +5031,20 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 if (announce) showToast(getString(R.string.player_toast_subtitle_read_failed), 4_000L)
                 return@launch
             }
+            // OFF (or another pick) while the copy was in flight wins: never
+            // attach the old file after the viewer refused subtitles.
+            if (launchSerial != subtitleChoiceSerial || (!startedOff && subtitlesOff)) {
+                return@launch
+            }
+            if (subtitlesOff) {
+                subtitlesOff = false
+                persistTitlePreferences()
+            }
             externalSubtitleUri = uri
+            activeSubtitleRowKey = resolvedRowKey
             // The user's own file name, not the cache file's: the panel note
             // is the only place this is shown, and the cache name is a hash now.
-            externalSubtitleName = displayNameFor(uri)
+            externalSubtitleName = resolvedDisplayName ?: displayNameFor(uri)
             surface?.addExternalSubtitle(Uri.fromFile(copied).toString())
             // Remembered per video, so reopening this episode re-attaches it
             // without a second pick. Profile-scoped and device-local, exactly
@@ -4831,11 +5064,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * Mirrors how the main player names the track it merges in.
      */
     private fun addonSubtitleLabel(offer: SubtitleEntry): String {
-        val lang = offer.lang?.uppercase()?.takeIf { it.isNotBlank() }
+        val lang = trackLanguageName(this, offer.lang)
         // The label already carries the kind the offer's URL names, when the
         // offer's own label named none (see [addonSubtitleRowLabel]) - so a row
-        // here reads "EN \u00b7 English \u00b7 SDH" rather than three rows that
-        // all read "EN \u00b7 English".
+        // here reads "English \u00b7 English \u00b7 SDH" rather than three rows
+        // that all read "English".
         val label = addonSubtitleRowLabel(offer)
         return listOfNotNull(lang, label).distinct().joinToString(" \u00b7 ")
             .ifBlank { getString(R.string.player_addon_subtitle) }
@@ -4854,6 +5087,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private fun downloadAddonSubtitle(offer: SubtitleEntry) {
         if (isTrailerSession) return
+        if (isLiveContent) return
+        subtitleChoiceSerial++
+        val launchSerial = subtitleChoiceSerial
         val url = offer.url
         if (url.isBlank()) return
         lifecycleScope.launch {
@@ -4874,6 +5110,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 )
                 return@launch
             }
+            if (launchSerial != subtitleChoiceSerial) return@launch
+            pendingSubtitleDisplayName = addonSubtitleLabel(offer)
+            pendingSubtitleRowKey = addonSubtitleRowKey(offer.url)
             attachExternalSubtitle(cached)
         }
     }
@@ -4897,7 +5136,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                     if (total > MAX_ADDON_SUBTITLE_BYTES) return@runCatchingCancellable null
                     out.write(buffer, 0, read)
                 }
-                out.toString(Charsets.UTF_8.name())
+                SubtitlePayload.decodeText(out.toByteArray())
             }
         }.getOrNull()
     }
@@ -4917,6 +5156,12 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // A trailer has no addon subtitles either (2026-12-07): no offers, no
         // download, no row.
         if (isTrailerSession) return
+        // E6: subtitle mode OFF issues zero subtitle-addon requests.
+        if (SubtitleModeRules.normalized(AppPreferences.getSubtitleMode(this)) ==
+            SubtitleModeRules.OFF
+        ) {
+            return
+        }
         val contentType = if (parentType == "series") "series" else "movie"
         addonSubtitleFetchJob = lifecycleScope.launch {
             // A session with no episode id of its own - a deep link, an older
@@ -4945,20 +5190,51 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 episode = episode,
                 rootId = rootId
             ) ?: return@launch
-            val offers = withContext(Dispatchers.IO) {
-                AddonSubtitleSource.discover(
+            val lang = LanguageMatch.canonical(
+                PlayerTitlePrefs.get(this@MpvPlayerActivity, titleKey)?.subtitleLang
+            ).orEmpty().ifBlank { AppPreferences.getPreferredSubtitleLanguage(this@MpvPlayerActivity) }
+            val discovered = withContext(Dispatchers.IO) {
+                AddonSubtitleSource.discoverDetailed(
                     videoId = videoId,
                     contentType = contentType,
                     addonManager = addonManager,
-                    repository = addonRepository
+                    repository = addonRepository,
+                    context = this@MpvPlayerActivity,
+                    preferredLanguage = lang
                 )
             }
-            addonSubtitleOffers = offers
-            // Offers that land while the picker is open repaint its rows.
-            if (offers.isNotEmpty() && pickerOpen && currentPickerMode == PickerMode.SUBTITLE) {
+            addonSubtitleOffers = discovered.offers
+            addonSubtitleFailures = discovered.failures
+            if (discovered.allFailed) {
+                val note = addonDiscoveryFailureNote(discovered.failures)
+                if (note != null) {
+                    showToast(
+                        getString(R.string.player_toast_subtitles_unavailable) + ": " + note,
+                        4_000L
+                    )
+                }
+            }
+            // Offers/failures that land while the picker is open repaint its rows.
+            if (pickerOpen && currentPickerMode == PickerMode.SUBTITLE &&
+                (discovered.offers.isNotEmpty() || discovered.failures.isNotEmpty())
+            ) {
                 showPicker(PickerMode.SUBTITLE)
             }
         }
+    }
+
+    /** F1: four distinct painted states for key/quota/server/empty. */
+    private fun subtitleSearchFailureMessage(outcome: SubtitleSearchOutcome.Failed): String {
+        val base = when (outcome.kind) {
+            SubtitleSearchFailureKind.API_KEY ->
+                getString(R.string.player_toast_need_opensubtitles_key)
+            SubtitleSearchFailureKind.QUOTA ->
+                getString(R.string.player_toast_subtitles_unavailable)
+            SubtitleSearchFailureKind.SERVER ->
+                getString(R.string.player_toast_subtitle_download_failed)
+        }
+        return if (outcome.kind == SubtitleSearchFailureKind.API_KEY) base
+        else "$base: ${outcome.reason}"
     }
 
     /**
@@ -4967,6 +5243,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private fun startOnlineSubtitleSearch() {
         if (isTrailerSession) return
+        if (isLiveContent || activeKidsMaxAge() != null) return
         if (onlineSubLoading) return
         if (AppPreferences.getOpensubtitlesApiKey(this).isBlank()) {
             showToast(getString(R.string.player_toast_need_opensubtitles_key), 4_000L)
@@ -4977,18 +5254,45 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             return
         }
         onlineSubLoading = true
+        val searchSerial = ++onlineSearchSerial
         showToast(getString(R.string.player_toast_searching_subtitles))
+        val searchIdentity = subtitleSearchIdentity(
+            title = itemName,
+            season = season,
+            episode = episode,
+            parentId = parentId,
+            parentType = parentType,
+            panel = panelData
+        )
+        // Per-title remembered subtitle language wins over the global setting.
+        val lang = LanguageMatch.canonical(
+            PlayerTitlePrefs.get(this, titleKey)?.subtitleLang
+        ).orEmpty().ifBlank { AppPreferences.getPreferredSubtitleLanguage(this) }
         lifecycleScope.launch {
-            val results = SubtitleSearchHelper.search(
+            val outcome = SubtitleSearchHelper.search(
                 this@MpvPlayerActivity,
-                title = itemName,
-                season = season,
-                episode = episode,
-                languageHint = AppPreferences.getPreferredSubtitleLanguage(this@MpvPlayerActivity)
+                searchIdentity,
+                lang,
+                withOutcome = true
             )
+            if (searchSerial != onlineSearchSerial) return@launch
             onlineSubLoading = false
-            onlineSubResults = results
-            if (results.isEmpty()) showToast(getString(R.string.player_toast_no_subtitles)) else showPicker(PickerMode.SUBTITLE)
+            when (outcome) {
+                is SubtitleSearchOutcome.Results -> {
+                    onlineSubResults = outcome.results
+                    showPicker(PickerMode.SUBTITLE)
+                }
+
+                SubtitleSearchOutcome.Empty -> {
+                    onlineSubResults = emptyList()
+                    showToast(getString(R.string.player_toast_no_subtitles))
+                }
+
+                is SubtitleSearchOutcome.Failed -> {
+                    onlineSubResults = emptyList()
+                    showToast(subtitleSearchFailureMessage(outcome), 4_000L)
+                }
+            }
         }
     }
 
@@ -5000,6 +5304,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * answers, and this used to say "Subtitle download failed" for all three.
      */
     private fun downloadOnlineSubtitle(hit: SubtitleSearchResult) {
+        if (isTrailerSession) return
+        if (isLiveContent || activeKidsMaxAge() != null) return
+        subtitleChoiceSerial++
+        val launchSerial = subtitleChoiceSerial
         showToast(getString(R.string.player_toast_loading_subtitle))
         lifecycleScope.launch {
             when (val result = SubtitleSearchHelper.download(this@MpvPlayerActivity, hit)) {
@@ -5021,6 +5329,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                         )
                         return@launch
                     }
+                    if (launchSerial != subtitleChoiceSerial) return@launch
                     val uri = SubtitleSearchHelper.toCacheUri(this@MpvPlayerActivity, hit, result.body)
                     applyDownloadedSubtitle(hit, uri)
                     showToast(getString(R.string.player_toast_subtitle_loaded, hit.fileName), 4_000L)
@@ -5029,9 +5338,13 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         }
     }
 
-    /** Hands a downloaded subtitle to mpv and remembers it for this video. */
+    /** Hands a hand-picked online result to mpv and remembers it for this video. */
     private fun applyDownloadedSubtitle(hit: SubtitleSearchResult, uri: Uri) {
-        applyDownloadedSubtitle(hit.fileName, uri)
+        applyDownloadedSubtitle(
+            hit.fileName,
+            uri,
+            rowKey = onlineSubtitleRowKey(hit.fileId, hit.fileName)
+        )
     }
 
     /**
@@ -5039,8 +5352,13 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * prefetched file, which the PREVIOUS episode's session chose (see
      * [SubtitlePrefetch]). The name is all the pick was used for.
      */
-    private fun applyDownloadedSubtitle(fileName: String, uri: Uri) {
+    private fun applyDownloadedSubtitle(fileName: String, uri: Uri, rowKey: String? = null) {
+        if (subtitlesOff) {
+            subtitlesOff = false
+            persistTitlePreferences()
+        }
         externalSubtitleUri = uri
+        activeSubtitleRowKey = rowKey
         externalSubtitleName = fileName
         surface?.addExternalSubtitle(uri.toString())
         PlayerTrackMemory.rememberSubtitle(
@@ -5076,19 +5394,33 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * failure just leaves the auto-fetch to do exactly what it did before.
      */
     private fun prefetchNextEpisodeSubtitle(nextSeason: Int, nextEpisode: Int) {
-        if (subtitlePrefetchStarted || !autoSubtitleFetchTried) return
+        if (subtitlePrefetchStarted || !autoSubtitleFetchTried || !autoSubtitleFetchAttached) return
+        if (isLiveContent) return
         val queryTitle = itemName
         if (queryTitle.isBlank()) return
-        val lang = AppPreferences.getPreferredSubtitleLanguage(this)
+        // Per-title remembered subtitle language wins over the global setting.
+        val lang = LanguageMatch.canonical(
+            PlayerTitlePrefs.get(this, titleKey)?.subtitleLang
+        ).orEmpty().ifBlank { AppPreferences.getPreferredSubtitleLanguage(this) }
         if (lang.isBlank()) return
+        val searchIdentity = subtitleSearchIdentity(
+            title = queryTitle,
+            season = nextSeason,
+            episode = nextEpisode,
+            parentId = parentId,
+            parentType = parentType,
+            panel = panelData
+        )
+        val expectedFps = lastContentFps
+        val expectedRelease = currentSourceLabel
         subtitlePrefetchStarted = true
         lifecycleScope.launch {
             SubtitlePrefetch.prefetchFor(
                 this@MpvPlayerActivity,
-                title = queryTitle,
-                season = nextSeason,
-                episode = nextEpisode,
-                language = lang
+                searchIdentity,
+                lang,
+                expectedFps = expectedFps,
+                expectedRelease = expectedRelease
             )
         }
     }
@@ -5097,7 +5429,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // A trailer fetches nothing (2026-12-07): the query used to be the
         // literal word "Trailer", which is where the wrong subtitles came from.
         if (isTrailerSession) return
+        if (isLiveContent) return
         if (autoSubtitleFetchTried || autoSubtitleFetchInFlight) return
+        if (subtitlesOff) return
         // Only the language mode fetches: Forced wants foreign-dialogue cues,
         // not a full translation, and Off wants nothing.
         if (SubtitleModeRules.normalized(AppPreferences.getSubtitleMode(this)) !=
@@ -5114,43 +5448,94 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // runs (its copy is in flight), so fetching over it would replace the
         // viewer's own earlier choice.
         if (PlayerTrackMemory.rememberedSubtitle(this, subtitleMemoryKey()) != null) return
-        val lang = AppPreferences.getPreferredSubtitleLanguage(this)
+        // Per-title remembered subtitle language wins over the global setting (B2).
+        val lang = LanguageMatch.canonical(
+            PlayerTitlePrefs.get(this, titleKey)?.subtitleLang
+        ).orEmpty().ifBlank { AppPreferences.getPreferredSubtitleLanguage(this) }
         if (lang.isBlank()) return
         // mpv already selected a preferred-language track (its `slang` option),
         // so there is nothing to fetch.
         if (surface?.subtitlesOn() == true) return
         autoSubtitleFetchTried = true
         autoSubtitleFetchInFlight = true
+        val launchSubtitleChoice = subtitleChoiceSerial
+        val searchIdentity = subtitleSearchIdentity(
+            title = queryTitle,
+            season = season,
+            episode = episode,
+            parentId = parentId,
+            parentType = parentType,
+            panel = panelData
+        )
+        val expectedFps = lastContentFps
+        val expectedRelease = currentSourceLabel
         lifecycleScope.launch {
             try {
+                // B4: let addon subtitle discovery answer (offers or honest
+                // none) before spending an OpenSubtitles search. A matching
+                // addon offer attaches with zero OpenSubtitles requests; a
+                // timeout proceeds after the stated bound instead of waiting
+                // forever.
+                withTimeoutOrNull(AddonSubtitleSource.DISCOVERY_WAIT_BOUND_MS) {
+                    addonSubtitleFetchJob?.join()
+                }
+                if (attachBestAddonOffer(lang, launchSubtitleChoice)) {
+                    autoSubtitleFetchAttached = true
+                    return@launch
+                }
                 // Fetched while the PREVIOUS episode's credits rolled: the
                 // search and the download are already done, so attach what is
                 // on disk and never touch the network.
                 SubtitlePrefetch.get(
                     this@MpvPlayerActivity,
-                    title = queryTitle,
-                    season = season,
-                    episode = episode,
-                    language = lang
+                    searchIdentity,
+                    lang
                 )?.let { hit ->
+                    if (!autoFetchIntentStillWanted(launchSubtitleChoice, lang)) return@launch
                     Log.i(TAG, "auto subtitle fetch: using prefetched ${hit.fileName}")
                     applyDownloadedSubtitle(hit.fileName, hit.uri)
+                    autoSubtitleFetchAttached = true
                     showToast(getString(R.string.player_toast_subtitles_named, hit.fileName.take(48)))
                     return@launch
                 }
-                val results = SubtitleSearchHelper.search(
+                val outcome = SubtitleSearchHelper.search(
                     this@MpvPlayerActivity,
-                    title = queryTitle,
-                    season = season,
-                    episode = episode,
-                    languageHint = lang
+                    searchIdentity,
+                    lang,
+                    withOutcome = true
                 )
-                val pick = AutoSubtitleRules.pick(results, lang) ?: return@launch
-                when (val result = SubtitleSearchHelper.download(this@MpvPlayerActivity, pick)) {
-                    is SubtitleDownload.Failed -> Log.w(
-                        TAG,
-                        "auto subtitle fetch came up empty: ${result.reason}"
+                val results = when (outcome) {
+                    is SubtitleSearchOutcome.Results -> outcome.results
+                    SubtitleSearchOutcome.Empty -> return@launch
+                    is SubtitleSearchOutcome.Failed -> {
+                        Log.w(TAG, "auto subtitle fetch failed: ${outcome.reason}")
+                        showToast(subtitleSearchFailureMessage(outcome), 4_000L)
+                        return@launch
+                    }
+                }
+                val pick = AutoSubtitleRules.pick(
+                    results,
+                    lang,
+                    expectedFps = expectedFps,
+                    expectedRelease = expectedRelease,
+                    hearingPreference = AppPreferences.getHearingPreference(
+                        this@MpvPlayerActivity
                     )
+                ) ?: run {
+                    showToast(
+                        getString(R.string.player_toast_subtitles_unavailable),
+                        4_000L
+                    )
+                    return@launch
+                }
+                when (val result = SubtitleSearchHelper.download(this@MpvPlayerActivity, pick)) {
+                    is SubtitleDownload.Failed -> {
+                        Log.w(
+                            TAG,
+                            "auto subtitle fetch came up empty: ${result.reason}"
+                        )
+                        showToast(result.reason, 4_000L)
+                    }
 
                     is SubtitleDownload.Ready -> {
                         // Same rule as the manual picker: a 200 that parses to
@@ -5167,12 +5552,17 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                             )
                             return@launch
                         }
+                        // B3: a manual pick, OFF, or an addon track that
+                        // arrived during the search wins; drop the stale
+                        // OpenSubtitles result before attaching or remembering.
+                        if (!autoFetchIntentStillWanted(launchSubtitleChoice, lang)) return@launch
                         val uri = SubtitleSearchHelper.toCacheUri(
                             this@MpvPlayerActivity,
                             pick,
                             result.body
                         )
-                        applyDownloadedSubtitle(pick, uri)
+                        applyDownloadedSubtitle(pick.fileName, uri)
+                        autoSubtitleFetchAttached = true
                         showToast(getString(R.string.player_toast_subtitles_named, pick.fileName.take(48)))
                     }
                 }
@@ -5180,6 +5570,69 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 autoSubtitleFetchInFlight = false
             }
         }
+    }
+
+    /**
+     * Re-checks viewer intent at auto-fetch completion: a manual pick, OFF,
+     * external file, or addon track that arrived while the search ran wins; the
+     * stale fetched result is dropped before it can attach or be remembered.
+     */
+    private fun autoFetchIntentStillWanted(launchSerial: Int, lang: String?): Boolean {
+        if (launchSerial != subtitleChoiceSerial) return false
+        if (subtitlesOff) return false
+        if (externalSubtitleUri != null) return false
+        if (SubtitleModeRules.normalized(AppPreferences.getSubtitleMode(this)) !=
+            SubtitleModeRules.ON
+        ) {
+            return false
+        }
+        // An addon track that arrived while the search was running wins.
+        if (lang != null && addonSubtitleOffers.any {
+                addonSubtitleMatchesLanguage(it.lang, lang)
+            }
+        ) {
+            return false
+        }
+        if (surface?.subtitlesOn() == true) return false
+        return true
+    }
+
+    /**
+     * Downloads and applies the best preferred-language addon offer before
+     * OpenSubtitles is ever asked. Returns true when an addon track attached.
+     */
+    private suspend fun attachBestAddonOffer(lang: String, launchSerial: Int): Boolean {
+        val hearingPreference = AppPreferences.getHearingPreference(this)
+        val candidates = if (hearingPreference == "prefer_regular") {
+            AutoSubtitleRules.rankAddonOffers(addonSubtitleOffers, lang)
+        } else {
+            AutoSubtitleRules.rankAddonOffers(addonSubtitleOffers, lang, hearingPreference)
+        }
+        for (offer in candidates) {
+            val url = offer.url
+            if (url.isBlank()) continue
+            // E6: a cleartext/LAN/private offer is never silently eager-fetched;
+            // the viewer's explicit picker tap is the allow.
+            if (com.kennyb1201.kbstream.data.addon.AddonUrlPolicy.requiresWarning(url)) continue
+            val cached = addonSubtitleDownloads[url] ?: withContext(Dispatchers.IO) {
+                AddonSubtitleSource.download(this@MpvPlayerActivity, url)
+            }?.also { addonSubtitleDownloads[url] = it }
+            if (cached == null) continue
+            val body = readAddonSubtitleBody(cached)
+            if (body == null ||
+                !SubtitleSearchHelper.isUsableSubtitleBody(body, assRenderable = true)
+            ) {
+                continue
+            }
+            if (!autoFetchIntentStillWanted(launchSerial, null)) return false
+            applyDownloadedSubtitle(
+                addonSubtitleRowLabel(offer),
+                cached,
+                rowKey = addonSubtitleRowKey(url)
+            )
+            return true
+        }
+        return false
     }
 
     /** The picked document's own name, for the cache file and the panel note. */
@@ -5223,6 +5676,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private fun switchToSource(stream: Stream, isAutoRecovery: Boolean = false) {
         val newUrl = stream.url ?: return
         if (newUrl == currentUrl) return
+        // H1: online results belong to one title/session and never follow a
+        // new source; invalidate any in-flight search as well.
+        onlineSearchSerial++
+        onlineSubResults = emptyList()
+        onlineSubLoading = false
         if (!isAutoRecovery) sourceOrigin = AudioLanguageGuard.MANUAL
         lastAudioVerdictKey = ""
         audioWorkedRememberedFor = ""
@@ -5750,10 +6208,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // Canonicalized on the way in, exactly as in the main player: a language
         // remembered from a track tag ("eng") has to come back as the code the
         // pills and the global setting use ("en").
-        audioLanguage = LanguageMatch.canonical(remembered?.audioLang).orEmpty()
-        subtitleLanguage = LanguageMatch.canonical(remembered?.subtitleLang).orEmpty()
+        audioLanguage = PlayerTrackBridge.canonicalLanguageCode(remembered?.audioLang)
+        subtitleLanguage = PlayerTrackBridge.canonicalLanguageCode(remembered?.subtitleLang)
         audioDelayMs = remembered?.audioDelayMs ?: 0
-        subtitleOffsetMs = remembered?.subtitleOffsetMs ?: 0
+        subtitleOffsetMs = (remembered?.subtitleOffsetMs ?: 0).coerceIn(-10_000, 10_000)
         audioTrackSignature = remembered?.audioTrackSignature.orEmpty()
         subtitlesOff = remembered?.subtitleOff == true
         subtitleTrackSignature = remembered?.subtitleTrackSignature.orEmpty()
@@ -5821,6 +6279,17 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // A list that lands between loadfile and file-loaded belongs to the file
         // being opened; that open's own pass runs in onFileLoaded.
         if (!fileLoaded) return
+        // Batch I1: bitmap `sub-scale` depends on WHICH subtitle track is
+        // selected, so re-apply appearance once the track list settles.
+        applySubtitleAppearanceNow()
+        // H3: a track-list arrival/late offers refresh an open picker in place.
+        if (pickerOpen) {
+            when (currentPickerMode) {
+                PickerMode.AUDIO -> showPicker(PickerMode.AUDIO)
+                PickerMode.SUBTITLE -> showPicker(PickerMode.SUBTITLE)
+                else -> Unit
+            }
+        }
         // The chapter list can arrive with (or after) the track list: mpv only
         // exposes `chapters` once it has parsed the container, and the one read
         // at file-loaded can find it missing (spec 2026-11-30, F2.2.1). Re-run
@@ -6080,6 +6549,16 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     internal fun audioLanguage(): String = audioLanguage
     internal fun subtitleLanguage(): String = subtitleLanguage
+
+    /** D1: playing-state truth for the panel, never the stored signature. */
+    internal fun playingAudioLanguage(): String = LanguageMatch.canonical(
+        surface?.audioTracks()?.firstOrNull { it.selected }?.language
+    ).orEmpty()
+
+    internal fun subtitlesOffSelected(): Boolean = subtitlesOff
+
+    internal fun externalSubtitleActiveNow(): Boolean =
+        externalSubtitleActive(surface?.subtitleTracks().orEmpty())
     internal fun audioDelayMs(): Int = audioDelayMs
     internal fun subtitleOffsetMs(): Int = subtitleOffsetMs
     internal fun audioTrackSignature(): String = audioTrackSignature
@@ -6177,9 +6656,16 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         globalSubtitleLanguage = AppPreferences.getPreferredSubtitleLanguage(this)
     )
 
-    /** The file's audio tracks as (label, signature), for the panel's list. */
-    internal fun audioTrackOptions(): List<Pair<String, String>> =
-        surface?.audioTracks().orEmpty().map { it.label to it.signature }
+    /** The file's audio tracks, with the playing track's selected state. */
+    internal fun audioTrackOptions(): List<PlayerTrackBridge.AudioTrackOption> =
+        surface?.audioTracks().orEmpty().map { track ->
+            PlayerTrackBridge.AudioTrackOption(
+                signature = track.signature,
+                label = track.label,
+                selected = track.selected,
+                language = LanguageMatch.canonical(track.language).orEmpty()
+            )
+        }
 
     internal fun chooseAudioLanguage(code: String) {
         audioLanguage = code
@@ -6194,6 +6680,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     internal fun chooseSubtitleLanguage(code: String) {
+        if (PlayerTrackBridge.isKidsProfile()) return
+        // A trailer plays no subtitles (F2/B6): a panel press cannot arm one.
+        if (isTrailerSession) return
+        subtitleChoiceSerial++
         subtitleLanguage = code
         // A language choice means "any track in this language": drop the more
         // specific OFF and track pick so the two cannot disagree, exactly like
@@ -6209,6 +6699,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     /** The picker's OFF row: explicit per-show "no subtitles", remembered. */
     internal fun chooseSubtitlesOff() {
+        subtitleChoiceSerial++
         subtitlesOff = true
         // ...and the per-episode sidecar memory goes with the pick, so OFF is
         // not undone by the restore on the next open of this episode (see
@@ -6219,6 +6710,23 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         surface?.clearSubtitles()
         clearExternalSubtitle()
         refreshSettings()
+    }
+
+    /** Batch H6: picker Auto row returns to ranked subtitle selection. */
+    private fun chooseSubtitleAuto(): Boolean {
+        subtitleChoiceSerial++
+        subtitlesOff = false
+        subtitleTrackSignature = ""
+        persistTitlePreferences()
+        val view = surface ?: run {
+            refreshSettings()
+            return false
+        }
+        val effective = effectiveSubtitleLanguage()
+        view.setLanguagePreferences(effectiveAudioLanguage(), effective)
+        val applied = view.selectSubtitleLanguage(effective)
+        refreshSettings()
+        return applied
     }
 
     internal fun chooseAudioTrack(signature: String) {
@@ -6271,7 +6779,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     internal fun chooseSubtitleOffset(ms: Int) {
-        subtitleOffsetMs = ms.coerceIn(-5_000, 5_000)
+        subtitleOffsetMs = ms.coerceIn(-10_000, 10_000)
         persistTitlePreferences()
         surface?.setSubtitleDelayMs(subtitleOffsetMs)
         refreshSettings()
@@ -6280,15 +6788,54 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     internal fun chooseSubtitleSize(size: Int) {
         subtitleSize = size
         AppPreferences.setDefaultSubtitleSize(this, size)
-        surface?.applySubtitleAppearance(subtitleSize, subtitleBackground, subtitlePosition)
+        applySubtitleAppearanceNow()
         refreshSettings()
     }
 
     internal fun chooseSubtitleBackground(background: Int) {
         subtitleBackground = background
         AppPreferences.setDefaultSubtitleBackground(this, background)
-        surface?.applySubtitleAppearance(subtitleSize, subtitleBackground, subtitlePosition)
+        applySubtitleAppearanceNow()
         refreshSettings()
+    }
+
+    internal fun chooseSubtitleColor(color: Int) {
+        AppPreferences.setDefaultSubtitleColor(this, color)
+        applySubtitleAppearanceNow()
+        refreshSettings()
+    }
+
+    internal fun chooseSubtitleEdge(edge: Int) {
+        AppPreferences.setDefaultSubtitleEdge(this, edge)
+        applySubtitleAppearanceNow()
+        refreshSettings()
+    }
+
+    internal fun chooseSubtitleOpacity(opacity: Int) {
+        AppPreferences.setDefaultSubtitleOpacity(this, opacity)
+        applySubtitleAppearanceNow()
+        refreshSettings()
+    }
+
+    internal fun chooseSubtitleTypeface(typeface: Int) {
+        AppPreferences.setDefaultSubtitleTypeface(this, typeface)
+        applySubtitleAppearanceNow()
+        refreshSettings()
+    }
+
+    private fun applySubtitleAppearanceNow() {
+        subtitleSize = AppPreferences.getDefaultSubtitleSize(this)
+        subtitleBackground = AppPreferences.getDefaultSubtitleBackground(this)
+        subtitlePosition = AppPreferences.getDefaultSubtitlePosition(this)
+        surface?.applySubtitleAppearance(
+            subtitleSize,
+            subtitleBackground,
+            subtitlePosition,
+            AppPreferences.getDefaultSubtitleColor(this),
+            AppPreferences.getDefaultSubtitleEdge(this),
+            AppPreferences.getDefaultSubtitleOpacity(this),
+            AppPreferences.getDefaultSubtitleTypeface(this)
+        )
     }
 
     /** [target] -1 = follow the global downmix setting, exactly as ExoPlayer does. */
@@ -6346,7 +6893,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     internal fun chooseSubtitlePosition(position: Int) {
         subtitlePosition = position
         AppPreferences.setDefaultSubtitlePosition(this, position)
-        surface?.applySubtitleAppearance(subtitleSize, subtitleBackground, subtitlePosition)
+        applySubtitleAppearanceNow()
         refreshSettings()
     }
 
@@ -8601,6 +9148,14 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             else -> PlaybackHistoryIds.resolveTmdbId(this, raw, parentType)
         }
         resolvedTmdbId = resolved
+        // With the resolved pair in hand the two id flavours are provably one
+        // title: merge their typed memories onto the canonical TMDB key (D5).
+        if (resolved != null && raw.startsWith("tt", ignoreCase = true)) {
+            PlayerTitlePrefs.migrateTwinTitleKeys(this, parentType, raw, resolved)
+        }
+        if (!isLiveChannel) {
+            titleKey = PlayerTitlePrefs.titleKeyFor(parentId, historyId, parentType, resolved)
+        }
         return resolved
     }
 
@@ -10066,6 +10621,23 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             if (settingsOpen) hideSettingsPanel() else showSettingsPanel()
             return true
         }
+        // H4: dedicated captions/audio keys stay live while the picker is up;
+        // the picker owns the remote, so the key must be handled ahead of the
+        // settingsOpen gate (openPickerPanel sets settingsOpen=true).
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && pickerOpen) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_CAPTIONS -> {
+                    if (currentPickerMode == PickerMode.SUBTITLE) dismissPicker()
+                    else showPicker(PickerMode.SUBTITLE)
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK -> {
+                    if (currentPickerMode == PickerMode.AUDIO) dismissPicker()
+                    else showPicker(PickerMode.AUDIO)
+                    return true
+                }
+            }
+        }
         // The settings panel is a side panel, not a takeover: while it is up the
         // focus system owns the D-pad (BACK still reaches the activity, which
         // closes the panel), exactly as it does in the main player.
@@ -10498,6 +11070,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     override fun onResume() {
         super.onResume()
         rearmFrameRateMatch()
+        // Follow-system captions are read continuously; re-apply on return.
+        if (surface != null) applySubtitleAppearanceNow()
     }
 
     override fun onUserInteraction() {

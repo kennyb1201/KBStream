@@ -158,8 +158,8 @@ class ExternalPlayerSubtitleContractTest {
         listOf(
             "AppPreferences.getAutoFetchSubtitles(this)",
             "AppPreferences.getOpensubtitlesApiKey(this).isBlank()",
-            "SubtitlePrefetch.get(this, queryTitle, season, episode, preferred)",
-            "AutoSubtitleRules.pick(results, preferred)",
+            "SubtitlePrefetch.get(this, searchIdentity, preferred)",
+            "AutoSubtitleRules.pick(",
             "SubtitleSearchHelper.search(",
             "SubtitleSearchHelper.isUsableSubtitleBody(",
             "SubtitleSearchHelper.toCacheUri("

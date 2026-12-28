@@ -35,16 +35,15 @@ class MpvLibassAndCodecCoverageContractTest {
     private val view: String by lazy { read(MPV_VIEW) }
 
     @Test
-    fun `ASS tracks are pinned author-faithful instead of relying on mpv's scale default`() {
+    fun `ASS tracks follow the viewer's style controls (Batch I1)`() {
         assertTrue(
-            "sub-ass-override must be explicitly `no`: mpv's default is `scale`, under which a " +
-                "future --sub-ass-* option would silently restyle a fansub's karaoke, signs and " +
-                "positioning",
-            view.contains("MpvBackend.setOptionString(\"sub-ass-override\", \"no\")")
+            "sub-ass-override must be explicitly `force` so the viewer's size/position " +
+                "controls reach ASS scripts on both engines",
+            view.contains("MpvBackend.setOptionString(\"sub-ass-override\", \"force\")")
         )
         assertFalse(
-            "and it must not be `scale` (or any override mode) - the whole point is no overrides",
-            view.contains("sub-ass-override\", \"scale\"")
+            "the old author-faithful no-override fence must be gone",
+            view.contains("MpvBackend.setOptionString(\"sub-ass-override\", \"no\")")
         )
     }
 
@@ -87,7 +86,7 @@ class MpvLibassAndCodecCoverageContractTest {
     }
 
     @Test
-    fun `the appearance controls stay --sub-*, which is what keeps them off ASS tracks`() {
+    fun `the appearance controls stay --sub-* options shared by both engines`() {
         val appearance = view
             .substringAfter("fun applySubtitleAppearance")
             .substringBefore("fun styleOption")
@@ -103,11 +102,11 @@ class MpvLibassAndCodecCoverageContractTest {
     }
 
     @Test
-    fun `no --sub-ass-* option other than the author-faithful override is set anywhere`() {
+    fun `no extra --sub-ass-* option is set beyond the viewer-override switch`() {
         val optionLiterals = Regex("\"sub-ass-[a-z-]*\"").findAll(view).map { it.value }.toList()
         assertEquals(
-            "exactly one --sub-ass-* option may be set - the override that disables overrides. " +
-                "Any second one restyles the fansub typesetting the app promises to preserve.",
+            "exactly one --sub-ass-* option may be set - the override switch that lets the " +
+                "viewer's style controls reach ASS.",
             listOf("\"sub-ass-override\""),
             optionLiterals
         )

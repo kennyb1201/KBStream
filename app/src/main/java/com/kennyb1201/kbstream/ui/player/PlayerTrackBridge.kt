@@ -12,8 +12,10 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import com.kennyb1201.kbstream.data.player.AudioLanguageGuard
+import com.kennyb1201.kbstream.data.player.HearingPreferenceRules
 import com.kennyb1201.kbstream.data.player.LanguageMatch
 import com.kennyb1201.kbstream.data.player.PlayerTitlePrefs
+import com.kennyb1201.kbstream.data.player.SystemCaptionRules
 import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 
@@ -39,19 +41,34 @@ internal object PlayerTrackBridge {
      * preference). Kept in one place here so the panel and the settings list
      * cannot drift apart.
      */
-    val LANGUAGE_OPTIONS: List<Pair<String, String>> = listOf(
-        "Auto" to "",
-        "English" to "en",
-        "Spanish" to "es",
-        "French" to "fr",
-        "German" to "de",
-        "Japanese" to "ja",
-        "Korean" to "ko",
-        "Chinese" to "zh",
-        "Portuguese" to "pt",
-        "Italian" to "it",
-        "Russian" to "ru"
-    )
+    val LANGUAGE_OPTIONS: List<Pair<String, String>> = listOf("Auto" to "") +
+        com.kennyb1201.kbstream.data.settings.LanguageCodes.ALL.map {
+            it.englishName to it.appCode
+        }
+
+    /**
+     * Canonical stored spelling used by pills and memory: preserves the
+     * Chinese script (zh-Hans/zh-Hant) instead of collapsing it through the
+     * track-matching prefix rule.
+     */
+    fun canonicalLanguageCode(language: String?): String {
+        val clean = language?.trim().orEmpty()
+        if (clean.isEmpty()) return ""
+        val direct = com.kennyb1201.kbstream.data.settings.LanguageCodes.canonicalCode(clean)
+        if (direct != null) return direct
+        val matched = LanguageMatch.canonical(clean) ?: return clean
+        return com.kennyb1201.kbstream.data.settings.LanguageCodes.ALL
+            .firstOrNull { it.appCode == matched }?.appCode ?: matched
+    }
+
+    /** True when the pill for [code] is the stored language (script-aware). */
+    fun languagePillSelected(stored: String, code: String): Boolean {
+        if (code.isBlank()) return stored.isBlank()
+        val have = canonicalLanguageCode(stored)
+        val want = canonicalLanguageCode(code)
+        if (have.startsWith("zh") || want.startsWith("zh")) return have == want
+        return have == want
+    }
 
     /**
      * The in-player Auto choice inherits the global language. Name that
@@ -66,10 +83,14 @@ internal object PlayerTrackBridge {
         }
     }
 
-    fun languageName(language: String): String =
-        LANGUAGE_OPTIONS.firstOrNull { (_, code) ->
-            code.isNotBlank() && LanguageMatch.matches(code, language)
-        }?.first ?: language.trim().uppercase().ifBlank { "Auto" }
+    fun languageName(language: String): String {
+        val clean = language.trim()
+        if (clean.isBlank()) return "Auto"
+        val canonical = canonicalLanguageCode(clean)
+        return LANGUAGE_OPTIONS.firstOrNull { (_, code) ->
+            code.isNotBlank() && code == canonical
+        }?.first ?: canonical.uppercase()
+    }
 
     fun inheritedLanguageSummary(): String =
         languageSummary(
@@ -105,6 +126,13 @@ internal object PlayerTrackBridge {
             else -> "Auto follows global: ${inherited.joinToString(" · ")}"
         }
     }
+
+    /** Whether the active profile is a kids profile (language lock only). */
+    fun isKidsProfile(): Boolean =
+        runCatching {
+            com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value
+                ?.kidsMaxAge != null
+        }.getOrDefault(false)
 
     /** Identity of the title playing now; null for live channels (no memory). */
     @Volatile
@@ -152,7 +180,9 @@ internal object PlayerTrackBridge {
     data class AudioTrackOption(
         val signature: String,
         val label: String,
-        val selected: Boolean
+        val selected: Boolean,
+        /** Canonical language tag of the track, or blank when untagged. */
+        val language: String = ""
     )
 
     // ── Panel state ────────────────────────────────────────────────────────
@@ -188,6 +218,9 @@ internal object PlayerTrackBridge {
      */
     @Volatile
     var subtitlesOff: Boolean = false
+
+    /** Batch H4: whether the last picker track switch actually applied. */
+    var lastTrackSwitchApplied: Boolean = true
         private set
 
     /**
@@ -198,6 +231,10 @@ internal object PlayerTrackBridge {
      */
     @Volatile
     private var subtitleMode: Int = SubtitleModeRules.DEFAULT
+
+    /** Batch G3: hearing-impaired preference for the bridge's ranking pass. */
+    @Volatile
+    private var hearingPreference: String = HearingPreferenceRules.DEFAULT
 
     /**
      * Per-show audio tuning, or -1 for "follow the global setting". The global
@@ -343,10 +380,10 @@ internal object PlayerTrackBridge {
         // Canonicalized on the way in: a language remembered from picking a
         // specific track ("eng") must come back as the code the panel's pills
         // and the global setting use ("en"), or nothing lines up.
-        audioLanguage = LanguageMatch.canonical(remembered?.audioLang).orEmpty()
-        subtitleLanguage = LanguageMatch.canonical(remembered?.subtitleLang).orEmpty()
+        audioLanguage = canonicalLanguageCode(remembered?.audioLang)
+        subtitleLanguage = canonicalLanguageCode(remembered?.subtitleLang)
         audioDelayMs = remembered?.audioDelayMs ?: 0
-        subtitleOffsetMs = remembered?.subtitleOffsetMs ?: 0
+        subtitleOffsetMs = (remembered?.subtitleOffsetMs ?: 0).coerceIn(-10_000, 10_000)
         audioTrackSignature = remembered?.audioTrackSignature.orEmpty()
         subtitleTrackSignature = remembered?.subtitleTrackSignature.orEmpty()
         subtitlesOff = remembered?.subtitleOff == true
@@ -392,6 +429,14 @@ internal object PlayerTrackBridge {
     fun setSubtitleMode(mode: Int) {
         subtitleMode = SubtitleModeRules.normalized(mode)
     }
+
+    /** Publishes the profile's hearing-impaired subtitle preference (G3). */
+    fun setHearingPreference(preference: String) {
+        hearingPreference = HearingPreferenceRules.normalize(preference)
+    }
+
+    /** The bridge ranking's preference, for pure fallback tests. */
+    internal fun currentHearingPreference(): String = hearingPreference
 
     /**
      * Publishes the audio tuning in effect for this session: the global defaults
@@ -479,10 +524,12 @@ internal object PlayerTrackBridge {
         rememberedTrackApplied = true
 
         if (player == null) {
+            lastTrackSwitchApplied = false
             persist(context)
             return
         }
         if (signature.isBlank()) {
+            lastTrackSwitchApplied = true
             persist(context)
             player.trackSelectionParameters = player.trackSelectionParameters
                 .buildUpon()
@@ -506,11 +553,13 @@ internal object PlayerTrackBridge {
         }
         val match = findTrack(player, C.TRACK_TYPE_AUDIO, signature)
         if (match == null) {
+            lastTrackSwitchApplied = false
             persist(context)
             Log.i(TAG, "chosen audio track '$signature' not present in this file")
             refreshAudioTracks()
             return
         }
+        lastTrackSwitchApplied = true
         player.trackSelectionParameters = player.trackSelectionParameters
             .buildUpon()
             .setOverrideForType(TrackSelectionOverride(match.group.mediaTrackGroup, match.index))
@@ -552,7 +601,8 @@ internal object PlayerTrackBridge {
                 // to [chooseAudioTrack].
                 signature = signatureOf(format, position, refs.size),
                 label = labelFor(format),
-                selected = ref.group.isTrackSelected(ref.index)
+                selected = ref.group.isTrackSelected(ref.index),
+                language = LanguageMatch.canonical(format.language).orEmpty()
             )
         }
     }
@@ -1056,7 +1106,12 @@ internal object PlayerTrackBridge {
      * the way back to the media3 objects.
      */
     private fun fallbackAudioTrack(player: Player, language: String): TrackRef? {
-        val refs = trackRefs(player, C.TRACK_TYPE_AUDIO)
+        // G4: commentary/descriptive tracks are never an auto-arm fallback.
+        val refs = trackRefs(player, C.TRACK_TYPE_AUDIO).filter {
+            SystemCaptionRules.isMainAudioLabel(
+                audioTrackLabel(it.group.getTrackFormat(it.index))
+            )
+        }
         val position = LanguageMatch.fallbackTrackIndex(
             refs.map { it.group.getTrackFormat(it.index).language },
             language
@@ -1087,7 +1142,9 @@ internal object PlayerTrackBridge {
          * subtitle fallback reads it (see the kind-ranked tier in
          * [resolveSignature]); audio identity never does.
          */
-        val title: String? = null
+        val title: String? = null,
+        /** Container forced flag; read by the shared ranking table (G2/G5). */
+        val forced: Boolean = false
     )
 
     /**
@@ -1203,7 +1260,9 @@ internal object PlayerTrackBridge {
          * bridge. A subtitle pick is about a LANGUAGE and a KIND - the seat is
          * only ever the last resort for a pick whose language says nothing.
          */
-        rankFallbackByKind: Boolean = false
+        rankFallbackByKind: Boolean = false,
+        /** G3/G5: shared hearing-impaired preference for the kind fallback. */
+        hearingPreference: String = HearingPreferenceRules.DEFAULT
     ): Int? {
         // 1. Exact. Deliberately independent of parsing: a signature whose
         //    channel count is not a number still names a track by its tag.
@@ -1282,9 +1341,18 @@ internal object PlayerTrackBridge {
             val sameLanguage = tracks.indices.filter { position ->
                 LanguageMatch.matches(stored.language, tracks[position].language)
             }
-            val best = sameLanguage.minByOrNull { position ->
-                subtitleKindRank(tracks[position].title)
-            }
+            val best = sameLanguage.minWithOrNull(
+                compareBy(
+                    { position ->
+                        subtitleKindRank(
+                            tracks[position].title,
+                            tracks[position].forced,
+                            hearingPreference
+                        )
+                    },
+                    { it }
+                )
+            )
             if (best != null) return best
         }
 
@@ -1313,7 +1381,8 @@ internal object PlayerTrackBridge {
             // Subtitles only: the fallback before the seat guess is the most
             // complete kind in the stored language, not whichever track the
             // seat happens to be now (see the kind-ranked tier).
-            rankFallbackByKind = type == C.TRACK_TYPE_TEXT
+            rankFallbackByKind = type == C.TRACK_TYPE_TEXT,
+            hearingPreference = hearingPreference
         ) ?: return null
         return refs[position]
     }
@@ -1327,7 +1396,8 @@ internal object PlayerTrackBridge {
             codecs = format.codecs?.takeIf { it.isNotBlank() }
                 ?: format.sampleMimeType.orEmpty(),
             channels = format.channelCount,
-            title = format.label
+            title = format.label,
+            forced = format.selectionFlags and C.SELECTION_FLAG_FORCED != 0
         )
     }
 
@@ -1371,15 +1441,15 @@ internal object PlayerTrackBridge {
      * cannot disagree with the initial selection about a file carrying several
      * tracks in one language.
      */
-    internal fun subtitleKindRank(title: String?): Int {
-        val kinds = SubtitleKindRules.of(title)
-        return when {
-            SubtitleKindRules.SDH in kinds -> 0
-            SubtitleKindRules.FORCED in kinds -> 2
-            SubtitleKindRules.COMMENTARY in kinds || SubtitleKindRules.MT in kinds -> 3
-            else -> 1
-        }
-    }
+    internal fun subtitleKindRank(
+        title: String?,
+        forced: Boolean = false,
+        hearingPreference: String = HearingPreferenceRules.DEFAULT
+    ): Int = SubtitleRankingTable.kindRank(
+        forced = forced,
+        kinds = SubtitleKindRules.of(title).toSet(),
+        preference = hearingPreference
+    )
 
     /**
      * The one sentence a remembered-track miss writes, in whichever engine it
@@ -1512,7 +1582,10 @@ internal object PlayerTrackBridge {
     fun labelFor(format: Format): String = audioTrackLabel(format)
 
     fun chooseSubtitleLanguage(context: Context, code: String) {
-        subtitleLanguage = code
+        // Kids profiles keep the subtitle language locked while style and
+        // offset controls stay free (Batch I5 / B5 gate).
+        if (isKidsProfile()) return
+        subtitleLanguage = canonicalLanguageCode(code)
         // A language choice means "any track in this language": drop both the
         // per-show OFF and the more specific track choice so the three cannot
         // disagree.
@@ -1529,6 +1602,7 @@ internal object PlayerTrackBridge {
      * rules.
      */
     fun chooseSubtitlesOff(context: Context) {
+        lastTrackSwitchApplied = true
         subtitlesOff = true
         subtitleTrackSignature = ""
         persist(context)
@@ -1537,6 +1611,18 @@ internal object PlayerTrackBridge {
             .buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
             .build()
+    }
+
+    /**
+     * An external subtitle file (device, online, addon) is now the active
+     * subtitle. It clears a remembered per-show OFF so the panel paints the
+     * sidecar state and the next open does not keep the show off. The show's
+     * embedded track signature is left alone: a sidecar belongs to one video.
+     */
+    fun markExternalSubtitleSelected(context: Context) {
+        if (!subtitlesOff) return
+        subtitlesOff = false
+        persist(context)
     }
 
     /**
@@ -1550,11 +1636,27 @@ internal object PlayerTrackBridge {
         val player = playerProvider?.invoke()
         subtitlesOff = false
         subtitleTrackSignature = signature
-        persist(context)
         rememberedSubtitleTrackApplied = true
-        if (player == null) return
-        val match = findTrack(player, C.TRACK_TYPE_TEXT, signature)
+        val match = player?.let { findTrack(it, C.TRACK_TYPE_TEXT, signature) }
+        // The picked track's own language follows the pick, exactly as an
+        // audio pick does: when the next episode lays its tracks out
+        // differently and this signature misses, the fall-through asks for the
+        // language the viewer actually chose rather than the old preference.
+        val pickedLanguage = match
+            ?.let { LanguageMatch.canonical(it.group.getTrackFormat(it.index).language) }
+            ?: parseSignature(signature)?.language
+                ?.takeIf { it.isNotBlank() && it != "und" && it != "unknown" }
+                ?.let { LanguageMatch.canonical(it) ?: it }
+        if (!pickedLanguage.isNullOrBlank()) {
+            subtitleLanguage = canonicalLanguageCode(pickedLanguage)
+        }
+        persist(context)
+        if (player == null) {
+            lastTrackSwitchApplied = false
+            return
+        }
         if (match == null) {
+            lastTrackSwitchApplied = false
             Log.i(TAG, "chosen subtitle track '$signature' not present in this file")
             return
         }
@@ -1563,6 +1665,26 @@ internal object PlayerTrackBridge {
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
             .setOverrideForType(TrackSelectionOverride(match.group.mediaTrackGroup, match.index))
             .build()
+        lastTrackSwitchApplied = true
+    }
+
+    /**
+     * Batch H6: the picker's Auto row returns to ranked subtitle selection,
+     * clearing the manual track and OFF memory without changing the language
+     * preference. Applies the ranked choice now through the same table.
+     */
+    fun chooseSubtitleAuto(context: Context): Boolean {
+        val player = playerProvider?.invoke()
+        subtitlesOff = false
+        subtitleTrackSignature = ""
+        persist(context)
+        if (player == null) {
+            lastTrackSwitchApplied = false
+            return false
+        }
+        val applied = applyLanguage(player, C.TRACK_TYPE_TEXT, effectiveSubtitleLanguage())
+        lastTrackSwitchApplied = applied
+        return applied
     }
 
     fun chooseAudioDelay(context: Context, ms: Int) {
@@ -1573,7 +1695,7 @@ internal object PlayerTrackBridge {
     }
 
     fun chooseSubtitleOffset(context: Context, ms: Int) {
-        val clamped = ms.coerceIn(-5_000, 5_000)
+        val clamped = ms.coerceIn(-10_000, 10_000)
         subtitleOffsetMs = clamped
         persist(context)
         applySubtitleOffset?.invoke(clamped)
@@ -1743,7 +1865,8 @@ internal object PlayerTrackBridge {
                 }
             val taggedBest = SubtitleTrackRules.bestLanguageMatchIndex(
                 taggedCandidates,
-                provenBitmapPositions
+                provenBitmapPositions,
+                hearingPreference
             )
             if (taggedBest != null) {
                 val (group, index) = taggedLocations[taggedBest]
@@ -1751,7 +1874,8 @@ internal object PlayerTrackBridge {
             }
             val untaggedBest = SubtitleTrackRules.bestLanguageMatchIndex(
                 untaggedCandidates,
-                provenBitmapPositions
+                provenBitmapPositions,
+                hearingPreference
             ) ?: return null
             val (group, index) = untaggedLocations[untaggedBest]
             return TrackSelectionOverride(group, index)
@@ -1763,6 +1887,10 @@ internal object PlayerTrackBridge {
                 if (matched != null) return@forEach
                 for (i in 0 until group.length) {
                     val format = group.getTrackFormat(i)
+                    // G4: commentary/descriptive audio never auto-arms.
+                    if (type == C.TRACK_TYPE_AUDIO &&
+                        !SystemCaptionRules.isMainAudioLabel(audioTrackLabel(format))
+                    ) continue
                     if (!LanguageMatch.matches(language, format.language)) continue
                     matched = TrackSelectionOverride(group.mediaTrackGroup, i)
                     return@forEach
@@ -1916,7 +2044,8 @@ internal object PlayerTrackBridge {
  */
 internal fun audioTrackLabel(format: Format): String {
     val parts = mutableListOf<String>()
-    format.language?.uppercase()?.takeIf { it.isNotBlank() }?.let { parts.add(it) }
+    format.language?.takeIf { LanguageMatch.canonical(it) != null }
+        ?.uppercase()?.takeIf { it.isNotBlank() }?.let { parts.add(it) }
 
     // E6: two tracks in the same language and layout (an ordinary 5.1 mix and
     // a commentary or audio-description 5.1 mix) must look different. Media3

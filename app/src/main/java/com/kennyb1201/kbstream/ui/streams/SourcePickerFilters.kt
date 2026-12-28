@@ -275,9 +275,15 @@ internal object SourcePickerDerived {
         lastPickedLabel: String = LAST_PICKED_MARK_LABEL,
         seedersLabel: (Int) -> String = { peers -> "$peers seeders" }
     ): List<StreamBadge> {
+        // A configured custom badge pack replaces the default facts. When no
+        // custom chip is attached (no pack, or this row matched none), fall
+        // back to the default derived chips added for the picker.
+        val hasCustom = base.any { badge ->
+            !(badge.proven && badge.name.equals(TorBoxCachedBadges.BADGE_NAME, ignoreCase = true))
+        }
         val combined = buildList {
             addAll(base)
-            addAll(derivedBadges(stream, seedersLabel))
+            if (!hasCustom) addAll(derivedBadges(stream, seedersLabel))
             if (autoplayPick) {
                 add(
                     StreamBadge(

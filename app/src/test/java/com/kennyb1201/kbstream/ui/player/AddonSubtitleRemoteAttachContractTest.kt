@@ -138,9 +138,11 @@ class AddonSubtitleRemoteAttachContractTest {
         assertTrue(!addonSubtitleMatchesLanguage(null, "en"))
         assertTrue(!addonSubtitleMatchesLanguage("en", ""))
         assertTrue(
-            "no prefix-in-the-other-direction false positive for two-letter codes",
-            !addonSubtitleMatchesLanguage("eng", "en")
+            "F4: canonical three-letter tags match their two-letter language",
+            addonSubtitleMatchesLanguage("eng", "en")
         )
+        assertTrue(addonSubtitleMatchesLanguage("spa", "es"))
+        assertTrue(addonSubtitleMatchesLanguage("zh-Hans", "zh"))
     }
 
     @Test

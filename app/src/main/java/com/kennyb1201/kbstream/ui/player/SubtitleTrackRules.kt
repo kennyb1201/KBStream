@@ -1,8 +1,9 @@
 package com.kennyb1201.kbstream.ui.player
 
 import androidx.media3.common.MimeTypes
-import com.kennyb1201.kbstream.data.player.LanguageMatch
 import com.kennyb1201.kbstream.data.player.BitmapTrackProof
+import com.kennyb1201.kbstream.data.player.HearingPreferenceRules
+import com.kennyb1201.kbstream.data.player.LanguageMatch
 
 /**
  * Which text track a session should land on, and what this engine can actually
@@ -300,7 +301,9 @@ internal object SubtitleTrackRules {
         title: String? = null,
         forced: Boolean = false
     ): String {
-        val lang = language?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
+        val lang = language?.trim()
+            ?.takeIf { it.isNotEmpty() && LanguageMatch.canonical(it) != null }
+            ?.uppercase()
         val format = formatLabel(mimeType, title)
         val forcedTag = if (forced) SubtitleKindRules.FORCED else null
         val kinds = SubtitleKindRules.tagText(title)
@@ -477,22 +480,26 @@ internal object SubtitleTrackRules {
      * a later play: there is deliberately no first-play mime guess (see
      * [isProvenTextFormat]).
      *
-     * The whole order, most complete first, is:
+     * Batch G replaces the hand-written step list with [SubtitleRankingTable],
+     * the same table the bridge re-assert and MPV read. The whole order,
+     * most complete first, is:
      *
-     *  1. the preferred language: SDH text, regular text, SDH bitmap, regular
-     *     bitmap; inside a half, proof orders the candidates ([tierOf]);
+     *  1. the preferred language: honest tracks (regular/SDH ordered by the
+     *     hearing preference, default prefer regular), text before bitmap;
      *  2. a bitmap track in the preferred language whose format this engine does
      *     NOT draw — the next engine is asked (see [Choice.NeedsMpv]);
-     *  3. an untagged track: the same four scans as step 1;
-     *  4. a forced track: preferred text, untagged text, preferred bitmap,
-     *     untagged bitmap;
-     *  5. another language: SDH text, regular text, SDH bitmap, regular bitmap,
-     *     forced text, forced bitmap, then anything left.
+     *  3. an untagged track: the same honest order and text-before-bitmap split;
+     *  4. a forced track (preferred language first, then untagged);
+     *  5. a tainted track (commentary / machine-translated / AI), still only in
+     *     the preferred or untagged bucket;
+     *  6. another language: NOTHING (G1). A foreign-tagged track never
+     *     auto-attaches; the picker still lists every track for a manual pick.
      */
     fun choose(
         candidates: List<Candidate>,
         preferredLanguage: String,
-        provenBitmapPositions: Set<Int> = emptySet()
+        provenBitmapPositions: Set<Int> = emptySet(),
+        hearingPreference: String = HearingPreferenceRules.DEFAULT
     ): Choice {
         val preferred = normalize(preferredLanguage) ?: return Choice.Off
 
@@ -508,176 +515,101 @@ internal object SubtitleTrackRules {
         val bitmap = candidates.withIndex().filter { isUndrawableBitmap(it.value.mimeType) }
         val isUntagged: (Candidate) -> Boolean = { normalize(it.language) == null }
         val isPreferred: (Candidate) -> Boolean = { normalize(it.language) == preferred }
-        val isSdh: (Candidate) -> Boolean = {
-            SubtitleKindRules.of(it.title).contains(SubtitleKindRules.SDH)
-        }
-        val isCommentaryOrMt: (Candidate) -> Boolean = {
-            val kinds = SubtitleKindRules.of(it.title)
-            kinds.contains(SubtitleKindRules.COMMENTARY) || kinds.contains(SubtitleKindRules.MT)
-        }
-        // A full translation, and neither of the two kinds that only READ like
-        // one: a commentary track and a machine-translated one both look
-        // "regular", so either could out-rank the film's own translation in the
-        // same language. MPV's ranking excludes exactly these two (see
-        // MpvPlayerView.isRegularTitle); this is the ExoPlayer side of that
-        // rule. They are still selected when nothing else matches - step 5's
-        // fallback takes them - so nothing is dropped, only the ordering.
-        val isRegular: (Candidate) -> Boolean = {
-            !it.forced && !isSdh(it) && !isCommentaryOrMt(it)
-        }
-        // One ordered view of the drawable tracks (see [tierOf]): proof beats
-        // file order inside every step below, and never across steps. With
-        // nothing proven and no mixed mimes this list is the candidates in file
-        // order, as before.
+
+        // One key per candidate from the shared table (G5). Proof order is the
+        // tie-break inside equal keys, never across buckets/kinds. Foreign
+        // tracks have no key (rankKey returns null) and are simply absent.
         val ordered = orderedForStep(renderable, provenBitmapPositions)
-
-        // F1's split, the half every scan below asks for: [isBitmapTrack] - a
-        // stated bitmap mime, a NAME that states one, or a position this device
-        // has seen draw images - so a track whose mime proves nothing is still
-        // demoted behind the text beside it on the FIRST play when its label
-        // says what it is (see [namedBitmapFormat]).
-        val isBitmap: (IndexedValue<Candidate>) -> Boolean = {
-            isBitmapTrack(it.value, it.index, provenBitmapPositions)
+        val entries = ordered.mapIndexedNotNull { orderPosition, indexed ->
+            val candidate = indexed.value
+            val key = SubtitleRankingTable.rankKey(
+                language = candidate.language,
+                preferredLanguage = preferredLanguage,
+                forced = candidate.forced,
+                kinds = SubtitleKindRules.of(candidate.title).toSet(),
+                bitmap = isBitmapTrack(candidate, indexed.index, provenBitmapPositions),
+                preference = hearingPreference
+            ) ?: return@mapIndexedNotNull null
+            Triple(key, orderPosition, indexed.index)
         }
+        fun bestInBase(base: Int): Int? = entries.asSequence()
+            .filter { it.first.base == base }
+            .minWithOrNull(compareBy({ it.first }, { it.second }))
+            ?.third
 
-        /** The bucket's first [kind] track in [bitmapHalf], in proof order. */
-        fun first(
-            bucket: (Candidate) -> Boolean,
-            kind: (Candidate) -> Boolean,
-            bitmapHalf: Boolean
-        ): Int? = ordered.firstOrNull {
-            bucket(it.value) && kind(it.value) && isBitmap(it) == bitmapHalf
-        }?.index
-
-        // 1. The preferred language, text before bitmap and SDH before regular
-        //    inside each half: an SDH bitmap no longer takes this step from the
-        //    regular text track next to it. The forced flag is deliberately NOT
-        //    here: it is demoted below the untagged tracks (step 4).
-        first(isPreferred, isSdh, bitmapHalf = false)?.let { return Choice.Show(it) }
-        first(isPreferred, isRegular, bitmapHalf = false)?.let { return Choice.Show(it) }
-        first(isPreferred, isSdh, bitmapHalf = true)?.let { return Choice.Show(it) }
-        first(isPreferred, isRegular, bitmapHalf = true)?.let { return Choice.Show(it) }
+        // 1. Preferred language, honest tracks only (regular/SDH by preference,
+        //    text before bitmap through the key). Forced and tainted tracks are
+        //    demoted below untagged honest tracks by their base class.
+        bestInBase(0)?.let { return Choice.Show(it) }
 
         // 2. The preferred language IS present, but only as a bitmap track this
         //    engine cannot draw. This is the silent failure this object exists
         //    for, and the answer is the other engine - not a dead selection, and
-        //    not a track tagged for a language the viewer did not ask for. Left
-        //    as it was: which bitmap is a question only the engine that can draw
-        //    it should answer.
+        //    not a track tagged for a language the viewer did not ask for.
         bitmap.firstOrNull { isPreferred(it.value) }
             ?.let { return Choice.NeedsMpv(it.index) }
 
         // 3. No tagged match. An UNTAGGED track is the common case in rips, and
         //    it is the viewer's own language far more often than not, so it is
-        //    preferred over a track tagged for a language they did ask for -
-        //    and it is ranked by kind, and split text-before-bitmap, for the
-        //    same reasons as step 1.
-        first(isUntagged, isSdh, bitmapHalf = false)?.let { return Choice.Show(it) }
-        first(isUntagged, isRegular, bitmapHalf = false)?.let { return Choice.Show(it) }
-        first(isUntagged, isSdh, bitmapHalf = true)?.let { return Choice.Show(it) }
-        first(isUntagged, isRegular, bitmapHalf = true)?.let { return Choice.Show(it) }
+        //    preferred over a track tagged for a language they did ask for;
+        //    ranked by the same shared table (base 1).
+        bestInBase(1)?.let { return Choice.Show(it) }
 
-        // 4. Forced, demoted: a preferred-tagged forced track no longer beats an
-        //    untagged SDH/regular track. The container forced flag is unreliable
-        //    on rips (see KDoc); the untagged track is the viewer's language far
-        //    more often than a forced flag is honest. Language order among forced
-        //    tracks is preserved - preferred-tagged before untagged - and the
-        //    block takes F1's split as a whole, so a signs-only bitmap never
-        //    takes the step from a forced text track.
-        first(isPreferred, { it.forced }, bitmapHalf = false)?.let { return Choice.Show(it) }
-        first(isUntagged, { it.forced }, bitmapHalf = false)?.let { return Choice.Show(it) }
-        first(isPreferred, { it.forced }, bitmapHalf = true)?.let { return Choice.Show(it) }
-        first(isUntagged, { it.forced }, bitmapHalf = true)?.let { return Choice.Show(it) }
+        // 4. Forced, demoted below honest untagged tracks. Preferred-tagged
+        //    forced still beats untagged forced; text before bitmap.
+        bestInBase(2)?.let { return Choice.Show(it) }
 
-        // 5. Only tagged tracks, none of them the preferred language. The
-        //    fallback is still taken - "some subtitles" beats none for a viewer
-        //    who asked for subtitles - but the preferred language won above, so
-        //    this never overrides a real match, and a forced track in another
-        //    language is still the last thing chosen before [Choice.Off]. The
-        //    split spans the whole bucket here: both honest text halves, then
-        //    their bitmaps, then the forced halves.
-        val any: (Candidate) -> Boolean = { true }
-        first(any, isSdh, bitmapHalf = false)?.let { return Choice.Show(it) }
-        first(any, isRegular, bitmapHalf = false)?.let { return Choice.Show(it) }
-        first(any, isSdh, bitmapHalf = true)?.let { return Choice.Show(it) }
-        first(any, isRegular, bitmapHalf = true)?.let { return Choice.Show(it) }
-        first(any, { it.forced }, bitmapHalf = false)?.let { return Choice.Show(it) }
-        first(any, { it.forced }, bitmapHalf = true)?.let { return Choice.Show(it) }
-        ordered.firstOrNull()?.let { return Choice.Show(it.index) }
+        // 5. Tainted kinds (commentary / MT / AI), still only preferred or
+        //    untagged. They never outrank an honest track in the same bucket,
+        //    and plain SDH beats SDH+commentary because the latter sits here.
+        bestInBase(3)?.let { return Choice.Show(it) }
 
-        // 6. Nothing drawable at all, but the file does carry subtitle tracks:
-        //    they are bitmaps whose format this engine cannot draw, which only
-        //    the MPV engine can render.
-        bitmap.firstOrNull()?.let { return Choice.NeedsMpv(it.index) }
+        // 6. G1: no foreign-language fallback. Only an undrawable bitmap in the
+        //    viewer's own language (or untagged) still asks for the MPV engine.
+        bitmap.firstOrNull { isPreferred(it.value) || isUntagged(it.value) }
+            ?.let { return Choice.NeedsMpv(it.index) }
 
         return Choice.Off
     }
 
+    /** Convenience overload for callers/tests that pass only the preference. */
+    fun choose(
+        candidates: List<Candidate>,
+        preferredLanguage: String,
+        hearingPreference: String
+    ): Choice = choose(candidates, preferredLanguage, emptySet(), hearingPreference)
+
     /**
-     * The index of the best track in an ALREADY language-matched drawable set:
-     * SDH text, regular text, SDH bitmap, regular bitmap, then the forced halves
-     * (see [choose]'s step 1). This is exactly the preferred-language bucket of
-     * [choose], split out for the re-assert pass
-     * ([PlayerTrackBridge.matchingOverride]) which runs on every READY and
-     * rebuffer and used to take the first match in file order - re-arming the
-     * forced track moments after the kind-ranked initial selection had picked
-     * SDH. All [candidates] are assumed drawable (supported, and not a bitmap
-     * format whose flag is off).
+     * The index of the best track in an ALREADY language-matched drawable set.
+     * Batch G drives this through [SubtitleRankingTable] too, so the READY
+     * re-assert pass ([PlayerTrackBridge.matchingOverride]) picks the same
+     * kind order as [choose] under the same hearing preference.
      */
     fun bestLanguageMatchIndex(
         candidates: List<Candidate>,
-        provenBitmapPositions: Set<Int> = emptySet()
+        provenBitmapPositions: Set<Int> = emptySet(),
+        hearingPreference: String = HearingPreferenceRules.DEFAULT
     ): Int? {
-        val isSdh: (Candidate) -> Boolean = {
-            SubtitleKindRules.of(it.title).contains(SubtitleKindRules.SDH)
-        }
-        // The same two exclusions as [choose]'s regular bucket. This pass runs
-        // on every READY and rebuffer, so a commentary or machine-translated
-        // track left counting as "regular" here re-armed itself moments after
-        // the kind-ranked initial selection had picked the plain translation.
-        val isCommentaryOrMt: (Candidate) -> Boolean = {
-            val kinds = SubtitleKindRules.of(it.title)
-            kinds.contains(SubtitleKindRules.COMMENTARY) || kinds.contains(SubtitleKindRules.MT)
-        }
-        val isRegular: (Candidate) -> Boolean = {
-            !it.forced && !isSdh(it) && !isCommentaryOrMt(it)
-        }
-        // The same proof order as [choose]'s preferred bucket, for the same
-        // reason: this pass re-arms a track on every READY and rebuffer, so it
-        // must not walk a bitmap track back in front of a text track of ANY
-        // honest kind that the initial selection had avoided (F2). Without the
-        // split this pass re-armed the bitmap SDH moments after choose() had
-        // picked the regular text beside it, and the report came straight back.
         val order = candidates.indices.sortedWith(
             compareBy(
                 { tierOf(candidates[it], it, provenBitmapPositions) },
                 { it }
             )
         )
-        val isBitmap: (Int) -> Boolean = { index ->
-            isBitmapTrack(candidates[index], index, provenBitmapPositions)
-        }
-        // The same four scans as [choose]'s preferred bucket, then the forced
-        // halves: text before bitmap in every scan.
-        order.forEach { index ->
-            if (!isBitmap(index) && isSdh(candidates[index])) return index
-        }
-        order.forEach { index ->
-            if (!isBitmap(index) && isRegular(candidates[index])) return index
-        }
-        order.forEach { index ->
-            if (isBitmap(index) && isSdh(candidates[index])) return index
-        }
-        order.forEach { index ->
-            if (isBitmap(index) && isRegular(candidates[index])) return index
-        }
-        order.forEach { index ->
-            if (!isBitmap(index) && candidates[index].forced) return index
-        }
-        order.forEach { index ->
-            if (isBitmap(index) && candidates[index].forced) return index
-        }
-        return null
+        return order.mapIndexedNotNull { orderPosition, index ->
+            val candidate = candidates[index]
+            val key = SubtitleRankingTable.rankKey(
+                language = null,
+                preferredLanguage = "",
+                forced = candidate.forced,
+                kinds = SubtitleKindRules.of(candidate.title).toSet(),
+                bitmap = isBitmapTrack(candidate, index, provenBitmapPositions),
+                preference = hearingPreference
+            ) ?: return@mapIndexedNotNull null
+            // Stable order: proof order is the position in `order`, and the key
+            // decides all language-relative kind/bitmap preferences.
+            Triple(key, orderPosition, index)
+        }.minWithOrNull(compareBy({ it.first }, { it.second }))?.third
     }
 
     /**
@@ -704,7 +636,8 @@ internal object SubtitleTrackRules {
         candidates: List<Candidate>,
         armedPosition: Int,
         preferredLanguage: String,
-        provenBitmapPositions: Set<Int>
+        provenBitmapPositions: Set<Int>,
+        hearingPreference: String = HearingPreferenceRules.DEFAULT
     ): Int? {
         val preferred = normalize(preferredLanguage) ?: return null
         val armed = candidates.firstOrNull { it.position == armedPosition } ?: return null
@@ -725,7 +658,11 @@ internal object SubtitleTrackRules {
                         LanguageMatch.canonical(candidate.language) == null
                 }
         }
-        val best = bestLanguageMatchIndex(bucket, provenBitmapPositions) ?: return null
+        val best = bestLanguageMatchIndex(
+            bucket,
+            provenBitmapPositions,
+            hearingPreference
+        ) ?: return null
         val winner = bucket[best]
         val winnerPosition = winner.position.takeIf { it >= 0 } ?: best
         if (winnerPosition == armedPosition) return null
@@ -742,12 +679,13 @@ internal object SubtitleTrackRules {
         candidates: List<Candidate>,
         preferredLanguage: String,
         mode: Int,
-        provenBitmapPositions: Set<Int> = emptySet()
+        provenBitmapPositions: Set<Int> = emptySet(),
+        hearingPreference: String = HearingPreferenceRules.DEFAULT
     ): Choice =
         when (SubtitleModeRules.normalized(mode)) {
             SubtitleModeRules.FORCED -> chooseForced(candidates, preferredLanguage)
             SubtitleModeRules.OFF -> Choice.Off
-            else -> choose(candidates, preferredLanguage, provenBitmapPositions)
+            else -> choose(candidates, preferredLanguage, provenBitmapPositions, hearingPreference)
         }
 
     /**

@@ -84,6 +84,64 @@ class AutoSubtitleRulesTest {
     }
 
     @Test
+    fun `a forced row never auto-wins over a regular row`() {
+        val results = listOf(
+            SubtitleSearchResult(1L, "Show.S02E05.forced.srt", "en", 50_000, foreignPartsOnly = true),
+            SubtitleSearchResult(2L, "Show.S02E05.srt", "en", 100)
+        )
+        assertEquals(2L, AutoSubtitleRules.pick(results, "en")?.fileId)
+    }
+
+    @Test
+    fun `machine or ai translated only results attach nothing`() {
+        val mt = listOf(
+            SubtitleSearchResult(1L, "Show.S02E05.srt", "en", 900, machineTranslated = true)
+        )
+        val ai = listOf(
+            SubtitleSearchResult(2L, "Show.S02E05.srt", "en", 900, aiTranslated = true)
+        )
+        assertNull(AutoSubtitleRules.pick(mt, "en"))
+        assertNull(AutoSubtitleRules.pick(ai, "en"))
+    }
+
+    @Test
+    fun `regular beats SDH until the hearing preference owns it`() {
+        val results = listOf(
+            SubtitleSearchResult(1L, "Show.S02E05.sdh.srt", "en", 9_000, hearingImpaired = true),
+            SubtitleSearchResult(2L, "Show.S02E05.srt", "en", 10)
+        )
+        assertEquals(2L, AutoSubtitleRules.pick(results, "en")?.fileId)
+    }
+
+    @Test
+    fun `fps matched regular beats a higher-download fps mismatch`() {
+        val results = listOf(
+            SubtitleSearchResult(1L, "Show.S02E05.25fps.srt", "en", 9_000, fps = 25.0),
+            SubtitleSearchResult(2L, "Show.S02E05.24fps.srt", "en", 20, fps = 23.976)
+        )
+        assertEquals(
+            2L,
+            AutoSubtitleRules.pick(results, "en", expectedFps = 24.0)?.fileId
+        )
+    }
+
+    @Test
+    fun `release match breaks the tie before downloads`() {
+        val results = listOf(
+            SubtitleSearchResult(1L, "other.srt", "en", 9_000, release = "Show.2020.WEB-DL"),
+            SubtitleSearchResult(2L, "mine.srt", "en", 20, release = "Show.2020.BluRay")
+        )
+        assertEquals(
+            2L,
+            AutoSubtitleRules.pick(
+                results,
+                "en",
+                expectedRelease = "Addon • Show.2020.BluRay"
+            )?.fileId
+        )
+    }
+
+    @Test
     fun `addon offers rank exact language and regular tracks before forced or foreign ones`() {
         val offers = listOf(
             SubtitleEntry(url = "https://a.test/es.srt", lang = "es", label = "Spanish"),

@@ -10,7 +10,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -61,7 +60,6 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
@@ -74,14 +72,12 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.tv.material3.MaterialTheme
@@ -1205,8 +1201,8 @@ fun StreamsScreen(
                     modifier = Modifier.padding(start = 8.dp, top = 2.dp)
                 )
             }
-            // SourcePicker Batch F4: in-picker filter / sort / search over the
-            // visible tab rows. Batch H copy debt for the compact labels.
+            // SourcePicker Batch F4: in-picker filter / sort over the visible
+            // tab rows. Batch H copy debt for the compact labels.
             StreamFilterBar(
                 state = filterState,
                 onStateChange = { next ->
@@ -1728,7 +1724,7 @@ private fun declaredLabelFor(
 }
 
 /**
- * SourcePicker Batch F4: compact in-picker filter / sort / search controls.
+ * SourcePicker Batch F4: compact in-picker filter / sort controls.
  * Existing localized vocabulary paints the chrome; remaining labels are named
  * as Batch H copy debt in [SourcePickerFilters].
  */
@@ -1750,7 +1746,6 @@ private fun StreamFilterBar(
     val languageLabel = localized.getString(R.string.player_info_label_language)
     val sizeLabel = localized.getString(R.string.player_sub_size)
     val sortPrefix = localized.getString(R.string.settings_sort_label, "")
-    val searchHint = localized.getString(R.string.settings_search_files)
     val clearLabel = localized.getString(R.string.app_clear)
     val defaultSortLabel = localized.getString(R.string.streams_sort_default)
     val smallLabel = localized.getString(R.string.streams_size_small)
@@ -1778,30 +1773,6 @@ private fun StreamFilterBar(
             .fillMaxWidth()
             .padding(top = 2.dp, start = 8.dp)
     ) {
-        BasicTextField(
-            value = state.query,
-            onValueChange = { next -> onStateChange(state.copy(query = next)) },
-            singleLine = true,
-            textStyle = TextStyle(color = KBTextHi, fontSize = 14.sp),
-            cursorBrush = SolidColor(KBAccent),
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(KBSurface.copy(alpha = 0.78f), KBShapeCard)
-                .border(1.dp, KBTextLo.copy(alpha = 0.22f), KBShapeCard)
-                .padding(horizontal = 12.dp, vertical = 5.dp),
-            decorationBox = { inner ->
-                Box {
-                    if (state.query.isEmpty()) {
-                        Text(
-                            text = searchHint,
-                            color = KBTextLo,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-                    inner()
-                }
-            }
-        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()

@@ -214,7 +214,8 @@ internal class MpvSettingsSection(
             listOf(
                 activity.getString(R.string.player_sub_small) to 0,
                 activity.getString(R.string.player_sub_normal) to 1,
-                activity.getString(R.string.player_sub_large) to 2
+                activity.getString(R.string.player_sub_large) to 2,
+                activity.getString(R.string.player_sub_xl) to 3
             ),
             sizePills
         ) { size ->
@@ -267,10 +268,14 @@ internal class MpvSettingsSection(
             )
         }.also { column.addView(it) }
 
-        column.addView(ui.label(activity.getString(R.string.player_subtitles), topMarginDp = 10))
-        ui.addPillGrid(column, 4, subtitleLanguageEntries, subtitlePills) { code ->
-            activity.chooseSubtitleLanguage(code)
-            refresh()
+        // A trailer plays no subtitles (B6), matching ExoPlayer's panel: the
+        // subtitle language pills leave the panel and no press can arm one.
+        if (!activity.isTrailerSession) {
+            column.addView(ui.label(activity.getString(R.string.player_subtitles), topMarginDp = 10))
+            ui.addPillGrid(column, 4, subtitleLanguageEntries, subtitlePills) { code ->
+                activity.chooseSubtitleLanguage(code)
+                refresh()
+            }
         }
 
         // ── AUDIO ──────────────────────────────────────────────────────
@@ -381,7 +386,15 @@ internal class MpvSettingsSection(
         audioDelayZeroPill = audioDelayPills.firstOrNull { it.second == 0 }?.first
 
         column.addView(ui.label(activity.getString(R.string.player_subtitle_offset), topMarginDp = 8))
-        val subtitleSteps = listOf("-5s" to -5_000, "-0.5s" to -500, "0" to 0, "+0.5s" to 500, "+5s" to 5_000)
+        val subtitleSteps = listOf(
+            activity.getString(R.string.player_offset_minus_10s) to -10_000,
+            activity.getString(R.string.player_offset_minus_1s) to -1_000,
+            activity.getString(R.string.player_offset_minus_100ms) to -100,
+            activity.getString(R.string.player_offset_zero) to 0,
+            activity.getString(R.string.player_offset_plus_100ms) to 100,
+            activity.getString(R.string.player_offset_plus_1s) to 1_000,
+            activity.getString(R.string.player_offset_plus_10s) to 10_000
+        )
         ui.addPillRow(column, 4, subtitleSteps, subtitleOffsetPills) { step ->
             val current = activity.subtitleOffsetMs()
             activity.chooseSubtitleOffset(if (step == 0) 0 else current + step)
@@ -445,9 +458,35 @@ internal class MpvSettingsSection(
             backgroundPills.forEach { (view, background) ->
                 ui.stylePill(view, activity.subtitleBackground() == background)
             }
-            audioPills.forEach { (view, code) -> ui.stylePill(view, activity.audioLanguage() == code) }
+            // Pills paint the playing track's state, not the stored signature
+            // or language preference.
+            val playingAudio = activity.audioTrackOptions().firstOrNull { it.selected }
+            val playingAudioLanguage = if (playingAudio != null) {
+                playingAudio.language
+            } else {
+                activity.audioLanguage()
+            }
+            audioPills.forEach { (view, code) ->
+                ui.stylePill(
+                    view,
+                    PlayerTrackBridge.languagePillSelected(playingAudioLanguage, code)
+                )
+            }
+            val subtitlesOff = activity.subtitlesOffSelected()
+            val externalSubtitleActive = activity.externalSubtitleActiveNow()
+            val subtitleLanguageLocked = PlayerTrackBridge.isKidsProfile()
             subtitlePills.forEach { (view, code) ->
-                ui.stylePill(view, activity.subtitleLanguage() == code)
+                view.isEnabled = !subtitleLanguageLocked
+                view.isFocusable = !subtitleLanguageLocked
+                view.alpha = if (subtitleLanguageLocked) 0.35f else 1f
+                ui.stylePill(
+                    view,
+                    !subtitlesOff && !externalSubtitleActive &&
+                        PlayerTrackBridge.languagePillSelected(
+                            activity.subtitleLanguage(),
+                            code
+                        )
+                )
             }
             audioDelayZeroPill?.let { ui.stylePill(it, activity.audioDelayMs() == 0) }
             subtitleOffsetZeroPill?.let { ui.stylePill(it, activity.subtitleOffsetMs() == 0) }
@@ -480,9 +519,15 @@ internal class MpvSettingsSection(
             bufferPills.forEach { (view, mode) ->
                 ui.stylePill(view, activity.bufferMode() == mode)
             }
-            externalSubtitleLabel?.text = activity.externalSubtitleNote()
-                ?.let { activity.getString(R.string.player_sub_loaded, it) }
-                ?: activity.getString(R.string.player_sub_none_loaded)
+            externalSubtitleLabel?.text = when {
+                externalSubtitleActive -> activity.getString(
+                    R.string.player_sub_loaded,
+                    activity.externalSubtitleNote()
+                        ?: activity.getString(R.string.player_subtitles)
+                )
+                subtitlesOff -> activity.getString(R.string.player_off)
+                else -> activity.getString(R.string.player_sub_none_loaded)
+            }
 
             rebuildTrackRows()
         } finally {
@@ -498,12 +543,10 @@ internal class MpvSettingsSection(
     private fun rebuildTrackRows() {
         val column = trackColumn ?: return
         val tracks = activity.audioTrackOptions()
-        val labels = tracks.map { it.first }
+        val labels = tracks.map { it.label }
 
         if (labels == trackLabels) {
-            trackPills.forEach { (view, signature) ->
-                ui.stylePill(view, activity.audioTrackSignature() == signature)
-            }
+            styleTrackRows(tracks)
             return
         }
         trackLabels = labels
@@ -520,14 +563,28 @@ internal class MpvSettingsSection(
             activity.chooseAudioTrack(signature)
             refresh()
         }
-        tracks.forEach { (label, signature) ->
-            ui.addPillRow(column, 4, listOf(label to signature), trackPills) { chosen ->
+        tracks.forEach { track ->
+            ui.addPillRow(column, 4, listOf(track.label to track.signature), trackPills) { chosen ->
                 activity.chooseAudioTrack(chosen)
                 refresh()
             }
         }
+        styleTrackRows(tracks)
+    }
+
+    /**
+     * Selected means the track playing now, read from mpv's track list.
+     * "Default" is never selected while a track plays.
+     */
+    private fun styleTrackRows(tracks: List<PlayerTrackBridge.AudioTrackOption>) {
+        val playing = tracks.firstOrNull { it.selected }
         trackPills.forEach { (view, signature) ->
-            ui.stylePill(view, activity.audioTrackSignature() == signature)
+            val selected = if (playing != null) {
+                playing.signature == signature
+            } else {
+                signature.isEmpty() && activity.audioTrackSignature().isBlank()
+            }
+            ui.stylePill(view, selected)
         }
     }
 }

@@ -33,6 +33,9 @@ internal object SubtitleKindRules {
     /** Machine translated rather than human translated. */
     const val MT = "MT"
 
+    /** AI translated rather than human translated. */
+    const val AI = "AI"
+
     /**
      * The kinds [evidence] names, in the order a row should read them, without
      * duplicates. Empty when nothing in the text names one.
@@ -78,7 +81,28 @@ internal object SubtitleKindRules {
         ) {
             tags += MT
         }
+        if (
+            "ai" in words ||
+            haystack.contains("ai translated") ||
+            haystack.contains("ai-translated")
+        ) {
+            tags += AI
+        }
         return tags
+    }
+
+    /**
+     * The kinds an OpenSubtitles result declares, from its API flags and name.
+     * Empty means a regular row, which paints no tag.
+     */
+    fun ofResult(result: SubtitleSearchResult): List<String> {
+        val found = mutableSetOf<String>()
+        if (result.hearingImpaired) found += SDH
+        if (result.foreignPartsOnly) found += FORCED
+        if (result.machineTranslated) found += MT
+        if (result.aiTranslated) found += AI
+        found += of(result.fileName, result.release)
+        return listOf(SDH, FORCED, COMMENTARY, MT, AI).filter { it in found }
     }
 
     /**
@@ -88,4 +112,8 @@ internal object SubtitleKindRules {
      */
     fun tagText(vararg evidence: String?): String? =
         of(*evidence).takeIf { it.isNotEmpty() }?.joinToString(" \u00b7 ")
+
+    /** Kind tags for an online search result row, or null for a regular row. */
+    fun tagText(result: SubtitleSearchResult): String? =
+        ofResult(result).takeIf { it.isNotEmpty() }?.joinToString(" \u00b7 ")
 }

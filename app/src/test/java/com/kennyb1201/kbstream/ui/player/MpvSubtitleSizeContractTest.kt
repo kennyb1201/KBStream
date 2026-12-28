@@ -23,10 +23,10 @@ import org.junit.Test
  *  - **a size change mid-playback**: the surface height is remembered, so the
  *    setting computes against the window already in hand rather than waiting
  *    for another measurement or dropping to the fallback;
- *  - **ASS stays untouched**: an appearance apply writes exactly `sub-font-size`,
- *    `sub-back-color`, `sub-border-size` and `sub-pos`. Nothing here may add a
- *    `sub-ass-*` / `sub-scale` option, which would restyle a fansub's own
- *    typesetting on both engines.
+ *  - **viewer style controls reach ASS and bitmaps too** (Batch I1): the old
+ *    authored-exact fence forbidding `sub-scale` was revisited, so an
+ *    appearance apply writes size/colour/edge/position plus `sub-scale`, and
+ *    `sub-ass-override=force` lets the viewer's style controls style ASS.
  *
  * It also pins the shared step list: the main player's `renderText` sizes its
  * text from `SubtitleOverlayStyle.exoTextSp`, not from a second copy of
@@ -142,9 +142,8 @@ class MpvSubtitleSizeContractTest {
             "choosing a size re-applies the appearance with all three values, which is the " +
                 "path the remembered height feeds",
             activity.contains("internal fun chooseSubtitleSize(size: Int) {") &&
-                activity.contains(
-                    "surface?.applySubtitleAppearance(subtitleSize, subtitleBackground, subtitlePosition)"
-                )
+                activity.contains("applySubtitleAppearanceNow()") &&
+                    activity.contains("surface?.applySubtitleAppearance(")
         )
         assertTrue(
             "and the index it applied is remembered, so a later height change keeps the choice",
@@ -153,29 +152,30 @@ class MpvSubtitleSizeContractTest {
     }
 
     @Test
-    fun `an appearance apply writes exactly the four text-subtitle options`() {
-        // `sub-pos` is written across two lines, so the call is read with its
-        // argument list starting on the next line.
+    fun `an appearance apply writes the shared style options and bitmap scale`() {
         val options = Regex("styleOption\\(\\s*\"([^\"]+)\"").findAll(appearanceFamily)
             .map { it.groupValues[1] }
             .toSet()
         assertEquals(
-            "background and position are unchanged; the size joins them and nothing else is set",
-            setOf("sub-font-size", "sub-back-color", "sub-border-size", "sub-pos"),
+            "size, colour, edge, iface/background, bitmap scale and position are all applied",
+            setOf(
+                "sub-font-size", "sub-color", "sub-border-color", "sub-border-size",
+                "sub-shadow-offset", "sub-font", "sub-back-color", "sub-scale",
+                "sub-pos", "sub-opacity"
+            ),
             options
         )
         assertTrue(
             "the size option is written by the size writer, not smuggled in beside the fills",
             sizeWriter.contains("styleOption(\"sub-font-size\"")
         )
-        assertFalse(
-            "no ASS styling option may be set from the appearance path: mpv's sub-font-size does " +
-                "not restyle an ASS script, and a sub-ass-* option here would",
-            appearanceFamily.contains("sub-ass") || appearanceFamily.contains("sub-scale")
+        assertTrue(
+            "bitmap size reaches mpv now (the old sub-scale fence is revisited)",
+            appearanceFamily.contains("sub-scale")
         )
         assertTrue(
-            "the engine still pins ASS tracks to their authored look at open",
-            view.contains("MpvBackend.setOptionString(\"sub-ass-override\", \"no\")")
+            "viewer style controls reach ASS instead of staying authored-exact",
+            view.contains("MpvBackend.setOptionString(\"sub-ass-override\", \"force\")")
         )
     }
 
@@ -191,7 +191,7 @@ class MpvSubtitleSizeContractTest {
         )
         assertTrue(
             "the list itself is one table, with an out-of-range index read as neutral",
-            style.contains("private val EXO_TEXT_SP = floatArrayOf(11f, 14f, 18f)") &&
+            style.contains("private val EXO_TEXT_SP = floatArrayOf(11f, 14f, 18f, 22f)") &&
                 style.contains("EXO_TEXT_SP.getOrElse(sizeIndex)")
         )
     }

@@ -3,6 +3,8 @@ package com.kennyb1201.kbstream.ui.player
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import com.kennyb1201.kbstream.data.player.LanguageMatch
+import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import java.io.File
 import kotlinx.serialization.Serializable
@@ -40,7 +42,9 @@ internal object SubtitlePrefetch {
 
     private const val TAG = "SUBTITLE_PREFETCH"
     private const val PREFS_BASE = "kbstream_subtitle_prefetch"
-    private const val KEY_ENTRIES = "subtitle_prefetch_v1"
+    // A6: v1 entries were fetched with the broken episode query. Bumping the
+    // store key retires them so a wrong-episode file is never served again.
+    private const val KEY_ENTRIES = "subtitle_prefetch_v2"
 
     /**
      * A week. The credits are the prompt, not a deadline: a viewer who watches
@@ -81,18 +85,30 @@ internal object SubtitlePrefetch {
         season: Int?,
         episode: Int?,
         language: String
-    ): String = listOf(
-        title.trim().lowercase(),
-        season?.toString().orEmpty(),
-        episode?.toString().orEmpty(),
-        language.trim().lowercase()
+    ): String = key(SubtitleSearchIdentity(title, season, episode), language)
+
+    internal fun key(identity: SubtitleSearchIdentity, language: String): String = listOf(
+        identity.title.trim().lowercase(),
+        identity.season?.toString().orEmpty(),
+        identity.episode?.toString().orEmpty(),
+        canonicalTitleId(identity),
+        identity.imdbId?.trim()?.lowercase().orEmpty(),
+        identity.tmdbId?.toString().orEmpty(),
+        identity.year?.toString().orEmpty(),
+        identity.type.trim().lowercase(),
+        LanguageMatch.canonical(language) ?: language.trim().lowercase()
     ).joinToString("|")
+
+    /** F6: one comparable title id, preferring the episode's IMDb id. */
+    private fun canonicalTitleId(identity: SubtitleSearchIdentity): String =
+        identity.imdbId?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            ?: identity.tmdbId?.takeIf { it > 0 }?.let { "tmdb:$it" }
+            ?: ""
 
     /**
      * Records a downloaded subtitle as this episode's prefetch. A blank key, a
      * blank URI or a blank name is a no-op: there would be nothing to attach.
      */
-    @Synchronized
     fun remember(
         context: Context,
         title: String,
@@ -101,9 +117,24 @@ internal object SubtitlePrefetch {
         language: String,
         fileName: String,
         uri: Uri
+    ) = remember(
+        context = context,
+        identity = SubtitleSearchIdentity(title, season, episode),
+        language = language,
+        fileName = fileName,
+        uri = uri
+    )
+
+    @Synchronized
+    fun remember(
+        context: Context,
+        identity: SubtitleSearchIdentity,
+        language: String,
+        fileName: String,
+        uri: Uri
     ) {
-        val entryKey = key(title, season, episode, language)
-        if (title.isBlank() || fileName.isBlank() || uri.toString().isBlank()) return
+        val entryKey = key(identity, language)
+        if (identity.title.isBlank() || fileName.isBlank() || uri.toString().isBlank()) return
         runCatching {
             val entries = LinkedHashMap(read(context).entries)
             entries[entryKey] = Entry(
@@ -140,9 +171,15 @@ internal object SubtitlePrefetch {
         season: Int?,
         episode: Int?,
         language: String
+    ): Hit? = get(context, SubtitleSearchIdentity(title, season, episode), language)
+
+    fun get(
+        context: Context,
+        identity: SubtitleSearchIdentity,
+        language: String
     ): Hit? {
-        if (title.isBlank()) return null
-        val entryKey = key(title, season, episode, language)
+        if (identity.title.isBlank()) return null
+        val entryKey = key(identity, language)
         val entry = runCatching { read(context).entries[entryKey] }.getOrNull() ?: return null
         if (System.currentTimeMillis() - entry.atMs > TTL_MS) return null
         if (entry.uri.isBlank()) return null
@@ -152,18 +189,24 @@ internal object SubtitlePrefetch {
         return Hit(uri, entry.fileName)
     }
 
-    @Synchronized
     fun forget(
         context: Context,
         title: String,
         season: Int?,
         episode: Int?,
         language: String
+    ) = forget(context, SubtitleSearchIdentity(title, season, episode), language)
+
+    @Synchronized
+    fun forget(
+        context: Context,
+        identity: SubtitleSearchIdentity,
+        language: String
     ) {
-        if (title.isBlank()) return
+        if (identity.title.isBlank()) return
         runCatching {
             val entries = LinkedHashMap(read(context).entries)
-            if (entries.remove(key(title, season, episode, language)) != null) {
+            if (entries.remove(key(identity, language)) != null) {
                 write(context, Store(entries))
             }
         }
@@ -184,19 +227,27 @@ internal object SubtitlePrefetch {
         season: Int?,
         episode: Int?,
         language: String
+    ) = prefetchFor(context, SubtitleSearchIdentity(title, season, episode), language)
+
+    suspend fun prefetchFor(
+        context: Context,
+        identity: SubtitleSearchIdentity,
+        language: String,
+        expectedFps: Double? = null,
+        expectedRelease: String? = null
     ) {
-        if (title.isBlank() || language.isBlank()) return
+        if (identity.title.isBlank() || language.isBlank()) return
         // Already fetched: fetching again would be the very round-trip this
         // exists to remove.
-        if (get(context, title, season, episode, language) != null) return
-        val results = SubtitleSearchHelper.search(
-            context,
-            title = title,
-            season = season,
-            episode = episode,
-            languageHint = language
-        )
-        val pick = AutoSubtitleRules.pick(results, language) ?: return
+        if (get(context, identity, language) != null) return
+        val results = SubtitleSearchHelper.search(context, identity, language)
+        val pick = AutoSubtitleRules.pick(
+            results,
+            language,
+            expectedFps = expectedFps,
+            expectedRelease = expectedRelease,
+            hearingPreference = AppPreferences.getHearingPreference(context)
+        ) ?: return
         when (val result = SubtitleSearchHelper.download(context, pick)) {
             is SubtitleDownload.Failed ->
                 Log.w(TAG, "next-episode subtitle prefetch came up empty: ${result.reason}")
@@ -218,9 +269,7 @@ internal object SubtitlePrefetch {
                 }
                 remember(
                     context = context,
-                    title = title,
-                    season = season,
-                    episode = episode,
+                    identity = identity,
                     language = language,
                     fileName = pick.fileName,
                     uri = SubtitleSearchHelper.toCacheUri(context, pick, result.body)

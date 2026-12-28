@@ -45,6 +45,9 @@ internal object PlayerHdrDim {
     /** Chrome opacity while HDR is engaged. */
     const val CHROME_ALPHA = 0.72f
 
+    /** Text-subtitle opacity while HDR is engaged (Batch I2). */
+    const val SUBTITLE_ALPHA = 0.82f
+
     /**
      * The floor a dimmed chrome may never go below. Pinned by a test: below
      * roughly two-thirds, the focused control stops reading against a dark HDR
@@ -71,4 +74,19 @@ internal object PlayerHdrDim {
 
     /** The alpha to apply: [CHROME_ALPHA] dimmed, fully opaque otherwise. */
     fun chromeAlpha(dimmed: Boolean): Float = if (dimmed) CHROME_ALPHA else 1f
+
+    /**
+     * Text subtitles follow the same HDR overlay dimming switch (Batch I2):
+     * a white caption at full brightness blooms as hard as a white control bar.
+     * Off remains the identity, so SDR and an untouched setting are unchanged.
+     */
+    fun subtitleAlpha(dimmed: Boolean): Float = if (dimmed) SUBTITLE_ALPHA else 1f
+
+    /** Applies [subtitleAlpha] to an ARGB text colour. */
+    fun dimSubtitleColor(color: Int, dimmed: Boolean): Int {
+        if (!dimmed) return color
+        val base = (color ushr 24) and 0xFF
+        val alpha = (base * SUBTITLE_ALPHA).toInt().coerceIn(0, 255)
+        return (color and 0x00FFFFFF) or (alpha shl 24)
+    }
 }

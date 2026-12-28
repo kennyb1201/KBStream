@@ -100,6 +100,23 @@ class SourcePickerBatchFTest {
     }
 
     @Test
+    fun `custom pack badges replace defaults but a cached-only row falls back`() {
+        val custom = SourcePickerDerived.badgesFor(
+            uhd,
+            listOf(StreamBadge("Custom HDR")),
+            autoplayPick = false,
+            lastPicked = false
+        )
+        assertEquals(listOf("Custom HDR"), custom.map { it.name })
+
+        val cached = StreamBadge(TorBoxCachedBadges.BADGE_NAME, proven = true)
+        val fallback = SourcePickerDerived.badgesFor(uhd, listOf(cached), false, false)
+            .map { it.name }
+        assertTrue(fallback.contains(TorBoxCachedBadges.BADGE_NAME))
+        assertTrue(fallback.any { it.contains("2160", ignoreCase = true) })
+    }
+
+    @Test
     fun `multi-attribution row carries both addon labels and same row matches by key`() {
         assertNotNull(SourcePickerDerived.addonLabel(uhd))
         assertEquals("AIOStreams", SourcePickerDerived.addonLabel(uhd))

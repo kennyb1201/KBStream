@@ -36,16 +36,24 @@ class MpvSubtitleKindRankingTest {
     // ── the scenarios from the report ──────────────────────────────────────
 
     @Test
-    fun `a forced-first file still lands on its SDH track`() {
+    fun `a forced-first file lands on regular by default and SDH under prefer-SDH`() {
         val matches = listOf(
             track(title = "English (Forced)"),
             track(title = "English SDH"),
             track(title = "English")
         )
         assertEquals(
-            "the SDH track must win over first-wins",
-            matches[1],
+            "default ruling 1: prefer regular",
+            matches[2],
             MpvPlayerView.rankedSubtitleMatch(matches)
+        )
+        assertEquals(
+            "prefer-SDH opts the SDH track in",
+            matches[1],
+            MpvPlayerView.rankedSubtitleMatch(
+                matches,
+                com.kennyb1201.kbstream.data.player.HearingPreferenceRules.PREFER_SDH
+            )
         )
     }
 
@@ -162,7 +170,8 @@ class MpvSubtitleKindRankingTest {
         )
         assertTrue(
             "and the gated matches are ranked by kind before one is picked",
-            body.contains("rankedSubtitleMatch(matches)")
+            body.contains("rankedSubtitleMatch(") &&
+                body.contains("AppPreferences.getHearingPreference(context)")
         )
         assertFalse(
             "the old bare first-wins must be gone",
@@ -171,18 +180,18 @@ class MpvSubtitleKindRankingTest {
     }
 
     @Test
-    fun `the ranked order is text SDH, text regular, bitmap SDH, bitmap regular, then first`() {
-        val companion = functionBody(source(), "fun rankedSubtitleMatch(matches: List<Track>): Track? =")
-        val textSdh = companion.indexOf("firstOrNull { isSdhTitle(it) && !isBitmapCodec(it) }")
-        val textRegular = companion.indexOf("firstOrNull { isRegularTitle(it) && !isBitmapCodec(it) }")
-        val bitmapSdh = companion.indexOf("firstOrNull { isSdhTitle(it) && isBitmapCodec(it) }")
-        val bitmapRegular = companion.indexOf("firstOrNull { isRegularTitle(it) && isBitmapCodec(it) }")
-        val first = companion.indexOf("?: matches.firstOrNull()")
-        assertTrue("text SDH arm missing", textSdh >= 0)
-        assertTrue("text regular must follow text SDH", textRegular > textSdh)
-        assertTrue("bitmap SDH must follow every TEXT arm", bitmapSdh > textRegular)
-        assertTrue("bitmap regular must follow bitmap SDH", bitmapRegular > bitmapSdh)
-        assertTrue("the first-match fallback must be last", first > bitmapRegular)
+    fun `the ranked order comes from the shared parity table (G5)`() {
+        val companion = source()
+            .substringAfter(
+                "fun rankedSubtitleMatch(\n            matches: List<Track>,\n            preferredLanguage: String,"
+            )
+            .substringBefore("const val MPV_LIBRARY")
+        assertTrue(companion.contains("SubtitleRankingTable.rankKey("))
+        assertTrue(companion.contains("forced = track.forced"))
+        assertTrue(companion.contains("bitmap = isBitmapCodec(track)"))
+        assertTrue(companion.contains("preference = hearingPreference"))
+        assertTrue(companion.contains("minWithOrNull"))
+        assertFalse(companion.contains("firstOrNull { isSdhTitle"))
     }
 
     @Test
@@ -235,9 +244,17 @@ class MpvSubtitleKindRankingTest {
             track(title = "English SDH", codec = "hdmv_pgs_subtitle")
         )
         assertEquals(
-            "with no text track in the bucket the SDH bitmap still wins it",
-            both[1],
+            "default prefer regular keeps the regular bitmap ahead of the SDH one",
+            both[0],
             MpvPlayerView.rankedSubtitleMatch(both)
+        )
+        assertEquals(
+            "prefer-SDH picks the SDH bitmap",
+            both[1],
+            MpvPlayerView.rankedSubtitleMatch(
+                both,
+                com.kennyb1201.kbstream.data.player.HearingPreferenceRules.PREFER_SDH
+            )
         )
     }
 

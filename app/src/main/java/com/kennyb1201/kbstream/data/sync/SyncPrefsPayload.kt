@@ -378,6 +378,12 @@ object PrefsPayloadBuilder {
                                              //   a viewing preference, so it follows the profile
         "default_subtitle_size",             // subtitle appearance: same on every device
         "default_subtitle_bg",
+        "default_subtitle_color",
+        "default_subtitle_edge",
+        "default_subtitle_opacity",
+        "default_subtitle_typeface",
+        "subtitle_follow_system",
+        "player_title_prefs",                // synced per-show memory, merged per title
         "clean_sdh_captions",                // ...and whether captions keep their sound descriptions
         "default_subtitle_position",
         "auto_skip_intro",                   // skipping behavior, not device-specific
@@ -385,6 +391,7 @@ object PrefsPayloadBuilder {
         "preferred_audio_language",          // preferred track languages: same on every device
         "prefer_descriptive_audio",           // descriptive-audio preference: per profile
         "preferred_subtitle_language",
+        "prefer_sdh_subtitles",             // hearing-impaired preference: prefer_sdh/prefer_regular/none
         // Night Mode (dynamic-range compression) is the one AUDIO TUNING key
         // that syncs: whether a mix needs its quiet passages lifted and its
         // peaks tamed is a fact about the content a viewer is watching, not
@@ -1341,6 +1348,9 @@ object PrefsPayloadBuilder {
                 // picks are adopted into the payload on the first build (F4).
                 com.kennyb1201.kbstream.data.tvdb.TvdbOrderStore
                     .syncedChoicesJson(context)
+            } else if (key == "player_title_prefs") {
+                com.kennyb1201.kbstream.data.settings.AppPreferences
+                    .getPlayerTitlePrefsJson(context)
             } else if (key in TV_SCOPED_SYNC_KEYS &&
                 !com.kennyb1201.kbstream.FormFactor.isTv
             ) {
@@ -3463,11 +3473,31 @@ object PrefsPayloadApplier {
                     fallbackTs
                 }
             if (editsAt == null) return@forEach
+            val isTitlePrefs = key == "player_title_prefs"
             if (isOrderChoices) {
                 // Per-show LWW inside the payload (F4): the whole-key timestamp
                 // must not let one show's newer edit hide another show's choice.
                 com.kennyb1201.kbstream.data.tvdb.TvdbOrderStore
                     .mergeSyncedChoices(context, profileId, content)
+            }
+            if (isTitlePrefs) {
+                // Per-show LWW merge: each title's own entry timestamp decides,
+                // so a sibling's OFF/offset reaches this device without erasing
+                // other shows' memory (Batch I5, D5 canonical keys).
+                val merged = com.kennyb1201.kbstream.data.player.PlayerTitlePrefs
+                    .mergeSyncedJson(prefs.getString(key, null), content)
+                editor.putString(key, merged)
+                val localBook = readDisplaySnapshot(prefs).toMutableMap()
+                localBook[key] = merged
+                snapshot[key] = merged
+                applied[key] = merged
+                appliedAt[key] = editsAt
+                // Keep the legacy profile file in step for old local readers.
+                runCatching {
+                    val legacy = prefs.edit().putString(key, merged)
+                    legacy.apply()
+                }
+                return@forEach
             }
             if (!isOrderChoices &&
                 !DisplayPrefsRules.remoteWins(editsAt, localTimestamps[key] ?: 0L)

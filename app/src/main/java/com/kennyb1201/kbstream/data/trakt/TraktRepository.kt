@@ -1977,6 +1977,22 @@ class TraktRepository private constructor(private val context: Context?) {
     suspend fun watchlist(): List<TraktListEntry> {
         if (!TraktConfig.isConfigured) return emptyList()
         val token = validAccessToken() ?: return emptyList()
+        // Trakt's watchlist is addressed per media type, like personal lists,
+        // collection and favorites. Reading only the mixed bare endpoint can
+        // leave one half (usually shows) out of the answer, so read both halves
+        // explicitly and put them back in the account's rank order.
+        val movies = readAllPages { page ->
+            api.watchlistByRank("Bearer $token", "movies", page = page)
+        }
+        val shows = readAllPages { page ->
+            api.watchlistByRank("Bearer $token", "shows", page = page)
+        }
+        val merged = (movies + shows).sortedWith(
+            compareBy<TraktListEntry> { it.rank == null }.thenBy { it.rank ?: 0 }
+        )
+        if (merged.isNotEmpty()) return merged
+        // A stub or an older server may not know the typed route. Falling back
+        // keeps the old behavior when both typed reads came back empty.
         return readAllPages { page ->
             api.watchlist("Bearer $token", page = page)
         }

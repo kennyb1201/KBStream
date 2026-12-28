@@ -1580,7 +1580,9 @@ private fun IntegrationsPaneMobile(
             placeholder = stringResource(R.string.settings_paste_key),
             loadedValue = AppPreferences.getOpensubtitlesApiKey(context),
             onSave = { key -> AppPreferences.setOpensubtitlesApiKey(context, key) },
-            savedDescription = stringResource(R.string.settings_key_saved_subtitle_search)
+            savedDescription = stringResource(R.string.settings_key_saved_subtitle_search),
+            // B5: on a kids profile the OpenSubtitles key is view-only.
+            readOnly = keysHidden
         )
         var torboxKeyPresent by remember(profileRowKey) {
             mutableStateOf(AppPreferences.getTorboxApiKey(context).isNotBlank())
@@ -3406,7 +3408,7 @@ private fun LanguagePaneMobile() {
             label = stringResource(R.string.settings_preferred_audio_language_2),
             searchKey = "language.audio",
             options = PlayerTrackBridge.LANGUAGE_OPTIONS,
-            selected = audioLang,
+            selected = PlayerTrackBridge.canonicalLanguageCode(audioLang),
             onSelect = { code ->
                 audioLang = code
                 AppPreferences.setPreferredAudioLanguage(context, code)
@@ -3637,11 +3639,30 @@ private fun SubtitlesPaneMobile() {
     var position by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getDefaultSubtitlePosition(context))
     }
+    var color by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getDefaultSubtitleColor(context))
+    }
+    var edge by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getDefaultSubtitleEdge(context))
+    }
+    var opacity by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getDefaultSubtitleOpacity(context))
+    }
+    var typeface by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getDefaultSubtitleTypeface(context))
+    }
+    var followSystem by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getSubtitleFollowSystem(context))
+    }
     var cleanSdh by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getCleanSdhCaptions(context))
     }
     var subtitleLang by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getPreferredSubtitleLanguage(context))
+    }
+    val profileRowKey = rememberProfileRowKey()
+    var hearingPreference by remember(profileRowKey, syncedRevision) {
+        mutableStateOf(AppPreferences.getHearingPreference(context))
     }
 
     PaneScroll {
@@ -3653,7 +3674,7 @@ private fun SubtitlesPaneMobile() {
             label = stringResource(R.string.settings_preferred_subtitle_language_2),
             searchKey = "subtitles.language",
             options = PlayerTrackBridge.LANGUAGE_OPTIONS,
-            selected = subtitleLang,
+            selected = PlayerTrackBridge.canonicalLanguageCode(subtitleLang),
             onSelect = { code ->
                 subtitleLang = code
                 AppPreferences.setPreferredSubtitleLanguage(context, code)
@@ -3672,7 +3693,11 @@ private fun SubtitlesPaneMobile() {
         SettingsSectionMobile(stringResource(R.string.settings_section_behavior))
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_mode),
-            options = SubtitleModeRules.OPTIONS,
+            options = listOf(
+                stringResource(R.string.settings_subtitle_mode_off) to SubtitleModeRules.OFF,
+                stringResource(R.string.settings_subtitle_mode_forced) to SubtitleModeRules.FORCED,
+                stringResource(R.string.settings_subtitle_mode_on) to SubtitleModeRules.ON
+            ),
             selected = mode,
             onSelect = {
                 mode = it
@@ -3682,6 +3707,25 @@ private fun SubtitlesPaneMobile() {
             // (settings reorg §7.3), so it was on the wrong side both before
             // and after the move.
             description = stringResource(R.string.settings_choose_when_subtitles_appear_never_foreign_dialogue)
+        )
+        // Batch G3: hearing-impaired preference (copy debt Batch I).
+        // Choices: Prefer SDH / Prefer regular / None (default regular).
+        SettingsChoiceMobile(
+            label = stringResource(R.string.settings_hearing_impaired),
+            searchKey = "subtitles.hearing",
+            options = listOf(
+                stringResource(R.string.settings_hearing_prefer_sdh) to
+                    com.kennyb1201.kbstream.data.player.HearingPreferenceRules.PREFER_SDH,
+                stringResource(R.string.settings_hearing_prefer_regular) to
+                    com.kennyb1201.kbstream.data.player.HearingPreferenceRules.PREFER_REGULAR,
+                stringResource(R.string.settings_hearing_none) to
+                    com.kennyb1201.kbstream.data.player.HearingPreferenceRules.NONE
+            ),
+            selected = hearingPreference,
+            onSelect = { value ->
+                hearingPreference = value
+                AppPreferences.setHearingPreference(context, value)
+            }
         )
         // Clean SDH is a content filter, not an appearance choice (settings reorg
         // §7.2, M9): it belongs with Mode, not with size and position.
@@ -3699,7 +3743,12 @@ private fun SubtitlesPaneMobile() {
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_default_size_2),
             searchKey = "subtitles.size",
-            options = listOf("Small" to 0, "Normal" to 1, "Large" to 2),
+            options = listOf(
+                stringResource(R.string.player_sub_small) to 0,
+                stringResource(R.string.player_sub_normal) to 1,
+                stringResource(R.string.player_sub_large) to 2,
+                stringResource(R.string.player_sub_xl) to 3
+            ),
             selected = size,
             onSelect = {
                 size = it
@@ -3709,7 +3758,12 @@ private fun SubtitlesPaneMobile() {
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_default_background_2),
             searchKey = "subtitles.background",
-            options = listOf("None" to 0, "Semi" to 1, "Solid" to 2, "Text" to 3),
+            options = listOf(
+                stringResource(R.string.player_sub_bg_none) to 0,
+                stringResource(R.string.player_sub_bg_semi) to 1,
+                stringResource(R.string.player_sub_bg_solid) to 2,
+                stringResource(R.string.player_sub_bg_text) to 3
+            ),
             selected = background,
             onSelect = {
                 background = it
@@ -3718,13 +3772,118 @@ private fun SubtitlesPaneMobile() {
         )
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_position),
-            options = listOf("Low" to 0, "Mid" to 1, "High" to 2),
+            searchKey = "subtitles.position",
+            options = listOf(
+                stringResource(R.string.player_position_low) to 0,
+                stringResource(R.string.player_position_mid) to 1,
+                stringResource(R.string.player_position_high) to 2
+            ),
             selected = position,
             onSelect = {
                 position = it
                 AppPreferences.setDefaultSubtitlePosition(context, it)
             },
             description = stringResource(R.string.settings_lifts_captions_above_letterbox_bars_or_burned)
+        )
+        SettingsChoiceMobile(
+            label = stringResource(R.string.settings_subtitle_color),
+            searchKey = "subtitles.color",
+            options = listOf(
+                stringResource(R.string.settings_subtitle_color_white) to
+                    com.kennyb1201.kbstream.ui.player.SubtitleOverlayStyle.COLOR_WHITE,
+                stringResource(R.string.settings_subtitle_color_yellow) to
+                    com.kennyb1201.kbstream.ui.player.SubtitleOverlayStyle.COLOR_YELLOW,
+                stringResource(R.string.settings_subtitle_color_cyan) to
+                    com.kennyb1201.kbstream.ui.player.SubtitleOverlayStyle.COLOR_CYAN,
+                stringResource(R.string.settings_subtitle_color_green) to
+                    com.kennyb1201.kbstream.ui.player.SubtitleOverlayStyle.COLOR_GREEN,
+                stringResource(R.string.settings_subtitle_color_orange) to
+                    com.kennyb1201.kbstream.ui.player.SubtitleOverlayStyle.COLOR_ORANGE
+            ),
+            selected = color,
+            onSelect = {
+                color = it
+                AppPreferences.setDefaultSubtitleColor(context, it)
+            }
+        )
+        SettingsChoiceMobile(
+            label = stringResource(R.string.settings_subtitle_edge),
+            searchKey = "subtitles.edge",
+            options = listOf(
+                stringResource(R.string.settings_subtitle_edge_none) to
+                    com.kennyb1201.kbstream.ui.player.SubtitleOverlayStyle.EDGE_NONE,
+                stringResource(R.string.settings_subtitle_edge_outline) to
+                    com.kennyb1201.kbstream.ui.player.SubtitleOverlayStyle.EDGE_OUTLINE,
+                stringResource(R.string.settings_subtitle_edge_shadow) to
+                    com.kennyb1201.kbstream.ui.player.SubtitleOverlayStyle.EDGE_SHADOW
+            ),
+            selected = edge,
+            onSelect = {
+                edge = it
+                AppPreferences.setDefaultSubtitleEdge(context, it)
+            }
+        )
+        SettingsChoiceMobile(
+            label = stringResource(R.string.settings_subtitle_opacity),
+            searchKey = "subtitles.opacity",
+            options = listOf(
+                stringResource(R.string.settings_subtitle_opacity_value, 50) to 50,
+                stringResource(R.string.settings_subtitle_opacity_value, 75) to 75,
+                stringResource(R.string.settings_subtitle_opacity_value, 100) to 100
+            ),
+            selected = opacity,
+            onSelect = {
+                opacity = it
+                AppPreferences.setDefaultSubtitleOpacity(context, it)
+            }
+        )
+        SettingsChoiceMobile(
+            label = stringResource(R.string.settings_subtitle_typeface),
+            searchKey = "subtitles.typeface",
+            options = listOf(
+                stringResource(R.string.settings_subtitle_typeface_default) to 0,
+                stringResource(R.string.settings_subtitle_typeface_serif) to 1,
+                stringResource(R.string.settings_subtitle_typeface_mono) to 2
+            ),
+            selected = typeface,
+            onSelect = {
+                typeface = it
+                AppPreferences.setDefaultSubtitleTypeface(context, it)
+            }
+        )
+        SyncedToggleMobile(
+            label = stringResource(R.string.settings_subtitle_follow_system),
+            searchKey = "subtitles.follow-system",
+            description = stringResource(R.string.settings_subtitle_follow_system_desc),
+            get = AppPreferences::getSubtitleFollowSystem,
+            set = AppPreferences::setSubtitleFollowSystem
+        )
+        Text(
+            text = stringResource(R.string.settings_subtitle_preview),
+            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
+        )
+        com.kennyb1201.kbstream.ui.settings.SubtitleStylePreview(
+            size = size,
+            background = background,
+            position = position,
+            color = color,
+            edge = edge,
+            opacity = opacity,
+            typeface = typeface
+        )
+        Text(
+            text = stringResource(R.string.player_sub_styled_note),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(top = 6.dp)
+        )
+        Text(
+            text = stringResource(R.string.settings_subtitle_offset_hint),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(top = 2.dp)
         )
     }
 }
@@ -6263,7 +6422,9 @@ private fun KeyCardMobile(
     // itself has nowhere to keep it: this composable dies with the screen.
     onVerifyFinished: (Boolean) -> Unit = {},
     // TorBox only: draws the /user/me account status line under the key row.
-    torboxAccountStatus: Boolean = false
+    torboxAccountStatus: Boolean = false,
+    // B5: view-only field (kids profile): no edit, paste, clear or save.
+    readOnly: Boolean = false
 ) {
     val scope = rememberCoroutineScope()
     // Seeded from the caller's stored value and re-seeded when THAT changes: the
@@ -6328,6 +6489,7 @@ private fun KeyCardMobile(
     }
 
     fun save() {
+        if (readOnly) return
         // An absurd value - a pasted report (spaces, line breaks) or text far
         // longer than any key - is refused with the reason, and the field goes
         // back to the key already on record (follow-up 4, 2026-12-15).
@@ -6357,6 +6519,7 @@ private fun KeyCardMobile(
     // save path every card uses, so the key is forgotten in the store and
     // pushed to the other device. The field keeps no copy.
     fun clear() {
+        if (readOnly) return
         refused = null
         onSave("")
         value = ""
@@ -6389,8 +6552,10 @@ private fun KeyCardMobile(
             KBTextField(
                 value = value,
                 onValueChange = {
-                    value = it
-                    saved = false
+                    if (!readOnly) {
+                        value = it
+                        saved = false
+                    }
                 },
                 placeholder = placeholder,
                 visualTransformation = if (revealed) {
@@ -6400,14 +6565,17 @@ private fun KeyCardMobile(
                 },
                 modifier = Modifier.weight(1f),
                 semanticsLabel = title,
-                onDone = { save() }
+                onDone = { if (!readOnly) save() },
+                readOnly = readOnly
             )
-            Spacer(modifier = Modifier.padding(start = 8.dp))
-            KBPasteChip(onPaste = {
-                value = it.trim()
-                revealed = false
-                save()
-            })
+            if (!readOnly) {
+                Spacer(modifier = Modifier.padding(start = 8.dp))
+                KBPasteChip(onPaste = {
+                    value = it.trim()
+                    revealed = false
+                    save()
+                })
+            }
         }
         if (revealPrompt) {
             Column(modifier = Modifier.padding(top = 6.dp)) {
@@ -6471,21 +6639,23 @@ private fun KeyCardMobile(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(top = 8.dp)
         ) {
-            KBButton(
-                label = stringResource(R.string.action_save),
-                enabled = value.isNotBlank() && !saved,
-                onClick = { save() }
-            )
-            KBButton(
-                label = stringResource(R.string.addons_clear),
-                enabled = saved || value.isNotBlank(),
-                onClick = { confirmClear = true }
-            )
-            if ((stored.isNotBlank() || value.isNotBlank()) && (hasParentPin || hasProfilePin)) {
+            if (!readOnly) {
                 KBButton(
-                    label = stringResource(R.string.settings_show),
-                    onClick = { toggleReveal() }
+                    label = stringResource(R.string.action_save),
+                    enabled = value.isNotBlank() && !saved,
+                    onClick = { save() }
                 )
+                KBButton(
+                    label = stringResource(R.string.addons_clear),
+                    enabled = saved || value.isNotBlank(),
+                    onClick = { confirmClear = true }
+                )
+                if ((stored.isNotBlank() || value.isNotBlank()) && (hasParentPin || hasProfilePin)) {
+                    KBButton(
+                        label = stringResource(R.string.settings_show),
+                        onClick = { toggleReveal() }
+                    )
+                }
             }
             if (saved) {
                 Text(

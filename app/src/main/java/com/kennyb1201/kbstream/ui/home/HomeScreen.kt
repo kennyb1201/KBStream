@@ -1914,12 +1914,19 @@ internal fun HomeHeroArtwork(
     )
 }
 
-private const val HERO_DESCRIPTION_SCROLL_DP_PER_SEC = 10f
-private const val HERO_DESCRIPTION_SCROLL_HOLD_MS = 1_800L
+private const val HERO_DESCRIPTION_MAX_LINES = 5
+
+// Same reading pace as Nuvio's hero description scroll: about 240 words a
+// minute at this line size. Time is per line so larger text stays readable.
+private const val HERO_DESCRIPTION_SCROLL_MS_PER_LINE = 2_500f
+private const val HERO_DESCRIPTION_SCROLL_START_DELAY_MS = 6_000L
+private const val HERO_DESCRIPTION_SCROLL_END_PAUSE_MS = 4_000L
+private const val HERO_DESCRIPTION_SCROLL_RETURN_MS = 600
+private const val HERO_DESCRIPTION_SCROLL_MAX_CYCLES = 3
 
 /**
  * Hero description capped at five lines. If the text is truncated, it scrolls
- * up slowly to reveal the rest, holds at the bottom, then scrolls back up.
+ * up slowly to reveal the rest, holds at the bottom, then returns to the top.
  * Reduced motion keeps the static, ellipsized text.
  */
 @Composable
@@ -1939,24 +1946,22 @@ private fun HeroAutoScrollDescription(
         val maxScroll = scrollState.maxValue
         if (maxScroll <= 0) return@LaunchedEffect
         scrollState.scrollTo(0)
-        val speedPxPerSec = with(density) {
-            HERO_DESCRIPTION_SCROLL_DP_PER_SEC.dp.toPx()
-        }
-        val durationMs = ((maxScroll / speedPxPerSec) * 1000f)
+        val lineHeightPx = (viewportHeightPx / HERO_DESCRIPTION_MAX_LINES.toFloat())
+            .coerceAtLeast(1f)
+        val durationMs = (maxScroll / lineHeightPx * HERO_DESCRIPTION_SCROLL_MS_PER_LINE)
             .roundToInt()
             .coerceAtLeast(1)
-        while (true) {
-            delay(HERO_DESCRIPTION_SCROLL_HOLD_MS)
+        repeat(HERO_DESCRIPTION_SCROLL_MAX_CYCLES) {
+            delay(HERO_DESCRIPTION_SCROLL_START_DELAY_MS)
             scrollState.animateScrollTo(
                 maxScroll,
                 tween(durationMillis = durationMs, easing = LinearEasing)
             )
-            delay(HERO_DESCRIPTION_SCROLL_HOLD_MS)
+            delay(HERO_DESCRIPTION_SCROLL_END_PAUSE_MS)
             scrollState.animateScrollTo(
                 0,
-                tween(durationMillis = durationMs, easing = LinearEasing)
+                tween(durationMillis = HERO_DESCRIPTION_SCROLL_RETURN_MS)
             )
-            delay(HERO_DESCRIPTION_SCROLL_HOLD_MS)
         }
     }
 
@@ -1965,7 +1970,7 @@ private fun HeroAutoScrollDescription(
             text = text,
             color = KBTextHi,
             style = MaterialTheme.typography.bodySmall,
-            maxLines = 5,
+            maxLines = HERO_DESCRIPTION_MAX_LINES,
             overflow = TextOverflow.Ellipsis,
             onTextLayout = { layout ->
                 viewportHeightPx = layout.size.height

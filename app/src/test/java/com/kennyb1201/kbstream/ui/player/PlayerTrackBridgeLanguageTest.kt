@@ -44,13 +44,18 @@ class PlayerTrackBridgeLanguageTest {
 
         assertEquals(plain.size, labeled.size)
         assertEquals(plain.drop(1), labeled.drop(1))
+        assertTrue(plain.size > 10)
+        assertTrue(plain.any { it.second == "hi" })
+        assertTrue(plain.any { it.second == "ar" })
+        assertTrue(plain.any { it.second == "pl" })
+        assertTrue(plain.any { it.second == "zh-Hans" })
         // The codes are what get stored and applied; none of them may shift.
         assertEquals(plain.map { it.second }, labeled.map { it.second })
     }
 
     @Test
-    fun `a language the list does not offer is still named`() {
-        assertEquals("Auto · FI", PlayerTrackBridge.playerLanguageOptions("fi").first().first)
+    fun `the widened list names Finnish too (Batch I4)`() {
+        assertEquals("Auto · Finnish", PlayerTrackBridge.playerLanguageOptions("fi").first().first)
     }
 
     @Test
@@ -77,8 +82,8 @@ class PlayerTrackBridgeLanguageTest {
     }
 
     @Test
-    fun `an unlisted language falls back to its own code`() {
-        assertEquals("FI", PlayerTrackBridge.languageName("fi"))
+    fun `an unknown language falls back to its own code`() {
+        assertEquals("XX", PlayerTrackBridge.languageName("xx"))
     }
 
     // ── the label under the LANGUAGE heading ───────────────────────────────

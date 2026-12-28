@@ -62,7 +62,7 @@ object KidsMode {
      * apply the known-unknown rule. Movie ratings define the scale (G=0,
      * PG=3, PG-13=6, R=7, NC-17=8); TV ratings interleave BELOW the movie
      * ranks they are age-equivalent to, so each ceiling admits the TV band
-     * a parent would expect (G admits TV-Y; PG adds TV-Y7/TV-Y7-FV/TV-G/TV-PG;
+     * a parent would expect (G admits TV-Y and TV-G; PG adds TV-Y7/TV-Y7-FV/TV-PG;
      * PG-13 adds nothing TV-side — TV-14 ranks with R and is blocked).
      */
     fun ratingToAge(rating: String?): Int? {
@@ -76,9 +76,9 @@ object KidsMode {
             "NC-17" -> 8
             // TV (US content ratings)
             "TV-Y" -> 0
+            "TV-G" -> 0
             "TV-Y7" -> 1
             "TV-Y7-FV" -> 2   // fantasy violence — a notch stricter than TV-Y7
-            "TV-G" -> 1
             "TV-PG" -> 2
             "TV-14" -> 7      // ≈ R-movie territory for kids purposes
             "TV-MA" -> 8

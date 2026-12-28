@@ -194,6 +194,7 @@ import com.kennyb1201.kbstream.ui.player.PlayerAudioTuning
 import com.kennyb1201.kbstream.ui.screensaver.rememberScreensaver
 import com.kennyb1201.kbstream.ui.player.PlayerTrackBridge
 import com.kennyb1201.kbstream.ui.player.SubtitleModeRules
+import com.kennyb1201.kbstream.ui.player.SubtitleOverlayStyle
 import com.kennyb1201.kbstream.ui.player.FrameRateDiagnostics
 import com.kennyb1201.kbstream.ui.player.FrameRateMatch
 import com.kennyb1201.kbstream.ui.player.displayReport
@@ -616,6 +617,21 @@ fun SettingsScreen(
     var subtitlePosition by remember(syncedRevision) {
         LazySeed { AppPreferences.getDefaultSubtitlePosition(context) }
     }
+    var subtitleColor by remember(syncedRevision) {
+        LazySeed { AppPreferences.getDefaultSubtitleColor(context) }
+    }
+    var subtitleEdge by remember(syncedRevision) {
+        LazySeed { AppPreferences.getDefaultSubtitleEdge(context) }
+    }
+    var subtitleOpacity by remember(syncedRevision) {
+        LazySeed { AppPreferences.getDefaultSubtitleOpacity(context) }
+    }
+    var subtitleTypeface by remember(syncedRevision) {
+        LazySeed { AppPreferences.getDefaultSubtitleTypeface(context) }
+    }
+    var subtitleFollowSystem by remember(syncedRevision) {
+        LazySeed { AppPreferences.getSubtitleFollowSystem(context) }
+    }
     var autoPlayNext by remember(syncedRevision) {
         LazySeed { AppPreferences.getAutoPlayNext(context) }
     }
@@ -988,6 +1004,9 @@ fun SettingsScreen(
     }
     var subtitleMode by remember(syncedRevision) {
         LazySeed { SubtitleModeRules.normalized(AppPreferences.getSubtitleMode(context)) }
+    }
+    var hearingPreference by remember(profileRowKey, syncedRevision) {
+        LazySeed { AppPreferences.getHearingPreference(context) }
     }
     var backupStatus by remember { mutableStateOf<String?>(null) }
     // The QR setup transfer (spec 2026-12-08): its own sheet, because it is a
@@ -2549,7 +2568,8 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(top = 2.dp)
                         )
-                        val subsPaste: (String) -> Unit = { pasted ->
+                        val subsPaste: (String) -> Unit = paste@{ pasted ->
+                            if (kidsKeysHidden) return@paste
                             val refusal = apiKeyValueRejection(pasted)
                             if (refusal != null) {
                                 subsKeyRefused = refusal
@@ -2577,27 +2597,20 @@ fun SettingsScreen(
                                 semanticsLabel = stringResource(R.string.settings_opensubtitles_api_key),
                                 openKeyboardOnFocus = false,
                                 revealable = !kidsKeysHidden,
+                                // B5: on a kids profile the OpenSubtitles key is
+                                // view-only - it cannot be cleared or replaced.
+                                readOnly = kidsKeysHidden,
                                 onValueChange = {
-                                    subsKeyInput = it.trim()
-                                    subsKeySaved = false
+                                    if (!kidsKeysHidden) {
+                                        subsKeyInput = it.trim()
+                                        subsKeySaved = false
+                                    }
                                 },
                                 placeholder = stringResource(R.string.settings_paste_key),
                                 modifier = Modifier.weight(1f).settingsTextEntryHold(),
                                 focusRequester = subsFocusRequester,
                                 onDone = {
-                                    val refusal = apiKeyValueRejection(subsKeyInput)
-                                    if (refusal != null) {
-                                        subsKeyRefused = refusal
-                                        subsKeyInput = AppPreferences.getOpensubtitlesApiKey(context)
-                                        subsKeySaved = subsKeyInput.isNotBlank()
-                                    } else {
-                                        subsKeyRefused = null
-                                        AppPreferences.setOpensubtitlesApiKey(context, subsKeyInput)
-                                        subsKeySaved = subsKeyInput.isNotBlank()
-                                    }
-                                },
-                                onFocusChanged = { focusedNow ->
-                                    if (!focusedNow) {
+                                    if (!kidsKeysHidden) {
                                         val refusal = apiKeyValueRejection(subsKeyInput)
                                         if (refusal != null) {
                                             subsKeyRefused = refusal
@@ -2610,10 +2623,26 @@ fun SettingsScreen(
                                         }
                                     }
                                 },
-                                onClear = { subsPaste("") }
+                                onFocusChanged = { focusedNow ->
+                                    if (!kidsKeysHidden && !focusedNow) {
+                                        val refusal = apiKeyValueRejection(subsKeyInput)
+                                        if (refusal != null) {
+                                            subsKeyRefused = refusal
+                                            subsKeyInput = AppPreferences.getOpensubtitlesApiKey(context)
+                                            subsKeySaved = subsKeyInput.isNotBlank()
+                                        } else {
+                                            subsKeyRefused = null
+                                            AppPreferences.setOpensubtitlesApiKey(context, subsKeyInput)
+                                            subsKeySaved = subsKeyInput.isNotBlank()
+                                        }
+                                    }
+                                },
+                                onClear = if (kidsKeysHidden) null else ({ subsPaste("") })
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            KBPasteChip(onPaste = subsPaste, backToField = subsFocusRequester)
+                            if (!kidsKeysHidden) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                KBPasteChip(onPaste = subsPaste, backToField = subsFocusRequester)
+                            }
                         }
                         if (subsKeySaved) {
                             Text(
@@ -5882,7 +5911,11 @@ fun SettingsScreen(
                         .padding(bottom = 4.dp)
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SubtitleModeRules.OPTIONS.forEach { (label, value) ->
+                    listOf(
+                        stringResource(R.string.settings_subtitle_mode_off) to SubtitleModeRules.OFF,
+                        stringResource(R.string.settings_subtitle_mode_forced) to SubtitleModeRules.FORCED,
+                        stringResource(R.string.settings_subtitle_mode_on) to SubtitleModeRules.ON
+                    ).forEach { (label, value) ->
                         SettingsPillCard(onClick = {
                             subtitleMode = value
                             AppPreferences.setSubtitleMode(context, value)
@@ -5900,6 +5933,35 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
+                // Batch G3/I6: hearing-impaired preference, localized.
+                Text(
+                    text = stringResource(R.string.settings_hearing_impaired),
+                    color = KBTextHi,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier
+                        .searchAnchor(SettingsSearchIndex.entryForLabel("Hearing-impaired subtitles"))
+                        .padding(bottom = 4.dp)
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        stringResource(R.string.settings_hearing_prefer_sdh) to
+                            com.kennyb1201.kbstream.data.player.HearingPreferenceRules.PREFER_SDH,
+                        stringResource(R.string.settings_hearing_prefer_regular) to
+                            com.kennyb1201.kbstream.data.player.HearingPreferenceRules.PREFER_REGULAR,
+                        stringResource(R.string.settings_hearing_none) to
+                            com.kennyb1201.kbstream.data.player.HearingPreferenceRules.NONE
+                    ).forEach { (label, value) ->
+                        SettingsPillCard(onClick = {
+                            hearingPreference = value
+                            AppPreferences.setHearingPreference(context, value)
+                        }) {
+                            PillChip(label, hearingPreference == value)
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
                 // Moved down from Appearance (settings reorg §7.2, M9): this is a
                 // content filter, not appearance - it drops invented sound
                 // descriptions, it does not draw anything differently.
@@ -5912,7 +5974,10 @@ fun SettingsScreen(
                         .padding(bottom = 4.dp)
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Off", "On").forEachIndexed { index, label ->
+                    listOf(
+                        stringResource(R.string.player_toggle_off),
+                        stringResource(R.string.player_toggle_on)
+                    ).forEachIndexed { index, label ->
                         SettingsPillCard(onClick = {
                             cleanSdh = index == 1
                             AppPreferences.setCleanSdhCaptions(context, index == 1)
@@ -5945,7 +6010,12 @@ fun SettingsScreen(
                         .padding(bottom = 4.dp)
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Small", "Normal", "Large").forEachIndexed { index, label ->
+                    listOf(
+                        stringResource(R.string.player_sub_small) to 0,
+                        stringResource(R.string.player_sub_normal) to 1,
+                        stringResource(R.string.player_sub_large) to 2,
+                        stringResource(R.string.player_sub_xl) to 3
+                    ).forEach { (label, index) ->
                         SettingsPillCard(onClick = {
                             subtitleSize = index
                             AppPreferences.setDefaultSubtitleSize(context, index)
@@ -5966,7 +6036,12 @@ fun SettingsScreen(
                         .padding(bottom = 4.dp)
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("None", "Semi", "Solid", "Text").forEachIndexed { index, label ->
+                    listOf(
+                        stringResource(R.string.player_sub_bg_none) to 0,
+                        stringResource(R.string.player_sub_bg_semi) to 1,
+                        stringResource(R.string.player_sub_bg_solid) to 2,
+                        stringResource(R.string.player_sub_bg_text) to 3
+                    ).forEach { (label, index) ->
                         SettingsPillCard(onClick = {
                             subtitleBg = index
                             AppPreferences.setDefaultSubtitleBackground(context, index)
@@ -5987,7 +6062,11 @@ fun SettingsScreen(
                         .padding(bottom = 4.dp)
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Low", "Mid", "High").forEachIndexed { index, label ->
+                    listOf(
+                        stringResource(R.string.player_position_low) to 0,
+                        stringResource(R.string.player_position_mid) to 1,
+                        stringResource(R.string.player_position_high) to 2
+                    ).forEach { (label, index) ->
                         SettingsPillCard(onClick = {
                             subtitlePosition = index
                             AppPreferences.setDefaultSubtitlePosition(context, index)
@@ -5997,9 +6076,167 @@ fun SettingsScreen(
                     }
                 }
 
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.settings_subtitle_color),
+                    color = KBTextHi,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier
+                        .searchAnchor(SettingsSearchIndex.entryForLabel("Subtitle colour"))
+                        .padding(bottom = 4.dp)
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        stringResource(R.string.settings_subtitle_color_white) to
+                            SubtitleOverlayStyle.COLOR_WHITE,
+                        stringResource(R.string.settings_subtitle_color_yellow) to
+                            SubtitleOverlayStyle.COLOR_YELLOW,
+                        stringResource(R.string.settings_subtitle_color_cyan) to
+                            SubtitleOverlayStyle.COLOR_CYAN,
+                        stringResource(R.string.settings_subtitle_color_green) to
+                            SubtitleOverlayStyle.COLOR_GREEN,
+                        stringResource(R.string.settings_subtitle_color_orange) to
+                            SubtitleOverlayStyle.COLOR_ORANGE
+                    ).forEach { (label, value) ->
+                        SettingsPillCard(onClick = {
+                            subtitleColor = value
+                            AppPreferences.setDefaultSubtitleColor(context, value)
+                        }) {
+                            PillChip(label, subtitleColor == value)
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.settings_subtitle_edge),
+                    color = KBTextHi,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier
+                        .searchAnchor(SettingsSearchIndex.entryForLabel("Subtitle edge"))
+                        .padding(bottom = 4.dp)
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        stringResource(R.string.settings_subtitle_edge_none) to
+                            SubtitleOverlayStyle.EDGE_NONE,
+                        stringResource(R.string.settings_subtitle_edge_outline) to
+                            SubtitleOverlayStyle.EDGE_OUTLINE,
+                        stringResource(R.string.settings_subtitle_edge_shadow) to
+                            SubtitleOverlayStyle.EDGE_SHADOW
+                    ).forEach { (label, value) ->
+                        SettingsPillCard(onClick = {
+                            subtitleEdge = value
+                            AppPreferences.setDefaultSubtitleEdge(context, value)
+                        }) {
+                            PillChip(label, subtitleEdge == value)
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.settings_subtitle_opacity),
+                    color = KBTextHi,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier
+                        .searchAnchor(SettingsSearchIndex.entryForLabel("Subtitle opacity"))
+                        .padding(bottom = 4.dp)
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(50, 75, 100).forEach { value ->
+                        SettingsPillCard(onClick = {
+                            subtitleOpacity = value
+                            AppPreferences.setDefaultSubtitleOpacity(context, value)
+                        }) {
+                            PillChip(
+                                stringResource(R.string.settings_subtitle_opacity_value, value),
+                                subtitleOpacity == value
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.settings_subtitle_typeface),
+                    color = KBTextHi,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier
+                        .searchAnchor(SettingsSearchIndex.entryForLabel("Subtitle typeface"))
+                        .padding(bottom = 4.dp)
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        stringResource(R.string.settings_subtitle_typeface_default) to 0,
+                        stringResource(R.string.settings_subtitle_typeface_serif) to 1,
+                        stringResource(R.string.settings_subtitle_typeface_mono) to 2
+                    ).forEach { (label, value) ->
+                        SettingsPillCard(onClick = {
+                            subtitleTypeface = value
+                            AppPreferences.setDefaultSubtitleTypeface(context, value)
+                        }) {
+                            PillChip(label, subtitleTypeface == value)
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.settings_subtitle_follow_system),
+                    color = KBTextHi,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier
+                        .searchAnchor(SettingsSearchIndex.entryForLabel("Follow system captions"))
+                        .padding(bottom = 4.dp)
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        stringResource(R.string.player_toggle_off),
+                        stringResource(R.string.player_toggle_on)
+                    ).forEachIndexed { index, label ->
+                        SettingsPillCard(onClick = {
+                            val enabled = index == 1
+                            subtitleFollowSystem = enabled
+                            AppPreferences.setSubtitleFollowSystem(context, enabled)
+                            // Follow-system values are read live; mirror them
+                            // into the preview's state immediately.
+                            subtitleSize = AppPreferences.getDefaultSubtitleSize(context)
+                            subtitleBg = AppPreferences.getDefaultSubtitleBackground(context)
+                            subtitleColor = AppPreferences.getDefaultSubtitleColor(context)
+                            subtitleEdge = AppPreferences.getDefaultSubtitleEdge(context)
+                            subtitleOpacity = AppPreferences.getDefaultSubtitleOpacity(context)
+                            subtitleTypeface = AppPreferences.getDefaultSubtitleTypeface(context)
+                        }) {
+                            PillChip(label, subtitleFollowSystem == (index == 1))
+                        }
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.settings_subtitle_follow_system_desc),
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.labelSmall
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+                SubtitleStylePreview(
+                    size = subtitleSize,
+                    background = subtitleBg,
+                    position = subtitlePosition,
+                    color = subtitleColor,
+                    edge = subtitleEdge,
+                    opacity = subtitleOpacity,
+                    typeface = subtitleTypeface
+                )
+
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = stringResource(R.string.settings_lifts_captions_above_letterbox_bars_or_burned),
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.labelSmall
+                )
+                Text(
+                    text = stringResource(R.string.player_sub_styled_note),
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall
                 )
@@ -8822,7 +9059,7 @@ private fun LanguageChipGrid(
     ) {
         PlayerTrackBridge.LANGUAGE_OPTIONS.forEach { (label, code) ->
             SettingsPillCard(onClick = { onSelect(code) }) {
-                PillChip(label, selected == code)
+                PillChip(label, PlayerTrackBridge.languagePillSelected(selected, code))
             }
         }
     }

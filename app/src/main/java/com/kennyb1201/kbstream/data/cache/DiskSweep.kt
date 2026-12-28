@@ -62,8 +62,16 @@ internal object DiskSweep {
      * Subtitles are re-fetchable in a second and are only needed while an
      * episode is playing, so a week is generous; the count cap is what matters,
      * because a binge of 6 episodes with 8 candidate tracks is 50 files.
+     *
+     * Batch E: entries also have a stated byte budget (oldest evicted first),
+     * and the age is the revalidation TTL - a fresh entry serves offline, a
+     * stale one revalidates before it is handed to a player again. Reading an
+     * entry never touches its timestamp, so it is not immortal by touch.
      */
-    private const val SUBTITLE_MAX_AGE_MS = 7L * 24L * 60L * 60L * 1000L
+    internal const val SUBTITLE_MAX_AGE_MS = 7L * 24L * 60L * 60L * 1000L
+    internal const val SUBTITLE_CACHE_TTL_MS = SUBTITLE_MAX_AGE_MS
+    internal const val SUBTITLE_MAX_BYTES = 32L * 1024L * 1024L
+    internal const val SUBTITLE_CACHE_MAX_BYTES = SUBTITLE_MAX_BYTES
     private const val SUBTITLE_MAX_FILES = 200
 
     /**
@@ -115,19 +123,157 @@ internal object DiskSweep {
     fun existingSubtitleFile(context: Context, sourceKey: String, extension: String): File? =
         targetSubtitleFile(context, sourceKey, extension)
             .takeIf { it.isFile && it.length() > 0L }
-            ?.also { it.setLastModified(System.currentTimeMillis()) }
+
+    /** Validator / TTL metadata written next to one cached subtitle URL. */
+    data class SubtitleCacheMeta(
+        val fetchedAtMs: Long,
+        val etag: String?,
+        val lastModified: String?
+    )
+
+    fun subtitleCacheMetaFile(context: Context, sourceKey: String, extension: String): File =
+        File(subtitleDir(context), "sub_${cacheKeyFor(sourceKey)}.$extension.meta")
+
+    /** Reads the cached URL's revalidation metadata, or null when none exists. */
+    fun readSubtitleCacheMeta(
+        context: Context,
+        sourceKey: String,
+        extension: String
+    ): SubtitleCacheMeta? {
+        val file = subtitleCacheMetaFile(context, sourceKey, extension)
+        if (!file.isFile) return null
+        return runCatching {
+            val lines = file.readLines(Charsets.UTF_8)
+            val fetchedAt = lines.getOrNull(0)?.toLongOrNull() ?: return@runCatching null
+            SubtitleCacheMeta(
+                fetchedAtMs = fetchedAt,
+                etag = lines.getOrNull(1)?.takeIf { it.isNotBlank() },
+                lastModified = lines.getOrNull(2)?.takeIf { it.isNotBlank() }
+            )
+        }.getOrNull()
+    }
+
+    /** Writes (atomically) the validator/TTL metadata for a cache entry. */
+    fun writeSubtitleCacheMeta(
+        context: Context,
+        sourceKey: String,
+        extension: String,
+        meta: SubtitleCacheMeta
+    ): Boolean {
+        val target = subtitleCacheMetaFile(context, sourceKey, extension)
+        val text = buildString {
+            append(meta.fetchedAtMs).append('\n')
+            append(meta.etag.orEmpty().replace("\n", " ")).append('\n')
+            append(meta.lastModified.orEmpty().replace("\n", " "))
+        }
+        return writeFileAtomically(target, text.toByteArray(Charsets.UTF_8)) != null
+    }
 
     /**
-     * Prunes the subtitle cache to [SUBTITLE_MAX_FILES] files and
-     * [SUBTITLE_MAX_AGE_MS], and deletes the pre-hash `addon_sub_*` files an
-     * older build left in the cache root. Returns how many files went.
+     * True when the cached entry exists and is still inside its TTL. A
+     * pre-Batch-E file without metadata uses its own modification time as the
+     * fetch time; reads never refresh either clock.
+     */
+    fun isSubtitleCacheFresh(
+        context: Context,
+        sourceKey: String,
+        extension: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        val file = existingSubtitleFile(context, sourceKey, extension) ?: return false
+        val fileTime = file.lastModified()
+        val metaTime = readSubtitleCacheMeta(context, sourceKey, extension)?.fetchedAtMs
+        // Both clocks must be inside the TTL: touching a file alone (or a
+        // stale metadata sidecar alone) cannot keep an old entry alive.
+        val fetchedAt = if (metaTime != null) minOf(metaTime, fileTime) else fileTime
+        return nowMs - fetchedAt <= SUBTITLE_CACHE_TTL_MS
+    }
+
+    /** Removes one cached URL and its metadata so the next pick refetches it. */
+    fun invalidateSubtitleCache(context: Context, sourceKey: String, extension: String) {
+        runCatching { targetSubtitleFile(context, sourceKey, extension).delete() }
+        runCatching { subtitleCacheMetaFile(context, sourceKey, extension).delete() }
+    }
+
+    /**
+     * Writes [bytes] through a temp file and renames it into place, so a
+     * killed or over-cap download never leaves a servable partial file.
+     */
+    fun writeFileAtomically(target: File, bytes: ByteArray): File? {
+        target.parentFile?.mkdirs()
+        val tmp = File(target.parentFile, "${target.name}.tmp")
+        return try {
+            java.io.FileOutputStream(tmp).use { output ->
+                output.write(bytes)
+                output.flush()
+                runCatching { output.fd.sync() }
+            }
+            if (!tmp.renameTo(target)) {
+                target.delete()
+                if (!tmp.renameTo(target)) {
+                    tmp.delete()
+                    return null
+                }
+            }
+            target
+        } catch (e: Exception) {
+            runCatching { tmp.delete() }
+            null
+        }
+    }
+
+    /**
+     * Atomically stores one URL subtitle and enforces the cache budget.
+     * Returns the final file, or null when it could not be written.
+     */
+    fun writeSubtitleBytesAtomically(
+        context: Context,
+        sourceKey: String,
+        extension: String,
+        bytes: ByteArray
+    ): File? {
+        val target = targetSubtitleFile(context, sourceKey, extension)
+        val written = writeFileAtomically(target, bytes) ?: return null
+        enforceSubtitleByteBudget(context)
+        return written
+    }
+
+    /**
+     * Evicts the oldest subtitle cache entries until the stated byte budget
+     * ([SUBTITLE_MAX_BYTES]) is met. Returns how many files were removed.
+     */
+    fun enforceSubtitleByteBudget(context: Context): Int {
+        val dir = File(context.cacheDir, SUBTITLE_DIR)
+        if (!dir.isDirectory) return 0
+        val files = dir.listFiles()?.filter { it.isFile && isCacheContentFile(it) }.orEmpty()
+        if (files.isEmpty()) return 0
+        var total = files.sumOf { it.length() }
+        if (total <= SUBTITLE_MAX_BYTES) return 0
+        var removed = 0
+        val oldestFirst = files.sortedBy { it.lastModified() }
+        for (file in oldestFirst) {
+            if (total <= SUBTITLE_MAX_BYTES) break
+            val size = file.length()
+            if (file.delete()) {
+                removed++
+                total -= size
+                deleteMetaFor(file)
+            }
+        }
+        if (removed > 0) Log.i(TAG, "subtitle cache budget: removed $removed file(s)")
+        return removed
+    }
+
+    /**
+     * Prunes the subtitle cache to [SUBTITLE_MAX_FILES] files,
+     * [SUBTITLE_CACHE_TTL_MS] and [SUBTITLE_MAX_BYTES], and deletes the pre-hash
+     * `addon_sub_*` files an older build left in the cache root. Returns how
+     * many files went.
      */
     suspend fun sweepSubtitleCache(context: Context): Int = withContext(Dispatchers.IO) {
-        var removed = sweepDirectory(
-            dir = File(context.cacheDir, SUBTITLE_DIR),
-            maxAgeMs = SUBTITLE_MAX_AGE_MS,
-            maxFiles = SUBTITLE_MAX_FILES
-        )
+        val dir = File(context.cacheDir, SUBTITLE_DIR)
+        var removed = sweepSubtitleDirectory(dir)
+        removed += enforceSubtitleByteBudget(context)
 
         // One-off cleanup: those files are never written again (the addon
         // subtitle path now shares [SUBTITLE_DIR]), so every one of them is
@@ -139,6 +285,52 @@ internal object DiskSweep {
 
         if (removed > 0) Log.i(TAG, "subtitle cache: removed $removed file(s)")
         removed
+    }
+
+    private fun sweepSubtitleDirectory(dir: File): Int {
+        if (!dir.isDirectory) return 0
+        val files = dir.listFiles()?.filter { it.isFile }.orEmpty()
+        if (files.isEmpty()) return 0
+        val cutoff = System.currentTimeMillis() - SUBTITLE_CACHE_TTL_MS
+        var removed = 0
+        val content = ArrayList<File>()
+        for (file in files) {
+            when {
+                file.name.endsWith(".tmp") -> {
+                    // A killed download's temp file is never a cache entry; it
+                    // is only left behind once it is old enough not to be live.
+                    if (file.lastModified() < cutoff && file.delete()) removed++
+                }
+                file.name.endsWith(".meta") -> Unit
+                isCacheContentFile(file) -> {
+                    if (file.lastModified() < cutoff) {
+                        if (file.delete()) {
+                            removed++
+                            deleteMetaFor(file)
+                        }
+                    } else {
+                        content += file
+                    }
+                }
+            }
+        }
+        if (content.size > SUBTITLE_MAX_FILES) {
+            content.sortBy { it.lastModified() }
+            content.take(content.size - SUBTITLE_MAX_FILES).forEach { file ->
+                if (file.delete()) {
+                    removed++
+                    deleteMetaFor(file)
+                }
+            }
+        }
+        return removed
+    }
+
+    private fun isCacheContentFile(file: File): Boolean =
+        file.isFile && !file.name.endsWith(".meta") && !file.name.endsWith(".tmp")
+
+    private fun deleteMetaFor(file: File) {
+        runCatching { File(file.parentFile, "${file.name}.meta").delete() }
     }
 
     /** Deletes abandoned pending avatars. Returns how many files went. */

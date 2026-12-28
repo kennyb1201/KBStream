@@ -8,8 +8,10 @@ import android.util.TypedValue
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import com.kennyb1201.kbstream.data.player.AudioLanguageGuard
+import com.kennyb1201.kbstream.data.player.HearingPreferenceRules
 import com.kennyb1201.kbstream.data.player.LanguageMatch
 import com.kennyb1201.kbstream.data.player.StreamUserAgent
+import com.kennyb1201.kbstream.data.player.SystemCaptionRules
 import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
 import com.kennyb1201.kbstream.data.reporting.Redaction
 import com.kennyb1201.kbstream.data.settings.AppPreferences
@@ -126,7 +128,9 @@ class MpvPlayerView @JvmOverloads constructor(
         val position: Int? = null,
         val trackCount: Int? = null,
         /** True for a track mpv added from outside the file (sub-add/audio-add). */
-        val external: Boolean = false
+        val external: Boolean = false,
+        /** G2: mpv's track-list/N/forced flag, or a title heuristic fallback. */
+        val forced: Boolean = false
     ) {
         /**
          * The same four fields the main player's picker lists and stores
@@ -135,7 +139,8 @@ class MpvPlayerView @JvmOverloads constructor(
          */
         val label: String
             get() = listOfNotNull(
-                language?.uppercase()?.takeIf { it.isNotBlank() },
+                language?.takeIf { LanguageMatch.canonical(it) != null }
+                    ?.uppercase()?.takeIf { it.isNotBlank() },
                 // E6: an audio track's own title names its role ("Commentary",
                 // "Audio Description") so two same-language same-layout tracks
                 // differ. Subtitle rows add their kind separately below, so
@@ -171,9 +176,17 @@ class MpvPlayerView @JvmOverloads constructor(
          * the other engine and why a twin of the same codec and layout resolved
          * to whichever one came first (see the spec's "reported" case).
          *
-         * Subtitles stay three fields: nothing in the field report indicts
-         * them, and the resolver accepts three-field input everywhere.
+         * Subtitles carry a fourth field, the KIND token ([subtitleKindKey]):
+         * two same-language tracks (an SDH track and its regular twin) must
+         * not collapse onto one signature, or the next episode reverts to
+         * whichever comes first. The first three fields stay the shared
+         * `language|codec|0` shape.
          */
+        val subtitleKindKey: String
+            get() = SubtitleKindRules.of(title)
+                .joinToString("+") { it.lowercase() }
+                .ifBlank { "regular" }
+
         val signature: String
             get() = if (type == "audio") {
                 PlayerTrackBridge.signatureOf(
@@ -184,11 +197,13 @@ class MpvPlayerView @JvmOverloads constructor(
                     trackCount = trackCount
                 )
             } else {
+                // Subtitles carry their kind as a fourth field. The first three
+                // fields stay the shared language|codec|0 shape.
                 PlayerTrackBridge.signatureOf(
                     language = language,
                     codecs = codec,
                     channelCount = channels ?: 0
-                )
+                ) + "|" + subtitleKindKey
             }
     }
 
@@ -1073,8 +1088,11 @@ class MpvPlayerView @JvmOverloads constructor(
             runCatching { MpvBackend.setPropertyString("aid", "auto") }
             return true
         }
-        val tracks = audioTracks()
-        val traceTracks = tracks.joinToString(",") { t ->
+        val allTracks = audioTracks()
+        // G4: only main audio can auto-arm; commentary and AD tracks are never
+        // chosen by the language/fallback pass.
+        val tracks = allTracks.filter { SystemCaptionRules.isMainAudioLabel(it.title) }
+        val traceTracks = allTracks.joinToString(",") { t ->
             val lang = LanguageMatch.canonical(t.language) ?: "untagged"
             "$lang|${t.codec ?: "unknown"}|${t.channels ?: 0}"
         }
@@ -1086,7 +1104,7 @@ class MpvPlayerView @JvmOverloads constructor(
                 AudioLanguageGuard.tracksTrace(
                     tracks = traceTracks,
                     chosen = LanguageMatch.canonical(match.language) ?: language,
-                    seat = tracks.indexOf(match),
+                    seat = allTracks.indexOf(match),
                     reason = "language-tier",
                     stored = storedForTrace
                 )
@@ -1095,12 +1113,13 @@ class MpvPlayerView @JvmOverloads constructor(
         }
         val fallback = LanguageMatch.fallbackTrackIndex(tracks.map { it.language }, language)
         if (fallback == null) {
-            // Every track names a language, so nothing is knowable and mpv's
-            // own choice is as good as any.
+            // Every main track names a language, so nothing is knowable and
+            // mpv's own choice is as good as any. (Commentary/AD-only files
+            // land here too: nothing auto-arms.)
             Log.i(
                 TAG,
                 "no '$language' audio track in [" +
-                    tracks.joinToString(", ") { it.language ?: "untagged" } +
+                    allTracks.joinToString(", ") { it.language ?: "untagged" } +
                     "]; keeping mpv's choice"
             )
             return false
@@ -1116,7 +1135,7 @@ class MpvPlayerView @JvmOverloads constructor(
             AudioLanguageGuard.tracksTrace(
                 tracks = traceTracks,
                 chosen = LanguageMatch.canonical(chosen.language) ?: "untagged",
-                seat = fallback,
+                seat = allTracks.indexOf(chosen),
                 reason = "avoid-known-wrong",
                 stored = storedForTrace
             )
@@ -1149,14 +1168,21 @@ class MpvPlayerView @JvmOverloads constructor(
         val matches = subtitleTracks().filter { LanguageMatch.matches(language, it.language) }
         // No tagged match: an UNTAGGED track is the common case in rips, and it
         // is the viewer's own language far more often than not - so it is tried
-        // before giving up, ranked SDH then regular exactly as the language
+        // before giving up, ranked by the shared table exactly as the language
         // bucket is. This is step 3 of the other engine's rule
         // ([SubtitleTrackRules.choose]): without it a rip whose subs carry no
         // language tag played with subtitles on ExoPlayer and with none here,
         // silently - the strict language filter matched nothing and subtitles
-        // were simply switched off.
+        // were simply switched off. G1: a foreign-only file reaches neither list
+        // and turns subtitles off, matching Exo/bridge.
         val untagged = subtitleTracks().filter { LanguageMatch.canonical(it.language) == null }
-        val match = rankedSubtitleMatch(matches) ?: rankedSubtitleMatch(untagged)
+        // rankedSubtitleMatch(matches) / untagged now go through one table so
+        // a preferred forced track cannot beat an untagged honest one (G5).
+        val match = rankedSubtitleMatch(
+            matches + untagged,
+            language,
+            AppPreferences.getHearingPreference(context)
+        )
         if (match == null) {
             // Nothing to show and nothing untagged to fall back on: turning
             // subtitles off here is the same "a preference must never silently
@@ -1244,7 +1270,8 @@ class MpvPlayerView @JvmOverloads constructor(
             PlayerTrackBridge.TrackIdentity(
                 language = track.language,
                 codecs = track.codec.orEmpty().lowercase(),
-                channels = track.channels ?: 0
+                channels = track.channels ?: 0,
+                forced = track.forced
             )
         }
         val position = PlayerTrackBridge.resolveSignature(signature, identities)
@@ -1289,10 +1316,11 @@ class MpvPlayerView @JvmOverloads constructor(
         if (!initialized || signature.isBlank()) return false
         val tracks = subtitleTracks()
         val language = signature.split('|').getOrNull(0).orEmpty()
+        val storedKind = signature.split('|').getOrNull(3)?.takeIf { it.isNotBlank() }
+        val sameLanguage = tracks.filter { LanguageMatch.matches(language, it.language) }
         val match = tracks.firstOrNull { it.signature == signature }
-            ?: rankedSubtitleMatch(
-                tracks.filter { LanguageMatch.matches(language, it.language) }
-            )
+            ?: storedKind?.let { kind -> sameLanguage.firstOrNull { it.subtitleKindKey == kind } }
+            ?: rankedSubtitleMatch(sameLanguage, AppPreferences.getHearingPreference(context))
             ?: return false
         runCatching { MpvBackend.setPropertyInt("sid", match.id) }
         return true
@@ -1540,52 +1568,92 @@ class MpvPlayerView @JvmOverloads constructor(
      * [applyOptions]), and nothing here picks an ASS option - mpv does not let
      * `sub-font-size` restyle a script's own typesetting.
      */
-    fun applySubtitleAppearance(size: Int, background: Int, position: Int) {
+    fun applySubtitleAppearance(
+        size: Int,
+        background: Int,
+        position: Int,
+        color: Int = SubtitleOverlayStyle.COLOR_WHITE,
+        edge: Int = SubtitleOverlayStyle.EDGE_SHADOW,
+        opacity: Int = 100,
+        typeface: Int = 0
+    ) {
         // The size is COMPUTED, not a fixed table: mpv draws its own cues at a
         // scale sized against the WINDOW it renders into (720-reference), while
-        // the main player paints text cues at 11 / 14 / 18sp against the
+        // the main player paints text cues at 11 / 14 / 18 / 22sp against the
         // display's density, so the same setting came out a different size here
         // - and a different one again per video resolution. Remembered so a
         // surface size that arrives later can re-apply this index (see
         // applySubtitleFontSize).
         subtitleSize = size
         applySubtitleFontSize()
-        // The three fills are the main player's three, to the byte
-        // (NativePlayerActivity.renderText paints 0x80000000, 0xE5000000 and
-        // 0xB3000000): the same subtitle in the same app cannot come out 90%
-        // black in one engine and opaque in the other, and "Text" is a 70%
-        // plate rather than the outlined-text look it used to be - the outline
-        // is a DVD-era look the app never uses anywhere else.
-        when (background) {
-            // Semi and Solid are a fill behind the text, with no outline.
-            1 -> {
-                styleOption("sub-back-color", "#80000000")
-                styleOption("sub-border-size", "0")
+        // Colour, edge and opacity are shared with Exo's text renderer.
+        styleOption("sub-color", SubtitleOverlayStyle.argbHex(color, opacity))
+        styleOption("sub-border-color", "#FF000000")
+        when (edge) {
+            SubtitleOverlayStyle.EDGE_OUTLINE -> {
+                styleOption("sub-border-size", "3")
+                styleOption("sub-shadow-offset", "0")
             }
-            2 -> {
-                styleOption("sub-back-color", "#E5000000")
+            SubtitleOverlayStyle.EDGE_SHADOW -> {
                 styleOption("sub-border-size", "0")
+                styleOption("sub-shadow-offset", "3")
             }
-            // Text: the tight glyph-hugging plate, not an outline.
-            3 -> {
-                styleOption("sub-back-color", "#B3000000")
-                styleOption("sub-border-size", "0")
-            }
-            // None: no fill and no outline, just the shadow mpv already draws.
             else -> {
-                styleOption("sub-back-color", "#00000000")
                 styleOption("sub-border-size", "0")
+                styleOption("sub-shadow-offset", "0")
             }
         }
-        // 100 is mpv's bottom; the app's low / mid / high are those bands.
+        when (typeface) {
+            1 -> styleOption("sub-font", "serif")
+            2 -> styleOption("sub-font", "monospace")
+            else -> styleOption("sub-font", "sans-serif")
+        }
+        // The three fills are the main player's three, to the byte
+        // (NativePlayerActivity.renderText paints 0x80000000, 0xE5000000 and
+        // 0xB3000000): None now keeps the viewer's outline/shadow instead of
+        // zeroing it into a washed-out line on a bright scene.
+        when (background) {
+            1 -> styleOption("sub-back-color", "#80000000")
+            2 -> styleOption("sub-back-color", "#E5000000")
+            3 -> styleOption("sub-back-color", "#B3000000")
+            else -> {
+                // None keeps an outline/shadow so white text never washes out
+                // on a bright scene instead of zeroing both.
+                styleOption("sub-back-color", "#00000000")
+                styleOption(
+                    "sub-border-size",
+                    if (edge == SubtitleOverlayStyle.EDGE_OUTLINE) "3" else "2"
+                )
+            }
+        }
+        // MPV bitmap scale (Batch I1): the old fence forbade sub-scale so PGS
+        // ignored the size setting. Apply it to bitmap tracks only; text is
+        // already sized by sub-font-size and must not be doubled.
+        val bitmapSelected = subtitleTracks().firstOrNull { it.selected }
+            ?.let { track -> isBitmapCodec(track) } == true
         styleOption(
-            "sub-pos",
-            when (position) {
-                1 -> "72"
-                2 -> "50"
-                else -> "100"
+            "sub-scale",
+            if (bitmapSelected) {
+                SubtitleOverlayStyle.mpvBitmapScaleForSize(size).toString()
+            } else {
+                "1"
             }
         )
+        // Position bands use the Exo heights, so Mid/High land in the same
+        // band on both engines instead of sitting far higher here.
+        styleOption(
+            "sub-pos",
+            SubtitleOverlayStyle.mpvSubPosForPosition(position).toString()
+        )
+    }
+
+    /**
+     * Batch I2: dims text/ASS subtitles under the same HDR overlay setting,
+     * off by default. mpv's sub-opacity is a percentage; 100 is unchanged.
+     */
+    fun setSubtitleHdrDim(dimmed: Boolean) {
+        val opacity = (PlayerHdrDim.subtitleAlpha(dimmed) * 100f).toInt().coerceIn(0, 100)
+        styleOption("sub-opacity", opacity.toString())
     }
 
     /**
@@ -1936,7 +2004,11 @@ class MpvPlayerView @JvmOverloads constructor(
         applySubtitleAppearance(
             size = AppPreferences.getDefaultSubtitleSize(context),
             background = AppPreferences.getDefaultSubtitleBackground(context),
-            position = AppPreferences.getDefaultSubtitlePosition(context)
+            position = AppPreferences.getDefaultSubtitlePosition(context),
+            color = AppPreferences.getDefaultSubtitleColor(context),
+            edge = AppPreferences.getDefaultSubtitleEdge(context),
+            opacity = AppPreferences.getDefaultSubtitleOpacity(context),
+            typeface = AppPreferences.getDefaultSubtitleTypeface(context)
         )
 
         // Clean SDH: mpv's own equivalent of the main player's caption filter,
@@ -1952,17 +2024,12 @@ class MpvPlayerView @JvmOverloads constructor(
             runCatching { MpvBackend.setOptionString("sub-filter-sdh", "yes") }
         }
 
-        // ASS/SSA tracks render exactly as the fansub authored them — karaoke,
-        // signs, positioning, fonts. This pins the guarantee the app already
-        // documents rather than relying on KBStream happening to set no
-        // --sub-ass-* option: `scale` (mpv's default) would silently restyle an
-        // ASS track the moment any future --sub-ass-* option is added, whereas
-        // `no` means "as specified by the subtitle scripts, without overrides"
-        // — the definition of libass-perfect. The appearance controls above are
-        // --sub-* (not --sub-ass-*) options, so they never reached ASS tracks
-        // anyway: nothing a viewer sees changes for ASS, and text (SRT/VTT)
-        // subtitles keep full appearance control.
-        MpvBackend.setOptionString("sub-ass-override", "no")
+        // Batch I1: viewer style controls reach ASS/SSA too. `force` lets the
+        // shared --sub-* size/position/colour/edge options apply to ASS script
+        // styles (the old authored-exact `no` fence is revisited), and Exo's
+        // libass overlay rewrites the same style lines through
+        // AssSubtitleSource.applyViewerStyle so both engines answer one rule.
+        MpvBackend.setOptionString("sub-ass-override", "force")
         // Complex text shaping (HarfBuzz) for Arabic, Indic, and other complex
         // scripts — the default when libass is built with HarfBuzz, pinned so a
         // build without it fails loudly at the option check instead of silently
@@ -2792,7 +2859,8 @@ class MpvPlayerView @JvmOverloads constructor(
                 codec = getPropertyStringOrNull("track-list/$index/codec"),
                 channels = getPropertyIntOrNull("track-list/$index/audio-channels"),
                 selected = getPropertyBooleanOrNull("track-list/$index/selected") == true,
-                external = getPropertyBooleanOrNull("track-list/$index/external") == true
+                external = getPropertyBooleanOrNull("track-list/$index/external") == true,
+                forced = getPropertyBooleanOrNull("track-list/$index/forced") == true
             )
         }
         // Audio rows carry their seat and the file's audio count, which is the
@@ -2939,6 +3007,10 @@ class MpvPlayerView @JvmOverloads constructor(
         fun isSdhTitle(track: Track): Boolean =
             SubtitleKindRules.of(track.title).contains(SubtitleKindRules.SDH)
 
+        /** G2: forced evidence is the container flag OR the title heuristics. */
+        fun isForcedTrack(track: Track): Boolean =
+            track.forced || SubtitleKindRules.of(track.title).contains(SubtitleKindRules.FORCED)
+
         /**
          * A full, non-forced translation: its title names neither SDH, the
          * forced / signs kind, a commentary, nor a machine translation. An
@@ -2954,10 +3026,12 @@ class MpvPlayerView @JvmOverloads constructor(
          */
         fun isRegularTitle(track: Track): Boolean {
             val kinds = SubtitleKindRules.of(track.title)
-            return !kinds.contains(SubtitleKindRules.SDH) &&
+            return !track.forced &&
+                !kinds.contains(SubtitleKindRules.SDH) &&
                 !kinds.contains(SubtitleKindRules.FORCED) &&
                 !kinds.contains(SubtitleKindRules.COMMENTARY) &&
-                !kinds.contains(SubtitleKindRules.MT)
+                !kinds.contains(SubtitleKindRules.MT) &&
+                !kinds.contains(SubtitleKindRules.AI)
         }
 
         /**
@@ -3008,11 +3082,28 @@ class MpvPlayerView @JvmOverloads constructor(
          * with no kind evidence at all still keeps first-wins.
          */
         fun rankedSubtitleMatch(matches: List<Track>): Track? =
-            matches.firstOrNull { isSdhTitle(it) && !isBitmapCodec(it) }
-                ?: matches.firstOrNull { isRegularTitle(it) && !isBitmapCodec(it) }
-                ?: matches.firstOrNull { isSdhTitle(it) && isBitmapCodec(it) }
-                ?: matches.firstOrNull { isRegularTitle(it) && isBitmapCodec(it) }
-                ?: matches.firstOrNull()
+            rankedSubtitleMatch(matches, HearingPreferenceRules.DEFAULT)
+
+        /** G3: same table under an explicit hearing-impaired preference. */
+        fun rankedSubtitleMatch(matches: List<Track>, hearingPreference: String): Track? =
+            rankedSubtitleMatch(matches, "", hearingPreference)
+
+        /** Full parity table: eligible tracks from one preferred/untagged bucket. */
+        fun rankedSubtitleMatch(
+            matches: List<Track>,
+            preferredLanguage: String,
+            hearingPreference: String
+        ): Track? = matches.withIndex().mapNotNull { (index, track) ->
+            val key = SubtitleRankingTable.rankKey(
+                language = track.language,
+                preferredLanguage = preferredLanguage,
+                forced = track.forced,
+                kinds = SubtitleKindRules.of(track.title).toSet(),
+                bitmap = isBitmapCodec(track),
+                preference = hearingPreference
+            ) ?: return@mapNotNull null
+            Triple(key, index, track)
+        }.minWithOrNull(compareBy({ it.first }, { it.second }))?.third
 
         /**
          * The MPV library this build links, for the once-per-session start

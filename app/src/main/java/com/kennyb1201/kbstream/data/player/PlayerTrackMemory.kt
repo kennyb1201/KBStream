@@ -57,13 +57,21 @@ internal object PlayerTrackMemory {
         parentId: String?,
         mediaId: String?,
         season: Int?,
-        episode: Int?
+        episode: Int?,
+        /**
+         * A series must never fall back to a show-only key: a sidecar belongs
+         * to one episode. When its numbering is unreadable, the per-video
+         * media id is the key instead of the whole show.
+         */
+        isSeries: Boolean = false
     ): String? {
         val show = parentId?.takeIf { it.isNotBlank() }
         if (show != null) {
             val s = season?.takeIf { it >= 0 }
             val e = episode?.takeIf { it >= 0 }
-            return if (s != null && e != null) "$show|s$s|e$e" else show
+            if (s != null && e != null) return "$show|s$s|e$e"
+            if (isSeries) return mediaId?.takeIf { it.isNotBlank() }
+            return show
         }
         return mediaId?.takeIf { it.isNotBlank() }
     }

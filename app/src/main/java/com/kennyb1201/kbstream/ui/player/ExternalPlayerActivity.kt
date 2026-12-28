@@ -23,6 +23,7 @@ import coil3.load
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.addon.AddonManager
 import com.kennyb1201.kbstream.data.addon.AddonRepository
+import com.kennyb1201.kbstream.data.addon.AddonUrlPolicy
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.download.DownloadsManager
 import com.kennyb1201.kbstream.data.addon.SubtitleEntry
@@ -42,6 +43,7 @@ import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
 import com.kennyb1201.kbstream.data.player.LanguageMatch
 import com.kennyb1201.kbstream.data.player.ExternalPlayer
 import com.kennyb1201.kbstream.data.player.PlayedLinkCache
+import com.kennyb1201.kbstream.data.player.PlayerPanelData
 import com.kennyb1201.kbstream.data.player.PlayerTitlePrefs
 import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
 import com.kennyb1201.kbstream.data.runCatchingCancellable
@@ -142,6 +144,8 @@ class ExternalPlayerActivity : ComponentActivity() {
     private var sourceOrigin = com.kennyb1201.kbstream.data.player.AudioLanguageGuard.MANUAL
     private var parentId = ""
     private var parentType = ""
+    private var panelData: PlayerPanelData = PlayerPanelData()
+    private var currentSourceLabel: String? = null
 
     /**
      * The profile this playback session belongs to, pinned at launch and
@@ -660,6 +664,7 @@ class ExternalPlayerActivity : ComponentActivity() {
         )
         parentId = intent.getStringExtra("parent_id").orEmpty()
         parentType = intent.getStringExtra("parent_type").orEmpty()
+        panelData = PlayerPanelData.parse(intent.playerPayload(this, "panel_json")) ?: PlayerPanelData()
         sessionProfileId = PlaybackHistoryWriter.sessionProfileId(this, intent)
         season = intent.getIntExtra("season", -1).takeIf { it >= 0 }
         // A launch carrying 0 as its episode is carrying "no episode": see
@@ -706,6 +711,7 @@ class ExternalPlayerActivity : ComponentActivity() {
         sourceAddons = addonsFor(sources)
         val playingIndex = sources.indexOfFirst { it.url == currentUrl }
         currentBingeGroup = sources.getOrNull(playingIndex)?.bingeGroup
+        currentSourceLabel = sources.getOrNull(playingIndex)?.sourceLabel()
         currentAddonName = sourceAddons.getOrNull(playingIndex)?.takeIf { it.isNotBlank() }
         randomEpisodes = intent.getBooleanExtra("random_episodes", false)
     }
@@ -1144,11 +1150,21 @@ class ExternalPlayerActivity : ComponentActivity() {
         // OpenSubtitles leg while another same-language offer was available.
         var reason = "no-offer"
         val offers = addonHandoffOffers()
-        val candidates = AutoSubtitleRules.rankAddonOffers(offers, preferred)
+        val hearingPreference = AppPreferences.getHearingPreference(this)
+        val candidates = if (hearingPreference == "prefer_regular") {
+            AutoSubtitleRules.rankAddonOffers(offers, preferred)
+        } else {
+            AutoSubtitleRules.rankAddonOffers(offers, preferred, hearingPreference)
+        }
         if (offers.isNotEmpty() && candidates.isEmpty()) {
             reason = "no-language-match"
         }
         for (offer in candidates) {
+            // E6: a cleartext/LAN/private offer is never silently eager-fetched.
+            if (AddonUrlPolicy.requiresWarning(offer.url)) {
+                reason = "insecure-offer"
+                continue
+            }
             val file = downloadAddonSubtitle(offer.url)
             if (file != null) {
                 return HandoffSubtitle.Resolved(
@@ -1174,15 +1190,25 @@ class ExternalPlayerActivity : ComponentActivity() {
      * the global Language setting as stored.
      */
     private fun preferredSubtitleLanguage(): String =
-        LanguageMatch.canonical(
-            PlayerTitlePrefs.get(this, PlayerTitlePrefs.titleKeyFor(parentId, historyId))
-                ?.subtitleLang
-        ).orEmpty()
-            .ifBlank { AppPreferences.getPreferredSubtitleLanguage(this) }
+        run {
+            val legacyKey = PlayerTitlePrefs.titleKeyFor(parentId, historyId)
+            val typedKey = PlayerTitlePrefs.titleKeyFor(parentId, historyId, parentType)
+            PlayerTitlePrefs.migrateLegacyTitleKey(this, legacyKey, typedKey)
+            LanguageMatch.canonical(
+                PlayerTitlePrefs.get(this, typedKey)?.subtitleLang
+            ).orEmpty()
+                .ifBlank { AppPreferences.getPreferredSubtitleLanguage(this) }
+        }
 
     /** This session's addon subtitle offers, or none when nothing answers. */
     private suspend fun addonHandoffOffers(): List<SubtitleEntry> {
         if (isLiveChannel) return emptyList()
+        // E6: subtitle mode OFF issues zero subtitle-addon requests.
+        if (SubtitleModeRules.normalized(AppPreferences.getSubtitleMode(this)) ==
+            SubtitleModeRules.OFF
+        ) {
+            return emptyList()
+        }
         val contentType = if (parentType == "series") "series" else "movie"
         val videoId =
             addonSubtitleVideoId(
@@ -1193,13 +1219,16 @@ class ExternalPlayerActivity : ComponentActivity() {
                 season = season,
                 episode = episode
             ) ?: return emptyList()
+        val preferredForOrder = preferredSubtitleLanguage()
         return runCatchingCancellable {
             withContext(Dispatchers.IO) {
                 AddonSubtitleSource.discover(
                     videoId = videoId,
                     contentType = contentType,
                     addonManager = addonManager,
-                    repository = addonRepository
+                    repository = addonRepository,
+                    context = this@ExternalPlayerActivity,
+                    preferredLanguage = preferredForOrder
                 )
             }
         }.getOrElse { emptyList() }
@@ -1237,8 +1266,16 @@ class ExternalPlayerActivity : ComponentActivity() {
         }
         val queryTitle = itemName
         if (queryTitle.isBlank()) return HandoffSubtitle.None(fallbackReason)
+        val searchIdentity = subtitleSearchIdentity(
+            title = queryTitle,
+            season = season,
+            episode = episode,
+            parentId = parentId,
+            parentType = parentType,
+            panel = panelData
+        )
 
-        SubtitlePrefetch.get(this, queryTitle, season, episode, preferred)?.let { hit ->
+        SubtitlePrefetch.get(this, searchIdentity, preferred)?.let { hit ->
             return HandoffSubtitle.Resolved(
                 uri = hit.uri,
                 language = preferred,
@@ -1248,21 +1285,39 @@ class ExternalPlayerActivity : ComponentActivity() {
             )
         }
 
-        val results =
+        val outcome =
             runCatchingCancellable {
                 SubtitleSearchHelper.search(
                     this@ExternalPlayerActivity,
-                    title = queryTitle,
-                    season = season,
-                    episode = episode,
-                    languageHint = preferred
+                    searchIdentity,
+                    preferred,
+                    withOutcome = true
                 )
-            }.getOrElse { emptyList() }
+            }.getOrElse {
+                SubtitleSearchOutcome.Failed(
+                    SubtitleSearchFailureKind.SERVER,
+                    "could not reach OpenSubtitles"
+                )
+            }
+        val results = when (outcome) {
+            is SubtitleSearchOutcome.Results -> outcome.results
+            SubtitleSearchOutcome.Empty -> return HandoffSubtitle.None(fallbackReason)
+            is SubtitleSearchOutcome.Failed -> return HandoffSubtitle.None(
+                when (outcome.kind) {
+                    SubtitleSearchFailureKind.API_KEY -> "search-api-key"
+                    SubtitleSearchFailureKind.QUOTA -> "search-quota"
+                    SubtitleSearchFailureKind.SERVER -> "search-server"
+                }
+            )
+        }
         val pick =
-            AutoSubtitleRules.pick(results, preferred)
-                ?: return HandoffSubtitle.None(
-                    if (results.isEmpty()) fallbackReason else "no-language-match"
-                )
+            AutoSubtitleRules.pick(
+                results,
+                preferred,
+                expectedRelease = currentSourceLabel,
+                hearingPreference = AppPreferences.getHearingPreference(this)
+            )
+                ?: return HandoffSubtitle.None("no-language-match")
 
         val download = SubtitleSearchHelper.download(this, pick)
         if (download !is SubtitleDownload.Ready) return HandoffSubtitle.None("download-failed")

@@ -110,7 +110,9 @@ class SubtitleBitmapLastResortTest {
             ),
             "en"
         )
-        assertEquals(SubtitleTrackRules.Choice.Show(0), choice)
+        // G3: default prefer regular picks the regular track even when both
+        // shares the indistinguishable cues mime.
+        assertEquals(SubtitleTrackRules.Choice.Show(1), choice)
     }
 
     // ── (b) preferred SDH bitmap + preferred SDH text → SDH text ────────────
@@ -193,12 +195,9 @@ class SubtitleBitmapLastResortTest {
     }
 
     @Test
-    fun `a forced text track in another language still loses to an honest bitmap`() {
-        // The recorded product call: forced stays demoted as a block, below
-        // bitmap, because the flag is distrusted and a full bitmap track beats
-        // a signs-only one for a viewer with subtitles on.
+    fun `foreign tracks never auto-attach, even an honest bitmap (G1)`() {
         assertEquals(
-            SubtitleTrackRules.Choice.Show(1),
+            SubtitleTrackRules.Choice.Off,
             SubtitleTrackRules.choose(
                 listOf(srt("fr", forced = true), pgs("de", title = "German SDH")),
                 "en"

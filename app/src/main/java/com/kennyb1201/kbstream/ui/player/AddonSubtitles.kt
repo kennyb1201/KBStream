@@ -6,24 +6,32 @@ import android.os.SystemClock
 import com.kennyb1201.kbstream.data.cache.DiskSweep
 import android.util.AttributeSet
 import android.util.Log
+import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.ui.PlayerView
 import com.kennyb1201.kbstream.data.addon.AddonManager
 import com.kennyb1201.kbstream.data.addon.AddonRepository
+import com.kennyb1201.kbstream.data.addon.AddonUrlPolicy
 import com.kennyb1201.kbstream.data.addon.SubtitleEntry
+import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.data.player.LanguageMatch
 import com.kennyb1201.kbstream.data.player.fileEpisodeStreamId
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
 import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
 import com.kennyb1201.kbstream.data.reporting.Redaction
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
@@ -35,12 +43,14 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
+import retrofit2.HttpException
 
 /**
  * PlayerView that wires KBStream's addon subtitle support (Stremio
@@ -180,12 +190,100 @@ class AddonSubtitleController(
     private var fetchJob: Job? = null
     private var offers: List<SubtitleEntry> = emptyList()
     private var fetchedForVideoId: String? = null
+    private var discoveryFailures: List<AddonDiscoveryFailure> = emptyList()
+    private var discoveryResult: AddonDiscoveryResult = AddonDiscoveryResult()
+
+    /** Completes once discovery has resolved (offers or honest none). */
+    private var discoveryCompleted: CompletableDeferred<Unit>? = null
     /** Catch-up sessions carry a channel parent route but are VOD (Batch B). */
     private var catchUpSession = false
     private var pendingAttachTo: Player? = null
 
     /** Player the sidecar tracks were last attached to (idempotency). */
     private var attachedPlayer: Player? = null
+
+    /**
+     * E3: remote-attach tracks are fetched by Media3 on selection, so the
+     * selection itself goes through this validation gate. A URL is downloaded
+     * once through [AddonSubtitleSource.download] (same cap/atomic/HTML/zip
+     * validation as every other addon path); a refusal disables the track and
+     * tells the UI instead of drawing nothing.
+     */
+    private var validationPlayer: Player? = null
+    private val validatedAddonUrls = ConcurrentHashMap.newKeySet<String>()
+    private val rejectedAddonUrls = ConcurrentHashMap.newKeySet<String>()
+
+    /** Called on the main thread when an attached addon subtitle is refused. */
+    var onSubtitleRejected: (() -> Unit)? = null
+
+    /**
+     * F2: called on the main thread when discovery resolves, with the per-addon
+     * failures preserved so the picker can note a partial/all failure instead
+     * of hiding it behind the successful offers.
+     */
+    var onDiscoveryResult: ((AddonDiscoveryResult) -> Unit)? = null
+
+    private val validationListener = object : Player.Listener {
+        override fun onTracksChanged(tracks: Tracks) {
+            val player = validationPlayer ?: return
+            val selectedUrls = mutableListOf<String>()
+            for (group in tracks.groups) {
+                if (group.type != C.TRACK_TYPE_TEXT || !group.isSelected) continue
+                for (i in 0 until group.length) {
+                    if (!group.isTrackSelected(i)) continue
+                    val url = AddonAssTracks.urlFromAnyConfigId(group.getTrackFormat(i).id)
+                    if (url != null) selectedUrls += url
+                }
+            }
+            if (selectedUrls.isEmpty()) return
+            for (url in selectedUrls) {
+                if (!url.startsWith("http://", ignoreCase = true) &&
+                    !url.startsWith("https://", ignoreCase = true)
+                ) {
+                    continue
+                }
+                if (url in validatedAddonUrls) continue
+                if (url in rejectedAddonUrls) {
+                    rejectSelectedTrack(player, url)
+                    continue
+                }
+                activeScope().launch(Dispatchers.IO) {
+                    val resolved = AddonSubtitleSource.download(appContext, url)
+                    withContext(Dispatchers.Main) {
+                        if (resolved == null) {
+                            rejectedAddonUrls += url
+                            rejectSelectedTrack(player, url)
+                        } else {
+                            validatedAddonUrls += url
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun rejectSelectedTrack(player: Player, url: String) {
+        val stillSelected = player.currentTracks.groups.any { group ->
+            group.type == C.TRACK_TYPE_TEXT && group.isSelected &&
+                (0 until group.length).any { i ->
+                    group.isTrackSelected(i) &&
+                        AddonAssTracks.urlFromAnyConfigId(group.getTrackFormat(i).id) == url
+                }
+        }
+        if (!stillSelected) return
+        player.trackSelectionParameters = player.trackSelectionParameters
+            .buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            .build()
+        onSubtitleRejected?.invoke()
+    }
+
+    private fun ensureValidationListener(player: Player) {
+        if (validationPlayer === player) return
+        validationPlayer?.removeListener(validationListener)
+        validationPlayer = player
+        player.addListener(validationListener)
+    }
 
     /**
      * The language the player will arm by itself: the session's remembered or
@@ -238,6 +336,18 @@ class AddonSubtitleController(
         this.preferredLanguage = preferredLanguage
         this.catchUpSession = catchUp
         initialItemNoted = false
+        discoveryCompleted?.complete(Unit)
+        discoveryCompleted = CompletableDeferred()
+        discoveryFailures = emptyList()
+        discoveryResult = AddonDiscoveryResult()
+        // E6: subtitle mode OFF issues zero subtitle-addon requests - not even
+        // the discovery call that would announce videoId to every addon.
+        if (SubtitleModeRules.normalized(AppPreferences.getSubtitleMode(appContext)) ==
+            SubtitleModeRules.OFF
+        ) {
+            finishDiscovery()
+            return
+        }
         view.onPlayerAttached = { player ->
             onPlayerAttached(player)
         }
@@ -267,6 +377,7 @@ class AddonSubtitleController(
                     episode = episode,
                     rootId = root
                 )?.let { fetchIfNeeded(it, parentType, catchUpSession) }
+                    ?: finishDiscovery()
             }
             return
         }
@@ -278,7 +389,10 @@ class AddonSubtitleController(
             sessionStreamId = episodeStreamId,
             season = season,
             episode = episode
-        ) ?: return
+        ) ?: run {
+            finishDiscovery()
+            return
+        }
 
         fetchIfNeeded(videoId, parentType, catchUpSession)
     }
@@ -288,11 +402,39 @@ class AddonSubtitleController(
         fetchJob?.cancel()
         fetchJob = null
         pendingAttachTo = null
+        validationPlayer?.removeListener(validationListener)
+        validationPlayer = null
+        discoveryCompleted?.complete(Unit)
+        discoveryCompleted = null
         // Drop the per-video memo too: with the scope cancelled nothing could
         // have completed, and leaving it set is what made the next bind skip
         // discovery entirely. The next bind/fetch re-runs it once.
         fetchedForVideoId = null
+        discoveryFailures = emptyList()
+        discoveryResult = AddonDiscoveryResult()
         scope.cancel()
+    }
+
+    /**
+     * Waits for the current discovery to resolve and returns what it found.
+     * Callers bound this wait with [AddonSubtitleSource.DISCOVERY_WAIT_BOUND_MS].
+     */
+    suspend fun awaitDiscovery(): List<SubtitleEntry> {
+        discoveryCompleted?.await()
+        return offers
+    }
+
+    /** Offers discovered so far, without waiting. */
+    fun currentOffers(): List<SubtitleEntry> = offers
+
+    /** F2: per-addon failures from the latest discovery, for the picker note. */
+    fun currentDiscoveryFailures(): List<AddonDiscoveryFailure> = discoveryFailures
+
+    /** F2: the full latest discovery result (offers plus failures). */
+    fun currentDiscoveryResult(): AddonDiscoveryResult = discoveryResult
+
+    private fun finishDiscovery() {
+        discoveryCompleted?.complete(Unit)
     }
 
     /**
@@ -355,6 +497,8 @@ class AddonSubtitleController(
     }
 
     private fun onPlayerAttached(player: Player) {
+        ensureValidationListener(player)
+        validationListener.onTracksChanged(player.currentTracks)
         if (offers.isEmpty()) {
             // Fetch still in flight (or nothing found): remember the player
             // so tracks attach the moment results arrive.
@@ -366,23 +510,42 @@ class AddonSubtitleController(
 
     private fun fetchIfNeeded(videoId: String, parentType: String, catchUp: Boolean) {
         if (fetchJob?.isActive == true) return
-        if (fetchedForVideoId == videoId) return
+        if (fetchedForVideoId == videoId) {
+            finishDiscovery()
+            return
+        }
         fetchedForVideoId = videoId
 
         // Live channels have no Stremio video id; catch-up is VOD (Batch B).
-        if (PlaybackContentKind.isLive(parentType, catchUp)) return
+        if (PlaybackContentKind.isLive(parentType, catchUp)) {
+            finishDiscovery()
+            return
+        }
+        // E6: never announce videoId to subtitle addons while subtitles are off.
+        if (SubtitleModeRules.normalized(AppPreferences.getSubtitleMode(appContext)) ==
+            SubtitleModeRules.OFF
+        ) {
+            finishDiscovery()
+            return
+        }
 
         val contentType = if (parentType == "series") "series" else "movie"
         fetchJob = activeScope().launch(Dispatchers.IO) {
-            val merged =
-                AddonSubtitleSource.discover(
+            val discovered =
+                AddonSubtitleSource.discoverDetailed(
                     videoId = videoId,
                     contentType = contentType,
                     addonManager = addonManager,
-                    repository = addonRepository
+                    repository = addonRepository,
+                    context = appContext,
+                    preferredLanguage = preferredLanguage
                 )
             withContext(Dispatchers.Main) {
-                offers = merged
+                offers = discovered.offers
+                discoveryFailures = discovered.failures
+                discoveryResult = discovered
+                finishDiscovery()
+                onDiscoveryResult?.invoke(discovered)
                 pendingAttachTo?.let { player ->
                     attachTracks(player)
                 }
@@ -411,6 +574,12 @@ class AddonSubtitleController(
      */
     private fun attachTracks(player: Player) {
         if (offers.isEmpty()) return
+        if (SubtitleModeRules.normalized(AppPreferences.getSubtitleMode(appContext)) ==
+            SubtitleModeRules.OFF
+        ) {
+            return
+        }
+        ensureValidationListener(player)
         if (isSeparateAudioSession()) {
             Log.i(TAG, "Separate-audio session: skipping addon subtitle attach")
             return
@@ -476,7 +645,8 @@ class AddonSubtitleController(
                 // start appearing over an already-running picture. Exactly one
                 // file, and none at all without a preferred language.
                 val preferred = offers.firstOrNull {
-                    addonSubtitleMatchesLanguage(it.lang, preferredLanguage)
+                    addonSubtitleMatchesLanguage(it.lang, preferredLanguage) &&
+                        !AddonUrlPolicy.requiresWarning(it.url)
                 }
                 val eager = preferred?.let { offer ->
                     async {
@@ -499,7 +669,20 @@ class AddonSubtitleController(
                                 // answer there is: no network now, no network on
                                 // selection, and the MIME can be sniffed.
                                 val cached = downloadCache[offer.url]
-                                when {
+                                if (cached == null &&
+                                    !subtitleMimeIsDecidedByUrl(offer.url) &&
+                                    AddonUrlPolicy.requiresWarning(offer.url)
+                                ) {
+                                    // E6: warn-and-allow policy from Addons G; a
+                                    // cleartext/LAN offer that needs its bytes
+                                    // read is not silently eager-fetched.
+                                    Log.w(
+                                        TAG,
+                                        "Skipping eager insecure subtitle offer " +
+                                            "host=${Redaction.hostOnly(offer.url)}"
+                                    )
+                                    null
+                                } else when {
                                     cached != null -> ResolvedSubtitle(
                                         url = offer.url,
                                         language = offer.lang,
@@ -644,6 +827,51 @@ private class ResolvedSubtitle(
     val mime: String
 )
 
+/** F2/F3: one addon's discovery outcome inside [AddonSubtitleSource.discoverDetailed]. */
+private data class AddonFetchOutcome(
+    val offers: List<SubtitleEntry>,
+    val failure: AddonDiscoveryFailure?
+)
+
+/** F2: the honest class of an addon subtitle discovery failure. */
+internal enum class AddonDiscoveryFailureClass {
+    TIMEOUT,
+    NETWORK,
+    HTTP,
+    UNKNOWN
+}
+
+/** F2: which addon failed and the reason class (never a raw exception body). */
+internal data class AddonDiscoveryFailure(
+    val addonName: String,
+    val reasonClass: AddonDiscoveryFailureClass,
+    val detail: String? = null
+)
+
+/** F2/F3: one discovery pass: ordered offers plus every per-addon failure. */
+internal data class AddonDiscoveryResult(
+    val offers: List<SubtitleEntry> = emptyList(),
+    val failures: List<AddonDiscoveryFailure> = emptyList(),
+    val attemptedAddons: Int = 0,
+    val succeededAddons: Int = 0
+) {
+    val allFailed: Boolean
+        get() = attemptedAddons > 0 && succeededAddons == 0 && failures.isNotEmpty()
+}
+
+/**
+ * Painted/collected note for failed addon discovery: names every failed addon
+ * and its reason class. Kept free of URL/exception text so it is safe to show.
+ */
+internal fun addonDiscoveryFailureNote(failures: List<AddonDiscoveryFailure>): String? {
+    if (failures.isEmpty()) return null
+    return failures.joinToString("; ") { failure ->
+        val reason = failure.reasonClass.name.lowercase() +
+            (failure.detail?.takeIf { it.isNotBlank() }?.let { " $it" } ?: "")
+        "${failure.addonName} ($reason)"
+    }
+}
+
 /**
  * Engine-agnostic half of addon subtitle support: the offers the installed
  * addons publish for one video id, and download of one offer into the shared
@@ -658,7 +886,17 @@ internal object AddonSubtitleSource {
 
     private const val TAG = "AddonSubs"
     private const val FETCH_TIMEOUT_MS = 12_000L
+
+    /**
+     * Stated bound on waiting for addon subtitle discovery before the
+     * OpenSubtitles auto-fetch may proceed. Discovery itself is bounded by
+     * [FETCH_TIMEOUT_MS] per addon; this adds headroom for the fan-out.
+     */
+    const val DISCOVERY_WAIT_BOUND_MS = 15_000L
     private const val MAX_TRACKS = 20
+
+    /** F3: a flooding addon cannot consume the whole 20-row picker budget. */
+    private const val MAX_OFFERS_PER_ADDON = 10
 
     /**
      * Hosts whose last connection attempt failed, and when (elapsedRealtime
@@ -753,34 +991,126 @@ internal object AddonSubtitleSource {
         contentType: String,
         /** The caller's add-on list and transport, never a second copy of each. */
         addonManager: AddonManager,
-        repository: AddonRepository
-    ): List<SubtitleEntry> {
+        repository: AddonRepository,
+        /** When supplied, subtitle mode OFF short-circuits before any request. */
+        context: Context? = null,
+        preferredLanguage: String = ""
+    ): List<SubtitleEntry> = discoverDetailed(
+        videoId = videoId,
+        contentType = contentType,
+        addonManager = addonManager,
+        repository = repository,
+        context = context,
+        preferredLanguage = preferredLanguage
+    ).offers
+
+    /**
+     * F2/F3: the full discovery answer. Each addon is fetched independently;
+     * one failing addon records its name + reason class instead of vanishing,
+     * while the surviving addons still contribute their offers. The merged
+     * list is capped per addon, deduped by identity and ordered language match
+     * -> kind -> source by [AutoSubtitleRules.mergeAddonOffers].
+     */
+    suspend fun discoverDetailed(
+        videoId: String,
+        contentType: String,
+        addonManager: AddonManager,
+        repository: AddonRepository,
+        context: Context? = null,
+        preferredLanguage: String = ""
+    ): AddonDiscoveryResult {
+        val gateContext = context
+            ?: com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext
+        if (gateContext != null &&
+            SubtitleModeRules.normalized(AppPreferences.getSubtitleMode(gateContext)) ==
+            SubtitleModeRules.OFF
+        ) {
+            return AddonDiscoveryResult()
+        }
         val addons = addonManager
             .getEnabledAddons()
             .filter { it.resources.contains("subtitles") }
         if (addons.isEmpty()) {
             Log.i(TAG, "No installed addon offers the 'subtitles' resource")
-            return emptyList()
+            return AddonDiscoveryResult()
         }
-        val collected = supervisorScope {
+
+        val outcomes = supervisorScope {
             addons.map { addon ->
                 async {
                     try {
                         val baseUrl = addon.manifestUrl.removeSuffix("/manifest.json")
-                        withTimeout(FETCH_TIMEOUT_MS) {
+                        val offers = withTimeout(FETCH_TIMEOUT_MS) {
                             repository.getSubtitles(baseUrl, contentType, videoId)
                         }.filter { !it.url.isNullOrBlank() }
+                        AddonFetchOutcome(offers, null)
+                    } catch (timeout: TimeoutCancellationException) {
+                        Log.w(TAG, "Subtitle lookup timed out for ${addon.displayName}")
+                        AddonFetchOutcome(
+                            emptyList(),
+                            AddonDiscoveryFailure(
+                                addonName = addon.displayName,
+                                reasonClass = AddonDiscoveryFailureClass.TIMEOUT
+                            )
+                        )
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (http: HttpException) {
+                        Log.w(TAG, "Subtitle lookup HTTP ${http.code()} for ${addon.displayName}")
+                        AddonFetchOutcome(
+                            emptyList(),
+                            AddonDiscoveryFailure(
+                                addonName = addon.displayName,
+                                reasonClass = AddonDiscoveryFailureClass.HTTP,
+                                detail = http.code().toString()
+                            )
+                        )
+                    } catch (network: IOException) {
+                        Log.w(TAG, "Subtitle lookup failed for ${addon.displayName}", network)
+                        AddonFetchOutcome(
+                            emptyList(),
+                            AddonDiscoveryFailure(
+                                addonName = addon.displayName,
+                                reasonClass = AddonDiscoveryFailureClass.NETWORK
+                            )
+                        )
                     } catch (e: Exception) {
                         Log.w(TAG, "Subtitle lookup failed for ${addon.displayName}", e)
-                        emptyList()
+                        AddonFetchOutcome(
+                            emptyList(),
+                            AddonDiscoveryFailure(
+                                addonName = addon.displayName,
+                                reasonClass = AddonDiscoveryFailureClass.UNKNOWN
+                            )
+                        )
                     }
                 }
-            }.awaitAll().flatten()
+            }.awaitAll()
         }
 
-        val merged = collected.distinctBy { it.url }.take(MAX_TRACKS)
-        Log.i(TAG, "Addon subtitles found: ${merged.size}")
-        return merged
+        val failures = outcomes.mapNotNull { it.failure }
+        val hearingPreference = gateContext?.let {
+            com.kennyb1201.kbstream.data.player.HearingPreferenceRules.normalize(
+                AppPreferences.getHearingPreference(it)
+            )
+        } ?: com.kennyb1201.kbstream.data.player.HearingPreferenceRules.DEFAULT
+        val merged = AutoSubtitleRules.mergeAddonOffers(
+            perAddonOffers = outcomes.map { it.offers },
+            preferredLanguage = preferredLanguage,
+            perAddonCap = MAX_OFFERS_PER_ADDON,
+            maxOffers = MAX_TRACKS,
+            hearingPreference = hearingPreference
+        )
+        Log.i(
+            TAG,
+            "Addon subtitles found: ${merged.size} (failed addons: ${failures.size})"
+        )
+        return AddonDiscoveryResult(
+            offers = merged,
+            failures = failures,
+            attemptedAddons = addons.size,
+            succeededAddons = outcomes.count { it.failure == null }
+        )
     }
 
     /**
@@ -801,6 +1131,7 @@ internal object AddonSubtitleSource {
          */
         batch: BatchAbort? = null
     ): Uri? {
+        val appContext = context.applicationContext
         val extension = url
             .substringBefore('?')
             .substringAfterLast('.', missingDelimiterValue = "")
@@ -813,11 +1144,32 @@ internal object AddonSubtitleSource {
         var host: String? = null
 
         return try {
-            DiskSweep.existingSubtitleFile(context.applicationContext, url, extension)?.let {
-                return Uri.fromFile(it)
+            var existing = DiskSweep.existingSubtitleFile(appContext, url, extension)
+            if (existing != null && !isValidCachedSubtitle(existing)) {
+                // A legacy/bad cached body is never permanent truth: drop it
+                // and revalidate/refetch instead of serving it forever.
+                DiskSweep.invalidateSubtitleCache(appContext, url, extension)
+                existing = null
+            }
+            if (existing != null && DiskSweep.isSubtitleCacheFresh(appContext, url, extension)) {
+                return Uri.fromFile(existing)
             }
 
-            val request = okhttp3.Request.Builder().url(url).build()
+            val meta = existing?.let {
+                DiskSweep.readSubtitleCacheMeta(appContext, url, extension)
+            }
+            val requestBuilder = okhttp3.Request.Builder().url(url)
+            if (existing != null) {
+                // E5: stale entries revalidate with their stored validator
+                // (ETag/Last-Modified), with the file's own stamp as fallback.
+                meta?.etag?.takeIf { it.isNotBlank() }?.let {
+                    requestBuilder.header("If-None-Match", it)
+                }
+                val since = meta?.lastModified?.takeIf { it.isNotBlank() }
+                    ?: formatHttpDate(existing.lastModified())
+                if (since.isNotBlank()) requestBuilder.header("If-Modified-Since", since)
+            }
+            val request = requestBuilder.build()
             val requestHost = request.url.host
             host = requestHost
 
@@ -846,15 +1198,64 @@ internal object AddonSubtitleSource {
             val inFlight = batch?.inFlightFor(requestHost)
             inFlight?.add(call)
             try {
+                val cachedExisting = existing
                 call.execute().use { response ->
+                    if (response.code == 304 && cachedExisting != null) {
+                        val now = System.currentTimeMillis()
+                        // A successful revalidation refreshes the TTL (not a
+                        // mere read/touch); both clocks move together.
+                        runCatching { cachedExisting.setLastModified(now) }
+                        DiskSweep.writeSubtitleCacheMeta(
+                            appContext,
+                            url,
+                            extension,
+                            DiskSweep.SubtitleCacheMeta(
+                                fetchedAtMs = now,
+                                etag = response.header("ETag") ?: meta?.etag,
+                                lastModified = response.header("Last-Modified") ?: meta?.lastModified
+                            )
+                        )
+                        return Uri.fromFile(cachedExisting)
+                    }
                     if (!response.isSuccessful) return null
                     val body = response.body ?: return null
-                    val file =
-                        DiskSweep.targetSubtitleFile(context.applicationContext, url, extension)
-                    file.outputStream().use { out ->
-                        body.byteStream().copyTo(out)
+                    if (body.contentLength() > SubtitlePayload.MAX_SUBTITLE_BYTES) {
+                        Log.w(TAG, "Subtitle download over byte cap: ${Redaction.hostOnly(url)}")
+                        return null
                     }
-                    Uri.fromFile(file)
+                    val bytes = body.byteStream().use { stream ->
+                        SubtitlePayload.readBounded(stream, SubtitlePayload.MAX_SUBTITLE_BYTES)
+                    } ?: return null
+                    // E3/E4: HTML/zip/gzip/binary payloads are refused or
+                    // unpacked; text is decoded by detected charset and cached
+                    // as UTF-8 through temp-then-rename.
+                    val text = SubtitlePayload.validate(bytes, assRenderable = true) ?: run {
+                        Log.w(TAG, "Subtitle download was not a usable subtitle: ${Redaction.hostOnly(url)}")
+                        return null
+                    }
+                    if (!SubtitleSearchHelper.looksLikeSubtitle(text) ||
+                        !SubtitleSearchHelper.isUsableSubtitleBody(text, assRenderable = true)
+                    ) {
+                        Log.w(TAG, "Subtitle download rejected: ${Redaction.hostOnly(url)}")
+                        return null
+                    }
+                    val written = DiskSweep.writeSubtitleBytesAtomically(
+                        appContext,
+                        url,
+                        extension,
+                        text.toByteArray(Charsets.UTF_8)
+                    ) ?: return null
+                    DiskSweep.writeSubtitleCacheMeta(
+                        appContext,
+                        url,
+                        extension,
+                        DiskSweep.SubtitleCacheMeta(
+                            fetchedAtMs = System.currentTimeMillis(),
+                            etag = response.header("ETag"),
+                            lastModified = response.header("Last-Modified")
+                        )
+                    )
+                    Uri.fromFile(written)
                 }
             } finally {
                 inFlight?.remove(call)
@@ -881,6 +1282,19 @@ internal object AddonSubtitleSource {
             null
         }
     }
+
+    private fun isValidCachedSubtitle(file: File): Boolean = runCatching {
+        java.io.FileInputStream(file).use { input ->
+            val bytes = SubtitlePayload.readBounded(input, SubtitlePayload.MAX_SUBTITLE_BYTES)
+                ?: return@runCatching false
+            SubtitlePayload.validate(bytes, assRenderable = true) != null
+        }
+    }.getOrDefault(false)
+
+    private fun formatHttpDate(timeMs: Long): String =
+        java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss 'GMT'", java.util.Locale.US)
+            .apply { timeZone = java.util.TimeZone.getTimeZone("GMT") }
+            .format(java.util.Date(timeMs))
 
     /**
      * True when [e] says something about the HOST rather than about the file
@@ -931,14 +1345,30 @@ internal object AddonSubtitleSource {
  * only means the track is fetched on selection instead of ahead of it.
  */
 internal fun addonSubtitleMatchesLanguage(tag: String?, wanted: String): Boolean {
-    val offer = tag?.trim()?.lowercase().orEmpty()
-    val target = wanted.trim().lowercase()
+    val offer = tag?.trim().orEmpty()
+    val target = wanted.trim()
     if (offer.isEmpty() || target.isEmpty()) return false
-    return offer == target || offer.startsWith("$target-") || target.startsWith("$offer-")
+    // F4: canonical codes, not raw prefix matching: "eng" = "en", "spa" = "es",
+    // "zh-Hans" = "zh". A script subtag is preserved when both sides state one.
+    if (!LanguageMatch.matches(target, offer)) return false
+    val offerScript = languageScript(offer)
+    val targetScript = languageScript(target)
+    return offerScript == null || targetScript == null || offerScript == targetScript
 }
 
+private fun languageScript(tag: String): String? =
+    tag.trim().lowercase()
+        .replace('_', '-')
+        .split('-')
+        .drop(1)
+        .firstOrNull { part -> part.length == 4 && part.all(Char::isLetter) }
+
 internal fun addonSubtitleRowLabel(offer: SubtitleEntry): String? {
-    val base = offer.label ?: offer.lang?.uppercase()
+    val rawBase = offer.label?.trim()?.takeIf { it.isNotEmpty() }
+        ?: offer.lang?.takeIf { LanguageMatch.canonical(it) != null }?.uppercase()
+    val base = rawBase?.takeUnless {
+        it.trim().lowercase() in setOf("und", "unknown", "mul", "zxx")
+    }
     val urlKind = SubtitleKindRules.tagText(offer.url)
         ?.takeIf { base == null || SubtitleKindRules.tagText(base) == null }
     return listOfNotNull(base, urlKind)
@@ -987,10 +1417,10 @@ internal fun resolveSubtitleMimeFrom(url: String, contentProbe: String): String 
  */
 private fun readSubtitleProbe(uri: Uri): String = runCatching {
     val path = uri.path ?: return@runCatching ""
-    File(path).inputStream().bufferedReader(Charsets.UTF_8).use { reader ->
-        val buffer = CharArray(4096)
-        val read = reader.read(buffer)
-        if (read <= 0) "" else String(buffer, 0, read)
+    File(path).inputStream().use { input ->
+        val buffer = ByteArray(4096)
+        val read = input.read(buffer)
+        if (read <= 0) "" else SubtitlePayload.decodeText(buffer.copyOf(read))
     }
 }.getOrDefault("")
 

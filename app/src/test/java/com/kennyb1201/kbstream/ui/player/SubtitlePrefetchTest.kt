@@ -113,7 +113,7 @@ class SubtitlePrefetchTest {
         val staleAt = System.currentTimeMillis() - SubtitlePrefetch.TTL_MS - 1_000L
         prefs.edit()
             .putString(
-                "subtitle_prefetch_v1",
+                "subtitle_prefetch_v2",
                 """{"entries":{"$key":{"uri":"${uri}","fileName":"office.srt","atMs":$staleAt}}}"""
             )
             .commit()
@@ -164,5 +164,34 @@ class SubtitlePrefetchTest {
 
         assertNull(SubtitlePrefetch.get(context, "   ", 3, 7, "en"))
         assertNull(SubtitlePrefetch.get(context, "The Office", 3, 7, "en"))
+    }
+
+    @Test
+    fun `a pre-upgrade v1 entry is never served after the key version bump`() {
+        val uri = cachedFile("prefetch-v1-wrong.srt")
+        val oldKey = "the office|3|7|en"
+        prefs.edit()
+            .putString(
+                "subtitle_prefetch_v1",
+                """{"entries":{"$oldKey":{"uri":"${uri}","fileName":"wrong.srt","atMs":${System.currentTimeMillis()}}}}"""
+            )
+            .commit()
+
+        assertNull(SubtitlePrefetch.get(context, "The Office", 3, 7, "en"))
+    }
+
+    @Test
+    fun `prefetch identity separates same-title shows and episodes`() {
+        val uri = cachedFile("prefetch-identity.srt")
+        val showA = SubtitleSearchIdentity(
+            title = "The Office", season = 2, episode = 6,
+            imdbId = "tt0386676", tmdbId = 2316, year = 2005, type = "episode"
+        )
+        val showB = showA.copy(imdbId = "tt9999999", tmdbId = 9999)
+        SubtitlePrefetch.remember(context, showA, "en", "office.srt", uri)
+
+        assertNotNull(SubtitlePrefetch.get(context, showA, "en"))
+        assertNull(SubtitlePrefetch.get(context, showB, "en"))
+        assertNull(SubtitlePrefetch.get(context, showA.copy(episode = 7), "en"))
     }
 }

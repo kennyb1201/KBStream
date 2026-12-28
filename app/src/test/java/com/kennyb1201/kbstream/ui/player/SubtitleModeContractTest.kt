@@ -150,8 +150,10 @@ class SubtitleModeContractTest {
     fun `the settings pane offers the mode`() {
         val settings = readSource(SETTINGS)
         assertTrue(
-            "the pane must render the mode options",
-            settings.contains("SubtitleModeRules.OPTIONS.forEach")
+            "the pane must render the localized mode options",
+            settings.contains("settings_subtitle_mode_off") &&
+                settings.contains("settings_subtitle_mode_forced") &&
+                settings.contains("settings_subtitle_mode_on")
         )
         assertTrue(
             "picking a mode must persist it",

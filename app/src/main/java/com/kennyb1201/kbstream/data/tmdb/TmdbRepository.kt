@@ -26,6 +26,7 @@ import com.kennyb1201.kbstream.data.reporting.KidsCertTrace
 import com.kennyb1201.kbstream.data.reporting.kidsCertGateLine
 import com.kennyb1201.kbstream.data.tvdb.TvdbCatalogue
 import com.kennyb1201.kbstream.data.tvdb.TvdbEpisodeGapRepository
+import com.kennyb1201.kbstream.data.tvdb.TvdbExtrasRepository
 import com.kennyb1201.kbstream.data.tvdb.TvdbIdResolver
 import com.kennyb1201.kbstream.data.tvdb.TvdbOrderStore
 import com.kennyb1201.kbstream.data.tvdb.withOrderNumbers
@@ -3797,10 +3798,13 @@ class TmdbRepository private constructor(context: Context) :
                         // Ceiling check stays inline: nothing publishes before
                         // its cert verdict passes.
                         if (ceiling != null) {
-                            val allowed = KidsMode.allowed(
-                                ceiling,
-                                gateCertification(verdictId, mediaType, isTv, detail)
-                            )
+                            val gate = gateCertification(verdictId, mediaType, isTv, detail)
+                            val cert = if (gate.isNullOrBlank()) {
+                                tvdbKidsRating(verdictId, mediaType, detail) ?: gate
+                            } else {
+                                gate
+                            }
+                            val allowed = KidsMode.allowed(ceiling, cert)
                             if (!allowed) return@async null
                         }
                         if (digital && !definitelyReleased) {
@@ -3959,7 +3963,12 @@ class TmdbRepository private constructor(context: Context) :
                         timedOut = true
                         null
                     }
-                    val cert = gateCertification(verdictId, detailType, isTv, detail)
+                    val gate = gateCertification(verdictId, detailType, isTv, detail)
+                    val cert = if (gate.isNullOrBlank()) {
+                        tvdbKidsRating(verdictId, detailType, detail) ?: gate
+                    } else {
+                        gate
+                    }
                     val allowed = ceiling == null || KidsMode.allowed(ceiling, cert)
                     PinnedItemAnswer(
                         item = if (allowed) item else null,
@@ -6580,7 +6589,9 @@ class TmdbRepository private constructor(context: Context) :
             }
         }
         val detail = if (timeoutMs == null) fetch() else withTimeoutOrNull(timeoutMs) { fetch() }
-        return gateCertification("tmdb:$tmdbId", mediaType, isSeries, detail)
+        val gate = gateCertification("tmdb:$tmdbId", mediaType, isSeries, detail)
+        if (!gate.isNullOrBlank()) return gate
+        return tvdbKidsRating("tmdb:$tmdbId", mediaType, detail, timeoutMs) ?: gate
     }
 
     /**
@@ -6621,6 +6632,64 @@ class TmdbRepository private constructor(context: Context) :
     internal suspend fun kidsAllowed(tmdbId: Int, mediaType: String): Boolean {
         val ceiling = kidsMaxAge() ?: return true
         return KidsMode.allowed(ceiling, usCertification(tmdbId, mediaType))
+    }
+
+    /**
+     * Certification check for one raw media id, the same id forms the catalog
+     * and release gates use: an IMDb id resolves through TMDB /find and a
+     * `tmdb:`/numeric id fetches directly.
+     */
+    internal suspend fun kidsAllowedById(rawId: String, mediaType: String): Boolean {
+        val ceiling = kidsMaxAge() ?: return true
+        val isSeries = mediaType.equals("series", ignoreCase = true) ||
+            mediaType.equals("tv", ignoreCase = true)
+        val detail = availabilitySemaphore.withPermit {
+            runCatchingCancellable {
+                fetchEnrichedMetaCached(
+                    imdbId = rawId,
+                    type = if (isSeries) "series" else "movie"
+                )
+            }.getOrNull()
+        }
+        val gate = gateCertification(rawId, mediaType, isSeries, detail)
+        val cert = if (gate.isNullOrBlank()) {
+            tvdbKidsRating(rawId, mediaType, detail) ?: gate
+        } else {
+            gate
+        }
+        return KidsMode.allowed(ceiling, cert)
+    }
+
+    /**
+     * TVDB's content-rating fill for the shared kids gate.
+     *
+     * Detail has asked TVDB when TMDB has no rating since F7; the shared gate
+     * every rail, search list and Library watchlist row calls did not, so a
+     * kid-safe series TMDB left unrated (many older animated shows) vanished
+     * before Detail could be opened. Only strict ceilings need the lookup: the
+     * loosest ceiling keeps unrated titles anyway. The TVDB fill never loosens
+     * a known TMDB rating because callers only reach it when the TMDB read was
+     * blank.
+     */
+    private suspend fun tvdbKidsRating(
+        id: String,
+        mediaType: String,
+        detail: TmdbDetail?,
+        timeoutMs: Long? = null
+    ): String? {
+        val ceiling = kidsMaxAge() ?: return null
+        if (KidsMode.normalize(ceiling) == KidsMode.CEIL_PG13) return null
+        val tmdbId = detail?.id?.takeIf { it > 0 }
+            ?: id.removePrefix("tmdb:").toIntOrNull()?.takeIf { it > 0 }
+            ?: return null
+        val fetch: suspend () -> String? = {
+            runCatchingCancellable {
+                TvdbExtrasRepository.kidsRating(appContext, mediaType, tmdbId)
+                    ?.rating
+                    ?.takeIf { it.isNotBlank() }
+            }.getOrNull()
+        }
+        return if (timeoutMs == null) fetch() else withTimeoutOrNull(timeoutMs) { fetch() }
     }
 
     /**
@@ -6701,6 +6770,39 @@ class TmdbRepository private constructor(context: Context) :
     }
 
     /**
+     * Kids filter for rows that may carry either id form.
+     *
+     * A row with a TMDB id keeps the direct TMDB check. A row with only an
+     * IMDb id resolves through the same raw-id path as catalog metas instead
+     * of being treated as an unrated title and dropped on strict ceilings. A
+     * row with neither id keeps the known-unknown rule.
+     */
+    suspend fun <T> kidsFilterByIdentity(
+        items: List<T>,
+        tmdbId: (T) -> Int?,
+        imdbId: (T) -> String?,
+        mediaType: (T) -> String
+    ): List<T> {
+        val ceiling = kidsMaxAge() ?: return items
+        if (items.isEmpty()) return items
+        return coroutineScope {
+            items.map { item ->
+                async {
+                    val type = mediaType(item)
+                    val tmdb = tmdbId(item)?.takeIf { it > 0 }
+                    val imdb = imdbId(item)?.trim()?.takeIf { it.isNotBlank() }
+                    val allowed = when {
+                        tmdb != null -> kidsAllowed(tmdb, type)
+                        imdb != null -> kidsAllowedById(imdb, type)
+                        else -> KidsMode.allowed(ceiling, null)
+                    }
+                    if (allowed) item else null
+                }
+            }.awaitAll().filterNotNull()
+        }
+    }
+
+    /**
      * Meta-level kids filter for Stremio catalog rails (Home, addon
      * results): keys by the meta's raw id — IMDB ids resolve through TMDB
      * /find, "tmdb:"/numeric ids fetch directly — via the same enriched-
@@ -6726,10 +6828,13 @@ class TmdbRepository private constructor(context: Context) :
                     // The same US-only gate as [usCertification]: a catalog
                     // meta whose US entry is missing is unknown, not its first
                     // foreign rating (spec 2026-11-30, F2).
-                    val allowed = KidsMode.allowed(
-                        ceiling,
-                        gateCertification(meta.id, meta.type, isSeries, detail)
-                    )
+                    val gate = gateCertification(meta.id, meta.type, isSeries, detail)
+                    val cert = if (gate.isNullOrBlank()) {
+                        tvdbKidsRating(meta.id, meta.type, detail) ?: gate
+                    } else {
+                        gate
+                    }
+                    val allowed = KidsMode.allowed(ceiling, cert)
                     if (allowed) meta else null
                 }
             }.awaitAll().filterNotNull()

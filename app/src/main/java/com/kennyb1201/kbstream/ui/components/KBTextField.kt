@@ -246,12 +246,14 @@ fun KBTextField(
     semanticsLabel: String? = null,
     /** Danger hairline and optional caption under the field. */
     isError: Boolean = false,
-    errorText: String? = null
+    errorText: String? = null,
+    /** View-only: focus is allowed but no edit, IME, paste or clear action can change it. */
+    readOnly: Boolean = false
 ) {
     var focused by remember { mutableStateOf(false) }
     // Manual mode starts inert: the field only becomes editable (and only then
-    // asks for the IME) once OK is pressed on it.
-    var editing by remember { mutableStateOf(openKeyboardOnFocus) }
+    // asks for the IME) once OK is pressed on it. A read-only field never does.
+    var editing by remember(readOnly) { mutableStateOf(openKeyboardOnFocus && !readOnly) }
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val topBarSummon = LocalTopBarSummon.current
@@ -268,6 +270,11 @@ fun KBTextField(
     val editingWhenLeft = openKeyboardOnFocus && !closeKeyboardOnBlur
 
     fun finishEditing() {
+        if (readOnly) {
+            editing = false
+            keyboardController?.hide()
+            return
+        }
         keyboardController?.hide()
         if (!editingWhenLeft) {
             // Manual mode / list-sharing field: end the session but KEEP focus,
@@ -291,7 +298,7 @@ fun KBTextField(
     // exist, so a field whose implicit IME start never attached accepted no
     // pasted text.
     LaunchedEffect(editing, focused) {
-        if (editing && focused) keyboardController?.show()
+        if (!readOnly && editing && focused) keyboardController?.show()
     }
 
     // Report the session outward (see [onEditingChanged]).
@@ -413,6 +420,7 @@ fun KBTextField(
         )
         .onFocusChanged {
             focused = it.isFocused
+            if (readOnly) editing = false
             // Blurring a manual-mode (or closeKeyboardOnBlur) field ends its
             // editing state, so it is inert again the next time the D-pad
             // lands on it instead of pulling the IME back up over whatever
@@ -434,7 +442,7 @@ fun KBTextField(
             onFocusChanged?.invoke(it.isFocused)
         }
         .onPreviewKeyEvent { event ->
-            if (event.type != KeyEventType.KeyDown) {
+            if (readOnly || event.type != KeyEventType.KeyDown) {
                 false
             } else {
                 when (event.key) {
@@ -516,7 +524,9 @@ fun KBTextField(
                     // OK on a remote. In manual mode it is what starts
                     // editing; in the default mode the IME owns it.
                     Key.DirectionCenter -> {
-                        if (editing) {
+                        if (readOnly) {
+                            false
+                        } else if (editing) {
                             false
                         } else {
                             editing = true
@@ -524,7 +534,9 @@ fun KBTextField(
                         }
                     }
                     Key.Enter, Key.NumPadEnter -> {
-                        if (!editing) {
+                        if (readOnly) {
+                            false
+                        } else if (!editing) {
                             editing = true
                             true
                         } else if (multiline) {
@@ -569,7 +581,7 @@ fun KBTextField(
                     onValueChange(next.text)
                 }
             },
-            readOnly = !editing,
+            readOnly = readOnly || !editing,
             singleLine = false,
             textStyle = fieldTextStyle,
             cursorBrush = SolidColor(KBAccent),
@@ -598,7 +610,7 @@ fun KBTextField(
                 if (next != value) ScreensaverShellGate.noteActivity()
                 onValueChange(next)
             },
-            readOnly = !editing,
+            readOnly = readOnly || !editing,
             singleLine = true,
             textStyle = fieldTextStyle,
             cursorBrush = SolidColor(KBAccent),
@@ -776,6 +788,8 @@ fun KBSecretField(
      * is no press - and no focus stop - that shows the secret.
      */
     revealable: Boolean = true,
+    /** View-only: focus is allowed but the value cannot be edited, pasted or cleared. */
+    readOnly: Boolean = false,
     /**
      * The tracker/key name read by TalkBack for the masked field (Trackers G4).
      */
@@ -823,7 +837,8 @@ fun KBSecretField(
             onFocusChanged = { focused ->
                 fieldFocused = focused
                 onFocusChanged?.invoke(focused)
-            }
+            },
+            readOnly = readOnly
         )
         if (revealable) {
             Spacer(modifier = Modifier.width(8.dp))
