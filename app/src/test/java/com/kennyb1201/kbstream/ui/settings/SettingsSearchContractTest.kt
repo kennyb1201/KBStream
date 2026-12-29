@@ -189,7 +189,7 @@ class SettingsSearchContractTest {
     }
 
     @Test
-    fun `both row primitives bind their entry by label, with no per-call keys`() {
+    fun `both row primitives bind their entry by label and only stable keys override it`() {
         listOf("ToggleRow" to toggleRow(), "NavigationRow" to navigationRow()).forEach { (name, row) ->
             assertTrue(
                 "$name does not look its entry up by its own label, so no existing " +
@@ -197,10 +197,13 @@ class SettingsSearchContractTest {
                 row.contains("SettingsSearchIndex.entryForLabel(label)")
             )
         }
-        assertFalse(
-            "a per-call searchKey is a second registration site that can drift from " +
-                "the index; binding is by label",
-            screen().contains("searchKey = \"")
+        assertEquals(
+            "only the C3 stable keys may override labels, so an unindexed key " +
+                "cannot drift in silently",
+            setOf("data.history", "data.clear-continue-watching"),
+            Regex("searchKey\\s*=\\s*\"([^\"]+)\"").findAll(screen())
+                .map { it.groupValues[1] }
+                .toSet()
         )
     }
 
@@ -421,7 +424,7 @@ class SettingsSearchContractTest {
         // "App Language" and "Region" follow the same shape: each heading opens
         // a pane whose single NavigationRow carries the heading's own name, and
         // the index entry is that row (the field the Language pane labels).
-        val namedLikeItsOnlyRow = setOf("viewing stats", "app language", "region")
+        val namedLikeItsOnlyRow = setOf("viewing stats", "app language", "region", "history")
         assertEquals(
             "a heading text is also an index label, so the heading would show up as a result",
             emptySet<String>(),

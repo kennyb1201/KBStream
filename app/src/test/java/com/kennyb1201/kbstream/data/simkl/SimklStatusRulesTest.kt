@@ -113,8 +113,8 @@ class SimklStatusRulesTest {
             simklId = 789
         )
         assertTrue(keys.contains("parent:series:tt123"))
-        assertTrue(keys.contains("parent:series:456"))
-        assertTrue(keys.contains("parent:series:789"))
+        assertTrue(keys.contains("parent:series:tmdb:456"))
+        assertTrue(keys.contains("parent:series:simkl:789"))
         assertEquals("hold", SimklStatusRules.reasonWord("hold"))
         assertEquals("dropped", SimklStatusRules.reasonWord("DROPPED"))
         assertNull(SimklStatusRules.reasonWord("watching"))

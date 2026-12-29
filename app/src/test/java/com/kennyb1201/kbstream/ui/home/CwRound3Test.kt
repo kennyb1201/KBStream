@@ -108,7 +108,7 @@ class CwRound3Test {
     fun `snapshot stale-serves, revalidates and is invalidated by own writes`() {
         assertTrue(vm.contains("CwCardSnapshotStore.read("))
         assertTrue(vm.contains("CwCardSnapshotStore.write("))
-        assertTrue(vm.contains("snapshot served=\${cards.size} age="))
+        assertTrue(vm.contains("snapshot served=\${cards.size} painted=\${safeCards.size} age="))
         assertTrue(vm.contains("snapshot served=\$cwSnapshotServedCount age="))
         assertTrue(vm.contains("persistCwCardSnapshot(passProfileId, _upNext.value)"))
         assertTrue(vm.contains("dropCwCardAndPersist"))

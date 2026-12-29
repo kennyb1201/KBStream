@@ -14,7 +14,7 @@ import org.junit.Test
  *
  *  - Continue Watching grouped on `upNextShowKey`, one hand-picked key per
  *    card, so an imdb-keyed card ("parent:series:tt...") and its tmdb-keyed
- *    twin ("parent:series:97546") landed in different groups and both survived
+ *    twin ("parent:series:tmdb:97546") landed in different groups and both survived
  *    whenever they were not in the "resume vs suggestion" relationship
  *    `collapseDuplicateUpNextCards` already handled (two resume points, or two
  *    suggestions).
@@ -81,7 +81,7 @@ class RailShowIdentityTest {
         val shared =
             upNextGroupingKeys(imdb) intersect upNextGroupingKeys(tmdb)
 
-        assertEquals(setOf("parent:series:97546"), shared)
+        assertEquals(setOf("parent:series:tmdb:97546"), shared)
     }
 
     @Test
@@ -207,7 +207,7 @@ class RailShowIdentityTest {
         // plus the tmdb id: A-B pair on the tmdb id and B-C on it too, so all
         // three are one show even though A and C share no key directly.
         val a = card(parentId = "tt0898266", tmdbId = 97546)
-        val b = card(parentId = "97546", tmdbId = null)
+        val b = card(parentId = "tmdb:97546", tmdbId = null)
         val c = card(parentId = "tvdb:999", tmdbId = 97546)
 
         val clusters = clusterByIdentityKeys(listOf(a, b, c), ::upNextGroupingKeys)

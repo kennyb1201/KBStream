@@ -208,7 +208,7 @@ class ContinueWatchingDedupeTest {
             upNextShowKey(resumeCard())
         )
         assertEquals(
-            "parent:series:97546",
+            "parent:series:tmdb:97546",
             upNextShowKey(suggestionCard("tmdb:97546", UpNextBadge.NEW_EPISODE))
         )
         assertEquals(
@@ -288,7 +288,7 @@ class ContinueWatchingDedupeTest {
         assertEquals(
             setOf(
                 "parent:series:tt10986410",
-                "parent:series:97546",
+                "parent:series:tmdb:97546",
                 "title:series:ted lasso"
             ),
             keys
@@ -304,7 +304,7 @@ class ContinueWatchingDedupeTest {
             resumeCard().copy(tmdbId = 97546, episode = 6)
         )
 
-        assertTrue(fifth.contains("parent:series:97546:4:5"))
+        assertTrue(fifth.contains("parent:series:tmdb:97546:4:5"))
         assertEquals(emptySet<String>(), fifth intersect sixth)
     }
 }

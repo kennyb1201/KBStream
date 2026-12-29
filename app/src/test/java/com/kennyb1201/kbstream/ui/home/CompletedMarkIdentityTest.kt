@@ -115,8 +115,8 @@ class CompletedMarkIdentityTest {
     fun `the mark carries the parent key in the card's own vocabulary`() {
         val keys = mark(tmdbId = 97546).keys
         assertTrue(
-            "parent:series:97546 is what upNextStrongIdentityKeys emits for the card",
-            "parent:series:97546" in keys
+            "parent:series:tmdb:97546 is what upNextStrongIdentityKeys emits for the card",
+            "parent:series:tmdb:97546" in keys
         )
         assertTrue("and the raw flavor is still there", "parent:series:tt10986410" in keys)
     }
@@ -124,7 +124,7 @@ class CompletedMarkIdentityTest {
     @Test
     fun `a null resolution adds no key and does not fail the mark`() {
         val withoutTmdb = mark(tmdbId = null)
-        assertFalse("parent:series:97546" in withoutTmdb.keys)
+        assertFalse("parent:series:tmdb:97546" in withoutTmdb.keys)
         assertTrue("parent:series:tt10986410" in withoutTmdb.keys)
     }
 
@@ -196,7 +196,7 @@ class CompletedMarkIdentityTest {
             episode = null,
             title = "Dune"
         )!!
-        assertTrue("parent:movie:438631" in mark.keys)
+        assertTrue("parent:movie:tmdb:438631" in mark.keys)
         assertTrue("title:movie:dune" in mark.keys)
     }
 
@@ -218,9 +218,9 @@ class CompletedMarkIdentityTest {
 
     @Test
     fun `the prefix vocabulary is canonicalised, not just tmdb and simkl`() {
-        assertEquals("123", upNextIdentifier("tmdb:123"))
-        assertEquals("456", upNextIdentifier("tvdb:456"))
-        assertEquals("789", upNextIdentifier("trakt:789"))
+        assertEquals("tmdb:123", upNextIdentifier("tmdb:123"))
+        assertEquals("tvdb:456", upNextIdentifier("tvdb:456"))
+        assertEquals("trakt:789", upNextIdentifier("trakt:789"))
         assertEquals("tt123", upNextIdentifier("  TT123 "))
         assertNull(upNextIdentifier("   "))
     }

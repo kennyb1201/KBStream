@@ -266,7 +266,7 @@ class LocallyFinishedTrackerCardTest {
         val keys = upNextShowParentKeys("tmdb:97546", "series", 97546)
 
         assertEquals(
-            setOf("parent:series:97546"),
+            setOf("parent:series:tmdb:97546"),
             keys
         )
     }

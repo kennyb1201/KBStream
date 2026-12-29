@@ -108,7 +108,8 @@ class Sweep5ReleaseReadinessContractTest {
         assertTrue(
             "the restore path enumerates history through the walk too",
             source.contains("pullRows(TABLE_HISTORY, \"item_id\",")
-                && source.contains(".mapNotNull { row -> row.itemId }")
+                && source.contains("historyRows.mapNotNull { row ->")
+                && source.contains("val storedId = row.itemId ?: return@mapNotNull null")
         )
     }
 

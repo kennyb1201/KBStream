@@ -111,8 +111,8 @@ class CalendarUpcomingBatchHContractTest {
 
     @Test
     fun `identity strips namespace prefixes and undated never beats dated`() {
-        assertEquals("123", upNextIdentifier("movie:tmdb:123"))
-        assertEquals("123", upNextIdentifier("parent:movie:123"))
+        assertEquals("tmdb:123", upNextIdentifier("movie:tmdb:123"))
+        assertEquals("raw:123", upNextIdentifier("parent:movie:123"))
         assertEquals("tt123", upNextIdentifier("imdb:tt123"))
         val upcoming = source(UP_NEXT)
         assertTrue(upcoming.contains("episode.airDateEpochMs <= 0L"))

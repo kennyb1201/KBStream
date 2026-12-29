@@ -102,10 +102,10 @@ class ContinueWatchingDismissalFlavorTest {
         val tmdbCard = upNextDismissalKeys(card("tmdb:2190", tmdbId = 2190))
 
         assertEquals(
-            setOf("parent:series:tt0121955", "parent:series:2190"),
+            setOf("parent:series:tt0121955", "parent:series:tmdb:2190"),
             imdbCard
         )
-        assertEquals(setOf("parent:series:2190"), tmdbCard)
+        assertEquals(setOf("parent:series:tmdb:2190"), tmdbCard)
         assertTrue(imdbCard intersect tmdbCard == tmdbCard)
     }
 
@@ -233,14 +233,13 @@ class ContinueWatchingDismissalFlavorTest {
 
     @Test
     fun `both dismissals are recorded under the card's keys`() {
-        val writes = Regex("upNextDismissalKeys\\(item\\)\\.forEach")
-            .findAll(viewModel)
-            .count()
-
-        assertEquals(
+        val removeWiden = viewModel.contains("val removeKeys = upNextDismissalKeys(item)") &&
+            viewModel.contains("removeKeys.forEach { key ->")
+        val markWiden = viewModel.contains("val markKeys = upNextDismissalKeys(item)") &&
+            viewModel.contains("clearKeys.forEach { key ->")
+        assertTrue(
             "Remove and Mark as Watched must both widen the write",
-            2,
-            writes
+            removeWiden && markWiden
         )
         assertFalse(
             "the single-key write is the defect",

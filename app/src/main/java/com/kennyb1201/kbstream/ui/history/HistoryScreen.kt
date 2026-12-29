@@ -56,6 +56,7 @@ import com.kennyb1201.kbstream.ui.player.formatMillis
 import com.kennyb1201.kbstream.ui.settings.SettingsKidsGateHost
 import com.kennyb1201.kbstream.ui.settings.rememberSettingsKidsGate
 import com.kennyb1201.kbstream.ui.theme.KBDanger
+import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBShapeChip
 import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
@@ -242,7 +243,7 @@ private fun HistoryFeedback(
             .fillMaxWidth()
             .padding(bottom = 8.dp)
             .background(KBSurfaceRaised, KBShapeSmall)
-            .border(1.dp, KBTextLo.copy(alpha = 0.25f), KBShapeSmall)
+            .border(1.dp, KBHairline, KBShapeSmall)
             .padding(10.dp)
             .semantics { liveRegion = LiveRegionMode.Polite }
     ) {
@@ -586,7 +587,7 @@ private fun HistoryAction(
 ) {
     Text(
         text = label,
-        color = if (emphasized) KBTextHi else KBTextHi.copy(alpha = 0.92f),
+        color = if (emphasized) KBTextHi else KBTextLo,
         fontWeight = if (emphasized) FontWeight.SemiBold else FontWeight.Normal,
         style = MaterialTheme.typography.labelSmall,
         modifier = Modifier

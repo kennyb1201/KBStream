@@ -70,7 +70,7 @@ class UpNextRailKeyTest {
         )
 
         assertEquals(upNextRailKey(simklLeg), upNextRailKey(localLeg))
-        assertEquals("parent:series:456", upNextRailKey(simklLeg))
+        assertEquals("parent:series:tmdb:456", upNextRailKey(simklLeg))
 
         // The id itself is NOT the rail key, and is deliberately untouched:
         // `cw.filter` still prints the leg that won.
@@ -205,13 +205,13 @@ class UpNextRailKeyTest {
 
     @Test
     fun `a lagging enrichment still lands on the same key`() {
-        // `parentId` "tmdb:456" normalizes to the bare number, which is the
-        // key the resolved tmdbId emits - so a card that has not finished
-        // resolving does not move the node it already occupies.
+        // `parentId` "tmdb:456" keeps its namespace, which is the key the
+        // resolved tmdbId emits - so a card that has not finished resolving
+        // does not move the node it already occupies.
         val unresolved = card(id = "nextup:tmdb:456", parentId = "tmdb:456", tmdbId = null)
         val resolved = card(id = "nextup:tmdb:456", parentId = "tmdb:456", tmdbId = 456)
 
-        assertEquals("parent:series:456", upNextRailKey(unresolved))
+        assertEquals("parent:series:tmdb:456", upNextRailKey(unresolved))
         assertEquals(upNextRailKey(resolved), upNextRailKey(unresolved))
     }
 

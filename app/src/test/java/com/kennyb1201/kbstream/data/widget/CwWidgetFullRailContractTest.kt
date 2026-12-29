@@ -67,7 +67,7 @@ class CwWidgetFullRailContractTest {
         assertTrue(
             "every card that survives the read-site rules becomes a row",
             renderRows.contains("upNextContinueWatchingDecision(item, hidden, showNames, today)") &&
-                renderRows.contains(".mapNotNull(::rowOf)")
+                renderRows.contains(".mapNotNull { item -> rowOf(item, context) }")
         )
         assertFalse(
             "nothing else in the widget path caps the list either",
@@ -202,7 +202,8 @@ class CwWidgetFullRailContractTest {
     fun `the row's resume verdict comes from the rail's one rule`() {
         assertTrue(
             "rendered at publish, like the chip",
-            publisher.contains("isResume = upNextIsResumeCard(item)") &&
+            publisher.contains("val resume = upNextIsResumeCard(item)") &&
+                publisher.contains("isResume = resume") &&
                 homeUpNext.contains("internal fun upNextIsResumeCard(item: UpNextItem): Boolean")
         )
         assertTrue(
@@ -221,7 +222,7 @@ class CwWidgetFullRailContractTest {
     fun `a non-resume row draws no bar and no time left`() {
         assertTrue(
             "the bar is hidden for a card nobody started",
-            service.contains("if (row.isResume) android.view.View.VISIBLE else android.view.View.GONE")
+            service.contains("if (row.showBar) android.view.View.VISIBLE else android.view.View.GONE")
         )
         assertTrue(
             "no chip is drawn when the rail had none, and none is invented",
