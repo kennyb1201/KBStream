@@ -93,7 +93,7 @@ private fun TorBoxAddMagnetDialogContent(
 
     Dialog(onDismissRequest = { if (!adding) onDismiss() }) {
         SettingsModalHold()
-        val content: @Composable () -> Unit = {
+        val panelBody: @Composable () -> Unit = {
             Column {
                 Text(
                     text = stringResource(R.string.torbox_web_link_placeholder),
@@ -180,9 +180,9 @@ private fun TorBoxAddMagnetDialogContent(
             }
         }
         if (FormFactor.isTv) {
-            TvKBDialogPanel(title = stringResource(R.string.torbox_web_add), content = content)
+            TvKBDialogPanel(title = stringResource(R.string.torbox_web_add)) { panelBody() }
         } else {
-            TouchKBDialogPanel(title = stringResource(R.string.torbox_web_add), content = content)
+            TouchKBDialogPanel(title = stringResource(R.string.torbox_web_add)) { panelBody() }
         }
     }
 }

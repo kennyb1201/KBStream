@@ -159,6 +159,7 @@ import com.kennyb1201.kbstream.ui.settings.SETTINGS_SEARCH_FLASH_MS
 import com.kennyb1201.kbstream.ui.settings.SETTINGS_SEARCH_MAX_RESULTS
 import com.kennyb1201.kbstream.ui.settings.SETTINGS_SEARCH_SCROLL_BUDGET_NS
 import com.kennyb1201.kbstream.ui.settings.TorBoxAccountStatusLine
+import com.kennyb1201.kbstream.ui.settings.TorBoxAddMagnetDialog
 import com.kennyb1201.kbstream.ui.settings.TorBoxAddWebDownloadDialog
 import com.kennyb1201.kbstream.ui.settings.TorBoxCloudListDialog
 import com.kennyb1201.kbstream.ui.settings.SettingSearchEntry
@@ -1758,7 +1759,9 @@ private fun IntegrationsPaneMobile(
             TorBoxReview.filedCount(context)
         }
         // Batch A4: kids profiles never see a cloud browser/add/review door.
-        val torboxKidsHidden = kidsGate.profile?.let { it.kidsMaxAge != null && !it.guest } == true
+        val torboxKidsHidden = LocalSettingsKidsGate.current.profile?.let {
+            it.kidsMaxAge != null && !it.guest
+        } == true
         var torboxReviewOpen by remember(profileRowKey) { mutableStateOf(false) }
         var torboxReviewRemoved by remember { mutableIntStateOf(0) }
         // The row's gate is the WORKER's gate (switch on AND a key present), so
