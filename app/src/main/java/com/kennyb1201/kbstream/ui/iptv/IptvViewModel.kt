@@ -44,6 +44,7 @@ import com.kennyb1201.kbstream.data.iptv.epgEntryImportCoolingDown
 import com.kennyb1201.kbstream.data.iptv.GuideEntryFirstPaint
 import com.kennyb1201.kbstream.data.iptv.GuideEntryTrace
 import com.kennyb1201.kbstream.data.iptv.GuideImportState
+import com.kennyb1201.kbstream.data.iptv.GuideImportLastRunStore
 import com.kennyb1201.kbstream.data.iptv.GuideMatchKey
 import com.kennyb1201.kbstream.data.iptv.IptvDowngradeRedirectException
 import com.kennyb1201.kbstream.data.iptv.IptvRepository
