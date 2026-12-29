@@ -1021,7 +1021,12 @@ internal object TorBoxResolve {
             // That is success information, not a failed play - read it back
             // once, by the same snapshot-then-list order, and carry on.
             TorBoxTrace.note("resolve · the account already held it, reading it back")
-            val existing = snapshotTorrent(apiKey, hash) ?: findInAccount(apiKey, hash)
+            val existing = snapshotTorrent(apiKey, hash) ?: when (
+                val lookup = findInAccount(apiKey, hash)
+            ) {
+                is AccountLookup.Found -> lookup.torrent
+                else -> null
+            }
             if (existing == null) return null
             rememberTorrent(context, apiKey, hash, existing)
             return existing
