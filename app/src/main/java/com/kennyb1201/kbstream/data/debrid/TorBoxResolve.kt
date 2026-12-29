@@ -1373,8 +1373,8 @@ internal object TorBoxResolve {
         if (raw.startsWith("urn:btih:")) raw = raw.removePrefix("urn:btih:")
         // E3: validate by SHAPE, never length alone. Query/magnet characters
         // (`&`, `#`, `?`) cannot pass either shape check.
-        if (HEX_HASH.length == raw.length && HEX_HASH.matches(raw)) return raw
-        if (BASE32_HASH.length == raw.length && BASE32_HASH.matches(raw)) {
+        if (HEX_HASH.matches(raw)) return raw
+        if (BASE32_HASH.matches(raw)) {
             return base32ToHex(raw)
         }
         // v2 hashes (64 hex / urn:btmh) are never sent as urn:btih:.
