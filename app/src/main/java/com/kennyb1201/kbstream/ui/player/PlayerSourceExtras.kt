@@ -9,6 +9,7 @@ import com.kennyb1201.kbstream.data.addon.StreamProxyHeaders
 import com.kennyb1201.kbstream.data.reporting.Redaction
 import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.domain.streamengine.StreamKey
+import com.kennyb1201.kbstream.domain.streamengine.StreamKeyOrdinals
 import java.util.IdentityHashMap
 import org.json.JSONArray
 import org.json.JSONObject
@@ -221,17 +222,18 @@ internal fun parseSourcesJson(
                 }
             }
         }
-        // Assign keys only where the payload did not already carry one. The
-        // ordinal is per add-on + address shape, so two blank rows are distinct.
-        val seen = HashMap<String, Int>()
+        // Assign keys only where the payload did not already carry one. Batch
+        // B2: seed the ordinal allocator from pre-keyed rows so an unkeyed twin
+        // cannot mint the same `#0` key that is already in the list.
+        val ordinals = StreamKeyOrdinals(
+            parsed.filter { !it.sourceKey.isNullOrBlank() }
+        )
         parsed.map { stream ->
             if (!stream.sourceKey.isNullOrBlank()) {
                 stream
             } else {
                 val addonKey = stream.addonKey ?: stream.addonName
-                val base = StreamKey.baseOf(stream, addonKey)
-                val ordinal = seen.merge(base, 1, Int::plus)!! - 1
-                stream.copy(sourceKey = StreamKey.of(stream, addonKey, ordinal))
+                stream.copy(sourceKey = ordinals.next(stream, addonKey))
             }
         }
     } catch (e: Exception) {

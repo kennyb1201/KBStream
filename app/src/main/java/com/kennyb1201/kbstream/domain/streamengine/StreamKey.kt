@@ -55,3 +55,51 @@ internal object StreamKey {
                 ordinal = 0
             )
 }
+
+/**
+ * SourcePicker duplicate-key fix (Batch B2): one ordinal counter per fetch,
+ * not per add-on load. Two installs with the same manifest URL can both return
+ * the same hash row; sharing the counter moves the second to the next ordinal
+ * instead of minting the same `#0` key twice.
+ *
+ * Seeding from rows that already carry a key makes `parseSourcesJson` safe when
+ * a payload mixes pre-keyed and unkeyed rows: an unkeyed twin never mints a key
+ * that is already present in the list.
+ */
+internal class StreamKeyOrdinals(preKeyed: List<Stream> = emptyList()) {
+    private val seen = HashMap<String, Int>()
+    private val used = HashSet<String>()
+
+    init {
+        preKeyed.forEach { stream ->
+            val stored = stream.sourceKey?.takeIf { it.isNotBlank() } ?: return@forEach
+            used += stored
+            val addonKey = stream.addonKey ?: stream.addonName
+            val base = StreamKey.baseOf(stream, addonKey)
+            val ordinal = stored.removePrefix("$base|#").toIntOrNull()
+            if (ordinal != null && stored == StreamKey.of(stream, addonKey, ordinal)) {
+                seen[base] = maxOf(seen[base] ?: 0, ordinal + 1)
+            } else {
+                seen[base] = maxOf(seen[base] ?: 0, 1)
+            }
+        }
+    }
+
+    /** Next key for [stream] under [addonKey], advancing past every used key. */
+    fun next(stream: Stream, addonKey: String?): String {
+        synchronized(this) {
+            val base = StreamKey.baseOf(stream, addonKey)
+            var count = seen[base] ?: 0
+            while (true) {
+                count++
+                val candidate = StreamKey.of(stream, addonKey, count - 1)
+                if (used.add(candidate)) {
+                    seen[base] = count
+                    return candidate
+                }
+            }
+        }
+        @Suppress("UNREACHABLE_CODE")
+        throw IllegalStateException("unreachable")
+    }
+}

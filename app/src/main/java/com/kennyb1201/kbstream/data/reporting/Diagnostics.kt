@@ -298,6 +298,10 @@ object Diagnostics {
         // list is the head: the two rules that outrank every quality label
         // (playability, availability) are invisible in the picker itself.
         StreamRankReport.lines().forEach { report.appendLine(it) }
+        // SourcePicker duplicate-key fix (Batch A3): counts and path words for
+        // the last picker key builds, so a duplicate-key crash is provable from
+        // the paste alone. Absent until a picker has built its keys.
+        PickerKeyTrace.lines().forEach { report.appendLine(it) }
         // What the TorBox key last did: how many sources carried an infohash,
         // how many TorBox answered for, and how many of those it holds. Both
         // TorBox features fail soft (no chip, no library rows, no message), so

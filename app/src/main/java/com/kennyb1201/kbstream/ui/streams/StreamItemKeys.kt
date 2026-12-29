@@ -26,7 +26,84 @@ import com.kennyb1201.kbstream.data.addon.Stream
  * keys stay content-derived rather than positional, so focus still follows a
  * card across a rank reorder.
  */
+internal data class VisibleKeyBuild(
+    val keys: List<String>,
+    val paired: Boolean,
+    val fallbackCount: Int,
+    val byIdentityCount: Int,
+    val repeatCount: Int,
+    val duplicateAvoided: Int
+) {
+    /** One bounded picker diagnostics line; counts and path words only. */
+    val diagnostics: String =
+        "picker.keys total=${keys.size} pairing=${if (paired) "paired" else "fallback"} " +
+            "duplicate-avoided=$duplicateAvoided fallback=$fallbackCount " +
+            "byIdentity=$byIdentityCount repeat=$repeatCount"
+}
+
 internal object StreamItemKeys {
+
+    /**
+     * SourcePicker duplicate-key fix (Batch A1/A2/B1): the one TV+phone key
+     * builder over [visible] rows.
+     *
+     * The key choice is deterministic for the same visible list. When the
+     * published [presentation] snapshot is valid for [currentStreams], its
+     * per-row key is used only if it agrees with that deterministic choice;
+     * stale, mismatched or subset rows fall back to the same content-derived
+     * keys. Every key is inserted into [used], so a fallback, a stale
+     * presentation, a same-instance repeat and duplicate sourceKey twins are
+     * all suffixed until distinct. The list cannot produce a duplicate lazy
+     * key by construction.
+     */
+    fun visible(
+        visible: List<Stream>,
+        currentStreams: List<Stream>,
+        presentation: PickerPresentation
+    ): VisibleKeyBuild {
+        val paired = presentation.matchesPairing(currentStreams)
+        val byIdentity = if (paired) {
+            java.util.IdentityHashMap<Stream, String>().also { map ->
+                presentation.snapshotRows.forEachIndexed { index, row ->
+                    presentation.rowKeys.getOrNull(index)?.let { key -> map[row] = key }
+                }
+            }
+        } else {
+            null
+        }
+        val used = HashSet<String>()
+        val keys = ArrayList<String>(visible.size)
+        var fallbackCount = 0
+        var byIdentityCount = 0
+        var repeatCount = 0
+        var duplicateAvoided = 0
+        visible.forEach { row ->
+            val base = base(row)
+            var count = 1
+            var candidate = base
+            while (!used.add(candidate)) {
+                count++
+                repeatCount++
+                duplicateAvoided++
+                candidate = "$base#$count"
+            }
+            keys += candidate
+            val snapshotKey = byIdentity?.get(row)
+            if (snapshotKey != null && snapshotKey == candidate) {
+                byIdentityCount++
+            } else {
+                fallbackCount++
+            }
+        }
+        return VisibleKeyBuild(
+            keys = keys,
+            paired = paired,
+            fallbackCount = fallbackCount,
+            byIdentityCount = byIdentityCount,
+            repeatCount = repeatCount,
+            duplicateAvoided = duplicateAvoided
+        )
+    }
 
     /** One unique, content-derived key per source, in list order. */
     fun of(streams: List<Stream>): List<String> {

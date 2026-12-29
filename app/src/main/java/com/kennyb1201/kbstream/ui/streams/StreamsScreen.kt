@@ -98,6 +98,7 @@ import com.kennyb1201.kbstream.data.player.HostFailureMemory
 import com.kennyb1201.kbstream.data.player.PlayedLinkCache
 import com.kennyb1201.kbstream.data.player.SourcePickMemory
 import com.kennyb1201.kbstream.streamNavigationKey
+import com.kennyb1201.kbstream.data.reporting.PickerKeyTrace
 import com.kennyb1201.kbstream.data.reporting.StreamRankReport
 import com.kennyb1201.kbstream.data.player.BingeGroupMemory
 import com.kennyb1201.kbstream.domain.streamengine.AutoplayPick
@@ -847,24 +848,16 @@ fun StreamsScreen(
         }
     }
 
-    // One lazy-list key per source. SourcePicker Batch I2: the keys are built
-    // once per publish off Main by the ViewModel; the screen maps the published
-    // rows by identity instead of rescanning the whole list per recomposition.
-    val streamKeys = remember(visibleStreams, presentation.rowKeys) {
-        val byIdentity = java.util.IdentityHashMap<Stream, String>()
-        streams.forEachIndexed { index, row ->
-            presentation.rowKeys.getOrNull(index)?.let { key -> byIdentity[row] = key }
-        }
-        val fallbackSeen = HashMap<String, Int>()
-        visibleStreams.mapIndexed { index, row ->
-            byIdentity[row] ?: run {
-                val base = StreamItemKeys.base(row)
-                val count = (fallbackSeen[base] ?: 0) + 1
-                fallbackSeen[base] = count
-                if (count == 1) base else "$base#$count"
-            }
-        }
+    // One lazy-list key per source, built by the shared TV+phone helper. The
+    // published presentation pairs only on snapshot identity + generation, and
+    // every key is unique by construction whatever the stale/fallback state.
+    val keyBuild = remember(visibleStreams, streams, presentation) {
+        StreamItemKeys.visible(visibleStreams, streams, presentation)
     }
+    LaunchedEffect(keyBuild.diagnostics) {
+        PickerKeyTrace.note(keyBuild.diagnostics)
+    }
+    val streamKeys = keyBuild.keys
 
     // The list's own scroll position, owned here so a provider switch can put
     // the new list back at its first source. The chips are a filter over ONE

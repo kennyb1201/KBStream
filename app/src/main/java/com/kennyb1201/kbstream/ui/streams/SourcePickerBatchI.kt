@@ -70,8 +70,17 @@ internal data class PickerPresentation(
     val ceilingNotice: String? = null,
     val rowKeys: List<String> = emptyList(),
     /** The published row count this snapshot was derived from. */
-    val rowCount: Int = 0
-)
+    val rowCount: Int = 0,
+    /** Batch B1: the publish generation this snapshot was derived from. */
+    val snapshotId: Long = 0L,
+    /** Batch B1: the exact published list object this snapshot paired with. */
+    val snapshotRows: List<Stream> = emptyList()
+) {
+    /** Pairing proof: same snapshot generation and exact current list, never row count alone. */
+    fun matchesPairing(currentStreams: List<Stream>): Boolean =
+        snapshotId > 0L && snapshotRows === currentStreams &&
+            rowKeys.size == snapshotRows.size
+}
 
 internal data class SourceRowMenuRecord(
     val rowKey: String,

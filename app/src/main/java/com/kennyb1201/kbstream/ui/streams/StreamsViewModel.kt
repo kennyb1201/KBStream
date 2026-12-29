@@ -79,6 +79,16 @@ private class ForceRefreshElement(val value: Boolean) :
 }
 
 /**
+ * SourcePicker duplicate-key fix (Batch B2): carries one ordinal allocator
+ * across every add-on leg of a fetch, so two installs with the same manifest
+ * URL cannot both mint `#0` for the same hash row.
+ */
+private class FetchKeyOrdinalsElement(val value: StreamKeyOrdinals) :
+    kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+    companion object Key : kotlin.coroutines.CoroutineContext.Key<FetchKeyOrdinalsElement>
+}
+
+/**
  * One stream add-on's own results, beside the merged list the picker ranks.
  *
  * The picker's main list mixes every add-on's sources and re-ranks them, so
@@ -1289,8 +1299,10 @@ class StreamsViewModel @Inject constructor(
             // moving an add-on up in Settings changed nothing on the streams
             // screen. Tagged here, sorted below.
             val outcomes = Channel<Pair<Int, AddonLoadResult>>(Channel.UNLIMITED)
+            // One ordinal counter per fetch, shared by every add-on leg.
+            val keyOrdinals = StreamKeyOrdinals()
             val jobs = streamAddons.mapIndexed { index, addon ->
-                launch(ForceRefreshElement(forceRefresh)) {
+                launch(ForceRefreshElement(forceRefresh) + FetchKeyOrdinalsElement(keyOrdinals)) {
                     // trySend, not send: a straggler may finish in the window
                     // between the cancel below and the channel closing, and a
                     // late answer nobody wants must not throw out of the scope.
@@ -2728,6 +2740,7 @@ class StreamsViewModel @Inject constructor(
             streams = baseStreams
             addons = baseAddons
         } else {
+            // (cloud merge below collapses duplicate rows before publishing)
             // SourcePicker Batch D6: cloud rows enter the same ranked list by
             // tier/score, sorted among themselves and deduped against add-on rows.
             val freshCloud = TorBoxCloudPicker.dedupeAgainstAddonRows(baseStreams, rows)
@@ -2777,7 +2790,9 @@ class StreamsViewModel @Inject constructor(
                     emptyList()
                 }
             }
-            streams = rankedCloud
+            // Batch B2: cloud merge re-collapses duplicate rows instead of
+            // trusting distinct producer keys; add-on names stay aligned.
+            streams = StreamDedup.collapse(rankedCloud)
             addons = streams.map { row ->
                 if (TorBoxCloudPicker.isCloudRow(row)) {
                     cloudAddons.getOrNull(0)
@@ -2801,19 +2816,23 @@ class StreamsViewModel @Inject constructor(
         }
         val failOpen = cached != null && kept != null &&
             CachedOnlyVisible.failsOpen(cappedStreams.size, kept.size)
-        _streams.value =
+        val publishedStreams =
             if (kept == null || failOpen) cappedStreams else kept.map { cappedStreams[it] }
-        _sourceAddons.value =
+        val publishedAddons =
             if (kept == null || failOpen) {
                 cappedAddons
             } else {
                 CachedOnlyVisible.alongside(cappedAddons, cappedStreams.size, kept)
             }
+        _streams.value = publishedStreams
+        _sourceAddons.value = publishedAddons
+        // Batch B2: tabs derive from the same published list All paints, so a
+        // tab row is always the same object and can never be a stale copy.
         publishGroups(
             groupsFromAll(
-                cappedStreams,
+                publishedStreams,
                 addonOrderHint,
-                cappedAddons
+                publishedAddons
             )
         )
         publishCachedOnlyState(
@@ -2875,7 +2894,9 @@ class StreamsViewModel @Inject constructor(
                     mismatchNotice = mismatchNotice,
                     ceilingNotice = ceilingNotice,
                     rowKeys = keys,
-                    rowCount = snapshot.size
+                    rowCount = snapshot.size,
+                    snapshotId = ask.toLong(),
+                    snapshotRows = streams
                 )
             }
         }
@@ -3158,16 +3179,15 @@ class StreamsViewModel @Inject constructor(
             // merged list alone would flash the film and would not reach the
             // resolve path that actually played it.
             val addonKey = StreamKey.addonIdentity(addon.manifestUrl)
+            val ordinals = coroutineContext[FetchKeyOrdinalsElement.Key]?.value
+                ?: StreamKeyOrdinals()
             val guarded = RowMediaType.guard(result, contentType, streamId, runtimeMinutes).let { guard ->
-                val seen = HashMap<String, Int>()
                 guard.copy(
                     kept = guard.kept.map { stream ->
-                        val base = StreamKey.baseOf(stream, addonKey)
-                        val ordinal = seen.merge(base, 1, Int::plus)!! - 1
                         stream.copy(
                             addonName = addon.name,
                             addonKey = addonKey,
-                            sourceKey = StreamKey.of(stream, addonKey, ordinal)
+                            sourceKey = ordinals.next(stream, addonKey)
                         )
                     }
                 )
@@ -3228,8 +3248,9 @@ class StreamsViewModel @Inject constructor(
             ?: return
         val generation = stateGeneration
         val ticket = fetchGeneration
+        val retryOrdinals = StreamKeyOrdinals(baseStreams)
         _retryingAddons.value = _retryingAddons.value + addonName
-        viewModelScope.launch {
+        viewModelScope.launch(FetchKeyOrdinalsElement(retryOrdinals)) {
             val debugLines = mutableListOf<String>()
             try {
                 val outcome = loadAddon(

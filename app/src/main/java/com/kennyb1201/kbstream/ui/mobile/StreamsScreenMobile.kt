@@ -111,6 +111,7 @@ import com.kennyb1201.kbstream.ui.streams.SourcePickerReturnMemory
 import com.kennyb1201.kbstream.ui.streams.SourceRowMenuActions
 import com.kennyb1201.kbstream.ui.streams.SourceRowMenuRules
 import com.kennyb1201.kbstream.ui.streams.StreamItemKeys
+import com.kennyb1201.kbstream.data.reporting.PickerKeyTrace
 import com.kennyb1201.kbstream.ui.streams.StreamsViewModel
 import com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier
 import com.kennyb1201.kbstream.ui.player.PlaybackContentKind
@@ -619,23 +620,16 @@ fun StreamsScreenMobile(
                 runCatching { autoplayPickFrom(streams) }.getOrNull()
             }
         }
-        // SourcePicker Batch I2: keys are built once per publish off Main by the
-        // ViewModel; the screen maps published rows by identity.
-        val streamKeys = remember(visibleStreams, presentation.rowKeys) {
-            val byIdentity = java.util.IdentityHashMap<Stream, String>()
-            streams.forEachIndexed { index, row ->
-                presentation.rowKeys.getOrNull(index)?.let { key -> byIdentity[row] = key }
-            }
-            val fallbackSeen = HashMap<String, Int>()
-            visibleStreams.map { row ->
-                byIdentity[row] ?: run {
-                    val base = StreamItemKeys.base(row)
-                    val count = (fallbackSeen[base] ?: 0) + 1
-                    fallbackSeen[base] = count
-                    if (count == 1) base else "$base#$count"
-                }
-            }
+        // SourcePicker duplicate-key fix: the shared TV+phone helper builds the
+        // keys in one pass over the visible rows; presentation pairs only on
+        // snapshot identity + generation, and every key is unique by construction.
+        val keyBuild = remember(visibleStreams, streams, presentation) {
+            StreamItemKeys.visible(visibleStreams, streams, presentation)
         }
+        LaunchedEffect(keyBuild.diagnostics) {
+            PickerKeyTrace.note(keyBuild.diagnostics)
+        }
+        val streamKeys = keyBuild.keys
 
         // The count follows the list on screen: on a tab it counts that add-on's
         // rows, not All's - the merged count read as a miscount of the rows
