@@ -8050,7 +8050,8 @@ private fun SettingsClearHistoryDialog(
     onDismiss: () -> Unit,
     onConfirm: (com.kennyb1201.kbstream.data.history.HistoryClearScope) -> Unit
 ) {
-    val activeProfile = com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value
+    val activeProfile = com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile
+        .collectAsStateWithLifecycle().value
     var selectedScope by remember {
         mutableStateOf(com.kennyb1201.kbstream.data.history.HistoryClearScope.RESUME_ONLY)
     }

@@ -569,6 +569,7 @@ class AnimeHubContractTest {
 
     @Test
     fun `the anime leg caps admitted shows, after the resolve`() {
+        val caughtUpRules = source(HOME + "UpcomingCaughtUp.kt")
         val leg = rail
             .substringAfter("suspend fun caughtUpCandidates(")
             .substringBefore("suspend fun inProgressCandidates(")

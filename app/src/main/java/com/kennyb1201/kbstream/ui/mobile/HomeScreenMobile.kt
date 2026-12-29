@@ -1921,6 +1921,7 @@ fun HomeScreenMobile(
             // three rows, minus the library actions (those belong to the SHOW,
             // and live on its rail card and detail page).
             continueWatchingMenu?.let { item ->
+                val cwMenuResources = androidx.compose.ui.platform.LocalResources.current
                 val mediaType = item.parentType ?: if (item.season != null) "series" else "movie"
                 val meta = MetaPreview(
                     id = item.parentId ?: item.id,
@@ -2021,11 +2022,11 @@ fun HomeScreenMobile(
                             viewModel.markContinueWatchingAsWatched(item)
                             if (viewModel.hasPendingCwUndo()) {
                                 feedback.show(
-                                    text = context.getString(
+                                    text = cwMenuResources.getString(
                                         R.string.history_undo_marked,
                                         item.showTitle ?: item.title
                                     ),
-                                    actionLabel = context.getString(R.string.app_undo),
+                                    actionLabel = cwMenuResources.getString(R.string.app_undo),
                                     onAction = { viewModel.undoLastCwAction() }
                                 )
                             }
@@ -2039,11 +2040,11 @@ fun HomeScreenMobile(
                             viewModel.removeFromContinueWatching(item)
                             if (viewModel.hasPendingCwUndo()) {
                                 feedback.show(
-                                    text = context.getString(
+                                    text = cwMenuResources.getString(
                                         R.string.history_undo_removed,
                                         item.showTitle ?: item.title
                                     ),
-                                    actionLabel = context.getString(R.string.app_undo),
+                                    actionLabel = cwMenuResources.getString(R.string.app_undo),
                                     onAction = { viewModel.undoLastCwAction() }
                                 )
                             }
@@ -2064,11 +2065,11 @@ fun HomeScreenMobile(
                                     )
                                     if (viewModel.hasPendingCwUndo()) {
                                         feedback.show(
-                                            text = context.getString(
+                                            text = cwMenuResources.getString(
                                                 R.string.history_undo_held,
                                                 item.showTitle ?: item.title
                                             ),
-                                            actionLabel = context.getString(R.string.app_undo),
+                                            actionLabel = cwMenuResources.getString(R.string.app_undo),
                                             onAction = { viewModel.undoLastCwAction() }
                                         )
                                     }
@@ -2091,11 +2092,11 @@ fun HomeScreenMobile(
                                 )
                                 if (viewModel.hasPendingCwUndo()) {
                                     feedback.show(
-                                        text = context.getString(
+                                        text = cwMenuResources.getString(
                                             R.string.history_undo_dropped,
                                             item.showTitle ?: item.title
                                         ),
-                                        actionLabel = context.getString(R.string.app_undo),
+                                        actionLabel = cwMenuResources.getString(R.string.app_undo),
                                         onAction = { viewModel.undoLastCwAction() }
                                     )
                                 }

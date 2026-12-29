@@ -9749,6 +9749,7 @@ fun HomeScreen(
 
         // Long-press menu for Continue Watching cards.
         continueWatchingMenu?.let { menuItem ->
+            val cwMenuResources = androidx.compose.ui.platform.LocalResources.current
             // The card's own rule, so the menu cannot disagree with the title the
             // viewer long-pressed: an episode they have not started is listed
             // without its name, and this menu's subtitle was appending it
@@ -9875,11 +9876,11 @@ fun HomeScreen(
                         )
                         if (viewModel.hasPendingCwUndo()) {
                             cwMenuFeedback.show(
-                                text = context.getString(
+                                text = cwMenuResources.getString(
                                     R.string.history_undo_marked,
                                     selectedItem.showTitle ?: selectedItem.title
                                 ),
-                                actionLabel = context.getString(R.string.app_undo),
+                                actionLabel = cwMenuResources.getString(R.string.app_undo),
                                 onAction = { viewModel.undoLastCwAction() }
                             )
                         }
@@ -9907,11 +9908,11 @@ fun HomeScreen(
                         )
                         if (viewModel.hasPendingCwUndo()) {
                             cwMenuFeedback.show(
-                                text = context.getString(
+                                text = cwMenuResources.getString(
                                     R.string.history_undo_removed,
                                     selectedItem.showTitle ?: selectedItem.title
                                 ),
-                                actionLabel = context.getString(R.string.app_undo),
+                                actionLabel = cwMenuResources.getString(R.string.app_undo),
                                 onAction = { viewModel.undoLastCwAction() }
                             )
                         }
@@ -9937,11 +9938,11 @@ fun HomeScreen(
                                 )
                                 if (viewModel.hasPendingCwUndo()) {
                                     cwMenuFeedback.show(
-                                        text = context.getString(
+                                        text = cwMenuResources.getString(
                                             R.string.history_undo_held,
                                             selectedItem.showTitle ?: selectedItem.title
                                         ),
-                                        actionLabel = context.getString(R.string.app_undo),
+                                        actionLabel = cwMenuResources.getString(R.string.app_undo),
                                         onAction = { viewModel.undoLastCwAction() }
                                     )
                                 }
@@ -9966,11 +9967,11 @@ fun HomeScreen(
                             )
                             if (viewModel.hasPendingCwUndo()) {
                                 cwMenuFeedback.show(
-                                    text = context.getString(
+                                    text = cwMenuResources.getString(
                                         R.string.history_undo_dropped,
                                         selectedItem.showTitle ?: selectedItem.title
                                     ),
-                                    actionLabel = context.getString(R.string.app_undo),
+                                    actionLabel = cwMenuResources.getString(R.string.app_undo),
                                     onAction = { viewModel.undoLastCwAction() }
                                 )
                             }
