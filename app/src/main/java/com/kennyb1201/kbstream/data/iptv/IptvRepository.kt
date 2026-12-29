@@ -174,13 +174,14 @@ class IptvRepository(
         dbSizeBytes = { guideDbBytes(appContext, dbName) }
     )
 
+    /**
+     * Main database file only: A2 excludes the WAL/SHM sidecars from size
+     * measurements so a staging transaction's high-water mark is not reported
+     * as live guide size.
+     */
     private fun guideDbBytes(context: Context, dbName: String): Long {
         val file = context.getDatabasePath(dbName)
-        return listOf(
-            file,
-            java.io.File(file.path + "-wal"),
-            java.io.File(file.path + "-shm")
-        ).sumOf { if (it.exists()) it.length() else 0L }
+        return if (file.exists()) file.length() else 0L
     }
 
     private fun playlistFailureReason(error: Throwable): String = when {
@@ -1159,6 +1160,9 @@ class IptvRepository(
                 GuideImportCheckpointStore.clear(appContext, normalizedUrl)
             }
             if (failed != null && failed !is kotlinx.coroutines.CancellationException) {
+                val storageFailure = generateSequence(failed as Throwable?) { it.cause }
+                    .filterIsInstance<GuideStorageException>()
+                    .firstOrNull()
                 GuideImportLastRunStore.put(
                     appContext,
                     normalizedUrl,
@@ -1167,9 +1171,12 @@ class IptvRepository(
                             // Batch B2: a capped Xumo walk is partial, never a
                             // complete import and never stamped fresh.
                             failed is XumoPartialWalkException -> "$disposition:partial"
-                            failed is GuideStorageException -> "$disposition:failed-storage"
+                            storageFailure != null ->
+                                "$disposition:failed-storage:${storageFailure.reasonToken}"
                             else -> "$disposition:failed-${failed.javaClass.simpleName}"
-                        }
+                        },
+                        dbBytes = storageFailure?.dbBytes,
+                        freeBytes = storageFailure?.freeBytes
                     )
                 )
             }

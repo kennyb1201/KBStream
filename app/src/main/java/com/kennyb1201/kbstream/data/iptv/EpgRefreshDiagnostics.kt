@@ -139,7 +139,10 @@ internal object EpgRefreshDiagnostics {
             SourceOutcome.TIMEOUT -> "timeout"
             SourceOutcome.STOPPED -> "stopped"
             SourceOutcome.SKIPPED -> "fresh"
-            SourceOutcome.FAILED -> "threw " + (result.errorClass ?: "unknown")
+            SourceOutcome.FAILED -> {
+                val reason = result.errorClass ?: "unknown"
+                if (reason.startsWith("failed-storage")) reason else "threw $reason"
+            }
         }
         val detail = result.detail?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
         return "${result.index}:$what$detail"

@@ -26,6 +26,8 @@ internal data class GuideRefreshStatus(
     val lastGoodAtMs: Long? = null,
     /** Whether the background refresh has hit its run of empty passes. */
     val failing: Boolean = false,
+    /** Typed storage reason (`reserve`, `sqlite-full`) when the last pass failed storage. */
+    val storageFailure: String? = null,
     /** How many guide sources this profile has configured. */
     val sourceCount: Int = 0,
     /**
@@ -90,6 +92,11 @@ internal data class GuideRefreshStatus(
          * genuinely the recovery rather than a repeat of what just failed.
          */
         val FAILING_LABEL: String get() = IptvText.refreshFailing()
+
+        /** Reuses the existing storage-failure copy with the typed reason. */
+        fun failureLabel(reason: String?): String =
+            if (reason.isNullOrBlank()) FAILING_LABEL
+            else IptvText.importStorageFailed(reason)
 
         /**
          * The URL as much of it as a setup row can show: the HOST ONLY.

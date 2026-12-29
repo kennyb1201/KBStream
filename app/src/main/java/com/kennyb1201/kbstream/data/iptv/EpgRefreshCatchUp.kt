@@ -133,9 +133,10 @@ internal object EpgRefreshCatchUp {
         // Where the stored window actually ENDS, which is the signal the entry
         // policy decides on. A guide that holds nothing answers null, and that is
         // the blank-guide branch of the same rule.
-        val endsAt = runCatchingCancellable {
+        val newestProgramEnd = runCatchingCancellable {
             IptvRepository.shared(context).newestGuideProgramEndMs()
         }.getOrNull()
+        val endsAt = GuideRefreshPolicy.windowEnd(newestProgramEnd, lastImport)
 
         val urgency = GuideRefreshPolicy.urgency(
             endsAtMs = endsAt,

@@ -3338,9 +3338,9 @@ private fun MobileGuideSetup(
                         .semantics { liveRegion = LiveRegionMode.Polite }
                 )
             }
-            if (guideStatus.failing) {
+            if (guideStatus.failing || guideStatus.storageFailure != null) {
                 Text(
-                    text = GuideRefreshStatus.FAILING_LABEL,
+                    text = GuideRefreshStatus.failureLabel(guideStatus.storageFailure),
                     color = KBDanger,
                     style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier

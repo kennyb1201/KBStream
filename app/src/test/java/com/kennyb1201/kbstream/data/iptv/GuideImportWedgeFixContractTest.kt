@@ -240,7 +240,7 @@ class GuideImportWedgeFixContractTest {
         assertTrue(repository.contains("else -> \"fresh\""))
         assertTrue(repository.contains("GUIDE IMPORT DISPOSITION"))
         assertTrue(repository.contains("joined:\$joinedBase"))
-        assertTrue(repository.contains("\"\$disposition:failed-storage\""))
+        assertTrue(repository.contains("\"\$disposition:failed-storage:\${storageFailure.reasonToken}\""))
         assertTrue(
             "diagnostics still print the stored outcome",
             source("com/kennyb1201/kbstream/data/reporting/Diagnostics.kt")

@@ -176,7 +176,7 @@ class IptvBatchHContractTest {
     }
 
     @Test
-    fun `H5 low-end budgets cap snapshots measure staging db ceiling and entry heap`() {
+    fun `H5 low-end budgets cap snapshots measure staging size and entry heap`() {
         assertTrue(repo.contains("MAX_CACHED_GUIDE_SNAPSHOTS = 4"))
         assertTrue(repo.contains("guideSnapshots=\${guideSnapshots.size}/\$MAX_CACHED_GUIDE_SNAPSHOTS"))
         assertTrue(repo.contains("clearProfileMemoryCaches()"))
@@ -184,8 +184,8 @@ class IptvBatchHContractTest {
         assertTrue(repo.contains("heapBeforeKb=\$heapBeforeKb heapAfterKb="))
         assertTrue(importer.contains("val stagingMs: Long = 0L"))
         assertTrue(importer.contains("stagingMs=\${stats.stagingMs}"))
-        assertTrue(importer.contains("MAX_GUIDE_DB_BYTES = 512L * 1024L * 1024L"))
-        assertTrue(importer.contains("reason=db-ceiling"))
+        assertFalse("the guessed fixed DB ceiling is gone", importer.contains("MAX_GUIDE_DB_BYTES"))
+        assertTrue(importer.contains("reason=reserve"))
         assertTrue(importer.contains("dbSizeBytes: (() -> Long?)? = null"))
         assertTrue(repo.contains("dbSizeBytes = { guideDbBytes(appContext, dbName) }"))
         assertTrue(entryTrace.contains("heapBeforeKb=\$heapAtEntryKb heapAfterKb="))

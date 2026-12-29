@@ -3928,9 +3928,9 @@ private fun SetupPanel(
             )
         }
 
-        if (guideStatus.failing) {
+        if (guideStatus.failing || guideStatus.storageFailure != null) {
             Text(
-                text = GuideRefreshStatus.FAILING_LABEL,
+                text = GuideRefreshStatus.failureLabel(guideStatus.storageFailure),
                 color = KBRust,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier

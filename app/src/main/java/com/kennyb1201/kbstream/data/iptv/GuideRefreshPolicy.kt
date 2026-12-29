@@ -108,6 +108,23 @@ internal object GuideRefreshPolicy {
      * partial pass leaves the freshness marker alone, so the source that failed
      * is retried even though its healthy siblings keep the window far ahead.
      */
+    /**
+     * B2: a single placeholder programme ending far in the future must not
+     * hide that the stored window actually ends earlier. An import stores
+     * [EpgWindow.FUTURE_MS] ahead of its stamp, so the window cannot extend
+     * past `lastImportMs + FUTURE_MS`; the effective end is the smaller of
+     * that bound and the newest program end. Without a stamp the program end
+     * is the only fact available.
+     */
+    fun windowEnd(programEndMs: Long?, lastImportMs: Long): Long? {
+        val fromImport = if (lastImportMs > 0L) lastImportMs + EpgWindow.FUTURE_MS else null
+        return when {
+            fromImport == null -> programEndMs
+            programEndMs == null || programEndMs <= 0L -> fromImport
+            else -> minOf(programEndMs, fromImport)
+        }
+    }
+
     fun urgency(
         endsAtMs: Long?,
         nowMs: Long,

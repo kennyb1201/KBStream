@@ -33,14 +33,30 @@ import kotlinx.coroutines.currentCoroutineContext
  */
 internal const val GUIDE_STORAGE_RESERVE_BYTES = 64L * 1024 * 1024
 
+/** The typed guard a guide storage failure came from, named in the paste. */
+enum class GuideStorageReason(val token: String) {
+    DB_CEILING("db-ceiling"),
+    RESERVE("reserve"),
+    SQLITE_FULL("sqlite-full")
+}
+
 /**
  * Typed storage failure: low free space or SQLite disk-full while staging or
  * promoting a guide. It is deliberately not an HTTP/download-size error.
+ *
+ * `reason` and the two byte counts are recorded so diagnostics and the status
+ * surface can name the guard without reading logcat. `dbBytes` is the main
+ * database file only (WAL/SHM sidecars are excluded from any size report).
  */
 class GuideStorageException(
     message: String,
-    cause: Throwable? = null
-) : Exception(message, cause)
+    cause: Throwable? = null,
+    val reason: GuideStorageReason = GuideStorageReason.SQLITE_FULL,
+    val dbBytes: Long? = null,
+    val freeBytes: Long? = null
+) : Exception(message, cause) {
+    val reasonToken: String get() = reason.token
+}
 
 /**
  * Batch B2: a guide body crossed the importer's decompressed-byte or row
@@ -124,13 +140,16 @@ class XmltvImporter(
     private val storageReserveBytes: Long = GUIDE_STORAGE_RESERVE_BYTES,
 
     /**
-     * Batch H5: current guide database file size (main + WAL/SHM), or null
-     * when the caller cannot measure it (pure JVM tests).
+     * Diagnostic only: the live guide database's MAIN file size, or null when
+     * the caller cannot measure it (pure JVM tests). Sidecars are excluded so
+     * a staging WAL high-water mark is never mistaken for live guide size.
+     *
+     * There is deliberately no fixed DB-size import gate: the measured
+     * legitimate guide is 519 MiB at rest on Kenny's 16,285-channel lineup,
+     * and an import's staging peak can exceed that. The commissioned bound is
+     * the free-space reserve below.
      */
-    private val dbSizeBytes: (() -> Long?)? = null,
-
-    /** Batch H5: per-profile guide DB ceiling. */
-    private val maxDbBytes: Long = MAX_GUIDE_DB_BYTES
+    private val dbSizeBytes: (() -> Long?)? = null
 ) {
 
     private val dao: IptvDao get() = daoProvider()
@@ -373,31 +392,23 @@ class XmltvImporter(
          */
         suspend fun checkStorageGuard(phase: String) {
             val dbBytes = runCatching { dbSizeBytes?.invoke() }.getOrNull()
-            if (dbBytes != null && dbBytes > maxDbBytes) {
-                val swept = runCatching { dao.clearGuideBySource(stagingUrl) }.isSuccess
-                Log.e(
-                    TAG,
-                    "IMPORT STORAGE GUARD source=${Redaction.url(sourceUrl)} phase=$phase " +
-                        "reason=db-ceiling dbBytes=$dbBytes ceilingBytes=$maxDbBytes " +
-                        "decompressedBytes=${byteCounter.totalBytes} truncatedFields=$truncatedFields " +
-                        "sweptStaged=$swept"
-                )
-                throw GuideStorageException(
-                    "guide database ceiling exceeded dbBytes=$dbBytes ceilingBytes=$maxDbBytes"
-                )
-            }
             val freeBytes = runCatching { usableSpaceBytes?.invoke() }.getOrNull() ?: return
             if (freeBytes >= storageReserveBytes) return
             val swept = runCatching { dao.clearGuideBySource(stagingUrl) }.isSuccess
             Log.e(
                 TAG,
                 "IMPORT STORAGE GUARD source=${Redaction.url(sourceUrl)} phase=$phase " +
-                    "reason=storage-reserve freeBytes=$freeBytes reserveBytes=$storageReserveBytes " +
+                    "reason=reserve dbBytes=${dbBytes ?: -1L} freeBytes=$freeBytes " +
+                    "reserveBytes=$storageReserveBytes " +
                     "decompressedBytes=${byteCounter.totalBytes} truncatedFields=$truncatedFields " +
                     "sweptStaged=$swept"
             )
             throw GuideStorageException(
-                "guide storage below reserve freeBytes=$freeBytes reserveBytes=$storageReserveBytes"
+                "guide storage below reserve dbBytes=${dbBytes ?: -1L} " +
+                    "freeBytes=$freeBytes reserveBytes=$storageReserveBytes",
+                reason = GuideStorageReason.RESERVE,
+                dbBytes = dbBytes,
+                freeBytes = freeBytes
             )
         }
 
@@ -713,8 +724,18 @@ class XmltvImporter(
         // below its reserve.
         val storageFailure =
             if (error is GuideStorageException) error
-            else if (isStorageFull(error)) GuideStorageException("guide storage write failed", error)
-            else null
+            else if (isStorageFull(error)) {
+                val dbBytes = runCatching { dbSizeBytes?.invoke() }.getOrNull()
+                val freeBytes = runCatching { usableSpaceBytes?.invoke() }.getOrNull()
+                GuideStorageException(
+                    "guide storage write failed dbBytes=${dbBytes ?: -1L} " +
+                        "freeBytes=${freeBytes ?: -1L}",
+                    error,
+                    GuideStorageReason.SQLITE_FULL,
+                    dbBytes,
+                    freeBytes
+                )
+            } else null
         var limitFailure: GuideImportLimitException? = error as? GuideImportLimitException
         var cause: Throwable? = error.cause
         while (limitFailure == null && cause != null) {
@@ -1174,8 +1195,6 @@ private suspend fun flushPrograms(batch: MutableList<EpgProgramEntity>): Int {
         /** Batch B2: decompressed bytes and rows one guide source may consume. */
         const val MAX_GUIDE_DECOMPRESSED_BYTES = 512L * 1024L * 1024L
 
-        /** H5: per-profile guide database ceiling (main + sidecars). */
-        const val MAX_GUIDE_DB_BYTES = 512L * 1024L * 1024L
         const val MAX_GUIDE_CHANNELS = 100_000
         const val MAX_GUIDE_PROGRAMS = 2_000_000
         const val CHANNEL_LOG_INTERVAL = 5_000

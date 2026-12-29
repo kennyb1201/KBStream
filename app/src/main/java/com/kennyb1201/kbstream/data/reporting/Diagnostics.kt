@@ -1829,6 +1829,8 @@ object Diagnostics {
                     append(" lastKept=${run.keptPrograms}")
                     append(" lastTruncatedFields=${run.truncatedFields}")
                     append(" lastOutcome=${run.outcome}")
+                    run.dbBytes?.let { append(" dbBytes=$it") }
+                    run.freeBytes?.let { append(" freeBytes=$it") }
                 }
             }
         }
@@ -1876,8 +1878,10 @@ object Diagnostics {
         // The entry check's two inputs beyond the marker: where the window
         // actually ends, and whether the marker was written about the file this
         // install would open now.
-        val endsAt = runCatching { IptvRepository.shared(context).newestGuideProgramEndMs() }
-            .getOrNull()
+        val newestProgramEnd = runCatching {
+            IptvRepository.shared(context).newestGuideProgramEndMs()
+        }.getOrNull()
+        val endsAt = GuideRefreshPolicy.windowEnd(newestProgramEnd, lastImport)
         // The same comparison the Guide screen's own check makes, through the same
         // function, so the reported input is the decision's input.
         val fileMoved = runCatching {

@@ -15,7 +15,9 @@ data class GuideImportLastRun(
     val parsedPrograms: Int = 0,
     val keptPrograms: Int = 0,
     val truncatedFields: Int = 0,
-    val outcome: String = "unknown"
+    val outcome: String = "unknown",
+    val dbBytes: Long? = null,
+    val freeBytes: Long? = null
 )
 
 internal object GuideImportLastRunStore {
@@ -31,7 +33,9 @@ internal object GuideImportLastRunStore {
             run.parsedPrograms,
             run.keptPrograms,
             run.truncatedFields,
-            run.outcome.replace('|', '_')
+            run.outcome.replace('|', '_'),
+            run.dbBytes ?: -1L,
+            run.freeBytes ?: -1L
         ).joinToString("|")
         prefs(context).edit().putString(KEY_PREFIX + url, encoded).apply()
     }
@@ -50,7 +54,9 @@ internal object GuideImportLastRunStore {
             parsedPrograms = fields[1].toIntOrNull() ?: 0,
             keptPrograms = fields[2].toIntOrNull() ?: 0,
             truncatedFields = fields[3].toIntOrNull() ?: 0,
-            outcome = fields[4]
+            outcome = fields[4],
+            dbBytes = fields.getOrNull(5)?.toLongOrNull()?.takeIf { it >= 0L },
+            freeBytes = fields.getOrNull(6)?.toLongOrNull()?.takeIf { it >= 0L }
         )
     }
 }

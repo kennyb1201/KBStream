@@ -548,11 +548,17 @@ class EpgRefreshWorker(
                         .onFailure { error ->
                             if (error is kotlinx.coroutines.CancellationException) throw error
                             synchronized(stateLock) {
+                                val storageFailure = generateSequence(error as Throwable?) { it.cause }
+                                    .filterIsInstance<GuideStorageException>()
+                                    .firstOrNull()
                                 results += EpgRefreshDiagnostics.SourceResult(
                                     sourceIndex,
                                     EpgRefreshDiagnostics.SourceOutcome.FAILED,
-                                    // The class only: a message can carry the source URL.
-                                    error::class.java.simpleName
+                                    // Never the obfuscated class name (release
+                                    // R8 prints `t25`): a storage failure names
+                                    // its typed reason instead.
+                                    storageFailure?.let { "failed-storage:${it.reasonToken}" }
+                                        ?: error::class.java.simpleName
                                 )
                                 stoppedSources = results.sortedBy { it.index }
                                 stoppedImported = importedCount.get()

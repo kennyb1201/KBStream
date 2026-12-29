@@ -4400,11 +4400,18 @@ class IptvViewModel @Inject constructor(
             urls.any { it.trim().equals(key.trim(), ignoreCase = true) }
         }
         val newest = stamps.maxByOrNull { entry -> entry.value }
+        val storageFailure = urls.firstNotNullOfOrNull { url ->
+            GuideImportLastRunStore.get(app, url.trim())?.outcome
+                ?.substringAfter("failed-storage:", missingDelimiterValue = "")
+                ?.substringBefore(":")
+                ?.takeIf { it.isNotBlank() }
+        }
         _guideStatus.value = GuideRefreshStatus(
             endsAtMs = endsAtMs,
             lastGoodSource = newest?.key,
             lastGoodAtMs = newest?.value,
             failing = prefs.getBoolean(KEY_EPG_REFRESH_FAILING, false),
+            storageFailure = storageFailure,
             sourceCount = urls.size,
             sourceStamps = stamps
         )
@@ -4636,8 +4643,10 @@ class IptvViewModel @Inject constructor(
      * The newest program end the live guide holds, or null when it holds none
      * (or the read itself fails - the status line then simply omits the fact).
      */
-    private suspend fun guideDataEndsAt(): Long? =
-        runCatching { repository.newestGuideProgramEndMs() }.getOrNull()
+    private suspend fun guideDataEndsAt(): Long? {
+        val newest = runCatching { repository.newestGuideProgramEndMs() }.getOrNull()
+        return GuideRefreshPolicy.windowEnd(newest, prefs.getLong(KEY_EPG_UPDATED_AT, 0L))
+    }
 
     /**
      * N sources' outcomes as the one line the status shows.
