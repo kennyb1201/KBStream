@@ -137,7 +137,7 @@ class CatalogGridMenuFocusReturnContractTest {
         val src = squash(grid())
         val watchedAction = window(
             src,
-            "label = if (isWatched) {",
+            "label = com.kennyb1201.kbstream.ui.components.watchedMenuLabel(isWatched, target.type),",
             "onDismiss"
         )
         assertTrue(

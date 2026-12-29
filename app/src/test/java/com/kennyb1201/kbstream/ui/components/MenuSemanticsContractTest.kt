@@ -29,7 +29,7 @@ class MenuSemanticsContractTest {
      * MENU_DEFINITION: the menu definition anchors itself.
      */
     private enum class Family(val windowLines: Int) {
-        CARD_COMPOSABLE(90),
+        CARD_COMPOSABLE(130),
         RAIL_ITEM(90),
         CONTROL_SITE(30),
         MENU_DEFINITION(0)

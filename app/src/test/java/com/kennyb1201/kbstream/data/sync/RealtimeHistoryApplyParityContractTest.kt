@@ -73,7 +73,7 @@ class RealtimeHistoryApplyParityContractTest {
         )
         assertTrue(
             "and when it wins, the local row goes",
-            realtimeApply.contains("db.watchHistoryDao().deleteById(id)")
+            realtimeApply.contains("db.watchHistoryDao().deleteAnyById(id)")
         )
         assertTrue(
             "the live payload is not applied either way: the queued delete is " +

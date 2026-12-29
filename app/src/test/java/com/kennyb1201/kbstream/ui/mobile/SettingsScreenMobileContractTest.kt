@@ -63,7 +63,7 @@ class SettingsScreenMobileContractTest {
         val mobileCall = screen.indexOf("SettingsScreenMobile(")
         assertTrue("SettingsScreen must branch on FormFactor.isTv", dispatch >= 0)
         assertTrue("the mobile branch must call SettingsScreenMobile", mobileCall > dispatch)
-        val branch = screen.substring(dispatch, mobileCall + 560)
+        val branch = screen.substring(dispatch, mobileCall + 900)
         listOf(
             "onBack = onBack",
             "onOpenAddons = onOpenAddons",

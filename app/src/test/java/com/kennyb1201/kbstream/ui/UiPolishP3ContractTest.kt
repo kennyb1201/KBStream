@@ -215,11 +215,12 @@ class UiPolishP3ContractTest {
                     "KBDialogPanel(title = stringResource(R.string.settings_play_titles_in_which_app), width = 640.dp)"
                 )
         )
+        val compact = settings.replace(Regex("\\s+"), " ")
         assertTrue(
             "and their actions are the app's one button, the destructive one " +
                 "carrying the danger tint",
-            settings.contains("KBButton(label = stringResource(R.string.addons_clear), danger = true") &&
-                settings.contains("label = stringResource(R.string.action_cancel)")
+            compact.contains("KBButton( label = stringResource(R.string.addons_clear), danger = true") &&
+                compact.contains("label = stringResource(R.string.action_cancel)")
         )
         assertTrue(
             "the file uses the shared plate tokens rather than private shapes",

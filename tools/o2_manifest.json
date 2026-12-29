@@ -3,12 +3,12 @@
   "detector": "named-text-label-title-placeholder-contentDescription-multilineText-v2",
   "root": "app/src/main/java/**/*.kt",
   "totals": {
-    "candidates": 94,
+    "candidates": 100,
     "by_category": {
-      "ALLOWLIST": 94
+      "ALLOWLIST": 100
     },
-    "files_with_candidates": 37,
-    "unique_copy_groups": 70,
+    "files_with_candidates": 38,
+    "unique_copy_groups": 76,
     "collapsed_duplicates": 24,
     "duplicate_groups": 0,
     "ambiguous": 0
@@ -41,6 +41,13 @@
     },
     {
       "file": "app/src/main/java/com/kennyb1201/kbstream/ui/detail/DetailScreen.kt",
+      "count": 6,
+      "by_category": {
+        "ALLOWLIST": 6
+      }
+    },
+    {
+      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/history/HistoryViewModel.kt",
       "count": 6,
       "by_category": {
         "ALLOWLIST": 6
@@ -620,6 +627,54 @@
       "line": 95,
       "shape": "named:label",
       "literal": "watch-provider-cluster-fade",
+      "category": "ALLOWLIST",
+      "reason": "internal animation/trace/sync label"
+    },
+    {
+      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/history/HistoryViewModel.kt",
+      "line": 254,
+      "shape": "named:label",
+      "literal": "clear-entry",
+      "category": "ALLOWLIST",
+      "reason": "internal animation/trace/sync label"
+    },
+    {
+      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/history/HistoryViewModel.kt",
+      "line": 265,
+      "shape": "named:label",
+      "literal": "clear-resume",
+      "category": "ALLOWLIST",
+      "reason": "internal animation/trace/sync label"
+    },
+    {
+      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/history/HistoryViewModel.kt",
+      "line": 276,
+      "shape": "named:label",
+      "literal": "restart",
+      "category": "ALLOWLIST",
+      "reason": "internal animation/trace/sync label"
+    },
+    {
+      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/history/HistoryViewModel.kt",
+      "line": 287,
+      "shape": "named:label",
+      "literal": "set-resume",
+      "category": "ALLOWLIST",
+      "reason": "internal animation/trace/sync label"
+    },
+    {
+      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/history/HistoryViewModel.kt",
+      "line": 302,
+      "shape": "named:label",
+      "literal": "mark-watched",
+      "category": "ALLOWLIST",
+      "reason": "internal animation/trace/sync label"
+    },
+    {
+      "file": "app/src/main/java/com/kennyb1201/kbstream/ui/history/HistoryViewModel.kt",
+      "line": 322,
+      "shape": "named:label",
+      "literal": "mark-unwatched",
       "category": "ALLOWLIST",
       "reason": "internal animation/trace/sync label"
     },

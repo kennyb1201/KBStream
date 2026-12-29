@@ -2040,7 +2040,7 @@ private fun HiddenTitlesPaneMobile() {
                 modifier = Modifier
                     .fillMaxWidth()
                     .semantics(mergeDescendants = true) {
-                        contentDescription = "$displayTitle, $typeLabel"
+                        contentDescription = listOf(displayTitle, typeLabel).joinToString(", ")
                         stateDescription = hiddenState
                         role = Role.Button
                     }

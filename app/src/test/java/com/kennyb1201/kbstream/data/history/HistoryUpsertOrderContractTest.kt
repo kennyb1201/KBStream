@@ -24,9 +24,9 @@ class HistoryUpsertOrderContractTest {
     fun `the local write happens before the outbox enqueue`() {
         val source = read("com/kennyb1201/kbstream/data/history/WatchHistoryRepository.kt")
         val upsert = source
-            .substringAfter("suspend fun upsert(entry: WatchHistoryEntity) {")
+            .substringAfter("suspend fun upsert(entry: WatchHistoryEntity, profileId: String? = null) {")
             .substringBefore("\n    }")
-        val localWrite = upsert.indexOf("WatchHistoryDatabase.withScopedDao(appContext) { it.upsert(entry) }")
+        val localWrite = upsert.indexOf("withProfileDao(profileId) { it.upsert(entry) }")
         val enqueue = upsert.indexOf("SupabaseSync.enqueueHistory(entry)")
         assertTrue("the local write must be in the upsert", localWrite >= 0)
         assertTrue("the enqueue must be in the upsert", enqueue >= 0)

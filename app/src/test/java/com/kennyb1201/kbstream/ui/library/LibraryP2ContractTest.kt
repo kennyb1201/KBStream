@@ -117,14 +117,14 @@ class LibraryP2ContractTest {
     fun `hiding an already-hidden title folds the spellings instead of duplicating`() {
         val body = functionBody(HIDDEN, "fun hide(")
         assertTrue(
-            "the entry being merged must be read before it is filtered out",
-            body.contains("val existing = current.firstOrNull")
+            "the entries being merged must be read before they are filtered out",
+            body.contains("val matching = current.filter { entry -> sameTitle(entry, incoming) }")
         )
         assertFalse(
             "searching the already-filtered kept list can never find a match",
             body.contains("kept.firstOrNull")
         )
-        assertTrue(body.contains("existing?.keys"))
+        assertTrue(body.contains("keys + matching.flatMap { it.keys }"))
     }
 
     @Test

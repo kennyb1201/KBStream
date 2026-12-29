@@ -61,13 +61,16 @@ class ParentPinWiringContractTest {
 
     @Test
     fun `the override checks the profile's own PIN first and the parent PIN after`() {
+        val attempt = gate
+            .substringAfter("fun attemptPin(")
+            .substringBefore("fun attemptProfilePin(")
         assertTrue(
             "the shared gate checks the profile's own PIN first and the parent PIN after",
             guard.contains("KidsGate.attemptPin(profile, pin)") &&
-                gate.contains("hasOwnPin(profile) && ProfileManager.verifyPin(profile!!, pin)") &&
-                gate.contains("KidsTimeGuard.verifyParentPin(pin)") &&
-                gate.indexOf("hasOwnPin(profile)") <
-                gate.indexOf("KidsTimeGuard.verifyParentPin(pin)")
+                attempt.contains("hasOwnPin(profile) && ProfileManager.verifyPin(profile!!, pin)") &&
+                attempt.contains("KidsTimeGuard.verifyParentPin(pin)") &&
+                attempt.indexOf("hasOwnPin(profile)") <
+                attempt.indexOf("KidsTimeGuard.verifyParentPin(pin)")
         )
         assertTrue(
             "and neither one answering is still a refusal: a profile with no " +

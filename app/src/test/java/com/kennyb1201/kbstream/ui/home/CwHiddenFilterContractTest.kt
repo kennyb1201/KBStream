@@ -166,7 +166,7 @@ class CwHiddenFilterContractTest {
         assertTrue(
             "the extension looks the name up by parent id, then by history row",
             squash(upNext).contains(
-                "parentId ?.let { upNextIdentifier(it) } ?.let { showNamesFromHistory[it] } " +
+                "parentId ?.let { upNextBareId(it) } ?.let { showNamesFromHistory[it] } " +
                     "?: historyRowId?.let { showNamesFromHistory[it] }"
             )
         )

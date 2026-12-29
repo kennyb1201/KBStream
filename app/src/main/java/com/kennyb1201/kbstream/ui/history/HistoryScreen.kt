@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -57,6 +56,8 @@ import com.kennyb1201.kbstream.ui.player.formatMillis
 import com.kennyb1201.kbstream.ui.settings.SettingsKidsGateHost
 import com.kennyb1201.kbstream.ui.settings.rememberSettingsKidsGate
 import com.kennyb1201.kbstream.ui.theme.KBDanger
+import com.kennyb1201.kbstream.ui.theme.KBShapeChip
+import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -240,8 +241,8 @@ private fun HistoryFeedback(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 8.dp)
-            .background(KBSurfaceRaised, RoundedCornerShape(8.dp))
-            .border(1.dp, KBTextLo.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
+            .background(KBSurfaceRaised, KBShapeSmall)
+            .border(1.dp, KBTextLo.copy(alpha = 0.25f), KBShapeSmall)
             .padding(10.dp)
             .semantics { liveRegion = LiveRegionMode.Polite }
     ) {
@@ -364,7 +365,7 @@ private fun HistoryRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(KBSurfaceRaised, RoundedCornerShape(10.dp))
+            .background(KBSurfaceRaised, KBShapeChip)
             .padding(12.dp)
     ) {
         Row(
@@ -400,7 +401,7 @@ private fun HistoryRow(
                     )
                 }
                 Text(
-                    text = "$positionText • $date • $stateLabel",
+                    text = listOf(positionText, date, stateLabel).joinToString(" • "),
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall
                 )
@@ -491,7 +492,7 @@ private fun ResumeEditor(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(KBVoid.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+            .background(KBVoid.copy(alpha = 0.5f), KBShapeSmall)
             .padding(10.dp)
     ) {
         Text(

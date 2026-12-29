@@ -38,9 +38,9 @@ class NavRouteTableContractTest {
 
     @Test
     fun `the hierarchy is the one this table was written for`() {
-        // 26 destinations plus the player launch spec. Pinned by count so a
+        // 27 destinations plus the player launch spec. Pinned by count so a
         // variant added anywhere is visible here, not only at the seed later.
-        assertEquals(27, variants.size)
+        assertEquals(28, variants.size)
         assertTrue(variants.contains("Player"))
     }
 
