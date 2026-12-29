@@ -49,9 +49,8 @@ class UpNextCardEpisodePairTest {
     }
 
     @Test
-    fun `a season with no episode takes the resolved episode`() {
-        // The reported card: season 2, no episode. The resolution walked
-        // season 2 and knows the next unwatched episode there.
+    fun `a season with no episode takes the resolved pair whole never a splice`() {
+        // Same season: the resolved pair is still the answer.
         assertEquals(
             2 to 8,
             upNextCardEpisodePair(
@@ -59,6 +58,26 @@ class UpNextCardEpisodePairTest {
                 rowEpisode = null,
                 resolvedSeason = 2,
                 resolvedEpisode = 8
+            )
+        )
+        // Cross-season: an S1 season-only row must not splice S1 onto S3E17.
+        assertEquals(
+            3 to 17,
+            upNextCardEpisodePair(
+                rowSeason = 1,
+                rowEpisode = null,
+                resolvedSeason = 3,
+                resolvedEpisode = 17
+            )
+        )
+        // No resolved episode: the row keeps its season alone.
+        assertEquals(
+            1 to null,
+            upNextCardEpisodePair(
+                rowSeason = 1,
+                rowEpisode = null,
+                resolvedSeason = null,
+                resolvedEpisode = null
             )
         )
     }

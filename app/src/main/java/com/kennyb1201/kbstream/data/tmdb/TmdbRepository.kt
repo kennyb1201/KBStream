@@ -5427,6 +5427,28 @@ class TmdbRepository private constructor(context: Context) :
      * the caller needs to know that no lookup will ever resolve this row, and
      * that is a droppable fact of the same kind as a 404.
      */
+    /** Memory-only cached detail peek for synchronous CW snapshot validation. */
+    internal fun peekCachedDetail(rawId: String, type: String): TmdbDetail? {
+        val trimmed = rawId.trim()
+        if (trimmed.isBlank()) return null
+        val key = canonicalDetailCacheKey(type, trimmed)
+        val now = System.currentTimeMillis()
+        val parked = tmdbReadParked(now)
+        detailCache[key]?.let { entry ->
+            val detail = entry.second
+            if (detail != null && (parked || now - entry.first < detailCacheTtlMs)) {
+                return detail
+            }
+        }
+        railDetailCache[key]?.let { entry ->
+            val detail = entry.second
+            if (detail != null && (parked || now - entry.first < detailCacheTtlMs)) {
+                return detail
+            }
+        }
+        return null
+    }
+
     suspend fun lookupDetailForRawId(
         rawId: String,
         type: String,

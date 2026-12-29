@@ -10197,6 +10197,45 @@ Log.d(
     }
 
     /**
+     * Validates a CW pair against positive listing evidence and records one
+     * bounded cw-card line. True means the card may print.
+     */
+    private fun validateAndRecordCwCard(
+        leg: String,
+        cardId: String,
+        season: Int?,
+        episode: Int?,
+        pairSource: String,
+        frontier: CwPairFrontier
+    ): Boolean {
+        val verdict = validateCwPair(season, episode, frontier)
+        com.kennyb1201.kbstream.data.reporting.CwHistoryDiagnostics.recordCard(
+            leg = leg,
+            cardId = cardId,
+            season = season,
+            episode = episode,
+            pairSource = pairSource,
+            frontier = verdict.label
+        )
+        return verdict.allowed
+    }
+
+    /** Memory-cached detail for synchronous snapshot seed validation only. */
+    private fun cachedCwFrontierDetail(card: UpNextItem): TmdbDetail? {
+        if (card.parentType == "movie") return null
+        val type = card.parentType ?: "series"
+        val parentId = card.parentId
+        val byParent = if (!parentId.isNullOrBlank()) {
+            tmdbRepository.peekCachedDetail(parentId, type)
+        } else {
+            null
+        }
+        return byParent ?: card.tmdbId?.let { tmdbId ->
+            tmdbRepository.peekCachedDetail("tmdb:$tmdbId", type)
+        }
+    }
+
+    /**
      * One local advance card, printed from the show's detail when there is one
      * and from the history row alone when there is not.
      *
@@ -10245,6 +10284,19 @@ Log.d(
                 sourceHasArtwork = row.hasArt
             )
                 ?: return null
+
+        if (
+            !validateAndRecordCwCard(
+                leg = "local",
+                cardId = "nextup:$parentId",
+                season = target.season,
+                episode = target.episode,
+                pairSource = "resolved",
+                frontier = cwPairFrontierOf(detail)
+            )
+        ) {
+            return null
+        }
 
         val backdrop =
             detail?.backdropPath
@@ -12959,34 +13011,53 @@ Log.d(
                 snapshot.items.isNotEmpty() &&
                 activeCwProfileId() == snapshotProfile
             ) {
-                val cards = snapshot.items.map { card ->
+                // A4: validate each seeded pair against the listing when it is
+                // already in memory. Unknown listing fails open and the fresh
+                // pass replaces the card with its own verdict.
+                val cards = snapshot.items.mapNotNull { card ->
+                    val frontier = cwPairFrontierOf(cachedCwFrontierDetail(card))
+                    if (
+                        !validateAndRecordCwCard(
+                            leg = "snapshot",
+                            cardId = card.id,
+                            season = card.season,
+                            episode = card.episode,
+                            pairSource = "snapshot",
+                            frontier = frontier
+                        )
+                    ) {
+                        return@mapNotNull null
+                    }
                     if (isLocalAdvanceCard(card)) card.copy(advanceProvisional = true) else card
                 }
-                // Batch A1: the seed paints through the full gate order every
-                // other publish path runs (kids ceiling -> ownership -> hold/drop
-                // suppression -> dismissal -> just-completed). A card dismissed
-                // or held on a sibling, above a tightened kids ceiling, or just
-                // completed can never paint on the first frame.
-                val safeCards = applyContinueWatchingDismissals(cards)
-                com.kennyb1201.kbstream.data.reporting.CwHistoryDiagnostics
-                    .recordSeedGate(
-                        served = cards.size,
-                        painted = safeCards.size,
-                        dropped = (cards.size - safeCards.size).coerceAtLeast(0)
+                if (cards.isNotEmpty()) {
+                    // Batch A1: the seed paints through the full gate order every
+                    // other publish path runs (kids ceiling -> ownership -> hold/drop
+                    // suppression -> dismissal -> just-completed). A card dismissed
+                    // or held on a sibling, above a tightened kids ceiling, or just
+                    // completed can never paint on the first frame.
+                    val safeCards = applyContinueWatchingDismissals(cards)
+                    com.kennyb1201.kbstream.data.reporting.CwHistoryDiagnostics
+                        .recordSeedGate(
+                            served = cards.size,
+                            painted = safeCards.size,
+                            dropped = (cards.size - safeCards.size).coerceAtLeast(0)
+                        )
+                    recordCwLegCounts(safeCards)
+                    if (activeCwProfileId() != snapshotProfile) return
+                    _upNext.value = safeCards
+                    upNextTrackerProfileId = snapshotProfile
+                    cwSnapshotServedCount = safeCards.size
+                    cwSnapshotAgeSec = snapshot.ageMs / 1000L
+                    cwSnapshotServedAtMs = android.os.SystemClock.elapsedRealtime()
+                    CwLoadTrace.note(
+                        cwBuildId,
+                        android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs,
+                        "snapshot served=${cards.size} painted=${safeCards.size} " +
+                            "age=${cwSnapshotAgeSec}s revalidate=0ms"
                     )
-                recordCwLegCounts(safeCards)
-                if (activeCwProfileId() != snapshotProfile) return
-                _upNext.value = safeCards
-                upNextTrackerProfileId = snapshotProfile
-                cwSnapshotServedCount = safeCards.size
-                cwSnapshotAgeSec = snapshot.ageMs / 1000L
-                cwSnapshotServedAtMs = android.os.SystemClock.elapsedRealtime()
-                CwLoadTrace.note(
-                    cwBuildId,
-                    android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs,
-                    "snapshot served=${cards.size} painted=${safeCards.size} age=${cwSnapshotAgeSec}s revalidate=0ms"
-                )
-                return
+                    return
+                }
             }
         }
         val history = try {
@@ -13039,7 +13110,22 @@ Log.d(
         // background rebuild builds its rows with the same function (spec
         // 2026-11-16, F1), so the rail and the widget cannot disagree about
         // what a history row looks like.
-        val items = visibleHistory.mapNotNull(::instantContinueWatchingItem)
+        val items = visibleHistory.mapNotNull(::instantContinueWatchingItem).mapNotNull { item ->
+            val frontier = cwPairFrontierOf(cachedCwFrontierDetail(item))
+            if (
+                !validateAndRecordCwCard(
+                    leg = "local",
+                    cardId = item.id,
+                    season = item.season,
+                    episode = item.episode,
+                    pairSource = "row",
+                    frontier = frontier
+                )
+            ) {
+                return@mapNotNull null
+            }
+            item
+        }
 
         // Only seed when nothing is showing yet (cold start / fresh entry);
         // never clobber a live enriched list with the raw snapshot.
@@ -13116,6 +13202,7 @@ Log.d(
         // different cards, so neither can be inherited.
         cwProvisionalHolds = null
         cwHeldProvisionalAdvance.clear()
+        com.kennyb1201.kbstream.data.reporting.CwHistoryDiagnostics.clearCards()
     }
 
     /** The cards whose art the rail can actually draw (the card's own rule). */
@@ -14170,6 +14257,10 @@ Log.d(
         // pair a card prints when the row itself names no episode.
         var resolvedSeriesTarget: ResolvedHomeSeriesTarget? = null
 
+        // A2: the detail whose declared counts / last-aired frontier validate
+        // the pair before it can print. Null when the lookup did not answer.
+        var rowDetail: TmdbDetail? = null
+
         // What TMDB said about the row's own id. A 404 is a DEFINITIVE miss and
         // the only kind that may drop the card (see [dropsZombieCard]); every
         // other failure is "we could not ask" and keeps it.
@@ -14233,6 +14324,7 @@ Log.d(
                             null
                         }
                     }
+                rowDetail = tmdbDetail
 
                 val historyStartedAtMs = cwClockMs()
                 localCompletedForParent =
@@ -14580,6 +14672,28 @@ Log.d(
                 resolvedSeason = resolvedSeriesTarget?.season,
                 resolvedEpisode = resolvedSeriesTarget?.episode
             )
+        val cardId = buildString {
+            append("history:")
+            append(entry.id)
+            entry.season?.let { append(":s$it") }
+            entry.episode?.let { append(":e$it") }
+        }
+        val pairSource = when {
+            namedRowEpisode != null || cardEpisode == null -> "row"
+            else -> "resolved"
+        }
+        if (
+            !validateAndRecordCwCard(
+                leg = "local",
+                cardId = cardId,
+                season = cardSeason,
+                episode = cardEpisode,
+                pairSource = pairSource,
+                frontier = cwPairFrontierOf(rowDetail)
+            )
+        ) {
+            return@row null
+        }
 
         val cardEpisodeTitle =
             entry.episodeTitle
@@ -14618,12 +14732,7 @@ Log.d(
         rowStepAt(rowClock, CwRowStep.NEXTUP)
 
         UpNextItem(
-            id = buildString {
-                append("history:")
-                append(entry.id)
-                entry.season?.let { append(":s$it") }
-                entry.episode?.let { append(":e$it") }
-            },
+            id = cardId,
 
             title =
                 upNextDisplayTitleOrNull(
@@ -16359,6 +16468,27 @@ Log.d(
                 cardPair.second
         }
 
+        val mdblistPairSource = if (
+            !session.isMovie &&
+            namedEpisodeNumber(session.episode) != null
+        ) {
+            "session"
+        } else {
+            "resolved"
+        }
+        if (
+            !validateAndRecordCwCard(
+                leg = "mdblist",
+                cardId = "mdblist:${session.sessionId}",
+                season = if (session.isMovie) null else resolvedSeason,
+                episode = if (session.isMovie) null else resolvedEpisode,
+                pairSource = mdblistPairSource,
+                frontier = cwPairFrontierOf(detail)
+            )
+        ) {
+            return null
+        }
+
         // The finale tags and the arrival chip describe the episode the CARD
         // shows, so the resolved target only speaks for them when the target IS
         // that episode - a session behind the watched frontier would otherwise
@@ -16659,6 +16789,19 @@ Log.d(
             ?: upNextDisplayTitleOrNull(detail?.title, !posterUrl.isNullOrBlank())
             ?: upNextDisplayTitleOrNull(session.title, !posterUrl.isNullOrBlank())
             ?: return null
+
+        if (
+            !validateAndRecordCwCard(
+                leg = "trakt",
+                cardId = "trakt:${session.sessionId}",
+                season = if (session.isMovie) null else session.season,
+                episode = if (session.isMovie) null else session.episode,
+                pairSource = "session",
+                frontier = cwPairFrontierOf(detail)
+            )
+        ) {
+            return null
+        }
 
         return enrichCwCard(
             UpNextItem(
@@ -17888,6 +18031,28 @@ episodesTotal =
             )
                 ?: resolvedName
                 ?: return null
+
+        val simklPairSource = if (
+            namedEpisodeNumber(item.episode) != null &&
+            resolvedSeason == item.season &&
+            resolvedEpisode == item.episode
+        ) {
+            "session"
+        } else {
+            "resolved"
+        }
+        if (
+            !validateAndRecordCwCard(
+                leg = "simkl",
+                cardId = "simkl:${item.id}",
+                season = resolvedSeason,
+                episode = resolvedEpisode,
+                pairSource = simklPairSource,
+                frontier = cwPairFrontierOf(upcomingDetail)
+            )
+        ) {
+            return null
+        }
 
         return UpNextItem(
 

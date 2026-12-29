@@ -16,7 +16,9 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object CwHistoryDiagnostics {
 
+    private const val MAX_CARD_LINES = 24
     private val legCounts = ConcurrentHashMap<String, Int>()
+    private val cardLines = ArrayDeque<String>()
     @Volatile private var seedLine: String = "cwseed: served=0 painted=0 dropped=0"
     @Volatile private var clearLine: String = "history-clear: scope=none status=none"
     @Volatile private var editLine: String = "history-edit: action=none outcome=none"
@@ -29,6 +31,39 @@ object CwHistoryDiagnostics {
 
     fun recordSeedGate(served: Int, painted: Int, dropped: Int) {
         seedLine = "cwseed: served=$served painted=$painted dropped=$dropped"
+    }
+
+    fun clearCards() {
+        synchronized(cardLines) { cardLines.clear() }
+    }
+
+    /**
+     * B1: one bounded line per printed or held card. It carries the leg, card
+     * id, printed pair, pair source and frontier verdict, so one paste tells a
+     * splice from a paused session, a raw row and a snapshot seed. No title or
+     * episode name is written.
+     */
+    fun recordCard(
+        leg: String,
+        cardId: String,
+        season: Int?,
+        episode: Int?,
+        pairSource: String,
+        frontier: String
+    ) {
+        val pair = when {
+            season != null && episode != null -> "S${season}E$episode"
+            season != null -> "S$season"
+            episode != null -> "E$episode"
+            else -> "none"
+        }
+        val safeId = cardId.replace(Regex("\\s+"), "_").take(80)
+        val line = "cw-card: leg=$leg id=$safeId pair=$pair source=$pairSource " +
+            "frontier=$frontier"
+        synchronized(cardLines) {
+            if (cardLines.size >= MAX_CARD_LINES) cardLines.removeFirst()
+            cardLines.addLast(line)
+        }
     }
 
     fun recordClear(
@@ -63,6 +98,7 @@ object CwHistoryDiagnostics {
         out += "cwlegs: total=$total local=$local simkl=$simkl mdblist=$mdblist " +
             "trakt=$trakt bingecat=$bingecat anime=$anime"
         out += seedLine
+        synchronized(cardLines) { out += cardLines.toList() }
         out += editLine
         out += clearLine
         val app = context?.applicationContext

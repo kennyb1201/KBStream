@@ -835,9 +835,11 @@ internal fun upNextEpisodeLabel(
  *
  *  - a row that already names a real episode keeps its own pair, untouched, so
  *    a genuine resume still points at the episode it was paused on;
- *  - a row with a season but no episode keeps that season and takes the
- *    resolved episode (the resolution walked that same season);
- *  - a row with neither takes both from the resolution;
+ *  - a row with no episode takes the resolved pair WHOLE (both season and
+ *    episode), never the row's season spliced onto the resolved episode:
+ *    that splice manufactured S1E17 from an S1 season-only row and an S3E17
+ *    resolution (spec 2026-12-29, A1);
+ *  - with no resolved episode the row keeps its season alone;
  *  - a row with an episode but no season keeps its episode and invents no
  *    season, because the resolution cannot know which season that episode
  *    belonged to.
@@ -856,7 +858,12 @@ internal fun upNextCardEpisodePair(
         return rowSeason to namedRowEpisode
     }
 
-    return (rowSeason ?: resolvedSeason) to resolvedEpisode
+    val namedResolvedEpisode = namedEpisodeNumber(resolvedEpisode)
+    if (namedResolvedEpisode != null) {
+        return resolvedSeason to namedResolvedEpisode
+    }
+
+    return rowSeason to null
 }
 
 /**
