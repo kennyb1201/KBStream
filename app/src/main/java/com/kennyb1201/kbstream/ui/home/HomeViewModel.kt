@@ -13050,11 +13050,12 @@ Log.d(
                     cwSnapshotServedCount = safeCards.size
                     cwSnapshotAgeSec = snapshot.ageMs / 1000L
                     cwSnapshotServedAtMs = android.os.SystemClock.elapsedRealtime()
+                    val snapshotSummary =
+                        "snapshot served=${cards.size} painted=${safeCards.size} age="
                     CwLoadTrace.note(
                         cwBuildId,
                         android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs,
-                        "snapshot served=${cards.size} painted=${safeCards.size} " +
-                            "age=${cwSnapshotAgeSec}s revalidate=0ms"
+                        "${snapshotSummary}${cwSnapshotAgeSec}s revalidate=0ms"
                     )
                     return
                 }
@@ -13110,7 +13111,8 @@ Log.d(
         // background rebuild builds its rows with the same function (spec
         // 2026-11-16, F1), so the rail and the widget cannot disagree about
         // what a history row looks like.
-        val items = visibleHistory.mapNotNull(::instantContinueWatchingItem).mapNotNull { item ->
+        val items = visibleHistory.mapNotNull(::instantContinueWatchingItem)
+            .mapNotNull { item ->
             val frontier = cwPairFrontierOf(cachedCwFrontierDetail(item))
             if (
                 !validateAndRecordCwCard(

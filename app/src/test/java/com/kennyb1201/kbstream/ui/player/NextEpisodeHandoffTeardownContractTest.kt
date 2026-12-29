@@ -84,9 +84,9 @@ class NextEpisodeHandoffTeardownContractTest {
             Regex(Regex.escape("PlayerEngine.nextEpisodeHandoffMatches(")).findAll(callback).count()
         )
         assertEquals(
-            "and each mismatch returns out of the callback, so nothing is built from the " +
-                "wrong show: no pendingAutoPlay, no Streams screen",
-            2,
+            "and each mismatch and duplicate-recovery guard returns out of the callback, " +
+                "so nothing is built from the wrong show: no pendingAutoPlay, no Streams screen",
+            3,
             Regex(Regex.escape("return@rememberLauncherForActivityResult")).findAll(callback).count()
         )
         assertEquals(

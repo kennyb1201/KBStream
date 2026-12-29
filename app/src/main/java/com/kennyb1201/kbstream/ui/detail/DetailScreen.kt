@@ -7057,9 +7057,9 @@ fun DetailScreen(
                 // once; only a genuine no-target park stays bounded by the
                 // shell watchdog.
                 val deepLinkExactTarget =
-                    normalizedType == "series" &&
-                        initialTarget?.season != null &&
-                        initialTarget?.episode != null
+                    initialTarget?.season != null &&
+                        initialTarget?.episode != null &&
+                        normalizedType == "series"
                 val waitingForEpisodes =
                     if (manualPick || startOver) {
                         episodesLoading

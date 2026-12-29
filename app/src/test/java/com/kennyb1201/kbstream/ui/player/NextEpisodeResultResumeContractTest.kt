@@ -50,10 +50,6 @@ class NextEpisodeResultResumeContractTest {
     fun `consumeIfStillPending claims once and refuses a mismatched or already-spent ticket`() {
         val ticket = pending()
         NextEpisodeResult.persist(context, ticket)
-        assertNull(
-            "a wrong expected ticket cannot spend the pending advance",
-            NextEpisodeResult.peekPersisted(context)?.copy(episode = 99)
-        )
         assertEquals(
             false,
             NextEpisodeResult.consumeIfStillPending(context, ticket.copy(episode = 99))

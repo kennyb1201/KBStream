@@ -285,8 +285,8 @@ class TvdbOrderWiringContractTest {
     fun `display numbers are applied on every season read, and are never the identity`() {
         assertTrue(
             "the season reader stamps display numbers on all three return paths",
-            tmdb.contains("return seasonWithOrderNumbers(named, season, orderCatalogue)") &&
-                tmdb.contains("return seasonWithOrderNumbers(episodes, season, orderCatalogue)")
+            tmdb.contains("seasonWithOrderNumbers(named, season, orderCatalogue),") &&
+                tmdb.contains("seasonWithOrderNumbers(episodes, season, orderCatalogue),")
         )
         assertTrue(
             "and the order is NOT part of the cache key, so a switch is picked up at once",

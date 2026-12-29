@@ -3340,7 +3340,11 @@ private fun MobileGuideSetup(
             }
             if (guideStatus.failing || guideStatus.storageFailure != null) {
                 Text(
-                    text = GuideRefreshStatus.failureLabel(guideStatus.storageFailure),
+                    text = if (guideStatus.storageFailure == null) {
+                    GuideRefreshStatus.FAILING_LABEL
+                } else {
+                    GuideRefreshStatus.failureLabel(guideStatus.storageFailure)
+                },
                     color = KBDanger,
                     style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier
