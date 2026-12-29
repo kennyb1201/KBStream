@@ -125,7 +125,9 @@ class BingeCatRefreshVerdictContractTest {
             "the adopt-retry's own answer is distinguished too, or a 5xx on the " +
                 "retry becomes the reconnect prompt the first attempt was spared",
             refresh.contains("when (val recovered = retryWithAdoptedAccountPair(refused = latest))") &&
-                refresh.contains("AdoptRetry.Refused -> refuseSession()") &&
+                refresh.contains("AdoptRetry.Refused -> {") &&
+                refresh.contains("outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.REFUSED") &&
+                refresh.contains("refuseSession()") &&
                 refresh.contains("AdoptRetry.Unavailable -> return@withLock null")
         )
     }

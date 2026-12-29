@@ -30,10 +30,10 @@ class SourcePickWiringContractTest {
     private val ranker by lazy { read("domain/streamengine/StreamRanker.kt") }
 
     /** The one hand-off for an explicit row press, in the TV picker. */
-    private val tvSelect by lazy { block(tvPicker, "fun selectSource(") }
+    private val tvSelect by lazy { block(tvPicker, "fun startSelected(") }
 
     /** The same, phone. */
-    private val phoneSelect by lazy { block(phonePicker, "fun selectSource(") }
+    private val phoneSelect by lazy { block(phonePicker, "fun startSelected(") }
 
     // F1: the write
 

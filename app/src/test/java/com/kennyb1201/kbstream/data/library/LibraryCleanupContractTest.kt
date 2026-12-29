@@ -179,7 +179,7 @@ class LibraryCleanupContractTest {
             assertTrue(
                 "$pane must keep offering the review while the record is non-empty",
                 text.contains("TorBoxReview.filedCount(context)") &&
-                    text.contains("if (torboxReviewFiled > 0)")
+                    text.contains("if (torboxReviewFiled > 0 && !torboxKidsHidden)")
             )
             assertTrue(
                 "$pane labels the row with the filed count, so it matches the record",
@@ -261,7 +261,7 @@ class LibraryCleanupContractTest {
             mobileDialog.contains("UNOWNED_REVIEW_BODY") &&
                 mobileDialog.contains("UNOWNED_REVIEW_REMOVAL") &&
                 mobileDialog.contains("filedCountLine(shown = rows.size, filed = filedCount)") &&
-                normalized(source(DIALOG)).contains("internal const val UNOWNED_REVIEW_BODY")
+                normalized(source(DIALOG)).contains("internal val UNOWNED_REVIEW_BODY")
         )
     }
 

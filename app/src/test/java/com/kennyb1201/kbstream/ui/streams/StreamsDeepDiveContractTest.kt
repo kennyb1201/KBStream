@@ -239,11 +239,13 @@ class StreamsDeepDiveContractTest {
         // add-on arrival, so leaving it on Main would reintroduce that ANR on
         // the load path itself. The fourth is the badge stage (Sentry
         // ANDROID-1X): pack parsing and regex matching are the other per-row
-        // text work, and they were caught on Main here.
+        // text work, and they were caught on Main here. The fifth is the cloud
+        // snapshot match: it compares every cloud row against the title and
+        // episode, so it runs off Main with the rest.
         assertEquals(
             "every text-heavy pass (progressive rank, merged rank, per-tab " +
-                "rank, merged badges) runs off Main",
-            4,
+                "rank, merged badges, cloud snapshot match) runs off Main",
+            5,
             Regex("withContext\\(Dispatchers\\.Default\\)").findAll(viewModel).count()
         )
         assertTrue(
@@ -258,7 +260,7 @@ class StreamsDeepDiveContractTest {
         assertTrue(
             "ranked by the same ranker, with this add-on's own identity",
             groups.contains("StreamRanker.rankPrepared(") &&
-                groups.contains("addonOf = addonOfGroup")
+                groups.contains("addonOf = { stream -> stream.addonKey ?: addonOfGroup(stream) }")
         )
     }
 

@@ -867,6 +867,8 @@ private fun TorBoxItemRow(
     val deleteLabel = stringResource(R.string.settings_delete)
     val deletingLabel = stringResource(R.string.settings_deleting)
     val downloadLabel = stringResource(R.string.download_action_download)
+    val downloadDescription = "$downloadLabel ${item.name}"
+    val deleteDescription = "$deleteLabel ${item.name}"
     val rowDescription = "${item.name} · ${item.kind.chip} · $state · $meta"
     Column {
         if (touch) {
@@ -923,7 +925,7 @@ private fun TorBoxItemRow(
                         label = downloadLabel,
                         enabled = item.complete && !deleting,
                         modifier = Modifier.semantics {
-                            contentDescription = "$downloadLabel ${item.name}"
+                            contentDescription = downloadDescription
                         },
                         onClick = action
                     )
@@ -933,7 +935,7 @@ private fun TorBoxItemRow(
                     danger = true,
                     enabled = !deleting,
                     modifier = Modifier.semantics {
-                        contentDescription = "$deleteLabel ${item.name}"
+                        contentDescription = deleteDescription
                     },
                     onClick = onDelete
                 )
@@ -997,7 +999,7 @@ private fun TorBoxItemRow(
                         .width(112.dp)
                         .semantics {
                             if (deleting) disabled()
-                            contentDescription = "$deleteLabel ${item.name}"
+                            contentDescription = deleteDescription
                         }
                 ) {
                     Text(
@@ -1043,6 +1045,7 @@ private fun TorBoxDeleteConfirmDialog(
     val shownBody = if (expandedName) fullBody else maskedBody
     val deleteLabel = stringResource(R.string.settings_delete)
     val deletingLabel = stringResource(R.string.settings_deleting)
+    val deleteDescription = "$deleteLabel ${item.name}"
     Dialog(onDismissRequest = onCancel) {
         SettingsModalHold()
         val content: @Composable () -> Unit = {
@@ -1088,7 +1091,7 @@ private fun TorBoxDeleteConfirmDialog(
                                 .weight(1f)
                                 .semantics {
                                     if (deleting) disabled()
-                                    contentDescription = "$deleteLabel ${item.name}"
+                                    contentDescription = deleteDescription
                                 }
                         ) {
                             Text(
@@ -1109,7 +1112,7 @@ private fun TorBoxDeleteConfirmDialog(
                             enabled = !deleting,
                             modifier = Modifier
                                 .weight(1f)
-                                .semantics { contentDescription = "$deleteLabel ${item.name}" },
+                                .semantics { contentDescription = deleteDescription },
                             onClick = onConfirm
                         )
                     }
@@ -1637,6 +1640,8 @@ private fun CloudFileTile(
     var expanded by remember(row.fileName) { mutableStateOf(false) }
     val shownName = if (expanded) row.fileName else maskCredentialText(row.fileName)
     val deleteText = stringResource(R.string.settings_delete)
+    val rowDescription = "${row.fileName} · ${row.subtitle}"
+    val deleteDescription = "$deleteText ${row.fileName}"
     if (!enabled) {
         Column(
             modifier = Modifier
@@ -1650,7 +1655,7 @@ private fun CloudFileTile(
                 }
                 .semantics {
                     disabled()
-                    contentDescription = "${row.fileName} · ${row.subtitle}"
+                    contentDescription = rowDescription
                 }
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
@@ -1684,7 +1689,7 @@ private fun CloudFileTile(
                     onLongClick = { expanded = !expanded }
                 )
                 .semantics {
-                    contentDescription = "${row.fileName} · ${row.subtitle}"
+                    contentDescription = rowDescription
                 }
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
@@ -1721,7 +1726,7 @@ private fun CloudFileTile(
                     modifier = Modifier
                         .padding(top = 4.dp)
                         .clickable(onClick = action)
-                        .semantics { contentDescription = "$deleteText ${row.fileName}" }
+                        .semantics { contentDescription = deleteDescription }
                 )
             }
         }
@@ -1745,7 +1750,7 @@ private fun CloudFileTile(
                     }
                 )
                 .semantics {
-                    contentDescription = "${row.fileName} · ${row.subtitle}"
+                    contentDescription = rowDescription
                 }
         ) {
             Column {
@@ -1767,7 +1772,7 @@ private fun CloudFileTile(
             KBCard(
                 onClick = action,
                 modifier = Modifier.semantics {
-                    contentDescription = "$deleteText ${row.fileName}"
+                    contentDescription = deleteDescription
                 }
             ) {
                 Text(

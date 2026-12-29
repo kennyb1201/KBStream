@@ -703,8 +703,8 @@ internal object TorBoxLibrarySync {
             "TorBox library sync: outcome=${report.outcome}, ${report.scanned} seen, " +
                 "${report.added} added, ${report.handledSkips} already handled, " +
                 "${report.ceilingSkips} skipped by ceiling, ${report.searched} searched, " +
-                "${report.remaining} remaining, ${report.tombstoneSkips} removed on purpose " +
-                "elsewhere, ${report.removed} removed as another profile's, " +
+                "${report.remaining} remaining, ${report.tombstoneSkips} removed on purpose elsewhere, " +
+                "${report.removed} removed as another profile's, " +
                 "${report.candidates} awaiting review" +
                 (if (report.failure != null) " failure=${report.failure}" else "") +
                 (if (report.siblingEvidence) "" else " (no sibling list on this device)")

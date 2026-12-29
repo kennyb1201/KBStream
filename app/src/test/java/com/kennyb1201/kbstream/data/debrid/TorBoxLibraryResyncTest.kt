@@ -190,7 +190,7 @@ class TorBoxLibraryResyncTest {
             "and it is compared, so a store already past this version is not " +
                 "cleared again (a downgrade, then an upgrade, must not wipe marks)",
             store.contains(
-                "if (prefs.getInt(KEY_MARK_RESET_VERSION, 0) >= MARK_RESET_VERSION) return false"
+                "if (prefs.getInt(KEY_MARK_RESET_VERSION, 0) >= MARK_RESET_VERSION) return@locked false"
             )
         )
         assertTrue(

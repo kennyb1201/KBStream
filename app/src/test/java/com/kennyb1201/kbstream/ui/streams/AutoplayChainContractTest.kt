@@ -147,18 +147,20 @@ class AutoplayChainContractTest {
     // ── F4/F5: the TorBox chain ───────────────────────────────────────────
 
     @Test
-    fun `a fresh snapshot that misses the hash does not pay mylist`() {
+    fun `a fresh snapshot hit avoids mylist and a miss confirms the live list`() {
         assertTrue(
-            "the snapshot's answer is used as the account's",
-            torbox.contains("val snapshotAnswered = TorBoxCloudCache.snapshotFor(apiKey) != null")
+            "a snapshot hit answers from the account snapshot without a full list",
+            torbox.contains("snapshotTorrent(apiKey, hash)?.let { torrent ->") &&
+                torbox.contains("story.account = \"snapshot\"")
         )
         assertTrue(
-            "the full list is only read when the snapshot could not answer",
-            torbox.contains("if (!snapshotAnswered) {")
+            "a snapshot miss is confirmed against the live account list before create",
+            torbox.contains("story.account = \"mylist\"") &&
+                torbox.contains("when (val found = findInAccount(apiKey, hash))")
         )
         assertTrue(
-            "and the stage word says so",
-            torbox.contains("\"snapshot-miss-create\"")
+            "a failed live list is named, never read as not-found",
+            torbox.contains("throw Rejection(found.reason)")
         )
     }
 

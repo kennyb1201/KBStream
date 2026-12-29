@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.data.debrid
 
 import android.content.Context
+import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 
 /**
  * D5: per-file delete is emulated locally because TorBox's API only deletes a
@@ -21,15 +22,13 @@ internal object TorBoxHiddenFiles {
         key(item.kind, item.id, fileId, fileName)
 
     fun hidden(context: Context): Set<String> =
-        context.applicationContext
-            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        Prefs.file(context, PREFS)
             .getStringSet(KEY_HIDDEN, emptySet())
             .orEmpty()
             .toSet()
 
     fun hide(context: Context, item: TorBoxItem, fileId: Int, fileName: String): Set<String> {
-        val prefs = context.applicationContext
-            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = Prefs.file(context, PREFS)
         val updated = prefs.getStringSet(KEY_HIDDEN, emptySet())
             .orEmpty()
             .toSet() + key(item, fileName, fileId)

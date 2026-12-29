@@ -132,7 +132,8 @@ class TorBoxBatchAContractTest {
             addWeb.contains("val identity = TorBoxWriteIdentity.capture(context)") &&
                 addWeb.contains("TorBoxClient.createWebDownload(context, clean, identity)") &&
                 addMagnet.contains("val identity = TorBoxWriteIdentity.capture(context)") &&
-                addMagnet.contains("TorBoxClient.createTorrentFromMagnet(context, clean, identity)")
+                addMagnet.replace(Regex("\\s+"), " ")
+                    .contains("TorBoxClient.createTorrentFromMagnet( context, clean, identity )")
         )
         val client = source(CLIENT)
         val createWeb = client.substringAfter("suspend fun createWebDownload(")

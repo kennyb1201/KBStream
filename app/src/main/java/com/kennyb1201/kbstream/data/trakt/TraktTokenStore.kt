@@ -136,22 +136,23 @@ internal class TraktTokenStore(
      * the token could not be saved" rather than polling a spent code again.
      */
     fun save(token: TraktToken) {
-        val accountGeneration = maxOf(accountGeneration(), token.generation)
-        prefs?.edit()
-            ?.putString(KEY_ACCESS_TOKEN, token.accessToken)
-            ?.putString(KEY_REFRESH_TOKEN, token.refreshToken)
-            ?.putLong(KEY_EXPIRES_AT, token.expiresAtEpochMillis)
+        val store = prefs ?: return
+        val accountGeneration = maxOf(store.getLong(KEY_ACCOUNT_GENERATION, 0L), token.generation)
+        store.edit()
+            .putString(KEY_ACCESS_TOKEN, token.accessToken)
+            .putString(KEY_REFRESH_TOKEN, token.refreshToken)
+            .putLong(KEY_EXPIRES_AT, token.expiresAtEpochMillis)
             // The pair's ordering across devices (spec 2026-12-11, F6): a
             // sibling's rotated pair only replaces this one when it is newer.
-            ?.putLong(KEY_GENERATION, token.generation)
-            ?.putLong(KEY_ACCOUNT_GENERATION, accountGeneration)
+            .putLong(KEY_GENERATION, token.generation)
+            .putLong(KEY_ACCOUNT_GENERATION, accountGeneration)
             // A fresh session retires a lingering disconnect marker, so it
             // cannot be republished over the live token on the next push.
-            ?.putBoolean(KEY_SIGNED_OUT, false)
+            .putBoolean(KEY_SIGNED_OUT, false)
             // ...and a refusal marker (Onboarding M2): a granted session is by
             // definition not a dead one.
-            ?.putBoolean(KEY_NEEDS_RECONNECT, false)
-            ?.apply()
+            .putBoolean(KEY_NEEDS_RECONNECT, false)
+            .apply()
     }
 
     /** Local pair generation, even after a disconnect cleared the pair. */
