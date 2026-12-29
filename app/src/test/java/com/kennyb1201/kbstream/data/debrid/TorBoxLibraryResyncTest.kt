@@ -241,7 +241,7 @@ class TorBoxLibraryResyncTest {
         assertTrue(
             "and it only marks through the budget rule",
             noMatch.indexOf("TorBoxCloudRules.retriesNoMatch(attempts)") in
-                0..<noMatch.indexOf("store.markProcessed(torrent.id)")
+                0..<noMatch.indexOf("pendingMarks += torrent.id")
         )
         assertTrue(
             "a torrent that starts matching loses its streak",
@@ -262,7 +262,7 @@ class TorBoxLibraryResyncTest {
             "and marking a torrent handled ends both streaks",
             store.substringAfter("fun markProcessed(")
                 .substringBefore("fun clearAllMarks(")
-                .let { it.contains("clearEmptySearch(torrentId)") && it.contains("clearNoMatch(torrentId)") }
+                .let { it.contains("empty.remove(id)") && it.contains("noMatch.remove(id)") }
         )
     }
 
@@ -272,7 +272,10 @@ class TorBoxLibraryResyncTest {
         val parseFailure = sync.substringAfter("if (parsed == null) {")
             .substringBefore("val candidates =")
 
-        assertTrue(parseFailure.contains("store.markProcessed(torrent.id)"))
+        assertTrue(
+            parseFailure.contains("pendingMarks += torrent.id") ||
+                parseFailure.contains("store.markProcessed(torrent.id)")
+        )
         assertTrue(
             "the asymmetry has to read as a decision: the input is immutable and " +
                 "the parser deterministic, so retrying decides the same thing",
@@ -305,9 +308,9 @@ class TorBoxLibraryResyncTest {
             sync.contains("private fun file(store: TorBoxCloudStore, report: Report): Report")
         )
         assertEquals(
-            "five exits, and each one files: the four gates (off, keyless, no " +
-                "live profile, empty cloud) and the completed round",
-            5,
+            "every exit files through the one helper, including gates, failed and " +
+                "aborted rounds plus the completed round",
+            8,
             Regex("return file\\s*\\(").findAll(sync).count()
         )
         assertTrue(

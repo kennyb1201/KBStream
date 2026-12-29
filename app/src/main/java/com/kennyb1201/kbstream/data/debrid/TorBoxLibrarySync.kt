@@ -16,7 +16,6 @@ import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.sync.KidsMode
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.sync.ProfileSession
-import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.TmdbSearchTitleResult
 import java.util.concurrent.ConcurrentHashMap
@@ -564,9 +563,7 @@ internal object TorBoxLibrarySync {
         // Batch D4: remove matching sync rows from EVERY profile, not only the
         // ambient one. Missing/absent snapshot never means "nothing remains":
         // the account delete already supplies an authoritative remaining list.
-        val profiles = (ProfileManager.profileIds(context) + listOfNotNull(
-            ProfileStorage.activeProfileId(context)
-        )).distinct()
+        val profiles = ProfileManager.profileIds(context).distinct()
         var removed = 0
         profiles.forEach { profileId ->
             val entries = LocalLibraryStore.myListForProfile(context, profileId).filter { entry ->

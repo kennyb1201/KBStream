@@ -2950,10 +2950,9 @@ class StreamsViewModel @Inject constructor(
             )
             cloudMatches = matches
             val app = getApplication<android.app.Application>()
-            val activeProfile = ProfileManager.profileFor(
-                app,
-                ProfileStorage.activeProfileId(app)
-            )
+            val activeProfile = ProfileStorage.activeProfileId(app)?.let { profileId ->
+                ProfileManager.profileFor(app, profileId)
+            }
             // Batch A4: kids profile never sees the picker's cloud offer door.
             _cloudOffer.value = matches.isNotEmpty() &&
                 !AppPreferences.getTorboxCloudRows(app) &&

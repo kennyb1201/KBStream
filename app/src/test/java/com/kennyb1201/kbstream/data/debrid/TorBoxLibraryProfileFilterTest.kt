@@ -156,7 +156,7 @@ class TorBoxLibraryProfileFilterTest {
         assertTrue(
             "a dropped title is still marked handled - the decision does not " +
                 "change per round, and a Resync is the way to revisit it",
-            branch.contains("store.markProcessed(torrent.id)")
+            branch.contains("pendingMarks += torrent.id")
         )
     }
 
@@ -295,7 +295,7 @@ class TorBoxLibraryProfileFilterTest {
                 "ownership-dropped torrents are marked, so a later Resync " +
                 "re-decides instead of re-adding",
             sync.contains("belongs to another profile") &&
-                sync.contains("store.markProcessed(torrent.id)")
+                sync.contains("store.markProcessed(pendingMarks)")
         )
     }
 

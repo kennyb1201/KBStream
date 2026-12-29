@@ -53,7 +53,10 @@ class TorBoxLibraryContractTest {
     @Test
     fun `the round adds the account's cloud torrents to the Library`() {
         val sync = source(SYNC)
-        assertTrue("the round must read the TorBox cloud", sync.contains("cloudTorrents("))
+        assertTrue(
+            "the round must read the TorBox cloud",
+            sync.contains("cloudTorrentsPage(") || sync.contains("cloudTorrents(")
+        )
         assertTrue("resolved titles go to My List", sync.contains("LibraryMirror.addToLibrary("))
         assertTrue(sync.contains("TorBoxCloudRules.bestMatch("))
         assertTrue("a key or toggle gate must short-circuit the round", sync.contains("getTorboxLibrarySync"))
@@ -102,7 +105,8 @@ class TorBoxLibraryContractTest {
         )
         assertTrue(
             "recording a torrent as handled ends its streak",
-            store.substringAfter("fun markProcessed(").contains("clearEmptySearch(torrentId)")
+            store.substringAfter("fun markProcessed(").contains("empty.remove(id)") &&
+                store.substringAfter("fun markProcessed(").contains("noMatch.remove(id)")
         )
     }
 
