@@ -9,6 +9,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -139,6 +142,7 @@ import com.kennyb1201.kbstream.ui.components.rememberIdleLazyGridState
 import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
 import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
 import com.kennyb1201.kbstream.ui.components.PosterContextMenu
+import com.kennyb1201.kbstream.ui.history.HistoryNavigation
 import com.kennyb1201.kbstream.ui.components.rememberLongPressModifier
 import com.kennyb1201.kbstream.ui.components.GlobalPosterCard
 import com.kennyb1201.kbstream.ui.components.isSeriesType
@@ -485,6 +489,7 @@ internal fun LibraryFocusStrip(
 @Composable
 fun LibraryScreen(
     onItemClick: (mediaType: String, id: String) -> Unit,
+    onOpenHistory: (() -> Unit)? = null,
     viewModel: LibraryViewModel =
         hiltViewModel()
 ) {
@@ -494,6 +499,7 @@ fun LibraryScreen(
     if (!com.kennyb1201.kbstream.FormFactor.isTv) {
         LibraryScreenMobile(
             onItemClick = onItemClick,
+            onOpenHistory = onOpenHistory,
             viewModel = viewModel
         )
         return
@@ -516,12 +522,17 @@ fun LibraryScreen(
                 viewModel.createList(source, name)
             override fun importTvdbList(listId: Int) = viewModel.importTvdbList(listId)
             override fun removeItem(item: LibraryItem) = viewModel.removeItem(item)
+            override fun setWatched(item: LibraryItem, watched: Boolean) =
+                viewModel.setWatched(item, watched)
             override fun clearListActionMessage() = viewModel.clearListActionMessage()
             override fun renameList(list: LibraryList, name: String) =
                 viewModel.renameList(list, name)
             override fun deleteLocalList(listId: Int) = viewModel.deleteLocalList(listId)
             override fun deleteRemoteList(list: LibraryList) = viewModel.deleteRemoteList(list)
             override fun refresh() = viewModel.refresh()
+            override fun openHistory() {
+                onOpenHistory?.invoke()
+            }
         }
     }
     LibraryScreenContent(
@@ -529,6 +540,100 @@ fun LibraryScreen(
         hiddenTitleKeys = hiddenTitleKeys,
         actions = actions
     )
+}
+
+/**
+ * Batch H4: the Watched/History shelf. Lists completed + in-progress history
+ * titles in one horizontal rail, with a History door that restores D-pad focus
+ * when the History screen returns.
+ */
+@Composable
+private fun LibraryHistoryShelf(
+    items: List<LibraryItem>,
+    watchedKeys: Set<String>,
+    partiallyWatchedKeys: Set<String>,
+    openHistory: () -> Unit,
+    onItemClick: (String, String) -> Unit
+) {
+    val historyDoorFocus = remember { FocusRequester() }
+    LaunchedEffect(HistoryNavigation.pendingReturnFocus) {
+        if (HistoryNavigation.pendingReturnFocus == "library") {
+            runCatching { historyDoorFocus.requestFocus() }
+            HistoryNavigation.pendingReturnFocus = null
+        }
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = stringResource(R.string.history_shelf_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = KBTextHi,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = stringResource(R.string.history_open),
+                style = MaterialTheme.typography.labelMedium,
+                color = KBAccentText,
+                modifier = Modifier
+                    .focusRequester(historyDoorFocus)
+                    .clickable(onClick = openHistory)
+                    .padding(vertical = 4.dp, horizontal = 6.dp)
+            )
+        }
+        if (items.isEmpty()) {
+            Text(
+                text = stringResource(R.string.history_shelf_empty),
+                style = MaterialTheme.typography.labelSmall,
+                color = KBTextLo,
+                modifier = Modifier.padding(vertical = 4.dp)
+            )
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items.forEach { item ->
+                    val id = item.navigationId ?: return@forEach
+                    val isWatched = item.watchedKeyCandidates().any { it in watchedKeys }
+                    val isPartial = item.watchedKeyCandidates().any { it in partiallyWatchedKeys }
+                    Column(
+                        modifier = Modifier
+                            .width(104.dp)
+                            .clickable { onItemClick(item.mediaType, id) }
+                            .padding(2.dp)
+                    ) {
+                        Text(
+                            text = item.title,
+                            color = KBTextHi,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = when {
+                                isWatched -> "✓"
+                                isPartial -> "▶"
+                                else -> ""
+                            },
+                            color = KBTextLo,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 /**
@@ -545,11 +650,13 @@ internal interface LibraryHostActions {
     fun createList(source: LibrarySource, name: String) {}
     fun importTvdbList(listId: Int) {}
     fun removeItem(item: LibraryItem) {}
+    fun setWatched(item: LibraryItem, watched: Boolean) {}
     fun clearListActionMessage() {}
     fun renameList(list: LibraryList, name: String) {}
     fun deleteLocalList(listId: Int) {}
     fun deleteRemoteList(list: LibraryList) {}
     fun refresh() {}
+    fun openHistory() {}
 }
 
 /**
@@ -624,7 +731,9 @@ internal fun LibraryScreenContent(
                 watchlistItems =
                     stateRaw.watchlistItems.filterNot(::hiddenItem),
                 selectedListItems =
-                    stateRaw.selectedListItems.filterNot(::hiddenItem)
+                    stateRaw.selectedListItems.filterNot(::hiddenItem),
+                historyShelfItems =
+                    stateRaw.historyShelfItems.filterNot(::hiddenItem)
             )
             filtered.copy(
                 lists = libraryListsWithCounts(
@@ -1014,6 +1123,14 @@ internal fun LibraryScreenContent(
             Spacer(modifier = Modifier.height(8.dp))
         }
 
+        LibraryHistoryShelf(
+            items = state.historyShelfItems,
+            watchedKeys = state.watchedKeys,
+            partiallyWatchedKeys = state.partiallyWatchedKeys,
+            openHistory = actions::openHistory,
+            onItemClick = onItemClick
+        )
+
         Spacer(modifier = Modifier.height(12.dp))
 
         // Every control lives in ONE horizontally scrollable strip: focus walks
@@ -1136,6 +1253,7 @@ internal fun LibraryScreenContent(
                         // Remove row is the one pressed (see closeMenu).
                         menuSuccessorKey = successorKey
                     },
+                    onSetWatched = actions::setWatched,
                     cardFocusRequesters = cardFocusRequesters,
                     ratings = state.ratings,
                     watchedKeys = state.watchedKeys,
@@ -1174,6 +1292,7 @@ internal fun LibraryScreenContent(
                         // Remove row is the one pressed (see closeMenu).
                         menuSuccessorKey = successorKey
                     },
+                    onSetWatched = actions::setWatched,
                     cardFocusRequesters = cardFocusRequesters,
                     ratings = state.ratings,
                     watchedKeys = state.watchedKeys,
@@ -1226,6 +1345,7 @@ internal fun LibraryScreenContent(
                         // Remove row is the one pressed (see closeMenu).
                         menuSuccessorKey = successorKey
                     },
+                    onSetWatched = actions::setWatched,
                     cardFocusRequesters = cardFocusRequesters,
                     ratings = state.ratings,
                     watchedKeys = state.watchedKeys,
@@ -1329,6 +1449,7 @@ internal fun LibraryScreenContent(
                         // Remove row is the one pressed (see closeMenu).
                         menuSuccessorKey = successorKey
                     },
+                    onSetWatched = { item, watched -> actions.setWatched(item, watched) },
                     cardFocusRequesters = cardFocusRequesters,
                     ratings = state.ratings,
                     watchedKeys = state.watchedKeys,
@@ -1358,6 +1479,13 @@ internal fun LibraryScreenContent(
     menuItem?.let { item ->
         LibraryItemMenu(
             item = item,
+            isWatched = item.watchedKeyCandidates().any { it in state.watchedKeys },
+            isPartiallyWatched = item.watchedKeyCandidates().any { it in state.partiallyWatchedKeys },
+            onToggleWatched = { watched ->
+                val selected = item
+                menuItem = null
+                actions.setWatched(selected, watched)
+            },
             onDismiss = { closeMenu(LocalLibraryStore.dedupeKey(item)) },
             onOpenDetails = { id ->
                 // Navigating away: the screen behind this one is about to be
@@ -1736,6 +1864,9 @@ internal suspend fun landOnFirstVisibleGridCard(
 @Composable
 private fun LibraryItemMenu(
     item: LibraryItem,
+    isWatched: Boolean,
+    isPartiallyWatched: Boolean = false,
+    onToggleWatched: (Boolean) -> Unit,
     onDismiss: () -> Unit,
     onOpenDetails: (String) -> Unit,
     onRemove: () -> Unit
@@ -1769,6 +1900,31 @@ private fun LibraryItemMenu(
             year = item.year
         ),
         actions = buildList {
+            // Batch H5: a partly watched title offers both Mark Entire (watched)
+            // and Mark Unwatched, named with the same localized vocabulary the
+            // TalkBack action list uses (series reads Mark Entire Series).
+            if (!isWatched || isPartiallyWatched) {
+                add(
+                    PosterContextAction(
+                        menuId = PosterMenuActionId.MARK_WATCHED,
+                        label = com.kennyb1201.kbstream.ui.components.watchedMenuLabel(false, item.mediaType),
+                        description = com.kennyb1201.kbstream.ui.components.watchedMenuDescription(false, item.mediaType)
+                    ) {
+                        onToggleWatched(true)
+                    }
+                )
+            }
+            if (isWatched || isPartiallyWatched) {
+                add(
+                    PosterContextAction(
+                        menuId = PosterMenuActionId.MARK_UNWATCHED,
+                        label = com.kennyb1201.kbstream.ui.components.watchedMenuLabel(true, item.mediaType),
+                        description = com.kennyb1201.kbstream.ui.components.watchedMenuDescription(true, item.mediaType)
+                    ) {
+                        onToggleWatched(false)
+                    }
+                )
+            }
             item.navigationId?.let { id ->
                 add(
                     PosterContextAction(
@@ -1866,12 +2022,12 @@ private fun LibraryItemMenu(
                 LibrarySource.SIMKL_DROPPED -> add(
                     PosterContextAction(
                         menuId = PosterMenuActionId.LIBRARY_REMOVE,
-                        label = if (item.mediaType.equals(stringResource(R.string.library_movie), ignoreCase = true)) {
+                        label = if (com.kennyb1201.kbstream.data.library.HiddenTitles.normalizedType(item.mediaType) == "movie") {
                             stringResource(R.string.library_move_to_watchlist)
                         } else {
                             stringResource(R.string.library_resume_watching)
                         },
-                        description = if (item.mediaType.equals(stringResource(R.string.library_movie), ignoreCase = true)) {
+                        description = if (com.kennyb1201.kbstream.data.library.HiddenTitles.normalizedType(item.mediaType) == "movie") {
                             stringResource(R.string.library_return_to_your_simkl_watchlist)
                         } else {
                             stringResource(R.string.library_return_to_continue_watching_on_simkl)
@@ -2374,7 +2530,8 @@ internal fun ItemGrid(
     // the sort landing chip; Left on the first column returns to the Lists rail
     // when this grid sits beside one. Deeper rows/columns stay untouched.
     onUpFromTopRow: (() -> Unit)? = null,
-    onLeftFromStart: (() -> Unit)? = null
+    onLeftFromStart: (() -> Unit)? = null,
+    onSetWatched: (LibraryItem, Boolean) -> Unit = { _, _ -> }
 ) {
     // The app-wide transient-message channel (see KBFeedback): a card with no
     // detail page says why instead of swallowing the press.
@@ -2807,6 +2964,7 @@ internal fun ItemGrid(
                 isPartiallyWatched = itemWatchedCandidates.any { it in partiallyWatchedKeys },
                 onClick = cardClick,
                 onLongClick = cardLongClick,
+                onSetWatched = onSetWatched,
                 testTag = "library-card-$cardKey",
                 focusModifier = posterFocusModifier,
                 focusObservation = observation,
@@ -2891,7 +3049,8 @@ internal fun ListsPane(
     // return leg back to the sort landing chip.
     focusRequestSignal: Int = 0,
     onUpToSort: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSetWatched: (LibraryItem, Boolean) -> Unit = { _, _ -> }
 ) {
     var newListName by remember { mutableStateOf("") }
     var tvdbListId by remember { mutableStateOf("") }
@@ -3348,6 +3507,7 @@ internal fun ListsPane(
             sourceLabel = { it.source.label },
             onItemClick = onItemClick,
             onItemLongClick = onItemLongClick,
+            onSetWatched = onSetWatched,
             cardFocusRequesters = cardFocusRequesters,
             ratings = ratings,
             watchedKeys = watchedKeys,
@@ -3453,6 +3613,7 @@ private fun LibraryPosterCard(
     isPartiallyWatched: Boolean = false,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
+    onSetWatched: (LibraryItem, Boolean) -> Unit = { _, _ -> },
     // Stable semantics tag on the focusable poster surface for the D-pad walk
     // test. Null elsewhere so no other screen grows a node.
     testTag: String? = null,
@@ -3484,7 +3645,9 @@ private fun LibraryPosterCard(
         watched = isWatched,
         partiallyWatched = isPartiallyWatched,
         hasReminder = isSeriesType(item.mediaType),
-        onClick = onClick
+        onClick = onClick,
+        onMarkWatched = { onSetWatched(item, true) },
+        onMarkUnwatched = { onSetWatched(item, false) }
     )
     // The tile's own focus drives the caption marquee below.
     var focused by remember { mutableStateOf(false) }
@@ -3497,9 +3660,9 @@ private fun LibraryPosterCard(
     }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        // Fills the grid cell (a grid picks the cell width), so the caption and
-        // source line sit under the poster instead of being measured against a
-        // width the cell may not have.
+        // Fills the grid cell (a grid picks the cell width), so the caption
+        // sits under the poster instead of being measured against a width the
+        // cell may not have.
         modifier = Modifier
             .fillMaxWidth()
             .onFocusChanged {
@@ -3510,54 +3673,63 @@ private fun LibraryPosterCard(
             }
             .then(modifier)
     ) {
-        GlobalPosterCard(
-            posterUrl = item.posterUrl,
-            contentDescription = item.title,
-            isWatched = isWatched,
-            isPartiallyWatched = isPartiallyWatched,
-            onClick = onClick,
-            onLongClick = onLongClick,
-            semanticsActions = menuActions,
-            posterWidth = posterSize.width,
-            posterHeight = posterSize.height,
-            // A tracker row carries only a poster URL; the shared resolver
-            // fills in the backdrop + clearlogo for the landscape shape.
-            artId = item.navigationId,
-            artType = item.mediaType,
-            modifier = Modifier
-                // Same shared key the Library hands to Detail, so a poster
-                // flies into the hero instead of the grid hard-cutting.
-                // navigationId is null for rows with no TMDB id, and those
-                // cannot navigate at all, so the empty key is never a match.
-                .heroSourceElement(item.mediaType, item.navigationId.orEmpty())
+        Box {
+            GlobalPosterCard(
+                posterUrl = item.posterUrl,
+                contentDescription = item.title,
+                isWatched = isWatched,
+                isPartiallyWatched = isPartiallyWatched,
+                onClick = onClick,
+                onLongClick = onLongClick,
+                semanticsActions = menuActions,
+                posterWidth = posterSize.width,
+                posterHeight = posterSize.height,
+                // A tracker row carries only a poster URL; the shared resolver
+                // fills in the backdrop + clearlogo for the landscape shape.
+                artId = item.navigationId,
+                artType = item.mediaType,
+                modifier = Modifier
+                    // Same shared key the Library hands to Detail, so a poster
+                    // flies into the hero instead of the grid hard-cutting.
+                    // navigationId is null for rows with no TMDB id, and those
+                    // cannot navigate at all, so the empty key is never a match.
+                    .heroSourceElement(item.mediaType, item.navigationId.orEmpty())
 
-                .then(
-                    if (testTag == null) {
-                        Modifier
-                    } else {
-                        Modifier
-                            .testTag(testTag)
-                            .semantics { contentDescription = item.title }
-                    }
-                )
-                .then(focusModifier)
-        )
+                    .then(
+                        if (testTag == null) {
+                            Modifier
+                        } else {
+                            Modifier
+                                .testTag(testTag)
+                                .semantics { contentDescription = item.title }
+                        }
+                    )
+                    .then(focusModifier)
+            )
+            // The source badge rides ON the poster, not below the captions:
+            // D-pad focus scrolls the focusable poster into view on the last
+            // row, which left a trailing caption/source line clipped off the
+            // bottom edge with no way to reach it. Keeping the badge inside
+            // the poster keeps tracker origin visible on every row.
+            com.kennyb1201.kbstream.ui.components.KBBadgePill(
+                text = sourceLabel,
+                contentColor = KBTextLo,
+                solid = true,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(6.dp)
+            )
+        }
 
         // Captions go through the shared PosterCaptions block so the
         // Settings toggles (poster titles / years / star ratings) behave
-        // here exactly like on every other screen. The source tag rides
-        // below, un-gated, so tracker origin stays visible.
+        // here exactly like on every other screen.
         PosterCaptions(
             title = item.title,
             year = item.year?.toString(),
             rating = rating,
             focused = focused,
             modifier = Modifier.padding(top = 6.dp)
-        )
-        com.kennyb1201.kbstream.ui.components.KBBadgePill(
-            text = sourceLabel,
-            contentColor = KBTextLo,
-            modifier = Modifier.padding(top = 2.dp)
         )
     }
 }

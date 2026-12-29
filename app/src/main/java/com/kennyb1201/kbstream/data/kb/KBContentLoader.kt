@@ -11,6 +11,8 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbDiscoverItem
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.personCreditIdentityKey
 import com.kennyb1201.kbstream.data.trakt.TraktListEntry
+import com.kennyb1201.kbstream.data.trakt.fanartUrl
+import com.kennyb1201.kbstream.data.trakt.posterUrl
 import com.kennyb1201.kbstream.data.trakt.TraktListRefParser
 import com.kennyb1201.kbstream.data.trakt.TraktRepository
 import javax.inject.Inject
@@ -501,8 +503,8 @@ class KBContentLoader @Inject constructor(
             id = id,
             type = if (isMovie) "movie" else "series",
             title = media.title,
-            posterUrl = media.images?.poster?.firstOrNull(),
-            backdropUrl = media.images?.fanart?.firstOrNull(),
+            posterUrl = media.images.posterUrl(),
+            backdropUrl = media.images.fanartUrl(),
             year = media.year?.toString(),
             rating = null,
             tmdbId = tmdbId,

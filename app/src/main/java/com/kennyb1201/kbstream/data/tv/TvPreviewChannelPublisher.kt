@@ -15,8 +15,10 @@ import androidx.work.WorkManager
 import com.kennyb1201.kbstream.FormFactor
 import com.kennyb1201.kbstream.MainActivity
 import com.kennyb1201.kbstream.data.runCatchingCancellable
+import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.data.widget.CwWidgetRow
 import com.kennyb1201.kbstream.data.widget.CwWidgetStore
+import com.kennyb1201.kbstream.data.widget.OffAppCwGate
 import com.kennyb1201.kbstream.widget.CwWidgetTap
 import com.kennyb1201.kbstream.work.TvPreviewChannelWorker
 import java.util.concurrent.TimeUnit
@@ -98,12 +100,16 @@ object TvPreviewChannelPublisher {
      */
     internal fun sync(context: Context, rows: List<CwWidgetRow>) {
         if (!enabled(context)) return
-        val programs = TvPreviewChannelRules.programsFrom(rows)
         val app = context.applicationContext
+        val profileAtStart = ProfileStorage.activeProfileId(app)
         scope.launch {
             mutex.withLock {
                 if (writesDenied) return@withLock
-                runCatching { syncLocked(app, programs) }.onFailure(::noteFailure)
+                runCatching {
+                    val gated = OffAppCwGate.gateRows(app, rows)
+                    if (ProfileStorage.activeProfileId(app) != profileAtStart) return@runCatching
+                    syncLocked(app, TvPreviewChannelRules.programsFrom(gated), profileAtStart)
+                }.onFailure(::noteFailure)
             }
         }
     }
@@ -123,8 +129,11 @@ object TvPreviewChannelPublisher {
             mutex.withLock {
                 if (writesDenied) return@withLock
                 runCatching {
+                    val profileAtStart = ProfileStorage.activeProfileId(app)
                     val rows = CwWidgetStore.read(app).rows
-                    syncLocked(app, TvPreviewChannelRules.programsFrom(rows))
+                    val gated = OffAppCwGate.gateRows(app, rows)
+                    if (ProfileStorage.activeProfileId(app) != profileAtStart) return@runCatching
+                    syncLocked(app, TvPreviewChannelRules.programsFrom(gated), profileAtStart)
                 }.onFailure(::noteFailure)
             }
         }
@@ -146,8 +155,13 @@ object TvPreviewChannelPublisher {
         }
     }
 
-    private fun syncLocked(context: Context, programs: List<PreviewProgramRow>) {
+    private fun syncLocked(
+        context: Context,
+        programs: List<PreviewProgramRow>,
+        profileAtStart: String? = null
+    ) {
         if (!enabled(context)) return
+        if (ProfileStorage.activeProfileId(context) != profileAtStart) return
         val resolver = context.contentResolver
         val prefs = Prefs.file(context, PREFS)
         val channelId = storedChannelId(prefs)
@@ -180,6 +194,7 @@ object TvPreviewChannelPublisher {
         // refresh. Writing first also keeps a process death between the two steps
         // a stale row rather than an empty channel.
         programs.forEach { program ->
+            if (ProfileStorage.activeProfileId(context) != profileAtStart) return
             val uriState = runCatching {
                 old[program.rowKey]?.let { stale -> deleteProgram(resolver, stale) }
                 val uri = resolver.insert(
@@ -198,9 +213,11 @@ object TvPreviewChannelPublisher {
         // hidden, or simply no longer in the list).
         old.forEach { (key, rowId) ->
             if (key in wantedKeys) return@forEach
+            if (ProfileStorage.activeProfileId(context) != profileAtStart) return@forEach
             runCatching { resolver.delete(programUri(rowId), null, null) }
         }
 
+        if (ProfileStorage.activeProfileId(context) != profileAtStart) return
         prefs.edit()
             .putLong(KEY_CHANNEL_ID, channelId)
             .putString(KEY_ROWS, next.toString())

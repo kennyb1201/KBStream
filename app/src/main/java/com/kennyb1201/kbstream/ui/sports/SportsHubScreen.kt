@@ -4962,16 +4962,20 @@ private fun GameDetailSheet(
             // Bounded against the window (the leagues panel's own remedy for
             // the same class of bug): a plate that wrapped its content grew
             // taller than the screen and then SCROLLED, and the scroll cropped
-            // the crests off the top edge.
+            // the crests off the top edge. The plate takes the full bounded
+            // height and a compact vertical rhythm: the pinned header and
+            // footer used to leave the scrolling middle only a sliver on a
+            // short TV layout, which clipped every backup feed row it landed
+            // on so the viewer could not read the name before choosing it.
             Column(
                 modifier = Modifier
                     .padding(horizontal = 24.dp, vertical = 16.dp)
                     .fillMaxWidth(0.72f)
-                    .fillMaxHeight(0.92f)
+                    .fillMaxHeight()
                     .focusGroup()
                     .kbDialogPlate()
-                    .padding(22.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 22.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
                     text = stringResource(R.string.sports_matchup),

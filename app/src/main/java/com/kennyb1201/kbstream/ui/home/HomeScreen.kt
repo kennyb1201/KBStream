@@ -142,6 +142,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import com.kennyb1201.kbstream.ui.profiles.HistoryParentPinDialog
 import com.kennyb1201.kbstream.ui.player.SplitModeRenderersFactory
 import com.kennyb1201.kbstream.ui.player.logoLaunchShape
 import com.kennyb1201.kbstream.ui.screensaver.rememberScreensaver
@@ -463,11 +464,13 @@ private val TvSafeAreaVertical = 0.dp
  * Watching card, and the two must not spell the same fact two ways.
  */
 internal fun formatTimeLeft(remainingMinutes: Int?): String? {
-    if (remainingMinutes == null || remainingMinutes <= 0) return null
+    if (remainingMinutes == null || remainingMinutes < 0) return null
 
     val hours = remainingMinutes / 60
     val minutes = remainingMinutes % 60
 
+    // Batch I1: position >= duration paints finished / 0m left, never a full
+    // bar beside the total runtime.
     return when {
         hours > 0 && minutes > 0 -> "${hours}h ${minutes}m left"
         hours > 0 -> "${hours}h left"
@@ -2726,9 +2729,10 @@ private fun HomeHero(
         }
 
     val continueProgress =
-        continueWatchingItem
-            ?.progressPercent
-            ?.coerceIn(0f, 1f)
+        com.kennyb1201.kbstream.data.history.ProgressUnits.fractionValue(
+            com.kennyb1201.kbstream.data.history.ProgressUnits
+                .fractionOf(continueWatchingItem?.progressPercent)
+        )
 
     val continueTimeLeft =
         formatTimeLeft(continueWatchingItem?.remainingMinutes)
@@ -4471,7 +4475,7 @@ private fun homeCardMenuActions(
         meta.type,
         meta.poster,
         listOf(meta.id),
-        year = null
+        year = meta.yearOrNull
     )
     val spec = PosterMenuSpec(
         hasLibrary = true,
@@ -4480,11 +4484,12 @@ private fun homeCardMenuActions(
         hasTaste = hide != null,
         hasGoToDetails = true,
         hasWatchedToggle = true,
-        watched = when {
-            partiallyWatched -> WatchedState.PARTLY
-            watched -> WatchedState.FULLY
-            else -> WatchedState.NONE
-        }
+        // Batch H5: this surface's visual menu offers one whole-title toggle
+        // (Mark Entire on a partly watched title, Mark Unwatched on a fully
+        // watched one), so the TalkBack action set matches that exact choice
+        // instead of advertising a second action with no distinct handler.
+        watched = if (watched) WatchedState.FULLY else WatchedState.NONE,
+        mediaType = meta.type
     )
     return posterCardMenuActions(
         context = LocalContext.current,
@@ -5789,8 +5794,10 @@ private fun CompactUpNextCard(
     // the home-screen widget draws the same string for the same card.
     val displayBadge = upNextChipLabel(LocalContext.current, item)
 
-    val progress = item.progressPercent
-        ?.coerceIn(0f, 1f)
+    val progress = com.kennyb1201.kbstream.data.history.ProgressUnits
+        .fractionValue(
+            com.kennyb1201.kbstream.data.history.ProgressUnits.fractionOf(item.progressPercent)
+        )
 
     // Resume cards keep their progress bar and time-left. The verdict is the ONE
     // rule every surface shares, the widget's rows included (spec 2026-11-16).
@@ -5799,6 +5806,19 @@ private fun CompactUpNextCard(
     val timeLeft =
     if (isResumeCard) {
         formatTimeLeft(item.remainingMinutes)
+    } else {
+        null
+    }
+    // Unknown duration with a real position paints the position, no fake bar.
+    val unknownDurationPosition = if (
+        isResumeCard &&
+        progress == null &&
+        item.remainingMinutes == null &&
+        !item.resumePositionDerived &&
+        item.startPositionMs > 0L
+    ) {
+        "${stringResource(R.string.settings_position)} " +
+            com.kennyb1201.kbstream.ui.player.formatMillis(item.startPositionMs)
     } else {
         null
     }
@@ -5843,7 +5863,15 @@ private fun CompactUpNextCard(
         } else {
             item.episodeThumbnail ?: item.backdrop ?: item.poster ?: ""
         },
-        contentDescription = item.title,
+        contentDescription = com.kennyb1201.kbstream.ui.history.HistoryTalkBack.cardDescription(
+            title = item.showTitle ?: item.title,
+            episodeLabel = if (hidesEpisodeIdentity) null else episodeLabel,
+            episodeTitle = item.episodeTitle,
+            positionLabel = unknownDurationPosition,
+            timeLeftLabel = timeLeft,
+            stateLabel = displayBadge,
+            spoilerFree = hidesEpisodeIdentity
+        ),
         semanticsActions = menuActions,
         // A continue-watching card is a SHOW (or a film): its parent is what
         // Detail opens. It NEVER expands (spec 2026-11-12, F1) - a resume card
@@ -6027,7 +6055,7 @@ private fun CompactUpNextCard(
         )
     }
         
-            timeLeft?.let { label ->
+            (timeLeft ?: unknownDurationPosition)?.let { label ->
                 Text(
                     text = label,
                     color = KBTextHi,
@@ -6139,6 +6167,41 @@ fun HomeScreen(
         }
         homeLifecycleOwner.lifecycle.addObserver(observer)
         onDispose { homeLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Batch B3/B4: async CW management failures are painted once per notice
+    // through the shared feedback host, on both form factors.
+    val cwMenuFeedback = rememberKBFeedback()
+    val cwNoticeResources = androidx.compose.ui.platform.LocalResources.current
+    val cwManagementNotice by viewModel.cwManagementNotice.collectAsStateWithLifecycle()
+    val historyParentPinRequest by viewModel.historyParentPinRequest.collectAsStateWithLifecycle()
+    historyParentPinRequest?.let { request ->
+        HistoryParentPinDialog(
+            request = request,
+            onDismiss = { viewModel.clearHistoryParentPinRequest() },
+            onVerify = { pin -> viewModel.verifyHistoryParentPin(pin) }
+        )
+    }
+    val cwNoticeText = cwManagementNotice?.let { notice ->
+        when (notice.kind) {
+            CwManagementNoticeKind.STATUS_CHANGE_FAILED ->
+                cwNoticeResources.getString(
+                    R.string.history_status_change_failed,
+                    notice.title
+                )
+            CwManagementNoticeKind.UNDO_FAILED ->
+                cwNoticeResources.getString(R.string.history_undo_failed)
+            CwManagementNoticeKind.UNDO_TRACKER_FAILED ->
+                cwNoticeResources.getString(
+                    R.string.history_undo_tracker_failed,
+                    notice.title
+                )
+        }
+    }
+    LaunchedEffect(cwManagementNotice?.id) {
+        val notice = cwManagementNotice ?: return@LaunchedEffect
+        cwMenuFeedback.show(text = cwNoticeText.orEmpty(), isError = true)
+        viewModel.clearCwManagementNotice(notice.id)
     }
 
     // The phone entry: same callbacks, same ViewModel, a touch-first layout.
@@ -7173,7 +7236,10 @@ fun HomeScreen(
     //
     // One landing per entry - and re-run while the viewer has pressed nothing,
     // so a row arriving above the target re-asks instead of leaving focus on a
-    // row that has moved down the screen.
+    // row that has moved down the screen. The top-rail fallback stays open for
+    // the same reason: Continue Watching (and the other built-in or pinned
+    // rows) can arrive after the first catalog rails, and a late CW row must
+    // still become the entry target.
     var entryLandingDone by remember { mutableStateOf(false) }
     val entryLandingRows = remember(mergedEntries) {
         mergedEntries.map { entry -> homeEntryItemKey(entry) }
@@ -7261,7 +7327,13 @@ fun HomeScreen(
                 runCatching { requester.requestFocus() }.getOrDefault(false)
             attempts++
         }
-        if (landed) entryLandingDone = true
+        // Only a landed CW head (and the hero/cancel branches above) closes
+        // the landing. A top-rail fallback that landed before CW arrived must
+        // stay re-armable, or the late CW row inserts above it while focus
+        // stays on the catalog rail now several rows down.
+        if (landed && plan.stop == EntryLandingStop.CONTINUE_WATCHING) {
+            entryLandingDone = true
+        }
         Log.i(
             "HOME_FOCUS",
             entryLandingLine(plan, entryIndex, landed, cancelled = false)
@@ -7431,6 +7503,59 @@ fun HomeScreen(
                     Log.i(
                         "HOME_FOCUS",
                         "verdict removed focused card; landed neighbour key=" + target
+                    )
+                    return@LaunchedEffect
+                }
+            }
+            awaitFrame()
+        }
+    }
+
+    // Batch C3: a synced dismissal landing mid-session rebuilds Continue
+    // Watching without a press. When it removes the focused card, land on the
+    // nearest surviving neighbour in painted order instead of losing focus.
+    var cwFocusHeadSignalSeen by remember {
+        mutableStateOf(continueWatchingLandOnHeadSignal)
+    }
+    var cwSkipNeighborAfterAction by remember { mutableStateOf(false) }
+    var previousCwFocusKeys by remember {
+        mutableStateOf(
+            upNext.map { item -> CONTINUE_WATCHING_CARD_KEY_PREFIX + upNextRailKey(item) }
+        )
+    }
+    LaunchedEffect(upNext, continueWatchingLandOnHeadSignal) {
+        val oldKeys = previousCwFocusKeys
+        val newKeys = upNext.map { item -> CONTINUE_WATCHING_CARD_KEY_PREFIX + upNextRailKey(item) }
+        previousCwFocusKeys = newKeys
+        if (continueWatchingLandOnHeadSignal != cwFocusHeadSignalSeen) {
+            cwFocusHeadSignalSeen = continueWatchingLandOnHeadSignal
+            cwSkipNeighborAfterAction = true
+        }
+        // An action press lands on the head (its own signal); the card's later
+        // removal from the rail must not pull focus to a neighbour instead.
+        if (cwSkipNeighborAfterAction) {
+            if (oldKeys != newKeys) cwSkipNeighborAfterAction = false
+            return@LaunchedEffect
+        }
+        val focusedKey = focusedRailCardKey ?: return@LaunchedEffect
+        if (!focusedKey.startsWith(CONTINUE_WATCHING_CARD_KEY_PREFIX)) return@LaunchedEffect
+        if (focusedKey in newKeys) return@LaunchedEffect
+        if (showTopBar || topBarHasFocus || continueWatchingMenu != null) {
+            return@LaunchedEffect
+        }
+        val target = nearestSurvivingCardKey(oldKeys, newKeys, focusedKey)
+            ?: return@LaunchedEffect
+        repeat(6) {
+            val requester = railFocusRequesters[target]
+            if (requester != null) {
+                val landed = runCatching { requester.requestFocus() }.getOrDefault(false)
+                if (landed) {
+                    focusedRailCardKey = target
+                    viewModel.lastFocusedRailItemKey = target
+                    focusedCardRequester = requester
+                    Log.i(
+                        "HOME_FOCUS",
+                        "CW card removed without action; landed neighbour key=$target"
                     )
                     return@LaunchedEffect
                 }
@@ -7916,7 +8041,7 @@ fun HomeScreen(
             season = item.season,
             episode = namedEpisode,
             resumePositionMs =
-                if (startAtBeginning) {
+                if (startAtBeginning || item.resumePositionDerived) {
                     0L
                 } else {
                     item.startPositionMs
@@ -9631,6 +9756,11 @@ fun HomeScreen(
             val hidesMenuEpisodeTitle = rememberHidesEpisodeTitle(
                 inProgress = menuItem.badge == UpNextBadge.CONTINUE_WATCHING
             )
+            // Batch G6: localized hold/drop scope and per-tracker mirror scope.
+            val holdDropDescription = stringResource(R.string.history_hold_drop_description)
+            val removeDescription =
+                stringResource(R.string.history_remove_description_base) +
+                    dismissalMirrorScopeSummary(context)?.let { " · $it" }.orEmpty()
             PosterContextMenu(
                 title = menuItem.title,
                 // The card is a SHOW, not the episode: hiding it takes the
@@ -9643,7 +9773,10 @@ fun HomeScreen(
                 // title the widened filter recognises on the next frame.
                 hideTarget = menuItem.hiddenIdentity(cwShowNames).let { identity ->
                     hideTarget(
-                        identity.title ?: menuItem.title,
+                        // Batch G3: never fall back to the episode title when
+                        // the show identity has no name; hide by id and let the
+                        // manager paint its localized fallback name.
+                        identity.title.orEmpty(),
                         identity.mediaType,
                         menuItem.poster,
                         // Minus this device's history row id: the hidden set is
@@ -9722,7 +9855,10 @@ fun HomeScreen(
                         )
                     },
                     PosterContextAction(
-                        label = stringResource(R.string.detail_mark_as_watched),
+                        label = watchedMenuLabel(
+                            isWatched = false,
+                            mediaType = if (upNextWatchedTarget(menuItem) is UpNextWatchedTarget.Episode) "movie" else upNextMediaType(menuItem.parentType)
+                        ),
                         description = if (
                             upNextWatchedTarget(menuItem) is
                                 UpNextWatchedTarget.Episode
@@ -9737,6 +9873,16 @@ fun HomeScreen(
                         viewModel.markContinueWatchingAsWatched(
                             selectedItem
                         )
+                        if (viewModel.hasPendingCwUndo()) {
+                            cwMenuFeedback.show(
+                                text = context.getString(
+                                    R.string.history_undo_marked,
+                                    selectedItem.showTitle ?: selectedItem.title
+                                ),
+                                actionLabel = context.getString(R.string.app_undo),
+                                onAction = { viewModel.undoLastCwAction() }
+                            )
+                        }
                         // NOT the card's requester: this action deletes the row
                         // it points at, and a request against a detached node
                         // returns false (discarded) and leaves the D-pad with
@@ -9751,7 +9897,7 @@ fun HomeScreen(
                         // between label and description, and a viewer aiming
                         // for "off this rail" could not tell which row did it.
                         label = stringResource(R.string.library_remove_from_continue_watching),
-                        description = stringResource(R.string.library_hide_this_from_continue_watching),
+                        description = removeDescription,
                         isDestructive = true
                     ) {
                         val selectedItem = menuItem
@@ -9759,6 +9905,16 @@ fun HomeScreen(
                         viewModel.removeFromContinueWatching(
                             selectedItem
                         )
+                        if (viewModel.hasPendingCwUndo()) {
+                            cwMenuFeedback.show(
+                                text = context.getString(
+                                    R.string.history_undo_removed,
+                                    selectedItem.showTitle ?: selectedItem.title
+                                ),
+                                actionLabel = context.getString(R.string.app_undo),
+                                onAction = { viewModel.undoLastCwAction() }
+                            )
+                        }
                         // Same as "Mark as Watched" above: the row this card
                         // named is going, so the rail's new head is the landing
                         // - a request against the deleted card lands nowhere.
@@ -9771,7 +9927,7 @@ fun HomeScreen(
                         add(
                             PosterContextAction(
                                 label = stringResource(R.string.library_put_on_hold),
-                                description = stringResource(R.string.library_progress_stays_saved_on_simkl)
+                                description = holdDropDescription
                             ) {
                                 val selectedItem = menuItem
                                 continueWatchingMenu = null
@@ -9779,18 +9935,28 @@ fun HomeScreen(
                                     selectedItem,
                                     com.kennyb1201.kbstream.data.simkl.SimklStatusRules.HOLD
                                 )
+                                if (viewModel.hasPendingCwUndo()) {
+                                    cwMenuFeedback.show(
+                                        text = context.getString(
+                                            R.string.history_undo_held,
+                                            selectedItem.showTitle ?: selectedItem.title
+                                        ),
+                                        actionLabel = context.getString(R.string.app_undo),
+                                        onAction = { viewModel.undoLastCwAction() }
+                                    )
+                                }
                                 continueWatchingLandOnHeadSignal++
                             }
                         )
                     }
                     add(
                         PosterContextAction(
-                            label = if (upNextMediaType(menuItem.parentType) == stringResource(R.string.library_movie)) {
+                            label = if (upNextMediaType(menuItem.parentType) == "movie") {
                                 stringResource(R.string.library_drop_movie)
                             } else {
                                 stringResource(R.string.library_drop_show)
                             },
-                            description = stringResource(R.string.library_progress_stays_saved_on_simkl)
+                            description = holdDropDescription
                         ) {
                             val selectedItem = menuItem
                             continueWatchingMenu = null
@@ -9798,6 +9964,16 @@ fun HomeScreen(
                                 selectedItem,
                                 com.kennyb1201.kbstream.data.simkl.SimklStatusRules.DROPPED
                             )
+                            if (viewModel.hasPendingCwUndo()) {
+                                cwMenuFeedback.show(
+                                    text = context.getString(
+                                        R.string.history_undo_dropped,
+                                        selectedItem.showTitle ?: selectedItem.title
+                                    ),
+                                    actionLabel = context.getString(R.string.app_undo),
+                                    onAction = { viewModel.undoLastCwAction() }
+                                )
+                            }
                             continueWatchingLandOnHeadSignal++
                         }
                     )

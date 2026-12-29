@@ -161,6 +161,14 @@ internal fun encodeScreen(
         // Simkl carries a returnTo like Add-ons (Settings vs onboarding's
         // Home): a restore that forgot it dropped the header button's
         // destination back to the default.
+        is Screen.History -> {
+            if (depth < MAX_RETURN_DEPTH) {
+                put("returnTo", encodeScreen(screen.returnTo, depth + 1))
+            }
+        }
+        // Simkl carries a returnTo like Add-ons (Settings vs onboarding's
+        // Home): a restore that forgot it dropped the header button's
+        // destination back to the default.
         is Screen.Simkl -> {
             if (depth < MAX_RETURN_DEPTH) {
                 put("returnTo", encodeScreen(screen.returnTo, depth + 1))
@@ -396,6 +404,9 @@ internal fun decodeScreen(
             // end, so a restored route starts discovery from scratch.
             "remote" -> Screen.Remote
             "stats" -> Screen.Stats
+            "history" -> Screen.History(
+                returnTo = decodeScreen(json.optJSONObject("returnTo"), depth + 1)
+            )
             // The year's own numbers are cached per (profile, year) and are
             // cheap to rebuild, so only the route is restored - the year the
             // viewer was looking at is part of what the screen was.
@@ -594,6 +605,7 @@ internal val Screen.navDepth: Int
         is Screen.CatalogBuilder -> 2
         // Reached through Settings, so it slides forward like the builder.
         is Screen.Stats -> 2
+        is Screen.History -> 2
         is Screen.Remote -> 2
         // Reached through Settings or Library, so it slides forward like the
         // stats page does.
@@ -631,6 +643,7 @@ internal fun Screen.typeName(): String = when (this) {
     is Screen.Settings -> "settings"
     is Screen.Remote -> "remote"
     is Screen.Stats -> "stats"
+    is Screen.History -> "history"
     is Screen.YearReview -> "yearReview"
     is Screen.Detail -> "detail"
     is Screen.Actor -> "actor"

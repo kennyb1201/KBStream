@@ -83,7 +83,7 @@ class F1UnmarkDurabilityContractTest {
         assertFalse("dismiss does not delete Simkl history", body.contains("simklRepository.removeWatched"))
         assertFalse("dismiss does not delete BingeCat history", body.contains("removeWatchedMovie(") || body.contains("removeWatchedShow("))
         assertTrue("dismiss still records the local dismissal", body.contains("dismissedContinueWatching[key] = dismissedAt"))
-        assertTrue("dismiss still deletes resume rows", body.contains("deleteResumeRowsForParent("))
+        assertTrue("dismiss still deletes resume rows (all id flavors)", body.contains("deleteResumeRowsForParentFlavors("))
     }
 
     @Test

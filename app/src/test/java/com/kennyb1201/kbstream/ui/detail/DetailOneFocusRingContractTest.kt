@@ -203,7 +203,9 @@ class DetailOneFocusRingContractTest {
         assertTrue(
             "observed with hasFocus on the Row, exactly as the poster row does: $strip",
             strip.contains(
-                "bottom = 8.dp) .horizontalScroll(rememberScrollState()) .focusGroup() " +
+                ".horizontalScroll(rememberScrollState()) .padding( " +
+                    "start = KBScreenEdge, end = KBScreenEdge, top = KBFocusChipInset, " +
+                    "bottom = KBFocusChipInset ) .focusGroup() " +
                     ".onFocusChanged { focusState -> onStripFocusChanged(focusState.hasFocus) }"
             )
         )

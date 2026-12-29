@@ -66,7 +66,9 @@ private fun canonicalBingeCatShowKey(raw: String?): String? {
 /** One show in [BingeCatWatchedSnapshot], by an id the rest of the app uses. */
 data class BingeCatWatchedShow(
     val parentId: String,
-    val episodes: Set<Pair<Int, Int>>
+    val episodes: Set<Pair<Int, Int>>,
+    /** Batch C4: latest play time on this show, for dismissal re-arm. */
+    val lastWatchedAtMs: Long = 0L
 )
 
 /**
@@ -128,6 +130,7 @@ fun bingeCatWatchedSnapshot(
     items: List<BingeCatHistoryItem>
 ): BingeCatWatchedSnapshot {
     val byParent = LinkedHashMap<String, MutableSet<Pair<Int, Int>>>()
+    val latestByParent = HashMap<String, Long>()
 
     items.forEach { item ->
         if (item.type == "movie" || item.kind == "movie") return@forEach
@@ -136,12 +139,23 @@ fun bingeCatWatchedSnapshot(
         val parentId = bingeCatShowKey(media) ?: return@forEach
 
         val watched = byParent.getOrPut(parentId) { mutableSetOf() }
+        val times = ArrayList<String?>(item.episodes.size + 1)
+        times += item.watchedAt
         item.episodes.forEach { play ->
+            times += play.watchedAt
             val season = play.season
             val episode = play.number
             if (season != null && season > 0 && episode != null && episode > 0) {
                 watched += season to episode
             }
+        }
+        val latest = times.maxOfOrNull { raw ->
+            runCatching {
+                java.time.OffsetDateTime.parse(raw).toInstant().toEpochMilli()
+            }.getOrDefault(0L)
+        } ?: 0L
+        if (latest > (latestByParent[parentId] ?: 0L)) {
+            latestByParent[parentId] = latest
         }
     }
 
@@ -149,7 +163,11 @@ fun bingeCatWatchedSnapshot(
         shows = byParent
             .filterValues { watched -> watched.isNotEmpty() }
             .map { (parentId, watched) ->
-                BingeCatWatchedShow(parentId = parentId, episodes = watched.toSet())
+                BingeCatWatchedShow(
+                    parentId = parentId,
+                    episodes = watched.toSet(),
+                    lastWatchedAtMs = latestByParent[parentId] ?: 0L
+                )
             }
     )
 }

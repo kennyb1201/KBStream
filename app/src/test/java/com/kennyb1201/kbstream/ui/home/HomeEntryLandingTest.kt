@@ -75,6 +75,19 @@ class HomeEntryLandingTest {
     }
 
     @Test
+    fun `3b - a top rail fallback stays re-armable for a late cw row`() {
+        // A top-rail landing before Continue Watching has cards is only a
+        // fallback: when the CW row arrives it inserts above the catalog rails,
+        // so it must become the target while the viewer has pressed nothing.
+        val home = source("com/kennyb1201/kbstream/ui/home/HomeScreen.kt")
+        assertTrue(
+            "only a landed Continue Watching head closes the entry landing; " +
+                "a landed top-rail fallback must let the late CW row re-ask",
+            home.contains("if (landed && plan.stop == EntryLandingStop.CONTINUE_WATCHING)")
+        )
+    }
+
+    @Test
     fun `4 - the viewer's own press ends the landing for the entry`() {
         assertEquals(EntryLandingStop.CANCELLED, plan(viewerInput = true).stop)
         assertEquals(

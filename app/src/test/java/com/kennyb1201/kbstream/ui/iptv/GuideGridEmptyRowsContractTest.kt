@@ -234,10 +234,9 @@ class GuideGridEmptyRowsContractTest {
             "a finished-empty row says it has no guide data",
             grid.contains("R.string.guide_grid_no_guide")
         )
-        assertTrue(
-            "the channel number still wins when the playlist carries one",
-            grid.indexOf("number != null -> number") <
-                grid.indexOf("guideState == GuideRowGuideState.LOADING")
+        assertFalse(
+            "the channel number is no longer drawn under the channel name",
+            grid.contains("number != null -> number")
         )
         assertFalse(
             "the old absence test cannot tell a finished read from an unasked one",

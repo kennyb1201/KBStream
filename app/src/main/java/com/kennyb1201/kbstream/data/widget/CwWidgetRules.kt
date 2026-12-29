@@ -27,10 +27,26 @@ internal object CwWidgetRules {
      */
     const val STALE_AFTER_MS = 7L * 24L * 60L * 60L * 1000L
 
-    /** Clamped fraction played, or 0 when the duration is unknown. */
-    fun progress(positionMs: Long, durationMs: Long): Float {
-        if (positionMs <= 0L || durationMs <= 0L) return 0f
-        return (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    /** Clamped fraction played; 0 when unknown or already finished (no fake bar). */
+    fun progress(positionMs: Long, durationMs: Long): Float =
+        com.kennyb1201.kbstream.data.history.ProgressUnits
+            .fractionFromPosition(positionMs, durationMs)
+            ?.value
+            ?: 0f
+
+    /** True only when a real bar has something truthful to draw. */
+    fun showProgress(
+        isResume: Boolean,
+        positionMs: Long,
+        durationMs: Long,
+        progressPercent: Float?
+    ): Boolean {
+        if (!isResume) return false
+        val fraction = com.kennyb1201.kbstream.data.history.ProgressUnits
+            .fractionOf(progressPercent)
+            ?.value
+            ?: return durationMs > 0L && positionMs > 0L && positionMs < durationMs
+        return fraction > 0f
     }
 
     /** Minutes left, rounded up so "1 min left" is never "0 min left" while playing. */
@@ -64,10 +80,10 @@ internal object CwWidgetRules {
         }
     }
 
-    /** `1h 12m left`, `12m left`, or blank when the duration is unknown. */
+    /** `1h 12m left`, `12m left`, `0m left`, or blank when the duration is unknown. */
     fun timeLeftLabel(remainingMinutes: Int?): String {
         val minutes = remainingMinutes?.takeIf { it >= 0 } ?: return ""
-        if (minutes == 0) return ""
+        if (minutes == 0) return "0m left"
         if (minutes < 60) return "${minutes}m left"
         val hours = minutes / 60
         val rest = minutes % 60

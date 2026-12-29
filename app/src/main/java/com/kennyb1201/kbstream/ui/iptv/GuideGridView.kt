@@ -2823,15 +2823,12 @@ private fun ChannelCell(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                // F4: the number, the loading state, or nothing. The group
-                // title used to sit here too, under every channel in the group
-                // - the same word repeated down the whole column, and space the
-                // cell's one real line needed. The group is not lost: it is the
-                // header's title while the sidebar is away (F1f) and a row of
-                // the sidebar itself. Nothing replaces it here.
+                // The loading state, or nothing: channel numbers are no
+                // longer printed under the name. The group title used to sit
+                // here too and was removed for the same reason - the group is
+                // still the sidebar row and the header title.
                 Text(
                     text = when {
-                        number != null -> number
                         guidePending -> stringResource(R.string.guide_loading_guide)
                         else -> " "
                     },

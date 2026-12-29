@@ -241,7 +241,14 @@ fun PosterContextMenu(
                             label = stringResource(R.string.detail_play_from_beginning),
                             description = stringResource(R.string.app_start_this_title_over_ignoring_saved_progress)
                         ) {
-                            PlayFromBeginningSelection.request()
+                            if (libraryTarget != null) {
+                                PlayFromBeginningSelection.request(
+                                    libraryTarget.mediaType,
+                                    listOf(libraryTarget.tmdbId?.toString(), libraryTarget.imdbId)
+                                )
+                            } else {
+                                PlayFromBeginningSelection.request()
+                            }
                             action.onClick()
                         }
                     )
@@ -294,11 +301,13 @@ fun PosterContextMenu(
         }
     }
 
+    // Batch G1: row identity is the menu id, never the painted (localized) label.
     val rowOccurrences = mutableMapOf<String, Int>()
     val keyedRows = rows.map { action ->
-        val occurrence = rowOccurrences[action.label] ?: 0
-        rowOccurrences[action.label] = occurrence + 1
-        action to "${action.label}#$occurrence"
+        val identity = action.menuId?.name ?: "caller"
+        val occurrence = rowOccurrences[identity] ?: 0
+        rowOccurrences[identity] = occurrence + 1
+        action to "$identity#$occurrence"
     }
 
     KBModalSheet(onDismissRequest = onDismiss) {

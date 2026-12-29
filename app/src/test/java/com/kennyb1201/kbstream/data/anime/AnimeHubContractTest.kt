@@ -556,11 +556,12 @@ class AnimeHubContractTest {
                 !inProgress.contains("AnimeTrackerStatus.COMPLETED")
         )
         assertTrue(
-            "the shared cap and the join-side admission count are unchanged: MAL joins " +
-                "the same budget, it does not get one",
-            inProgress.contains("if (out.size >= max || attempts >= attemptBudget) break") &&
-                inProgress.contains("val attemptBudget = max * 2") &&
-                inProgress.contains("watchedPairs(tmdb, parentId, entry.progress)")
+            "Batch F1: MAL joins the same uncapped in-progress fold and still pays the " +
+                "watched-pair walk per admitted show",
+            !inProgress.contains("out.size >= max") &&
+                !inProgress.contains("attemptBudget") &&
+                inProgress.contains("watchedPairs(tmdb, parentId, entry.progress)") &&
+                inProgress.contains("for (entry in watching)")
         )
     }
 
@@ -616,11 +617,16 @@ class AnimeHubContractTest {
             "the in-progress half must not spend slots before the TMDB join either",
             inProgress.contains(".take(max)")
         )
+        assertFalse(
+            "Batch F1: no fixed 25/service cap remains on the in-progress half",
+            inProgress.contains("out.size >= max") ||
+                inProgress.contains("attemptBudget") ||
+                inProgress.contains("if (max <= 0)")
+        )
         assertTrue(
-            "so it counts admissions and bounds the scan the same way",
-            inProgress.contains("if (out.size >= max || attempts >= attemptBudget) break") &&
-                inProgress.contains("val attemptBudget = max * 2") &&
-                inProgress.contains("if (max <= 0) return emptyList()")
+            "and the constant is the uncapped sentinel, not 25",
+            caughtUpRules.contains("internal const val MAX_ANIME_IN_PROGRESS_CANDIDATES =") &&
+                !caughtUpRules.contains("internal const val MAX_ANIME_IN_PROGRESS_CANDIDATES =\n    25")
         )
     }
 

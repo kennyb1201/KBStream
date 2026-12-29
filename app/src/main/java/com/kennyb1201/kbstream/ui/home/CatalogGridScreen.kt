@@ -789,7 +789,10 @@ fun CatalogGridScreen(
                                     tileClick()
                                 },
                                 onPlayFromBeginning = {
-                                    PlayFromBeginningSelection.request()
+                                    PlayFromBeginningSelection.request(
+                                        meta.type,
+                                        listOfNotNull(meta.id, metaIds.imdbId, metaIds.tmdbId?.toString())
+                                    )
                                     tileClick()
                                 },
                                 onMarkWatched = { viewModel.markAsWatched(meta) },
@@ -939,15 +942,15 @@ fun CatalogGridScreen(
         val watchedActions = if (isPartiallyWatched) {
             listOf(
                 PosterContextAction(
-                    label = stringResource(R.string.detail_mark_as_watched),
-                    description = stringResource(R.string.home_show_this_title_as_watched)
+                    label = com.kennyb1201.kbstream.ui.components.watchedMenuLabel(false, target.type),
+                    description = com.kennyb1201.kbstream.ui.components.watchedMenuDescription(false, target.type)
                 ) {
                     viewModel.markAsWatched(target)
                     closeMenu(targetKey)
                 },
                 PosterContextAction(
-                    label = stringResource(R.string.detail_mark_as_unwatched),
-                    description = stringResource(R.string.app_clear_watched_status_on_this_device_and)
+                    label = com.kennyb1201.kbstream.ui.components.watchedMenuLabel(true, target.type),
+                    description = com.kennyb1201.kbstream.ui.components.watchedMenuDescription(true, target.type)
                 ) {
                     viewModel.markUnwatched(target)
                     closeMenu(targetKey)
@@ -956,16 +959,8 @@ fun CatalogGridScreen(
         } else {
             listOf(
                 PosterContextAction(
-                    label = if (isWatched) {
-                        stringResource(R.string.detail_mark_as_unwatched)
-                    } else {
-                        stringResource(R.string.detail_mark_as_watched)
-                    },
-                    description = if (isWatched) {
-                        stringResource(R.string.app_clear_watched_status_on_this_device_and)
-                    } else {
-                        stringResource(R.string.home_show_this_title_as_watched)
-                    }
+                    label = com.kennyb1201.kbstream.ui.components.watchedMenuLabel(isWatched, target.type),
+                    description = com.kennyb1201.kbstream.ui.components.watchedMenuDescription(isWatched, target.type)
                 ) {
                     if (isWatched) {
                         viewModel.markUnwatched(target)

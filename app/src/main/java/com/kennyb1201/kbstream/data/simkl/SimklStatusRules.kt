@@ -96,9 +96,10 @@ object SimklStatusRules {
         isMovie(mediaType) && status?.trim()?.lowercase() == HOLD
 
     /**
-     * The suppression keys for one title, matching Home's `parent:<type>:<id>`
-     * card identity forms so a suppression written from Detail or a shelf hits
-     * the same cards.
+     * The suppression keys for one title, matching Home's namespaced
+     * `parent:<type>:<namespace>:<id>` card identity forms so a suppression
+     * written from Detail or a shelf hits the same cards. A tmdb id and a
+     * simkl id can share the same number without being the same title.
      */
     fun suppressionKeys(
         mediaType: String?,
@@ -110,8 +111,8 @@ object SimklStatusRules {
         val type = if (isMovie(mediaType)) "movie" else "series"
         val keys = linkedSetOf<String>()
         imdbId?.trim()?.takeIf { it.startsWith("tt") }?.let { keys += "parent:$type:$it" }
-        tmdbId?.takeIf { it > 0 }?.let { keys += "parent:$type:$it" }
-        simklId?.takeIf { it > 0 }?.let { keys += "parent:$type:$it" }
+        tmdbId?.takeIf { it > 0 }?.let { keys += "parent:$type:tmdb:$it" }
+        simklId?.takeIf { it > 0 }?.let { keys += "parent:$type:simkl:$it" }
         val name = title?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
         if (keys.isEmpty() && name != null) keys += "title:$type:$name"
         return keys

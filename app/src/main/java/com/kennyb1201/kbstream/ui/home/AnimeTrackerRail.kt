@@ -159,7 +159,7 @@ internal object AnimeTrackerRail {
             val parentId =
                 parentIdFor(tmdb, entry.titles) ?: continue
 
-            val identity = upNextIdentifier(parentId) ?: parentId
+            val identity = upNextBareId(parentId) ?: parentId
             if (identity in known || identity in admitted) {
                 if (knownEvidence != null && identity in known && admitted.add(identity)) {
                     val watched = watchedPairs(tmdb, parentId, entry.progress)
@@ -223,16 +223,10 @@ internal object AnimeTrackerRail {
      * `inProgress = true`, the one thing `buildCaughtUpUpcomingCard` reads to skip
      * the caught-up gate: the viewer has a backlog here by definition.
      *
-     * The cap counts ADMISSIONS, after the title join, exactly as
-     * [caughtUpCandidates] does - not the first `max` entries read. Taking before
-     * the join spent every slot - and a TMDB search each - on entries that then
-     * failed the join or the watched-pair walk, so 25 unresolvable CURRENT titles
-     * produced no candidates at all while resolvable ones behind them were never
-     * looked at. A CURRENT list is the LONG list on a heavy account, which makes
-     * that the common case here rather than a corner, and the two halves would be
-     * the only pair in the file capping on opposite sides of the same join. The
-     * scan stays bounded at twice the cap, so an all-unresolvable list costs 50
-     * searches instead of 25 and the common case still costs `max`.
+     * Batch F1: the in-progress half no longer carries a fixed service cap.
+     * Every entry is resolved and painted; the rail's publish-side paging keeps
+     * the paint bounded and the count line stays honest. The `max` parameter is
+     * retained for call-site compatibility only.
      *
      * No [known] skip: the two halves are disjoint statuses, so this list cannot
      * duplicate the caught-up one, and a show an earlier leg already admitted is
@@ -243,24 +237,20 @@ internal object AnimeTrackerRail {
         tmdb: TmdbRepository,
         entries: List<AnimeTrackerEntry>,
         source: String,
-        max: Int
+        @Suppress("UNUSED_PARAMETER") max: Int
     ): List<CaughtUpShowCandidate> {
-        if (max <= 0) return emptyList()
-
         // The cheap gate, before any I/O: a non-CURRENT entry can prove nothing.
         val watching =
             entries.filter { entry ->
                 entry.status == AnimeTrackerStatus.IN_PROGRESS && entry.progress > 0
             }
 
-        val out = ArrayList<CaughtUpShowCandidate>(max)
-        var attempts = 0
-        val attemptBudget = max * 2
-
+        // Batch F1: no service cap on the in-progress leg. Every entry is
+        // resolved and reaches the rail (paging/incremental publish bounds the
+        // paint, not this walk); the loop stops only at the list's end. `max`
+        // stays in the signature for call-site compatibility and is ignored.
+        val out = ArrayList<CaughtUpShowCandidate>(watching.size.coerceAtMost(256))
         for (entry in watching) {
-            if (out.size >= max || attempts >= attemptBudget) break
-
-            attempts += 1
             val parentId =
                 parentIdFor(tmdb, entry.titles) ?: continue
 

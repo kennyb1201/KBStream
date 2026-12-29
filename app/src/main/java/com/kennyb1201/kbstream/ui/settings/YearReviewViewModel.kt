@@ -115,8 +115,26 @@ class YearReviewViewModel @Inject constructor(
                     } else {
                         val from = YearInReview.yearStartMs(wanted, zone)
                         val to = YearInReview.yearStartMs(wanted + 1, zone)
-                        val rows = dao.rowsForYear(from, to)
-                        val stamps: List<EpisodeStamp> = dao.completedEpisodeStamps()
+                        // Batch I5: bounded paged reads shared with History.
+                        val pageSize = com.kennyb1201.kbstream.data.db.HISTORY_READ_PAGE_SIZE
+                        val rows = buildList {
+                            var offset = 0
+                            while (true) {
+                                val page = dao.rowsForYearPaged(from, to, pageSize, offset)
+                                addAll(page)
+                                if (page.size < pageSize) break
+                                offset += pageSize
+                            }
+                        }
+                        val stamps: List<EpisodeStamp> = buildList {
+                            var offset = 0
+                            while (true) {
+                                val page = dao.completedEpisodeStampsPaged(pageSize, offset)
+                                addAll(page)
+                                if (page.size < pageSize) break
+                                offset += pageSize
+                            }
+                        }
                         YearInReview.compute(
                             year = wanted,
                             rows = rows,

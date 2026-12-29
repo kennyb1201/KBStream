@@ -431,6 +431,12 @@ sealed class Screen {
     object Stats : Screen()
 
     /**
+     * Batch H: chronological per-profile History. Opened from Settings (and
+     * other doors); Back lands on its [returnTo].
+     */
+    data class History(val returnTo: Screen = Settings) : Screen()
+
+    /**
      * The year in review: one profile's own year, counted from its history.
      *
      * Reached from Home's seasonal card (December and January), from the row
@@ -4711,6 +4717,10 @@ fun AppRoot(
                     screen = Screen.ProfileEdit(
                         returnTo = current.returnTo ?: Screen.ProfilePicker()
                     )
+                },
+                onOpenHistory = {
+                    com.kennyb1201.kbstream.ui.history.HistoryNavigation.pendingReturnFocus = "profile"
+                    screen = Screen.History(returnTo = current)
                 }
             )
         }
@@ -5023,6 +5033,10 @@ fun AppRoot(
                     }
                 },
                 onOpenStats = { screen = Screen.Stats },
+                onOpenHistory = {
+                    com.kennyb1201.kbstream.ui.history.HistoryNavigation.pendingReturnFocus = "settings"
+                    screen = Screen.History(returnTo = Screen.Settings)
+                },
                 // The phone's remote screen (spec 2026-11-13, F2). Present on the
                 // TV call too and harmless there: the TV never draws the row.
                 onOpenRemote = { screen = Screen.Remote },
@@ -5124,6 +5138,22 @@ fun AppRoot(
             else {
                 com.kennyb1201.kbstream.ui.settings.StatsScreen(
                     onBack = { screen = Screen.Settings }
+                )
+            }
+        }
+
+        is Screen.History -> {
+            if (navSeam.isMigrated(current)) Unit
+            else {
+                com.kennyb1201.kbstream.ui.history.HistoryScreen(
+                    onBack = { screen = current.returnTo },
+                    onOpenDetail = { type, id ->
+                        screen = Screen.Detail(
+                            type = type,
+                            id = id,
+                            returnTo = current
+                        )
+                    }
                 )
             }
         }
@@ -5420,6 +5450,10 @@ fun AppRoot(
                         returnTo = Screen.Library
                     )
                 },
+                onOpenHistory = {
+                    com.kennyb1201.kbstream.ui.history.HistoryNavigation.pendingReturnFocus = "library"
+                    screen = Screen.History(returnTo = Screen.Library)
+                }
             )
         }
 
@@ -7911,7 +7945,12 @@ private fun KidsTimeLockOverlay() {
                     keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword,
                     visualTransformation =
                         androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                    keepFocusOnDone = true
+                    keepFocusOnDone = true,
+                    // The time-lock veil focuses this field by itself. Opening
+                    // the Fire TV leanback keyboard on that focus blocked Main
+                    // in InputMethodManager and ANR'd the app (ANDROID-3B); OK
+                    // starts editing instead.
+                    openKeyboardOnFocus = false
                 )
                 if (pinError) {
                     Text(

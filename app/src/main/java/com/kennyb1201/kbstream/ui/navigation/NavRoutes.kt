@@ -77,6 +77,11 @@ internal data object RemoteRoute
 @SerialName("stats")
 internal data object StatsRoute
 
+/** Batch H: chronological History, carrying its own return destination. */
+@Serializable
+@SerialName("history")
+internal data class HistoryRoute(val returnRoute: String? = null)
+
 /**
  * The sports hub. Its Back landing is Guide and is NOT data: the hub is
  * reached from the guide's header and the playlist it resolves against is
@@ -415,6 +420,7 @@ internal object NavRoutes {
         is Screen.Settings -> SettingsRoute
         is Screen.Remote -> RemoteRoute
         is Screen.Stats -> StatsRoute
+        is Screen.History -> HistoryRoute(returnRoute = returnOf(screen.returnTo))
         is Screen.Sports -> SportsRoute(
             detailGameId = screen.detailGameId,
             detailTournamentId = screen.detailTournamentId
@@ -530,6 +536,7 @@ internal object NavRoutes {
         entry.destination.hasRoute<SettingsRoute>() -> Screen.Settings
         entry.destination.hasRoute<RemoteRoute>() -> Screen.Remote
         entry.destination.hasRoute<StatsRoute>() -> Screen.Stats
+        entry.destination.hasRoute<HistoryRoute>() -> screenOf(entry.toRoute<HistoryRoute>())
         entry.destination.hasRoute<SportsRoute>() -> screenOf(entry.toRoute<SportsRoute>())
         entry.destination.hasRoute<AddonsRoute>() -> screenOf(entry.toRoute<AddonsRoute>())
         entry.destination.hasRoute<CatalogBuilderRoute>() ->
@@ -653,6 +660,9 @@ internal object NavRoutes {
         is SettingsRoute -> Screen.Settings
         is RemoteRoute -> Screen.Remote
         is StatsRoute -> Screen.Stats
+        is HistoryRoute -> Screen.History(
+            returnTo = decoded(route.returnRoute) ?: Screen.Settings
+        )
         is SportsRoute -> Screen.Sports(
             detailGameId = route.detailGameId,
             detailTournamentId = route.detailTournamentId

@@ -101,7 +101,8 @@ import kotlinx.coroutines.withContext
 @Composable
 fun ProfilePickerScreen(
     onSelect: () -> Unit,
-    onManage: () -> Unit
+    onManage: () -> Unit,
+    onOpenHistory: (() -> Unit)? = null
 ) {
     // The phone entry: the same profile list, PIN gates and kids exit gate,
     // laid out as tappable avatars. One branch; the TV page below is unchanged
@@ -109,7 +110,8 @@ fun ProfilePickerScreen(
     if (!com.kennyb1201.kbstream.FormFactor.isTv) {
         ProfilePickerScreenMobile(
             onSelect = onSelect,
-            onManage = onManage
+            onManage = onManage,
+            onOpenHistory = onOpenHistory
         )
         return
     }
@@ -472,7 +474,20 @@ fun ProfilePickerScreen(
                         onManage()
                     }
                 }
-            )
+            ) + (if (onOpenHistory != null) {
+                listOf(
+                    PickerTile(
+                        key = "history",
+                        name = stringResource(R.string.settings_section_history),
+                        avatarIndex = -1,
+                        customAvatarUrl = null,
+                        selected = false,
+                        onClick = { onOpenHistory?.invoke() }
+                    )
+                )
+            } else {
+                emptyList()
+            })
 
             tiles.chunked(PROFILES_PER_ROW).forEachIndexed { rowIndex, rowTiles ->
                 Row(

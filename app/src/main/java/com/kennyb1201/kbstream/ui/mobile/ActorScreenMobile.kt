@@ -698,7 +698,10 @@ fun ActorScreenMobile(
                                         creditClick()
                                     },
                                     onPlayFromBeginning = {
-                                        PlayFromBeginningSelection.request()
+                                        PlayFromBeginningSelection.request(
+                                            creditActionType,
+                                            listOf(credit.id)
+                                        )
                                         creditClick()
                                     },
                                     onAnnounce = { announce(it) },
@@ -787,7 +790,10 @@ fun ActorScreenMobile(
                                         creditClick()
                                     },
                                     onPlayFromBeginning = {
-                                        PlayFromBeginningSelection.request()
+                                        PlayFromBeginningSelection.request(
+                                            creditActionType,
+                                            listOf(credit.id)
+                                        )
                                         creditClick()
                                     },
                                     onAnnounce = { announce(it) },
@@ -885,7 +891,10 @@ fun ActorScreenMobile(
                                         creditClick()
                                     },
                                     onPlayFromBeginning = {
-                                        PlayFromBeginningSelection.request()
+                                        PlayFromBeginningSelection.request(
+                                            creditActionType,
+                                            listOf(credit.id)
+                                        )
                                         creditClick()
                                     },
                                     onAnnounce = { announce(it) },

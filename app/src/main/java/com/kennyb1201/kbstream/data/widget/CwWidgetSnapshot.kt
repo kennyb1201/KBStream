@@ -72,7 +72,9 @@ internal data class CwWidgetRow(
     val posterUrl: String? = null,
     /** Where the playhead is, which is what a tap resumes at. */
     val positionMs: Long = 0L,
-    /** The rail's own progress fraction, when it had one; null falls back to position/duration. */
+    /** Batch I1: true when position was synthesized; never a seek point. */
+    val resumePositionDerived: Boolean = false,
+    /** The rail's own progress fraction 0..1, when it had one. */
     val progressPercent: Float? = null,
     /** The rail's own "N min left", when it had one. */
     val remainingMinutes: Int? = null,
@@ -87,9 +89,20 @@ internal data class CwWidgetRow(
         get() = if (!isResume) {
             0f
         } else {
-            progressPercent?.coerceIn(0f, 1f)
+            com.kennyb1201.kbstream.data.history.ProgressUnits
+                .fractionOf(progressPercent)
+                ?.value
                 ?: CwWidgetRules.progress(positionMs, durationMs)
         }
+
+    /** Batch I1: unknown duration/over-duration draws no fake bar. */
+    val showBar: Boolean
+        get() = CwWidgetRules.showProgress(
+            isResume = isResume,
+            positionMs = positionMs,
+            durationMs = durationMs,
+            progressPercent = progressPercent
+        )
 
     /**
      * Minutes left, or null when there is none to claim.
@@ -109,6 +122,22 @@ internal data class CwWidgetRow(
     val subtitle: String get() = CwWidgetRules.subtitle(season, episode, episodeTitle)
 
     val timeLeft: String get() = CwWidgetRules.timeLeftLabel(minutesLeft)
+
+    /** Unknown duration with a real resume paints the position, no bar. */
+    val positionLabel: String
+        get() {
+            if (!isResume || resumePositionDerived || positionMs <= 0L) return ""
+            if (progressPercent != null || durationMs > 0L || timeLeft.isNotBlank()) return ""
+            val totalSeconds = positionMs / 1000L
+            val hours = totalSeconds / 3600L
+            val minutes = (totalSeconds % 3600L) / 60L
+            val seconds = totalSeconds % 60L
+            return if (hours > 0L) {
+                "%d:%02d:%02d".format(hours, minutes, seconds)
+            } else {
+                "%d:%02d".format(minutes, seconds)
+            }
+        }
 
     /** The show this row belongs to: what a rebuild de-duplicates carried rows by. */
     val parentKey: String get() = "$parentType::$parentId"

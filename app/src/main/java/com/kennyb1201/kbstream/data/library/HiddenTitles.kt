@@ -3,14 +3,20 @@ package com.kennyb1201.kbstream.data.library
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import com.kennyb1201.kbstream.data.settings.prefs.Prefs
+import com.kennyb1201.kbstream.data.simkl.SimklStatusSuppression
 import com.kennyb1201.kbstream.data.sync.HiddenTitlesRules
+import com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
+import com.kennyb1201.kbstream.data.sync.SupabaseSync
+import com.kennyb1201.kbstream.data.sync.SyncEditStamps
+import com.kennyb1201.kbstream.data.watched.ContinueWatchingRefreshBus
+import org.json.JSONObject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 
 /**
  * Titles the user hid from the app with the long-press "Hide" row.
@@ -110,6 +116,30 @@ object HiddenTitles {
     /** Newest first — the order the manager lists them in. */
     val entries: StateFlow<List<Entry>> = _entries.asStateFlow()
 
+    /** Batch G4: eviction notice when the 2,000-item cap drops old rows. */
+    data class CapNotice(
+        val entriesEvicted: Int = 0,
+        val removedEvicted: Int = 0,
+        val atMs: Long = 0L
+    )
+
+    private val _capNotice = MutableStateFlow<CapNotice?>(null)
+    val capNotice: StateFlow<CapNotice?> = _capNotice.asStateFlow()
+
+    fun clearCapNotice() {
+        _capNotice.value = null
+    }
+
+    private fun noteEvictions(entriesEvicted: Int, removedEvicted: Int) {
+        if (entriesEvicted <= 0 && removedEvicted <= 0) return
+        val previous = _capNotice.value
+        _capNotice.value = CapNotice(
+            entriesEvicted = (previous?.entriesEvicted ?: 0) + entriesEvicted.coerceAtLeast(0),
+            removedEvicted = (previous?.removedEvicted ?: 0) + removedEvicted.coerceAtLeast(0),
+            atMs = System.currentTimeMillis()
+        )
+    }
+
     /** Bumped on every change so screens re-read [keys]. */
     private val _version = MutableStateFlow(0)
     val version: StateFlow<Int> = _version.asStateFlow()
@@ -204,25 +234,37 @@ object HiddenTitles {
         val keys = keysFor(mediaType, ids).toList()
         if (keys.isEmpty()) return false
 
-        // One entry per title: hiding an already-hidden film again (from a
-        // surface that knows a spelling the first press did not) merges the
-        // spellings instead of leaving two rows in the manager.
-        val current = read(app).entries
-        // The entry being merged is read BEFORE it is filtered out of `current`:
-        // the merge used to search the already-filtered `kept`, which can never
-        // contain a match, so a second hide under another id spelling created a
-        // DUPLICATE row instead of folding the spellings together (see LS-P2-9).
-        val existing = current.firstOrNull { entry -> entry.keys.any { it in keys } }
-        val kept = current.filterNot { entry -> entry.keys.any { it in keys } }
-        val merged = Entry(
-            keys = (keys + existing?.keys.orEmpty()).distinct(),
-            title = title.takeIf { it.isNotBlank() } ?: existing?.title ?: "",
+        // Batch G4: a damaged local blob must never read as empty and then be
+        // overwritten by this hide, which would lose every prior hide on disk.
+        val prefs = prefs(app)
+        val current = (readOrNull(prefs) ?: return false).entries
+        val incoming = Entry(
+            keys = keys,
+            title = title.trim(),
             mediaType = normalizedType(mediaType),
-            posterUrl = posterUrl ?: existing?.posterUrl,
+            posterUrl = posterUrl,
             at = System.currentTimeMillis(),
+            year = year
+        )
+        // One entry per title: union every matching row's spellings, never
+        // keep only the first match while deleting the rest.
+        val matching = current.filter { entry -> sameTitle(entry, incoming) }
+        val kept = current.filterNot { entry -> sameTitle(entry, incoming) }
+        val latestExisting = matching.maxByOrNull { it.at }
+        val merged = Entry(
+            keys = (keys + matching.flatMap { it.keys }).distinct(),
+            title = incoming.title.takeIf { it.isNotBlank() }
+                ?: latestExisting?.title
+                ?: matching.firstNotNullOfOrNull { it.title.takeIf(String::isNotBlank) }
+                ?: "",
+            mediaType = incoming.mediaType,
+            posterUrl = posterUrl ?: latestExisting?.posterUrl
+                ?: matching.firstNotNullOfOrNull { it.posterUrl },
+            at = incoming.at,
             // Keep an earlier year when this hide does not carry one, so a
             // second hide from a year-less surface does not widen the match.
-            year = year ?: existing?.year
+            year = year ?: latestExisting?.year
+                ?: matching.firstNotNullOfOrNull { it.year }
         )
 
         write(app, Store(kept + merged))
@@ -245,7 +287,8 @@ object HiddenTitles {
     @Synchronized
     fun unhide(context: Context, keys: Collection<String>): Boolean {
         val app = context.applicationContext
-        val current = read(app).entries
+        val prefs = prefs(app)
+        val current = (readOrNull(prefs) ?: return false).entries
         val target = keys.toSet()
         val gone = current.filter { entry -> entry.keys.any { it in target } }
         if (gone.isEmpty()) return false
@@ -253,6 +296,7 @@ object HiddenTitles {
         recordRemoved(app, gone)
         write(app, Store(kept))
         publishToAccount(app)
+        clearCwStateForUnhidden(app, gone)
         return true
     }
 
@@ -264,11 +308,13 @@ object HiddenTitles {
     @Synchronized
     fun unhideAll(context: Context) {
         val app = context.applicationContext
-        val current = read(app).entries
+        val prefs = prefs(app)
+        val current = (readOrNull(prefs) ?: return).entries
         if (current.isEmpty()) return
         recordRemoved(app, current)
         write(app, Store(emptyList()))
         publishToAccount(app)
+        clearCwStateForUnhidden(app, current)
     }
 
     // ── Cross-device sync ───────────────────────────────────────────
@@ -354,8 +400,14 @@ object HiddenTitles {
         profileId: String? = null
     ): Int {
         val app = context.applicationContext
-        val remoteEntries = parseEntriesOrNull(entriesRaw).orEmpty()
-        val remoteRemoved = parseRemovedOrNull(removedRaw).orEmpty()
+        // Batch G4: a remote half that will not parse fails the whole merge;
+        // "cannot read" is never "empty" and must not let the other half delete.
+        val remoteEntries = parseEntriesOrNull(entriesRaw)
+        val remoteRemoved = parseRemovedOrNull(removedRaw)
+        if (remoteEntries == null || remoteRemoved == null) {
+            Log.w(TAG, "sync blob unreadable; nothing merged")
+            return 0
+        }
         if (remoteEntries.isEmpty() && remoteRemoved.isEmpty()) {
             Log.w(TAG, "sync blob carries no hides and no unhides; nothing merged")
             return 0
@@ -366,43 +418,68 @@ object HiddenTitles {
 
         var changed = 0
 
-        // 1. Hides, united per title. The newer entry keeps its fields - a
-        //    poster the newer device knew beats the older one - and both sides'
-        //    spellings survive, so the merged row answers any surface's ids.
+        // 1. Hides, united per title across EVERY matching local row. The
+        //    newer entry keeps its fields - a poster the newer device knew beats
+        //    the older one - and all spellings survive.
         val merged = local.entries.toMutableList()
         remoteEntries.forEach { incoming ->
-            val index = merged.indexOfFirst { sameTitle(it, incoming) }
-            if (index < 0) {
+            val matches = merged.withIndex().filter { sameTitle(it.value, incoming) }
+            if (matches.isEmpty()) {
                 merged.add(incoming)
                 changed += 1
                 return@forEach
             }
-            val existing = merged[index]
-            val winner = if (incoming.at > existing.at) incoming else existing
-            val next = winner.copy(keys = (existing.keys + incoming.keys).distinct())
-            if (next != existing) {
-                merged[index] = next
-                changed += 1
+            val base = matches.map { it.value }.maxByOrNull { it.at } ?: incoming
+            val winner = if (incoming.at > base.at) incoming else base
+            val all = matches.map { it.value } + incoming
+            val next = winner.copy(
+                keys = all.flatMap { it.keys }.distinct(),
+                title = winner.title.takeIf { it.isNotBlank() }
+                    ?: all.firstNotNullOfOrNull { it.title.takeIf(String::isNotBlank) }
+                    ?: "",
+                mediaType = winner.mediaType.ifBlank { normalizedType(winner.mediaType) },
+                posterUrl = winner.posterUrl ?: all.firstNotNullOfOrNull { it.posterUrl },
+                year = winner.year ?: all.firstNotNullOfOrNull { it.year }
+            )
+            val firstIndex = matches.first().index
+            matches.map { it.value }.forEach { matched ->
+                val at = merged.indexOfFirst { it == matched }
+                if (at >= 0) merged.removeAt(at)
             }
+            val insertAt = firstIndex.coerceIn(0, merged.size)
+            merged.add(insertAt, next)
+            if (matches.size != 1 || matches.first().value != next) changed += 1
         }
 
         // 2. Unhides, united the same way, so both devices hold the same records
         //    and suppress the same stale hides.
         val removed = localRemoved.toMutableList()
         remoteRemoved.forEach { incoming ->
-            val index = removed.indexOfFirst { sameTitle(it, incoming) }
-            if (index < 0) {
+            val matches = removed.withIndex().filter { sameTitle(it.value, incoming) }
+            if (matches.isEmpty()) {
                 removed.add(incoming)
                 changed += 1
                 return@forEach
             }
-            val existing = removed[index]
-            val winner = if (incoming.at > existing.at) incoming else existing
-            val next = winner.copy(keys = (existing.keys + incoming.keys).distinct())
-            if (next != existing) {
-                removed[index] = next
-                changed += 1
+            val base = matches.map { it.value }.maxByOrNull { it.at } ?: incoming
+            val winner = if (incoming.at > base.at) incoming else base
+            val all = matches.map { it.value } + incoming
+            val next = winner.copy(
+                keys = all.flatMap { it.keys }.distinct(),
+                title = winner.title.takeIf { it.isNotBlank() }
+                    ?: all.firstNotNullOfOrNull { it.title.takeIf(String::isNotBlank) }
+                    ?: "",
+                mediaType = winner.mediaType.ifBlank { normalizedType(winner.mediaType) },
+                year = winner.year ?: all.firstNotNullOfOrNull { it.year }
+            )
+            val firstIndex = matches.first().index
+            matches.map { it.value }.forEach { matched ->
+                val at = removed.indexOfFirst { it == matched }
+                if (at >= 0) removed.removeAt(at)
             }
+            val insertAt = firstIndex.coerceIn(0, removed.size)
+            removed.add(insertAt, next)
+            if (matches.size != 1 || matches.first().value != next) changed += 1
         }
 
         // 3. The rule: a removal at or after the hide takes the title out.
@@ -424,7 +501,11 @@ object HiddenTitles {
 
         // m27: the merge enforces the same ceiling [write] does - the union of
         // two devices' sets is exactly how this outgrew the payload.
-        val finalEntries = kept.sortedByDescending { it.at }.take(HiddenTitlesRules.MAX_ENTRIES)
+        val sortedKept = kept.sortedByDescending { it.at }
+        val finalEntries = sortedKept.take(HiddenTitlesRules.MAX_ENTRIES)
+        if (sortedKept.size > finalEntries.size) {
+            noteEvictions(sortedKept.size - finalEntries.size, 0)
+        }
         val encodedEntries =
             json.encodeToString(Store.serializer(), Store(finalEntries))
         val encodedRemoved =
@@ -459,7 +540,9 @@ object HiddenTitles {
     private fun recordRemoved(context: Context, gone: List<Entry>) {
         if (gone.isEmpty()) return
         val prefs = prefs(context)
-        val current = readRemovedOrNull(prefs) ?: return
+        // Batch G4: repair a corrupt removal blob by writing the new tombstone
+        // set instead of leaving the corrupt blob in place and proceeding.
+        val current = readRemovedOrNull(prefs) ?: emptyList()
         val now = System.currentTimeMillis()
         val next = pruneRemoved(
             current + gone.map { entry ->
@@ -480,12 +563,13 @@ object HiddenTitles {
     /** Drops the removal records a newer hide of the same title has superseded. */
     private fun pruneSupersededRemoved(context: Context, entry: Entry) {
         val prefs = prefs(context)
-        val current = readRemovedOrNull(prefs) ?: return
+        val parsed = readRemovedOrNull(prefs)
+        val current = parsed ?: emptyList()
         val kept = current.filterNot { tomb ->
             sameTitle(entry, tomb) &&
                 HiddenTitlesRules.hideSupersedesTombstone(entry.at, tomb.at)
         }
-        if (kept.size == current.size) return
+        if (parsed != null && kept.size == current.size) return
         prefs.edit()
             .putString(KEY_REMOVED, json.encodeToString(RemovedStore.serializer(), RemovedStore(kept)))
             .apply()
@@ -500,8 +584,14 @@ object HiddenTitles {
      * hide; that is the limitation the library's tombstone record already
      * accepts, and a re-hide is one tap to undo.
      */
-    private fun pruneRemoved(removed: List<Removed>): List<Removed> =
-        removed.sortedByDescending { it.at }.take(HiddenTitlesRules.MAX_REMOVED)
+    private fun pruneRemoved(removed: List<Removed>): List<Removed> {
+        val sorted = removed.sortedByDescending { it.at }
+        val capped = sorted.take(HiddenTitlesRules.MAX_REMOVED)
+        if (sorted.size > capped.size) {
+            noteEvictions(0, sorted.size - capped.size)
+        }
+        return capped
+    }
 
     /**
      * Hands a local edit to the account, so a hide or unhide made here reaches
@@ -532,24 +622,30 @@ object HiddenTitles {
         keysA: List<String>,
         titleA: String,
         typeA: String,
+        yearA: Int?,
         keysB: List<String>,
         titleB: String,
-        typeB: String
+        typeB: String,
+        yearB: Int?
     ): Boolean {
         if (keysA.any { it in keysB }) return true
+        if (normalizedType(typeA) != normalizedType(typeB)) return false
         val nameA = normalizeTitle(titleA) ?: return false
         val nameB = normalizeTitle(titleB) ?: return false
-        return nameA == nameB && normalizedType(typeA) == normalizedType(typeB)
+        if (nameA != nameB) return false
+        // Batch G4: same name with different known years is two titles
+        // (The Office US vs UK) and must never merge in sync or hide.
+        return yearA == null || yearB == null || yearA == yearB
     }
 
     private fun sameTitle(a: Entry, b: Entry) =
-        sameTitle(a.keys, a.title, a.mediaType, b.keys, b.title, b.mediaType)
+        sameTitle(a.keys, a.title, a.mediaType, a.year, b.keys, b.title, b.mediaType, b.year)
 
     private fun sameTitle(a: Entry, b: Removed) =
-        sameTitle(a.keys, a.title, a.mediaType, b.keys, b.title, b.mediaType)
+        sameTitle(a.keys, a.title, a.mediaType, a.year, b.keys, b.title, b.mediaType, b.year)
 
     private fun sameTitle(a: Removed, b: Removed) =
-        sameTitle(a.keys, a.title, a.mediaType, b.keys, b.title, b.mediaType)
+        sameTitle(a.keys, a.title, a.mediaType, a.year, b.keys, b.title, b.mediaType, b.year)
 
     /** The local store, or null when the blob will not parse (a merge refuses it). */
     private fun readOrNull(prefs: SharedPreferences): Store? {
@@ -571,6 +667,93 @@ object HiddenTitles {
         return runCatching {
             json.decodeFromString(RemovedStore.serializer(), raw).removed
         }.getOrNull()
+    }
+
+    /**
+     * Batch G5: unhide brings the Continue Watching card back in the same
+     * session by clearing this title's CW dismissal and hold/drop suppression
+     * (leaving tombstones so a sibling cannot resurrect the old state).
+     */
+    private fun clearCwStateForUnhidden(context: Context, gone: List<Entry>) {
+        if (gone.isEmpty()) return
+        val keys = LinkedHashSet<String>()
+        gone.forEach { entry ->
+            val type = if (normalizedType(entry.mediaType) == "series") "series" else "movie"
+            entry.keys.forEach { key ->
+                val tmdb = when {
+                    key.startsWith("$type::tmdb:") -> key.removePrefix("$type::tmdb:")
+                    else -> null
+                }
+                if (!tmdb.isNullOrBlank()) {
+                    keys += "parent:$type:tmdb:$tmdb"
+                    keys += "parent:$type:$tmdb"
+                    return@forEach
+                }
+                if (key.startsWith("id::")) {
+                    val id = key.removePrefix("id::").trim()
+                    if (id.isNotBlank()) keys += "parent:$type:$id"
+                }
+            }
+            val name = normalizeTitle(entry.title)
+            if (!name.isNullOrBlank()) keys += "title:$type:$name"
+        }
+        if (keys.isEmpty()) return
+        val now = System.currentTimeMillis()
+        runCatching {
+            val dismissalPrefs = Prefs.file(
+                context.applicationContext,
+                ProfileStorage.prefsName(context.applicationContext, "continue_watching_dismissals")
+            )
+            val active = readEpochJson(dismissalPrefs.getString("continue_watching_dismissals", null))
+            val removed = readEpochJson(
+                dismissalPrefs.getString("continue_watching_dismissals_removed", null)
+            )
+            keys.forEach { key ->
+                active.remove(key)
+                removed[key] = now
+            }
+            val activeJson = JSONObject()
+            active.forEach { (key, value) -> activeJson.put(key, value) }
+            val removedJson = JSONObject()
+            removed.forEach { (key, value) -> removedJson.put(key, value) }
+            dismissalPrefs.edit()
+                .putString("continue_watching_dismissals", activeJson.toString())
+                .putString("continue_watching_dismissals_removed", removedJson.toString())
+                .apply()
+            SyncEditStamps.markEdited(context.applicationContext, SyncEditStamps.DISMISSALS, now)
+            SupabaseSync.enqueuePrefs(
+                context.applicationContext,
+                PrefsPayloadBuilder.KEY_DISMISSALS,
+                PrefsPayloadBuilder.buildDismissals(context.applicationContext)
+            )
+        }.onFailure {
+            Log.w(TAG, "could not clear CW dismissal on unhide: ${it.message}")
+        }
+        runCatching {
+            SimklStatusSuppression.clear(
+                context.applicationContext,
+                keys,
+                atMs = now,
+                profileId = ProfileStorage.activeProfileId(context.applicationContext)
+            )
+        }.onFailure {
+            Log.w(TAG, "could not clear CW suppression on unhide: ${it.message}")
+        }
+        ContinueWatchingRefreshBus.requestRefresh()
+    }
+
+    private fun readEpochJson(raw: String?): MutableMap<String, Long> {
+        if (raw.isNullOrBlank()) return mutableMapOf()
+        return runCatching {
+            val json = JSONObject(raw)
+            val keys = json.keys()
+            val out = linkedMapOf<String, Long>()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                out[key] = json.optLong(key)
+            }
+            out
+        }.getOrDefault(mutableMapOf())
     }
 
     private fun storeName(context: Context, profileId: String?): String =
@@ -602,11 +785,12 @@ object HiddenTitles {
         // hidden_titles payload without bound. Oldest-first eviction, the same
         // rule the removals use: the newest hides are the ones a viewer is
         // still acting on.
-        val capped = store.copy(
-            entries = store.entries
-                .sortedByDescending { it.at }
-                .take(HiddenTitlesRules.MAX_ENTRIES)
-        )
+        val sorted = store.entries.sortedByDescending { it.at }
+        val finalEntries = sorted.take(HiddenTitlesRules.MAX_ENTRIES)
+        if (sorted.size > finalEntries.size) {
+            noteEvictions(sorted.size - finalEntries.size, 0)
+        }
+        val capped = store.copy(entries = finalEntries)
         prefs(context).edit()
             .putString(KEY_ENTRIES, json.encodeToString(Store.serializer(), capped))
             .apply()

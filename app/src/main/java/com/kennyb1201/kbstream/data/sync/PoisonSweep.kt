@@ -15,6 +15,9 @@ import com.kennyb1201.kbstream.data.simkl.SimklRepository
 import com.kennyb1201.kbstream.data.watched.WatchedStatusRepository
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.longOrNull
 
 /**
  * One-time cross-profile poison sweep (split out of SupabaseSync — that
@@ -210,9 +213,35 @@ internal object PoisonSweep {
             ?: ProfileStorage.activeProfileId(context)
             ?: return "no active profile"
 
+        // Batch D4 (eye-clear twin): enumerate the cloud side FIRST. A failed
+        // read aborts before any local delete, instead of proceeding with an
+        // empty tombstone set that lets surviving cloud/sibling rows
+        // resurrect on the next pull. Cloud-only resume rows are included so
+        // they are tombstoned too, not re-downloaded by this reset's own pull.
+        val c = client()
+        val signedIn = isSignedIn()
+        var watchedRows: List<PoisonDetector.Row>? = null
+        var cloudHistoryRows: List<PoisonDetector.Row>? = null
+        if (c != null && signedIn) {
+            watchedRows = readCloudRows(c, TABLE_WATCHED)
+            cloudHistoryRows = readCloudRows(c, TABLE_HISTORY)
+            if (watchedRows == null || cloudHistoryRows == null) {
+                Log.w(TAG, "in-progress reset: cloud enumeration failed; nothing cleared")
+                return "cloud enumeration failed (nothing cleared)"
+            }
+        }
+        val cloudResumeIds = cloudHistoryRows.orEmpty().mapNotNull { row ->
+            if (!SyncKeys.matchesProfile(row.storedKey, pid)) return@mapNotNull null
+            val position = (row.payload["positionMs"] as? JsonPrimitive)?.longOrNull ?: 0L
+            val completed =
+                (row.payload["isCompleted"] as? JsonPrimitive)?.booleanOrNull ?: false
+            if (position > 0L && !completed) SyncKeys.unscoped(row.storedKey) else null
+        }
+
         // (1) Resume rows — the badge's local source of truth.
         val resumeRows = localHistoryWrites(context, pid)
             .filter { (it.positionMs ?: 0L) > 0L && it.isCompleted != true }
+        val allResumeIds = (resumeRows.map { it.id } + cloudResumeIds).distinct()
         deleteLocalHistoryRows(context, pid, resumeRows.map { it.id })
 
         // (2) The markers themselves. Partial-only: a completed row is a
@@ -240,26 +269,21 @@ internal object PoisonSweep {
         //     which also drops the queued writes for those keys first.
         var cloudRows = 0
         var note = ""
-        val c = client()
-        if (c == null || !isSignedIn()) {
+        if (c == null || !signedIn) {
             note = " · cloud skipped (sign in)"
         } else {
-            val watchedRows = readCloudRows(c, TABLE_WATCHED)
             val partialKeys =
-                watchedRows
-                    ?.let { rows -> PoisonDetector.partialMarkersForScope(rows, pid) }
-                    .orEmpty()
-            cloudRows += resumeRows.size + partialKeys.size
+                watchedRows.orEmpty()
+                    .let { rows -> PoisonDetector.partialMarkersForScope(rows, pid) }
+            cloudRows += allResumeIds.size + partialKeys.size
             SupabaseSync.publishClearedRows(
-                historyIds = resumeRows.map { it.id },
+                historyIds = resumeRows.map { it.id } +
+                    cloudResumeIds,
                 watched = watchedRows.orEmpty()
                     .filter { row -> row.storedKey in partialKeys }
                     .map { row -> row.storedKey to row.payload },
                 profileId = pid
             )
-            if (watchedRows == null) {
-                note = " · cloud read failed"
-            }
         }
 
         // (4) A snapshot cached on THIS device before the cleanup would still
@@ -982,7 +1006,7 @@ internal object PoisonSweep {
         if (pid == ProfileManager.activeProfile.value?.id) {
             runCatchingCancellable {
                 val dao = WatchHistoryDatabase.getInstanceScoped(context).watchHistoryDao()
-                ids.forEach { dao.deleteById(it) }
+                ids.forEach { dao.deleteAnyById(it) }
             }.onFailure {
                 Log.w(TAG, "poison sweep: active-profile history delete failed: ${it.message}")
             }

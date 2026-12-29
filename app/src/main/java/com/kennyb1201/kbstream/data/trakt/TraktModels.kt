@@ -144,6 +144,26 @@ data class TraktImages(
     @Json(name = "fanart") val fanart: List<String> = emptyList()
 )
 
+/**
+ * Trakt sends image entries as scheme-less CDN paths (`walter-r2.trakt.tv/...`),
+ * which an image loader cannot fetch without an `https://` prefix.
+ */
+fun String?.toTraktImageUrl(): String? {
+    val value = this?.trim()?.takeIf { it.isNotBlank() } ?: return null
+    return when {
+        value.startsWith("https://", ignoreCase = true) ||
+            value.startsWith("http://", ignoreCase = true) -> value
+        value.startsWith("//") -> "https:$value"
+        else -> "https://$value"
+    }
+}
+
+/** The first usable Trakt poster URL, made absolute for Coil. */
+fun TraktImages?.posterUrl(): String? = this?.poster?.firstOrNull().toTraktImageUrl()
+
+/** The first usable Trakt fanart URL, made absolute for Coil. */
+fun TraktImages?.fanartUrl(): String? = this?.fanart?.firstOrNull().toTraktImageUrl()
+
 /** `POST /scrobble/{start,pause,stop}`. */
 @JsonClass(generateAdapter = true)
 data class TraktScrobbleRequest(

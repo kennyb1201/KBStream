@@ -656,24 +656,87 @@ object PlayFromBeginningSelection {
 
     private var requestedAtMs: Long = 0L
 
+    /** Batch H7: the title/episode identities this intent is FOR. */
+    private var targetKeys: Set<String> = emptySet()
+
     /** Same window as [ManualSourceSelection]: long enough for a navigation
      *  (including a TMDB id lookup), short enough that a stray request cannot
      *  outlive the press that made it. */
     private const val VALID_FOR_MS = 12_000L
 
-    fun request() {
-        requested = true
-        requestedAtMs = System.currentTimeMillis()
+    private fun normType(type: String?): String =
+        when (type?.trim()?.lowercase()) {
+            "series", "show", "tv" -> "series"
+            "movie" -> "movie"
+            else -> type?.trim()?.lowercase().orEmpty()
+        }
+
+    private fun normId(id: String?): String {
+        val raw = id?.trim()?.lowercase().orEmpty()
+        if (raw.startsWith("tt")) return raw
+        return raw
+            .removePrefix("tmdb:")
+            .removePrefix("imdb:")
+            .removePrefix("simkl:")
+            .removePrefix("tvdb:")
+            .removePrefix("trakt:")
+            .trim()
     }
 
-    /** Reads the request once and clears it, whether or not it was still fresh. */
+    private fun key(type: String?, id: String?): String? {
+        val t = normType(type)
+        val i = normId(id)
+        return if (t.isNotBlank() && i.isNotBlank()) "$t:$i" else null
+    }
+
+    fun request() {
+        request(mediaType = null, ids = emptyList())
+    }
+
+    /** Batch H7: request scoped to one title/episode identity. */
+    fun request(mediaType: String?, ids: Collection<String?>) {
+        requested = true
+        requestedAtMs = System.currentTimeMillis()
+        val t = normType(mediaType)
+        targetKeys = if (t.isBlank()) {
+            emptySet()
+        } else {
+            ids.mapNotNull { id -> key(t, id) }.toSet()
+        }
+    }
+
+    /** Legacy keyless consume: clears any request (kept for old call sites). */
     fun consume(): Boolean {
-        val wanted =
-            requested &&
-                System.currentTimeMillis() - requestedAtMs <= VALID_FOR_MS
+        if (!requested) return false
+        val fresh = System.currentTimeMillis() - requestedAtMs <= VALID_FOR_MS
         requested = false
         requestedAtMs = 0L
-        return wanted
+        targetKeys = emptySet()
+        return fresh
+    }
+
+    /**
+     * Batch H7: consume only for its own identity. A wrong Detail inside the
+     * 12-second window leaves the intent intact for its real title; an expired
+     * request clears and returns false.
+     */
+    fun consume(mediaType: String?, id: String?): Boolean {
+        if (!requested) return false
+        val fresh = System.currentTimeMillis() - requestedAtMs <= VALID_FOR_MS
+        if (!fresh) {
+            requested = false
+            requestedAtMs = 0L
+            targetKeys = emptySet()
+            return false
+        }
+        val wantedKey = key(mediaType, id)
+        if (targetKeys.isNotEmpty()) {
+            if (wantedKey == null || wantedKey !in targetKeys) return false
+        }
+        requested = false
+        requestedAtMs = 0L
+        targetKeys = emptySet()
+        return true
     }
 }
 
@@ -1008,7 +1071,15 @@ fun PosterContextMenu(
                             // Read by the detail screen this row navigates to
                             // (see PlayFromBeginningSelection), so the title
                             // starts at 0 rather than at the saved position.
-                            PlayFromBeginningSelection.request()
+                            val idSource = libraryTarget
+                            if (idSource != null) {
+                                PlayFromBeginningSelection.request(
+                                    idSource.mediaType,
+                                    listOf(idSource.tmdbId?.toString(), idSource.imdbId)
+                                )
+                            } else {
+                                PlayFromBeginningSelection.request()
+                            }
                             action.onClick()
                         }
                     )
@@ -1086,16 +1157,17 @@ fun PosterContextMenu(
     // above it) - the field's "long press menu on detail page loses focus to
     // the background". Consuming the press afterwards cannot undo a move that
     // already happened, so the handler addresses a row directly. Requesters
-    // are keyed by stable row identity (label + occurrence index), so a row
-    // count change mid-take keeps the SAME requester attached to the same
-    // logical row instead of stranding focus on a detached requester.
+    // are keyed by stable row identity (menu id + occurrence index), NEVER by
+    // the painted label: a localized label must not change which row owns a
+    // requester or how a press acts (Batch G1).
     val rowRequesterByIdentity = remember { mutableMapOf<String, FocusRequester>() }
     val rowKeys = buildList {
         val seen = mutableMapOf<String, Int>()
         rows.forEach { action ->
-            val occurrence = seen.getOrDefault(action.label, 0)
-            seen[action.label] = occurrence + 1
-            add("${action.label}#$occurrence")
+            val identity = action.menuId?.name ?: "caller"
+            val occurrence = seen.getOrDefault(identity, 0)
+            seen[identity] = occurrence + 1
+            add("$identity#$occurrence")
         }
     }
     val rowFocusRequesters = remember(rowKeys) {

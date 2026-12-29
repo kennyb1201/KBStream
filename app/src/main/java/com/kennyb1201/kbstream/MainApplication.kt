@@ -372,6 +372,12 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
                     com.kennyb1201.kbstream.data.trackers.PendingTrackerRemovesDrain
                         .requestDrain(applicationContext)
                 }
+                // Batch H6: marks parked before a tracker was connected (or
+                // that failed offline) get the same app-start retry door.
+                runCatching {
+                    com.kennyb1201.kbstream.data.trackers.PendingTrackerMarksDrain
+                        .requestDrain(applicationContext)
+                }
             }
             // Notification channels must exist before anything posts, and this is
             // the earliest point that is not the launch path: nothing can post
@@ -471,6 +477,16 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
                                 // against its own phase (ANDROID-1S).
                                 "phase" to death.phase.ifBlank { "none" },
                                 "process_exit" to (exit?.label ?: "unknown")
+                            ),
+                            // The sentence carries the title and source host,
+                            // so default Sentry grouping made every show and
+                            // stream a separate issue. Group by the playback
+                            // class instead; title and host stay in the event.
+                            fingerprint = listOf(
+                                "playback-death",
+                                death.engine,
+                                death.stage,
+                                death.phase.ifBlank { "none" }
                             )
                         )
                         else -> CrashReporter.recordEvent(

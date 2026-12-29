@@ -63,7 +63,8 @@ class HomeRulesTest {
         // A film that has barely started still draws a visible sliver.
         assertEquals(0.005f, progressFromHistory(1L, 1_000L)!!, 0.0001f)
         // And one that is all but over never draws a full bar.
-        assertEquals(0.99f, progressFromHistory(1_000L, 1_000L)!!, 0.0001f)
+        // Batch I1: position >= duration is finished and draws no bar.
+        assertNull(progressFromHistory(1_000L, 1_000L))
     }
 
     // --- Catalog spelling -------------------------------------------------

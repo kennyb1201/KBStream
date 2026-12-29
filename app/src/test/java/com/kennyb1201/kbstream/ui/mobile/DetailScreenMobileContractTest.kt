@@ -845,7 +845,7 @@ class DetailScreenMobileContractTest {
             "the page must read the poster menu's request as it appears, once - " +
                 "consume() clears it whether it was fresh or stale, so a second " +
                 "arrival cannot replay it",
-            mobile.contains("startOver = PlayFromBeginningSelection.consume()")
+            mobile.contains("startOver = PlayFromBeginningSelection.consume(type, id)")
         )
         assertTrue(
             "and deliver it through the same from-start play START OVER uses, " +

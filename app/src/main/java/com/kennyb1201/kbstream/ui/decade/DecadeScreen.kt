@@ -968,7 +968,10 @@ fun DecadeScreen(
                                 menuMediaType
                             )
                         ]
-                    )
+                    ),
+                    year = (studioItem.item.releaseDate
+                        ?: studioItem.item.firstAirDate)
+                        ?.take(4)?.toIntOrNull()
                 ),
                 actions = listOfNotNull(
                     openInGridAction,

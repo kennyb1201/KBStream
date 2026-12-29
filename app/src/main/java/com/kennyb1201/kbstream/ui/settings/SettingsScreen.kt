@@ -84,7 +84,6 @@ import com.kennyb1201.kbstream.data.debrid.TorBoxReview
 import com.kennyb1201.kbstream.data.debrid.TorBoxSyncStatus
 import com.kennyb1201.kbstream.data.format.DateFormats
 import com.kennyb1201.kbstream.domain.streamengine.AutoPlayQuality
-import com.kennyb1201.kbstream.data.history.WatchHistoryRepository
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.kennyb1201.kbstream.data.settings.apiKeyValueRejection
 import com.kennyb1201.kbstream.data.tvdb.TvdbApiClient
@@ -105,10 +104,10 @@ import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.data.mdblist.MdbListClient
 import com.kennyb1201.kbstream.data.library.LocalLibraryStore
 import com.kennyb1201.kbstream.data.library.TasteSignals
-import com.kennyb1201.kbstream.data.watched.WatchedStatusRepository
 import com.kennyb1201.kbstream.data.update.AppUpdater
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
@@ -518,6 +517,8 @@ fun SettingsScreen(
     onOpenCatalogBuilder: () -> Unit = {},
     /** Opens the read-only Viewing stats screen (finished watches). */
     onOpenStats: () -> Unit = {},
+    /** Batch H: opens the chronological History screen. */
+    onOpenHistory: () -> Unit = {},
     /**
      * Opens the phone remote. Phone-only (the row lives in the phone's Settings,
      * spec 2026-11-13); on the TV this Settings page owns the pairing code
@@ -559,6 +560,7 @@ fun SettingsScreen(
             onOpenCatalogManager = onOpenCatalogManager,
             onOpenCatalogBuilder = onOpenCatalogBuilder,
             onOpenStats = onOpenStats,
+            onOpenHistory = onOpenHistory,
             onOpenRemote = onOpenRemote,
             onOpenYearReview = onOpenYearReview,
             onOpenTorBoxFile = onOpenTorBoxFile
@@ -901,7 +903,15 @@ fun SettingsScreen(
     }
     var clearingHistory by remember { mutableStateOf(false) }
     var historyClearedAt by remember { mutableStateOf<Long?>(null) }
+    var historyClearOutcome by remember { mutableStateOf<String?>(null) }
+    var historyClearFailed by remember { mutableStateOf(false) }
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
+    LaunchedEffect(showClearHistoryConfirm) {
+        if (showClearHistoryConfirm) {
+            kotlinx.coroutines.delay(12_000L)
+            showClearHistoryConfirm = false
+        }
+    }
     var dvCompatMode by remember(profileRowKey) {
         LazySeed { AppPreferences.getDvCompatMode(context) }
     }
@@ -3577,11 +3587,19 @@ fun SettingsScreen(
                 SettingsSectionHeader(stringResource(R.string.settings_section_history))
 
                 NavigationRow(
+                    label = stringResource(R.string.settings_section_history),
+                    description = stringResource(R.string.shortcut_continue_watching_long),
+                    searchKey = "data.history",
+                    onClick = onOpenHistory
+                )
+
+                NavigationRow(
                     label = if (clearingHistory) stringResource(R.string.settings_clearing) else stringResource(R.string.settings_clear_continue_watching),
                     description = if (clearingHistory)
                         stringResource(R.string.settings_erasing_local_resume_positions_and_watched_markers)
                     else
-                        stringResource(R.string.settings_reset_all_resume_positions_and_watched_markers),
+                        stringResource(R.string.history_clear_row_description),
+                    searchKey = "data.clear-continue-watching",
                     onClick = {
                         if (clearingHistory) return@NavigationRow
                         showClearHistoryConfirm = true
@@ -3590,8 +3608,9 @@ fun SettingsScreen(
 
                 if (historyClearedAt != null) {
                     Text(
-                        text = stringResource(R.string.settings_continue_watching_cleared),
-                        color = KBAccentText,
+                        text = historyClearOutcome
+                            ?: stringResource(R.string.settings_continue_watching_cleared),
+                        color = if (historyClearFailed) KBDanger else KBAccentText,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
                     )
@@ -6514,30 +6533,38 @@ fun SettingsScreen(
     if (showClearHistoryConfirm) {
         SettingsClearHistoryDialog(
             onDismiss = { showClearHistoryConfirm = false },
-            onConfirm = {
+            onConfirm = { clearScope ->
                 showClearHistoryConfirm = false
                 if (clearingHistory) return@SettingsClearHistoryDialog
-                clearingHistory = true
-                backupScope.launch {
-                    // Plain runCatching, deliberately: `clearingHistory = false`
-                    // below has to run even when this coroutine is canceled, or
-                    // the confirm button stays disabled for the rest of the
-                    // session. A rethrow here would skip that reset.
-                    runCatching {
-                        // Clear the CLOUD half FIRST, and wait for it. A wipe
-                        // that ran after the local clear left a window where
-                        // the cloud still held the rows, and the pull merge (a
-                        // remote row beats a DELETED local row, which has no
-                        // timestamp) restored every resume bar + card and
-                        // completed marker - which is why a show came back
-                        // with its progress bar after a reset.
-                        SupabaseSync.clearWatchStateForActiveProfile()
-                        WatchHistoryRepository(context).clearAll()
-                        WatchedStatusRepository(context)
-                            .clearLocalWatchState(clearSimklAuth = false)
+                // Batch F4: every clear scope is destructive history on a kids
+                // profile, so the shared Profiles B gate demands the parent PIN
+                // before any write. Guest and adult profiles pass through.
+                settingsKidsGate.gate("history.destructive") {
+                    if (clearingHistory) return@gate
+                    clearingHistory = true
+                    historyClearOutcome = null
+                    historyClearFailed = false
+                    backupScope.launch {
+                        // Plain runCatching, deliberately: `clearingHistory = false`
+                        // below has to run even when this coroutine is canceled, or
+                        // the confirm button stays disabled for the rest of the
+                        // session. A rethrow here would skip that reset.
+                        val result = runCatching {
+                            com.kennyb1201.kbstream.data.history.HistoryClearCoordinator(context)
+                                .clear(clearScope)
+                        }.getOrNull()
+                        clearingHistory = false
+                        if (result != null && result.ok) {
+                            historyClearedAt = System.currentTimeMillis()
+                            historyClearOutcome = com.kennyb1201.kbstream.ui.history.HistoryClearCopy
+                                .successOutcome(context, result)
+                        } else {
+                            historyClearedAt = System.currentTimeMillis()
+                            historyClearFailed = true
+                            historyClearOutcome = com.kennyb1201.kbstream.ui.history.HistoryClearCopy
+                                .failureOutcome(context, result)
+                        }
                     }
-                    clearingHistory = false
-                    historyClearedAt = System.currentTimeMillis()
                 }
             }
         )
@@ -7756,64 +7783,8 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
             }
         }
         Spacer(modifier = Modifier.height(10.dp))
-        // Deterministic escape hatch for the eye badges. The automatic cleanup
-        // can only delete rows it can PROVE were copied between profiles, which
-        // leaves the phantom whose twin was already removed on another device;
-        // this reset needs no proof — it clears this profile's in-progress
-        // state outright. Two taps, no dialog, because the description has to
-        // be readable before the press that does it.
-        var confirmClearBadges by remember { mutableStateOf(false) }
-        var clearBadgesStatus by remember { mutableStateOf<String?>(null) }
-        KBCard(
-            onClick = {
-                if (confirmClearBadges) {
-                    confirmClearBadges = false
-                    clearBadgesStatus = "clearing…"
-                    sync.clearInProgressForActiveProfile(context) { outcome ->
-                        clearBadgesStatus = outcome
-                    }
-                } else {
-                    confirmClearBadges = true
-                    clearBadgesStatus = null
-                }
-            },
-            shape = KBShapeRow,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(KBSurfaceRaised, KBShapeRow)
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-            ) {
-                Text(
-                    text = if (confirmClearBadges) {
-                        stringResource(R.string.settings_tap_again_to_clear_eye_badges)
-                    } else {
-                        stringResource(
-                            R.string.settings_clear_eye_badges_profile,
-                            activeProfile?.name ?: stringResource(R.string.settings_this_profile)
-                        )
-                    },
-                    color = if (confirmClearBadges) KBAccent else KBAccent.copy(alpha = 0.85f),
-                    style = MaterialTheme.typography.labelSmall
-                )
-                Text(
-                    text = if (confirmClearBadges) {
-                        stringResource(R.string.settings_deletes_this_profiles_started_but_unfinished_eye)
-                    } else {
-                        clearBadgesStatus?.let {
-                            stringResource(R.string.settings_last_run, it)
-                        }
-                            ?: stringResource(R.string.settings_removes_the_started_but_unfinished_eye_badges)
-                    },
-                    color = KBTextLo,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(10.dp))
+        // Batch D: Clear Eye Badges folded into the one scoped History clear
+        // surface (markers-only scope); no second divergent clear door here.
         Text(
             text = stringResource(R.string.settings_pull_timestamps_update_when_remote_changes_are),
             color = KBTextLo,
@@ -8077,8 +8048,12 @@ private fun SettingsImportBackupDialog(
 @Composable
 private fun SettingsClearHistoryDialog(
     onDismiss: () -> Unit,
-    onConfirm: () -> Unit
+    onConfirm: (com.kennyb1201.kbstream.data.history.HistoryClearScope) -> Unit
 ) {
+    val activeProfile = com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value
+    var selectedScope by remember {
+        mutableStateOf(com.kennyb1201.kbstream.data.history.HistoryClearScope.RESUME_ONLY)
+    }
     /*
      * The SAFE action is the default stop.
      *
@@ -8110,23 +8085,37 @@ private fun SettingsClearHistoryDialog(
         // 2dp tighter vertically and its heading lighter than every other
         // dialog in the app.
         KBDialogPanel(title = stringResource(R.string.settings_clear_continue_watching_2)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Batch D1/G6: one scoped surface; every scope names exactly
+                // what it clears, what stays and what happens to trackers.
+                com.kennyb1201.kbstream.data.history.HistoryClearScope.values().forEach { scope ->
+                    KBButton(
+                        label = com.kennyb1201.kbstream.ui.history.historyClearScopeLabel(scope),
+                        danger = scope == selectedScope,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { selectedScope = scope }
+                    )
+                }
+            }
             Text(
-                // "on this device" understated it: onConfirm clears the SYNCED
-                // half first (SupabaseSync.clearWatchStateForActiveProfile), so
-                // every other TV signed into this account loses the same state -
-                // the copy promised less than the code does.
-                text = stringResource(R.string.settings_this_erases_every_resume_position_and_watched),
+                text = com.kennyb1201.kbstream.ui.history.historyClearScopeDescription(selectedScope),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium
+            )
+            Text(
+                text = activeProfile?.name ?: stringResource(R.string.settings_this_profile),
+                color = KBTextLo,
+                style = MaterialTheme.typography.labelSmall
             )
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(top = 8.dp)
             ) {
-                // The app's one button, and the destructive one carries the
-                // danger tint: the CLEAR row was accent-on-accent with no
-                // affordance saying it wipes data that cannot come back.
-                KBButton(label = stringResource(R.string.addons_clear), danger = true, onClick = onConfirm)
+                KBButton(
+                    label = stringResource(R.string.addons_clear),
+                    danger = true,
+                    onClick = { onConfirm(selectedScope) }
+                )
                 KBButton(
                     label = stringResource(R.string.action_cancel),
                     modifier = Modifier.focusRequester(cancelFocusRequester),
@@ -9931,6 +9920,8 @@ private fun NavigationRow(
 private fun androidx.compose.foundation.layout.ColumnScope.HiddenTitlesSection() {
     val context = LocalContext.current
     val entries by HiddenTitles.entries.collectAsStateWithLifecycle()
+    val capNotice by HiddenTitles.capNotice.collectAsStateWithLifecycle()
+    var query by remember { mutableStateOf("") }
 
     // Another screen's Hide row may have run since this pane was last built
     // (and a profile switch changes which file is read at all).
@@ -9947,26 +9938,68 @@ private fun androidx.compose.foundation.layout.ColumnScope.HiddenTitlesSection()
         return
     }
 
+    val movieLabel = stringResource(R.string.settings_movie)
+    val seriesLabel = stringResource(R.string.settings_series_2)
+    val filtered = remember(entries, query, movieLabel, seriesLabel) {
+        val term = query.trim()
+        if (term.isEmpty()) entries else entries.filter { entry ->
+            val typeLabel = if (HiddenTitles.normalizedType(entry.mediaType) == "series") {
+                seriesLabel
+            } else {
+                movieLabel
+            }
+            entry.title.contains(term, ignoreCase = true) ||
+                typeLabel.contains(term, ignoreCase = true) ||
+                HiddenTitles.normalizedType(entry.mediaType).contains(term, ignoreCase = true)
+        }
+    }
+
+    // Batch G5: search sits first, and Unhide all is pinned above the lazy
+    // list (one D-pad move from the search entry, never the last item).
+    KBTextField(
+        value = query,
+        openKeyboardOnFocus = false,
+        onValueChange = { query = it },
+        placeholder = stringResource(R.string.settings_hidden_search_placeholder),
+        modifier = Modifier.fillMaxWidth().settingsTextEntryHold()
+    )
+    NavigationRow(
+        label = stringResource(R.string.settings_show_everything_again),
+        description = stringResource(
+            R.string.settings_unhide_all_count,
+            entries.size
+        ),
+        onClick = { HiddenTitles.unhideAll(context) }
+    )
+    capNotice?.let { notice ->
+        val evicted = notice.entriesEvicted + notice.removedEvicted
+        if (evicted > 0) {
+            Text(
+                text = stringResource(R.string.settings_hidden_cap_evicted, evicted),
+                color = KBAccentText,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
+        }
+    }
     Text(
         text = pluralStringResource(
             R.plurals.settings_hidden_count,
-            entries.size,
-            entries.size
+            filtered.size,
+            filtered.size
         ),
         color = KBTextHi,
         style = MaterialTheme.typography.bodySmall
     )
+    if (filtered.isEmpty()) {
+        Text(
+            text = stringResource(R.string.settings_hidden_no_match),
+            color = KBTextLo,
+            style = MaterialTheme.typography.bodySmall
+        )
+        return
+    }
 
-    // Lazy, because this is the app's only list that grows with use: a heavy
-    // hider has hundreds of rows here, and composing every one of them to
-    // draw the six that fit is the same waste the browse submenu had. The
-    // count stays above the list and the list scrolls under it, which is why
-    // this pane opts out of the host's scroll (see SettingsContentHost):
-    // weight(1f) can only hand the lazy column a definite height because
-    // nothing here is unbounded.
-    // Hold to glide this pane (see rememberSettingsListGlide): a heavy hider's
-    // list is long enough that a walk down it is the same card-by-card churn the
-    // rails had, and the landing is the row nearest the top of the list.
     val listState = rememberLazyListState()
     LazyColumn(
         state = listState,
@@ -9983,34 +10016,57 @@ private fun androidx.compose.foundation.layout.ColumnScope.HiddenTitlesSection()
         contentPadding = PaddingValues(top = 6.dp, bottom = 8.dp)
     ) {
         items(
-            items = entries,
-            // Entries never share a key - hide() merges on overlap - so this
-            // is already unique; the timestamp is the tie-break if a corrupt
-            // blob ever repeats one, because a duplicate key is a hard crash
-            // in a lazy list.
+            items = filtered,
             key = { entry -> entry.at.toString() + "\u0001" + entry.keys.joinToString("\u0001") }
         ) { entry ->
+            val displayTitle = entry.title.ifBlank {
+                stringResource(R.string.history_hidden_untitled)
+            }
+            val typeLabel = if (
+                HiddenTitles.normalizedType(entry.mediaType) == "series"
+            ) {
+                stringResource(R.string.settings_series_2)
+            } else {
+                stringResource(R.string.settings_movie)
+            }
+            val hiddenState = stringResource(R.string.settings_hidden_state_hidden)
             KBCard(
                 onClick = { HiddenTitles.unhide(context, entry.keys) },
                 shape = KBShapeRow,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = "$displayTitle, $typeLabel"
+                        stateDescription = hiddenState
+                        role = Role.Button
+                    }
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(KBSurfaceRaised, KBShapeRow)
                         .padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (!entry.posterUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = entry.posterUrl,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(width = 44.dp, height = 66.dp)
+                        )
+                    }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = entry.title.ifBlank { "Untitled" },
+                            text = displayTitle,
                             color = KBTextHi,
-                            style = MaterialTheme.typography.bodySmall
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 3,
+                            softWrap = true
                         )
                         Text(
-                            text = if (entry.mediaType == stringResource(R.string.settings_series)) stringResource(R.string.settings_series_2) else stringResource(R.string.settings_movie),
+                            text = typeLabel,
                             color = KBTextLo,
                             style = MaterialTheme.typography.labelSmall
                         )
@@ -10018,29 +10074,10 @@ private fun androidx.compose.foundation.layout.ColumnScope.HiddenTitlesSection()
                     Text(
                         text = stringResource(R.string.settings_show),
                         color = KBAccentText,
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(start = 12.dp)
+                        style = MaterialTheme.typography.labelSmall
                     )
                 }
             }
-        }
-
-        // The only door out of the hidden state rides the list rather than
-        // sitting under it, so it can never be pushed off the bottom of a
-        // pane whose whole point is being reachable.
-        item(key = "unhide-all") {
-            // No dialog: putting them back is per-title work the viewer has to
-            // redo, but nothing is lost - so the row states the one-way-ness in
-            // its own line instead of interrupting the press that ends the
-            // hidden state.
-            NavigationRow(
-                label = stringResource(R.string.settings_show_everything_again),
-                description = stringResource(
-                    R.string.settings_unhide_all_count,
-                    entries.size
-                ),
-                onClick = { HiddenTitles.unhideAll(context) }
-            )
         }
     }
 }
@@ -10302,7 +10339,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.RatedTitlesSection() 
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = entry.title.ifBlank { "Untitled" },
+                            text = entry.title.ifBlank { stringResource(R.string.media_untitled) },
                             color = KBTextHi,
                             style = MaterialTheme.typography.bodySmall
                         )

@@ -24,6 +24,8 @@ class CompletedSeriesProjectionContractTest {
 
     @Test
     fun `completed rows query projects only read columns with CASE art and the same ORDER BY`() {
+        // Batch F2: the projection lives on the paged query; the wrapper pages
+        // it to exhaustion instead of a fixed LIMIT 500.
         val dao = source("com/kennyb1201/kbstream/data/history/WatchHistoryDao.kt")
         val query = dao.substringAfter("suspend fun getCompletedSeriesRows")
         val annotation = dao.substringBefore("suspend fun getCompletedSeriesRows")

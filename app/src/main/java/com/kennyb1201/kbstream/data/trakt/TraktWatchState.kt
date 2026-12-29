@@ -86,7 +86,9 @@ data class TraktShowWatch(
      * Cached rows written before it was parsed read back as null, which is
      * "unknown" and never "finished".
      */
-    val airedEpisodes: Int? = null
+    val airedEpisodes: Int? = null,
+    /** Batch C4: tracker's last-watched edit time, used for dismissal re-arm. */
+    val lastWatchedAtMs: Long = 0L
 ) {
 
     /**
@@ -167,7 +169,8 @@ object TraktWatchRules {
     fun showRow(
         ids: TraktIds?,
         seasons: List<TraktWatchedSeason>?,
-        airedEpisodes: Int? = null
+        airedEpisodes: Int? = null,
+        lastWatchedAt: String? = null
     ): TraktShowWatch {
         val episodes = buildSet {
             seasons.orEmpty().forEach { season ->
@@ -176,10 +179,14 @@ object TraktWatchRules {
                 }
             }
         }
+        val lastWatchedMs = runCatching {
+            java.time.OffsetDateTime.parse(lastWatchedAt).toInstant().toEpochMilli()
+        }.getOrDefault(0L)
         return TraktShowWatch(
             idKeys = TraktIdKeys.from(ids),
             episodes = episodes,
-            airedEpisodes = airedEpisodes
+            airedEpisodes = airedEpisodes,
+            lastWatchedAtMs = lastWatchedMs
         )
     }
 
@@ -198,7 +205,8 @@ object TraktWatchRules {
                     ids = watched.show?.ids,
                     seasons = watched.seasons,
                     airedEpisodes = watched.show?.airedEpisodes
-                        ?: watched.progress?.aired
+                        ?: watched.progress?.aired,
+                    lastWatchedAt = watched.lastWatchedAt
                 )
             }
             .filter { it.idKeys.isNotEmpty() || it.episodes.isNotEmpty() }

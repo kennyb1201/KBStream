@@ -17,7 +17,8 @@ class CwWidgetRulesTest {
     @Test
     fun `progress is the played fraction, clamped`() {
         assertEquals(0.5f, CwWidgetRules.progress(1_500_000L, 3_000_000L), 0.0001f)
-        assertEquals(1f, CwWidgetRules.progress(4_000_000L, 3_000_000L), 0.0001f)
+        // Batch I1: position >= duration is finished, never a full bar.
+        assertEquals(0f, CwWidgetRules.progress(4_000_000L, 3_000_000L), 0.0001f)
     }
 
     @Test
@@ -51,7 +52,7 @@ class CwWidgetRulesTest {
         assertEquals("12m left", CwWidgetRules.timeLeftLabel(12))
         assertEquals("1h left", CwWidgetRules.timeLeftLabel(60))
         assertEquals("1h 12m left", CwWidgetRules.timeLeftLabel(72))
-        assertEquals("", CwWidgetRules.timeLeftLabel(0))
+        assertEquals("0m left", CwWidgetRules.timeLeftLabel(0))
         assertEquals("", CwWidgetRules.timeLeftLabel(null))
     }
 

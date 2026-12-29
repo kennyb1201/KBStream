@@ -494,7 +494,10 @@ fun KBFolderScreenMobile(
                                         tileClick()
                                     },
                                     onPlayFromBeginning = {
-                                        PlayFromBeginningSelection.request()
+                                        PlayFromBeginningSelection.request(
+                                            item.type,
+                                            listOfNotNull(item.id, item.tmdbId?.toString())
+                                        )
                                         tileClick()
                                     },
                                     onWatched = {
@@ -686,7 +689,8 @@ fun KBFolderScreenMobile(
                         item.tmdbId?.toString(),
                         identity.second?.toString(),
                         identity.first
-                    )
+                    ),
+                    year = item.year?.take(4)?.toIntOrNull()
                 ),
                 actions = listOf(
                     PosterContextAction(

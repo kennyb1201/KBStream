@@ -68,6 +68,9 @@ import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
 import com.kennyb1201.kbstream.data.simkl.SimklRepository
 import com.kennyb1201.kbstream.data.simkl.SimklStatusRules
 import com.kennyb1201.kbstream.data.simkl.SimklStatusSuppression
+import com.kennyb1201.kbstream.data.simkl.SuppressionRecord
+import com.kennyb1201.kbstream.data.simkl.SuppressionSyncRules
+import com.kennyb1201.kbstream.data.simkl.getKnownSimklStatus
 import com.kennyb1201.kbstream.data.simkl.setSimklStatus
 import com.kennyb1201.kbstream.data.simkl.UPCOMING_DIAGNOSTICS
 import com.kennyb1201.kbstream.data.trakt.TraktPlaybackSession
@@ -677,6 +680,38 @@ class HomeViewModel @Inject constructor(
             _upNext.value = next
         }
         persistCurrentCwCardSnapshot(profileId)
+        // Batch E5: off-app surfaces follow the press immediately, not at the
+        // next half-hourly widget rebuild. An intentional last-card removal
+        // must write the empty list too, not take the cold-start bail-out.
+        publishContinueWatchingWidgetSnapshot(next, allowEmpty = true, profileId = profileId)
+    }
+
+    /** Position of [item] in the current rail, or -1 when it is not painted. */
+    private fun indexOfCwCard(item: UpNextItem): Int {
+        val keys = upNextDismissalKeys(item)
+        return _upNext.value.indexOfFirst { card ->
+            card.id == item.id ||
+                (card.parentId != null && card.parentId == item.parentId) ||
+                (keys.isNotEmpty() && upNextDismissalKeys(card).any { it in keys })
+        }
+    }
+
+    /** Batch B3/B4: put a removed card back at its pre-press rail position. */
+    private fun restoreCwCard(profileId: String?, item: UpNextItem, index: Int) {
+        if (activeCwProfileId() != profileId) return
+        val current = _upNext.value
+        val keys = upNextDismissalKeys(item)
+        val alreadyThere = current.any { card ->
+            card.id == item.id ||
+                (card.parentId != null && card.parentId == item.parentId) ||
+                (keys.isNotEmpty() && upNextDismissalKeys(card).any { it in keys })
+        }
+        if (alreadyThere) return
+        val next = current.toMutableList()
+        next.add(index.coerceIn(0, next.size), item)
+        _upNext.value = next
+        persistCurrentCwCardSnapshot(profileId)
+        publishContinueWatchingWidgetSnapshot(next, allowEmpty = true, profileId = profileId)
     }
 
     /**
@@ -785,9 +820,113 @@ class HomeViewModel @Inject constructor(
     private val dismissedContinueWatching: MutableMap<String, Long> =
         loadDismissedContinueWatching()
 
+    /** Batch C1: re-arm tombstones (key -> clearedAt) synced per key. */
+    private val removedDismissals: MutableMap<String, Long> =
+        loadRemovedDismissals()
+
     /** Per-profile durable hold/drop suppression (spec 2026-12-16, §3). */
     private var explicitStatusSuppression: Map<String, String> =
         SimklStatusSuppression.load(getApplication())
+
+    /** Batch B3: failed status writes/undo failures painted by the screens. */
+    private val _cwManagementNotice = MutableStateFlow<CwManagementNotice?>(null)
+    val cwManagementNotice: StateFlow<CwManagementNotice?> =
+        _cwManagementNotice.asStateFlow()
+    private var cwNoticeSeq = 0L
+
+    fun clearCwManagementNotice(id: Long) {
+        if (_cwManagementNotice.value?.id == id) _cwManagementNotice.value = null
+    }
+
+    private fun postCwManagementNotice(kind: CwManagementNoticeKind, title: String) {
+        cwNoticeSeq += 1
+        _cwManagementNotice.value = CwManagementNotice(cwNoticeSeq, kind, title)
+    }
+
+    /** Batch B4: the last destructive CW press that can still be undone. */
+    private var pendingCwUndo: PendingCwUndo? = null
+    private var cwUndoSeq = 0L
+
+    private data class PendingCwUndo(
+        val token: Long,
+        val kind: String,
+        val profileId: String?,
+        val item: UpNextItem,
+        val cardIndex: Int,
+        val dismissalKeys: Map<String, Long?> = emptyMap(),
+        val removedDismissalKeys: Map<String, Long?> = emptyMap(),
+        val suppressionKeys: Set<String> = emptySet(),
+        val priorSuppression: Map<String, SuppressionRecord> = emptyMap(),
+        val priorStatus: String? = null,
+        val resumeRows: List<WatchHistoryEntity> = emptyList(),
+        val watchedTarget: UpNextWatchedTarget? = null,
+        val touchedSuppression: Boolean = false
+    )
+
+    /** True while a destructive CW press has an undo action available. */
+    fun hasPendingCwUndo(): Boolean = pendingCwUndo != null
+
+    private fun captureDismissalUndo(keys: Collection<String>): Pair<Map<String, Long?>, Map<String, Long?>> {
+        val clean = keys.distinct()
+        return clean.associateWith { key -> dismissedContinueWatching[key] } to
+            clean.associateWith { key -> removedDismissals[key] }
+    }
+
+    private fun updatePendingUndoRows(token: Long, rows: List<WatchHistoryEntity>) {
+        val current = pendingCwUndo ?: return
+        if (current.token != token) return
+        pendingCwUndo = current.copy(resumeRows = rows)
+    }
+
+    /** Batch F4: pending kids-profile destructive history action needing PIN. */
+    private val _historyParentPinRequest = MutableStateFlow<String?>(null)
+    val historyParentPinRequest: StateFlow<String?> = _historyParentPinRequest.asStateFlow()
+    private var historyParentPinGrantedFor: String? = null
+    private var pendingHistoryParentAction: (() -> Unit)? = null
+    private var pendingHistoryParentProfileId: String? = null
+
+    fun verifyHistoryParentPin(pin: String): Boolean {
+        val active = com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value
+        val requestedProfile = pendingHistoryParentProfileId
+        if (requestedProfile != null && active?.id != requestedProfile) {
+            clearHistoryParentPinRequest()
+            return false
+        }
+        val ok = com.kennyb1201.kbstream.data.sync.KidsGate
+            .verifyDestructiveHistoryParentPin(active, pin)
+        if (ok) {
+            historyParentPinGrantedFor = active?.id
+            _historyParentPinRequest.value = null
+            pendingHistoryParentProfileId = null
+            val retry = pendingHistoryParentAction
+            pendingHistoryParentAction = null
+            // Replay the press that demanded the PIN: the grant is set first,
+            // so the re-entered action passes ensureHistoryParentPin and does
+            // no work until this verified moment.
+            retry?.invoke()
+        }
+        return ok
+    }
+
+    fun clearHistoryParentPinRequest() {
+        _historyParentPinRequest.value = null
+        pendingHistoryParentAction = null
+        pendingHistoryParentProfileId = null
+    }
+
+    /** True when a destructive history action may run (kids profiles need PIN). */
+    private fun ensureHistoryParentPin(action: String, retry: () -> Unit): Boolean {
+        val active = com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value
+        if (com.kennyb1201.kbstream.data.sync.KidsGate.mayRunDestructiveHistory(
+                active,
+                historyParentPinGrantedFor == active?.id && active?.id != null
+            )
+        ) return true
+        pendingHistoryParentProfileId = active?.id
+        pendingHistoryParentAction = retry
+        _historyParentPinRequest.value = action
+        return false
+    }
 
     /**
      * Where the viewer left Home: the rails list's first visible row, and the
@@ -1050,16 +1189,26 @@ class HomeViewModel @Inject constructor(
      * Fired and forgotten: a snapshot that cannot be written must never hold up
      * a publish, and the widget's own fail-soft path covers the gap.
      */
-    private fun publishContinueWatchingWidgetSnapshot(items: List<UpNextItem>) {
-        if (items.isEmpty() && _continueWatchingShowNames.value.isEmpty()) {
+    private fun publishContinueWatchingWidgetSnapshot(
+        items: List<UpNextItem>,
+        allowEmpty: Boolean = false,
+        profileId: String? = activeCwProfileId()
+    ) {
+        if (!allowEmpty && items.isEmpty() && _continueWatchingShowNames.value.isEmpty()) {
             // Cold start before history has answered: nothing to say yet, and a
             // write here would blank a widget that is showing the last good list.
             return
         }
         val showNames = _continueWatchingShowNames.value
+        val pinnedProfile = profileId
         viewModelScope.launch {
             runCatchingCancellable {
-                CwWidgetPublisher.publish(getApplication<Application>(), items, showNames)
+                CwWidgetPublisher.publish(
+                    getApplication<Application>(),
+                    items,
+                    showNames,
+                    profileId = pinnedProfile
+                )
             }
         }
     }
@@ -5336,6 +5485,8 @@ Log.d(
 
                     dismissedContinueWatching.clear()
                     dismissedContinueWatching.putAll(loadDismissedContinueWatching())
+                    removedDismissals.clear()
+                    removedDismissals.putAll(loadRemovedDismissals())
                     explicitStatusSuppression =
                         SimklStatusSuppression.load(getApplication())
 
@@ -5560,6 +5711,30 @@ Log.d(
      * field rebuilds once, and refetch without clearing the catalog cache so
      * only the new/changed rules cost a round trip.
      */
+    /**
+     * Batch C3 + B1: a synced dismissal/suppression payload landing mid-session
+     * reloads the in-memory maps and repaints CW without restarting the app.
+     */
+    private fun observeDismissalChanges() {
+        viewModelScope.launch {
+            var first = true
+            com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier.revision
+                .collect {
+                    if (first) {
+                        first = false
+                        return@collect
+                    }
+                    val dismissalChanged = reloadDismissalsFromPrefs()
+                    val suppressionBefore = explicitStatusSuppression
+                    explicitStatusSuppression =
+                        SimklStatusSuppression.load(getApplication())
+                    if (dismissalChanged || suppressionBefore != explicitStatusSuppression) {
+                        _refreshTrigger.value += 1
+                    }
+                }
+        }
+    }
+
     private fun observeCustomCatalogChanges() {
         viewModelScope.launch {
             var first = true
@@ -5627,6 +5802,24 @@ Log.d(
                 ?.trim()
                 ?.takeIf { it.isNotBlank() }
             ?: return
+        if (!ensureHistoryParentPin("remove") { removeFromContinueWatching(item) }) return
+        // Batch A4: capture the profile at press time. A switch mid-flight
+        // must never land this delete or dismissal in the incoming profile.
+        val pinnedProfile = activeCwProfileId()
+        val removeKeys = upNextDismissalKeys(item)
+        val cardIndex = indexOfCwCard(item)
+        val (priorDismissals, priorRemoved) = captureDismissalUndo(removeKeys)
+        val undoTemplate = PendingCwUndo(
+            token = ++cwUndoSeq,
+            kind = "remove",
+            profileId = pinnedProfile,
+            item = item,
+            cardIndex = cardIndex,
+            dismissalKeys = priorDismissals,
+            removedDismissalKeys = priorRemoved
+        )
+        pendingCwUndo = undoTemplate
+        val undoToken = undoTemplate.token
 
         dropCwCardAndPersist { card ->
             card.id == item.id ||
@@ -5637,6 +5830,17 @@ Log.d(
         viewModelScope.launch {
 
             try {
+                if (activeCwProfileId() != pinnedProfile) {
+                    Log.i("HOME_UPNEXT", "Removal skipped: profile switched after press")
+                    return@launch
+                }
+
+                // Batch B4: snapshot the resume rows before deleting them so an
+                // undo restores the card with the same progress.
+                val priorRows = runCatchingCancellable {
+                    watchHistoryRepository.getInProgressRowsForParentFlavors(parentId)
+                }.getOrDefault(emptyList())
+                updatePendingUndoRows(undoToken, priorRows)
 
                 // Local guarantee: remember the dismissal up front so the
                 // card cannot resurface from a stale Simkl feed snapshot
@@ -5651,18 +5855,24 @@ Log.d(
                 val dismissedAt =
                     System.currentTimeMillis()
 
-                upNextDismissalKeys(item).forEach { key ->
+                removeKeys.forEach { key ->
                     dismissedContinueWatching[key] = dismissedAt
+                    removedDismissals.remove(key)
                 }
 
                 persistDismissedContinueWatching()
 
-                val removedResumeIds = watchHistoryRepository.deleteResumeRowsForParent(parentId)
+                // Batch A5: delete every id flavor (tt / tmdb twin) and only
+                // rows still in progress. The fallback single-row delete is
+                // conditional too, so a row completed between menu-open and
+                // press keeps its checkmark and is not tombstoned.
+                val removedResumeIds =
+                    watchHistoryRepository.deleteResumeRowsForParentFlavors(parentId).toMutableList()
 
-                // Fallback path removed a single row by its raw id; also
-                // drop that exact row so the item always leaves the rail.
                 item.historyRowId?.let { rowId ->
-                    watchHistoryRepository.deleteById(rowId)
+                    if (watchHistoryRepository.deleteById(rowId) > 0) {
+                        removedResumeIds += rowId
+                    }
                 }
 
                 // The cloud copy has to go with the local one, or the row is
@@ -5671,9 +5881,7 @@ Log.d(
                 // "Remove" looked like it had done nothing. That is also how
                 // a row another profile's session filed here (see
                 // PlaybackHistoryWriter) kept reappearing.
-                SupabaseSync.deleteHistoryRows(
-                    removedResumeIds + listOfNotNull(item.historyRowId)
-                )
+                SupabaseSync.deleteHistoryRows(removedResumeIds.distinct())
 
                 // Dismiss is not unmark (spec 2026-12-16, F1.4): deleting
                 // resume rows and remembering the local dismissal never
@@ -5727,6 +5935,7 @@ Log.d(
     fun setContinueWatchingStatus(item: UpNextItem, status: String) {
         val normalized = status.trim().lowercase()
         if (!SimklStatusRules.isWritableStatus(normalized)) return
+        val pinnedProfile = activeCwProfileId()
         val mediaType = upNextMediaType(item.parentType).let {
             if (it == "movie") "movie" else "series"
         }
@@ -5743,21 +5952,73 @@ Log.d(
         if (keys.isEmpty()) return
         val app = getApplication<Application>()
         val reason = SimklStatusRules.reasonWord(normalized)
+        if (normalized == SimklStatusRules.HOLD || normalized == SimklStatusRules.DROPPED) {
+            if (!ensureHistoryParentPin(normalized) {
+                    setContinueWatchingStatus(item, normalized)
+                }
+            ) return
+        }
         if (reason != null) {
+            val cardIndex = indexOfCwCard(item)
+            val priorSuppression = SimklStatusSuppression
+                .loadRecords(app, pinnedProfile)
+                .filterKeys { it in keys }
+            val priorStatusForUndo =
+                if (mediaType == "movie") SimklStatusRules.PLANT_TO_WATCH
+                else SimklStatusRules.WATCHING
+            // Batch B4: snapshot the pre-press card + suppression state so
+            // the undo action can restore both the card and the Simkl record.
+            pendingCwUndo = PendingCwUndo(
+                token = ++cwUndoSeq,
+                kind = normalized,
+                profileId = pinnedProfile,
+                item = item,
+                cardIndex = cardIndex,
+                suppressionKeys = keys,
+                priorSuppression = priorSuppression,
+                priorStatus = priorStatusForUndo,
+                touchedSuppression = true
+            )
             // Optimistic local truth first: the card leaves before the network.
-            SimklStatusSuppression.suppress(app, keys, normalized)
-            explicitStatusSuppression = SimklStatusSuppression.load(app)
+            // Batch A4/B1: capture the pressed profile for both the store and
+            // the sync payload.
+            SimklStatusSuppression.suppress(
+                app,
+                keys,
+                normalized,
+                profileId = pinnedProfile
+            )
+            if (activeCwProfileId() == pinnedProfile) {
+                explicitStatusSuppression =
+                    SimklStatusSuppression.load(app, pinnedProfile)
+            }
             dropCwCardAndPersist { card ->
                 upNextDismissalKeys(card).any { it in keys }
             }
+            viewModelScope.launch {
+                if (activeCwProfileId() != pinnedProfile) return@launch
+                runCatchingCancellable {
+                    TvLauncherPublisher.sync(
+                        app,
+                        watchHistoryRepository.getResumeRowsForLauncher()
+                    )
+                }
+            }
             _refreshTrigger.value += 1
-        } else if (normalized == SimklStatusRules.WATCHING) {
-            if (SimklStatusSuppression.clear(app, keys)) {
-                explicitStatusSuppression = SimklStatusSuppression.load(app)
+        } else if (
+            normalized == SimklStatusRules.WATCHING ||
+            normalized == SimklStatusRules.PLANT_TO_WATCH
+        ) {
+            if (SimklStatusSuppression.clear(app, keys, profileId = pinnedProfile)) {
+                if (activeCwProfileId() == pinnedProfile) {
+                    explicitStatusSuppression =
+                        SimklStatusSuppression.load(app, pinnedProfile)
+                }
             }
         }
         viewModelScope.launch {
-            runCatchingCancellable {
+            if (activeCwProfileId() != pinnedProfile) return@launch
+            val landed = runCatchingCancellable {
                 simklRepository.setSimklStatus(
                     mediaType = mediaType,
                     imdbId = imdbId,
@@ -5765,6 +6026,31 @@ Log.d(
                     simklId = simklId,
                     title = item.showTitle ?: item.title,
                     to = normalized
+                )
+            }.getOrDefault(false)
+            // Batch B3: do not let a refused status leave the card vanished
+            // locally. 429/offline are queued and answer true; a hard
+            // not_found/4xx restores the card immediately, clears the
+            // provisional suppression, drops its undo, and paints failure.
+            if (!landed && reason != null) {
+                SimklStatusSuppression.clear(
+                    app,
+                    keys,
+                    profileId = pinnedProfile
+                )
+                if (activeCwProfileId() == pinnedProfile) {
+                    explicitStatusSuppression =
+                        SimklStatusSuppression.load(app, pinnedProfile)
+                }
+                val failedUndo = pendingCwUndo?.takeIf {
+                    it.profileId == pinnedProfile && it.kind == normalized &&
+                        upNextDismissalKeys(it.item).any { key -> key in keys }
+                }
+                if (failedUndo != null) pendingCwUndo = null
+                restoreCwCard(pinnedProfile, item, failedUndo?.cardIndex ?: 0)
+                postCwManagementNotice(
+                    CwManagementNoticeKind.STATUS_CHANGE_FAILED,
+                    item.showTitle ?: item.title
                 )
             }
             _refreshTrigger.value += 1
@@ -5787,6 +6073,30 @@ Log.d(
         val target =
             upNextWatchedTarget(item)
                 ?: return
+        if (!ensureHistoryParentPin("mark") { markContinueWatchingAsWatched(item) }) return
+        val pinnedProfile = activeCwProfileId()
+        val markKeys = upNextDismissalKeys(item)
+        val cardIndex = indexOfCwCard(item)
+        val (priorDismissals, priorRemoved) = captureDismissalUndo(markKeys)
+        val markApp = getApplication<Application>()
+        val priorSuppression = SimklStatusSuppression
+            .loadRecords(markApp, pinnedProfile)
+            .filterKeys { it in markKeys }
+        val undoTemplate = PendingCwUndo(
+            token = ++cwUndoSeq,
+            kind = "mark",
+            profileId = pinnedProfile,
+            item = item,
+            cardIndex = cardIndex,
+            dismissalKeys = priorDismissals,
+            removedDismissalKeys = priorRemoved,
+            suppressionKeys = markKeys,
+            priorSuppression = priorSuppression,
+            watchedTarget = target,
+            touchedSuppression = true
+        )
+        pendingCwUndo = undoTemplate
+        val undoToken = undoTemplate.token
 
         dropCwCardAndPersist { card ->
             card.id == item.id ||
@@ -5796,7 +6106,13 @@ Log.d(
         viewModelScope.launch {
 
             try {
+                if (activeCwProfileId() != pinnedProfile) return@launch
 
+                // Batch B4: keep the pre-press resume rows for undo.
+                val priorRows = runCatchingCancellable {
+                    watchHistoryRepository.getInProgressRowsForParentFlavors(target.parentId)
+                }.getOrDefault(emptyList())
+                updatePendingUndoRows(undoToken, priorRows)
                 // Local guarantee: a mark made while a stale feed snapshot is
                 // in flight must not be re-added by it. Watching the title
                 // again later clears this.
@@ -5805,25 +6121,31 @@ Log.d(
                 // is (see [upNextDismissalKeys]).
                 val dismissedAt =
                     System.currentTimeMillis()
-
-                upNextDismissalKeys(item).forEach { key ->
+                val clearKeys = markKeys
+                clearKeys.forEach { key ->
                     dismissedContinueWatching[key] = dismissedAt
+                    removedDismissals.remove(key)
                 }
 
                 persistDismissedContinueWatching()
 
-                // Mark-watched clears any hold/drop suppression for this title
-                // (spec 2026-12-16, §3).
-                if (SimklStatusSuppression.clear(getApplication(), upNextDismissalKeys(item))) {
-                    explicitStatusSuppression =
-                        SimklStatusSuppression.load(getApplication())
+                // Batch A3: clear hold/drop suppression with the same
+                // namespaced, canonical-type key set (series-flavored
+                // included), never dismissal keys only.
+                if (SimklStatusSuppression.clear(getApplication(), clearKeys, profileId = pinnedProfile)) {
+                    if (activeCwProfileId() == pinnedProfile) {
+                        explicitStatusSuppression =
+                            SimklStatusSuppression.load(getApplication(), pinnedProfile)
+                    }
                 }
 
                 when (target) {
                     is UpNextWatchedTarget.WholeTitle ->
                         watchedStatusRepository.markWatchedLocal(
                             target.parentId,
-                            target.type
+                            target.type,
+                            title = target.title,
+                            posterUrl = target.poster
                         )
 
                     is UpNextWatchedTarget.Episode ->
@@ -5953,39 +6275,151 @@ Log.d(
         }
     }
 
-    private fun loadDismissedContinueWatching(): MutableMap<String, Long> {
+    /**
+     * Batch B4: undo the last destructive Continue Watching press (remove,
+     * hold, drop or mark). Restores the card at its pre-press position, the
+     * dismissal/suppression records it changed, the resume rows it deleted,
+     * reverses a mark, and writes a prior Simkl status back when one landed.
+     * Any failure is painted (never silent).
+     */
+    fun undoLastCwAction() {
+        val pending = pendingCwUndo ?: return
+        pendingCwUndo = null
+        val pinned = pending.profileId
+        val title = pending.item.showTitle ?: pending.item.title
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            try {
+                if (activeCwProfileId() != pinned) return@launch
 
-        val raw =
-            dismissalPrefs.getString(
-                PREFS_DISMISSED_UPNEXT,
-                null
-            )
-                ?: return mutableMapOf()
+                if (pending.dismissalKeys.isNotEmpty()) {
+                    pending.dismissalKeys.forEach { (key, prior) ->
+                        if (prior != null) dismissedContinueWatching[key] = prior
+                        else dismissedContinueWatching.remove(key)
+                    }
+                    pending.removedDismissalKeys.forEach { (key, prior) ->
+                        if (prior != null) removedDismissals[key] = prior
+                        else removedDismissals.remove(key)
+                    }
+                    persistDismissedContinueWatching()
+                }
 
+                if (pending.touchedSuppression && pending.suppressionKeys.isNotEmpty()) {
+                    SimklStatusSuppression.restore(
+                        app,
+                        pending.suppressionKeys,
+                        pending.priorSuppression,
+                        profileId = pinned
+                    )
+                    if (activeCwProfileId() == pinned) {
+                        explicitStatusSuppression =
+                            SimklStatusSuppression.load(app, pinned)
+                    }
+                }
+
+                if (pending.resumeRows.isNotEmpty()) {
+                    watchHistoryRepository.restoreRows(pending.resumeRows)
+                }
+
+                when (val target = pending.watchedTarget) {
+                    is UpNextWatchedTarget.WholeTitle ->
+                        watchedStatusRepository.markUnwatchedLocal(
+                            target.parentId,
+                            target.type
+                        )
+
+                    is UpNextWatchedTarget.Episode ->
+                        watchedStatusRepository.markEpisodesUnwatchedLocal(
+                            id = target.parentId,
+                            type = "series",
+                            season = target.season,
+                            episodes = listOf(target.episode),
+                            showName = target.title,
+                            tmdbId = target.tmdbId
+                        )
+
+                    null -> Unit
+                }
+
+                // Undo after a landed hold/drop writes the prior status back;
+                // if Simkl refuses, the failure is painted, never silent.
+                pending.priorStatus?.let { priorStatus ->
+                    val raw = pending.item.parentId?.trim().orEmpty()
+                    val mediaType =
+                        upNextMediaType(pending.item.parentType).let {
+                            if (it == "movie") "movie" else "series"
+                        }
+                    val imdbId = raw.takeIf { it.startsWith("tt") }
+                    val tmdbId = pending.item.tmdbId?.takeIf { it > 0 }
+                        ?: raw.removePrefix("tmdb:").toIntOrNull()
+                            ?.takeIf { raw.startsWith("tmdb:") && it > 0 }
+                    val simklId = raw.removePrefix("simkl:").toIntOrNull()
+                        ?.takeIf { raw.startsWith("simkl:") && it > 0 }
+                    val landed = runCatchingCancellable {
+                        simklRepository.setSimklStatus(
+                            mediaType = mediaType,
+                            imdbId = imdbId,
+                            tmdbId = tmdbId,
+                            simklId = simklId,
+                            title = pending.item.showTitle ?: pending.item.title,
+                            to = priorStatus
+                        )
+                    }.getOrDefault(false)
+                    if (!landed) {
+                        postCwManagementNotice(
+                            CwManagementNoticeKind.UNDO_TRACKER_FAILED,
+                            title
+                        )
+                    }
+                }
+
+                restoreCwCard(pinned, pending.item, pending.cardIndex)
+                clearWatchedStateCaches()
+                _refreshTrigger.value += 1
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("HOME_UPNEXT", "CW undo failed for '$title'", e)
+                postCwManagementNotice(CwManagementNoticeKind.UNDO_FAILED, title)
+            }
+        }
+    }
+
+    private fun loadDismissedContinueWatching(): MutableMap<String, Long> =
+        loadEpochMap(dismissalPrefs, PREFS_DISMISSED_UPNEXT)
+
+    private fun loadRemovedDismissals(): MutableMap<String, Long> =
+        loadEpochMap(dismissalPrefs, PREFS_DISMISSED_UPNEXT_REMOVED)
+
+    private fun loadEpochMap(
+        prefs: SharedPreferences,
+        prefsKey: String
+    ): MutableMap<String, Long> {
+        val raw = prefs.getString(prefsKey, null) ?: return mutableMapOf()
         return runCatching {
-
-            val json =
-                JSONObject(raw)
-
-            val keys =
-                json.keys()
-
+            val json = JSONObject(raw)
+            val keys = json.keys()
             buildMap {
                 while (keys.hasNext()) {
-                    val key =
-                        keys.next()
-
-                    put(
-                        key,
-                        json.optLong(key)
-                    )
+                    val key = keys.next()
+                    put(key, json.optLong(key))
                 }
-            }
-                .toMutableMap()
+            }.toMutableMap()
+        }.getOrDefault(mutableMapOf())
+    }
+
+    /** Reload both maps after a synced dismissal payload lands mid-session. */
+    private fun reloadDismissalsFromPrefs(): Boolean {
+        val active = loadDismissedContinueWatching()
+        val removed = loadRemovedDismissals()
+        val changed = active != dismissedContinueWatching || removed != removedDismissals
+        if (changed) {
+            dismissedContinueWatching.clear()
+            dismissedContinueWatching.putAll(active)
+            removedDismissals.clear()
+            removedDismissals.putAll(removed)
         }
-            .getOrDefault(
-                mutableMapOf()
-            )
+        return changed
     }
 
     private fun persistDismissedContinueWatching() {
@@ -5999,25 +6433,27 @@ Log.d(
                 json.put(key, dismissedAt)
             }
 
+            val removedJson = JSONObject()
+            removedDismissals.forEach { (key, removedAt) ->
+                removedJson.put(key, removedAt)
+            }
+
             dismissalPrefs
                 .edit()
                 .putString(
                     PREFS_DISMISSED_UPNEXT,
                     json.toString()
                 )
-                .putLong(
-                    DISMISSALS_SYNCED_AT,
-                    System.currentTimeMillis()
+                .putString(
+                    PREFS_DISMISSED_UPNEXT_REMOVED,
+                    removedJson.toString()
                 )
                 .apply()
 
             // Cross-device sync: dismissals follow the user between TVs.
-            // Timestamped like the library blob so an offline dismissal on
-            // one device isn't clobbered by an older cloud row.
+            // Each key carries its own edit stamp in the payload, so a sibling
+            // merges per key rather than replacing this blob.
             val appCtx = getApplication<Application>()
-            // F2 (release blocker spec 2026-12-11): the blob's stamp is THIS
-            // edit, and only a device that dismissed something publishes one -
-            // a fresh install's Sync-now must not resurrect them.
             com.kennyb1201.kbstream.data.sync.SyncEditStamps.markEdited(
                 appCtx,
                 com.kennyb1201.kbstream.data.sync.SyncEditStamps.DISMISSALS
@@ -6413,21 +6849,17 @@ Log.d(
      * sides picked different flavours - which is the field report: stale cards
      * surviving every merge and every cold start.
      *
-     * Bounded on purpose, and only ever an improvement: "tt…" rows are all this
-     * can resolve, a failed lookup answers null (the mark is then built exactly
-     * as it was before this existed), and the resolver's own
-     * memory + table caches make every later merge free. The cap and the small
-     * concurrency window are there so the FIRST merge after an update cannot
-     * spend a minute of /find calls on a library with hundreds of finished
-     * shows: whatever is left over resolves on a later merge, once the earlier
-     * answers are cached.
+     * Batch F5: no silent row cap. Every completed row that needs an id
+     * bridge is resolved in bounded parallel batches; a failed lookup answers
+     * null (the mark is then built exactly as it was before this existed), and
+     * the resolver's own memory + table caches make every later merge free.
      */
     private suspend fun resolveCompletedRowTmdbIds(
         rows: List<CompletedSeriesRow>
     ): Map<String, Int> {
         val wanted = rows
             .mapNotNull { row ->
-                val identifier = upNextIdentifier(row.parentId)
+                val identifier = upNextBareId(row.parentId)
                     ?.takeIf { it.startsWith("tt") }
                     ?: return@mapNotNull null
                 // The same bucket decision completedTitleMark makes: a row
@@ -6445,7 +6877,6 @@ Log.d(
                 identifier to type
             }
             .distinct()
-            .take(COMPLETED_ROW_RESOLUTION_CAP)
 
         if (wanted.isEmpty()) return emptyMap()
 
@@ -6558,6 +6989,11 @@ Log.d(
             )
         }
 
+        // Batch C4: dismissal scope is Continue Watching only. A dismissed show
+        // still paints in Upcoming (new episode scheduling is a different
+        // promise), while suppression above still gates both rails.
+        if (upcoming) return statusSafe
+
         if (
             dismissedContinueWatching.isEmpty() ||
             statusSafe.isEmpty()
@@ -6575,6 +7011,7 @@ Log.d(
 
         var changed =
             false
+        var migrated = false
 
         val filtered =
             statusSafe.filter { item ->
@@ -6586,7 +7023,12 @@ Log.d(
                     continueWatchingDismissalOutcome(
                         dismissalKeys = upNextDismissalKeys(item),
                         dismissals = dismissedContinueWatching,
-                        recencyTimestamp = item.recencyTimestamp
+                        recencyTimestamp = item.recencyTimestamp,
+                        onRearm = { cleared ->
+                            val now = System.currentTimeMillis()
+                            cleared.forEach { key -> removedDismissals[key] = now }
+                        },
+                        onMigrate = { _, _, _ -> migrated = true }
                     )
                 ) {
 
@@ -6608,7 +7050,7 @@ Log.d(
         // Every card the dismissal gate just dropped, named (F5 remainder).
                     noteCwSuppressed(filtered, statusSafe, "dismissed")
 
-        if (changed) {
+        if (changed || migrated) {
 
             persistDismissedContinueWatching()
         }
@@ -8442,7 +8884,7 @@ Log.d(
         // resume card; a next-up twin for them is wasted work.
         val representedIds =
             existing
-                .mapNotNull { item -> upNextIdentifier(item.parentId) }
+                .mapNotNull { item -> upNextBareId(item.parentId) }
                 .toSet()
 
         // The TMDB id of each raw flavor, so the candidate pass can tell that two
@@ -9011,7 +9453,7 @@ Log.d(
         var refetchAttempts = 0
 
         for (group in groups) {
-            val id = upNextIdentifier(group.parentId)
+            val id = upNextBareId(group.parentId)
             if (id != null && id in representedIdentifiers) continue
             // Furthest watched episode with a known position, over the UNION
             // of the merged flavors. Rows without a season/episode cannot
@@ -9862,7 +10304,12 @@ Log.d(
             episode = target.episode,
             episodeStreamId = target.streamId,
             startPositionMs = advanceTimes.startPositionMs,
-            recencyTimestamp = row.completedAt ?: row.updatedAt,
+            // Batch C4: a new episode airing after a dismissal revives the
+            // card, the same recency rule as watch activity.
+            recencyTimestamp = maxOf(
+                row.completedAt ?: row.updatedAt,
+                parseTmdbAirDate(target.airDate) ?: 0L
+            ),
             isSeasonFinale = target.isSeasonFinale,
             isSeriesFinale = target.isSeriesFinale,
             nextEpisodeAir = detail?.nextEpisodeToAir,
@@ -10295,22 +10742,53 @@ Log.d(
         items: List<UpNextItem>
     ): List<UpNextItem> {
         if (items.isEmpty() || tmdbRepository.kidsMaxAge() == null) return items
-        val surviving = tmdbRepository.kidsFilterMetas(
-            items.map { item ->
-                MetaPreview(
-                    id = item.parentId?.takeIf { it.isNotBlank() } ?: item.id,
-                    type = item.parentType?.takeIf { it.isNotBlank() } ?: "movie",
-                    name = item.title,
-                    poster = item.poster,
-                    background = item.backdrop,
-                    logo = item.clearLogo
-                )
+        // Batch A6: a blank type never defaults to a movie certificate lookup.
+        // It resolves from the episode identity; when the type still cannot be
+        // resolved on a kids profile the item fails closed. The verdict map is
+        // keyed by id + canonical type so a movie and a series sharing
+        // tmdb:<n> get independent verdicts.
+        val typed = items.mapNotNull { item ->
+            val rawType = item.parentType?.trim().orEmpty()
+            val resolvedType = when {
+                rawType.isNotBlank() -> upNextCanonicalMediaType(rawType, item.season, item.episode)
+                item.season != null && item.episode != null -> "series"
+                else -> return@mapNotNull null
             }
-        ).mapTo(HashSet()) { it.id.trim() }
+            val rawId = (item.parentId?.takeIf { it.isNotBlank() } ?: item.id).trim()
+            if (rawId.isBlank()) return@mapNotNull null
+            Triple(item, rawId, resolvedType)
+        }
+        val verdicts = HashMap<String, Boolean>()
+        typed.forEach { (item, rawId, resolvedType) ->
+            val key = "${item.parentId?.takeIf { it.isNotBlank() } ?: item.id}\u0000$resolvedType"
+            if (key in verdicts) return@forEach
+            verdicts[key] = tmdbRepository.kidsFilterMetas(
+                listOf(
+                    MetaPreview(
+                        id = rawId,
+                        type = resolvedType,
+                        name = item.title,
+                        poster = item.poster,
+                        background = item.backdrop,
+                        logo = item.clearLogo
+                    )
+                )
+            ).isNotEmpty()
+        }
+        val acceptedIds = HashSet<Pair<String, String>>()
+        typed.forEach { (item, rawId, resolvedType) ->
+            val key = "${item.parentId?.takeIf { it.isNotBlank() } ?: item.id}\u0000$resolvedType"
+            if (verdicts[key] == true) acceptedIds += rawId to resolvedType
+        }
         return items.filter { item ->
-            surviving.contains(
-                (item.parentId?.takeIf { it.isNotBlank() } ?: item.id).trim()
-            )
+            val rawId = (item.parentId?.takeIf { it.isNotBlank() } ?: item.id).trim()
+            val rawType = item.parentType?.trim().orEmpty()
+            val resolvedType = when {
+                rawType.isNotBlank() -> upNextCanonicalMediaType(rawType, item.season, item.episode)
+                item.season != null && item.episode != null -> "series"
+                else -> return@filter false
+            }
+            (rawId to resolvedType) in acceptedIds
         }
     }
 
@@ -10326,6 +10804,7 @@ Log.d(
         if (id.isBlank()) {
             return
         }
+        if (!ensureHistoryParentPin("mark") { markAsWatched(meta) }) return
 
         viewModelScope.launch {
 
@@ -10333,7 +10812,9 @@ Log.d(
 
                 watchedStatusRepository.markWatchedLocal(
                     id,
-                    meta.type
+                    meta.type,
+                    title = meta.name,
+                    posterUrl = meta.poster
                 )
 
                 dropCwCardAndPersist { card ->
@@ -10364,6 +10845,7 @@ Log.d(
         if (id.isBlank()) {
             return
         }
+        if (!ensureHistoryParentPin("unmark") { markUnwatched(meta) }) return
 
         viewModelScope.launch {
 
@@ -10522,6 +11004,14 @@ Log.d(
         }
         runCatching {
             com.kennyb1201.kbstream.data.mdblist.MdbListCompletionQueue
+                .requestDrain(getApplication())
+        }
+
+        // Batch H6: a whole-title mark parked before a tracker connected (or
+        // after a failed push) retries when Home is re-entered - the usual
+        // landing after the Settings connect screen.
+        runCatching {
+            com.kennyb1201.kbstream.data.trackers.PendingTrackerMarksDrain
                 .requestDrain(getApplication())
         }
 
@@ -11514,6 +12004,7 @@ Log.d(
             }
     }
 
+    /** Whole percent (0..100) from a tracker session; typed conversion only. */
     private fun calculateRemainingMinutesFromProgress(
     runtimeMinutes: Int?,
     progress: Float?
@@ -11522,17 +12013,16 @@ Log.d(
         ?.takeIf { it > 0 }
         ?: return null
 
-    val progressPercent =
-        progress
-            ?.coerceIn(0f, 100f)
-            ?: return null
+    val percent = com.kennyb1201.kbstream.data.history.ProgressUnits
+        .percentOf(progress)
+        ?: return null
 
-    if (progressPercent >= 100f) {
-        return null
+    if (percent.value >= com.kennyb1201.kbstream.data.history.ProgressUnits.MAX_PERCENT) {
+        return 0
     }
 
     val remaining =
-        runtime * (1f - (progressPercent / 100f))
+        runtime * (1f - percent.value / com.kennyb1201.kbstream.data.history.ProgressUnits.MAX_PERCENT)
 
     return round(remaining)
         .toInt()
@@ -11742,6 +12232,13 @@ Log.d(
      */
     private suspend fun maybeRevalidateSuppressionMarks() {
 
+        // Batch B2: reconcile local hold/drop suppression with Simkl's actual
+        // status on every CW refresh. An external revive lifts local
+        // suppression; a null/no answer keeps it.
+        if (simklRepository.isConfigured() && simklRepository.hasToken()) {
+            revalidateStatusSuppressionAgainstSimkl()
+        }
+
         // No configured tracker means no source can answer - a no-op, not an
         // unmark (the snapshot may still hold marks from a tracker that has since
         // been disconnected; F2 keeps them). Asked outside the lock: it reads
@@ -11803,6 +12300,47 @@ Log.d(
                         .joinToString(", ") { (season, episode) -> "S${season}E$episode" } +
                     " by [${fresh[parentId]?.sources?.joinToString().orEmpty()}]"
             )
+        }
+    }
+
+    /**
+     * Batch B2: reconcile active hold/drop suppression keys with Simkl's
+     * actual status. Only a positive non-hold/drop answer lifts a key; an
+     * absent/unknown answer leaves it alone so a transient outage cannot
+     * revive a genuinely held title.
+     */
+    private suspend fun revalidateStatusSuppressionAgainstSimkl() {
+        val app = getApplication<Application>()
+        val pid = activeCwProfileId()
+        val records = SimklStatusSuppression.loadRecords(app, pid)
+        if (records.none { (_, record) -> record.isActive }) return
+        val statusByKey = HashMap<String, String?>()
+        records.forEach { (key, record) ->
+            if (!record.isActive) return@forEach
+            val parsed = SuppressionSyncRules.parseParentKey(key) ?: return@forEach
+            val status = runCatchingCancellable {
+                simklRepository.getKnownSimklStatus(
+                    mediaType = parsed.mediaType,
+                    imdbId = parsed.imdbId,
+                    tmdbId = parsed.tmdbId,
+                    simklId = parsed.simklId
+                )
+            }.getOrNull() ?: return@forEach
+            statusByKey[key] = status
+        }
+        val lifted = SuppressionSyncRules.keysLiftedBySimklStatus(
+            records,
+            statusByKey
+        )
+        if (lifted.isEmpty()) return
+        val cleared = SimklStatusSuppression.clear(
+            app,
+            lifted,
+            profileId = pid
+        )
+        if (cleared && activeCwProfileId() == pid) {
+            explicitStatusSuppression = SimklStatusSuppression.load(app, pid)
+            clearWatchedStateCaches()
         }
     }
 
@@ -11920,7 +12458,7 @@ Log.d(
 
     /** The TMDB id a show key names, when the key itself carries one. */
     private fun suppressionTmdbId(parentId: String): Int? {
-        val id = upNextIdentifier(parentId) ?: return null
+        val id = upNextBareId(parentId) ?: return null
         if (id.startsWith("tt")) return null
         return id.toIntOrNull()
     }
@@ -12272,8 +12810,10 @@ Log.d(
         "mdblist" -> MAX_MDBLIST_CAUGHT_UP_UPCOMING_ITEMS
         "trakt" -> MAX_TRAKT_CAUGHT_UP_UPCOMING_ITEMS
         "bingecat" -> MAX_BINGECAT_CAUGHT_UP_UPCOMING_ITEMS
-        "anilist", "kitsu", "mal" ->
-            MAX_ANIME_CAUGHT_UP_CANDIDATES + MAX_ANIME_IN_PROGRESS_CANDIDATES
+        // Batch F1: the in-progress half has no fixed cap, so the anime leg's
+        // publish-side bound is unbounded too (the Upcoming total cap still
+        // paints its `capped` count).
+        "anilist", "kitsu", "mal" -> Int.MAX_VALUE
         else -> Int.MAX_VALUE
     }
 
@@ -12422,10 +12962,20 @@ Log.d(
                 val cards = snapshot.items.map { card ->
                     if (isLocalAdvanceCard(card)) card.copy(advanceProvisional = true) else card
                 }
-                // Snapshot/carried cards obey the same evidence gate before
-                // paint: caught-up or unaired cards expire instead of
-                // persisting until the full revalidation lands.
-                val safeCards = dropJustCompletedTrackerCards(cards)
+                // Batch A1: the seed paints through the full gate order every
+                // other publish path runs (kids ceiling -> ownership -> hold/drop
+                // suppression -> dismissal -> just-completed). A card dismissed
+                // or held on a sibling, above a tightened kids ceiling, or just
+                // completed can never paint on the first frame.
+                val safeCards = applyContinueWatchingDismissals(cards)
+                com.kennyb1201.kbstream.data.reporting.CwHistoryDiagnostics
+                    .recordSeedGate(
+                        served = cards.size,
+                        painted = safeCards.size,
+                        dropped = (cards.size - safeCards.size).coerceAtLeast(0)
+                    )
+                recordCwLegCounts(safeCards)
+                if (activeCwProfileId() != snapshotProfile) return
                 _upNext.value = safeCards
                 upNextTrackerProfileId = snapshotProfile
                 cwSnapshotServedCount = safeCards.size
@@ -12434,7 +12984,7 @@ Log.d(
                 CwLoadTrace.note(
                     cwBuildId,
                     android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs,
-                    "snapshot served=${cards.size} age=${cwSnapshotAgeSec}s revalidate=0ms"
+                    "snapshot served=${cards.size} painted=${safeCards.size} age=${cwSnapshotAgeSec}s revalidate=0ms"
                 )
                 return
             }
@@ -12602,12 +13152,44 @@ Log.d(
         )
     }
 
+    /** Batch I6: counts-only per-leg snapshot for the diagnostics paste. */
+    private fun recordCwLegCounts(items: List<UpNextItem>) {
+        var localCount = 0
+        var simklCount = 0
+        var mdbCount = 0
+        var traktCount = 0
+        var bingecatCount = 0
+        var animeCount = 0
+        items.forEach { card ->
+            when (card.resumeSource) {
+                ResumeSource.LOCAL -> localCount += 1
+                ResumeSource.SIMKL -> simklCount += 1
+                ResumeSource.MDBLIST -> mdbCount += 1
+                ResumeSource.TRAKT -> traktCount += 1
+                ResumeSource.BINGECAT -> bingecatCount += 1
+                ResumeSource.ANILIST, ResumeSource.KITSU, ResumeSource.MAL -> animeCount += 1
+            }
+        }
+        com.kennyb1201.kbstream.data.reporting.CwHistoryDiagnostics.recordLegCounts(
+            mapOf(
+                "total" to items.size,
+                "local" to localCount,
+                "simkl" to simklCount,
+                "mdblist" to mdbCount,
+                "trakt" to traktCount,
+                "bingecat" to bingecatCount,
+                "anime" to animeCount
+            )
+        )
+    }
+
     private fun noteCwPublished(
         items: List<UpNextItem>,
         source: String,
         /** What this publish changes, for the line below. Empty keeps the old text. */
         change: String = ""
     ) {
+        recordCwLegCounts(items)
         val buildId = cwBuildId
         if (buildId == 0L) return
         val withArt = cwCardsWithArt(items)
@@ -12850,6 +13432,7 @@ Log.d(
             android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs,
             "seed profile=${passProfileId ?: "legacy"} " +
                 "match=${upNextTrackerProfileId == passProfileId} " +
+                "local=${seedCards.count { card -> !isLocalAdvanceCard(card) && card.resumeSource == ResumeSource.LOCAL }} " +
                 "simkl=${bySource[ResumeSource.SIMKL] ?: 0} " +
                 "mdblist=${bySource[ResumeSource.MDBLIST] ?: 0} " +
                 "trakt=${bySource[ResumeSource.TRAKT] ?: 0} " +
@@ -12857,6 +13440,7 @@ Log.d(
                 "anilist=${bySource[ResumeSource.ANILIST] ?: 0} " +
                 "kitsu=${bySource[ResumeSource.KITSU] ?: 0} " +
                 "mal=${bySource[ResumeSource.MAL] ?: 0} " +
+                "anime=${(bySource[ResumeSource.ANILIST] ?: 0) + (bySource[ResumeSource.KITSU] ?: 0) + (bySource[ResumeSource.MAL] ?: 0)} " +
                 "nextup=$advance"
         )
     }
@@ -15800,15 +16384,32 @@ Log.d(
                 )
             }
 
-        val progressFraction =
-            (session.progress / 100.0).coerceIn(0.0, 1.0)
+        var progressFraction = com.kennyb1201.kbstream.data.history.ProgressUnits
+            .fractionFromWholePercent(session.progress)
+            ?.value
 
-        val durationMs = runtimeMinutes
-            ?.takeIf { it > 0 }
-            ?.times(60_000L)
-            ?: 0L
-        resolvedStartPositionMs =
-            (durationMs * progressFraction).toLong()
+        // Batch I1: a real local resume row wins over runtime x percent. With
+        // no real row the synthesized position stays display-only and is never
+        // handed to the player as a seek point.
+        val localResume = localRealResumePosition(
+            parentId = navigationId,
+            tmdbId = session.tmdbId ?: 0,
+            isMovie = session.isMovie,
+            season = resolvedSeason,
+            episode = resolvedEpisode
+        )
+        val realPositionMs = localResume?.first?.takeIf { it > 0L }
+        val realDurationMs = localResume?.second?.takeIf { it > 0L }
+        val resumePositionDerived = realPositionMs == null && isExplicitResume
+        resolvedStartPositionMs = when {
+            realPositionMs != null -> realPositionMs
+            else -> 0L
+        }
+        if (realPositionMs != null) {
+            progressFraction = com.kennyb1201.kbstream.data.history.ProgressUnits
+                .fractionFromPosition(realPositionMs, realDurationMs ?: 0L)
+                ?.value
+        }
 
         // The action word follows the badge, so the chip and the line under
         // the title cannot contradict each other ("NEW SEASON" over "Resume -
@@ -15855,26 +16456,24 @@ Log.d(
             // Time-left belongs to a card with something to resume. A session
             // at 0% is not one: its progress would report the episode's whole
             // runtime as "left" beside a NEXT UP chip (see upNextAdvanceTimes).
-            remainingMinutes =
-                if (isExplicitResume) {
+            remainingMinutes = when {
+                realPositionMs != null ->
+                    calculateRemainingMinutes(realPositionMs, realDurationMs ?: 0L)
+                isExplicitResume ->
                     calculateRemainingMinutesFromProgress(
                         runtimeMinutes = runtimeMinutes,
                         progress = session.progress.toFloat()
                     )
-                } else {
-                    null
-                },
-            subtitle = subtitle,
-            progressPercent = if (isExplicitResume) {
-                progressFraction.toFloat()
-            } else {
-                null
+                else -> null
             },
+            subtitle = subtitle,
+            progressPercent = if (isExplicitResume) progressFraction else null,
             parentId = navigationId,
             parentType = if (session.isMovie) "movie" else "series",
             season = if (session.isMovie) null else resolvedSeason,
             episode = if (session.isMovie) null else resolvedEpisode,
             startPositionMs = resolvedStartPositionMs,
+            resumePositionDerived = resumePositionDerived,
             recencyTimestamp = session.updatedAtMs,
             backdrop = backdropUrl,
             isSeasonFinale = targetIsCardEpisode && targetIsSeasonFinale,
@@ -15995,8 +16594,25 @@ Log.d(
             ?.let { "https://image.tmdb.org/t/p/w780$it" }
         val runtimeMinutes = detail?.displayRuntimeMinutes()
 
-        val progressFraction = (session.progressPercent / 100.0).coerceIn(0.0, 1.0)
-        val durationMs = runtimeMinutes?.takeIf { it > 0 }?.times(60_000L) ?: 0L
+        var progressFraction = com.kennyb1201.kbstream.data.history.ProgressUnits
+            .fractionFromWholePercent(session.progressPercent)
+            ?.value
+        val isExplicitResume = session.progressPercent > 0.0
+        val localResume = localRealResumePosition(
+            parentId = navigationId,
+            tmdbId = session.tmdbId ?: detail?.id ?: 0,
+            isMovie = session.isMovie,
+            season = session.season,
+            episode = session.episode
+        )
+        val realPositionMs = localResume?.first?.takeIf { it > 0L }
+        val realDurationMs = localResume?.second?.takeIf { it > 0L }
+        val resumePositionDerived = realPositionMs == null && isExplicitResume
+        if (realPositionMs != null) {
+            progressFraction = com.kennyb1201.kbstream.data.history.ProgressUnits
+                .fractionFromPosition(realPositionMs, realDurationMs ?: 0L)
+                ?.value
+        }
 
         val badge = UpNextBadge.CONTINUE_WATCHING
         val subtitle = if (session.isMovie) {
@@ -16062,17 +16678,22 @@ Log.d(
             episodeTitle = session.episodeTitle,
             tmdbRating = detail?.voteAverage?.takeIf { it > 0.0 },
             runtimeMinutes = runtimeMinutes,
-            remainingMinutes = calculateRemainingMinutesFromProgress(
-                runtimeMinutes = runtimeMinutes,
-                progress = session.progressPercent.toFloat()
-            ),
+            remainingMinutes = if (realPositionMs != null) {
+                calculateRemainingMinutes(realPositionMs, realDurationMs ?: 0L)
+            } else {
+                calculateRemainingMinutesFromProgress(
+                    runtimeMinutes = runtimeMinutes,
+                    progress = session.progressPercent.toFloat()
+                )
+            },
             subtitle = subtitle,
-            progressPercent = progressFraction.toFloat(),
+            progressPercent = if (isExplicitResume) progressFraction else null,
             parentId = navigationId,
             parentType = if (session.isMovie) "movie" else "series",
             season = if (session.isMovie) null else session.season,
             episode = if (session.isMovie) null else session.episode,
-            startPositionMs = (durationMs * progressFraction).toLong(),
+            startPositionMs = realPositionMs ?: 0L,
+            resumePositionDerived = resumePositionDerived,
             recencyTimestamp = parseTimestampMillis(session.pausedAt),
             backdrop = backdropUrl,
             tmdbId = detail?.id ?: session.tmdbId
@@ -16132,7 +16753,8 @@ Log.d(
                             watchedEpisodes = row.episodes,
                             idPrefix = "trakt:next:",
                             resumeSource = ResumeSource.TRAKT,
-                            diagSource = "trakt"
+                            diagSource = "trakt",
+                            trackerRecencyMs = row.lastWatchedAtMs
                         )
                     },
                     onPartial = onPartial
@@ -16543,7 +17165,8 @@ Log.d(
                         idPrefix = "bingecat:next:",
                         resumeSource = ResumeSource.BINGECAT,
                         diagSource = "bingecat",
-                        bingeCatHistory = BingeCatHistoryRead.Read(snapshot)
+                        bingeCatHistory = BingeCatHistoryRead.Read(snapshot),
+                        trackerRecencyMs = show.lastWatchedAtMs
                     )
                 },
                 onPartial = onPartial
@@ -16582,7 +17205,8 @@ Log.d(
         idPrefix: String,
         resumeSource: ResumeSource,
         diagSource: String,
-        bingeCatHistory: BingeCatHistoryRead? = null
+        bingeCatHistory: BingeCatHistoryRead? = null,
+        trackerRecencyMs: Long = 0L
     ): UpNextItem? {
 
         // Where the walk starts from: the furthest episode with a play, exactly
@@ -16740,7 +17364,13 @@ Log.d(
             isSeriesFinale = resolvedTarget.isSeriesFinale,
             nextEpisodeAir = nextAir,
             tmdbId = detail?.id,
-            recencyTimestamp = 0L
+            // Batch C4: tracker-watched-elsewhere recency is non-zero when
+            // the snapshot carries it; a newly aired target episode also
+            // revives a dismissed card.
+            recencyTimestamp = maxOf(
+                trackerRecencyMs,
+                parseTmdbAirDate(resolvedTarget.airDate) ?: 0L
+            )
         )
     }
 
@@ -16910,6 +17540,10 @@ var episodesTotal: Int? = null
 
         // TMDB show id resolved with the detail (Upcoming title fallback).
         var capturedTmdbId: Int? = null
+
+        // Batch C4: the resolved next episode's air date, for dismissal
+        // revival even when the tracker's last-watched time is older.
+        var capturedAirDate: String? = null
 
         // What TMDB said about the SESSION's id - kept, not collapsed into a
         // null, so this builder can tell a dead id (drop the card) from an
@@ -17176,6 +17810,8 @@ episodesTotal =
                     targetIsSeriesFinale =
                         resolvedTarget.isSeriesFinale
 
+                    capturedAirDate = resolvedTarget.airDate
+
                     // Shared with the local and MDBList builders: a resume
                     // wins over news, a recently aired episode is the arrival
                     // it is, and anything older is just what is up next.
@@ -17355,19 +17991,13 @@ episodesTotal =
 
             progressPercent =
                 if (item.source == "playback") {
-
                     item.progress
-                        ?.takeIf {
-                            it > 0f
-                        }
+                        ?.takeIf { it > 0f }
                         ?.let {
-                            (it / 100f)
-                                .coerceIn(
-                                    0f,
-                                    1f
-                                )
+                            com.kennyb1201.kbstream.data.history.ProgressUnits
+                                .fractionFromWholePercent(it)
+                                ?.value
                         }
-
                 } else {
                     null
                 },
@@ -17390,8 +18020,10 @@ episodesTotal =
             episodeStreamId =
                 resolvedStreamId,
 
-            startPositionMs =
-                resolvedStartPositionMs,
+            startPositionMs = resolvedStartPositionMs,
+            resumePositionDerived = resolvedStartPositionMs == 0L &&
+                item.source == "playback" &&
+                (item.progress ?: 0f) > 0f,
 
             isSeasonFinale =
                 targetIsSeasonFinale,
@@ -17403,8 +18035,12 @@ episodesTotal =
 
             tmdbId = capturedTmdbId,
 
-            recencyTimestamp =
+            // Batch C4: a newly aired next episode revives a dismissed card
+            // even when the tracker's last-watched time predates the dismissal.
+            recencyTimestamp = maxOf(
                 recencyTimestamp,
+                parseTmdbAirDate(capturedAirDate) ?: 0L
+            ),
 
             playbackId =
                 item.playbackId
@@ -17423,6 +18059,39 @@ episodesTotal =
      * card fell back to "season 1 episode 1" while the detail screen, which has
      * this same twin list, showed the markers correctly.
      */
+    /**
+     * Batch I1: the device's own in-progress row for a tracker card, when one
+     * exists. Returns position to duration; the caller uses the real position
+     * as the resume seek point instead of runtime x percent.
+     */
+    private suspend fun localRealResumePosition(
+        parentId: String,
+        tmdbId: Int,
+        isMovie: Boolean,
+        season: Int?,
+        episode: Int?
+    ): Pair<Long, Long>? {
+        // Direct flavors only: the tracker session already gave us both names,
+        // so this lookup stays local (no twin-resolution network round trip).
+        val ids = buildList {
+            if (parentId.isNotBlank()) add(parentId)
+            if (tmdbId > 0) add("tmdb:$tmdbId")
+        }.distinct()
+        val rows = if (ids.isEmpty()) emptyList() else runCatchingCancellable {
+            historyDao.getInProgressForParents(ids)
+        }.getOrDefault(emptyList())
+        val match = if (isMovie) {
+            rows.firstOrNull { it.positionMs > 0L }
+        } else {
+            rows.firstOrNull { row ->
+                row.positionMs > 0L &&
+                    row.season == season &&
+                    row.episode == episode
+            }
+        }
+        return match?.let { it.positionMs to it.durationMs }
+    }
+
     private suspend fun localHistoryParentIds(
         parentId: String,
         tmdbId: Int
@@ -23656,6 +24325,8 @@ private suspend fun calculateEpisodesRemaining(
 
         observeCustomCatalogChanges()
 
+        observeDismissalChanges()
+
         viewModelScope.launch {
             com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs
                 .hiddenRevision
@@ -23719,6 +24390,15 @@ private suspend fun calculateEpisodesRemaining(
                         (if (exitWriteAtMs != null) " writeAtMs=$exitWriteAtMs" else "")
                 )
                 if (exitWriteAtMs != null) pendingPlayerExitRefresh = true
+
+                // Batch G5: an unhide from the hidden-titles manager clears
+                // the title's dismissal/suppression on disk; refresh both
+                // in-memory copies so the CW card returns in this session.
+                runCatching {
+                    reloadDismissalsFromPrefs()
+                    explicitStatusSuppression =
+                        SimklStatusSuppression.load(getApplication())
+                }
 
                 // The completion invalidated Simkl's feed, but Home's own
                 // resume refresh may already have re-cached it (see
@@ -24117,9 +24797,7 @@ private suspend fun calculateEpisodesRemaining(
          * hundreds of /find calls inline, before the rail can publish. Rows past
          * the cap keep today's keys exactly.
          */
-        private const val COMPLETED_ROW_RESOLUTION_CAP = 40
-
-        /** Lookups in flight at once, so the capped pass is a second or two. */
+        /** Lookups in flight at once, while every completed row resolves. */
         private const val COMPLETED_ROW_RESOLUTION_PARALLELISM = 4
 
         /**

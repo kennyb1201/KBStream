@@ -47,7 +47,16 @@ class BatchGFinishContractTest {
         assertTrue("launcher read is capped", launcherAnnotation.contains("LIMIT 100"))
         val completedAnnotation = dao.substringBefore("suspend fun getCompletedSeriesRows")
             .substringAfterLast("@Query(")
-        assertTrue("completed-series read is capped", completedAnnotation.contains("LIMIT 500"))
+        assertFalse(
+            "Batch F2: completed-series read is paged, not capped at LIMIT 500",
+            completedAnnotation.contains("LIMIT 500")
+        )
+        assertTrue(
+            "and the wrapper pages the named page size until exhausted",
+            dao.contains("suspend fun getCompletedSeriesRows()") &&
+                dao.contains("getCompletedSeriesRowsPaged(COMPLETED_SERIES_PAGE_SIZE, offset)") &&
+                dao.contains("internal const val COMPLETED_SERIES_PAGE_SIZE")
+        )
 
         val home = read("com/kennyb1201/kbstream/ui/home/HomeViewModel.kt")
         assertFalse(

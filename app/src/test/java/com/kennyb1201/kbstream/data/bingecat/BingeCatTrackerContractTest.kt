@@ -211,8 +211,6 @@ class BingeCatTrackerContractTest {
         val watched =
             squash(source("com/kennyb1201/kbstream/data/watched/WatchedStatusRepository.kt"))
         listOf(
-            "bingecat.pushWatchedMovie(",
-            "bingecat.pushWatchedShow(",
             // The episode leg is ONE batch for the mark (the writes contract's
             // "one action is one batch"), not a call per episode: the mark path
             // hands the whole covered set to pushWatchedEpisodes.
@@ -222,6 +220,14 @@ class BingeCatTrackerContractTest {
         ).forEach { call ->
             assertTrue("the mark/unmark mirror must carry $call", watched.contains(call))
         }
+        val markDrain =
+            squash(source("com/kennyb1201/kbstream/data/trackers/PendingTrackerMarksDrain.kt"))
+        assertTrue(
+            "whole-title marks park and deliver BingeCat movie/show",
+            watched.contains("PendingTrackerMarksDrain.parkAndDeliver(") &&
+                markDrain.contains("repo.pushWatchedMovie(") &&
+                markDrain.contains("repo.pushWatchedShow(")
+        )
 
         val detail = squash(source("com/kennyb1201/kbstream/ui/detail/DetailViewModel.kt"))
         // Episode/season unmark moved to WatchedStatusRepository's one funnel

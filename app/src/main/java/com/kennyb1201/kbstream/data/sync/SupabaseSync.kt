@@ -2213,11 +2213,24 @@ object SupabaseSync {
      * runs, with the id passed in instead of read, so a delete cannot be a
      * different (and wrong) delete path.
      */
-    suspend fun clearWatchStateForProfile(pid: String?) {
+    suspend fun clearWatchStateForProfile(
+        pid: String?,
+        clearResume: Boolean = true,
+        clearCompleted: Boolean = true,
+        clearMarkers: Boolean = true
+    ): Boolean {
         if (!isSignedIn()) {
-            stageSignedOutClear(pid)
-            return
+            if (clearResume && clearCompleted && clearMarkers) {
+                stageSignedOutClear(pid)
+            } else {
+                // Batch D6: a scoped signed-out wipe stages only its own set,
+                // never every local row.
+                stageSignedOutClearScoped(pid, clearResume, clearCompleted, clearMarkers)
+            }
+            if (clearMarkers) stageSignedOutWatchedOverridesClear(context = appContextRef?.get(), profileId = pid)
+            return true
         }
+        val clearPartialMarkers = clearResume && !clearMarkers
 
         // The wipe is a WRITE now, not a cloud DELETE. A real delete is
         // invisible to a sibling that still holds the row - a pull only iterates
@@ -2228,83 +2241,115 @@ object SupabaseSync {
         // through the durable outbox - the same "a delete is a newer write"
         // mechanism single-row deletes use (see [HistoryTombstoneRules]), so
         // every merge path on every device deletes the row too.
-        withContext(Dispatchers.IO) {
+        //
+        // Batch D4: enumeration failure ABORTS before any tombstone is queued or
+        // any local row is deleted. Proceeding with an empty tombstone set used
+        // to let surviving cloud/sibling rows resurrect on the next pull.
+        val completed = withContext(Dispatchers.IO) {
             val c = client
+            if (c == null) {
+                Log.w(TAG, "clearWatchState: client not ready, aborting")
+                return@withContext false
+            }
             val now = System.currentTimeMillis()
 
-            // What replaces each cloud row, read before anything is written:
-            // the queued writes for this profile and the tombstones that
-            // supersede them have to reach the durable table together (see the
-            // pair of writes below).
-            val tombstones = if (c == null) {
-                emptyList()
-            } else {
+            val historyRows = if (clearResume || clearCompleted) {
                 runCatching {
                     pullRows(TABLE_HISTORY, "item_id", scope = SyncPullScopes.forProfile(pid))
-                        .mapNotNull { row -> row.itemId }
-                        .filter { storedKeyMatchesProfile(it, pid) }
-                        .map { storedId ->
-                            OutboxItem(
-                                TABLE_HISTORY,
-                                "item_id",
-                                storedId,
-                                HistoryTombstoneRules.tombstone(unscopedKey(storedId), now)
-                            )
-                        }
-                }.onFailure { e ->
+                }.getOrElse { e ->
                     Log.w(TAG, "clearWatchState history failed: ${Redaction.text(e.message)}")
                     (e as? Exception)?.let { recordSyncError("Clear", it) }
-                }.getOrDefault(emptyList())
-            }
-
-            val clearedMarkers = if (c == null) {
-                emptyList()
+                    return@withContext false
+                }
             } else {
+                emptyList()
+            }
+            val watchedRows = if (clearMarkers || clearPartialMarkers) {
                 runCatching {
                     pullRows(TABLE_WATCHED, "item_key", scope = SyncPullScopes.forProfile(pid))
-                        .mapNotNull { row ->
-                            val storedKey = row.itemKey ?: return@mapNotNull null
-                            if (!storedKeyMatchesProfile(storedKey, pid)) return@mapNotNull null
-                            val remote = row.payload
-                            // A cleared watched row is a NEGATIVE marker with a
-                            // fresh stamp, not a delete: the watched table has
-                            // no tombstone field, so retracting a marker is how
-                            // it syncs (see [WatchedMarkerRules]).
-                            OutboxItem(
-                                TABLE_WATCHED,
-                                "item_key",
-                                storedKey,
-                                WatchedMarkerRules.payload(
-                                    key = remote.str("key") ?: unscopedKey(storedKey),
-                                    imdbId = remote.str("imdbId") ?: "",
-                                    mediaType = remote.str("mediaType") ?: "",
-                                    isWatched = false,
-                                    isPartiallyWatched = false,
-                                    updatedAt = now
-                                )
-                            )
-                        }
-                }.onFailure { e ->
+                }.getOrElse { e ->
                     Log.w(TAG, "clearWatchState watched failed: ${Redaction.text(e.message)}")
                     (e as? Exception)?.let { recordSyncError("Clear", it) }
-                }.getOrDefault(emptyList())
+                    return@withContext false
+                }
+            } else {
+                emptyList()
             }
 
-            // ONE awaited write per table, and both run even when the
-            // enumeration above failed: dropping the queued writes is not
-            // optional, or one of them flushes after the wipe and puts the row
-            // straight back (see [OutboxStore.replaceNow]).
-            val historyDurable =
+            val tombstones = historyRows.mapNotNull { row ->
+                val storedId = row.itemId ?: return@mapNotNull null
+                if (!storedKeyMatchesProfile(storedId, pid)) return@mapNotNull null
+                val remote = row.payload
+                val isCompleted = remote.bool("isCompleted")
+                val position = remote.lng("positionMs") ?: 0L
+                val inProgress = !isCompleted && position > 0L
+                val selected = when {
+                    isCompleted -> clearCompleted
+                    inProgress -> clearResume
+                    else -> false
+                }
+                if (!selected) return@mapNotNull null
+                OutboxItem(
+                    TABLE_HISTORY,
+                    "item_id",
+                    storedId,
+                    HistoryTombstoneRules.tombstone(unscopedKey(storedId), now)
+                )
+            }
+
+            val clearedMarkers = watchedRows.mapNotNull { row ->
+                val storedKey = row.itemKey ?: return@mapNotNull null
+                if (!storedKeyMatchesProfile(storedKey, pid)) return@mapNotNull null
+                val remote = row.payload
+                val markers = WatchedMarkerRules.read(remote)
+                val selected = if (clearMarkers) {
+                    WatchedMarkerRules.shouldPublish(markers.isWatched, markers.isPartiallyWatched)
+                } else {
+                    !markers.isWatched && markers.isPartiallyWatched
+                }
+                if (!selected) return@mapNotNull null
+                // A cleared watched row is a NEGATIVE marker with a
+                // fresh stamp, not a delete: the watched table has
+                // no tombstone field, so retracting a marker is how
+                // it syncs (see [WatchedMarkerRules]).
+                OutboxItem(
+                    TABLE_WATCHED,
+                    "item_key",
+                    storedKey,
+                    WatchedMarkerRules.payload(
+                        key = remote.str("key") ?: unscopedKey(storedKey),
+                        imdbId = remote.str("imdbId") ?: "",
+                        mediaType = remote.str("mediaType") ?: "",
+                        isWatched = false,
+                        isPartiallyWatched = false,
+                        updatedAt = now
+                    )
+                )
+            }
+
+            // ONE awaited write per table: dropping queued writes for this
+            // scope is not optional, or one of them flushes after the wipe.
+            // Batch D1: a table outside the chosen scope is left alone rather
+            // than having its queued writes dropped.
+            val historyDurable = if (clearResume || clearCompleted) {
                 outbox.replaceProfileScoped(TABLE_HISTORY, "item_id", pid, tombstones)
-            val watchedDurable =
+            } else {
+                true
+            }
+            val watchedDurable = if (clearMarkers || clearPartialMarkers) {
                 outbox.replaceProfileScoped(TABLE_WATCHED, "item_key", pid, clearedMarkers)
+            } else {
+                true
+            }
             if (!historyDurable || !watchedDurable) {
                 Log.w(TAG, "clearWatchState: tombstones queued for profile=$pid, not yet durable")
             }
             Log.i(TAG, "clearWatchState: queued tombstones for profile=$pid")
+            true
         }
 
-        scheduleFlush()
+        if (completed) scheduleFlush()
+        return completed
     }
 
     /**
@@ -3851,6 +3896,16 @@ object SupabaseSync {
             } else {
                 db.watchedStatusDao().getByKeys(keysForActiveProfile).associateBy { it.key }
             }
+            // Batch D4: a queued clear/negative marker newer than the cloud row
+            // must win before the flush lands; otherwise an eye-clear's own
+            // pull re-downloads the cloud-only positive row it just tombstoned.
+            val pendingWatched = outbox.snapshot()
+                .filter {
+                    it.table == TABLE_WATCHED &&
+                        it.keyColumn == "item_key" &&
+                        SyncKeys.matchesProfile(it.key, pid)
+                }
+                .associateBy { unscopedKey(it.key) }
             val pendingUpdates = mutableListOf<WatchedStatusEntity>()
             var applied = 0
             for (row in rows) {
@@ -3860,6 +3915,14 @@ object SupabaseSync {
                 val storedKey = row.itemKey ?: continue
                 if (!storedKeyMatchesProfile(storedKey, pid)) continue
                 val key = unscopedKey(storedKey)
+
+                val pending = pendingWatched[key]
+                if (pending != null) {
+                    val pendingUpdated = pending.payload.lng("updatedAt")
+                        ?: pending.enqueuedAtMs
+                    val remoteUpdated = remote.lng("updatedAt") ?: 0L
+                    if (pendingUpdated >= remoteUpdated) continue
+                }
 
                 val localUpdated = localByKey[key]?.updatedAt ?: 0L
 
@@ -4465,6 +4528,11 @@ object SupabaseSync {
             // Simkl-session / IPTV-config / taste failure shape one more time.
             if (key == PrefsPayloadBuilder.KEY_HIDDEN_TITLES &&
                 !PrefsPayloadBuilder.hasHiddenTitlesToPublish(context)
+            ) {
+                return@forEach
+            }
+            if (key == PrefsPayloadBuilder.KEY_STATUS_SUPPRESSION &&
+                !PrefsPayloadBuilder.hasStatusSuppressionToPublish(context)
             ) {
                 return@forEach
             }
@@ -5710,7 +5778,7 @@ object SupabaseSync {
                 if (local != null &&
                     HistoryTombstoneRules.tombstoneWins(deletedAt, local.updatedAt)
                 ) {
-                    db.watchHistoryDao().deleteById(id)
+                    db.watchHistoryDao().deleteAnyById(id)
                     if (live) WatchedStatusRepository.invalidateAllCaches()
                 }
                 // A tombstone is a REMOVAL event for ownership too: the profile
@@ -5745,7 +5813,7 @@ object SupabaseSync {
                     pendingDeletedAt != null &&
                     HistoryTombstoneRules.tombstoneWins(pendingDeletedAt, local.updatedAt)
                 ) {
-                    db.watchHistoryDao().deleteById(id)
+                    db.watchHistoryDao().deleteAnyById(id)
                     if (live) WatchedStatusRepository.invalidateAllCaches()
                 }
                 return@withOwningProfileDb
@@ -6712,6 +6780,138 @@ object SupabaseSync {
             TAG,
             "staged signed-out clear for $accountId " +
                 "($historyCount history, $markersCount watched)"
+        )
+    }
+
+    /**
+     * Batch D6: the scoped signed-out staging twin of [stageSignedOutClear].
+     * Only the chosen set is filed under the last account: resume rows,
+     * completed rows, and/or markers.
+     */
+    private suspend fun stageSignedOutClearScoped(
+        profileId: String?,
+        clearResume: Boolean,
+        clearCompleted: Boolean,
+        clearMarkers: Boolean
+    ) {
+        val context = appContextRef?.get() ?: return
+        val accountId = SyncDeferredDeletes.lastAccountId(context) ?: return
+        val now = System.currentTimeMillis()
+        val db = WatchHistoryDatabase.getInstanceScoped(context, profileId)
+        val clearPartialMarkers = clearResume && !clearMarkers
+
+        var historyCount = 0
+        var markersCount = 0
+        if (clearResume || clearCompleted) {
+            runCatchingCancellable {
+                val dao = db.watchHistoryDao()
+                var offset = 0
+                while (true) {
+                    val page = dao.getAllRowsPaged(
+                        com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE,
+                        offset
+                    )
+                    page.forEach { row ->
+                        val selected = when {
+                            row.isCompleted -> clearCompleted
+                            row.positionMs > 0L -> clearResume
+                            else -> false
+                        }
+                        if (!selected) return@forEach
+                        historyCount++
+                        SyncDeferredDeletes.stage(
+                            context,
+                            SyncDeferredDeletes.Staged(
+                                accountId = accountId,
+                                table = TABLE_HISTORY,
+                                keyColumn = "item_id",
+                                key = scopedKey(row.id, profileId),
+                                payloadJson = HistoryTombstoneRules.tombstone(row.id, now).toString(),
+                                enqueuedAtMs = now
+                            )
+                        )
+                    }
+                    if (page.size < com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE) break
+                    offset += com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE
+                }
+            }
+        }
+
+        if (clearMarkers || clearPartialMarkers) {
+            runCatchingCancellable {
+                val dao = db.watchedStatusDao()
+                var offset = 0
+                while (true) {
+                    val page = dao.getAllPaged(
+                        com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE,
+                        offset
+                    )
+                    page.filter { row ->
+                        if (clearMarkers) {
+                            WatchedMarkerRules.shouldPublish(
+                                row.isWatched,
+                                row.isPartiallyWatched
+                            )
+                        } else {
+                            !row.isWatched && row.isPartiallyWatched
+                        }
+                    }.forEach { row ->
+                        markersCount++
+                        SyncDeferredDeletes.stage(
+                            context,
+                            SyncDeferredDeletes.Staged(
+                                accountId = accountId,
+                                table = TABLE_WATCHED,
+                                keyColumn = "item_key",
+                                key = scopedKey(row.key, profileId),
+                                payloadJson = WatchedMarkerRules.payload(
+                                    key = row.key,
+                                    imdbId = row.imdbId,
+                                    mediaType = row.mediaType,
+                                    isWatched = false,
+                                    isPartiallyWatched = false,
+                                    updatedAt = now
+                                ).toString(),
+                                enqueuedAtMs = now
+                            )
+                        )
+                    }
+                    if (page.size < com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE) break
+                    offset += com.kennyb1201.kbstream.data.db.DB_PAGE_SIZE
+                }
+            }
+        }
+        Log.i(
+            TAG,
+            "staged scoped signed-out clear for $accountId " +
+                "(history=$historyCount watched=$markersCount)"
+        )
+    }
+
+    /**
+     * Batch D2/D6: a signed-out markers/everything clear also stages the
+     * manual-override prefs tombstone so the next sign-in cannot restore the
+     * pre-clear override blob.
+     */
+    internal fun stageSignedOutWatchedOverridesClear(
+        context: Context?,
+        profileId: String?
+    ) {
+        val appContext = context?.applicationContext ?: return
+        val pid = profileId?.trim()?.takeIf { it.isNotBlank() } ?: return
+        val accountId = SyncDeferredDeletes.lastAccountId(appContext) ?: return
+        val key = PrefsPayloadBuilder.KEY_WATCHED_OVERRIDES
+        val now = System.currentTimeMillis()
+        SyncDeferredDeletes.stage(
+            appContext,
+            SyncDeferredDeletes.Staged(
+                accountId = accountId,
+                table = TABLE_PREFS,
+                keyColumn = "pref_key",
+                key = scopedKey(key, pid),
+                payloadJson = PrefsRowTombstones.payloadFor(key, now).toString(),
+                enqueuedAtMs = now
+            )
         )
     }
 

@@ -1036,9 +1036,20 @@ object AppUpdater {
             handle.finished.complete(null)
             if (t is CancellationException) throw t
             Log.w(TAG, "background update download failed: ${t.message}")
-            com.kennyb1201.kbstream.data.reporting.CrashReporter.recordNonFatal(
-                t, mapOf("source" to "app_updater_background_download")
-            )
+            // A timed-out or aborted download is a routine network outcome, not
+            // a defect: keep it in the diagnostics ring without filing a new
+            // Sentry issue (ANDROID-1Y / ANDROID-2H). Unexpected failures still
+            // report as non-fatals.
+            if (t is java.io.IOException) {
+                com.kennyb1201.kbstream.data.reporting.CrashReporter.recordEvent(
+                    "app_updater_background_download_failed",
+                    t.message ?: t.javaClass.simpleName
+                )
+            } else {
+                com.kennyb1201.kbstream.data.reporting.CrashReporter.recordNonFatal(
+                    t, mapOf("source" to "app_updater_background_download")
+                )
+            }
             return false
         }
         if (backgroundDownload === handle) backgroundDownload = null

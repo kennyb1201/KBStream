@@ -674,7 +674,7 @@ class HomeScreenMobileContractTest {
             "\"Play from Beginning\" must start at 0 rather than resume",
             mobile.contains("val fromStart = mode == UpNextOpen.FROM_BEGINNING") &&
                 mobile.contains(
-                    "resumePositionMs = if (fromStart) 0L else item.startPositionMs"
+                    "resumePositionMs = if (fromStart || item.resumePositionDerived) 0L else item.startPositionMs"
                 )
         )
         assertFalse(

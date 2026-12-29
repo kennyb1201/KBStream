@@ -708,6 +708,8 @@ object PrefsPayloadBuilder {
      */
     const val KEY_LIBRARY_LISTS = "library_lists"
     const val KEY_DISMISSALS = "dismissals"
+    /** Batch B1: per-key hold/drop suppression with tombstones. */
+    const val KEY_STATUS_SUPPRESSION = "status_suppression"
     /**
      * The profile's own thumbs and 1-10 ratings (see [TasteSignals]). Its own
      * payload key rather than a row in the display-prefs blob: those are
@@ -794,6 +796,7 @@ object PrefsPayloadBuilder {
         // erase the account's lists for every sibling.
         KEY_LIBRARY_LISTS to buildLibraryLists(context),
         KEY_DISMISSALS to buildDismissals(context),
+        KEY_STATUS_SUPPRESSION to buildStatusSuppression(context),
         // Skipped when this profile has no signals at all (see
         // SupabaseSync.pushPrefsBlobs): a device that never thumbed anything
         // must not publish an empty set over an account that has some.
@@ -1971,14 +1974,64 @@ object PrefsPayloadBuilder {
         buildJsonObject {
             // Last local dismissal (spec 2026-12-11, F2), not build time: an
             // offline dismissal must keep its own, older-than-build stamp so a
-            // sibling's Sync-now cannot resurrect it.
+            // sibling's Sync-now cannot resurrect it. Batch C1/C2: every key also
+            // carries its own edit stamp in `dismissal_records`; the legacy JSON
+            // fields stay for older clients but no longer decide the merge.
             put("updatedAt", SyncEditStamps.publishStamp(context, SyncEditStamps.DISMISSALS))
             val prefs = scopedPrefs(context, "continue_watching_dismissals")
-            put(
-                "dismissals_json",
-                prefs.getString("continue_watching_dismissals", null) ?: ""
+            val activeRaw = prefs.getString("continue_watching_dismissals", null) ?: ""
+            val removedRaw = prefs.getString("continue_watching_dismissals_removed", null) ?: ""
+            put("dismissals_json", activeRaw)
+            put("removed_json", removedRaw)
+            val active = PrefsPayloadApplier.parseEpochJson(activeRaw)
+            val removed = TombstoneHorizon.prune(
+                PrefsPayloadApplier.parseEpochJson(removedRaw),
+                stampOf = { it },
+                nowMs = System.currentTimeMillis()
             )
+            putJsonObject("dismissal_records") {
+                active.forEach { (key, at) ->
+                    putJsonObject(key) {
+                        put("dismissedAt", at)
+                        put("removedAt", 0L)
+                    }
+                }
+                removed.forEach { (key, at) ->
+                    putJsonObject(key) {
+                        put("dismissedAt", 0L)
+                        put("removedAt", at)
+                    }
+                }
+            }
         }
+
+    /** Batch B1: hold/drop suppression records for this profile. */
+    fun buildStatusSuppression(
+        context: Context,
+        profileId: String? = null,
+        updatedAt: Long = System.currentTimeMillis()
+    ): JsonObject =
+        buildJsonObject {
+            put("updatedAt", updatedAt)
+            putJsonObject("records") {
+                com.kennyb1201.kbstream.data.simkl.SimklStatusSuppression
+                    .loadRecords(context, profileId)
+                    .forEach { (key, record) ->
+                        putJsonObject(key) {
+                            put("status", record.status.orEmpty())
+                            put("stamp", record.stamp)
+                            put("removed", record.removed)
+                        }
+                    }
+            }
+        }
+
+    fun hasStatusSuppressionToPublish(
+        context: Context,
+        profileId: String? = null
+    ): Boolean =
+        com.kennyb1201.kbstream.data.simkl.SimklStatusSuppression
+            .loadRecords(context, profileId).isNotEmpty()
 
     /**
      * True when this profile has any signal at all: the guard the push path
@@ -2143,6 +2196,11 @@ object PrefsPayloadBuilder {
         ) {
             keys += KEY_HIDDEN_TITLES
         }
+        if (com.kennyb1201.kbstream.data.simkl.SimklStatusSuppression
+                .loadRecords(context, profileId).isNotEmpty()
+        ) {
+            keys += KEY_STATUS_SUPPRESSION
+        }
         // Same rule for the picker's dismissals: a profile that never said
         // "not tonight" must not publish an empty blob over a sibling's week.
         if (com.kennyb1201.kbstream.data.library.PickerNotTonight
@@ -2192,6 +2250,9 @@ object PrefsPayloadBuilder {
         KEY_LIBRARY to listOf("kbstream_library"),
         KEY_LIBRARY_LISTS to listOf("kbstream_library"),
         KEY_DISMISSALS to listOf("continue_watching_dismissals"),
+        KEY_STATUS_SUPPRESSION to listOf(
+            com.kennyb1201.kbstream.data.simkl.SimklStatusSuppression.PREFS_BASE
+        ),
         KEY_BINGECAT_PROFILE_MAP to listOf(BINGECAT_MAP_SYNC_STORE)
     )
 
@@ -2693,7 +2754,9 @@ object PrefsPayloadApplier {
             PrefsPayloadBuilder.KEY_LIBRARY -> applyLibrary(context, payload, profileId)
             PrefsPayloadBuilder.KEY_LIBRARY_LISTS ->
                 applyLibraryLists(context, payload, profileId, live)
-            PrefsPayloadBuilder.KEY_DISMISSALS -> applyDismissals(context, payload, profileId)
+            PrefsPayloadBuilder.KEY_DISMISSALS -> applyDismissals(context, payload, profileId, live)
+            PrefsPayloadBuilder.KEY_STATUS_SUPPRESSION ->
+                applyStatusSuppression(context, payload, profileId, live)
             PrefsPayloadBuilder.KEY_TASTE_SIGNALS ->
                 applyTasteSignals(context, payload, profileId)
             PrefsPayloadBuilder.KEY_HIDDEN_TITLES ->
@@ -3193,20 +3256,117 @@ object PrefsPayloadApplier {
         }
     }
 
-    private fun applyDismissals(context: Context, payload: JsonObject, profileId: String?) {
-        val remoteUpdated = payloadUpdatedAt(payload)
+    internal fun parseEpochJson(raw: String?): Map<String, Long> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return runCatching {
+            val json = org.json.JSONObject(raw)
+            buildMap {
+                val keys = json.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val at = json.optLong(key, 0L)
+                    if (key.isNotBlank() && at > 0L) put(key, at)
+                }
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun encodeEpochJson(map: Map<String, Long>): String {
+        val json = org.json.JSONObject()
+        map.forEach { (key, at) -> json.put(key, at) }
+        return json.toString()
+    }
+
+    private fun applyDismissals(
+        context: Context,
+        payload: JsonObject,
+        profileId: String?,
+        live: Boolean = false
+    ) {
         val prefs = profilePrefs(context, "continue_watching_dismissals", profileId)
-        if (remoteUpdated != null &&
-            remoteUpdated < prefs.getLong("dismissals_synced_at", 0L)
-        ) return
+        val remoteUpdated = payloadUpdatedAt(payload)
+        val localActive = parseEpochJson(prefs.getString("continue_watching_dismissals", null))
+        val localRemoved = parseEpochJson(prefs.getString("continue_watching_dismissals_removed", null))
+        val now = System.currentTimeMillis()
+        val localRecords = LinkedHashMap<String, DismissalRecord>()
+        localActive.forEach { (key, at) -> localRecords[key] = DismissalRecord(dismissedAt = at) }
+        localRemoved.forEach { (key, at) ->
+            val existing = localRecords[key]
+            localRecords[key] = if (existing == null) {
+                DismissalRecord(removedAt = at)
+            } else {
+                existing.copy(removedAt = at)
+            }
+        }
 
-        val json = (payload["dismissals_json"] as? kotlinx.serialization.json.JsonPrimitive)?.content
-            ?.takeIf { it.isNotBlank() } ?: return
+        val remoteRecords = LinkedHashMap<String, DismissalRecord>()
+        (payload["dismissal_records"] as? JsonObject)?.forEach { (key, value) ->
+            val obj = value as? JsonObject ?: return@forEach
+            val dismissed = (obj["dismissedAt"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L
+            val removed = (obj["removedAt"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L
+            if (key.isNotBlank() && (dismissed > 0L || removed > 0L)) {
+                remoteRecords[key] = DismissalRecord(dismissed, removed)
+            }
+        }
+        if (remoteRecords.isEmpty()) {
+            // Legacy payload from an older build: the whole blob carries one
+            // payload stamp, so each key inherits that stamp on arrival.
+            val fallbackStamp = remoteUpdated ?: now
+            parseEpochJson(
+                (payload["dismissals_json"] as? JsonPrimitive)?.content
+            ).forEach { (key, at) ->
+                remoteRecords[key] = DismissalRecord(dismissedAt = at.takeIf { it > 0L } ?: fallbackStamp)
+            }
+            parseEpochJson(
+                (payload["removed_json"] as? JsonPrimitive)?.content
+            ).forEach { (key, at) ->
+                val existing = remoteRecords[key]
+                remoteRecords[key] = existing?.copy(removedAt = at) ?: DismissalRecord(removedAt = at)
+            }
+        }
+        if (remoteRecords.isEmpty()) return
 
+        val merged = DismissalSyncRules.merge(localRecords, remoteRecords, nowMs = now)
+        val active = DismissalSyncRules.activeMap(merged)
+        val removed = DismissalSyncRules.removedMap(merged)
+        val activeJson = encodeEpochJson(active)
+        val removedJson = encodeEpochJson(removed)
+        val changed = active != localActive || removed != localRemoved
+        // Batch C2: no payload-arrival stamp is written; each key's own
+        // dismissedAt/removedAt is the only edit recency.
         prefs.edit()
-            .putString("continue_watching_dismissals", json)
-            .putLong("dismissals_synced_at", remoteUpdated ?: System.currentTimeMillis())
+            .putString("continue_watching_dismissals", activeJson)
+            .putString("continue_watching_dismissals_removed", removedJson)
             .apply()
+        // Batch C3: a changed dismissal payload repaints CW in the same
+        // session through the shared prefs revision.
+        if (changed && live) _revision.value += 1
+    }
+
+    private fun applyStatusSuppression(
+        context: Context,
+        payload: JsonObject,
+        profileId: String?,
+        live: Boolean = false
+    ) {
+        val records = LinkedHashMap<String, com.kennyb1201.kbstream.data.simkl.SuppressionRecord>()
+        (payload["records"] as? JsonObject)?.forEach { (key, value) ->
+            val obj = value as? JsonObject ?: return@forEach
+            val status = (obj["status"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+            val stamp = (obj["stamp"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L
+            val removed = (obj["removed"] as? JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: false
+            if (key.isNotBlank() && stamp > 0L) {
+                records[key] = com.kennyb1201.kbstream.data.simkl.SuppressionRecord(
+                    status = status,
+                    stamp = stamp,
+                    removed = removed
+                )
+            }
+        }
+        if (records.isEmpty()) return
+        val changed = com.kennyb1201.kbstream.data.simkl.SimklStatusSuppression
+            .mergeFromSync(context, records, profileId)
+        if (changed > 0 && live) _revision.value += 1
     }
 
     private fun applyHomeOrder(context: Context, payload: JsonObject, profileId: String?) {

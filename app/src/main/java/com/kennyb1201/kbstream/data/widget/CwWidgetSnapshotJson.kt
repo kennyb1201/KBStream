@@ -31,6 +31,7 @@ internal object CwWidgetSnapshotJson {
                     .put("e", row.episode ?: -1)
                     .put("p", row.posterUrl ?: "")
                     .put("pos", row.positionMs)
+                    .put("derived", row.resumePositionDerived)
                     .put("frac", row.progressPercent?.toDouble() ?: -1.0)
                     .put("left", row.remainingMinutes ?: -1)
                     .put("dur", row.durationMs)
@@ -76,6 +77,7 @@ internal object CwWidgetSnapshotJson {
                     episode = node.optInt("e", -1).takeIf { it > 0 },
                     posterUrl = node.optString("p").trim().takeIf { it.isNotEmpty() },
                     positionMs = node.optLong("pos", 0L).coerceAtLeast(0L),
+                    resumePositionDerived = node.optBoolean("derived", false),
                     progressPercent = node.optDouble("frac", -1.0)
                         .takeIf { !it.isNaN() && it >= 0.0 }
                         ?.toFloat(),

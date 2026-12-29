@@ -73,20 +73,7 @@ internal fun parseEpisodeKey(
 internal fun progressFromHistory(
     positionMs: Long,
     durationMs: Long
-): Float? {
-
-    if (
-        positionMs <= 0L ||
-        durationMs <= 0L
-    ) {
-        return null
-    }
-
-    return (
-        positionMs.toFloat() /
-            durationMs.toFloat()
-        ).coerceIn(
-            0.005f,
-            0.99f
-        )
-}
+): Float? =
+    com.kennyb1201.kbstream.data.history.ProgressUnits
+        .fractionFromPosition(positionMs, durationMs)
+        ?.value

@@ -53,6 +53,14 @@ data class CompletedStamp(
     val maxCompletedAt: Long?
 )
 
+/**
+ * Batch F2: page size for the completed-series read. This is a publish-side
+ * paging size, not a cap: [WatchHistoryDao.getCompletedSeriesRows] keeps
+ * reading pages until the table is exhausted so one binge cannot push older
+ * shows out of next-up or just-completed evidence.
+ */
+internal const val COMPLETED_SERIES_PAGE_SIZE = 200
+
 @Dao
 interface WatchHistoryDao {
     @Upsert
@@ -158,6 +166,20 @@ interface WatchHistoryDao {
 
     @Query("SELECT * FROM watch_history WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): WatchHistoryEntity?
+
+    /** Batch H2/H3: every row for one title's id flavors, for undo snapshots. */
+    @Query("SELECT * FROM watch_history WHERE parentId IN (:parentIds)")
+    suspend fun getAllForParents(parentIds: List<String>): List<WatchHistoryEntity>
+
+    /** Batch H: chronological, paged history read for the History screen. */
+    @Query(
+        """
+        SELECT * FROM watch_history
+        ORDER BY COALESCE(completedAt, updatedAt) DESC, updatedAt DESC, id ASC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun getHistoryPaged(limit: Int, offset: Int): List<WatchHistoryEntity>
 
     /**
      * Batch variant of [getById] for sync merges: one query for the whole
@@ -380,6 +402,7 @@ interface WatchHistoryDao {
      * Live channels and movies are excluded: neither is something to continue
      * episode by episode.
      */
+    /** Batch F2: one page of the completed-series projection (publish-side paging). */
     @Query(
         """
         SELECT id, parentId, type, name, season, episode, completedAt, updatedAt,
@@ -389,11 +412,33 @@ interface WatchHistoryDao {
         FROM watch_history
         WHERE isCompleted = 1
           AND lower(type) NOT IN ('movie', 'channel')
-        ORDER BY completedAt DESC, updatedAt DESC
-        LIMIT 500
+        ORDER BY completedAt DESC, updatedAt DESC, id ASC
+        LIMIT :limit OFFSET :offset
         """
     )
-    suspend fun getCompletedSeriesRows(): List<CompletedSeriesRow>
+    suspend fun getCompletedSeriesRowsPaged(limit: Int, offset: Int): List<CompletedSeriesRow>
+
+    /**
+     * Series rows that carry at least one COMPLETED episode, newest completion
+     * first. Backs Home's local "next up" cards and the just-completed gate.
+     *
+     * Batch F2: bounded reads page through [getCompletedSeriesRowsPaged] to the
+     * end of the table instead of stopping at a fixed row budget, so one binge
+     * cannot hide older shows' next-up or just-completed evidence.
+     */
+    @Transaction
+    suspend fun getCompletedSeriesRows(): List<CompletedSeriesRow> {
+        val rows = ArrayList<CompletedSeriesRow>()
+        var offset = 0
+        while (true) {
+            val page = getCompletedSeriesRowsPaged(COMPLETED_SERIES_PAGE_SIZE, offset)
+            if (page.isEmpty()) break
+            rows += page
+            if (page.size < COMPLETED_SERIES_PAGE_SIZE) break
+            offset += page.size
+        }
+        return rows
+    }
 
     @Query(
         """
@@ -708,8 +753,34 @@ suspend fun getContinueWatchingParentsSnapshot(): List<WatchHistoryEntity>
     @Query("UPDATE watch_history SET backdropUrl = :backdropUrl WHERE id = :id AND (backdropUrl IS NULL OR backdropUrl = '')")
     suspend fun updateBackdropIfMissing(id: String, backdropUrl: String)
 
+    /**
+     * Batch A5: conditional resume-row delete. A row completed between the
+     * menu open and the press keeps its completed marker; only the resume
+     * state the menu promised is removed.
+     */
+    @Query("DELETE FROM watch_history WHERE id = :id AND isCompleted = 0")
+    suspend fun deleteById(id: String): Int
+
+    /** Batch D: scoped clear reads, paged so a large history never loads all at once. */
+    @Query(
+        """
+        SELECT * FROM watch_history
+        WHERE isCompleted = 0 AND positionMs > 0
+        ORDER BY updatedAt DESC, id ASC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun getInProgressRowsPaged(limit: Int, offset: Int): List<WatchHistoryEntity>
+
+    @Query("DELETE FROM watch_history WHERE isCompleted = 0 AND positionMs > 0")
+    suspend fun deleteInProgressRows(): Int
+
+    @Query("DELETE FROM watch_history WHERE isCompleted = 1")
+    suspend fun deleteCompletedRows(): Int
+
+    /** Unconditional row delete for cloud tombstones / poison repair. */
     @Query("DELETE FROM watch_history WHERE id = :id")
-    suspend fun deleteById(id: String)
+    suspend fun deleteAnyById(id: String)
 
     /** Bulk form of [deleteById], so a pull applies all its tombstones in one
      *  transaction instead of one per removed row. Chunked for the same reason
@@ -991,6 +1062,29 @@ suspend fun getContinueWatchingParentsSnapshot(): List<WatchHistoryEntity>
     )
     suspend fun rowsForYear(fromMs: Long, toMs: Long): List<WatchHistoryEntity>
 
+    /** Batch I5: bounded page of [rowsForYear]; one query never materializes the year. */
+    @Query(
+        """
+        SELECT * FROM watch_history
+        WHERE markedWatched = 0
+          AND (
+              (isCompleted = 1 AND completedAt IS NOT NULL
+                 AND completedAt >= :fromMs AND completedAt < :toMs)
+              OR
+              (isCompleted = 0 AND positionMs > 0
+                 AND updatedAt >= :fromMs AND updatedAt < :toMs)
+          )
+        ORDER BY completedAt DESC, updatedAt DESC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun rowsForYearPaged(
+        fromMs: Long,
+        toMs: Long,
+        limit: Int,
+        offset: Int
+    ): List<WatchHistoryEntity>
+
     /**
      * Every completed episode row's identity and stamp, ANY year.
      *
@@ -1013,6 +1107,23 @@ suspend fun getContinueWatchingParentsSnapshot(): List<WatchHistoryEntity>
         """
     )
     suspend fun completedEpisodeStamps(): List<EpisodeStamp>
+
+    /** Batch I5: bounded page of [completedEpisodeStamps]. */
+    @Query(
+        """
+        SELECT parentId, season, episode, completedAt FROM watch_history
+        WHERE isCompleted = 1
+          AND markedWatched = 0
+          AND completedAt IS NOT NULL
+          AND lower(type) NOT IN ('movie', 'channel')
+        ORDER BY completedAt DESC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun completedEpisodeStampsPaged(
+        limit: Int,
+        offset: Int
+    ): List<EpisodeStamp>
 
     /**
      * The newest write to the profile's history, as a change token.

@@ -9,8 +9,17 @@ import android.os.Build
 import android.util.Log
 import com.kennyb1201.kbstream.MainActivity
 import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
+import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.data.namedEpisodeNumber
 import com.kennyb1201.kbstream.data.runCatchingCancellable
+import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.data.settings.prefs.Prefs as PrefFile
+import com.kennyb1201.kbstream.data.simkl.SimklStatusSuppression
+import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
+import com.kennyb1201.kbstream.data.sync.ProfileStorage
+import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
+import com.kennyb1201.kbstream.ui.home.upNextCanonicalMediaType
+import com.kennyb1201.kbstream.ui.home.upNextIdentifier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -18,7 +27,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
-import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 
 /**
  * Publishes KBStream's in-progress titles to the Android TV "Watch Next"
@@ -103,11 +111,12 @@ object TvLauncherPublisher {
     ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         if (writesDenied) return
+        val profileAtStart = ProfileStorage.activeProfileId(context.applicationContext)
         scope.launch {
             mutex.withLock {
                 if (writesDenied) return@withLock
                 runCatching {
-                    syncLocked(context, entries)
+                    syncLocked(context, entries, profileAtStart)
                 }.onFailure { e ->
                     if (isWriteDenial(e)) {
                         noteWriteDenied(e)
@@ -140,21 +149,53 @@ object TvLauncherPublisher {
         sync(context, emptyList())
     }
 
-    private fun syncLocked(
+    private suspend fun syncLocked(
         context: Context,
-        entries: List<WatchHistoryEntity>
+        entries: List<WatchHistoryEntity>,
+        profileAtStart: String?
     ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val resolver = context.contentResolver
-        val prefs = Prefs.file(context, PREFS)
+        val prefs = PrefFile.file(context, PREFS)
         val appContext = context.applicationContext
+        if (ProfileStorage.activeProfileId(appContext) != profileAtStart) return
 
-        // One program per parent — the most recently touched in-progress row,
-        // matching the in-app Continue Watching rail query.
-        val candidates = entries
-            .filter { !it.isCompleted && it.positionMs >= MIN_PUBLISH_POSITION_MS }
+        val hidden = runCatching { HiddenTitles.keys(appContext) }.getOrDefault(emptySet())
+        val suppressed = runCatching { SimklStatusSuppression.load(appContext) }.getOrDefault(emptyMap())
+        val dismissed = launcherDismissedKeys(appContext, profileAtStart)
+        val tmdb = TmdbRepository.getInstance(appContext)
+        val kidsCeiling = tmdb.kidsMaxAge()
+
+        // Batch E2/E4: gate raw resume rows exactly like the rail, and never
+        // stamp a departed profile's rows under the incoming profile.
+        val base = entries
+            .filter {
+                !it.isCompleted &&
+                    it.positionMs >= MIN_PUBLISH_POSITION_MS &&
+                    (it.durationMs <= 0L || it.positionMs < it.durationMs)
+            }
+            .filter { entry ->
+                val mediaType = upNextCanonicalMediaType(entry.type, entry.season, entry.episode)
+                if (HiddenTitles.hides(hidden, mediaType, entry.name, null, entry.parentId, entry.id)) {
+                    return@filter false
+                }
+                val keys = launcherIdentityKeys(entry, mediaType)
+                if (keys.any { key -> suppressed[key] == "hold" || suppressed[key] == "dropped" }) {
+                    return@filter false
+                }
+                keys.none { it in dismissed }
+            }
             .sortedByDescending { it.updatedAt }
             .distinctBy { it.parentId }
+        val candidates = if (kidsCeiling == null) {
+            base
+        } else {
+            base.filter { entry ->
+                val mediaType = upNextCanonicalMediaType(entry.type, entry.season, entry.episode)
+                runCatching { tmdb.kidsAllowedById(entry.parentId, mediaType) }
+                    .getOrDefault(false)
+            }
+        }
 
         // 1. Upsert the current set FIRST, then prune what is no longer wanted.
         //
@@ -169,6 +210,9 @@ object TvLauncherPublisher {
         val nextFingerprints = JSONObject()
         val wantedIds = candidates.mapTo(mutableSetOf()) { it.id }
         candidates.forEach { entry ->
+            if (ProfileStorage.activeProfileId(appContext) != profileAtStart) {
+                return
+            }
             val existingRowId = old[entry.id]
             val values = entry.toWatchNextValues(appContext)
             val fingerprint = values.toString()
@@ -220,8 +264,12 @@ object TvLauncherPublisher {
 
         // 2. Prune only the rows whose history row is gone (a finished or
         // removed title), leaving every wanted row in place.
+        if (ProfileStorage.activeProfileId(appContext) != profileAtStart) {
+            return
+        }
         old.forEach { (historyId, rowId) ->
             if (historyId in wantedIds) return@forEach
+            if (ProfileStorage.activeProfileId(appContext) != profileAtStart) return@forEach
             runCatching {
                 resolver.delete(
                     Uri.withAppendedPath(
@@ -234,6 +282,7 @@ object TvLauncherPublisher {
             }
         }
 
+        if (ProfileStorage.activeProfileId(appContext) != profileAtStart) return
         prefs.edit()
             .putString(KEY_ROWS, next.toString())
             .putString(KEY_FINGERPRINTS, nextFingerprints.toString())
@@ -273,9 +322,14 @@ object TvLauncherPublisher {
                 TvContract.WatchNextPrograms.COLUMN_LAST_ENGAGEMENT_TIME_UTC_MILLIS,
                 updatedAt
             )
+            val hidesEpisode = SpoilerFree.hidesIdentity(
+                enabled = AppPreferences.getSpoilerFree(context),
+                watched = false,
+                started = positionMs > 0
+            )
             put(
                 TvContract.WatchNextPrograms.COLUMN_TITLE,
-                episodeTitle?.takeIf { it.isNotBlank() } ?: name
+                if (hidesEpisode) name else episodeTitle?.takeIf { it.isNotBlank() } ?: name
             )
             put(
                 TvContract.WatchNextPrograms.COLUMN_SHORT_DESCRIPTION,
@@ -289,8 +343,12 @@ object TvLauncherPublisher {
                     }
                 }
             )
-            poster?.takeIf { it.isNotBlank() }?.let {
-                put(TvContract.WatchNextPrograms.COLUMN_POSTER_ART_URI, it)
+            // Batch E3: an unstarted episode's own still is a spoiler too;
+            // omit it instead of handing the launcher a frame to reveal.
+            if (!hidesEpisode) {
+                poster?.takeIf { it.isNotBlank() }?.let {
+                    put(TvContract.WatchNextPrograms.COLUMN_POSTER_ART_URI, it)
+                }
             }
             put(
                 TvContract.WatchNextPrograms.COLUMN_INTENT_URI,
@@ -303,7 +361,48 @@ object TvLauncherPublisher {
             namedEpisode?.let {
                 put(TvContract.WatchNextPrograms.COLUMN_EPISODE_DISPLAY_NUMBER, it.toString())
             }
+            // Batch E2: real launcher progress columns.
+            if (positionMs > 0L) {
+                put(
+                    TvContract.WatchNextPrograms.COLUMN_LAST_PLAYBACK_POSITION_MILLIS,
+                    positionMs
+                )
+            }
+            if (durationMs > 0L) {
+                put(TvContract.WatchNextPrograms.COLUMN_DURATION_MILLIS, durationMs)
+            }
         }
+    }
+
+    private fun launcherIdentityKeys(
+        entry: WatchHistoryEntity,
+        mediaType: String
+    ): Set<String> = buildSet {
+        upNextIdentifier(entry.parentId)?.let { add("parent:$mediaType:$it") }
+        upNextIdentifier(entry.id)?.let { add("parent:$mediaType:$it") }
+    }
+
+    private fun launcherDismissedKeys(context: Context, profileId: String?): Set<String> {
+        val pid = profileId ?: return emptySet()
+        val prefs = runCatching {
+            PrefFile.file(context, ProfileStorage.prefsName(pid, "continue_watching_dismissals"))
+        }.getOrNull() ?: return emptySet()
+        fun parse(key: String): Map<String, Long> {
+            val raw = prefs.getString(key, null) ?: return emptyMap()
+            return runCatching {
+                val json = JSONObject(raw)
+                buildMap {
+                    val keys = json.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        put(k, json.optLong(k))
+                    }
+                }
+            }.getOrDefault(emptyMap())
+        }
+        val active = parse("continue_watching_dismissals")
+        val removed = parse("continue_watching_dismissals_removed")
+        return active.filter { (key, at) -> (removed[key] ?: 0L) < at }.keys
     }
 
     private fun WatchHistoryEntity.deepLinkIntent(

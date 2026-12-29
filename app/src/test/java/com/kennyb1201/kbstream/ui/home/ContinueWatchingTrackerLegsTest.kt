@@ -476,8 +476,9 @@ class ContinueWatchingTrackerLegsTest {
             builder.contains("season = resolvedTarget.season")
         )
         assertTrue(
-            "no timestamp is invented from snapshot order",
-            builder.contains("recencyTimestamp = 0L")
+            "tracker recency comes from the snapshot's own watch time, not row order",
+            builder.contains("trackerRecencyMs") &&
+                builder.contains("recencyTimestamp = maxOf(")
         )
         assertTrue(
             "the TMDB id is carried: twins and Upcoming key on it",

@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.data.simkl
 
 import java.io.File
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -84,9 +85,16 @@ class SimklCompletedContinueWatchingContractTest {
             "getContinueWatching must page the completed list",
             repo.contains("val completedShows =")
         )
-        assertTrue(
-            "the walk must be bounded",
+        assertFalse(
+            "Batch F3: the fixed 10-page cap is gone",
             repo.contains("private const val MAX_COMPLETED_SHOW_PAGES")
+        )
+        assertTrue(
+            "and the walk stops only on an empty page or the named daily budget",
+            repo.contains("SimklDailyBudget.allows(SimklBudgetLeg.CW_TALLIES)") &&
+                repo.contains("stoppedPartial") &&
+                repo.contains("completed walk partial: complete=false pages=") &&
+                repo.contains("paged.isEmpty()")
         )
         assertTrue(
             "both tracker legs must share the per-item mapping",

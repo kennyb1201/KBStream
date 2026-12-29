@@ -211,10 +211,9 @@ class SettingsScreenMobileContractTest {
                 mobile.contains("enabled = !syncing")
         )
         assertTrue(
-            "the eye-badge clear is still two taps and still confirmed by its result",
-            mobile.contains("SupabaseSync.clearInProgressForActiveProfile(context)") &&
-                mobile.contains("TAP AGAIN TO CONFIRM") ||
-                    mobile.contains("R.string.settings_tap_again_to_confirm")
+            "the eye-badge clear folded into the one scoped history clear",
+            !mobile.contains("SupabaseSync.clearInProgressForActiveProfile(context)") &&
+                mobile.contains("HistoryClearCoordinator(context)")
         )
         assertTrue(
             "diagnostics go through the one press path both pages share, so the " +
@@ -595,15 +594,15 @@ class SettingsScreenMobileContractTest {
             mobile.contains("activeProfile?.kidsHideAddons == true")
         )
 
-        // Clear history: cloud first and awaited, then local rows, then watched
-        // markers - the TV page's order, which is what stops a pull merge from
-        // restoring the rows the wipe just removed.
-        val cloud = mobile.indexOf("SupabaseSync.clearWatchStateForActiveProfile()")
-        val rows = mobile.indexOf("WatchHistoryRepository(context).clearAll()")
-        val markers = mobile.indexOf("clearLocalWatchState(clearSimklAuth = false)")
-        assertTrue("the clear must take the cloud half first", cloud >= 0)
-        assertTrue("then the local rows", rows > cloud)
-        assertTrue("then the watched markers", markers > rows)
+        // Batch D: one scoped clear surface replaces the old direct wipe. The
+        // cloud-first ordering now lives in HistoryClearCoordinator.
+        val coordinator = mobile.indexOf("HistoryClearCoordinator(context)")
+        assertTrue("the scoped clear goes through the coordinator", coordinator >= 0)
+        assertTrue(
+            "the door offers the four scopes",
+            mobile.contains("HistoryClearScope.values()") &&
+                mobile.contains("HistoryClearScope.MARKERS_ONLY")
+        )
         assertTrue(
             "clearing is confirmed before it runs",
             (

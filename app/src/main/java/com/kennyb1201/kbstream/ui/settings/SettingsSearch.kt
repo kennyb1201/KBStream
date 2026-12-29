@@ -956,10 +956,18 @@ internal object SettingsSearchIndex {
                 "history"
         ),
         SettingSearchEntry(
+            "data.history",
+            SettingsPane.DATA,
+            "History",
+            "history watch history chronological entries resume position progress watched " +
+                "clear mark unwatched"
+        ),
+        SettingSearchEntry(
             "data.clear-continue-watching",
             SettingsPane.DATA,
             "Clear Continue Watching",
-            "clear reset resume position progress watched history continue watching"
+            "clear reset resume position progress watched history continue watching " +
+                "markers eye badges everything trackers scope"
         ),
 
         SettingSearchEntry(

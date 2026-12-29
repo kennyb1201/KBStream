@@ -205,11 +205,19 @@ class ZombieCardsTest {
 
         val mobileCard = mobile.windowAfter("private fun ContinueWatchingCard(", 6000)
         assertTrue("the mobile CW card prints its title in the overlay", mobileCard.contains("showFallbackText = false"))
-        assertTrue("and keeps the accessibility label", mobileCard.contains("contentDescription = title"))
+        assertTrue(
+            "and keeps the accessibility label",
+            mobileCard.contains("HistoryTalkBack.cardDescription") &&
+                mobileCard.contains("title = title")
+        )
 
         val tvCard = tv.windowAfter("private fun CompactUpNextCard(", 6000)
         assertTrue("the TV CW card prints its title in the overlay", tvCard.contains("showFallbackText = false"))
-        assertTrue("and keeps the accessibility label", tvCard.contains("contentDescription = item.title"))
+        assertTrue(
+            "and keeps the accessibility label",
+            tvCard.contains("HistoryTalkBack.cardDescription") &&
+                tvCard.contains("title = item.showTitle ?: item.title")
+        )
     }
 
     // ── T6: one definition of the no-name literal ──────────────────────────

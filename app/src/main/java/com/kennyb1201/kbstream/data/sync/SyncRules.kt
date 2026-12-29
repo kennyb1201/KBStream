@@ -220,9 +220,19 @@ internal fun historyRemoteWins(
     remoteUpdated: Long,
     remoteToken: String,
     localUpdated: Long,
-    localToken: String?
+    localToken: String?,
+    nowMs: Long = System.currentTimeMillis()
 ): Boolean {
-    if (remoteUpdated != localUpdated) return remoteUpdated > localUpdated
+    val remoteIsTombstone = remoteToken.startsWith("~tombstone:")
+    val localIsTombstone = localToken?.startsWith("~tombstone:") == true
+    val remoteFuture = remoteUpdated > nowMs + HistoryTombstoneRules.MAX_FUTURE_SKEW_MS
+    val localFuture = localUpdated > nowMs + HistoryTombstoneRules.MAX_FUTURE_SKEW_MS
+    // Batch I4: a fast-clock live stamp cannot resurrect a delete on either side.
+    if (remoteFuture && !remoteIsTombstone && localIsTombstone) return false
+    if (localFuture && !localIsTombstone && remoteIsTombstone) return true
+    val remoteClamped = HistoryTombstoneRules.clampStamp(remoteUpdated, nowMs)
+    val localClamped = HistoryTombstoneRules.clampStamp(localUpdated, nowMs)
+    if (remoteClamped != localClamped) return remoteClamped > localClamped
     if (localToken == null) return false
     return remoteToken > localToken
 }
@@ -1152,6 +1162,44 @@ internal object HistoryTombstoneRules {
     /** Payload field that marks a row as a deletion tombstone (epoch ms). */
     const val DELETED_AT_FIELD = "deletedAt"
 
+    /** Batch I5: the same retention horizon for history tombstones. */
+    const val RETENTION_MS = TombstoneHorizon.RETENTION_MS
+
+    fun isExpiredTombstone(
+        payload: JsonObject,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        val at = deletedAt(payload) ?: return false
+        return TombstoneHorizon.isExpired(at, nowMs, RETENTION_MS)
+    }
+
+    /** Drop expired tombstones from a keyed set; live rows are never dropped. */
+    fun pruneExpiredTombstones(
+        payloads: Map<String, JsonObject>,
+        nowMs: Long = System.currentTimeMillis()
+    ): Map<String, JsonObject> =
+        payloads.filterValues { !isExpiredTombstone(it, nowMs) }
+
+    fun pruneTombstones(
+        payloads: Map<String, JsonObject>,
+        nowMs: Long = System.currentTimeMillis()
+    ): Map<String, JsonObject> = pruneExpiredTombstones(payloads, nowMs)
+
+    fun isExpiredTombstone(
+        deletedAtMs: Long,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean = TombstoneHorizon.isExpired(deletedAtMs, nowMs, RETENTION_MS)
+
+    /** Batch I4: future-skew window shared with Sync E's profile clamp. */
+    const val MAX_FUTURE_SKEW_MS = ProfileStampRules.MAX_FUTURE_SKEW_MS
+
+    /** Clamp a wall-clock stamp into the trusted window (Sync E rule consumed). */
+    fun clampStamp(stampMs: Long, nowMs: Long = System.currentTimeMillis()): Long =
+        ProfileStampRules.sanitize(stampMs, nowMs)
+
+    fun isFutureStamp(stampMs: Long, nowMs: Long = System.currentTimeMillis()): Boolean =
+        stampMs > nowMs + MAX_FUTURE_SKEW_MS
+
     fun isTombstone(payload: JsonObject): Boolean = deletedAt(payload) != null
 
     /** Epoch ms the row was deleted at, or null for a live row. */
@@ -1172,8 +1220,14 @@ internal object HistoryTombstoneRules {
      * position recorded AFTER the delete (the same title played again) is
      * genuinely newer and must survive.
      */
-    fun tombstoneWins(tombstoneUpdatedAt: Long, localUpdatedAt: Long): Boolean =
-        remoteWins(tombstoneUpdatedAt, localUpdatedAt)
+    fun tombstoneWins(
+        tombstoneUpdatedAt: Long,
+        localUpdatedAt: Long,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean = remoteWins(
+        clampStamp(tombstoneUpdatedAt, nowMs),
+        clampStamp(localUpdatedAt, nowMs)
+    )
 
     /**
      * Whether this device may re-publish [localUpdatedAt] for a row whose cloud
@@ -1181,8 +1235,17 @@ internal object HistoryTombstoneRules {
      * NEWER local write may: re-uploading the row the user deleted is exactly
      * the resurrection being fixed.
      */
-    fun shouldPublishOverTombstone(localUpdatedAt: Long, cloudDeletedAt: Long): Boolean =
-        localUpdatedAt > cloudDeletedAt
+    fun shouldPublishOverTombstone(
+        localUpdatedAt: Long,
+        cloudDeletedAt: Long,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        // A fast-clock sibling's future stamp is untrusted: it can never
+        // resurrect a delete. A legitimate slow-clock edit carries an ordinary
+        // past stamp and wins only when it is genuinely newer than the delete.
+        if (isFutureStamp(localUpdatedAt, nowMs)) return false
+        return clampStamp(localUpdatedAt, nowMs) > clampStamp(cloudDeletedAt, nowMs)
+    }
 
     /**
      * The deterministic tie token for one history payload, compared only when

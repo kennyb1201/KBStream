@@ -1889,12 +1889,21 @@ class SportsHubViewModel @Inject constructor(
         }
         PollerRegistry.start(POLLER)
         livePollJob = viewModelScope.launch {
-            val armedDay = SportsDayRules.localDay(System.currentTimeMillis())
+            // The day arithmetic reads the device timezone rules, which can
+            // touch disk on first use. Run it on IO, never on Main: this poll
+            // runs inside the activity-scoped viewModelScope and ANR'd the box
+            // during a Main-dispatcher resume (Sentry ANDROID-3C).
+            val armedDay = withContext(Dispatchers.IO) {
+                SportsDayRules.localDay(System.currentTimeMillis())
+            }
             var sleepMs = if (immediateFirstBeat) 0L else SportsLivePollRules.POLL_INTERVAL_MS
             while (isActive) {
                 if (sleepMs > 0L) delay(sleepMs)
                 // Midnight rollover: Today must never keep showing yesterday.
-                if (SportsDayRules.localDay(System.currentTimeMillis()) != armedDay) {
+                val currentDay = withContext(Dispatchers.IO) {
+                    SportsDayRules.localDay(System.currentTimeMillis())
+                }
+                if (currentDay != armedDay) {
                     if (_selectedDay.value == SportsDayRules.TODAY) {
                         refresh()
                     } else {
@@ -1974,7 +1983,9 @@ class SportsHubViewModel @Inject constructor(
                     favoriteKeys = keys,
                     favoritesOnly = favoritesOnly,
                 ) ?: break
-                val untilMidnight = SportsDayRules.msUntilMidnight(System.currentTimeMillis())
+                val untilMidnight = withContext(Dispatchers.IO) {
+                    SportsDayRules.msUntilMidnight(System.currentTimeMillis())
+                }
                 sleepMs = 0L
                 delay(minOf(waitMs, untilMidnight).coerceAtLeast(1_000L))
             }

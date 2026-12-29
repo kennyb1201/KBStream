@@ -186,7 +186,10 @@ internal object DetailPlaybackResume {
 
         val durationMs = runtimeMinutes?.times(60_000L)?.takeIf { it > 0L } ?: 0L
         val positionMs = if (durationMs > 0L) {
-            (durationMs * (progress / 100f)).toLong()
+            com.kennyb1201.kbstream.data.history.ProgressUnits
+                .fractionFromWholePercent(progress)
+                ?.value
+                ?.let { (durationMs * it).toLong() } ?: 0L
         } else {
             0L
         }
@@ -326,7 +329,10 @@ internal object DetailPlaybackResume {
 
         val durationMs = runtimeMinutes?.times(60_000L)?.takeIf { it > 0L } ?: 0L
         val positionMs = if (durationMs > 0L) {
-            (durationMs * (progress / 100.0)).toLong()
+            com.kennyb1201.kbstream.data.history.ProgressUnits
+                .fractionFromWholePercent(progress)
+                ?.value
+                ?.let { (durationMs * it).toLong() } ?: 0L
         } else {
             0L
         }
@@ -463,7 +469,10 @@ internal object DetailPlaybackResume {
 
         val durationMs = runtimeMinutes?.times(60_000L)?.takeIf { it > 0L } ?: 0L
         val positionMs = if (durationMs > 0L) {
-            (durationMs * (progress / 100.0)).toLong()
+            com.kennyb1201.kbstream.data.history.ProgressUnits
+                .fractionFromWholePercent(progress)
+                ?.value
+                ?.let { (durationMs * it).toLong() } ?: 0L
         } else {
             0L
         }

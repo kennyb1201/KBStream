@@ -1,7 +1,12 @@
 package com.kennyb1201.kbstream.data.history
 
 import android.content.Context
+import com.kennyb1201.kbstream.data.sync.ProfileManager
+import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
+import com.kennyb1201.kbstream.data.tv.TvLauncherPublisher
+import com.kennyb1201.kbstream.data.watched.ContinueWatchingRefreshBus
+import com.kennyb1201.kbstream.data.widget.CwWidgetPublisher
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -41,19 +46,37 @@ class WatchHistoryRepository(private val appContext: Context) {
     fun completedStampFlow(): Flow<CompletedStamp> =
         WatchHistoryDatabase.observeScopedDao(appContext) { it.observeCompletedStamp() }
 
-    suspend fun upsert(entry: WatchHistoryEntity) {
+    /** Batch H2/H3: write to the profile captured at press time, never the incoming one. */
+    private suspend fun <T> withProfileDao(
+        profileId: String?,
+        block: suspend (WatchHistoryDao) -> T
+    ): T {
+        val pid = profileId?.trim()?.takeIf { it.isNotBlank() }
+        if (pid == null || pid == ProfileStorage.activeProfileId(appContext)) {
+            return WatchHistoryDatabase.withScopedDao(appContext, block)
+        }
+        val db = WatchHistoryDatabase.openForProfile(appContext, pid)
+        return try {
+            block(db.watchHistoryDao())
+        } finally {
+            runCatching { db.close() }
+        }
+    }
+
+    suspend fun upsert(entry: WatchHistoryEntity, profileId: String? = null) {
         // The LOCAL write runs first: this used to enqueue the outbox row before
         // the DB write, so a write that then failed (a swap, an unavailable
         // profile DB) left a queued cloud copy of a row that does not exist
         // locally - a ghost resume card on the next pull. With the order
         // reversed, a failed local write enqueues nothing. The outbox is keyed
         // by row id, so a re-enqueue would still be harmless.
-        WatchHistoryDatabase.withScopedDao(appContext) { it.upsert(entry) }
-        SupabaseSync.enqueueHistory(entry)
+        withProfileDao(profileId) { it.upsert(entry) }
+        val pid = profileId?.trim()?.takeIf { it.isNotBlank() }
+        if (pid != null) SupabaseSync.enqueueHistory(entry, pid) else SupabaseSync.enqueueHistory(entry)
     }
 
-    suspend fun getById(id: String): WatchHistoryEntity? =
-        WatchHistoryDatabase.withScopedDao(appContext) { it.getById(id) }
+    suspend fun getById(id: String, profileId: String? = null): WatchHistoryEntity? =
+        withProfileDao(profileId) { it.getById(id) }
 
     /**
      * One-shot suspend read of the Continue Watching parent rows. Backs
@@ -65,9 +88,12 @@ class WatchHistoryRepository(private val appContext: Context) {
             it.getContinueWatchingParentsSnapshot()
         }
 
-    suspend fun deleteById(id: String) {
+    /**
+     * Conditional resume-row delete (Batch A5): returns 1 when an unfinished
+     * resume row was removed, 0 when the row completed in the meantime.
+     */
+    suspend fun deleteById(id: String): Int =
         WatchHistoryDatabase.withScopedDao(appContext) { it.deleteById(id) }
-    }
 
     /**
      * Removes every in-progress (resume) row for a parent show/movie so it
@@ -87,6 +113,40 @@ class WatchHistoryRepository(private val appContext: Context) {
             // delete cannot be removed and tombstoned (see the DAO method).
             dao.removeResumeRowsForParentReturningIds(parentId)
         }
+
+    /**
+     * Batch A5: removes in-progress rows for every id flavor of one title
+     * ("tt..." and "tmdb:<n>" twins), returning the ids actually removed.
+     */
+    suspend fun deleteResumeRowsForParentFlavors(parentId: String): List<String> {
+        val flavors = runCatching {
+            WatchHistoryDatabase.resolutionCacheDao(appContext).parentIdFlavors(parentId)
+        }.getOrDefault(listOf(parentId))
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .ifEmpty { listOf(parentId) }
+        return WatchHistoryDatabase.withScopedDao(appContext) { dao ->
+            dao.removeResumeRowsForParentsReturningIds(flavors)
+        }
+    }
+
+    /** Batch B4: snapshot every in-progress row of one title (all id flavors). */
+    suspend fun getInProgressRowsForParentFlavors(parentId: String): List<WatchHistoryEntity> {
+        val flavors = runCatching {
+            WatchHistoryDatabase.resolutionCacheDao(appContext).parentIdFlavors(parentId)
+        }.getOrDefault(listOf(parentId))
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .ifEmpty { listOf(parentId) }
+        return WatchHistoryDatabase.withScopedDao(appContext) { dao ->
+            dao.getInProgressForParents(flavors)
+        }
+    }
+
+    /** Batch B4: restore resume rows removed by an undoable management press. */
+    suspend fun restoreRowsLegacy(rows: List<WatchHistoryEntity>) {
+        rows.forEach { row -> upsert(row) }
+    }
 
     /**
      * Streams every resume row page by page to [onPage]. The page is delivered
@@ -111,6 +171,147 @@ class WatchHistoryRepository(private val appContext: Context) {
      */
     suspend fun getResumeRowsForLauncher(): List<WatchHistoryEntity> =
         WatchHistoryDatabase.withScopedDao(appContext) { it.getResumeRowsForLauncher() }
+
+    /** Batch H1: chronological history page for the History screen. */
+    suspend fun getHistoryPage(
+        limit: Int = 100,
+        offset: Int = 0,
+        profileId: String? = null
+    ): List<WatchHistoryEntity> =
+        withProfileDao(profileId) { it.getHistoryPaged(limit, offset) }
+
+    /** Batch H3: set an explicit resume point for one history row. */
+    suspend fun setResumePoint(
+        id: String,
+        positionMs: Long,
+        durationMs: Long? = null,
+        now: Long = System.currentTimeMillis(),
+        profileId: String? = null
+    ): Boolean {
+        if (positionMs < 0L) return false
+        val existing = getById(id, profileId) ?: return false
+        val effectiveDuration = durationMs?.takeIf { it > 0L } ?: existing.durationMs
+        val clamped = if (effectiveDuration > 0L) positionMs.coerceAtMost(effectiveDuration) else positionMs
+        // Stats A3 (mark never erases watch): editing a resume point on a
+        // completed row keeps its completion stamp; on an in-progress row it
+        // simply moves the position. A completed row is never rewritten into
+        // an unfinished one just because its resume point was edited.
+        val updated = existing.copy(
+            positionMs = clamped,
+            durationMs = effectiveDuration,
+            updatedAt = now
+        )
+        upsert(updated, profileId)
+        republishSurfaces(profileId)
+        return true
+    }
+
+    /** Batch H2: remove one history entry (resume or completed) and tombstone it. */
+    suspend fun deleteAnyEntry(id: String, profileId: String? = null): Boolean {
+        val existed = getById(id, profileId) != null
+        if (!existed) return false
+        withProfileDao(profileId) { it.deleteAnyById(id) }
+        val pid = profileId?.trim()?.takeIf { it.isNotBlank() }
+        if (pid != null) SupabaseSync.deleteHistoryRows(listOf(id), pid)
+        else SupabaseSync.deleteHistoryRows(listOf(id))
+        republishSurfaces(profileId)
+        return true
+    }
+
+    /** Batch H3: clear one row's resume point, keeping completed markers. */
+    suspend fun clearResumePoint(id: String, profileId: String? = null): Boolean {
+        val existing = getById(id, profileId) ?: return false
+        val pid = profileId?.trim()?.takeIf { it.isNotBlank() }
+        if (existing.isCompleted) {
+            if (existing.positionMs == 0L) return false
+            upsert(existing.copy(positionMs = 0L, updatedAt = System.currentTimeMillis()), profileId)
+            republishSurfaces(profileId)
+            return true
+        }
+        val removed = withProfileDao(profileId) { it.deleteAnyById(id); existing.id.isNotBlank() }
+        if (removed) {
+            if (pid != null) SupabaseSync.deleteHistoryRows(listOf(id), pid)
+            else SupabaseSync.deleteHistoryRows(listOf(id))
+        }
+        republishSurfaces(profileId)
+        return removed
+    }
+
+    /**
+     * Batch H3: restart a title from the beginning while keeping every
+     * completed marker/episode history row. Returns the resume row ids removed.
+     */
+    suspend fun restartKeepingCompletions(parentId: String, profileId: String? = null): List<String> {
+        val flavors = runCatching {
+            WatchHistoryDatabase.resolutionCacheDao(appContext).parentIdFlavors(parentId)
+        }.getOrDefault(listOf(parentId))
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .ifEmpty { listOf(parentId) }
+        val removed = withProfileDao(profileId) { dao ->
+            dao.removeResumeRowsForParentsReturningIds(flavors)
+        }
+        val pid = profileId?.trim()?.takeIf { it.isNotBlank() }
+        if (removed.isNotEmpty()) {
+            if (pid != null) SupabaseSync.deleteHistoryRows(removed, pid)
+            else SupabaseSync.deleteHistoryRows(removed)
+        }
+        republishSurfaces(profileId)
+        return removed
+    }
+
+    /** Batch H2: every row of a title (all id flavors), for undo snapshots. */
+    suspend fun getRowsForParentFlavors(parentId: String, profileId: String? = null): List<WatchHistoryEntity> {
+        val flavors = runCatching {
+            WatchHistoryDatabase.resolutionCacheDao(appContext).parentIdFlavors(parentId)
+        }.getOrDefault(listOf(parentId))
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .ifEmpty { listOf(parentId) }
+        return withProfileDao(profileId) { dao -> dao.getAllForParents(flavors) }
+    }
+
+    /** Batch H2: restore a snapshot (undo) into the captured profile. */
+    suspend fun restoreRows(
+        rows: List<WatchHistoryEntity>,
+        profileId: String? = null,
+        republish: Boolean = true
+    ) {
+        rows.forEach { row -> upsert(row, profileId) }
+        if (republish) republishSurfaces(profileId)
+    }
+
+    /**
+     * Batch H3: republish Continue Watching, the TV launcher and the phone
+     * widget after a resume/entry edit. Skipped when the view has moved to a
+     * different profile, so the edit never repaints the incoming profile's
+     * off-app surfaces.
+     */
+    suspend fun republishSurfaces(profileId: String? = null) {
+        val pid = profileId?.trim()?.takeIf { it.isNotBlank() }
+        val active = ProfileManager.activeProfile.value?.id.orEmpty()
+        if (pid != null && active.isNotBlank() && active != pid) return
+        runCatching {
+            ContinueWatchingRefreshBus.requestRefresh()
+            val rows = WatchHistoryDatabase.withScopedDao(appContext) { dao ->
+                dao.getResumeRowsForLauncher()
+            }
+            TvLauncherPublisher.sync(appContext, rows)
+            if (rows.isEmpty()) {
+                CwWidgetPublisher.publish(
+                    appContext,
+                    emptyList(),
+                    emptyMap(),
+                    force = true,
+                    profileId = active.takeIf { it.isNotBlank() }
+                )
+            } else {
+                CwWidgetPublisher.rebuild(appContext)
+            }
+        }.onFailure { e ->
+            android.util.Log.w("WatchHistoryRepository", "republish after history edit failed: ${e.message}")
+        }
+    }
 
     /**
      * Wipes this profile's history, and its CLAIM on every title with it.

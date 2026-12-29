@@ -801,8 +801,8 @@ fun CollectionScreen(
             val watchedActions = if (isPartiallyWatched) {
                 listOf(
                     PosterContextAction(
-                        label = stringResource(R.string.detail_mark_as_watched),
-                        description = stringResource(R.string.app_show_this_movie_as_watched)
+                        label = com.kennyb1201.kbstream.ui.components.watchedMenuLabel(false, "movie"),
+                        description = com.kennyb1201.kbstream.ui.components.watchedMenuDescription(false, "movie")
                     ) {
                         val selected = part
                         if (hideWatched) armPartMenuSuccessor()
@@ -812,8 +812,8 @@ fun CollectionScreen(
                         handFocusBack(targetRequester)
                     },
                     PosterContextAction(
-                        label = stringResource(R.string.detail_mark_as_unwatched),
-                        description = stringResource(R.string.app_clear_watched_status_on_this_device_and)
+                        label = com.kennyb1201.kbstream.ui.components.watchedMenuLabel(true, "movie"),
+                        description = com.kennyb1201.kbstream.ui.components.watchedMenuDescription(true, "movie")
                     ) {
                         val selected = part
                         val targetRequester = lastPartFocusRequester
@@ -825,16 +825,8 @@ fun CollectionScreen(
             } else {
                 listOf(
                     PosterContextAction(
-                        label = if (isWatched) {
-                            stringResource(R.string.detail_mark_as_unwatched)
-                        } else {
-                            stringResource(R.string.detail_mark_as_watched)
-                        },
-                        description = if (isWatched) {
-                            stringResource(R.string.app_clear_watched_status_on_this_device_and)
-                        } else {
-                            stringResource(R.string.app_show_this_movie_as_watched)
-                        }
+                        label = com.kennyb1201.kbstream.ui.components.watchedMenuLabel(isWatched, "movie"),
+                        description = com.kennyb1201.kbstream.ui.components.watchedMenuDescription(isWatched, "movie")
                     ) {
                         val selected = part
                         if (isWatched) {

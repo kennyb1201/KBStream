@@ -5120,8 +5120,25 @@ for ((metaAddon, response, error) in probeResults) {
                 _resolvedPosterIds.value = _resolvedPosterIds.value + (lookup to imdbId)
             }
 
+            val posterMeta = runCatchingCancellable {
+                tmdbRepository.fetchEnrichedMetaCached(
+                    imdbId = "tmdb:$tmdbId",
+                    type = normalizedType,
+                    full = false
+                )
+            }.getOrNull()
+            val posterTitle = posterMeta?.title?.takeIf { it.isNotBlank() }
+                ?: posterMeta?.name?.takeIf { it.isNotBlank() }
+            val posterUrl = posterMeta?.posterPath?.let {
+                com.kennyb1201.kbstream.data.tmdb.TmdbRepository.POSTER_BASE + it
+            }
             runCatchingCancellable {
-                watchedStatusRepository.markWatchedLocal(imdbId, normalizedType)
+                watchedStatusRepository.markWatchedLocal(
+                    id = imdbId,
+                    type = normalizedType,
+                    title = posterTitle,
+                    posterUrl = posterUrl
+                )
             }.onFailure { e ->
                 Log.e("KBStream", "markPosterWatched failed tmdb=$tmdbId type=$normalizedType", e)
             }
@@ -6170,8 +6187,10 @@ for ((metaAddon, response, error) in probeResults) {
             // whole-show push + MDBList whole-show push + cross-device sync.
             runCatchingCancellable {
                 watchedStatusRepository.markWatchedLocal(
-                    parentId,
-                    "series"
+                    id = parentId,
+                    type = "series",
+                    title = showName,
+                    posterUrl = posterUrl
                 )
             }.onFailure { e ->
                 Log.e(

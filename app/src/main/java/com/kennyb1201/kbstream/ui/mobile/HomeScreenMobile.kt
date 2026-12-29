@@ -191,6 +191,7 @@ import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.MobileSpacing
 import com.kennyb1201.kbstream.ui.components.touch.PosterCard
 import com.kennyb1201.kbstream.ui.components.touch.PosterContextMenu
+import com.kennyb1201.kbstream.ui.profiles.HistoryParentPinDialog
 import com.kennyb1201.kbstream.ui.components.KBSkeletonRail
 import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
 import com.kennyb1201.kbstream.ui.components.touch.rememberTouchPosterSize
@@ -332,6 +333,7 @@ fun HomeScreenMobile(
         val context = LocalContext.current
         val kbResources = androidx.compose.ui.platform.LocalResources.current
         val scope = rememberCoroutineScope()
+        val feedback = com.kennyb1201.kbstream.ui.components.rememberKBFeedback()
 
         // The screen's one vertical scroll, hoisted only so the bottom bar's
         // Home item can send it back to the top on a re-tap (see
@@ -455,6 +457,14 @@ fun HomeScreenMobile(
         }
 
         val upNextRaw by viewModel.upNext.collectAsStateWithLifecycle()
+        val historyParentPinRequest by viewModel.historyParentPinRequest.collectAsStateWithLifecycle()
+        historyParentPinRequest?.let { request ->
+            HistoryParentPinDialog(
+                request = request,
+                onDismiss = { viewModel.clearHistoryParentPinRequest() },
+                onVerify = { pin -> viewModel.verifyHistoryParentPin(pin) }
+            )
+        }
         // The show name of every Continue Watching parent this profile's history
         // holds, for a card that arrived without one (see upNextHiddenIdentity).
         val cwShowNames by
@@ -1920,9 +1930,14 @@ fun HomeScreenMobile(
                     logo = item.clearLogo
                 )
                 val isWatched = viewModel.watchedKey(meta.id, mediaType) in watchedKeys
+                // Batch G6: localized hold/drop scope and per-tracker mirror scope.
+                val holdDropDescription = stringResource(R.string.history_hold_drop_description)
+                val removeDescription =
+                    stringResource(R.string.history_remove_description_base) +
+                        dismissalMirrorScopeSummary(context)?.let { " · $it" }.orEmpty()
                 val hideIdentity = item.hiddenIdentity(cwShowNames)
                 val hidesTitle = rememberHidesEpisodeTitle(
-                    inProgress = item.startPositionMs > 0
+                    inProgress = item.badge == UpNextBadge.CONTINUE_WATCHING
                 )
                 PosterContextMenu(
                     title = item.showTitle ?: item.title,
@@ -1989,7 +2004,10 @@ fun HomeScreenMobile(
                             )
                         },
                         PosterContextAction(
-                            label = stringResource(R.string.detail_mark_as_watched),
+                            label = watchedMenuLabel(
+                                isWatched = false,
+                                mediaType = if (upNextWatchedTarget(item) is UpNextWatchedTarget.Episode) "movie" else upNextMediaType(item.parentType)
+                            ),
                             description = if (
                                 upNextWatchedTarget(item) is UpNextWatchedTarget.Episode
                             ) {
@@ -2000,14 +2018,34 @@ fun HomeScreenMobile(
                         ) {
                             continueWatchingMenu = null
                             viewModel.markContinueWatchingAsWatched(item)
+                            if (viewModel.hasPendingCwUndo()) {
+                                feedback.show(
+                                    text = context.getString(
+                                        R.string.history_undo_marked,
+                                        item.showTitle ?: item.title
+                                    ),
+                                    actionLabel = context.getString(R.string.app_undo),
+                                    onAction = { viewModel.undoLastCwAction() }
+                                )
+                            }
                         },
                         PosterContextAction(
                             label = stringResource(R.string.library_remove_from_continue_watching),
-                            description = stringResource(R.string.home_keeps_this_show_out_of_the_row),
+                            description = removeDescription,
                             isDestructive = true
                         ) {
                             continueWatchingMenu = null
                             viewModel.removeFromContinueWatching(item)
+                            if (viewModel.hasPendingCwUndo()) {
+                                feedback.show(
+                                    text = context.getString(
+                                        R.string.history_undo_removed,
+                                        item.showTitle ?: item.title
+                                    ),
+                                    actionLabel = context.getString(R.string.app_undo),
+                                    onAction = { viewModel.undoLastCwAction() }
+                                )
+                            }
                         }
                     ) + if (
                         com.kennyb1201.kbstream.data.library.LibraryMirror.simklConnected(context)
@@ -2016,30 +2054,50 @@ fun HomeScreenMobile(
                             add(
                                 PosterContextAction(
                                     label = stringResource(R.string.library_put_on_hold),
-                                    description = stringResource(R.string.library_progress_stays_saved_on_simkl)
+                                    description = holdDropDescription
                                 ) {
                                     continueWatchingMenu = null
                                     viewModel.setContinueWatchingStatus(
                                         item,
                                         com.kennyb1201.kbstream.data.simkl.SimklStatusRules.HOLD
                                     )
+                                    if (viewModel.hasPendingCwUndo()) {
+                                        feedback.show(
+                                            text = context.getString(
+                                                R.string.history_undo_held,
+                                                item.showTitle ?: item.title
+                                            ),
+                                            actionLabel = context.getString(R.string.app_undo),
+                                            onAction = { viewModel.undoLastCwAction() }
+                                        )
+                                    }
                                 }
                             )
                         }
                         add(
                             PosterContextAction(
-                                label = if (upNextMediaType(item.parentType) == stringResource(R.string.library_movie)) {
+                                label = if (upNextMediaType(item.parentType) == "movie") {
                                     stringResource(R.string.library_drop_movie)
                                 } else {
                                     stringResource(R.string.library_drop_show)
                                 },
-                                description = stringResource(R.string.library_progress_stays_saved_on_simkl)
+                                description = holdDropDescription
                             ) {
                                 continueWatchingMenu = null
                                 viewModel.setContinueWatchingStatus(
                                     item,
                                     com.kennyb1201.kbstream.data.simkl.SimklStatusRules.DROPPED
                                 )
+                                if (viewModel.hasPendingCwUndo()) {
+                                    feedback.show(
+                                        text = context.getString(
+                                            R.string.history_undo_dropped,
+                                            item.showTitle ?: item.title
+                                        ),
+                                        actionLabel = context.getString(R.string.app_undo),
+                                        onAction = { viewModel.undoLastCwAction() }
+                                    )
+                                }
                             }
                         )
                     } else emptyList(),
@@ -2047,7 +2105,9 @@ fun HomeScreenMobile(
                     // stores are the keys the rail matches on the next frame
                     // (see upNextHiddenIdentity).
                     hideTarget = hideTarget(
-                        hideIdentity.title ?: item.title,
+                        // Batch G3: no episode-title fallback for a nameless
+                        // show identity.
+                        hideIdentity.title.orEmpty(),
                         hideIdentity.mediaType,
                         item.poster,
                         // Minus this device's history row id: the hidden set is
@@ -5061,13 +5121,30 @@ private fun ContinueWatchingCard(
     val title = item.showTitle ?: item.title
     // Spoiler-free: the card is offering an unwatched episode, so the guard is
     // entirely the resume position - the same rule the TV card applies.
-    val hidesEpisodeIdentity = rememberHidesEpisodeTitle(inProgress = item.startPositionMs > 0)
+    val hidesEpisodeIdentity = rememberHidesEpisodeTitle(
+        inProgress = item.badge == UpNextBadge.CONTINUE_WATCHING
+    )
     val episodeLabel = upNextEpisodeLabel(item)
-    val progress = item.progressPercent?.coerceIn(0f, 1f)
+    val progress = com.kennyb1201.kbstream.data.history.ProgressUnits
+        .fractionValue(
+            com.kennyb1201.kbstream.data.history.ProgressUnits.fractionOf(item.progressPercent)
+        )
     // Resume cards keep their progress bar and time-left. One rule for every
     // surface, the widget's rows included (spec 2026-11-16).
     val isResumeCard = upNextIsResumeCard(item)
     val timeLeft = if (isResumeCard) formatTimeLeft(item.remainingMinutes) else null
+    val unknownDurationPosition = if (
+        isResumeCard &&
+        progress == null &&
+        item.remainingMinutes == null &&
+        !item.resumePositionDerived &&
+        item.startPositionMs > 0L
+    ) {
+        "${stringResource(R.string.settings_position)} " +
+            com.kennyb1201.kbstream.ui.player.formatMillis(item.startPositionMs)
+    } else {
+        null
+    }
     // The chip's text, from the ONE rule every surface uses (spec 2026-11-16):
     // the home-screen widget draws the same string for the same card.
     val displayBadge = upNextChipLabel(LocalContext.current, item)
@@ -5113,7 +5190,15 @@ private fun ContinueWatchingCard(
         } else {
             item.episodeThumbnail ?: item.backdrop ?: item.poster ?: ""
         },
-        contentDescription = title,
+        contentDescription = com.kennyb1201.kbstream.ui.history.HistoryTalkBack.cardDescription(
+            title = title,
+            episodeLabel = if (hidesEpisodeIdentity) null else episodeLabel,
+            episodeTitle = item.episodeTitle,
+            positionLabel = unknownDurationPosition,
+            timeLeftLabel = timeLeft,
+            stateLabel = displayBadge,
+            spoilerFree = hidesEpisodeIdentity
+        ),
         semanticsActions = menuActions,
         isWatched = false,
         onClick = onClick,
@@ -5209,7 +5294,7 @@ private fun ContinueWatchingCard(
             )
         }
 
-        timeLeft?.let { label ->
+        (timeLeft ?: unknownDurationPosition)?.let { label ->
             Text(
                 text = label,
                 color = KBTextHi,
@@ -5619,7 +5704,7 @@ private fun openUpNext(
         ),
         season = item.season,
         episode = namedEpisode,
-        resumePositionMs = if (fromStart) 0L else item.startPositionMs,
+        resumePositionMs = if (fromStart || item.resumePositionDerived) 0L else item.startPositionMs,
         startFromBeginning = fromStart,
         runtimeMinutes = item.runtimeMinutes?.takeIf { it > 0 }
     )

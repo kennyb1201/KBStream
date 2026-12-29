@@ -16592,7 +16592,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                             (seriesSeason to seriesEpisode) in episodePickerWatchedPairs
                         }
                     },
-            isPlaying = isPlaying
+            isPlaying = isPlaying,
+            labels = com.kennyb1201.kbstream.ui.components.PosterMenuText.pickerEpisodeLabels()
         )
         // The chosen order's numbers on the title, the numbers the row prints:
         // the ACTIONS stay on TMDB's (pressed.episodeNumber), because that is

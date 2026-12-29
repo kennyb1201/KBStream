@@ -13,6 +13,8 @@ import com.kennyb1201.kbstream.data.library.LibraryItem
 import com.kennyb1201.kbstream.data.library.LibraryList
 import com.kennyb1201.kbstream.data.library.LibraryListRename
 import com.kennyb1201.kbstream.data.library.LibraryMirror
+import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
+import com.kennyb1201.kbstream.data.history.WatchHistoryRepository
 import com.kennyb1201.kbstream.data.library.LibrarySource
 import com.kennyb1201.kbstream.data.library.LibraryTombstones
 import com.kennyb1201.kbstream.data.library.LocalLibraryStore
@@ -59,6 +61,7 @@ import com.kennyb1201.kbstream.data.bingecat.BingeCatRow
 import com.kennyb1201.kbstream.data.bingecat.BingeCatWatchedSnapshot
 import com.kennyb1201.kbstream.data.bingecat.bingecatShelfId
 import com.kennyb1201.kbstream.data.trakt.TraktListEntry
+import com.kennyb1201.kbstream.data.trakt.posterUrl
 import com.kennyb1201.kbstream.data.trakt.TraktListRef
 import com.kennyb1201.kbstream.data.trakt.TraktRepository
 import com.kennyb1201.kbstream.data.trakt.TraktShelfDiagnostics
@@ -254,6 +257,9 @@ data class LibraryUiState(
 
     // WATCHLIST: Simkl plan-to-watch + MDBList watchlist merged.
     val watchlistItems: List<LibraryItem> = emptyList(),
+
+    /** Batch H4: the Watched/History shelf (completed + in-progress rows). */
+    val historyShelfItems: List<LibraryItem> = emptyList(),
 
     // PERSONAL LISTS: local + MDBList lists (list picker) and their items.
     val lists: List<LibraryList> = emptyList(),
@@ -526,6 +532,46 @@ class LibraryViewModel @Inject constructor(
                     }
                     refresh()
                 }
+        }
+    }
+
+    /**
+     * Batch H4: Library poster menu mark/unmark. Writes through the shared
+     * watched pipeline (which now also writes/clears the completed history
+     * marker row, H5), then refreshes the grid badges and shelf.
+     */
+    fun setWatched(item: LibraryItem, watched: Boolean) {
+        val id = item.imdbId?.takeIf { it.isNotBlank() }
+            ?: item.tmdbId?.takeIf { it > 0 }?.let { "tmdb:$it" }
+            ?: return
+        val type = when (item.mediaType.lowercase()) {
+            "tv", "series", "show" -> "series"
+            else -> "movie"
+        }
+        val keys = item.watchedKeyCandidates().toSet()
+        // Optimistic badge flip so the poster and shelf move on the press
+        // instead of waiting for the enrichment pass; refresh(force) then
+        // re-derives the truth from history + trackers and rebuilds the shelf.
+        _uiState.value = _uiState.value.let { current ->
+            if (watched) {
+                current.copy(
+                    watchedKeys = current.watchedKeys + keys,
+                    partiallyWatchedKeys = current.partiallyWatchedKeys - keys
+                )
+            } else {
+                current.copy(
+                    watchedKeys = current.watchedKeys - keys,
+                    partiallyWatchedKeys = current.partiallyWatchedKeys - keys
+                )
+            }
+        }
+        viewModelScope.launch {
+            if (watched) {
+                watchedRepository.markWatchedLocal(id, type, item.title, item.posterUrl)
+            } else {
+                watchedRepository.markUnwatchedLocal(id, type)
+            }
+            refresh(force = true)
         }
     }
 
@@ -1549,6 +1595,20 @@ class LibraryViewModel @Inject constructor(
             // the entry stuttered in proportion to the library's size. The
             // store's own parse cache means a re-entry with nothing written
             // since does not parse at all (S3).
+            val shelfRows = withContext(Dispatchers.IO) {
+                runCatchingCancellable {
+                    val repo = WatchHistoryRepository(appContext)
+                    val rows = ArrayList<WatchHistoryEntity>()
+                    var offset = 0
+                    while (rows.size < SHELF_MAX_ROWS) {
+                        val page = repo.getHistoryPage(SHELF_PAGE_SIZE, offset)
+                        rows += page
+                        if (page.size < SHELF_PAGE_SIZE) break
+                        offset += page.size
+                    }
+                    rows.toList()
+                }.getOrDefault(emptyList())
+            }
             val (localItems, localLists, localListItems) = withContext(Dispatchers.IO) {
                 val lists = LocalLibraryStore.userLists(appContext)
                 Triple(
@@ -1565,9 +1625,11 @@ class LibraryViewModel @Inject constructor(
             canonicalAll = kidsFiltered(
                 mergeAllSources(listOf(gatedLocal, canonicalWatchlist, localListItems))
             )
+            val shelfItems = historyShelfFiltered(shelfRows)
             _uiState.value = _uiState.value.copy(
                 loading = false,
-                lists = localLists + _uiState.value.lists.filter { !it.source.isLocalList }
+                lists = localLists + _uiState.value.lists.filter { !it.source.isLocalList },
+                historyShelfItems = shelfItems
             )
             // The local half changed, and ALL is merged from it - the other two
             // are exactly as they were (spec 2026-11-18, Library F2).
@@ -2850,9 +2912,7 @@ class LibraryViewModel @Inject constructor(
             mediaType = if (entry.isMovie) "movie" else "series",
             title = title,
             year = media.year?.takeIf { it > 0 },
-            posterUrl = media.images?.poster
-                ?.firstOrNull()
-                ?.takeIf { it.isNotBlank() },
+            posterUrl = media.images.posterUrl(),
             imdbId = imdbId,
             tmdbId = tmdbId,
             listId = listId,
@@ -3254,6 +3314,48 @@ class LibraryViewModel @Inject constructor(
      * series that has not started airing since 2026-12-07), and neither can
      * rescue a row the other removed.
      */
+    /**
+     * Batch H4: maps history rows (completed + in-progress) to shelf items,
+     * newest first, and applies the kids ceiling only - the hide-watched
+     * toggle is a grid filter and never empties this shelf.
+     */
+    private suspend fun historyShelfFiltered(rows: List<WatchHistoryEntity>): List<LibraryItem> {
+        if (rows.isEmpty()) return emptyList()
+        val seen = HashSet<String>()
+        val items = rows.asSequence().mapNotNull { row ->
+            val type = when (row.type.lowercase()) {
+                "tv", "series", "show" -> "series"
+                "movie" -> "movie"
+                else -> row.type
+            }
+            val parent = row.parentId.trim()
+            if (parent.isEmpty()) return@mapNotNull null
+            if (!seen.add("$type::$parent")) return@mapNotNull null
+            val imdb = parent.takeIf { it.startsWith("tt") }
+            val tmdb = parent.removePrefix("tmdb:").toIntOrNull()
+                ?.takeIf { parent.startsWith("tmdb:") }
+            LibraryItem(
+                source = LibrarySource.LOCAL,
+                mediaType = type,
+                title = row.name,
+                posterUrl = row.poster,
+                imdbId = imdb,
+                tmdbId = tmdb,
+                addedAt = row.completedAt ?: row.updatedAt
+            )
+        }.toList()
+        return if (tmdbRepository.kidsMaxAge() == null) {
+            items
+        } else {
+            tmdbRepository.kidsFilterByIdentity(
+                items = items,
+                tmdbId = { row -> row.tmdbId },
+                imdbId = { row -> row.imdbId },
+                mediaType = { row -> row.libraryMediaType() }
+            )
+        }
+    }
+
     private suspend fun kidsFiltered(items: List<LibraryItem>): List<LibraryItem> {
         if (items.isEmpty()) return items
         val ceilinged = if (tmdbRepository.kidsMaxAge() == null) {
@@ -3558,6 +3660,8 @@ class LibraryViewModel @Inject constructor(
          * moment; the rest are processed in the next window.
          */
         private const val ENRICH_CONCURRENCY = 8
+        private const val SHELF_PAGE_SIZE = 100
+        private const val SHELF_MAX_ROWS = 2000
 
         /** Entry refreshes inside this window reuse the in-flight/last pass. */
         private const val REFRESH_COALESCE_TTL_MS = 2_000L

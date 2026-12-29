@@ -2796,6 +2796,16 @@ class BingeCatRepository private constructor(private val context: Context?) {
      * frame after a cold start paints the Library instead of blanking it while
      * the four legs run.
      */
+    /**
+     * Batch D2: a history clear / mark invalidates BingeCat's cached snapshot
+     * and walked timeline so the next read re-derives from the account instead
+     * of painting pre-clear rows.
+     */
+    fun invalidateHistorySnapshot() {
+        forgetSnapshot()
+        forgetWatchedHistory()
+    }
+
     fun cachedSnapshot(): BingeCatSnapshot? {
         val memory = cached
         if (memory != null) return memory

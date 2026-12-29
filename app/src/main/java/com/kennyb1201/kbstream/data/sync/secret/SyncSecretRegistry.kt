@@ -70,6 +70,7 @@ internal object SyncSecretRegistry {
         PrefsPayloadBuilder.KEY_LIBRARY,
         PrefsPayloadBuilder.KEY_LIBRARY_LISTS,
         PrefsPayloadBuilder.KEY_DISMISSALS,
+        PrefsPayloadBuilder.KEY_STATUS_SUPPRESSION,
         PrefsPayloadBuilder.KEY_TASTE_SIGNALS,
         PrefsPayloadBuilder.KEY_HIDDEN_TITLES,
         PrefsPayloadBuilder.KEY_PICKER_NOT_TONIGHT,

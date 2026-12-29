@@ -40,22 +40,26 @@ internal fun simklStatusActions(
             description = description
         ) {
             onPicked(status)
+            val app = context.applicationContext
+            val keys = SimklStatusRules.suppressionKeys(
+                mediaType = mediaType,
+                imdbId = target.imdbId,
+                tmdbId = target.tmdbId,
+                title = target.title
+            )
+            // Batch B2: Plan to Watch / Completed from Detail clear stale hold
+            // suppression at press; only Hold/Dropped write suppression.
+            if (status == SimklStatusRules.HOLD || status == SimklStatusRules.DROPPED) {
+                LibraryAdds.runAdd({ _ -> }) {
+                    SimklStatusSuppression.suppress(app, keys, status)
+                }
+            } else {
+                SimklStatusSuppression.clear(app, keys)
+            }
             if (status == SimklStatusRules.COMPLETED) {
                 onCompleted()
             } else {
-                val app = context.applicationContext
                 LibraryAdds.runAdd({ _ -> }) {
-                    val keys = SimklStatusRules.suppressionKeys(
-                        mediaType = mediaType,
-                        imdbId = target.imdbId,
-                        tmdbId = target.tmdbId,
-                        title = target.title
-                    )
-                    if (status == SimklStatusRules.HOLD || status == SimklStatusRules.DROPPED) {
-                        SimklStatusSuppression.suppress(app, keys, status)
-                    } else if (status == SimklStatusRules.WATCHING) {
-                        SimklStatusSuppression.clear(app, keys)
-                    }
                     SimklRepository.getInstance(context).setSimklStatus(
                         mediaType = mediaType,
                         imdbId = target.imdbId,

@@ -4,12 +4,16 @@ import android.content.Context
 import android.util.Log
 import com.kennyb1201.kbstream.data.history.WatchHistoryRepository
 import com.kennyb1201.kbstream.data.library.HiddenTitles
+import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
+import com.kennyb1201.kbstream.ui.home.UpNextBadge
 import com.kennyb1201.kbstream.ui.home.UpNextItem
 import com.kennyb1201.kbstream.ui.home.continueWatchingShowNames
 import com.kennyb1201.kbstream.ui.home.instantContinueWatchingItem
 import com.kennyb1201.kbstream.ui.home.upNextChipLabel
 import com.kennyb1201.kbstream.ui.home.upNextContinueWatchingDecision
+import com.kennyb1201.kbstream.ui.home.upNextDismissalKeys
+import com.kennyb1201.kbstream.ui.home.upNextExplicitStatusReason
 import com.kennyb1201.kbstream.ui.home.upNextIsResumeCard
 import com.kennyb1201.kbstream.ui.home.upNextOwnEpisodeAirEpochDay
 import java.time.LocalDate
@@ -83,24 +87,36 @@ internal object CwWidgetPublisher {
          * publish and are kept until the next one refreshes them (spec
          * 2026-11-16, F2).
          */
-        carryNonResume: Boolean = false
+        carryNonResume: Boolean = false,
+        // Batch E4: the profile captured when the history was read; a switch
+        // while this publish is in flight aborts before any write.
+        profileId: String? = runCatching {
+            ProfileStorage.activeProfileId(context.applicationContext)
+        }.getOrNull()
     ) {
         val application = context.applicationContext
-        val profileId = runCatching { ProfileStorage.activeProfileId(application) }.getOrNull()
+        val activeAtWrite = runCatching { ProfileStorage.activeProfileId(application) }.getOrNull()
+        if (activeAtWrite != profileId) return
 
         // Built off the main thread: the hidden-titles read and the file write are
         // both disk work, and a publish can land while the rail is scrolling.
         val rows = withContext(Dispatchers.IO) {
-            runCatching { rowsForPublish(items, showNames, application, carryNonResume) }
+            val built = runCatching { rowsForPublish(items, showNames, application, carryNonResume) }
                 .onFailure { Log.w(TAG, "could not build rows: ${it.javaClass.simpleName}") }
                 .getOrDefault(emptyList())
+            // Re-apply the off-app gate to the merged list too: a carried
+            // row from an older snapshot must meet today's hidden/hold/
+            // dismissal and spoiler-free verdicts before it is written.
+            val gated = OffAppCwGate.gateRowsLocal(application, built)
+            OffAppCwGate.kidsFilter(application, gated)
         }
 
         val gate = profileId ?: ""
         if (!force && lastRows[gate] == rows) return
-        lastRows[gate] = rows
-
-        withContext(Dispatchers.IO) {
+        val wrote = withContext(Dispatchers.IO) {
+            if (runCatching { ProfileStorage.activeProfileId(application) }.getOrNull() != profileId) {
+                return@withContext false
+            }
             CwWidgetStore.write(
                 application,
                 CwWidgetSnapshot(
@@ -109,7 +125,12 @@ internal object CwWidgetPublisher {
                     rows = rows
                 )
             )
+            true
         }
+        if (!wrote) return
+        if (runCatching { ProfileStorage.activeProfileId(application) }.getOrNull() != profileId) return
+        lastRows[gate] = rows
+
         CwWidgetUpdater.refresh(application)
         runCatching { com.kennyb1201.kbstream.widget.ShortcutPublisher.sync(application) }
 
@@ -160,6 +181,7 @@ internal object CwWidgetPublisher {
         // (spec 2026-11-16).
         if (!CwWidgetUpdater.hasInstances(application)) return
 
+        val profileAtStart = runCatching { ProfileStorage.activeProfileId(application) }.getOrNull()
         val rows = withContext(Dispatchers.IO) {
             runCatching {
                 WatchHistoryRepository(application).getContinueWatchingParentsSnapshot()
@@ -175,6 +197,9 @@ internal object CwWidgetPublisher {
         // widget that is showing the last good list would be worse than waiting for
         // the next round.
         if (rows.isEmpty()) return
+        if (runCatching { ProfileStorage.activeProfileId(application) }.getOrNull() != profileAtStart) {
+            return
+        }
 
         publish(
             application,
@@ -183,7 +208,8 @@ internal object CwWidgetPublisher {
             force = true,
             // The half local history cannot produce, kept from the last Home
             // publish (spec 2026-11-16, F2).
-            carryNonResume = true
+            carryNonResume = true,
+            profileId = profileAtStart
         )
     }
 
@@ -197,10 +223,23 @@ internal object CwWidgetPublisher {
         context: Context,
         carryNonResume: Boolean
     ): List<CwWidgetRow> {
-        val fresh = rows(items, showNames, context)
+        val gates = OffAppCwGate.state(context)
+        val dismissed = dismissedKeys(context)
+        val fresh = rows(items, showNames, context, gates.suppressed, dismissed)
         if (!carryNonResume) return fresh
         return fresh + carriedForwardRows(fresh, showNames, context)
     }
+
+    /** Batch E1: dismissal keys from the profile's persisted store. */
+    private fun dismissedKeys(context: Context): Set<String> = OffAppCwGate.dismissedKeys(context)
+
+    /** Batch E1: the same identity keys a dismissal/suppression uses. */
+    private fun CwWidgetRow.offAppIdentityKeys(): Set<String> = OffAppCwGate.identityKeys(this)
+
+    private fun CwWidgetRow.heldOrDismissed(
+        suppressed: Map<String, String>,
+        dismissed: Set<String>
+    ): Boolean = OffAppCwGate.heldOrDismissed(this, suppressed, dismissed)
 
     /**
      * The snapshot's non-resume rows, which local history cannot re-derive (spec
@@ -223,7 +262,9 @@ internal object CwWidgetPublisher {
     private fun carriedForwardRows(
         fresh: List<CwWidgetRow>,
         showNames: Map<String, String>,
-        context: Context
+        context: Context,
+        suppressed: Map<String, String> = OffAppCwGate.state(context).suppressed,
+        dismissed: Set<String> = dismissedKeys(context)
     ): List<CwWidgetRow> {
         val existing = runCatching { CwWidgetStore.read(context).rows }.getOrDefault(emptyList())
         if (existing.isEmpty()) return emptyList()
@@ -235,7 +276,8 @@ internal object CwWidgetPublisher {
         return existing.filter { row ->
             !row.isResume &&
                 row.parentKey !in freshParents &&
-                !row.droppedFromRail(hidden, showNames, todayEpochDay)
+                !row.droppedFromRail(hidden, showNames, todayEpochDay) &&
+                !row.heldOrDismissed(suppressed, dismissed)
         }
     }
 
@@ -250,7 +292,9 @@ internal object CwWidgetPublisher {
     private fun rows(
         items: List<UpNextItem>,
         showNames: Map<String, String>,
-        context: Context
+        context: Context,
+        suppressed: Map<String, String>,
+        dismissed: Set<String>
     ): List<CwWidgetRow> {
         if (items.isEmpty()) return emptyList()
 
@@ -260,13 +304,16 @@ internal object CwWidgetPublisher {
         return items.asSequence()
             .filter { item ->
                 val decision = upNextContinueWatchingDecision(item, hidden, showNames, today)
-                !decision.hidden && !decision.dropped
+                if (decision.hidden || decision.dropped) return@filter false
+                val keys = upNextDismissalKeys(item)
+                val held = upNextExplicitStatusReason(item, suppressed) != null
+                !held && keys.none { it in dismissed }
             }
-            .mapNotNull(::rowOf)
+            .mapNotNull { item -> rowOf(item, context) }
             .toList()
     }
 
-    private fun rowOf(item: UpNextItem): CwWidgetRow? {
+    private fun rowOf(item: UpNextItem, context: Context): CwWidgetRow? {
         val parentId = item.parentId?.trim()?.takeIf { it.isNotBlank() }
             ?: item.historyRowId?.trim()?.takeIf { it.isNotBlank() }
             ?: return null
@@ -275,6 +322,12 @@ internal object CwWidgetPublisher {
             ?: item.title.trim().takeIf { it.isNotBlank() }
             ?: return null
 
+        val resume = upNextIsResumeCard(item)
+        val hideEpisode = SpoilerFree.hidesIdentity(
+            enabled = OffAppCwGate.spoilerEnabled(context),
+            watched = false,
+            started = item.badge == UpNextBadge.CONTINUE_WATCHING
+        )
         return CwWidgetRow(
             parentType = item.parentType?.trim()?.takeIf { it.isNotBlank() } ?: "series",
             parentId = parentId,
@@ -283,7 +336,7 @@ internal object CwWidgetPublisher {
             // The rail's own resume verdict, rendered at publish time so the
             // widget draws (and taps) the card as what it is (spec 2026-11-16,
             // F3/F4). A next-up card is an offer, not a playhead.
-            isResume = upNextIsResumeCard(item),
+            isResume = resume,
             // The identity spellings the carry-forward rules re-ask a rebuild:
             // the card's own id (tracker-sourced or not), its TMDB show id and
             // its history row, plus the air date when it proves one.
@@ -296,14 +349,25 @@ internal object CwWidgetPublisher {
             // it was handed, so it cannot print a chip the Home card does not
             // have (spec 2026-11-16, F1/F3).
             chip = upNextChipLabel(item),
-            episodeTitle = item.episodeTitle?.trim()?.takeIf { it.isNotBlank() },
+            episodeTitle = if (hideEpisode) null else item.episodeTitle?.trim()?.takeIf { it.isNotBlank() },
             season = item.season,
             episode = item.episode,
-            posterUrl = (item.poster ?: item.episodeThumbnail)
+            // Batch E3: an unstarted episode's own still is a spoiler too;
+            // mirror the in-app card art order (backdrop, then poster).
+            posterUrl = if (hideEpisode) {
+                item.backdrop ?: item.poster
+            } else {
+                item.episodeThumbnail ?: item.backdrop ?: item.poster
+            }
                 ?.trim()
                 ?.takeIf { it.isNotBlank() },
-            positionMs = item.startPositionMs.coerceAtLeast(0L),
-            progressPercent = item.progressPercent,
+            positionMs = if (item.resumePositionDerived) 0L else item.startPositionMs.coerceAtLeast(0L),
+            resumePositionDerived = item.resumePositionDerived,
+            progressPercent = com.kennyb1201.kbstream.data.history.ProgressUnits
+                .fractionValue(
+                    com.kennyb1201.kbstream.data.history.ProgressUnits
+                        .fractionOf(item.progressPercent)
+                ),
             remainingMinutes = item.remainingMinutes,
             durationMs = (item.runtimeMinutes?.takeIf { it > 0 }?.toLong() ?: 0L) * 60_000L,
             updatedAtMs = item.recencyTimestamp

@@ -41,6 +41,25 @@ internal data class PickerEpisodeMenuRow(
     val marksWatched: Boolean
 )
 
+/**
+ * Batch G2: localized wording for the picker's four rows. The defaults stay
+ * English so pure JVM contract tests keep their existing expectations; the two
+ * player activities pass [com.kennyb1201.kbstream.ui.components.PosterMenuText]
+ * resources so es/de/ja paint the same labels as Detail.
+ */
+internal data class PickerEpisodeMenuLabels(
+    val markEpisode: String = PickerEpisodeMenuRules.MARK_EPISODE,
+    val unmarkEpisode: String = PickerEpisodeMenuRules.UNMARK_EPISODE,
+    val markPrevious: String = PickerEpisodeMenuRules.MARK_PREVIOUS,
+    val unmarkPrevious: String = PickerEpisodeMenuRules.UNMARK_PREVIOUS,
+    val markSeason: String = PickerEpisodeMenuRules.MARK_SEASON,
+    val unmarkSeason: String = PickerEpisodeMenuRules.UNMARK_SEASON,
+    val markSeries: String = PickerEpisodeMenuRules.MARK_SERIES,
+    val unmarkSeries: String = PickerEpisodeMenuRules.UNMARK_SERIES,
+    val markSeriesDescription: String = PickerEpisodeMenuRules.MARK_SERIES_DESCRIPTION,
+    val unmarkSeriesDescription: String = PickerEpisodeMenuRules.UNMARK_SERIES_DESCRIPTION
+)
+
 internal object PickerEpisodeMenuRules {
 
     const val MARK_EPISODE = "Mark as Watched"
@@ -78,7 +97,8 @@ internal object PickerEpisodeMenuRules {
         isEpisodeWatched: Boolean,
         isSeasonWatched: Boolean,
         isWholeSeriesWatched: Boolean,
-        isPlaying: Boolean
+        isPlaying: Boolean,
+        labels: PickerEpisodeMenuLabels = PickerEpisodeMenuLabels()
     ): List<PickerEpisodeMenuRow> = buildList {
         // Playing: the direction is forced to "watched", so the label reads
         // "Mark as Watched" and there is no unwatch row to press.
@@ -86,7 +106,7 @@ internal object PickerEpisodeMenuRules {
         add(
             PickerEpisodeMenuRow(
                 action = PickerEpisodeMenuAction.EPISODE,
-                label = if (episodeDirection) MARK_EPISODE else UNMARK_EPISODE,
+                label = if (episodeDirection) labels.markEpisode else labels.unmarkEpisode,
                 description = null,
                 marksWatched = episodeDirection
             )
@@ -95,7 +115,7 @@ internal object PickerEpisodeMenuRules {
             add(
                 PickerEpisodeMenuRow(
                     action = PickerEpisodeMenuAction.PREVIOUS,
-                    label = if (isEpisodeWatched) UNMARK_PREVIOUS else MARK_PREVIOUS,
+                    label = if (isEpisodeWatched) labels.unmarkPrevious else labels.markPrevious,
                     description = null,
                     marksWatched = !isEpisodeWatched
                 )
@@ -104,7 +124,7 @@ internal object PickerEpisodeMenuRules {
         add(
             PickerEpisodeMenuRow(
                 action = PickerEpisodeMenuAction.SEASON,
-                label = if (isSeasonWatched) UNMARK_SEASON else MARK_SEASON,
+                label = if (isSeasonWatched) labels.unmarkSeason else labels.markSeason,
                 description = null,
                 marksWatched = !isSeasonWatched
             )
@@ -112,11 +132,11 @@ internal object PickerEpisodeMenuRules {
         add(
             PickerEpisodeMenuRow(
                 action = PickerEpisodeMenuAction.SERIES,
-                label = if (isWholeSeriesWatched) UNMARK_SERIES else MARK_SERIES,
+                label = if (isWholeSeriesWatched) labels.unmarkSeries else labels.markSeries,
                 description = if (isWholeSeriesWatched) {
-                    UNMARK_SERIES_DESCRIPTION
+                    labels.unmarkSeriesDescription
                 } else {
-                    MARK_SERIES_DESCRIPTION
+                    labels.markSeriesDescription
                 },
                 marksWatched = !isWholeSeriesWatched
             )

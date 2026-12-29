@@ -64,6 +64,30 @@ internal object KidsGate {
     fun isKids(profile: ProfileManager.Profile?): Boolean = profile?.kidsMaxAge != null
 
     /**
+     * Batch F4: destructive history actions on a kids profile require the
+     * parent PIN. Viewing history/Continue Watching stays open, and Guest is
+     * untouched by this gate. Shared-Simkl consequence: a kids drop writes the
+     * household's shared Simkl account, which is why this gate exists; naming
+     * it in the painted PIN copy is Batch G's copy debt (this batch adds no
+     * strings).
+     */
+    fun destructiveHistoryNeedsPin(active: ProfileManager.Profile?): Boolean =
+        active != null && active.guest != true && isKids(active)
+
+    /** Pure outcome for a destructive history press on [active]. */
+    fun mayRunDestructiveHistory(
+        active: ProfileManager.Profile?,
+        parentPinVerified: Boolean
+    ): Boolean = !destructiveHistoryNeedsPin(active) || parentPinVerified
+
+    /** Verify the parent PIN for a kids destructive history press. */
+    fun verifyDestructiveHistoryParentPin(
+        active: ProfileManager.Profile?,
+        pin: String
+    ): Boolean =
+        !destructiveHistoryNeedsPin(active) || KidsTimeGuard.verifyParentPin(pin)
+
+    /**
      * Whether [profile] is locked by a time limit RIGHT NOW.
      *
      * Read from the guard's published state rather than recomputed: that state is

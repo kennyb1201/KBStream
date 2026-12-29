@@ -64,6 +64,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -98,7 +99,6 @@ import com.kennyb1201.kbstream.data.debrid.TorBoxReview
 import com.kennyb1201.kbstream.data.debrid.TorBoxSyncStatus
 import com.kennyb1201.kbstream.data.debrid.torboxSyncStatusLine
 import com.kennyb1201.kbstream.data.runCatchingCancellable
-import com.kennyb1201.kbstream.data.history.WatchHistoryRepository
 import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.data.library.LocalLibraryStore
 import com.kennyb1201.kbstream.data.library.TasteSignals
@@ -115,7 +115,6 @@ import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.kennyb1201.kbstream.data.update.AppUpdater
 import com.kennyb1201.kbstream.data.update.PlayUpdater
-import com.kennyb1201.kbstream.data.watched.WatchedStatusRepository
 import com.kennyb1201.kbstream.domain.streamengine.AutoPlayQuality
 import com.kennyb1201.kbstream.data.download.DownloadsManager
 import com.kennyb1201.kbstream.data.download.formatDownloadBytes
@@ -275,6 +274,8 @@ fun SettingsScreenMobile(
     onOpenCatalogManager: () -> Unit = {},
     onOpenCatalogBuilder: () -> Unit = {},
     onOpenStats: () -> Unit = {},
+    /** Batch H: opens chronological History. */
+    onOpenHistory: () -> Unit = {},
     /**
      * Opens the phone remote (spec 2026-11-13). A row here, in Settings - not on
      * Home and not on the bottom bar: it is a tool you reach for, not a
@@ -432,6 +433,7 @@ fun SettingsScreenMobile(
                                 onOpenCatalogManager = onOpenCatalogManager,
                                 onOpenCatalogBuilder = onOpenCatalogBuilder,
                                 onOpenStats = onOpenStats,
+                                onOpenHistory = onOpenHistory,
                                 onOpenYearReview = onOpenYearReview
                             )
                         }
@@ -478,6 +480,7 @@ fun SettingsScreenMobile(
                     onOpenCatalogManager = onOpenCatalogManager,
                     onOpenCatalogBuilder = onOpenCatalogBuilder,
                     onOpenStats = onOpenStats,
+                    onOpenHistory = onOpenHistory,
                     onOpenYearReview = onOpenYearReview
                 )
             }
@@ -519,6 +522,7 @@ private fun SettingsPaneContentMobile(
     onOpenCatalogManager: () -> Unit,
     onOpenCatalogBuilder: () -> Unit,
     onOpenStats: () -> Unit,
+    onOpenHistory: () -> Unit,
     onOpenYearReview: (Int?) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
@@ -573,6 +577,7 @@ private fun SettingsPaneContentMobile(
 
                     SettingsPane.DATA -> DataPaneMobile(
                         onOpenStats = onOpenStats,
+                        onOpenHistory = onOpenHistory,
                         onOpenYearReview = onOpenYearReview
                     )
 
@@ -1926,9 +1931,27 @@ private fun CollectionsPaneMobile(
 private fun HiddenTitlesPaneMobile() {
     val context = LocalContext.current
     val entries by HiddenTitles.entries.collectAsStateWithLifecycle()
+    val capNotice by HiddenTitles.capNotice.collectAsStateWithLifecycle()
+    var query by rememberSaveable { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
         HiddenTitles.ensureLoaded(context)
+    }
+
+    val movieLabel = stringResource(R.string.settings_movie)
+    val seriesLabel = stringResource(R.string.settings_series_2)
+    val filtered = remember(entries, query, movieLabel, seriesLabel) {
+        val term = query.trim()
+        if (term.isEmpty()) entries else entries.filter { entry ->
+            val typeLabel = if (HiddenTitles.normalizedType(entry.mediaType) == "series") {
+                seriesLabel
+            } else {
+                movieLabel
+            }
+            entry.title.contains(term, ignoreCase = true) ||
+                typeLabel.contains(term, ignoreCase = true) ||
+                HiddenTitles.normalizedType(entry.mediaType).contains(term, ignoreCase = true)
+        }
     }
 
     LazyColumn(
@@ -1936,74 +1959,130 @@ private fun HiddenTitlesPaneMobile() {
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxSize()
     ) {
+        capNotice?.let { notice ->
+            val evicted = notice.entriesEvicted + notice.removedEvicted
+            if (evicted > 0) {
+                item(key = "cap-notice") {
+                    Text(
+                        text = stringResource(R.string.settings_hidden_cap_evicted, evicted),
+                        color = KBAccentText,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    )
+                }
+            }
+        }
         if (entries.isEmpty()) {
             item(key = "empty") {
                 SettingsCaptionMobile(
                     stringResource(R.string.settings_nothing_is_hidden_long_press_any_poster)
                 )
             }
-        } else {
-            item(key = "count") {
-                Text(
-                    text = pluralStringResource(
-                        R.plurals.settings_hidden_count,
-                        entries.size,
-                        entries.size
-                    ),
-                    color = KBTextHi,
-                    style = MaterialTheme.typography.bodySmall
+            return@LazyColumn
+        }
+        item(key = "search") {
+            KBTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = stringResource(R.string.settings_hidden_search_placeholder),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        // Batch G5: pinned above the list, never the last lazy row.
+        item(key = "unhide-all") {
+            SettingsNavRowMobile(
+                label = stringResource(R.string.settings_show_everything_again),
+                description = stringResource(
+                    R.string.settings_unhide_all_count,
+                    entries.size
+                ),
+                onClick = { HiddenTitles.unhideAll(context) }
+            )
+        }
+        item(key = "count") {
+            Text(
+                text = pluralStringResource(
+                    R.plurals.settings_hidden_count,
+                    filtered.size,
+                    filtered.size
+                ),
+                color = KBTextHi,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        if (filtered.isEmpty()) {
+            item(key = "no-match") {
+                SettingsCaptionMobile(
+                    stringResource(R.string.settings_hidden_no_match)
                 )
             }
-            items(
-                items = entries,
-                key = { entry ->
-                    entry.at.toString() + "\u0001" + entry.keys.joinToString("\u0001")
-                }
-            ) { entry ->
-                KBCard(
-                    onClick = { HiddenTitles.unhide(context, entry.keys) },
-                    shape = KBShapeRow,
-                    modifier = Modifier.fillMaxWidth()
+        }
+        items(
+            items = filtered,
+            key = { entry ->
+                entry.at.toString() + "\u0001" + entry.keys.joinToString("\u0001")
+            }
+        ) { entry ->
+            val displayTitle = entry.title.ifBlank {
+                stringResource(R.string.history_hidden_untitled)
+            }
+            val typeLabel = if (
+                HiddenTitles.normalizedType(entry.mediaType) == "series"
+            ) {
+                stringResource(R.string.settings_series_2)
+            } else {
+                stringResource(R.string.settings_movie)
+            }
+            val hiddenState = stringResource(R.string.settings_hidden_state_hidden)
+            KBCard(
+                onClick = { HiddenTitles.unhide(context, entry.keys) },
+                shape = KBShapeRow,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = "$displayTitle, $typeLabel"
+                        stateDescription = hiddenState
+                        role = Role.Button
+                    }
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = entry.title.ifBlank { "Untitled" },
-                                color = KBTextHi,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Text(
-                                text = if (entry.mediaType == stringResource(R.string.settings_series)) stringResource(R.string.settings_series_2) else stringResource(R.string.settings_movie),
-                                color = KBTextLo,
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                        }
-                        Text(
-                            text = stringResource(R.string.settings_show),
-                                            color = KBAccentText,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(start = 12.dp)
+                    if (!entry.posterUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = entry.posterUrl,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .padding(end = 12.dp)
+                                .size(width = 40.dp, height = 60.dp)
                         )
                     }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = displayTitle,
+                            color = KBTextHi,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 3,
+                            softWrap = true
+                        )
+                        Text(
+                            text = typeLabel,
+                            color = KBTextLo,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.settings_show),
+                        color = KBAccentText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(start = 12.dp)
+                    )
                 }
-            }
-            // No dialog, for the same reason as the TV row: nothing is lost,
-            // but putting one back is per-title work, so the row says so.
-            item(key = "unhide-all") {
-                SettingsNavRowMobile(
-                    label = stringResource(R.string.settings_show_everything_again),
-                    description = stringResource(
-                        R.string.settings_unhide_all_count,
-                        entries.size
-                    ),
-                    onClick = { HiddenTitles.unhideAll(context) }
-                )
             }
         }
     }
@@ -2123,7 +2202,7 @@ private fun RatedTitlesPaneMobile() {
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = entry.title.ifBlank { "Untitled" },
+                                text = entry.title.ifBlank { stringResource(R.string.media_untitled) },
                                 color = KBTextHi,
                                 style = MaterialTheme.typography.bodyMedium
                             )
@@ -4391,18 +4470,54 @@ private fun InterfacePaneMobile() {
 @Composable
 private fun DataPaneMobile(
     onOpenStats: () -> Unit,
+    onOpenHistory: () -> Unit,
     onOpenYearReview: (Int?) -> Unit
 ) {
     val context = LocalContext.current
     val kbResources = androidx.compose.ui.platform.LocalResources.current
     val scope = rememberCoroutineScope()
+    val kidsGate = LocalSettingsKidsGate.current
     var status by remember { mutableStateOf<String?>(null) }
     // The QR setup transfer (spec 2026-12-08): a live five-minute attempt with a
     // listener behind it, so it is a sheet of its own rather than an action.
     var showSetupTransfer by remember { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
     var clearedAt by remember { mutableStateOf<Long?>(null) }
+    var clearOutcome by remember { mutableStateOf<String?>(null) }
+    var clearFailed by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
+    var clearScope by remember {
+        mutableStateOf(com.kennyb1201.kbstream.data.history.HistoryClearScope.RESUME_ONLY)
+    }
+    LaunchedEffect(confirmClear) {
+        if (confirmClear) {
+            kotlinx.coroutines.delay(12_000L)
+            confirmClear = false
+        }
+    }
+    fun startClearHistory() {
+        confirmClear = false
+        if (clearing) return
+        clearing = true
+        clearOutcome = null
+        clearFailed = false
+        scope.launch {
+            val result = runCatching {
+                com.kennyb1201.kbstream.data.history.HistoryClearCoordinator(context)
+                    .clear(clearScope)
+            }.getOrNull()
+            clearing = false
+            clearedAt = System.currentTimeMillis()
+            clearFailed = result == null || !result.ok
+            clearOutcome = if (result != null && result.ok) {
+                com.kennyb1201.kbstream.ui.history.HistoryClearCopy
+                    .successOutcome(context, result)
+            } else {
+                com.kennyb1201.kbstream.ui.history.HistoryClearCopy
+                    .failureOutcome(context, result)
+            }
+        }
+    }
 
     // A picked file is not yet an apply. Import clears this profile's history
     // and watched marks before restoring the file's, replaces the prefs behind
@@ -4589,16 +4704,23 @@ private fun DataPaneMobile(
 
         SettingsSectionMobile(stringResource(R.string.settings_section_history))
         SettingsNavRowMobile(
+            label = stringResource(R.string.settings_section_history),
+            description = stringResource(R.string.shortcut_continue_watching_long),
+            searchKey = "data.history",
+            onClick = onOpenHistory
+        )
+        SettingsNavRowMobile(
             label = if (clearing) stringResource(R.string.settings_clearing) else stringResource(R.string.settings_clear_continue_watching),
-            description = stringResource(R.string.settings_reset_all_resume_positions_and_watched_markers_2),
+            description = stringResource(R.string.history_clear_row_description),
+            searchKey = "data.clear-continue-watching",
             onClick = {
                 if (!clearing) confirmClear = true
             }
         )
         if (clearedAt != null) {
             Text(
-                text = stringResource(R.string.settings_continue_watching_cleared),
-                                color = KBAccentText,
+                text = clearOutcome ?: stringResource(R.string.settings_continue_watching_cleared),
+                color = if (clearFailed) KBDanger else KBAccentText,
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.padding(top = 4.dp)
             )
@@ -4608,8 +4730,23 @@ private fun DataPaneMobile(
     if (confirmClear) {
         Dialog(onDismissRequest = { confirmClear = false }) {
             KBDialogPanel(title = stringResource(R.string.settings_clear_continue_watching_2)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // Batch D1/G6: one scoped surface; every scope names exactly
+                    // what it clears, what stays and what happens to trackers.
+                    // Values: HistoryClearScope.RESUME_ONLY,
+                    // HistoryClearScope.MARKERS_ONLY, HISTORY EVERYTHING and
+                    // HistoryClearScope.EVERYTHING_AND_TRACKERS.
+                    com.kennyb1201.kbstream.data.history.HistoryClearScope.values().forEach { option ->
+                        KBButton(
+                            label = com.kennyb1201.kbstream.ui.history.historyClearScopeLabel(option),
+                            danger = option == clearScope,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { clearScope = option }
+                        )
+                    }
+                }
                 Text(
-                    text = stringResource(R.string.settings_this_erases_every_resume_position_and_watched_2),
+                    text = com.kennyb1201.kbstream.ui.history.historyClearScopeDescription(clearScope),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -4627,21 +4764,14 @@ private fun DataPaneMobile(
                         danger = true,
                         modifier = Modifier.weight(1f),
                         onClick = {
-                            confirmClear = false
-                            if (clearing) return@KBButton
-                            clearing = true
-                            scope.launch {
-                                // Cloud first, and awaited: a local wipe followed
-                                // by a pull merge restored every resume bar and
-                                // completed marker (see the TV confirm's note).
-                                runCatching {
-                                    SupabaseSync.clearWatchStateForActiveProfile()
-                                    WatchHistoryRepository(context).clearAll()
-                                    WatchedStatusRepository(context)
-                                        .clearLocalWatchState(clearSimklAuth = false)
-                                }
-                                clearing = false
-                                clearedAt = System.currentTimeMillis()
+                            // Batch F4: every clear scope on a kids profile asks
+                            // the shared parent PIN before any write; Guest and
+                            // adult profiles pass straight through.
+                            val gate = kidsGate
+                            if (gate != null) {
+                                gate.gate("history.destructive") { startClearHistory() }
+                            } else {
+                                startClearHistory()
                             }
                         }
                     )
@@ -5521,8 +5651,8 @@ private fun SyncPaneMobile() {
         syncProfileName
     }
 
-    var confirmClearBadges by remember { mutableStateOf(false) }
-    var clearBadgesStatus by remember { mutableStateOf<String?>(null) }
+    // Batch D: Clear Eye Badges folded into the one scoped History clear
+    // surface (markers-only scope); no second divergent clear door here.
     var diagnosticsStatus by remember { mutableStateOf<String?>(null) }
     var diagnosticsBusy by remember { mutableStateOf(false) }
     // What the last FORCE FULL RESYNC press did. The button had busy feedback and
@@ -5954,35 +6084,6 @@ private fun SyncPaneMobile() {
         }
 
         Spacer(modifier = Modifier.height(10.dp))
-        KBButton(
-            label = if (confirmClearBadges) {
-                stringResource(R.string.settings_tap_again_to_confirm)
-            } else {
-                stringResource(
-                    R.string.settings_clear_eye_badges_profile,
-                    activeProfile?.name ?: stringResource(R.string.settings_this_profile)
-                )
-            },
-            danger = confirmClearBadges,
-            modifier = Modifier.fillMaxWidth(),
-            onClick = {
-                if (confirmClearBadges) {
-                    confirmClearBadges = false
-                    clearBadgesStatus = "clearing…"
-                    SupabaseSync.clearInProgressForActiveProfile(context) { outcome ->
-                        clearBadgesStatus = outcome
-                    }
-                } else {
-                    confirmClearBadges = true
-                    clearBadgesStatus = null
-                }
-            }
-        )
-        SettingsCaptionMobile(
-            clearBadgesStatus?.let { stringResource(R.string.settings_last_run, it) }
-                ?: stringResource(R.string.settings_removes_the_started_but_unfinished_eye_badges)
-        )
-
         Spacer(modifier = Modifier.height(10.dp))
         KBButton(
             label = stringResource(R.string.settings_copy_diagnostics),

@@ -69,8 +69,9 @@ class ActorTalkBackTruthContractTest {
             rail.contains("ManualSourceSelection.request() openDetail()")
         )
         assertTrue(
-            "Play from Beginning requests the start-over handoff",
-            rail.contains("PlayFromBeginningSelection.request() openDetail()")
+            "Play from Beginning requests the identity-scoped start-over handoff",
+            rail.contains("PlayFromBeginningSelection.request(creditActionType, listOf(credit.id))") &&
+                rail.contains("openDetail()")
         )
         assertTrue(
             "Hide arms the neighbour handoff with the pressed card's own target",
@@ -100,7 +101,10 @@ class ActorTalkBackTruthContractTest {
         assertTrue(
             "phone cards request the same manual/start-over handoffs as the visual menu",
             phone.contains("ManualSourceSelection.request() creditClick()") &&
-                phone.contains("PlayFromBeginningSelection.request() creditClick()")
+                phone.contains("PlayFromBeginningSelection.request(") &&
+                phone.contains("creditActionType,") &&
+                phone.contains("listOf(credit.id)") &&
+                phone.contains("creditClick()")
         )
         assertTrue(
             "phone watched toggle writes through the VM and announces the state",

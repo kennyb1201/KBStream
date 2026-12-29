@@ -8,6 +8,7 @@ import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -1226,16 +1227,13 @@ internal class BecauseYouWatchedUi(
                 else -> R.drawable.ic_detail_thumb_down_outline
             }
         )
-        // The marks are baked near-white (#FFF3EFE4) - the Detail header's own
-        // glyphs - but the ACTIVE plate is the accent fill, and a near-white mark
-        // on it is invisible: the pressed thumb read as a blank white box (field
-        // 2026-10-30: the thumbs looked like empty plates, so there was no way to
-        // tell which one the panel was offering). The filled state therefore
-        // takes the fill's own contrast colour, exactly like PLAY's label on the
-        // same chip; the unselected plate keeps the baked mark on the raised /
-        // surface fill, where it reads.
+        // The active plate is the accent fill. Its mark stays near-white (the
+        // same kb_text_hi the baked glyphs use) so the pressed thumb is legible
+        // at TV distance; the old kb_void tint drew a black glyph on the fill
+        // and was hard to see against it (field 2026-12-29). The unselected
+        // plate keeps the baked mark on the raised / surface fill, where it reads.
         view.imageTintList = if (active) {
-            ColorStateList.valueOf(ContextCompat.getColor(context, R.color.kb_void))
+            ColorStateList.valueOf(ContextCompat.getColor(context, R.color.kb_text_hi))
         } else {
             null
         }
@@ -1584,7 +1582,38 @@ internal class BecauseYouWatchedUi(
         }
         menuPopup = popup
         runCatching {
-            popup.showAsDropDown(anchor, 0, dp(4))
+            // Position the menu inside the visible display frame. showAsDropDown
+            // put it below the card and left the last row past the screen edge
+            // when the card sat near the bottom (field 2026-12-29). Measure the
+            // content first, then flip above the anchor when below has no room.
+            content.measure(
+                View.MeasureSpec.makeMeasureSpec(menuWidth, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+            val menuHeight = content.measuredHeight
+            val frame = Rect()
+            anchor.getWindowVisibleDisplayFrame(frame)
+            if (frame.isEmpty) {
+                frame.set(0, 0, screenWidth, host.resources.displayMetrics.heightPixels)
+            }
+            val location = IntArray(2)
+            anchor.getLocationOnScreen(location)
+            val gap = dp(4)
+            val below = location[1] + anchor.height + gap
+            val above = location[1] - menuHeight - gap
+            val y = when {
+                below + menuHeight <= frame.bottom -> below
+                above >= frame.top -> above
+                else -> below.coerceIn(
+                    frame.top,
+                    (frame.bottom - menuHeight).coerceAtLeast(frame.top)
+                )
+            }
+            val x = location[0].coerceIn(
+                frame.left,
+                (frame.right - menuWidth).coerceAtLeast(frame.left)
+            )
+            popup.showAtLocation(anchor, Gravity.TOP or Gravity.START, x, y)
             rowViews.firstOrNull()?.let { parkFocus(it) }
         }.onFailure {
             menuPopup = null

@@ -46,8 +46,8 @@ class SimklRequestVolumeContractTest {
             )
         )
         assertTrue(
-            "and the walk's cap stays 10 pages",
-            repo.contains("private const val MAX_COMPLETED_SHOW_PAGES = 10")
+            "Batch F3: the completed walk has no fixed 10-page cap",
+            !repo.contains("MAX_COMPLETED_SHOW_PAGES")
         )
     }
 
@@ -256,10 +256,13 @@ class SimklRequestVolumeContractTest {
             )
         )
         assertTrue(
-            "the walk's shape is unchanged: paged, capped, empty page ends it",
-            normalized(helper).contains("page <= MAX_COMPLETED_SHOW_PAGES") &&
-                helper.contains("if (") &&
-                helper.contains("paged.isEmpty()")
+            "Batch F3: the walk pages to completion; an empty page or the daily " +
+                "budget ends it, and a budget stop paints partial",
+            normalized(helper).contains("while (true)") &&
+                helper.contains("paged.isEmpty()") &&
+                helper.contains("SimklDailyBudget.allows(SimklBudgetLeg.CW_TALLIES)") &&
+                helper.contains("completed walk partial: complete=false pages=") &&
+                helper.contains("stoppedPartial")
         )
         assertTrue(
             "every page it does walk is counted, so a paste can tell F2 landed",

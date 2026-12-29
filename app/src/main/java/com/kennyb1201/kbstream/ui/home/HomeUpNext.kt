@@ -52,6 +52,10 @@ internal const val CAUGHT_UP_UPCOMING_TTL_MS =
 /** Sync bookkeeping key inside the dismissals prefs store. */
 internal const val DISMISSALS_SYNCED_AT = "dismissals_synced_at"
 
+/** Batch C1: re-arm tombstones (key -> clearedAt), merged per key. */
+internal const val PREFS_DISMISSED_UPNEXT_REMOVED =
+    "continue_watching_dismissals_removed"
+
 /**
  * How many candidates one Continue Watching walk may re-ask TMDB about before
  * believing a "finished" verdict (spec 2026-11-29, F3).
@@ -223,6 +227,7 @@ data class UpNextItem(
     val airDateIso: String? = null,
 
     val subtitle: String? = null,
+    /** Fraction 0..1 (see ProgressFraction / ProgressUnits; never 0..100). */
     val progressPercent: Float? = null,
     val streamUrl: String? = null,
     val parentId: String? = null,
@@ -231,6 +236,8 @@ data class UpNextItem(
     val episode: Int? = null,
     val episodeStreamId: String? = null,
     val startPositionMs: Long = 0L,
+    /** Batch I1: true when startPositionMs is synthesized (runtime x percent), never a seek point. */
+    val resumePositionDerived: Boolean = false,
     val recencyTimestamp: Long = 0L,
 
     /**
@@ -357,6 +364,22 @@ internal fun upNextMediaType(type: String?): String =
     }
 
 /**
+ * Batch A3: one canonical type resolution for identity keys. An unknown or
+ * blank type is resolved to series (the Continue Watching default) instead of
+ * emitting an orphan `parent:unknown:<id>` key that a rebuilt series card can
+ * never match.
+ */
+internal fun upNextCanonicalMediaType(
+    type: String?,
+    season: Int? = null,
+    episode: Int? = null
+): String {
+    val resolved = upNextMediaType(type)
+    if (resolved != "unknown") return resolved
+    return if (season != null && episode != null) "series" else "series"
+}
+
+/**
  * Dedupe id form: "tt..." stays as it is, prefixed ids lose their prefix
  * ("tmdb:123", "simkl:9", "tvdb:456" and "trakt:789" become "123" / "9" /
  * "456" / "789").
@@ -371,23 +394,71 @@ internal fun upNextMediaType(type: String?): String =
 internal fun upNextIdentifier(rawId: String?): String? {
     if (rawId.isNullOrBlank()) return null
 
-    val trimmed =
-        rawId.trim().lowercase()
-
+    val trimmed = rawId.trim().lowercase()
     if (trimmed.startsWith("tt")) return trimmed
-    // Batch H: strip any namespace chain ("movie:tmdb:123", "parent:movie:123",
-    // "imdb:tt123") down to the bare id so twins cannot fail to meet because
-    // one leg kept a prefix another leg dropped.
+
+    val tokens = trimmed.split(':').filter { it.isNotBlank() }
+    // Batch A2: keep the id namespace. A bare number is ambiguous across
+    // tmdb/simkl/tvdb/trakt, so it is kept under "raw:" and never widened to
+    // a colliding namespace during a lookup or migration.
+    val namespaceIndex = tokens.indexOfFirst { it in ID_NAMESPACES }
+    if (namespaceIndex >= 0) {
+        val namespace = tokens[namespaceIndex]
+        val rest = tokens.drop(namespaceIndex + 1).joinToString(":")
+        if (rest.isNotBlank()) {
+            if (namespace == "imdb") {
+                val imdb = rest.substringAfterLast(':')
+                return if (imdb.startsWith("tt")) imdb else null
+            }
+            return "$namespace:$rest"
+        }
+    }
+
+    val tt = tokens.firstOrNull { it.startsWith("tt") && it.length > 2 }
+    if (tt != null) return tt
+
+    val remaining = tokens.filterNot { it in ID_WRAPPER_TOKENS }.joinToString(":")
+    if (remaining.isBlank()) return null
+    return "raw:$remaining"
+}
+
+private val ID_NAMESPACES = setOf("tmdb", "simkl", "tvdb", "trakt", "imdb")
+
+private val ID_WRAPPER_TOKENS = setOf(
+    "parent",
+    "movie",
+    "series",
+    "show",
+    "tv",
+    "nextup",
+    "bingecat",
+    "anilist",
+    "kitsu",
+    "mal",
+    "addon",
+    "history",
+    "raw"
+)
+
+/**
+ * The legacy bare id form, used only where a numeric id (or a TMDB resolver
+ * key) is needed. Identity keys and suppression/dismissal keys must use
+ * [upNextIdentifier] so namespaces never collide.
+ */
+internal fun upNextBareId(rawId: String?): String? {
+    if (rawId.isNullOrBlank()) return null
+    val trimmed = rawId.trim().lowercase()
+    if (trimmed.startsWith("tt")) return trimmed
     var value = trimmed
     while (true) {
-        val prefix = IDENTIFIER_PREFIXES.firstOrNull { value.startsWith(it) } ?: break
+        val prefix = LEGACY_IDENTIFIER_PREFIXES.firstOrNull { value.startsWith(it) } ?: break
         value = value.removePrefix(prefix)
         if (value.startsWith("tt")) return value
     }
-    return value
+    return value.takeIf { it.isNotBlank() }
 }
 
-private val IDENTIFIER_PREFIXES = listOf(
+private val LEGACY_IDENTIFIER_PREFIXES = listOf(
     "parent:",
     "movie:",
     "series:",
@@ -1147,7 +1218,7 @@ private fun UpNextItem.historyShowName(
     showNamesFromHistory: Map<String, String>
 ): String? =
     parentId
-        ?.let { upNextIdentifier(it) }
+        ?.let { upNextBareId(it) }
         ?.let { showNamesFromHistory[it] }
         ?: historyRowId?.let { showNamesFromHistory[it] }
 
@@ -1254,8 +1325,7 @@ internal fun upNextShowParentKeys(
     parentType: String?,
     tmdbId: Int?
 ): Set<String> {
-    val mediaType =
-        upNextMediaType(parentType)
+    val mediaType = upNextCanonicalMediaType(parentType)
 
     return buildSet {
         upNextIdentifier(parentId)
@@ -1263,7 +1333,7 @@ internal fun upNextShowParentKeys(
 
         tmdbId
             ?.takeIf { it > 0 }
-            ?.let { add("parent:$mediaType:$it") }
+            ?.let { add("parent:$mediaType:tmdb:$it") }
     }
 }
 
@@ -1822,7 +1892,7 @@ internal fun completedTargetMarks(
         completedTitleMark(
             parentId = row.parentId,
             parentType = row.type,
-            tmdbId = upNextIdentifier(row.parentId)
+            tmdbId = upNextBareId(row.parentId)
                 ?.let { identifier -> tmdbByParentId[identifier] },
             season = row.season,
             episode = row.episode,
@@ -2174,15 +2244,14 @@ internal fun upNextIdentityKeys(item: UpNextItem): Set<String> =
  * collapse's refusal to hide a differently-identified namesake).
  */
 internal fun upNextStrongIdentityKeys(item: UpNextItem): Set<String> {
-    val mediaType =
-        upNextMediaType(item.parentType)
+    val mediaType = upNextCanonicalMediaType(item.parentType, item.season, item.episode)
 
     return buildSet {
         upNextIdentifier(item.parentId)?.let { add("parent:$mediaType:$it") }
 
         item.tmdbId
             ?.takeIf { it > 0 }
-            ?.let { add("parent:$mediaType:$it") }
+            ?.let { add("parent:$mediaType:tmdb:$it") }
     }
 }
 
@@ -2416,7 +2485,7 @@ internal fun continueWatchingShowNames(
             val name =
                 row.name.trim().takeIf { it.isNotEmpty() }
                     ?: return@forEach
-            upNextIdentifier(row.parentId)
+            upNextBareId(row.parentId)
                 ?.let { identifier -> put(identifier, name) }
             put(row.id, name)
         }
@@ -2441,8 +2510,10 @@ internal fun calculateRemainingMinutes(
     val remainingMs =
         (durationMs - positionMs).coerceAtLeast(0L)
 
+    // Batch I1: position >= duration is finished, not "no answer" - paint
+    // 0m left (and no full bar) rather than hiding the time-left chip.
     if (remainingMs <= 0L) {
-        return null
+        return 0
     }
 
     return ((remainingMs + 30_000L) / 60_000L)
@@ -2551,7 +2622,7 @@ internal fun upNextRailKey(item: UpNextItem): String {
 
     item.tmdbId
         ?.takeIf { it > 0 }
-        ?.let { return "parent:$mediaType:$it" }
+        ?.let { return "parent:$mediaType:tmdb:$it" }
 
     upNextIdentifier(item.parentId)
         ?.let { return "parent:$mediaType:$it" }

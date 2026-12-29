@@ -858,7 +858,10 @@ private fun CatalogTile(
             onClick()
         },
         onPlayFromBeginning = {
-            PlayFromBeginningSelection.request()
+            PlayFromBeginningSelection.request(
+                meta.type,
+                listOfNotNull(meta.id, metaIds.imdbId, metaIds.tmdbId?.toString())
+            )
             onClick()
         },
         onMarkWatched = onMarkWatched,

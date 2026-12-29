@@ -85,7 +85,12 @@ class TraktIntegrationContractTest {
             "it is cleared with the other remote sets",
             src.contains("traktFetchedAt =\n                    0L")
         )
-        assertTrue("marks push", src.contains("pushWatchedMovie("))
+        val markDrain = main("com/kennyb1201/kbstream/data/trackers/PendingTrackerMarksDrain.kt")
+        assertTrue(
+            "marks park before push and deliver through the mark drain",
+            src.contains("PendingTrackerMarksDrain.parkAndDeliver(") &&
+                markDrain.contains("pushWatchedMovie(")
+        )
         assertTrue("unmarks remove", src.contains("removeWatchedMovie("))
     }
 

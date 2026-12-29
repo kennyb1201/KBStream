@@ -142,6 +142,7 @@ import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.addon.Meta
 import com.kennyb1201.kbstream.data.addon.MetaPreview
 import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
+import com.kennyb1201.kbstream.data.history.realResumeSeekMs
 import com.kennyb1201.kbstream.data.kb.BrowseHomeShortcut
 import com.kennyb1201.kbstream.data.kb.BrowseHomeShortcuts
 import com.kennyb1201.kbstream.data.airdates.AirDateCorrection
@@ -345,7 +346,7 @@ internal fun episodeStreamsTarget(
         displayName = displayName,
         season = season,
         episode = episode.episodeNumber,
-        resumePositionMs = resume?.positionMs ?: 0L,
+        resumePositionMs = resume.realResumeSeekMs(),
         totalEpisodesInSeason = totalEpisodesInSeason,
         runtimeMinutes = resume?.durationMs
             ?.div(60_000L)
@@ -6358,7 +6359,7 @@ fun DetailScreen(
                 mutableStateOf(false)
             }
             LaunchedEffect(type, id) {
-                startOver = PlayFromBeginningSelection.consume()
+                startOver = PlayFromBeginningSelection.consume(type, id)
             }
 
             // Long press on the hero Play button opens this menu instead of
@@ -6582,7 +6583,7 @@ fun DetailScreen(
                         season = null,
                         episode = null,
                         resumePositionMs =
-                            if (wantsBeginning) 0L else (resumeInfo?.positionMs ?: 0L),
+                            if (wantsBeginning) 0L else resumeInfo.realResumeSeekMs(),
                         startFromBeginning = wantsBeginning,
                         runtimeMinutes =
                             recordedMinutes
@@ -6766,7 +6767,7 @@ fun DetailScreen(
                             if (wantsBeginning) {
                                 0L
                             } else if (isResumingHere) {
-                                resumeInfo?.positionMs ?: 0L
+                                resumeInfo.realResumeSeekMs()
                             } else {
                                 0L
                             },
@@ -6807,12 +6808,11 @@ fun DetailScreen(
             val resumeProgress: Float? = run {
                 val position = playTarget.resumePositionMs
                 val duration = resumeInfo?.durationMs ?: 0L
-                if (position > 0L && duration > 0L) {
-                    (position.toFloat() / duration.toFloat())
-                        .coerceIn(0.02f, 1f)
-                } else {
-                    null
-                }
+                // Batch I1/I2: one typed conversion; over-duration and unknown
+                // duration paint no bar (never a full bar beside runtime).
+                com.kennyb1201.kbstream.data.history.ProgressUnits
+                    .fractionFromPosition(position, duration)
+                    ?.value
             }
 
             // The page's default focus. Two things this used to get wrong:
@@ -9642,13 +9642,13 @@ fun DetailScreen(
                                                                     }
                                                             if (isEpisodeWatched) {
                                                                 0f
-                                                            } else if (
-                                                                row != null &&
-                                                                row.durationMs > 0L
-                                                            ) {
-                                                                (row.positionMs.toFloat() /
-                                                                    row.durationMs.toFloat())
-                                                                    .coerceIn(0f, 1f)
+                                                            } else if (row != null) {
+                                                                com.kennyb1201.kbstream.data.history.ProgressUnits
+                                                                    .fractionFromPosition(
+                                                                        row.positionMs,
+                                                                        row.durationMs
+                                                                    )
+                                                                    ?.value ?: 0f
                                                             } else {
                                                                 0f
                                                             }
@@ -13843,10 +13843,18 @@ private fun DetailTabStrip(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = KBScreenEdge, end = KBScreenEdge, top = 2.dp, bottom = 8.dp)
             // Long localized tab labels scroll instead of clipping or shoving
-            // the strip past the screen edge.
+            // the strip past the screen edge. The padding sits AFTER the
+            // scroll so it is inside the clip bounds: the focused pill grows
+            // by KBFocusChip and carries a KBFocusGlowSmall glow, and padding
+            // outside the scroll clipped that ring flat on the left edge.
             .horizontalScroll(rememberScrollState())
+            .padding(
+                start = KBScreenEdge,
+                end = KBScreenEdge,
+                top = KBFocusChipInset,
+                bottom = KBFocusChipInset
+            )
             // THE strip is one focus group: LEFT/RIGHT are answered by the pills
             // themselves (see below), so the group only keeps the focus
             // traversal from leaving the strip sideways.

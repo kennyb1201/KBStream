@@ -117,12 +117,13 @@ internal class CwWidgetFactory(
         )
         views.setViewVisibility(
             R.id.cw_widget_row_progress,
-            if (row.isResume) android.view.View.VISIBLE else android.view.View.GONE
+            if (row.showBar) android.view.View.VISIBLE else android.view.View.GONE
         )
-        views.setTextViewText(R.id.cw_widget_row_time_left, row.timeLeft)
+        val timeText = row.timeLeft.ifBlank { row.positionLabel }
+        views.setTextViewText(R.id.cw_widget_row_time_left, timeText)
         views.setViewVisibility(
             R.id.cw_widget_row_time_left,
-            if (row.timeLeft.isBlank()) android.view.View.GONE else android.view.View.VISIBLE
+            if (timeText.isBlank()) android.view.View.GONE else android.view.View.VISIBLE
         )
 
         row.posterUrl?.let { url ->

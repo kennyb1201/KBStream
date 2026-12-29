@@ -131,7 +131,17 @@ object CrashReporter {
      * scope with no handler) that did NOT crash the process because a
      * defensive layer swallowed it. Never throws.
      */
-    fun recordNonFatal(throwable: Throwable, context: Map<String, String> = emptyMap()) {
+    fun recordNonFatal(
+        throwable: Throwable,
+        context: Map<String, String> = emptyMap(),
+        /**
+         * Optional Sentry grouping key. Call sites whose messages carry a
+         * changing title or source (playback death markers, token-store
+         * fallback) use this so one fault stays one issue instead of creating
+         * a new Sentry issue per title or per first caller.
+         */
+        fingerprint: List<String>? = null
+    ) {
         // Retained FIRST, and regardless of whether a DSN is baked in: the
         // diagnostics export has to work on dev builds too, where nothing is
         // ever sent to Sentry.
@@ -150,6 +160,9 @@ object CrashReporter {
             Sentry.captureException(throwable) { scope ->
                 scope.level = SentryLevel.WARNING
                 context.forEach { (key, value) -> scope.setTag(key, value) }
+                if (!fingerprint.isNullOrEmpty()) {
+                    scope.fingerprint = fingerprint
+                }
             }
         } catch (t: Throwable) {
             // Reporting must never be the thing that kills the app.

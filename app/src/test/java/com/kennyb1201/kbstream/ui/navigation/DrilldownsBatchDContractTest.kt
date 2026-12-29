@@ -30,7 +30,11 @@ class DrilldownsBatchDContractTest {
         assertTrue(tv.contains("onPlayManually = {"))
         assertTrue(tv.contains("ManualSourceSelection.request()"))
         assertTrue(tv.contains("onPlayFromBeginning = {"))
-        assertTrue(tv.contains("PlayFromBeginningSelection.request()"))
+        assertTrue(
+            tv.contains("PlayFromBeginningSelection.request(") &&
+                tv.contains("metaIds.imdbId") &&
+                tv.contains("metaIds.tmdbId?.toString()")
+        )
         assertTrue(tv.contains("rememberPosterCardMenuActions("))
 
         val phoneTile = code(GRID_PHONE)
@@ -39,7 +43,11 @@ class DrilldownsBatchDContractTest {
         assertTrue(phoneTile.contains("imdbId = metaIds.imdbId"))
         assertTrue(phoneTile.contains("tmdbId = metaIds.tmdbId"))
         assertTrue(phoneTile.contains("ManualSourceSelection.request()"))
-        assertTrue(phoneTile.contains("PlayFromBeginningSelection.request()"))
+        assertTrue(
+            phoneTile.contains("PlayFromBeginningSelection.request(") &&
+                phoneTile.contains("metaIds.imdbId") &&
+                phoneTile.contains("metaIds.tmdbId?.toString()")
+        )
         assertTrue(phoneTile.contains("rememberPosterCardMenuActions("))
         assertTrue(phoneTile.contains("onMarkWatched = onMarkWatched"))
         assertTrue(phoneTile.contains("onMarkUnwatched = onMarkUnwatched"))

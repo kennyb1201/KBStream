@@ -438,7 +438,10 @@ suspend fun SimklRepository.getKnownSimklStatus(
     val match = if (imdbId.isNullOrBlank() && tmdbId == null) null else {
         body?.matchShow(imdbId.orEmpty(), tmdbId)
     }
-    match?.status?.trim()?.lowercase()?.takeIf { it.isNotBlank() }?.let { return it }
+    val simklMatch = if (match == null && simklId != null) {
+        body?.shows?.firstOrNull { it.show?.ids?.simkl == simklId }
+    } else null
+    (match ?: simklMatch)?.status?.trim()?.lowercase()?.takeIf { it.isNotBlank() }?.let { return it }
     if (matchesStatusRow(cachedStatusShelves[SimklStatusRules.HOLD].orEmpty(), imdbId, tmdbId, simklId)) {
         return SimklStatusRules.HOLD
     }

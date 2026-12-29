@@ -480,7 +480,11 @@ object SecureTokenStore {
         runCatching {
             com.kennyb1201.kbstream.data.reporting.CrashReporter.recordNonFatal(
                 IllegalStateException("token store fallback: ${keyFailureWord()}"),
-                mapOf("store" to name, "tokenStore" to mode, "reason" to keyFailureWord())
+                mapOf("store" to name, "tokenStore" to mode, "reason" to keyFailureWord()),
+                // Group by failure reason, not by the first caller's stack:
+                // the old grouping made one broken keystore look like a dozen
+                // separate Sentry issues depending on which store opened first.
+                fingerprint = listOf("token-store-fallback", keyFailureWord())
             )
         }
     }

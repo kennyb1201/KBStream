@@ -244,6 +244,11 @@ fun rememberPosterCardMenuActions(
     val reminderOn = remember(reminderShowId, reminderRevision) {
         reminderShowId != null && AirReminderStore(context).isFlagged(reminderShowId)
     }
+    // Batch H5: a partly watched title only advertises both Mark Entire and
+    // Mark Unwatched when the caller supplied two distinct handlers. A surface
+    // with one toggle (onWatched) paints a single Mark Entire row visually, so
+    // its TalkBack action set matches that exact choice.
+    val splitPartialHandlers = onMarkWatched != null && onMarkUnwatched != null
     val spec = PosterMenuSpec(
         hasLibrary = libraryTarget != null,
         hasHide = hideTarget != null,
@@ -254,11 +259,13 @@ fun rememberPosterCardMenuActions(
         hasPlayFromBeginning = onPlayFromBeginning != null,
         hasWatchedToggle = onWatched != null || onMarkWatched != null || onMarkUnwatched != null,
         watched = when {
-            partiallyWatched -> WatchedState.PARTLY
+            partiallyWatched && splitPartialHandlers -> WatchedState.PARTLY
+            partiallyWatched -> WatchedState.NONE
             watched -> WatchedState.FULLY
             else -> WatchedState.NONE
         },
-        reminderOn = reminderOn
+        reminderOn = reminderOn,
+        mediaType = libraryTarget?.mediaType ?: hideTarget?.mediaType
     )
     // Actor Batch G2: the action list is remembered by the tile's identity and
     // menu state; callback lambdas are read through rememberUpdatedState so a
@@ -385,8 +392,10 @@ fun rememberPosterCardMenuActions(
             else -> WatchedState.NONE
         },
         reminderOn = reminderOn,
-        callerRows = callerRows
+        callerRows = callerRows,
+        mediaType = mediaType
     )
+
     // Actor Batch G2: remember the list by title identity/state; caller lambdas
     // come through rememberUpdatedState so the remembered actions stay live.
     val latestOnClick = rememberUpdatedState(onClick)

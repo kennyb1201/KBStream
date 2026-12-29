@@ -2513,7 +2513,7 @@ private fun ActorCreditRail(
                     openDetail()
                 },
                 onPlayFromBeginning = {
-                    PlayFromBeginningSelection.request()
+                    PlayFromBeginningSelection.request(creditActionType, listOf(credit.id))
                     openDetail()
                 },
                 onBeforeHide = { onArmCreditHide(target) },

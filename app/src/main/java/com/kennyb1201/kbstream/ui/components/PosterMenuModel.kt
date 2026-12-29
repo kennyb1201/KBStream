@@ -70,7 +70,8 @@ data class PosterMenuSpec(
     val tasteSignal: String? = null,
     val rating: Int? = null,
     val callerRows: List<PosterMenuCallerRow> = emptyList(),
-    val preserveOrder: Boolean = false
+    val preserveOrder: Boolean = false,
+    val mediaType: String? = null
 )
 
 class PosterMenuHandlers(
@@ -103,7 +104,9 @@ data class PosterMenuLabelBundle(
     val hideEverywhere: String,
     val markWatched: String,
     val markUnwatched: String,
-    val unavailableSuffix: String
+    val unavailableSuffix: String,
+    val markSeriesWatched: String = markWatched,
+    val markSeriesUnwatched: String = markUnwatched
 )
 
 @Composable
@@ -122,7 +125,9 @@ fun rememberPosterMenuLabelBundle(): PosterMenuLabelBundle = PosterMenuLabelBund
     hideEverywhere = stringResource(R.string.app_hide_everywhere),
     markWatched = stringResource(R.string.detail_mark_as_watched),
     markUnwatched = stringResource(R.string.detail_mark_as_unwatched),
-    unavailableSuffix = stringResource(R.string.menu_action_unavailable_suffix)
+    unavailableSuffix = stringResource(R.string.menu_action_unavailable_suffix),
+    markSeriesWatched = stringResource(R.string.detail_mark_entire_series_as_watched),
+    markSeriesUnwatched = stringResource(R.string.detail_mark_entire_series_as_unwatched)
 )
 
 fun posterMenuLabelBundle(context: Context): PosterMenuLabelBundle = PosterMenuLabelBundle(
@@ -140,7 +145,9 @@ fun posterMenuLabelBundle(context: Context): PosterMenuLabelBundle = PosterMenuL
     hideEverywhere = context.getString(R.string.app_hide_everywhere),
     markWatched = context.getString(R.string.detail_mark_as_watched),
     markUnwatched = context.getString(R.string.detail_mark_as_unwatched),
-    unavailableSuffix = context.getString(R.string.menu_action_unavailable_suffix)
+    unavailableSuffix = context.getString(R.string.menu_action_unavailable_suffix),
+    markSeriesWatched = context.getString(R.string.detail_mark_entire_series_as_watched),
+    markSeriesUnwatched = context.getString(R.string.detail_mark_entire_series_as_unwatched)
 )
 
 /** Pure builder: callers, menus and card semantics all get the same descriptors. */
@@ -212,12 +219,13 @@ fun posterMenuRows(
             )
         }
         if (spec.hasWatchedToggle) {
+            val series = isSeriesType(spec.mediaType)
             if (spec.watched == WatchedState.NONE || spec.watched == WatchedState.PARTLY) {
                 add(
                     PosterMenuRowDescriptor(
                         id = PosterMenuActionId.MARK_WATCHED,
                         handlerKey = "watched",
-                        label = labels.markWatched
+                        label = if (series) labels.markSeriesWatched else labels.markWatched
                     )
                 )
             }
@@ -226,7 +234,7 @@ fun posterMenuRows(
                     PosterMenuRowDescriptor(
                         id = PosterMenuActionId.MARK_UNWATCHED,
                         handlerKey = "watched",
-                        label = labels.markUnwatched
+                        label = if (series) labels.markSeriesUnwatched else labels.markUnwatched
                     )
                 )
             }

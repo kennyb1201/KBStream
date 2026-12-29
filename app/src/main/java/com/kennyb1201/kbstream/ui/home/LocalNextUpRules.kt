@@ -58,7 +58,7 @@ internal fun selectLocalNextUpCandidates(
             // TMDB id, so a `tt...` group also matches a `tmdb:<n>` resume card.
             val represented =
                 parentIds.any { parentId ->
-                    val id = upNextIdentifier(parentId)
+                    val id = upNextBareId(parentId)
                     id != null && id in representedIdentifiers
                 } || (
                     key.startsWith("tmdb:") &&
@@ -719,7 +719,7 @@ internal fun supersededResumeRowIds(
  * this input exists to fix.
  */
 internal fun supersededResumeShowKey(parentId: String): String? =
-    parentId.trim().takeIf { it.isNotEmpty() }?.let(::upNextIdentifier)
+    parentId.trim().takeIf { it.isNotEmpty() }?.let(::upNextBareId)
 
 /**
  * The tracker-marks snapshot the NEXT up-next cycle reads: [fresh] folded into
@@ -832,10 +832,10 @@ private data class CompletedEpisode(
  */
 private fun showIdentifier(row: WatchHistoryEntity): String? {
     val raw = row.parentId.trim().ifBlank { row.id.trim() }
-    return upNextIdentifier(raw)
+    return upNextBareId(raw)
 }
 
 private fun showIdentifier(row: CompletedSeriesRow): String? {
     val raw = row.parentId.trim().ifBlank { row.id.trim() }
-    return upNextIdentifier(raw)
+    return upNextBareId(raw)
 }

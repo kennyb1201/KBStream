@@ -73,28 +73,49 @@ class BywPanelFitAndFocusContractTest {
     }
 
     /**
-     * The marks both thumb drawables ship with are baked near-white (#FFF3EFE4),
-     * but the SIGNALLED plate is the accent fill - so a pressed thumb drew a
-     * near-white mark on a pale accent plate and read as a blank white box (field
-     * 2026-10-30, the same frame that reported the pills being clipped: the thumbs
-     * were visibly there but gave no sign of what they were). The filled state
-     * must tint the mark with the fill's own contrast colour, the way PLAY's label
-     * on that same chip does.
+     * The signalled plate is the accent fill. Its thumb mark must be near-white
+     * (kb_text_hi) so it reads on the filled plate at TV distance; the old
+     * kb_void tint drew a black glyph on the fill (field 2026-12-29).
      */
     @Test
-    fun `a signalled thumb's mark is tinted off its accent plate`() {
+    fun `a signalled thumb's mark is near-white on its accent plate`() {
         val look = section(
             source(BYW),
             "private fun applyThumbLook(",
             "private fun isThumbActive"
         )
         assertTrue(
-            "the mark takes the chip's contrast colour while the plate is filled",
-            look.contains("view.imageTintList") && look.contains("R.color.kb_void")
+            "the mark is near-white while the plate is filled, not black",
+            look.contains("view.imageTintList") && look.contains("R.color.kb_text_hi") &&
+                !look.contains("R.color.kb_void")
         )
         assertTrue(
             "and only while it is filled: the unsignalled plate keeps the baked mark",
             look.contains("if (active) {") && look.contains("} else {")
+        )
+    }
+
+    @Test
+    fun `the card action menu stays inside the visible screen`() {
+        val menu = section(
+            source(BYW),
+            "private fun showActionMenu(",
+            "private var menuDismissFocus"
+        )
+        assertFalse(
+            "showAsDropDown let the menu run past the bottom edge on a low card",
+            menu.contains("showAsDropDown(")
+        )
+        assertTrue(
+            "the popup is measured and placed inside the visible display frame",
+            menu.contains("content.measure(") &&
+                menu.contains("anchor.getWindowVisibleDisplayFrame(frame)") &&
+                menu.contains("popup.showAtLocation(")
+        )
+        assertTrue(
+            "and it flips above the anchor when there is no room below",
+            menu.contains("below + menuHeight <= frame.bottom -> below") &&
+                menu.contains("above >= frame.top -> above")
         )
     }
 

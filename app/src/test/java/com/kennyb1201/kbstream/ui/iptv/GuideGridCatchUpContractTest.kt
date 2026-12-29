@@ -283,10 +283,13 @@ class GuideGridCatchUpContractTest {
     // ── T5: the channel cell's group line is gone (F4) ────────────────────
 
     @Test
-    fun `the channel cell's second line is the number, the loading state, or nothing`() {
+    fun `the channel cell's second line is the loading state or nothing`() {
         val cellSource = region(gridSource(), "private fun ChannelCell(", "private fun ProgramRow(")
 
-        assertTrue("the number still wins", cellSource.contains("number != null -> number"))
+        assertFalse(
+            "the channel number is no longer drawn under the channel name",
+            cellSource.contains("number != null -> number")
+        )
         assertTrue(
             "loading still says so",
             cellSource.contains("guidePending -> stringResource(R.string.guide_loading_guide)")

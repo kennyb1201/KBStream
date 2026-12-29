@@ -331,7 +331,8 @@ fun KBFolderScreen(
                 item.tmdbId?.toString(),
                 identity.second?.toString(),
                 identity.first
-            )
+            ),
+            year = item.year?.take(4)?.toIntOrNull()
         )
         val watchKeys = kbFolderWatchedKeys(item, resolvedIds, resolvedTmdbIds)
         val watched = watchKeys.any { it in watchedKeys }
@@ -374,7 +375,7 @@ fun KBFolderScreen(
                 openDetail()
             },
             onPlayFromBeginning = {
-                PlayFromBeginningSelection.request()
+                PlayFromBeginningSelection.request(type, listOf(imdbId))
                 openDetail()
             },
             onWatched = {
@@ -550,7 +551,8 @@ fun KBFolderScreen(
                     item.tmdbId?.toString(),
                     identity.second?.toString(),
                     identity.first
-                )
+                ),
+                year = item.year?.take(4)?.toIntOrNull()
             ),
             actions = listOf(
                 PosterContextAction(

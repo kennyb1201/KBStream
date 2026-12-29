@@ -157,6 +157,7 @@ internal object CwCardSnapshotStore {
                 .put("episode", item.episode ?: -1)
                 .put("episodeStreamId", item.episodeStreamId ?: "")
                 .put("startPositionMs", item.startPositionMs)
+                .put("resumePositionDerived", item.resumePositionDerived)
                 .put("recencyTimestamp", item.recencyTimestamp)
                 .put("historyRowId", item.historyRowId ?: "")
                 .put("resumeSource", item.resumeSource.name)
@@ -230,6 +231,10 @@ internal object CwCardSnapshotStore {
             episode = node.optInt("episode", -1).takeIf { it >= 0 },
             episodeStreamId = node.optString("episodeStreamId").trim().takeIf { it.isNotEmpty() },
             startPositionMs = node.optLong("startPositionMs", 0L).coerceAtLeast(0L),
+            resumePositionDerived = node.optBoolean(
+                "resumePositionDerived",
+                source != ResumeSource.LOCAL && node.optLong("startPositionMs", 0L) > 0L
+            ),
             recencyTimestamp = node.optLong("recencyTimestamp", 0L),
             historyRowId = node.optString("historyRowId").trim().takeIf { it.isNotEmpty() },
             resumeSource = source,

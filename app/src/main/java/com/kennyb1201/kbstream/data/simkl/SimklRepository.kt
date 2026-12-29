@@ -4305,8 +4305,9 @@ class SimklRepository(
             //
             // F2 (spec 2026-11-30): the walk's ANSWER is cached (12 h memory /
             // 24 h disk), so a warm feed pays two reads here instead of 2-12.
-            // Its shape is unchanged - still paged, still capped at
-            // MAX_COMPLETED_SHOW_PAGES, still stopping at an empty page.
+            // Batch F3: the walk is paged to completion (empty page or daily
+            // budget), never cut off at a fixed page count; a budget stop is
+            // partial and is neither cached nor treated as complete.
             val completedShows =
                 completedShowTallies(
                     accessToken =
@@ -4853,8 +4854,8 @@ class SimklRepository(
      * inline walk did: nothing is published and the rail answers its cache.
      *
      * The walk itself is unchanged in shape: pages until an empty one or
-     * [MAX_COMPLETED_SHOW_PAGES], whichever comes first, with the pages merged
-     * into ONE list so a warm read is a single lookup.
+     * the daily budget, whichever comes first, with the pages merged into ONE
+     * list so a warm read is a single lookup.
      */
     private suspend fun completedShowTallies(
         accessToken: String,
@@ -4952,12 +4953,20 @@ class SimklRepository(
                 .orEmpty()
         }
 
+        // Batch F3: walk the completed list to its end (no fixed page cap). The
+        // walk stays budget-aware: once the daily budget refuses another page
+        // it stops and reports the partial answer as partial (never cached or
+        // treated as the complete library).
+        var stoppedPartial = false
+        var pagesWalked = 0
         val walked =
             buildList {
                 var page = 1
-                while (
-                    page <= MAX_COMPLETED_SHOW_PAGES
-                ) {
+                while (true) {
+                    if (page > 1 && !SimklDailyBudget.allows(SimklBudgetLeg.CW_TALLIES)) {
+                        stoppedPartial = true
+                        break
+                    }
                     SimklLegMeter.record(
                         SimklLegMeter.CW_PAGES
                     )
@@ -4972,9 +4981,25 @@ class SimklRepository(
                         break
                     }
                     addAll(paged)
+                    pagesWalked += 1
                     page++
                 }
             }
+        if (stoppedPartial) {
+            Log.i(
+                "SIMKL_REPO",
+                "completed walk partial: complete=false pages=$pagesWalked " +
+                    "shows=${walked.size} budget=exhausted"
+            )
+            // A partial walk is paintable, but it is not the library: leave the
+            // previous cache/freshness intact so the next allowed pass retries
+            // and nothing mistakes the partial set for complete.
+            return walked
+        }
+        Log.i(
+            "SIMKL_REPO",
+            "completed walk complete: complete=true pages=$pagesWalked shows=${walked.size}"
+        )
 
         // Publishing is owner- and generation-guarded like the feed's own: a
         // tallies walk that straddled a profile switch or a feed invalidation
@@ -6117,16 +6142,6 @@ class SimklRepository(
 
         private const val CONTINUE_WATCHING_DISK_TTL_MS =
             6L * 60L * 60L * 1000L
-
-        /*
-         * Cap on how many pages of the COMPLETED shows list Continue Watching
-         * walks. Simkl pages this list and a long-lived account's completed
-         * library is large, so the walk stops at an empty page OR here - a
-         * safety net, not a limit anyone should hit (each page is a slim
-         * tally payload).
-         */
-        private const val MAX_COMPLETED_SHOW_PAGES =
-            10
 
         /*
          * How long the completed-shows TALLIES may be trusted (F2, spec

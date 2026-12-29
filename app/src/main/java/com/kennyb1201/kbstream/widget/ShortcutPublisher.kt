@@ -7,6 +7,8 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import com.kennyb1201.kbstream.MainActivity
 import com.kennyb1201.kbstream.R
+import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.data.widget.CwWidgetStore
 
@@ -40,7 +42,16 @@ internal object ShortcutPublisher {
                     setClass(app, MainActivity::class.java)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 }
-                val label = row.showTitle.ifBlank { row.episodeTitle ?: "Continue watching" }
+                // Batch E3: spoiler-free masks an unstarted episode's own
+                // title here too; the show title and app icon carry the card.
+                val hidesEpisode = SpoilerFree.hidesIdentity(
+                    enabled = runCatching { AppPreferences.getSpoilerFree(app) }.getOrDefault(false),
+                    watched = false,
+                    started = row.isResume
+                )
+                val label = row.showTitle.ifBlank {
+                    if (hidesEpisode) "" else row.episodeTitle.orEmpty()
+                }.ifBlank { "Continue watching" }
                 ShortcutInfoCompat.Builder(app, "resume:${row.parentType}:${row.parentId}")
                     .setShortLabel(label.take(40))
                     .setLongLabel(label)
@@ -48,6 +59,10 @@ internal object ShortcutPublisher {
                     .setIntent(fillIn)
                     .setRank(index)
                     .build()
+            }
+            if (ProfileStorage.activeProfileId(app) != activeProfile) {
+                ShortcutManagerCompat.removeAllDynamicShortcuts(app)
+                return@runCatching
             }
             ShortcutManagerCompat.setDynamicShortcuts(app, shortcuts)
         }

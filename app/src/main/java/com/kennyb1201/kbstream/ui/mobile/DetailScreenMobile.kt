@@ -167,6 +167,7 @@ import com.kennyb1201.kbstream.ui.components.touch.TouchStudioChip
 import com.kennyb1201.kbstream.ui.components.touch.TouchPosterCaptions
 import com.kennyb1201.kbstream.ui.components.KBCustomAction
 import com.kennyb1201.kbstream.ui.components.toMenuSemanticsActions
+import com.kennyb1201.kbstream.data.history.realResumeSeekMs
 import com.kennyb1201.kbstream.ui.detail.mediaOverrideMenuActions
 import com.kennyb1201.kbstream.ui.detail.seasonMenuActions
 import com.kennyb1201.kbstream.ui.components.KBSkeletonRail
@@ -1089,7 +1090,7 @@ fun DetailScreenMobile(
             val resumePositionMs = if (fromStart) {
                 0L
             } else {
-                progress?.positionMs ?: resumeRow?.positionMs ?: 0L
+                progress?.positionMs ?: resumeRow.realResumeSeekMs()
             }
             openStreams(
                 StreamsTarget(
@@ -1146,7 +1147,7 @@ fun DetailScreenMobile(
                         displayName = displayName,
                         season = null,
                         episode = null,
-                        resumePositionMs = if (fromStart) 0L else resumeInfo?.positionMs ?: 0L,
+                        resumePositionMs = if (fromStart) 0L else resumeInfo.realResumeSeekMs(),
                         startFromBeginning = fromStart,
                         runtimeMinutes = recordedMinutes
                             ?: tmdbDetail?.runtime?.takeIf { it > 0 },
@@ -1273,11 +1274,11 @@ fun DetailScreenMobile(
                         0L
                     } else {
                         val recorded = if (target.contentType == "movie") {
-                            resumeInfo?.positionMs
+                            resumeInfo.realResumeSeekMs()
                         } else {
                             resumeInfo
                                 ?.takeIf { it.episodeStreamId == target.streamId }
-                                ?.positionMs
+                                .realResumeSeekMs()
                         }
                         maxOf(target.resumePositionMs, recorded ?: 0L)
                     }
@@ -1323,7 +1324,7 @@ fun DetailScreenMobile(
         // deliver it once the page's own target exists.
         var startOver by remember(type, id) { mutableStateOf(false) }
         LaunchedEffect(type, id) {
-            startOver = PlayFromBeginningSelection.consume()
+            startOver = PlayFromBeginningSelection.consume(type, id)
         }
         var startOverDelivered by remember(type, id) { mutableStateOf(false) }
         LaunchedEffect(startOver, isLoading, meta, tmdbDetail, episodesLoading, episodes) {
@@ -5473,7 +5474,7 @@ private fun episodeTargetTitle(
 }
 
 /** Resume fraction for a history row, or null when there is nothing to show. */
-private fun progressOf(positionMs: Long, durationMs: Long): Float? {
-    if (durationMs <= 0L || positionMs <= 0L) return null
-    return (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-}
+private fun progressOf(positionMs: Long, durationMs: Long): Float? =
+    com.kennyb1201.kbstream.data.history.ProgressUnits
+        .fractionFromPosition(positionMs, durationMs)
+        ?.value

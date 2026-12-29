@@ -80,16 +80,14 @@ internal const val MAX_ANIME_CAUGHT_UP_CANDIDATES =
     25
 
 /**
- * Ceiling on each anime half's IN-PROGRESS candidates (spec 2026-11-29, F1),
- * mirroring the caught-up half: same one-title-search-plus-one-cached-detail cost
- * per candidate.
- *
- * Deliberately its own cap, not shared with [MAX_ANIME_CAUGHT_UP_CANDIDATES]: the
- * two lists hold disjoint statuses, and one cap over both would let a long
- * completed list starve the in-progress one.
+ * Batch F1: no fixed ceiling on the anime IN-PROGRESS candidates. The old
+ * 25/service cap cut an in-progress list at 25 before its cards could paint;
+ * the rail's publish-side paging and diagnostics count keep the paint honest
+ * without hiding entries. The constant stays for call-site compatibility and
+ * the source contract that checks the cap is gone.
  */
 internal const val MAX_ANIME_IN_PROGRESS_CANDIDATES =
-    25
+    Int.MAX_VALUE
 
 /** Parallel TMDB resolutions while building the caught-up Upcoming cards. */
 internal const val CAUGHT_UP_UPCOMING_CONCURRENCY =
@@ -475,7 +473,7 @@ internal fun mdbListCanonicalShowKey(
     aliases: Map<String, String>
 ): String {
     val paired = aliases[key] ?: key
-    return upNextIdentifier(paired) ?: paired
+    return upNextBareId(paired) ?: paired
 }
 
 /**
@@ -493,12 +491,12 @@ internal fun mdbListCoveredIdentities(
 ): Set<String> {
     if (known.isEmpty()) return emptySet()
 
-    val normalised = known.mapTo(mutableSetOf()) { id -> upNextIdentifier(id) ?: id }
+    val normalised = known.mapTo(mutableSetOf()) { id -> upNextBareId(id) ?: id }
     val covered = normalised.toMutableSet()
 
     for ((tmdbKey, imdb) in aliases) {
-        val tmdbIdentity = upNextIdentifier(tmdbKey) ?: tmdbKey
-        val imdbIdentity = upNextIdentifier(imdb) ?: imdb
+        val tmdbIdentity = upNextBareId(tmdbKey) ?: tmdbKey
+        val imdbIdentity = upNextBareId(imdb) ?: imdb
         if (tmdbIdentity in normalised || imdbIdentity in normalised) {
             covered += tmdbIdentity
             covered += imdbIdentity
@@ -516,7 +514,7 @@ internal fun mdbListCoveredIdentities(
  */
 internal fun upNextIdentities(candidates: List<CaughtUpShowCandidate>): Set<String> =
     candidates.mapTo(mutableSetOf()) { candidate ->
-        upNextIdentifier(candidate.parentId) ?: candidate.parentId
+        upNextBareId(candidate.parentId) ?: candidate.parentId
     }
 
 /**
@@ -578,8 +576,8 @@ internal fun traktCaughtUpCandidates(
 
         val canonical = row.idKeys
             .firstOrNull { it.startsWith("tt") }
-            ?.let { upNextIdentifier(it) }
-            ?: row.idKeys.firstNotNullOfOrNull { upNextIdentifier(it) }
+            ?.let { upNextBareId(it) }
+            ?: row.idKeys.firstNotNullOfOrNull { upNextBareId(it) }
             ?: continue
 
         byShow.getOrPut(canonical) { mutableListOf() } += row
@@ -589,7 +587,7 @@ internal fun traktCaughtUpCandidates(
 
     for ((_, rows) in byShow) {
         val covered = rows.any { row ->
-            row.idKeys.any { key -> (upNextIdentifier(key) ?: key) in known }
+            row.idKeys.any { key -> (upNextBareId(key) ?: key) in known }
         }
         if (covered) continue
 
@@ -642,8 +640,8 @@ internal fun traktKnownShowEvidence(
 
         val canonical = row.idKeys
             .firstOrNull { it.startsWith("tt") }
-            ?.let { upNextIdentifier(it) }
-            ?: row.idKeys.firstNotNullOfOrNull { upNextIdentifier(it) }
+            ?.let { upNextBareId(it) }
+            ?: row.idKeys.firstNotNullOfOrNull { upNextBareId(it) }
             ?: continue
 
         byShow.getOrPut(canonical) { mutableListOf() } += row
@@ -655,7 +653,7 @@ internal fun traktKnownShowEvidence(
         // partition one show the same way: a local `"ttX"` is met by the row's
         // `tt` form, a local `"tmdb:456"` by its tmdb form.
         val covered = rows.any { row ->
-            row.idKeys.any { key -> (upNextIdentifier(key) ?: key) in known }
+            row.idKeys.any { key -> (upNextBareId(key) ?: key) in known }
         }
         if (!covered) continue
 
@@ -697,7 +695,7 @@ internal fun bingeCatKnownShowEvidence(
     return snapshot.shows
         .asSequence()
         .filter { show -> show.episodes.isNotEmpty() }
-        .filter { show -> (upNextIdentifier(show.parentId) ?: show.parentId) in known }
+        .filter { show -> (upNextBareId(show.parentId) ?: show.parentId) in known }
         .map { show ->
             CaughtUpShowCandidate(
                 parentId = show.parentId,
@@ -753,7 +751,7 @@ internal fun mergeCaughtUpCandidates(
     // (mdbList, trakt, bingecat, anime - plus each leg's evidence half).
     val groups = LinkedHashMap<String, MutableList<CaughtUpShowCandidate>>()
     fun group(candidate: CaughtUpShowCandidate) {
-        val identity = upNextIdentifier(candidate.parentId) ?: candidate.parentId
+        val identity = upNextBareId(candidate.parentId) ?: candidate.parentId
         groups.getOrPut(identity) { mutableListOf() } += candidate
     }
     local.forEach(::group)
@@ -814,7 +812,7 @@ internal fun bingeCatCaughtUpCandidates(
     return snapshot.shows
         .asSequence()
         .filter { show -> show.episodes.isNotEmpty() }
-        .filter { show -> (upNextIdentifier(show.parentId) ?: show.parentId) !in known }
+        .filter { show -> (upNextBareId(show.parentId) ?: show.parentId) !in known }
         .take(max)
         .map { show ->
             CaughtUpShowCandidate(

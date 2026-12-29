@@ -15,6 +15,7 @@ import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.kennyb1201.kbstream.data.trakt.TraktListEntry
 import com.kennyb1201.kbstream.data.trakt.TraktRepository
+import com.kennyb1201.kbstream.data.trakt.posterUrl
 import com.kennyb1201.kbstream.data.trakt.traktListReadsForPinnedId
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
@@ -617,7 +618,7 @@ object LibraryHomeRailItems {
                     mediaType = if (entry.isMovie) "movie" else "series",
                     title = title,
                     year = media.year?.takeIf { it > 0 },
-                    posterUrl = media.images?.poster?.firstOrNull()?.takeIf { it.isNotBlank() },
+                    posterUrl = media.images.posterUrl(),
                     imdbId = imdbId,
                     tmdbId = tmdbId,
                     listName = pin.name,
@@ -673,7 +674,7 @@ object LibraryHomeRailItems {
                     mediaType = if (entry.isMovie) "movie" else "series",
                     title = title,
                     year = media.year?.takeIf { it > 0 },
-                    posterUrl = media.images?.poster?.firstOrNull()?.takeIf { it.isNotBlank() },
+                    posterUrl = media.images.posterUrl(),
                     imdbId = imdbId,
                     tmdbId = tmdbId,
                     listName = pin.name
@@ -703,8 +704,7 @@ object LibraryHomeRailItems {
                     mediaType = if (entry.isMovie) "movie" else "series",
                     title = title,
                     year = media.year?.takeIf { it > 0 },
-                    posterUrl = media.images?.poster?.firstOrNull()
-                        ?.takeIf { it.isNotBlank() },
+                    posterUrl = media.images.posterUrl(),
                     imdbId = imdbId,
                     tmdbId = tmdbId,
                     listName = pin.name,

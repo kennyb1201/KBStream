@@ -700,6 +700,10 @@ object Diagnostics {
         com.kennyb1201.kbstream.data.trackers.PendingTrackerRemovesStore
             .statusLines(app, generatedAt)
             .forEach { report.appendLine(it) }
+        // Batch H6: owed whole-title mark deliveries, same ids/counts-only shape.
+        com.kennyb1201.kbstream.data.trackers.PendingTrackerMarksStore
+            .statusLines(app, generatedAt)
+            .forEach { report.appendLine(it) }
         // The tail of the last Trakt device-flow attempt: HTTP status, elapsed
         // seconds, code lifetime and resolved state. The release APK carries no
         // debug log and a TV has no logcat, so this is the only way a "code
@@ -832,6 +836,13 @@ object Diagnostics {
         // cut row can be answered from the field instead of from source.
         report.begin("reveal")
         SeasonRowRevealTrace.lines().forEach { report.appendLine(it) }
+        // Batch I6: counts-only Continue Watching / History field lines. No
+        // titles, episodes or raw ids reach these lines.
+        report.begin("history")
+        safe("history") {
+            CwHistoryDiagnostics.refreshHistoryRowCount(app)
+            CwHistoryDiagnostics.lines(app).forEach { report.appendLine(it) }
+        }
         report.begin("errors")
         safe("errors") {
             appendRecentErrors(report)

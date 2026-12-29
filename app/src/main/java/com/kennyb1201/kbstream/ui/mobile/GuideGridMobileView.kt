@@ -663,13 +663,12 @@ private fun MobileChannelCell(
                     )
                 }
             }
-            // The number is the channel's own, so it wins; the guide line under it
-            // is only ever about the guide (F3b). "No guide data" is a result, and
-            // only a finished read may print it (F3c) - that is
-            // [GuideRowGuideState]'s job, not the cell's.
+            // The guide line under the name is only ever about the guide
+            // (F3b); channel numbers are not printed under the name. "No guide
+            // data" is a result, and only a finished read may print it (F3c) -
+            // that is [GuideRowGuideState]'s job, not the cell's.
             Text(
                 text = when {
-                    number != null -> number
                     guideState == GuideRowGuideState.LOADING ->
                         stringResource(R.string.guide_grid_loading)
                     guideState == GuideRowGuideState.NO_GUIDE_DATA ->
