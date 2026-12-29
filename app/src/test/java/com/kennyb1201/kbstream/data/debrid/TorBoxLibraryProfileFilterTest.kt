@@ -151,7 +151,7 @@ class TorBoxLibraryProfileFilterTest {
             "the owner map is one snapshot per round, the rule's own input",
             sync.contains("TitleProfileOwnership.snapshot(context)")
         )
-        val branch = sync.substringAfter("belongs to another profile")
+        val branch = sync.substringAfter("not adding a title owned by another profile")
             .substringBefore("val imdbId =")
         assertTrue(
             "a dropped title is still marked handled - the decision does not " +
@@ -259,16 +259,18 @@ class TorBoxLibraryProfileFilterTest {
                 remediation.contains("liveProfileId = liveProfileId")
         )
         assertTrue(
-            "and it goes through the store's own removal, one write",
-            remediation.contains("LocalLibraryStore.removeMyListEntries(context, doomed)")
+            "and it goes through the store's own removal, one write, for the live profile",
+            remediation.contains("LocalLibraryStore.removeMyListEntriesForProfile(") &&
+                remediation.contains("context,\n                liveProfileId,\n                doomed")
         )
         assertTrue(
-            "it runs in a live-session round, after the gate",
+            "it runs in a live-session round, after the gate, only on a complete list",
             sync.indexOf(
                 "remediateOwnership(\n            context = context,\n            store = store,\n" +
                     "            liveProfileId = liveProfileId,\n" +
                     "            cloudTitles = cloudTitles,\n" +
-                    "            siblingTitles = siblingTitles\n        )"
+                    "            siblingTitles = siblingTitles,\n" +
+                    "            completeList = !partial\n        )"
             ) > sync.indexOf("ProfileSession.liveProfileId(context)")
         )
 
@@ -294,7 +296,7 @@ class TorBoxLibraryProfileFilterTest {
             "a remediation round must not resurrect what it removed: the " +
                 "ownership-dropped torrents are marked, so a later Resync " +
                 "re-decides instead of re-adding",
-            sync.contains("belongs to another profile") &&
+            sync.contains("owned by another profile") &&
                 sync.contains("store.markProcessed(pendingMarks)")
         )
     }

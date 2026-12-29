@@ -27,7 +27,9 @@ internal object TorBoxTrace {
 
     /** Appends one line, dropping the oldest past [MAX_LINES]. */
     fun note(line: String) {
-        val trimmed = line.trim()
+        // Batch H2: trace is counts/outcomes only; scrub links, hashes and ids
+        // even if a future caller forgets the rule.
+        val trimmed = com.kennyb1201.kbstream.data.debrid.TorBoxRedaction.scrub(line.trim())
         if (trimmed.isEmpty()) return
         synchronized(lock) { lines = (lines + trimmed).takeLast(MAX_LINES) }
     }

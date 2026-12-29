@@ -871,7 +871,20 @@ object PrefsPayloadBuilder {
      */
     fun hasTraktAuthToPublish(context: Context, profileId: String? = null): Boolean {
         val store = traktAuthStore(context, profileId)
-        return TraktAuthRules.shouldPublish(store.accessToken(), store.isSignedOut())
+        val session = store.read()
+        val signedOut = session == null && store.isSignedOut()
+        val usable = TraktAuthRules.shouldPublish(
+            accessToken = session?.accessToken,
+            signedOut = signedOut,
+            needsReconnect = store.needsReconnect(),
+            expiresAtEpochMillis = session?.expiresAtEpochMillis ?: 0L,
+            nowMs = System.currentTimeMillis()
+        )
+        return TrackerRefreshRules.shouldPublish(
+            hasUsablePair = usable,
+            adopted = false,
+            generation = session?.generation ?: 0L
+        )
     }
 
     /**
@@ -945,19 +958,58 @@ object PrefsPayloadBuilder {
      */
     fun hasKitsuAuthToPublish(context: Context, profileId: String? = null): Boolean {
         val store = kitsuAuthStore(context, profileId)
-        return KitsuAuthRules.shouldPublish(store.read()?.accessToken, store.signedOut())
+        val session = store.read()
+        val signedOut = session == null && store.signedOut()
+        val usable = KitsuAuthRules.shouldPublish(
+            accessToken = session?.accessToken,
+            signedOut = signedOut,
+            needsReconnect = store.needsReconnect(),
+            expiresAtEpochMillis = session?.expiresAtMs ?: 0L,
+            nowMs = System.currentTimeMillis()
+        )
+        return TrackerRefreshRules.shouldPublish(
+            hasUsablePair = usable,
+            adopted = false,
+            generation = session?.generation ?: store.generation()
+        )
     }
 
     /** The MAL session's half of the same gate - see [MalAuthRules]. */
     fun hasMalAuthToPublish(context: Context, profileId: String? = null): Boolean {
         val store = malAuthStore(context, profileId)
-        return MalAuthRules.shouldPublish(store.accessToken(), store.isSignedOut())
+        val session = store.read()
+        val signedOut = session == null && store.isSignedOut()
+        val usable = MalAuthRules.shouldPublish(
+            accessToken = session?.accessToken,
+            signedOut = signedOut,
+            needsReconnect = store.needsReconnect(),
+            expiresAtEpochMillis = session?.expiresAtMs ?: 0L,
+            nowMs = System.currentTimeMillis()
+        )
+        return TrackerRefreshRules.shouldPublish(
+            hasUsablePair = usable,
+            adopted = false,
+            generation = session?.generation ?: store.generation()
+        )
     }
 
     /** The AniList session's half of the same gate - see [AniListAuthRules]. */
     fun hasAnilistAuthToPublish(context: Context, profileId: String? = null): Boolean {
         val store = anilistAuthStore(context, profileId)
-        return AniListAuthRules.shouldPublish(store.read()?.accessToken, store.signedOut())
+        val session = store.read()
+        val signedOut = session == null && store.signedOut()
+        val usable = AniListAuthRules.shouldPublish(
+            accessToken = session?.accessToken,
+            signedOut = signedOut,
+            needsReconnect = store.needsReconnect(),
+            expiresAtEpochMillis = session?.expiresAtMs ?: 0L,
+            nowMs = System.currentTimeMillis()
+        )
+        return TrackerRefreshRules.shouldPublish(
+            hasUsablePair = usable,
+            adopted = false,
+            generation = 0L
+        )
     }
 
     /**
@@ -3940,6 +3992,8 @@ object PrefsPayloadApplier {
             return
         }
 
+        val incomingGeneration =
+            text(TraktTokenStore.KEY_GENERATION).toLongOrNull() ?: 0L
         val adopt = TraktAuthRules.shouldAdopt(
             incomingAccess = access,
             incomingExpiresAt = expiresAt,
@@ -3947,34 +4001,36 @@ object PrefsPayloadApplier {
             localAccess = local?.accessToken,
             localExpiresAt = local?.expiresAtEpochMillis ?: 0L,
             localAccountSlug = store.accountSlug(),
-            nowMs = System.currentTimeMillis()
+            nowMs = System.currentTimeMillis(),
+            incomingGeneration = incomingGeneration,
+            localGeneration = local?.generation ?: 0L
         )
         if (!adopt) return
+        store.recordAccountGeneration(incomingGeneration)
 
         val nextRefresh = refresh.takeIf { it.isNotBlank() } ?: local?.refreshToken
         val unchanged = local?.accessToken == access &&
             local.refreshToken == nextRefresh &&
             local.expiresAtEpochMillis == expiresAt &&
+            local.generation == incomingGeneration &&
             store.accountSlug() == slug
         if (unchanged) {
-            // Same session: just retire a lingering disconnect marker so it
-            // cannot be republished over the live token on the next push.
+            // Same session: retire a lingering disconnect or refusal marker so
+            // it cannot be republished over the live token on the next push.
             store.clearSignedOutMarker()
+            store.setNeedsReconnect(false)
             return
         }
 
-        // F6 (spec 2026-12-11): the adopted pair keeps the SENDER's generation,
-        // never a fresh one of this device's - this device minted nothing, and
-        // bumping the number here would make its copy look newer than the pair
-        // it just received on the next round trip.
-        val incomingGeneration =
-            text(TraktTokenStore.KEY_GENERATION).toLongOrNull() ?: 0L
+        // A1 (spec 2026-12-29): the adopted pair keeps the SENDER's generation,
+        // never a max() floor. Flooring masked a stale same-generation echo and
+        // made this copy look newer than the pair it actually holds.
         store.save(
             TraktToken(
                 accessToken = access,
                 refreshToken = nextRefresh,
                 expiresAtEpochMillis = expiresAt,
-                generation = maxOf(local?.generation ?: 0L, incomingGeneration)
+                generation = incomingGeneration
             )
         )
         store.setAccountSlug(slug)
@@ -4117,6 +4173,8 @@ object PrefsPayloadApplier {
         val expiresAt = text(KitsuTokenStore.KEY_EXPIRES_AT).toLongOrNull() ?: 0L
         val viewerId = text(KitsuTokenStore.KEY_VIEWER_ID).takeIf { it.isNotBlank() }
         val viewerName = text(KitsuTokenStore.KEY_VIEWER_NAME).takeIf { it.isNotBlank() }
+        val incomingGeneration =
+            text(KitsuTokenStore.KEY_GENERATION).toLongOrNull() ?: 0L
         val signedOut = text(KitsuAuthRules.SIGNED_OUT_FIELD) == "true"
 
         val store = kitsuAuthStore(context, profileId)
@@ -4140,7 +4198,9 @@ object PrefsPayloadApplier {
             localAccess = local?.accessToken,
             localExpiresAt = local?.expiresAtMs ?: 0L,
             localAccountId = local?.viewerId,
-            nowMs = System.currentTimeMillis()
+            nowMs = System.currentTimeMillis(),
+            incomingGeneration = incomingGeneration,
+            localGeneration = local?.generation ?: 0L
         )
         if (!adopt) {
             AuthSyncTrace.record(
@@ -4159,17 +4219,20 @@ object PrefsPayloadApplier {
             localRefresh = local?.refreshToken,
             localExpiresAt = local?.expiresAtMs ?: 0L
         )
+        store.recordAccountGeneration(incomingGeneration)
         val nextViewerId = viewerId ?: local?.viewerId
         val nextViewerName = viewerName ?: local?.viewerName
         val unchanged = local?.accessToken == access &&
             local.refreshToken == nextRefresh &&
             local.expiresAtMs == expiresAt &&
             local.viewerId == nextViewerId &&
-            local.viewerName == nextViewerName
+            local.viewerName == nextViewerName &&
+            local.generation == incomingGeneration
         if (unchanged) {
             // Same session: just retire a lingering disconnect marker so it
             // cannot be republished over the live token on the next push.
             store.clearSignedOutMarker()
+            store.setNeedsReconnect(false)
             return
         }
 
@@ -4180,13 +4243,8 @@ object PrefsPayloadApplier {
                 expiresAtMs = expiresAt,
                 viewerId = nextViewerId,
                 viewerName = nextViewerName,
-                // F6 (spec 2026-12-11): the sender's generation, floored by
-                // this device's own - a pull never claims a newer pair than the
-                // one it received.
-                generation = maxOf(
-                    local?.generation ?: 0L,
-                    text(KitsuTokenStore.KEY_GENERATION).toLongOrNull() ?: 0L
-                )
+                // A1: the adopted pair keeps the sender's generation.
+                generation = incomingGeneration
             )
         )
         AuthSyncTrace.record(PrefsPayloadBuilder.KEY_KITSU_AUTH, profileId, AuthSyncTrace.ADOPTED)
@@ -4214,6 +4272,8 @@ object PrefsPayloadApplier {
         val access = text(MalTokenStore.KEY_ACCESS_TOKEN)
         val refresh = text(MalTokenStore.KEY_REFRESH_TOKEN)
         val expiresAt = text(MalTokenStore.KEY_EXPIRES_AT).toLongOrNull() ?: 0L
+        val incomingGeneration =
+            text(MalTokenStore.KEY_GENERATION).toLongOrNull() ?: 0L
         val signedOut = text(MalAuthRules.SIGNED_OUT_FIELD) == "true"
 
         val store = malAuthStore(context, profileId)
@@ -4232,7 +4292,9 @@ object PrefsPayloadApplier {
             incomingExpiresAt = expiresAt,
             localAccess = local?.accessToken,
             localExpiresAt = local?.expiresAtMs ?: 0L,
-            nowMs = System.currentTimeMillis()
+            nowMs = System.currentTimeMillis(),
+            incomingGeneration = incomingGeneration,
+            localGeneration = local?.generation ?: 0L
         )
         if (!adopt) {
             AuthSyncTrace.record(
@@ -4243,6 +4305,7 @@ object PrefsPayloadApplier {
             return
         }
 
+        store.recordAccountGeneration(incomingGeneration)
         val nextRefresh = MalAuthRules.adoptedRefreshToken(
             incomingAccess = access,
             incomingRefresh = refresh,
@@ -4253,9 +4316,11 @@ object PrefsPayloadApplier {
         )
         val unchanged = local?.accessToken == access &&
             local.refreshToken == nextRefresh &&
-            local.expiresAtMs == expiresAt
+            local.expiresAtMs == expiresAt &&
+            local.generation == incomingGeneration
         if (unchanged) {
             store.clearSignedOutMarker()
+            store.setNeedsReconnect(false)
             return
         }
 
@@ -4269,11 +4334,8 @@ object PrefsPayloadApplier {
                 accessToken = access,
                 refreshToken = nextRefresh,
                 expiresAtMs = expiresAt,
-                // F6 (spec 2026-12-11): same generation rule as Kitsu.
-                generation = maxOf(
-                    local?.generation ?: 0L,
-                    text(MalTokenStore.KEY_GENERATION).toLongOrNull() ?: 0L
-                )
+                // A1: the adopted pair keeps the sender's generation.
+                generation = incomingGeneration
             )
         )
         AuthSyncTrace.record(PrefsPayloadBuilder.KEY_MAL_AUTH, profileId, AuthSyncTrace.ADOPTED)

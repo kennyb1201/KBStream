@@ -6,8 +6,10 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.kennyb1201.kbstream.R
@@ -627,6 +629,35 @@ internal fun libraryRailUnreadableLineLocalized(names: List<String>): String {
     } else {
         stringResource(R.string.library_rail_unreadable_many, list)
     }
+}
+
+/** True when this profile's Trakt session needs a reconnect. */
+internal data class TrackerReconnectNotice(
+    val needed: Boolean,
+    val dismissed: Boolean,
+    val onDismiss: () -> Unit
+)
+
+/**
+ * C1: one dismissible Home line per Trakt refusal, not repeated until the
+ * state changes. Dismissal resets when the refusal clears and later returns.
+ */
+@Composable
+internal fun rememberTraktReconnectNotice(): TrackerReconnectNotice {
+    val context = LocalContext.current
+    val revision by PinnedRailFeed.revision.collectAsState()
+    val activeProfile by ProfileManager.activeProfile.collectAsState()
+    val needed = remember(context, activeProfile?.id, revision) {
+        com.kennyb1201.kbstream.data.trakt.TraktRepository
+            .getInstance(context)
+            .needsReconnect()
+    }
+    var dismissed by remember(activeProfile?.id, needed) { mutableStateOf(false) }
+    return TrackerReconnectNotice(
+        needed = needed,
+        dismissed = dismissed,
+        onDismiss = { dismissed = true }
+    )
 }
 
 /** True when a pinned BingeCat list cannot load because BingeCat needs a reconnect. */

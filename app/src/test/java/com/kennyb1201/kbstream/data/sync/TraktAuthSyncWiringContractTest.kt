@@ -36,11 +36,10 @@ class TraktAuthSyncWiringContractTest {
             syncPrefs.contains("KEY_TRAKT_AUTH to buildTraktAuth(context)")
         )
         assertTrue(
-            "a profile with no session and no disconnect says nothing",
+            "a profile with no session, a refused pair or an expired pair says nothing",
             syncPrefs.contains("fun hasTraktAuthToPublish(context: Context") &&
-                syncPrefs.contains(
-                    "TraktAuthRules.shouldPublish(store.accessToken(), store.isSignedOut())"
-                )
+                syncPrefs.contains("needsReconnect = store.needsReconnect()") &&
+                syncPrefs.contains("TrackerRefreshRules.shouldPublish(")
         )
         assertTrue(
             "and the bulk push honours that gate, exactly as it does for Simkl",

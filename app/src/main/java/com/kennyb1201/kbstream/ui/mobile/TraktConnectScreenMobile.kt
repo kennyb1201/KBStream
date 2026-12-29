@@ -137,71 +137,6 @@ fun TraktConnectScreenMobile(
                             )
                         }
 
-                        // Dead grant (spec audit 2026-11-18, Onboarding M2):
-                        // before this, a refused session read as "Account
-                        // connected" over silently dead scrobbles and totals.
-                        uiState.isConnected && uiState.needsReconnect -> {
-                            TraktStatusPanel(
-                                title = stringResource(R.string.trakt_needs_reconnect_title),
-                                message = uiState.statusMessage
-                                    ?: stringResource(R.string.trakt_session_refused)
-                            )
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                KBButton(
-                                    label = stringResource(R.string.action_reconnect),
-                                    modifier = Modifier.fillMaxWidth(),
-                                    onClick = vm::startConnect
-                                )
-                                KBButton(
-                                    label = stringResource(R.string.action_disconnect),
-                                    danger = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    onClick = { showDisconnectConfirm = true }
-                                )
-                            }
-                        }
-
-                        uiState.isConnected -> {
-                            val accountSlug = uiState.accountSlug
-                            val connectedMessage = if (accountSlug != null) {
-                                stringResource(R.string.trakt_signed_in_as, accountSlug)
-                            } else {
-                                stringResource(R.string.trakt_connected_body)
-                            }
-                            TraktStatusPanel(
-                                title = stringResource(R.string.trakt_connected_title),
-                                message = connectedMessage
-                            )
-                            uiState.watchedCounts?.let { counts ->
-                                TraktWatchedCountsRow(counts = counts)
-                            }
-
-                            uiState.statusMessage?.let { TraktLine(it) }
-                            uiState.errorMessage?.let { TraktErrorLine(it) }
-
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                // Same REFRESH the TV page and Simkl's phone page
-                                // carry: a failed totals read left the row hidden
-                                // with no way to ask again (trackers I1).
-                                KBButton(
-                                    label = if (uiState.isLoadingCounts) {
-                                        stringResource(R.string.trakt_refreshing)
-                                    } else {
-                                        stringResource(R.string.trakt_refresh)
-                                    },
-                                    enabled = !uiState.isLoadingCounts,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    onClick = vm::refreshWatchedCountsNow
-                                )
-                                KBButton(
-                                    label = stringResource(R.string.action_disconnect),
-                                    danger = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    onClick = { showDisconnectConfirm = true }
-                                )
-                            }
-                        }
-
                         uiState.requiresParentPin -> {
                             TraktParentPinGateMobile(vm = vm, onBack = onBack)
                         }
@@ -214,7 +149,8 @@ fun TraktConnectScreenMobile(
                             TraktParentPinCreateGateMobile(vm = vm, onBack = onBack)
                         }
 
-                        else -> {
+                        // D2: linking outranks needsReconnect, identical to TV.
+                        uiState.isLinking || !uiState.isConnected -> {
                             TraktStatusPanel(
                                 title = stringResource(R.string.trakt_device_link_title),
                                 message = stringResource(R.string.trakt_device_link_body)
@@ -272,6 +208,17 @@ fun TraktConnectScreenMobile(
                             uiState.statusMessage?.let { TraktLine(it) }
                             uiState.errorMessage?.let { TraktErrorLine(it) }
 
+                            uiState.expiresInSeconds?.let { seconds ->
+                                Text(
+                                    text = stringResource(
+                                        R.string.simkl_expires_in,
+                                        "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
+                                    ),
+                                    color = KBTextLo,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 KBButton(
                                     label = if (uiState.isLoading || uiState.isPolling) {
@@ -279,13 +226,90 @@ fun TraktConnectScreenMobile(
                                     } else {
                                         stringResource(R.string.trakt_generate_code)
                                     },
-                                    // Disabled while polling, as Simkl's twin
-                                    // already is: a second tap restarts the
-                                    // flow and silently invalidates the code
-                                    // still on screen, mid-typing.
+                                    // Disabled only while the code REQUEST is in
+                                    // flight; with a live code a re-press re-shows
+                                    // it (D3), never silently restarts the flow.
+                                    enabled = !uiState.isLoading,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = vm::startConnect
+                                )
+                                if (uiState.isLoading || uiState.isPolling || uiState.userCode != null) {
+                                    KBButton(
+                                        label = stringResource(R.string.action_cancel),
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = vm::cancelDeviceFlow
+                                    )
+                                }
+                            }
+                        }
+
+                        // Dead grant (spec audit 2026-11-18, Onboarding M2):
+                        // before this, a refused session read as "Account
+                        // connected" over silently dead scrobbles and totals.
+                        uiState.isConnected && uiState.needsReconnect -> {
+                            TraktStatusPanel(
+                                title = stringResource(R.string.trakt_needs_reconnect_title),
+                                message = uiState.statusMessage
+                                    ?: stringResource(R.string.trakt_session_refused)
+                            )
+                            uiState.errorMessage?.let { TraktErrorLine(it) }
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                KBButton(
+                                    label = if (uiState.isLoading || uiState.isPolling) {
+                                        stringResource(R.string.trakt_working)
+                                    } else {
+                                        stringResource(R.string.action_reconnect)
+                                    },
                                     enabled = !uiState.isLoading && !uiState.isPolling,
                                     modifier = Modifier.fillMaxWidth(),
                                     onClick = vm::startConnect
+                                )
+                                KBButton(
+                                    label = stringResource(R.string.action_disconnect),
+                                    danger = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = { showDisconnectConfirm = true }
+                                )
+                            }
+                        }
+
+                        else -> {
+                            val accountSlug = uiState.accountSlug
+                            val connectedMessage = if (accountSlug != null) {
+                                stringResource(R.string.trakt_signed_in_as, accountSlug)
+                            } else {
+                                stringResource(R.string.trakt_connected_body)
+                            }
+                            TraktStatusPanel(
+                                title = stringResource(R.string.trakt_connected_title),
+                                message = connectedMessage
+                            )
+                            uiState.watchedCounts?.let { counts ->
+                                TraktWatchedCountsRow(counts = counts)
+                            }
+
+                            uiState.statusMessage?.let { TraktLine(it) }
+                            uiState.errorMessage?.let { TraktErrorLine(it) }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                // Same REFRESH the TV page and Simkl's phone page
+                                // carry: a failed totals read left the row hidden
+                                // with no way to ask again (trackers I1).
+                                KBButton(
+                                    label = if (uiState.isLoadingCounts) {
+                                        stringResource(R.string.trakt_refreshing)
+                                    } else {
+                                        stringResource(R.string.trakt_refresh)
+                                    },
+                                    enabled = !uiState.isLoadingCounts,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = vm::refreshWatchedCountsNow
+                                )
+                                KBButton(
+                                    label = stringResource(R.string.action_disconnect),
+                                    danger = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = { showDisconnectConfirm = true }
                                 )
                             }
                         }

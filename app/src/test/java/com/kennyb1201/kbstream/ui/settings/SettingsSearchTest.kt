@@ -165,6 +165,18 @@ class SettingsSearchTest {
     }
 
     @Test
+    fun `a kids profile finds no TorBox door in settings search`() {
+        assertTrue(
+            "adult search still finds the TorBox rows",
+            SettingsSearchIndex.search("torbox").isNotEmpty()
+        )
+        assertTrue(
+            "kids search returns no TorBox door",
+            SettingsSearchIndex.search("torbox", kidsTorboxHidden = true).isEmpty()
+        )
+    }
+
+    @Test
     fun `only the sections are flagged as sections`() {
         val sections = SettingsSearchIndex.entries.filter { it.isSection }
         assertEquals(

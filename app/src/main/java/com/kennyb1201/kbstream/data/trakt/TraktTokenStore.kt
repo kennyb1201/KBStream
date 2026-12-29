@@ -61,6 +61,9 @@ internal class TraktTokenStore(
 
         /** The pair's ordering across devices (spec 2026-12-11, F6). */
         const val KEY_GENERATION = "generation"
+
+        /** Highest generation this device has seen in the account copy. */
+        const val KEY_ACCOUNT_GENERATION = "account_generation"
         const val KEY_ACCOUNT_SLUG = "account_slug"
 
         /**
@@ -133,6 +136,7 @@ internal class TraktTokenStore(
      * the token could not be saved" rather than polling a spent code again.
      */
     fun save(token: TraktToken) {
+        val accountGeneration = maxOf(accountGeneration(), token.generation)
         prefs?.edit()
             ?.putString(KEY_ACCESS_TOKEN, token.accessToken)
             ?.putString(KEY_REFRESH_TOKEN, token.refreshToken)
@@ -140,6 +144,7 @@ internal class TraktTokenStore(
             // The pair's ordering across devices (spec 2026-12-11, F6): a
             // sibling's rotated pair only replaces this one when it is newer.
             ?.putLong(KEY_GENERATION, token.generation)
+            ?.putLong(KEY_ACCOUNT_GENERATION, accountGeneration)
             // A fresh session retires a lingering disconnect marker, so it
             // cannot be republished over the live token on the next push.
             ?.putBoolean(KEY_SIGNED_OUT, false)
@@ -148,6 +153,28 @@ internal class TraktTokenStore(
             ?.putBoolean(KEY_NEEDS_RECONNECT, false)
             ?.apply()
     }
+
+    /** Local pair generation, even after a disconnect cleared the pair. */
+    fun generation(): Long = prefs?.getLong(KEY_GENERATION, 0L) ?: 0L
+
+    /** Highest generation seen in the account copy on this device. */
+    fun accountGeneration(): Long =
+        prefs?.getLong(KEY_ACCOUNT_GENERATION, 0L) ?: 0L
+
+    fun recordAccountGeneration(generation: Long) {
+        if (generation <= accountGeneration()) return
+        prefs?.edit()?.putLong(KEY_ACCOUNT_GENERATION, generation)?.apply()
+    }
+
+    /**
+     * Generation for the next pair minted here: one past both this device's
+     * pair and the account copy it has seen (spec 2026-12-29, A3).
+     */
+    fun nextGeneration(): Long =
+        com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.nextGeneration(
+            localGeneration = generation(),
+            accountGeneration = accountGeneration()
+        )
 
     /** True when Trakt refused this session and only a reconnect can fix it. */
     fun needsReconnect(): Boolean = prefs?.getBoolean(KEY_NEEDS_RECONNECT, false) == true

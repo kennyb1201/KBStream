@@ -28,7 +28,13 @@ internal sealed class TorBoxCachedAnswer {
      */
     data class Answered(
         val cached: Set<String>,
-        val filesByHash: Map<String, List<TorBoxCachedFile>> = emptyMap()
+        val filesByHash: Map<String, List<TorBoxCachedFile>> = emptyMap(),
+        /** Batch D1: the hashes this answer actually judged (fresh memo or returned batch). */
+        val judged: Set<String> = cached,
+        /** Batch D1: hashes whose batch failed, so they are neither cached nor uncached. */
+        val unjudged: Set<String> = emptySet(),
+        /** Batch D1: at least one batch failed; the answer is partial, never authoritative. */
+        val partial: Boolean = unjudged.isNotEmpty()
     ) : TorBoxCachedAnswer()
 
     /**

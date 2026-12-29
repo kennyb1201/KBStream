@@ -113,8 +113,9 @@ class TorBoxResourceBoundsContractTest {
             )
         }
         assertEquals(
+            // 20 including both markProcessed overloads the batched write added (C2).
             "no member that does not touch the stored sets should be locked",
-            19,
+            20,
             Regex("@Synchronized[\\s\\S]{0,40}?fun ").findAll(store).count()
         )
     }

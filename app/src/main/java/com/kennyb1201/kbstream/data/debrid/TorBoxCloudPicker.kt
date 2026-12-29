@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.data.debrid
 
+import com.kennyb1201.kbstream.R
 import android.content.Context
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.addon.StreamBehaviorHints
@@ -31,7 +32,9 @@ data class CloudMatch(
     /** SourcePicker Batch D6: release year carried from the matched torrent. */
     val year: Int? = null,
     /** SourcePicker Batch D6: torrent hash when the source is a torrent. */
-    val torrentHash: String = ""
+    val torrentHash: String = "",
+    /** E6: exact identity plays direct; title-only/low-confidence confirms first. */
+    val confidence: CloudMatchConfidence = CloudMatchConfidence.TITLE_ONLY
 )
 
 /**
@@ -63,7 +66,8 @@ data class CloudMatch(
 internal object TorBoxCloudPicker {
 
     /** The row's label: distinct from an add-on-matched TorBox row (F1b). */
-    const val ROW_LABEL = "TorBox Cloud"
+    val ROW_LABEL: String
+        get() = TorBoxCopy.text(R.string.streams_torbox_cloud_row, "TorBox Cloud")
 
     /**
      * What the one discreet offer row says when the feature is switched off.
@@ -73,8 +77,10 @@ internal object TorBoxCloudPicker {
     val OFFER_LABEL: String
         get() {
             val context = AppLanguage.configuredContext() ?: return "Show TorBox cloud file"
-            return AppLanguage.localizedContext(context)
-                .getString(com.kennyb1201.kbstream.R.string.streams_torbox_cloud_offer)
+            return runCatching {
+                AppLanguage.localizedContext(context)
+                    .getString(com.kennyb1201.kbstream.R.string.streams_torbox_cloud_offer)
+            }.getOrDefault("Show TorBox cloud file")
         }
 
     /**
@@ -97,10 +103,60 @@ internal object TorBoxCloudPicker {
         val isWeb: Boolean = false
     )
 
-    /** E1: refs this app actually minted for rows it produced this process. */
-    private val issuedRefs = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    /** E1: refs this app actually minted for rows it produced this session/account. */
+    private data class IssuedCloudRef(val match: CloudMatch, val keyFingerprint: String?)
 
-    fun isIssuedRef(url: String?): Boolean = url?.trim()?.let { issuedRefs.contains(it) } == true
+    private val issuedRefs =
+        java.util.concurrent.ConcurrentHashMap<String, IssuedCloudRef>()
+
+    private fun activeKeyFingerprint(): String? = runCatching {
+        val app = com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext
+            ?: return@runCatching null
+        val key = AppPreferences.getTorboxApiKey(app)
+        key.takeIf { it.isNotBlank() }?.let(::torboxKeyFingerprint)
+    }.getOrNull()
+
+    private fun recordFor(url: String?): IssuedCloudRef? {
+        val key = url?.trim() ?: return null
+        val record = issuedRefs[key] ?: return null
+        val current = activeKeyFingerprint()
+        if (record.keyFingerprint != null && current != null &&
+            record.keyFingerprint != current
+        ) {
+            issuedRefs.remove(key, record)
+            return null
+        }
+        return record
+    }
+
+    fun isIssuedRef(url: String?): Boolean = recordFor(url) != null
+
+    /** E2: the paint-time identity a ref was issued with, or null for an add-on ref. */
+    fun issuedMatch(url: String?): CloudMatch? = recordFor(url)?.match
+
+    /** E1/E2: the stream still carries the row identity this ref was issued for. */
+    fun isIssuedRow(stream: Stream): Boolean {
+        val ref = refOf(stream.url) ?: return false
+        val match = issuedMatch(stream.url) ?: return false
+        if (ref.torrentId != match.torrentId || ref.fileId != match.fileId ||
+            ref.isWeb != match.isWeb
+        ) return false
+        // An add-on row carrying the same id has none of these paint fields.
+        if (stream.fileIdx != match.fileId) return false
+        if (stream.behaviorHints?.filename != match.fileName) return false
+        if (!stream.title.isNullOrBlank() && stream.title != match.fileName) return false
+        if (!stream.infoHash.isNullOrBlank() && match.torrentHash.isNotBlank() &&
+            !TorBoxCloudRules.sameHash(stream.infoHash, match.torrentHash)
+        ) return false
+        return true
+    }
+
+    /** E6: a fuzzy cloud row confirms with its matched filename before playing. */
+    fun needsConfirm(stream: Stream): Boolean =
+        issuedMatch(stream.url)?.confidence?.let { it != CloudMatchConfidence.EXACT } == true
+
+    fun needsConfirm(match: CloudMatch): Boolean =
+        match.confidence != CloudMatchConfidence.EXACT
 
     /** The URL that carries [torrentId]/[fileId] on a cloud row. */
     fun refUrl(torrentId: Long, fileId: Int, isWeb: Boolean = false): String =
@@ -140,7 +196,9 @@ internal object TorBoxCloudPicker {
         title = match.fileName,
         description = match.torrentName
             .takeIf { it.isNotBlank() && !it.equals(match.fileName, ignoreCase = true) },
-        url = refUrl(match.torrentId, match.fileId, match.isWeb).also { issuedRefs.add(it) },
+        url = refUrl(match.torrentId, match.fileId, match.isWeb).also { url ->
+            issuedRefs[url] = IssuedCloudRef(match, activeKeyFingerprint())
+        },
         infoHash = match.torrentHash.takeIf { it.isNotBlank() },
         fileIdx = match.fileId,
         behaviorHints = StreamBehaviorHints(
@@ -197,9 +255,15 @@ internal object TorBoxCloudPicker {
             // holds nothing the rule recognises.
             val files = torrent.files.filter { TorBoxCloudRules.isVideo(it.name) }
                 .ifEmpty { torrent.files }
+                .filter {
+                    TorBoxCloudRules.isVideo(it.name) &&
+                        !TorBoxCloudRules.isSampleOrExtra(it.name)
+                }
             for (file in files) {
                 val span = TorBoxCloudRules.fileSpan(torrent.name, file.name)
                 if (!TorBoxCloudRules.spanCovers(span, season, episode)) continue
+                val explicit = TorBoxCloudRules.episodeSpan(file.name)
+                    ?.let { it.season == season && episode in it.start..it.end } == true
                 found += CloudMatch(
                     torrentId = torrent.id,
                     fileId = file.id,
@@ -207,7 +271,12 @@ internal object TorBoxCloudPicker {
                     fileName = file.name,
                     size = file.size,
                     year = parsed.year,
-                    torrentHash = torrent.hash
+                    torrentHash = torrent.hash,
+                    confidence = TorBoxCloudRules.matchConfidence(
+                        parsed.year,
+                        year,
+                        explicit
+                    )
                 )
             }
         }
@@ -229,10 +298,18 @@ internal object TorBoxCloudPicker {
             // title alone reads.
             if (TorBoxCloudRules.looksLikeSeries(torrent.name)) continue
             val file = torrent.files
-                .filter { TorBoxCloudRules.isVideo(it.name) }
+                .filter {
+                    TorBoxCloudRules.isVideo(it.name) &&
+                        !TorBoxCloudRules.isSampleOrExtra(it.name)
+                }
                 .maxByOrNull { it.size }
-                ?: torrent.files.maxByOrNull { it.size }
                 ?: continue
+            val fileParsed = TorBoxCloudRules.parseName(file.name)
+            val explicit = fileParsed != null && parsed.year != null &&
+                TorBoxCloudRules.normalizedTitle(fileParsed.title) ==
+                TorBoxCloudRules.normalizedTitle(wantedTitle) &&
+                (fileParsed.year == null ||
+                    TorBoxCloudRules.yearsAgree(fileParsed.year, parsed.year))
             found += CloudMatch(
                 torrentId = torrent.id,
                 fileId = file.id,
@@ -240,7 +317,12 @@ internal object TorBoxCloudPicker {
                 fileName = file.name,
                 size = file.size,
                 year = parsed.year,
-                torrentHash = torrent.hash
+                torrentHash = torrent.hash,
+                confidence = TorBoxCloudRules.matchConfidence(
+                    parsed.year,
+                    year,
+                    explicit
+                )
             )
         }
         return found
@@ -269,9 +351,15 @@ internal object TorBoxCloudPicker {
                 if (season == null || episode == null) continue
                 val files = download.files.filter { TorBoxCloudRules.isVideo(it.name) }
                     .ifEmpty { download.files }
+                    .filter {
+                        TorBoxCloudRules.isVideo(it.name) &&
+                            !TorBoxCloudRules.isSampleOrExtra(it.name)
+                    }
                 for (file in files) {
                     val span = TorBoxCloudRules.fileSpan(download.name, file.name)
                     if (!TorBoxCloudRules.spanCovers(span, season, episode)) continue
+                    val explicit = TorBoxCloudRules.episodeSpan(file.name)
+                        ?.let { it.season == season && episode in it.start..it.end } == true
                     found += CloudMatch(
                         torrentId = download.id,
                         fileId = file.id,
@@ -279,16 +367,29 @@ internal object TorBoxCloudPicker {
                         fileName = file.name,
                         size = file.size,
                         isWeb = true,
-                        year = parsed.year
+                        year = parsed.year,
+                        confidence = TorBoxCloudRules.matchConfidence(
+                            parsed.year,
+                            year,
+                            explicit
+                        )
                     )
                 }
             } else {
                 if (TorBoxCloudRules.looksLikeSeries(download.name)) continue
                 val file = download.files
-                    .filter { TorBoxCloudRules.isVideo(it.name) }
+                    .filter {
+                        TorBoxCloudRules.isVideo(it.name) &&
+                            !TorBoxCloudRules.isSampleOrExtra(it.name)
+                    }
                     .maxByOrNull { it.size }
-                    ?: download.files.maxByOrNull { it.size }
                     ?: continue
+                val fileParsed = TorBoxCloudRules.parseName(file.name)
+                val explicit = fileParsed != null && parsed.year != null &&
+                    TorBoxCloudRules.normalizedTitle(fileParsed.title) ==
+                    TorBoxCloudRules.normalizedTitle(wantedTitle) &&
+                    (fileParsed.year == null ||
+                        TorBoxCloudRules.yearsAgree(fileParsed.year, parsed.year))
                 found += CloudMatch(
                     torrentId = download.id,
                     fileId = file.id,
@@ -296,7 +397,12 @@ internal object TorBoxCloudPicker {
                     fileName = file.name,
                     size = file.size,
                     isWeb = true,
-                    year = parsed.year
+                    year = parsed.year,
+                    confidence = TorBoxCloudRules.matchConfidence(
+                        parsed.year,
+                        year,
+                        explicit
+                    )
                 )
             }
         }
@@ -458,6 +564,37 @@ internal object TorBoxCloudCache {
     const val TTL_MS = 15 * 60_000L
 
     private val lock = Mutex()
+    private val versionLock = Any()
+
+    /** Batch H5: bumped on every list change so match caches key by version. */
+    @Volatile
+    private var listVersion = 0L
+
+    /** Current in-memory list version for memoizing per-list matching. */
+    fun version(): Long = listVersion
+
+    private fun bumpVersion() {
+        synchronized(versionLock) { listVersion += 1L }
+    }
+
+    private fun dropMismatchedTorrentKey(fp: String) {
+        if (keyFingerprint != fp) {
+            entries = null
+            atMs = 0L
+            keyFingerprint = null
+            bumpVersion()
+        }
+    }
+
+    private fun dropMismatchedWebKey(fp: String) {
+        if (webKeyFingerprint != fp) {
+            webEntries = null
+            webAtMs = 0L
+            webKeyFingerprint = null
+            bumpVersion()
+        }
+    }
+
     private var entries: List<TorBoxClient.CloudTorrent>? = null
     private var atMs = 0L
     private var webEntries: List<TorBoxClient.CloudWebDownload>? = null
@@ -560,54 +697,73 @@ internal object TorBoxCloudCache {
     suspend fun fresh(
         context: Context,
         force: Boolean = false
-    ): List<TorBoxClient.CloudTorrent> = lock.withLock {
+    ): List<TorBoxClient.CloudTorrent> {
         val now = System.currentTimeMillis()
         val fp = torboxKeyFingerprint(AppPreferences.getTorboxApiKey(context))
-        if (keyFingerprint != fp) {
-            entries = null
-            atMs = 0L
-            keyFingerprint = null
+        var held: List<TorBoxClient.CloudTorrent>? = null
+        val cacheHit = lock.withLock {
+            dropMismatchedTorrentKey(fp)
+            held = entries
+            if (!force && held != null && keyFingerprint == fp && now - atMs < TTL_MS) {
+                lastTorrentReadFailed = false
+                true
+            } else {
+                false
+            }
         }
-        val held = entries
-        if (!force && held != null && keyFingerprint == fp && now - atMs < TTL_MS) {
-            lastTorrentReadFailed = false
-            return@withLock held
-        }
+        if (cacheHit) return held.orEmpty()
+        // Batch H5: the network walk runs without the cache mutex, so a hung
+        // walk never blocks snapshot()/seed() paints; a failed refresh leaves
+        // the stale held list available.
         val page = TorBoxClient.cloudTorrentsPage(context)
-        lastTorrentReadFailed = page == null
-        if (page == null) return@withLock held.orEmpty()
-        entries = page.items
-        atMs = System.currentTimeMillis()
-        keyFingerprint = fp
-        lastTorrentTruncated = page.truncated
-        page.items
+        return lock.withLock {
+            lastTorrentReadFailed = page == null
+            if (page == null) return@withLock held.orEmpty()
+            if (torboxKeyFingerprint(AppPreferences.getTorboxApiKey(context)) != fp) {
+                return@withLock emptyList()
+            }
+            entries = page.items
+            atMs = System.currentTimeMillis()
+            keyFingerprint = fp
+            lastTorrentTruncated = page.truncated
+            bumpVersion()
+            page.items
+        }
     }
 
     /** The account's web downloads, cached separately from torrents. */
     suspend fun freshWebDownloads(
         context: Context,
         force: Boolean = false
-    ): List<TorBoxClient.CloudWebDownload> = lock.withLock {
+    ): List<TorBoxClient.CloudWebDownload> {
         val now = System.currentTimeMillis()
         val fp = torboxKeyFingerprint(AppPreferences.getTorboxApiKey(context))
-        if (webKeyFingerprint != fp) {
-            webEntries = null
-            webAtMs = 0L
-            webKeyFingerprint = null
+        var held: List<TorBoxClient.CloudWebDownload>? = null
+        val cacheHit = lock.withLock {
+            dropMismatchedWebKey(fp)
+            held = webEntries
+            if (!force && held != null && webKeyFingerprint == fp && now - webAtMs < TTL_MS) {
+                lastWebReadFailed = false
+                true
+            } else {
+                false
+            }
         }
-        val held = webEntries
-        if (!force && held != null && webKeyFingerprint == fp && now - webAtMs < TTL_MS) {
-            lastWebReadFailed = false
-            return@withLock held
-        }
+        if (cacheHit) return held.orEmpty()
         val page = TorBoxClient.cloudWebDownloadsPage(context)
-        lastWebReadFailed = page == null
-        if (page == null) return@withLock held.orEmpty()
-        webEntries = page.items
-        webAtMs = System.currentTimeMillis()
-        webKeyFingerprint = fp
-        lastWebTruncated = page.truncated
-        page.items
+        return lock.withLock {
+            lastWebReadFailed = page == null
+            if (page == null) return@withLock held.orEmpty()
+            if (torboxKeyFingerprint(AppPreferences.getTorboxApiKey(context)) != fp) {
+                return@withLock emptyList()
+            }
+            webEntries = page.items
+            webAtMs = System.currentTimeMillis()
+            webKeyFingerprint = fp
+            lastWebTruncated = page.truncated
+            bumpVersion()
+            page.items
+        }
     }
 
     /**
@@ -618,21 +774,58 @@ internal object TorBoxCloudCache {
      * by the next picker (spec F1d).
      */
     @Synchronized
-    fun seed(torrents: List<TorBoxClient.CloudTorrent>, apiKey: String) {
+    fun seed(
+        torrents: List<TorBoxClient.CloudTorrent>,
+        apiKey: String,
+        truncated: Boolean = false
+    ) {
         entries = torrents
         atMs = System.currentTimeMillis()
         keyFingerprint = torboxKeyFingerprint(apiKey)
+        // B4/B6: the seed carries the page walk's own truncation state and
+        // clears the stale failure mark from an earlier outage round.
+        lastTorrentReadFailed = false
+        lastTorrentTruncated = truncated
+        bumpVersion()
     }
 
     /** Feeds the web-download half from the library sync's own read. */
     @Synchronized
     fun seedWebDownloads(
         downloads: List<TorBoxClient.CloudWebDownload>,
-        apiKey: String
+        apiKey: String,
+        truncated: Boolean = false
     ) {
         webEntries = downloads
         webAtMs = System.currentTimeMillis()
         webKeyFingerprint = torboxKeyFingerprint(apiKey)
+        lastWebReadFailed = false
+        lastWebTruncated = truncated
+        bumpVersion()
+    }
+
+    /**
+     * D4: names remaining after deleting [kind]/[id], or null when no fresh
+     * complete snapshot of both legs is held. Absent, stale, truncated or
+     * partially failed cache means "unknown", never "nothing remains".
+     */
+    @Synchronized
+    fun deleteRemainingNames(kind: TorBoxItemKind, id: Long): List<String>? {
+        val fp = activeFingerprint() ?: return null
+        val torrents = entries ?: return null
+        val web = webEntries ?: return null
+        if (keyFingerprint != fp || webKeyFingerprint != fp) return null
+        val now = System.currentTimeMillis()
+        if (now - atMs >= TTL_MS || now - webAtMs >= TTL_MS) return null
+        if (lastTorrentReadFailed || lastWebReadFailed) return null
+        if (lastTorrentTruncated || lastWebTruncated) return null
+        val torrentNames = torrents
+            .filterNot { kind == TorBoxItemKind.TORRENT && it.id == id }
+            .map { it.name }
+        val webNames = web
+            .filterNot { kind == TorBoxItemKind.WEB && it.id == id }
+            .map { it.name }
+        return torrentNames + webNames
     }
 
     /** Forgets both held lists, so the next open reads the account again. */
@@ -648,5 +841,6 @@ internal object TorBoxCloudCache {
         lastWebReadFailed = false
         lastTorrentTruncated = false
         lastWebTruncated = false
+        bumpVersion()
     }
 }

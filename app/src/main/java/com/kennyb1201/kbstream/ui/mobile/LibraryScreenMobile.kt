@@ -8,7 +8,6 @@ import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,7 +40,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -98,11 +96,6 @@ import com.kennyb1201.kbstream.data.library.removeActionLabel
 import com.kennyb1201.kbstream.data.library.sameListAs
 import com.kennyb1201.kbstream.ui.library.LibraryCalendarEntry
 import com.kennyb1201.kbstream.ui.library.LibraryCalendarPane
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import com.kennyb1201.kbstream.ui.history.HistoryNavigation
 import com.kennyb1201.kbstream.ui.library.LibraryFilter
 import com.kennyb1201.kbstream.ui.library.LibrarySort
 import com.kennyb1201.kbstream.ui.library.LibraryViewModel
@@ -164,100 +157,10 @@ import kotlinx.coroutines.delay
  * The TV's focus plumbing (per-card requesters, successor keys, the return
  * focus loop) has no phone twin: hiding or removing a card just removes it.
  */
-@Composable
-private fun LibraryHistoryShelfMobile(
-    items: List<LibraryItem>,
-    watchedKeys: Set<String>,
-    partiallyWatchedKeys: Set<String>,
-    openHistory: () -> Unit,
-    onItemClick: (String, String) -> Unit
-) {
-    val scroll = rememberScrollState()
-    val historyDoorFocus = remember { FocusRequester() }
-    LaunchedEffect(HistoryNavigation.pendingReturnFocus) {
-        if (HistoryNavigation.pendingReturnFocus == "library") {
-            runCatching { historyDoorFocus.requestFocus() }
-            HistoryNavigation.pendingReturnFocus = null
-        }
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 6.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = stringResource(R.string.history_shelf_title),
-                color = KBAccent,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = stringResource(R.string.history_open),
-                color = KBAccent,
-                style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier
-                    .focusRequester(historyDoorFocus)
-                    .clickable(onClick = openHistory)
-                    .padding(vertical = 4.dp, horizontal = 6.dp)
-            )
-        }
-        if (items.isEmpty()) {
-            Text(
-                text = stringResource(R.string.history_shelf_empty),
-                color = KBTextLo,
-                style = MaterialTheme.typography.labelSmall
-            )
-        } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(scroll)
-                    .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items.forEach { item ->
-                    val id = item.navigationId ?: return@forEach
-                    val isWatched = item.watchedKeyCandidates().any { it in watchedKeys }
-                    val isPartial = item.watchedKeyCandidates().any { it in partiallyWatchedKeys }
-                    Column(
-                        modifier = Modifier
-                            .width(96.dp)
-                            .clickable { onItemClick(item.mediaType, id) }
-                            .padding(2.dp)
-                    ) {
-                        Text(
-                            text = item.title,
-                            color = KBTextHi,
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = when {
-                                isWatched -> "✓"
-                                isPartial -> "▶"
-                                else -> ""
-                            },
-                            color = KBTextLo,
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun LibraryScreenMobile(
     onItemClick: (mediaType: String, id: String) -> Unit,
-    onOpenHistory: (() -> Unit)? = null,
     viewModel: LibraryViewModel = hiltViewModel()
 ) {
     MobileTheme {
@@ -298,8 +201,7 @@ fun LibraryScreenMobile(
                 localItems = stateRaw.localItems.filterNot(::hiddenItem),
                 allItems = stateRaw.allItems.filterNot(::hiddenItem),
                 watchlistItems = stateRaw.watchlistItems.filterNot(::hiddenItem),
-                selectedListItems = stateRaw.selectedListItems.filterNot(::hiddenItem),
-                historyShelfItems = stateRaw.historyShelfItems.filterNot(::hiddenItem)
+                selectedListItems = stateRaw.selectedListItems.filterNot(::hiddenItem)
             )
             filtered.copy(
                 lists = libraryListsWithCounts(
@@ -642,13 +544,6 @@ fun LibraryScreenMobile(
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
-                        LibraryHistoryShelfMobile(
-                            items = state.historyShelfItems,
-                            watchedKeys = state.watchedKeys,
-                            partiallyWatchedKeys = state.partiallyWatchedKeys,
-                            openHistory = { onOpenHistory?.invoke() },
-                            onItemClick = onItemClick
-                        )
                     }
                 }
 

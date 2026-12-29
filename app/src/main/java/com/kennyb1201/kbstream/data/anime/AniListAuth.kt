@@ -330,6 +330,11 @@ internal object AniListAuth {
      */
     private fun publishAuthToSync(context: Context) {
         val appContext = context.applicationContext
+        if (!com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder
+                .hasAnilistAuthToPublish(appContext)
+        ) {
+            return
+        }
         runCatching {
             com.kennyb1201.kbstream.data.sync.SupabaseSync.enqueuePrefs(
                 appContext,

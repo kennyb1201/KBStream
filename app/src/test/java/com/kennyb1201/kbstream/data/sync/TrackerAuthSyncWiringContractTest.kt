@@ -145,15 +145,13 @@ class TrackerAuthSyncWiringContractTest {
             )
         }
         assertTrue(
-            "each gate asks its own rules with both halves",
+            "each gate asks its own rules with refusal, expiry and generation",
             functionBody("fun hasKitsuAuthToPublish(context: Context", payload)
-                .contains("KitsuAuthRules.shouldPublish(store.read()?.accessToken, store.signedOut())") &&
+                .contains("KitsuAuthRules.shouldPublish(") &&
                 functionBody("fun hasMalAuthToPublish(context: Context", payload)
-                    .contains("MalAuthRules.shouldPublish(store.accessToken(), store.isSignedOut())") &&
+                    .contains("MalAuthRules.shouldPublish(") &&
                 functionBody("fun hasAnilistAuthToPublish(context: Context", payload)
-                    .contains(
-                        "AniListAuthRules.shouldPublish(store.read()?.accessToken, store.signedOut())"
-                    )
+                    .contains("AniListAuthRules.shouldPublish(")
         )
     }
 

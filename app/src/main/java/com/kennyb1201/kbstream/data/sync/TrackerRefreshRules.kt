@@ -45,6 +45,15 @@ internal object TrackerRefreshRules {
     /** Nothing was due. */
     const val UNCHANGED = "unchanged"
 
+    /** Recovery after a refused refresh waited for a sibling's pair. */
+    const val RECOVERY_WAITED = "waited"
+
+    /** Recovery adopted a sibling's newer pair instead of latching. */
+    const val RECOVERY_ADOPTED = "adopted"
+
+    /** Recovery failed and the refusal stands. */
+    const val RECOVERY_REFUSED = "refused"
+
     /**
      * The generation the next mint takes: one past everything this device has
      * seen. Minting on top of the account's generation is what makes the value
@@ -88,7 +97,25 @@ internal object TrackerRefreshRules {
     /**
      * The one diagnostics line per tracker refresh (spec F6). Words and numbers
      * only - never a token, a code, or an account name.
+     *
+     * The extra fields are optional so older callers keep the exact base line.
+     * [generationBefore] names the pair this attempt started from, [recovery]
+     * the bounded recovery verdict, and [publishDeclined] why a push was refused.
      */
-    fun line(tracker: String, generation: Long, adopted: Boolean, outcome: String): String =
-        "tracker.refresh $tracker gen=$generation adopted=$adopted outcome=$outcome"
+    fun line(
+        tracker: String,
+        generation: Long,
+        adopted: Boolean,
+        outcome: String,
+        generationBefore: Long? = null,
+        recovery: String? = null,
+        publishDeclined: String? = null
+    ): String = buildString {
+        append("tracker.refresh $tracker gen=$generation adopted=$adopted outcome=$outcome")
+        if (generationBefore != null) {
+            append(" genBefore=$generationBefore genAfter=$generation")
+        }
+        if (recovery != null) append(" recovery=$recovery")
+        if (publishDeclined != null) append(" publish=declined:$publishDeclined")
+    }
 }

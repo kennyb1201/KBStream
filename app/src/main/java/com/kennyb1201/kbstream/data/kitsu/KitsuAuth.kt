@@ -96,7 +96,7 @@ internal object KitsuAuth {
                 return ConnectResult.Failed("Kitsu did not accept that email and password")
         }
 
-        store.save(token)
+        store.save(token.copy(generation = store.nextGeneration()))
 
         // Best effort, and after the save: a failed identity read costs the
         // viewer nothing, because the first write resolves it again. The read
@@ -190,7 +190,7 @@ internal object KitsuAuth {
             val nextGeneration =
                 com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.nextGeneration(
                     localGeneration = fresh?.generation ?: 0L,
-                    accountGeneration = 0L
+                    accountGeneration = store.accountGeneration()
                 )
             store.save(
                 refreshed.copy(
@@ -330,6 +330,11 @@ internal object KitsuAuth {
      */
     private fun publishAuthToSync(context: Context) {
         val appContext = context.applicationContext
+        if (!com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder
+                .hasKitsuAuthToPublish(appContext)
+        ) {
+            return
+        }
         runCatching {
             com.kennyb1201.kbstream.data.sync.SupabaseSync.enqueuePrefs(
                 appContext,

@@ -324,6 +324,14 @@ internal object SettingsSearchIndex {
             "Add a web download",
             "torbox web download hoster link paste fetch cloud webdl add to torbox"
         ),
+        // G4: the magnet/torrent-file door beside add-web. Reuses the row's
+        // existing "Add to TorBox" label (zero new strings; copy debt in H).
+        SettingSearchEntry(
+            "integrations.torbox-add-magnet",
+            SettingsPane.INTEGRATIONS,
+            "Add to TorBox",
+            "torbox magnet torrent file .torrent torrent file link paste add to torbox"
+        ),
         SettingSearchEntry(
             "language.descriptive-audio",
             SettingsPane.LANGUAGE,
@@ -1114,10 +1122,16 @@ internal object SettingsSearchIndex {
         query: String,
         kidsAddonLock: Boolean = false,
         mobile: Boolean = false,
-        syncKeysAvailable: Boolean = true
+        syncKeysAvailable: Boolean = true,
+        kidsTorboxHidden: Boolean = false
     ): List<SettingSearchEntry> {
         var candidates = entries
         if (kidsAddonLock) candidates = candidates.filterNot { it.key == ADDONS_ENTRY_KEY }
+        // Batch A4: a kids profile has no TorBox cloud browser/add/review door,
+        // so none of its TorBox entries may surface in Settings search.
+        if (kidsTorboxHidden) {
+            candidates = candidates.filterNot { it.key.startsWith("integrations.torbox") }
+        }
         // C4: "Sync keys" is offered only when the signed-in, non-kids row exists.
         if (!syncKeysAvailable) candidates = candidates.filterNot { it.key == "sync.keys-ring" }
         // One entry per row, keyed once - so a row that exists on only ONE of

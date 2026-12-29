@@ -53,6 +53,8 @@ import com.kennyb1201.kbstream.domain.streamengine.StreamKey
 import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -389,6 +391,10 @@ class StreamsViewModel @Inject constructor(
      * picker - the same guard the badge pass uses.
      */
     private var cloudMatches: List<CloudMatch> = emptyList()
+
+    /** Batch H5: name parsing runs off Main and memoizes per list version. */
+    private val cloudMatchMemo = HashMap<String, List<CloudMatch>>()
+    private var cloudMatchMemoVersion = -1L
     private var cloudTargetKey: String? = null
 
     /** Bumped per cloud question, so a superseded answer cannot merge (F1d). */
@@ -416,6 +422,9 @@ class StreamsViewModel @Inject constructor(
      */
     private var cachedAnswer: Set<String>? = null
     private var cachedFilesAnswer: Map<String, List<TorBoxCachedFile>> = emptyMap()
+    // Batch D1: hashes whose checkcached batch failed. They are neither cached
+    // nor uncached, so cached-only keeps these rows visible.
+    private var cachedUnjudgedAnswer: Set<String> = emptySet()
     private var cachedAnswerGeneration = -1
 
     /** See [CachedOnlyState]. Read by the two pickers' empty states. */
@@ -2531,6 +2540,12 @@ class StreamsViewModel @Inject constructor(
         return cachedFilesAnswer
     }
 
+    /** Batch D1: unjudged hashes belonging to [activeCachedSet], empty when none. */
+    private fun activeCachedUnjudged(): Set<String> {
+        if (activeCachedSet() == null) return emptySet()
+        return cachedUnjudgedAnswer
+    }
+
     /**
      * Publishes [streams] and their add-on names through the cached-only filter.
      *
@@ -2780,7 +2795,10 @@ class StreamsViewModel @Inject constructor(
         _sourceOverflow.value = overflow
         val cached = activeCachedSet()
         val files = activeCachedFiles()
-        val kept = cached?.let { CachedOnlyVisible.keptIndices(cappedStreams, it, files) }
+        val unjudged = activeCachedUnjudged()
+        val kept = cached?.let {
+            CachedOnlyVisible.keptIndices(cappedStreams, it, files, unjudged)
+        }
         val failOpen = cached != null && kept != null &&
             CachedOnlyVisible.failsOpen(cappedStreams.size, kept.size)
         _streams.value =
@@ -2930,24 +2948,42 @@ class StreamsViewModel @Inject constructor(
         val episode = EpisodeMatch.requestedFrom(streamId)
         cloudJob?.cancel()
         cloudJob = viewModelScope.launch {
-            val torrents = TorBoxCloudCache.fresh(getApplication())
-            val webDownloads = TorBoxCloudCache.freshWebDownloads(getApplication())
+            // H5: torrent and web list legs are independent, so fetch them with
+            // bounded two-leg parallelism rather than serially.
+            val (torrents, webDownloads) = coroutineScope {
+                val torrentLeg = async { TorBoxCloudCache.fresh(getApplication()) }
+                val webLeg = async { TorBoxCloudCache.freshWebDownloads(getApplication()) }
+                torrentLeg.await() to webLeg.await()
+            }
             if (ask != cloudAsk || cloudTargetKey != key) return@launch
-            val matches = TorBoxCloudPicker.matches(
-                torrents = torrents,
-                mediaType = contentType,
-                title = title,
-                year = year,
-                season = episode?.first,
-                episode = episode?.second
-            ) + TorBoxCloudPicker.matchesWebDownloads(
-                downloads = webDownloads,
-                mediaType = contentType,
-                title = title,
-                year = year,
-                season = episode?.first,
-                episode = episode?.second
-            )
+            val version = TorBoxCloudCache.version()
+            if (version != cloudMatchMemoVersion) {
+                cloudMatchMemo.clear()
+                cloudMatchMemoVersion = version
+            }
+            val memoKey = "$contentType|$streamId|$title|${year ?: "-"}|" +
+                "${episode?.first ?: "-"}|${episode?.second ?: "-"}"
+            val matches = cloudMatchMemo[memoKey] ?: withContext(Dispatchers.Default) {
+                TorBoxCloudPicker.matches(
+                    torrents = torrents,
+                    mediaType = contentType,
+                    title = title,
+                    year = year,
+                    season = episode?.first,
+                    episode = episode?.second
+                ) + TorBoxCloudPicker.matchesWebDownloads(
+                    downloads = webDownloads,
+                    mediaType = contentType,
+                    title = title,
+                    year = year,
+                    season = episode?.first,
+                    episode = episode?.second
+                )
+            }.also { found ->
+                if (cloudMatchMemo.size >= 32) cloudMatchMemo.clear()
+                cloudMatchMemo[memoKey] = found
+            }
+            if (ask != cloudAsk || cloudTargetKey != key) return@launch
             cloudMatches = matches
             val app = getApplication<android.app.Application>()
             val activeProfile = ProfileStorage.activeProfileId(app)?.let { profileId ->
@@ -3004,7 +3040,12 @@ class StreamsViewModel @Inject constructor(
         val next = if (cached == null) {
             groups
         } else {
-            val filtered = CachedOnlyVisible.groups(groups, cached, activeCachedFiles())
+            val filtered = CachedOnlyVisible.groups(
+                groups,
+                cached,
+                activeCachedFiles(),
+                activeCachedUnjudged()
+            )
             if (filtered.isEmpty() && groups.any { it.streams.isNotEmpty() }) groups else filtered
         }
         _addonGroups.value = next
@@ -3059,6 +3100,7 @@ class StreamsViewModel @Inject constructor(
             }
             cachedAnswer = cached
             cachedFilesAnswer = (answer as? TorBoxCachedAnswer.Answered)?.filesByHash.orEmpty()
+            cachedUnjudgedAnswer = (answer as? TorBoxCachedAnswer.Answered)?.unjudged.orEmpty()
             cachedAnswerGeneration = generation
             // An ANSWERED empty set is not an early return: it draws no chip and
             // still hides every hash row, which is exactly what it means.

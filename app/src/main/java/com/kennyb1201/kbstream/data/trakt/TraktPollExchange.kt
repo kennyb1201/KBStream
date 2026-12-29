@@ -49,7 +49,9 @@ internal class TraktPollExchange(
     /** Persists a granted token; may throw, which is a supported outcome. */
     private val save: (TraktToken) -> Unit,
     /** The clock the expiry is derived from; a parameter so a test can fix it. */
-    private val nowMs: () -> Long = System::currentTimeMillis
+    private val nowMs: () -> Long = System::currentTimeMillis,
+    /** Generation for a fresh grant: one past local and the account copy (A3). */
+    private val nextGeneration: () -> Long = { 0L }
 ) {
 
     suspend fun pollOnce(
@@ -103,7 +105,8 @@ internal class TraktPollExchange(
                 createdAtEpochSeconds = granted.createdAtEpochSeconds,
                 expiresInSeconds = granted.expiresInSeconds,
                 nowMs = nowMs()
-            )
+            ),
+            generation = nextGeneration()
         )
         // Persist FIRST, and nothing else before it: the code is already spent,
         // so there is no second chance to read this token pair.

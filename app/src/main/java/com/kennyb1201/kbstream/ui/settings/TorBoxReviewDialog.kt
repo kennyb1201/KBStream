@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,15 +31,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.R
+import com.kennyb1201.kbstream.data.debrid.TorBoxCopy
 import com.kennyb1201.kbstream.data.debrid.TorBoxReviewRow
 import com.kennyb1201.kbstream.ui.components.KBButton
 import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.components.KBDialogPanel
+import com.kennyb1201.kbstream.ui.components.maskCredentialText
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDangerHi
 import com.kennyb1201.kbstream.ui.theme.KBShapeRow
@@ -139,21 +150,31 @@ private fun TorBoxReviewDialogContent(
         }
         SettingsModalHold()
         KBDialogPanel(title = stringResource(R.string.settings_unowned_cloud_titles)) {
-            Text(
-                text = UNOWNED_REVIEW_BODY,
-                color = KBTextLo,
-                style = MaterialTheme.typography.bodyMedium
-            )
-            Text(
-                text = filedCountLine(shown = rows.size, filed = filedCount),
-                color = KBTextHi,
-                style = MaterialTheme.typography.labelSmall
-            )
-            Text(
-                text = UNOWNED_REVIEW_REMOVAL,
-                color = KBTextLo,
-                style = MaterialTheme.typography.labelSmall
-            )
+            // F4: the explanation scrolls inside a bounded strip so a long
+            // review body can never push the action row off the panel.
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 120.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Text(
+                    text = UNOWNED_REVIEW_BODY,
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    text = filedCountLine(shown = rows.size, filed = filedCount),
+                    color = KBTextHi,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                )
+                Text(
+                    text = UNOWNED_REVIEW_REMOVAL,
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
 
             // The list above, the action row below, both in this column: the
             // rows are never underneath the buttons, so Up from KEEP is an
@@ -172,6 +193,12 @@ private fun TorBoxReviewDialogContent(
                     ) {
                         items(rows, key = { it.key }) { row ->
                             val ticked = row.key in selected
+                            var expanded by remember(row.key) { mutableStateOf(false) }
+                            val shownTitle = if (expanded) {
+                                row.item.title
+                            } else {
+                                maskCredentialText(row.item.title)
+                            }
                             KBCard(
                                 onClick = {
                                     selected = if (ticked) {
@@ -180,8 +207,15 @@ private fun TorBoxReviewDialogContent(
                                         selected + row.key
                                     }
                                 },
+                                onLongClick = { expanded = !expanded },
                                 shape = KBShapeRow,
-                                modifier = Modifier.fillMaxWidth()
+                                semanticsRole = Role.Checkbox,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .semantics {
+                                        toggleableState = ToggleableState(ticked)
+                                        contentDescription = row.item.title
+                                    }
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -206,10 +240,10 @@ private fun TorBoxReviewDialogContent(
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = row.item.title,
+                                            text = shownTitle,
                                             color = KBTextHi,
                                             style = MaterialTheme.typography.bodyMedium,
-                                            maxLines = 1,
+                                            maxLines = if (expanded) Int.MAX_VALUE else 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
@@ -217,13 +251,24 @@ private fun TorBoxReviewDialogContent(
                                                 row.item.year?.let { append("$it · ") }
                                                 append(
                                                     if (row.item.mediaType.isSeries()) {
-                                                        "Series"
+                                                        TorBoxCopy.text(
+                                                            R.string.torbox_media_series,
+                                                            "Series"
+                                                        )
                                                     } else {
-                                                        "Movie"
+                                                        TorBoxCopy.text(
+                                                            R.string.torbox_media_movie,
+                                                            "Movie"
+                                                        )
                                                     }
                                                 )
                                                 if (row.item.origin.isSyncMark()) {
-                                                    append(" · added by sync")
+                                                    append(
+                                                        TorBoxCopy.text(
+                                                            R.string.torbox_review_added_by_sync,
+                                                            " · added by sync"
+                                                        )
+                                                    )
                                                 }
                                             },
                                             color = KBTextLo,
@@ -248,15 +293,24 @@ private fun TorBoxReviewDialogContent(
                 ) {
                     Text(
                         text = if (selected.size == 1) {
-                            "1 selected"
+                            TorBoxCopy.text(
+                                R.string.torbox_review_selected_one,
+                                "1 selected"
+                            )
                         } else {
-                            "${selected.size} selected"
+                            TorBoxCopy.text(
+                                R.string.torbox_review_selected_many,
+                                "${selected.size} selected",
+                                selected.size
+                            )
                         },
                         color = KBTextLo,
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { liveRegion = LiveRegionMode.Polite }
                     )
                     Spacer(modifier = Modifier.width(2.dp))
                     KBButton(
@@ -266,9 +320,16 @@ private fun TorBoxReviewDialogContent(
                     )
                     KBButton(
                         label = if (selected.size == 1) {
-                            "REMOVE 1"
+                            TorBoxCopy.text(
+                                R.string.torbox_review_remove_one,
+                                "REMOVE 1"
+                            )
                         } else {
-                            "REMOVE ${selected.size}"
+                            TorBoxCopy.text(
+                                R.string.torbox_review_remove_many,
+                                "REMOVE ${selected.size}",
+                                selected.size
+                            )
                         },
                         // KBDanger is a plate tint; on the raised plate
                         // under the accent focus glow its label washed out
@@ -305,16 +366,22 @@ private const val FOCUS_LANDING_MAX_ATTEMPTS = 600
  * both panes' dialogs. Stated once here because the phone's twin differs only in
  * its controls (see [com.kennyb1201.kbstream.ui.mobile.TorBoxReviewDialogMobile]).
  */
-internal const val UNOWNED_REVIEW_BODY =
-    "These titles are in your TorBox cloud and in this profile's list, but nothing " +
-        "says whose they are: no profile has watched them and no other profile lists " +
-        "them. The selected ones were added by the sync. Untick anything that is " +
-        "yours, then remove the rest."
+internal val UNOWNED_REVIEW_BODY: String
+    get() = TorBoxCopy.text(
+        R.string.torbox_review_body,
+        "These titles are in your TorBox cloud and in this profile's list, but nothing " +
+            "says whose they are: no profile has watched them and no other profile lists " +
+            "them. The selected ones were added by the sync. Untick anything that is " +
+            "yours, then remove the rest."
+    )
 
-internal const val UNOWNED_REVIEW_REMOVAL =
-    "Removing also drops the MDBList and Trakt copies where those APIs allow it. " +
-        "Simkl has no removal call: a Simkl copy is hidden here and can be removed " +
-        "on simkl.com."
+internal val UNOWNED_REVIEW_REMOVAL: String
+    get() = TorBoxCopy.text(
+        R.string.torbox_review_removal,
+        "Removing also drops the MDBList and Trakt copies where those APIs allow it. " +
+            "Simkl has no removal call: a Simkl copy is hidden here and can be removed " +
+            "on simkl.com."
+    )
 
 /**
  * The queue's own count, stated against the record it came from: the viewer can
@@ -326,12 +393,31 @@ internal const val UNOWNED_REVIEW_REMOVAL =
  * what they tell the viewer.
  */
 internal fun filedCountLine(shown: Int, filed: Int): String = when {
-    filed <= 0 -> "Nothing filed for review."
-    shown <= 0 -> "None of the $filed filed titles is still in this list."
-    shown < filed ->
-        "Showing $shown of $filed filed titles — the other ${filed - shown} " +
-            "left this list since the round."
-    else -> "All $filed filed titles are listed."
+    filed <= 0 -> TorBoxCopy.text(
+        R.string.torbox_review_none_filed,
+        "Nothing filed for review."
+    )
+    shown <= 0 -> TorBoxCopy.text(
+        R.string.torbox_review_none_remaining,
+        "None of the $filed filed titles is still in this list.",
+        filed
+    )
+    shown < filed -> {
+        val other = filed - shown
+        TorBoxCopy.text(
+            R.string.torbox_review_showing_of,
+            "Showing $shown of $filed filed titles — the other $other " +
+                "left this list since the round.",
+            shown,
+            filed,
+            other
+        )
+    }
+    else -> TorBoxCopy.text(
+        R.string.torbox_review_all_listed,
+        "All $filed filed titles are listed.",
+        filed
+    )
 }
 
 internal fun String.isSeries(): Boolean = lowercase() == "tv" || lowercase() == "series"

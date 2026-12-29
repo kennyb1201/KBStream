@@ -1,13 +1,20 @@
 package com.kennyb1201.kbstream.data.debrid
 
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.download.formatDownloadBytes
 import java.time.Instant
 import java.time.OffsetDateTime
 
 /** Which account list an item came from (spec F1). */
-internal enum class TorBoxItemKind(val chip: String) {
+internal enum class TorBoxItemKind(val fallbackChip: String) {
     TORRENT("Torrent"),
-    WEB("Web")
+    WEB("Web");
+
+    val chip: String
+        get() = when (this) {
+            TORRENT -> TorBoxCopy.text(R.string.torbox_item_chip_torrent, fallbackChip)
+            WEB -> TorBoxCopy.text(R.string.torbox_item_chip_web, fallbackChip)
+        }
 }
 
 /** One row of the TorBox cloud management dialog. */
@@ -30,7 +37,12 @@ internal data class TorBoxItem(
 /** Result of one explicit write: no automatic retry. */
 internal sealed interface TorBoxWriteResult {
     data object Ok : TorBoxWriteResult
-    data class Refused(val code: String) : TorBoxWriteResult
+    /** G3/G4: a duplicate names the existing item so the refusal is actionable. */
+    data class Refused(
+        val code: String,
+        val existingName: String? = null,
+        val existingId: Long? = null
+    ) : TorBoxWriteResult
     data object Unknown : TorBoxWriteResult
 }
 
@@ -77,42 +89,111 @@ internal object TorBoxManageRules {
      */
     fun header(items: List<TorBoxItem>, shown: Int = items.size): String {
         val total = items.size
-        val word = if (total == 1) "item" else "items"
+        val word = if (total == 1) {
+            TorBoxCopy.text(R.string.torbox_manage_item_one, "item")
+        } else {
+            TorBoxCopy.text(R.string.torbox_manage_item_many, "items")
+        }
         val totalText = formatCount(total)
         val shownText = formatCount(shown)
-        val countPart = if (shown != total) "$shownText of $totalText $word" else "$totalText $word"
+        val countPart = if (shown != total) {
+            TorBoxCopy.text(
+                R.string.torbox_manage_count_of,
+                "$shownText of $totalText $word",
+                shownText,
+                totalText,
+                word
+            )
+        } else {
+            TorBoxCopy.text(
+                R.string.torbox_manage_count_all,
+                "$totalText $word",
+                totalText,
+                word
+            )
+        }
         val bytes = items.sumOf { it.size }
         // G1: this is the sum of LISTED rows, never the account's storage quota.
-        return "$countPart · listed ${formatDownloadBytes(bytes)}"
+        // F5: a zero byte total means TorBox sent no sizes, not real 0 bytes.
+        val sizePart = if (bytes > 0L) {
+            val size = formatDownloadBytes(bytes)
+            TorBoxCopy.text(
+                R.string.torbox_manage_listed_bytes,
+                "listed $size",
+                size
+            )
+        } else {
+            TorBoxCopy.text(
+                R.string.torbox_manage_listed_unknown,
+                "listed size unknown"
+            )
+        }
+        return TorBoxCopy.text(
+            R.string.torbox_manage_header,
+            "$countPart · $sizePart",
+            countPart,
+            sizePart
+        )
     }
 
     private fun formatCount(count: Int): String =
         java.text.NumberFormat.getIntegerInstance().format(count)
 
     fun stateLabel(item: TorBoxItem): String {
-        if (item.complete) return "Ready"
+        if (item.complete) return TorBoxCopy.text(R.string.torbox_state_ready, "Ready")
         val word = item.state.trim().lowercase()
         if (word.contains("stall") || word.startsWith("failed") || word.contains("error")) {
-            return "Stalled"
+            return TorBoxCopy.text(R.string.torbox_state_stalled, "Stalled")
         }
-        if (word.contains("expir") || word.contains("missing")) return "Expired"
+        if (word.contains("expir") || word.contains("missing")) {
+            return TorBoxCopy.text(R.string.torbox_state_expired, "Expired")
+        }
         val percent = (item.progress.coerceIn(0.0, 1.0) * 100).toInt()
-        return "Downloading $percent%"
+        return TorBoxCopy.text(
+            R.string.torbox_state_downloading,
+            "Downloading $percent%",
+            percent
+        )
     }
 
-    fun fileCountLabel(count: Int): String = if (count == 1) "1 file" else "$count files"
+    fun fileCountLabel(count: Int): String = if (count == 1) {
+        TorBoxCopy.text(R.string.torbox_file_count_one, "1 file", 1)
+    } else {
+        TorBoxCopy.text(R.string.torbox_file_count_many, "$count files", count)
+    }
 
-    fun deleteConfirmBody(item: TorBoxItem): String =
-        "“${item.name}” and all ${fileCountLabel(item.fileCount)} in it will be removed " +
-            "from your TorBox account. This affects every profile using this account " +
-            "and can't be undone."
+    fun deleteConfirmBody(item: TorBoxItem): String {
+        val files = fileCountLabel(item.fileCount)
+        return TorBoxCopy.text(
+            R.string.torbox_delete_confirm_body,
+            "“${item.name}” and all $files in it will be removed " +
+                "from your TorBox account. This affects every profile using this account " +
+                "and can't be undone.",
+            item.name,
+            files
+        )
+    }
 
     fun deleteErrorLine(code: String): String =
         if (code == "UNKNOWN") {
             // D3: a delete that may have landed never invites a second press.
-            "Couldn't confirm the delete — refresh to see what remains."
+            TorBoxCopy.text(
+                R.string.torbox_delete_error_confirm,
+                "Couldn't confirm the delete — refresh to see what remains."
+            )
+        } else if (code == "STALE_ITEM") {
+            // E2: the id was reused or the item changed; refresh instead.
+            TorBoxCopy.text(
+                R.string.torbox_delete_error_confirm,
+                "Couldn't confirm the delete — refresh to see what remains."
+            )
         } else {
-            "Couldn't delete — TorBox said ${sanitizeCode(code)}. Try again."
+            val safe = sanitizeCode(code)
+            TorBoxCopy.text(
+                R.string.torbox_delete_error_code,
+                "Couldn't delete — TorBox said $safe. Try again.",
+                safe
+            )
         }
 
     /** Documented delete body. `all` is never sent. */
@@ -127,7 +208,7 @@ internal object TorBoxManageRules {
         val value = raw?.trim().orEmpty()
         if (value.matches(Regex("^[A-Z][A-Z0-9_]{1,39}$"))) return value
         if (value.matches(Regex("^HTTP [1-5][0-9]{2}$"))) return value.removePrefix("HTTP ")
-        return "unknown error"
+        return TorBoxCopy.text(R.string.torbox_error_unknown, "unknown error")
     }
 
     fun parseTimestamp(raw: String?): Long {

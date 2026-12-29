@@ -27,10 +27,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -46,15 +48,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kennyb1201.kbstream.FormFactor
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
 import com.kennyb1201.kbstream.data.sync.ProfileManager
+import com.kennyb1201.kbstream.ui.components.KBButton
+import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.player.formatDurationMillis
 import com.kennyb1201.kbstream.ui.player.formatMillis
 import com.kennyb1201.kbstream.ui.settings.SettingsKidsGateHost
 import com.kennyb1201.kbstream.ui.settings.rememberSettingsKidsGate
+import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBShapeChip
@@ -95,16 +101,29 @@ fun HistoryScreen(
     val gate = rememberSettingsKidsGate()
     SettingsKidsGateHost(gate)
     val spoilerFree = AppPreferences.getSpoilerFree(context)
+    val tv = FormFactor.isTv
     var editingEntryId by remember { mutableStateOf<String?>(null) }
     val firstFocusRequester = remember { FocusRequester() }
-    var firstRequesterAttached by remember { mutableStateOf(false) }
+    var screenHasFocus by remember { mutableStateOf(false) }
 
     LaunchedEffect(activeProfileId) { viewModel.load() }
 
-    LaunchedEffect(state.loading, state.entries.size) {
-        if (!state.loading && state.entries.isNotEmpty() && !firstRequesterAttached) {
-            firstRequesterAttached = true
+    // TV entry landing, driven by observation: a one-shot request fired when the
+    // rows arrive runs before the LazyColumn has composed its first row and is
+    // lost, and from "nothing holds focus" no directional press can bootstrap
+    // one - the list only scrolled and every option stayed dead (field report
+    // 2026-12-29). Retry frame by frame until a control on the screen holds
+    // focus, and re-run when the first row changes under the list.
+    LaunchedEffect(tv, state.loading, state.entries.size, state.entries.firstOrNull()?.id) {
+        if (!tv || state.loading || state.entries.isEmpty()) return@LaunchedEffect
+        var attempts = 0
+        while (attempts < HISTORY_FOCUS_LAND_FRAMES) {
+            // Let the list compose and settle first: if a control still holds
+            // focus after that frame, this was not a lost landing.
+            withFrameNanos { }
+            if (screenHasFocus) return@LaunchedEffect
             runCatching { firstFocusRequester.requestFocus() }
+            attempts++
         }
     }
 
@@ -112,6 +131,7 @@ fun HistoryScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(KBVoid)
+            .onFocusChanged { screenHasFocus = it.hasFocus }
             .padding(horizontal = 24.dp, vertical = 18.dp)
     ) {
         Row(
@@ -119,14 +139,18 @@ fun HistoryScreen(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text(
-                text = stringResource(R.string.action_back),
-                color = KBTextHi,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .clickable(onClick = onBack)
-                    .padding(8.dp)
-            )
+            if (tv) {
+                KBButton(label = stringResource(R.string.action_back), onClick = onBack)
+            } else {
+                Text(
+                    text = stringResource(R.string.action_back),
+                    color = KBTextHi,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clickable(onClick = onBack)
+                        .padding(8.dp)
+                )
+            }
             Text(
                 text = stringResource(R.string.settings_section_history),
                 style = MaterialTheme.typography.titleLarge,
@@ -209,18 +233,27 @@ fun HistoryScreen(
                 }
                 if (state.hasMore) {
                     item(key = "history-more") {
-                        Text(
-                            text = if (state.loadingMore) {
-                                stringResource(R.string.stats_reading_history)
-                            } else {
-                                stringResource(R.string.history_load_more)
-                            },
-                            color = KBTextHi,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(enabled = !state.loadingMore) { viewModel.loadMore() }
-                                .padding(12.dp)
-                        )
+                        val loadMoreLabel = if (state.loadingMore) {
+                            stringResource(R.string.stats_reading_history)
+                        } else {
+                            stringResource(R.string.history_load_more)
+                        }
+                        if (tv) {
+                            KBButton(
+                                label = loadMoreLabel,
+                                enabled = !state.loadingMore,
+                                onClick = { viewModel.loadMore() }
+                            )
+                        } else {
+                            Text(
+                                text = loadMoreLabel,
+                                color = KBTextHi,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(enabled = !state.loadingMore) { viewModel.loadMore() }
+                                    .padding(12.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -363,93 +396,182 @@ private fun HistoryRow(
         stateLabel = stateLabel,
         spoilerFree = hiddenEpisode
     )
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(KBSurfaceRaised, KBShapeChip)
-            .padding(12.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .then(
-                    if (isFirst) Modifier.focusRequester(firstFocusRequester) else Modifier
-                )
-                .fillMaxWidth()
-                .clickable(onClick = onOpenDetail)
-                .semantics { contentDescription = talkBackDescription }
-                .padding(vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(
+    if (FormFactor.isTv) {
+        // TV: real focus surfaces. A plain clickable row has no focus chrome,
+        // and the card/button plates carry the focus ring and the Select key.
+        Column(modifier = Modifier.fillMaxWidth()) {
+            KBCard(
+                onClick = onOpenDetail,
+                shape = KBShapeChip,
                 modifier = Modifier
-                    .weight(1f)
-                    .clearAndSetSemantics {}
+                    .fillMaxWidth()
+                    .then(
+                        if (isFirst) Modifier.focusRequester(firstFocusRequester) else Modifier
+                    )
+                    .semantics { contentDescription = talkBackDescription }
             ) {
+                HistoryRowSummary(
+                    name = entry.name,
+                    episodeLabel = episodeLabel,
+                    positionText = positionText,
+                    date = date,
+                    stateLabel = stateLabel,
+                    completed = entry.isCompleted,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            HistoryRowActions(
+                entry = entry,
+                editing = editing,
+                onOpenDetail = onOpenDetail,
+                onToggleEditor = onToggleEditor,
+                onMarkWatched = onMarkWatched,
+                onMarkUnwatched = onMarkUnwatched,
+                onClearEntry = onClearEntry,
+                onClearResume = onClearResume,
+                onRestart = onRestart
+            )
+            if (editing) {
+                Spacer(Modifier.height(8.dp))
+                ResumeEditor(
+                    entry = entry,
+                    onSetResume = onSetResume,
+                    onClearResume = onClearResume
+                )
+            }
+        }
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(KBSurfaceRaised, KBShapeChip)
+                .padding(12.dp)
+        ) {
+            HistoryRowSummary(
+                name = entry.name,
+                episodeLabel = episodeLabel,
+                positionText = positionText,
+                date = date,
+                stateLabel = stateLabel,
+                completed = entry.isCompleted,
+                modifier = Modifier
+                    .clickable(onClick = onOpenDetail)
+                    .semantics { contentDescription = talkBackDescription }
+                    .padding(vertical = 2.dp)
+            )
+            Spacer(Modifier.height(6.dp))
+            HistoryRowActions(
+                entry = entry,
+                editing = editing,
+                onOpenDetail = onOpenDetail,
+                onToggleEditor = onToggleEditor,
+                onMarkWatched = onMarkWatched,
+                onMarkUnwatched = onMarkUnwatched,
+                onClearEntry = onClearEntry,
+                onClearResume = onClearResume,
+                onRestart = onRestart
+            )
+            if (editing) {
+                Spacer(Modifier.height(8.dp))
+                ResumeEditor(
+                    entry = entry,
+                    onSetResume = onSetResume,
+                    onClearResume = onClearResume
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryRowSummary(
+    name: String,
+    episodeLabel: String?,
+    positionText: String,
+    date: String,
+    stateLabel: String,
+    completed: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .clearAndSetSemantics {}
+        ) {
+            Text(
+                text = name,
+                color = KBTextHi,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!episodeLabel.isNullOrBlank()) {
                 Text(
-                    text = entry.name,
-                    color = KBTextHi,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    text = episodeLabel,
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (!episodeLabel.isNullOrBlank()) {
-                    Text(
-                        text = episodeLabel,
-                        color = KBTextLo,
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Text(
-                    text = listOf(positionText, date, stateLabel).joinToString(" • "),
-                    color = KBTextLo,
-                    style = MaterialTheme.typography.labelSmall
-                )
             }
-            Spacer(Modifier.width(8.dp))
             Text(
-                text = if (entry.isCompleted) "✓" else "▶",
-                color = KBTextHi,
-                modifier = Modifier.clearAndSetSemantics {}
+                text = listOf(positionText, date, stateLabel).joinToString(" • "),
+                color = KBTextLo,
+                style = MaterialTheme.typography.labelSmall
             )
         }
-        Spacer(Modifier.height(6.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            HistoryAction(stringResource(R.string.action_go_to_details), onOpenDetail)
-            if (entry.isCompleted && entry.positionMs <= 0L) {
-                HistoryAction(
-                    com.kennyb1201.kbstream.ui.components.watchedMenuLabel(true, entry.type),
-                    onMarkUnwatched
-                )
-            } else {
-                HistoryAction(
-                    com.kennyb1201.kbstream.ui.components.watchedMenuLabel(false, entry.type),
-                    onMarkWatched
-                )
-            }
-            HistoryAction(stringResource(R.string.history_edit_resume), onToggleEditor, emphasized = editing)
-            HistoryAction(stringResource(R.string.library_remove_from_continue_watching), onClearResume)
-        }
-        Spacer(Modifier.height(4.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            HistoryAction(stringResource(R.string.addons_clear), onClearEntry)
-            HistoryAction(stringResource(R.string.history_restart_keeping), onRestart)
-        }
-        if (editing) {
-            Spacer(Modifier.height(8.dp))
-            ResumeEditor(
-                entry = entry,
-                onSetResume = onSetResume,
-                onClearResume = onClearResume
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = if (completed) "✓" else "▶",
+            color = KBTextHi,
+            modifier = Modifier.clearAndSetSemantics {}
+        )
+    }
+}
+
+@Composable
+private fun HistoryRowActions(
+    entry: WatchHistoryEntity,
+    editing: Boolean,
+    onOpenDetail: () -> Unit,
+    onToggleEditor: () -> Unit,
+    onMarkWatched: () -> Unit,
+    onMarkUnwatched: () -> Unit,
+    onClearEntry: () -> Unit,
+    onClearResume: () -> Unit,
+    onRestart: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        HistoryAction(stringResource(R.string.action_go_to_details), onOpenDetail)
+        if (entry.isCompleted && entry.positionMs <= 0L) {
+            HistoryAction(
+                com.kennyb1201.kbstream.ui.components.watchedMenuLabel(true, entry.type),
+                onMarkUnwatched
+            )
+        } else {
+            HistoryAction(
+                com.kennyb1201.kbstream.ui.components.watchedMenuLabel(false, entry.type),
+                onMarkWatched
             )
         }
+        HistoryAction(stringResource(R.string.history_edit_resume), onToggleEditor, emphasized = editing)
+        HistoryAction(stringResource(R.string.library_remove_from_continue_watching), onClearResume)
+    }
+    Spacer(Modifier.height(4.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        HistoryAction(stringResource(R.string.addons_clear), onClearEntry)
+        HistoryAction(stringResource(R.string.history_restart_keeping), onRestart)
     }
 }
 
@@ -585,6 +707,14 @@ private fun HistoryAction(
     onClick: () -> Unit,
     emphasized: Boolean = false
 ) {
+    if (FormFactor.isTv) {
+        KBButton(
+            label = label,
+            onClick = onClick,
+            labelColor = if (emphasized) KBAccent else null
+        )
+        return
+    }
     Text(
         text = label,
         color = if (emphasized) KBTextHi else KBTextLo,
@@ -597,5 +727,7 @@ private fun HistoryAction(
     )
 }
 
+/** Frames the TV entry landing keeps asking before it gives up. */
+private const val HISTORY_FOCUS_LAND_FRAMES = 45
 private const val STEP_MS = 5L * 60_000L
 private const val DEFAULT_EDIT_DURATION_MS = 90L * 60_000L

@@ -152,6 +152,7 @@ import com.kennyb1201.kbstream.ui.home.HeroLogoWidth
 import com.kennyb1201.kbstream.ui.home.LibraryHomeRailUi
 import com.kennyb1201.kbstream.ui.home.failedAddonsMessage
 import com.kennyb1201.kbstream.ui.home.rememberBingeCatReconnectNotice
+import com.kennyb1201.kbstream.ui.home.rememberTraktReconnectNotice
 import com.kennyb1201.kbstream.ui.home.rememberBingeCatRingLocked
 import com.kennyb1201.kbstream.ui.home.heldWarningNames
 import com.kennyb1201.kbstream.ui.home.libraryRailHeldNoteLocalized
@@ -437,6 +438,7 @@ fun HomeScreenMobile(
         // (see rememberBingeCatReconnectNotice).
         val bingecatNeedsReconnect = rememberBingeCatReconnectNotice()
         val bingecatRingLocked = rememberBingeCatRingLocked()
+        val traktReconnectNotice = rememberTraktReconnectNotice()
 
         // Settings' hide-watched switch, applied to the catalog rails exactly as
         // the television applies it (see HomeScreen): finished titles leave the
@@ -1726,6 +1728,36 @@ fun HomeScreenMobile(
                                 .padding(horizontal = 16.dp)
                                 .fillMaxWidth()
                         )
+                    }
+                }
+
+                // C1: Trakt needs reconnecting. Same rules as the TV line:
+                // settled state only, never during loading, dismissible until
+                // the state changes.
+                if (traktReconnectNotice.needed &&
+                    pinnedLibraryRailsState.settled &&
+                    !isLoading &&
+                    !traktReconnectNotice.dismissed
+                ) {
+                    item(key = "trakt_reconnect", contentType = "status") {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp)
+                                .fillMaxWidth()
+                        ) {
+                            Text(
+                                text = stringResource(R.string.trakt_needs_reconnect_title),
+                                color = KBTextLo,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                            KBButton(
+                                label = stringResource(R.string.action_close),
+                                onClick = traktReconnectNotice.onDismiss
+                            )
+                        }
                     }
                 }
 

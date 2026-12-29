@@ -37,20 +37,32 @@ internal object TorBoxCachedOnly {
     }
 
     fun keeps(stream: Stream, cachedHashes: Set<String>): Boolean =
-        keeps(stream, cachedHashes, emptyMap())
+        keeps(stream, cachedHashes, emptyMap(), emptySet())
 
     /**
      * Whether [stream] is proven cached under the answered [cachedHashes] and
      * optional file-level [filesByHash].
+     *
+     * Batch D1: a hash whose batch failed is *unjudged*, never "uncached".
+     * Under a partial answer those rows survive cached-only so a failed batch
+     * cannot hide a playable cached source.
      */
     fun keeps(
         stream: Stream,
         cachedHashes: Set<String>,
-        filesByHash: Map<String, List<TorBoxCachedFile>>
+        filesByHash: Map<String, List<TorBoxCachedFile>>,
+        unjudgedHashes: Set<String> = emptySet()
     ): Boolean {
         val hash = lookupHash(stream.infoHash) ?: return false
-        if (!matchesHash(hash, cachedHashes.mapTo(mutableSetOf()) { it.trim().lowercase() })) return false
         if (TorBoxCachedBadges.isDemoted(stream)) return false
+        val normalizedCached = cachedHashes.mapTo(mutableSetOf()) { it.trim().lowercase() }
+        val normalizedUnjudged = unjudgedHashes.mapTo(mutableSetOf()) {
+            StreamDedup.normalizeHash(it) ?: it.trim().lowercase()
+        }
+        val judgedCached = matchesHash(hash, normalizedCached)
+        val unjudged = matchesHash(hash, normalizedUnjudged)
+        if (!judgedCached && !unjudged) return false
+        if (unjudged) return true
         val files = filesByHash.entries.firstOrNull { (raw, _) ->
             val normalized = StreamDedup.normalizeHash(raw) ?: raw.trim().lowercase()
             normalized == hash

@@ -310,8 +310,9 @@ class TorBoxCloudListRowsTest {
         assertEquals(CloudFileSort.LARGEST, CloudFileSort.EPISODE.next())
         assertEquals("wraps", CloudFileSort.NEWEST, CloudFileSort.LARGEST.next())
         assertEquals(
-            "the control shows the mode, so the labels are part of the contract",
-            listOf("Newest", "Name", "Episode", "Largest"),
+            "the control shows the mode, so the labels are part of the contract; " +
+                "NEWEST is TorBox's own order, not a date (Batch F6)",
+            listOf("TorBox order", "Name", "Episode", "Largest"),
             CloudFileSort.entries.map { it.label }
         )
     }

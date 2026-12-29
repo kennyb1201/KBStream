@@ -113,11 +113,17 @@ class TraktViewModel @Inject constructor(
                 stopPolling()
                 countsJob?.cancel()
                 val connected = repository.hasToken()
+                val needsReconnect = repository.needsReconnect()
                 _uiState.value = TraktUiState(
                     isConfigured = repository.isConfigured(),
                     isConnected = connected,
+                    needsReconnect = needsReconnect,
                     accountSlug = repository.accountSlug(),
-                    statusMessage = if (connected) appContext.getString(R.string.trakt_status_connected) else null
+                    statusMessage = when {
+                        needsReconnect -> appContext.getString(R.string.trakt_needs_reconnect)
+                        connected -> appContext.getString(R.string.trakt_status_connected)
+                        else -> null
+                    }
                 )
                 if (connected) {
                     refreshAccount()
@@ -196,14 +202,33 @@ class TraktViewModel @Inject constructor(
 
     /** Kicks the flow off, after the kids gate. */
     fun startConnect() {
-        // Re-press while a code is live re-shows the same code, never mints a new one.
+        // D3: re-press while a code is live re-shows the same code, never a
+        // silent return and never a second code that kills the first.
         val live = _uiState.value
-        if (live.userCode != null && (live.isPolling || live.isLoading)) return
+        if (live.userCode != null && (live.isPolling || live.isLoading)) {
+            _uiState.value = live.copy(
+                isLinking = true,
+                isConnected = false,
+                needsReconnect = false,
+                errorMessage = null
+            )
+            return
+        }
         if (!repository.isConfigured()) {
             _uiState.value = _uiState.value.copy(
                 errorMessage = appContext.getString(R.string.trakt_error_not_configured)
             )
             return
+        }
+        // Starting from the needsReconnect panel clears the corpse flags for
+        // UI branch selection; fail() restores the store's verdict (D1).
+        if (live.needsReconnect) {
+            _uiState.value = live.copy(
+                isConnected = false,
+                needsReconnect = false,
+                isLinking = true,
+                errorMessage = null
+            )
         }
         val profile = ProfileManager.activeProfile.value
         val isKids = profile?.kidsMaxAge != null
@@ -292,7 +317,10 @@ class TraktViewModel @Inject constructor(
             requiresParentPin = false,
             parentPinCreate = false,
             pendingDisconnect = false,
-            pinError = false
+            pinError = false,
+            isLinking = false,
+            isConnected = repository.hasToken(),
+            needsReconnect = repository.needsReconnect()
         )
     }
 
@@ -305,6 +333,9 @@ class TraktViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(
                 isLoading = true,
                 isPolling = false,
+                isLinking = true,
+                isConnected = false,
+                needsReconnect = false,
                 userCode = null,
                 verificationUrl = null,
                 expiresInSeconds = null,
@@ -312,11 +343,7 @@ class TraktViewModel @Inject constructor(
                 statusMessage = appContext.getString(R.string.trakt_status_requesting_code)
             )
             val code = runCatchingCancellable { repository.requestDeviceCode() }.getOrElse { error ->
-                _uiState.value = _uiState.value.copy(
-                    isLoading = false,
-                    statusMessage = null,
-                    errorMessage = error.message ?: appContext.getString(R.string.trakt_error_unreachable)
-                )
+                fail(error.message ?: appContext.getString(R.string.trakt_error_unreachable))
                 return@launch
             }
             // Monotonic, never the wall clock: NTP sync or a viewer changing
@@ -402,6 +429,9 @@ class TraktViewModel @Inject constructor(
                             _uiState.value = _uiState.value.copy(
                                 isPolling = false,
                                 isLoading = false,
+                                isLinking = false,
+                                isConnected = repository.hasToken(),
+                                needsReconnect = repository.needsReconnect(),
                                 userCode = null,
                                 verificationUrl = null,
                                 expiresInSeconds = null,
@@ -415,6 +445,9 @@ class TraktViewModel @Inject constructor(
                         _uiState.value = _uiState.value.copy(
                             isConnected = true,
                             isPolling = false,
+                            isLoading = false,
+                            isLinking = false,
+                            needsReconnect = false,
                             userCode = null,
                             verificationUrl = null,
                             expiresInSeconds = null,
@@ -489,6 +522,11 @@ class TraktViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(
             isPolling = false,
             isLoading = false,
+            isLinking = false,
+            isConnected = repository.hasToken(),
+            // D1: restore the store's refusal verdict so a failed reconnect
+            // lands back on the needsReconnect panel with the error visible.
+            needsReconnect = repository.needsReconnect(),
             userCode = null,
             verificationUrl = null,
             expiresInSeconds = null,
@@ -647,10 +685,14 @@ class TraktViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(
             isLoading = false,
             isPolling = false,
+            isLinking = false,
+            isConnected = repository.hasToken(),
+            needsReconnect = repository.needsReconnect(),
             userCode = null,
             verificationUrl = null,
             expiresInSeconds = null,
-            statusMessage = null
+            statusMessage = null,
+            errorMessage = null
         )
     }
 

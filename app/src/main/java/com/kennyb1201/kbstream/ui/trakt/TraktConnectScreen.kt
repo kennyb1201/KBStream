@@ -106,6 +106,19 @@ fun TraktConnectScreen(
     // The pairing row is a focus stop of its own (it is not a button), so it
     // needs to say when it holds the D-pad: without a ring, focus would look lost.
     var pairingFocused by remember { mutableStateOf(false) }
+    val pairingFocusRequester = remember { FocusRequester() }
+    val reconnectFocusRequester = remember { FocusRequester() }
+
+    // D5: focus lands on the code row when it arrives, and returns to
+    // RECONNECT when linking ends in failure or cancel.
+    LaunchedEffect(uiState.userCode) {
+        if (uiState.userCode != null) landFocusOn(pairingFocusRequester)
+    }
+    LaunchedEffect(uiState.isLinking, uiState.isConnected, uiState.needsReconnect) {
+        if (!uiState.isLinking && uiState.isConnected && uiState.needsReconnect) {
+            landFocusOn(reconnectFocusRequester)
+        }
+    }
 
     // The store is the truth on entry: a session saved by an earlier attempt
     // (even one that died right after saving) shows as Connected, not as that
@@ -179,70 +192,7 @@ fun TraktConnectScreen(
                     TraktParentPinGate(vm = vm, onBack = onBack)
                 } else if (uiState.parentPinCreate) {
                     TraktParentPinCreateGate(vm = vm, onBack = onBack)
-                } else if (uiState.isConnected && uiState.needsReconnect) {
-                    // The dead-grant state every other tracker has and Trakt did
-                    // not (spec audit 2026-11-18, Onboarding M2): a refused
-                    // session used to read as "Account connected" with silently
-                    // dead scrobbles, ratings and totals.
-                    TraktStatusPanel(
-                        title = stringResource(R.string.trakt_needs_reconnect_title),
-                        message = uiState.statusMessage
-                            ?: stringResource(R.string.trakt_session_refused)
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        KBButton(
-                            label = stringResource(R.string.action_reconnect),
-                            onClick = vm::startConnect
-                        )
-                        KBButton(
-                            label = stringResource(R.string.action_disconnect),
-                            danger = true
-                        ) {
-                            showDisconnectConfirm = true
-                        }
-                        KBButton(label = stringResource(R.string.action_back), onClick = onBack)
-                    }
-                } else if (uiState.isConnected) {
-                    val accountSlug = uiState.accountSlug
-                    val connectedMessage = if (accountSlug != null) {
-                        stringResource(R.string.trakt_signed_in_as, accountSlug)
-                    } else {
-                        stringResource(R.string.trakt_connected_body)
-                    }
-                    TraktStatusPanel(
-                        title = stringResource(R.string.trakt_connected_title),
-                        message = connectedMessage
-                    )
-                    uiState.watchedCounts?.let { counts ->
-                        TraktWatchedCountsRow(counts = counts)
-                    }
-
-                    uiState.statusMessage?.let { TraktStatusLine(it) }
-                    uiState.errorMessage?.let { TraktErrorLine(it) }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        // Simkl's connected branch has always had this; Trakt's
-                        // had no way to re-ask for the totals after a read that
-                        // failed (the row just stays hidden), so the only retry
-                        // was leaving the page and coming back (trackers I1).
-                        KBButton(
-                            label = if (uiState.isLoadingCounts) {
-                                stringResource(R.string.trakt_refreshing)
-                            } else {
-                                stringResource(R.string.trakt_refresh)
-                            },
-                            enabled = !uiState.isLoadingCounts,
-                            onClick = vm::refreshWatchedCountsNow
-                        )
-                        KBButton(
-                            label = stringResource(R.string.action_disconnect),
-                            danger = true
-                        ) {
-                            showDisconnectConfirm = true
-                        }
-                        KBButton(label = stringResource(R.string.action_back), onClick = onBack)
-                    }
-                } else {
+                } else if (uiState.isLinking || !uiState.isConnected) {
                     TraktStatusPanel(
                         title = stringResource(R.string.trakt_device_link_title),
                         message = stringResource(R.string.trakt_device_link_body)
@@ -256,11 +206,12 @@ fun TraktConnectScreen(
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            // A landing target above the buttons: the view lands
-                            // here on Down and brings the code into view even
-                            // when the page is scrolled.
+                            // A landing target above the buttons: focus lands
+                            // here when the code arrives and returns to
+                            // RECONNECT when linking ends.
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .focusRequester(pairingFocusRequester)
                                 .focusable()
                                 .onFocusChanged { pairingFocused = it.isFocused }
                                 .background(
@@ -329,13 +280,84 @@ fun TraktConnectScreen(
                             } else {
                                 stringResource(R.string.trakt_generate_code)
                             },
+                            enabled = !uiState.isLoading,
                             onClick = vm::startConnect
                         )
-                        if (uiState.isPolling || uiState.userCode != null) {
+                        if (uiState.isLoading || uiState.isPolling || uiState.userCode != null) {
                             KBButton(
                                 label = stringResource(R.string.action_cancel),
                                 onClick = vm::cancelDeviceFlow
                             )
+                        }
+                        KBButton(label = stringResource(R.string.action_back), onClick = onBack)
+                    }
+                } else if (uiState.isConnected && uiState.needsReconnect) {
+                    // The dead-grant state every other tracker has and Trakt did
+                    // not (spec audit 2026-11-18, Onboarding M2): a refused
+                    // session used to read as "Account connected" with silently
+                    // dead scrobbles, ratings and totals.
+                    TraktStatusPanel(
+                        title = stringResource(R.string.trakt_needs_reconnect_title),
+                        message = uiState.statusMessage
+                            ?: stringResource(R.string.trakt_session_refused)
+                    )
+                    uiState.errorMessage?.let { TraktErrorLine(it) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        KBButton(
+                            label = if (uiState.isLoading || uiState.isPolling) {
+                                stringResource(R.string.trakt_working)
+                            } else {
+                                stringResource(R.string.action_reconnect)
+                            },
+                            enabled = !uiState.isLoading && !uiState.isPolling,
+                            modifier = Modifier.focusRequester(reconnectFocusRequester),
+                            onClick = vm::startConnect
+                        )
+                        KBButton(
+                            label = stringResource(R.string.action_disconnect),
+                            danger = true
+                        ) {
+                            showDisconnectConfirm = true
+                        }
+                        KBButton(label = stringResource(R.string.action_back), onClick = onBack)
+                    }
+                } else {
+                    val accountSlug = uiState.accountSlug
+                    val connectedMessage = if (accountSlug != null) {
+                        stringResource(R.string.trakt_signed_in_as, accountSlug)
+                    } else {
+                        stringResource(R.string.trakt_connected_body)
+                    }
+                    TraktStatusPanel(
+                        title = stringResource(R.string.trakt_connected_title),
+                        message = connectedMessage
+                    )
+                    uiState.watchedCounts?.let { counts ->
+                        TraktWatchedCountsRow(counts = counts)
+                    }
+
+                    uiState.statusMessage?.let { TraktStatusLine(it) }
+                    uiState.errorMessage?.let { TraktErrorLine(it) }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        // Simkl's connected branch has always had this; Trakt's
+                        // had no way to re-ask for the totals after a read that
+                        // failed (the row just stays hidden), so the only retry
+                        // was leaving the page and coming back (trackers I1).
+                        KBButton(
+                            label = if (uiState.isLoadingCounts) {
+                                stringResource(R.string.trakt_refreshing)
+                            } else {
+                                stringResource(R.string.trakt_refresh)
+                            },
+                            enabled = !uiState.isLoadingCounts,
+                            onClick = vm::refreshWatchedCountsNow
+                        )
+                        KBButton(
+                            label = stringResource(R.string.action_disconnect),
+                            danger = true
+                        ) {
+                            showDisconnectConfirm = true
                         }
                         KBButton(label = stringResource(R.string.action_back), onClick = onBack)
                     }

@@ -12,6 +12,13 @@ package com.kennyb1201.kbstream.data.debrid
  * rather than guessed at. A wrong row in the viewer's Library is worse than a
  * missing one, and a skipped torrent simply stays for the next round.
  */
+/**
+ * E6: how strongly a cloud file matches the title it was offered for. Only an
+ * exact identity (title + agreeing year + explicit file episode/movie identity)
+ * plays direct; everything else confirms with the matched filename first.
+ */
+enum class CloudMatchConfidence { EXACT, TITLE_ONLY, LOW }
+
 internal object TorBoxCloudRules {
 
     /** What a release name yields: a display title and, when stated, a year. */
@@ -51,6 +58,30 @@ internal object TorBoxCloudRules {
     fun isVideo(name: String): Boolean =
         name.substringAfterLast('.', "").trim().lowercase() in VIDEO_EXTENSIONS
 
+    private val SAMPLE_OR_EXTRA = Regex(
+        "(?<![a-z0-9])(sample|samples|trailer|trailers|extra|extras|featurette|featurettes)(?![a-z0-9])"
+    )
+
+    /** E5: samples, trailers, extras and featurettes are never offered as an episode or film. */
+    fun isSampleOrExtra(name: String): Boolean {
+        val lower = name.substringAfterLast('/').substringAfterLast('\\').lowercase()
+        return SAMPLE_OR_EXTRA.containsMatchIn(lower)
+    }
+
+    /** E6: exact only when the file identity is explicit and both years agree. */
+    fun matchConfidence(
+        parsedYear: Int?,
+        callerYear: Int?,
+        explicitFileIdentity: Boolean
+    ): CloudMatchConfidence = when {
+        !explicitFileIdentity -> CloudMatchConfidence.TITLE_ONLY
+        parsedYear != null && callerYear != null && !yearsAgree(parsedYear, callerYear) ->
+            CloudMatchConfidence.LOW
+        // The caller must carry a known year (E4); a yearless caller is fuzzy.
+        callerYear == null -> CloudMatchConfidence.TITLE_ONLY
+        else -> CloudMatchConfidence.EXACT
+    }
+
     /** A four-digit year, as release names spell it. */
     private val YEAR = Regex("\\b(19\\d{2}|20\\d{2})\\b")
 
@@ -66,8 +97,18 @@ internal object TorBoxCloudRules {
         RegexOption.IGNORE_CASE
     )
 
-    /** A season/episode token: `S01`, `S01E02`, `1x02`, or the word "season". */
+    /**
+     * A season/episode token: `S01`, `S01E02`, `1x02`, or the word "season".
+     * E4: bare "complete" is not a series marker - a film release can carry
+     * it, and a film must never be classified as a series on that word alone.
+     */
     private val EPISODE = Regex(
+        "\\b(s\\d{1,2}(e\\d{1,2})?|\\d{1,2}x\\d{1,2}|season\\s*\\d{1,2})\\b",
+        RegexOption.IGNORE_CASE
+    )
+
+    /** Title-trimming token also accepts "complete" without calling it a series. */
+    private val EPISODE_WITH_COMPLETE = Regex(
         "\\b(s\\d{1,2}(e\\d{1,2})?|\\d{1,2}x\\d{1,2}|season\\s*\\d{1,2}|complete)\\b",
         RegexOption.IGNORE_CASE
     )
@@ -108,13 +149,13 @@ internal object TorBoxCloudRules {
             title = cleaned.substring(0, yearMatch.range.first)
             year = yearMatch.value.toIntOrNull()
         } else {
-            val cut = CUT_TOKENS.find(cleaned) ?: EPISODE.find(cleaned)
+            val cut = CUT_TOKENS.find(cleaned) ?: EPISODE_WITH_COMPLETE.find(cleaned)
             title = if (cut != null) cleaned.substring(0, cut.range.first) else cleaned
             year = null
         }
 
         val bare = EPISODE_RANGE_TAIL
-            .replace(EPISODE.replace(title, " "), " ")
+            .replace(EPISODE_WITH_COMPLETE.replace(title, " "), " ")
             .trim()
             .trim('-', ' ', ':', '|')
             .replace(Regex("\\s+"), " ")
@@ -254,23 +295,22 @@ internal object TorBoxCloudRules {
      * filled from the torrent name (`Show.S01.1080p/Show.E10.mkv`).
      */
     fun fileSpan(torrentName: String, fileName: String): EpisodeSpan? {
-        val fromFile = episodeSpan(fileName)
-        val fromTorrent = episodeSpan(torrentName)
-        val span = fromFile ?: fromTorrent ?: return null
-        if (span.season != null) return span
-        return span.copy(season = fromTorrent?.season ?: seasonOf(torrentName))
+        val fromFile = episodeSpan(fileName) ?: return null
+        if (fromFile.season != null) return fromFile
+        val inherited = episodeSpan(torrentName)?.season ?: seasonOf(torrentName)
+        return fromFile.copy(season = inherited)
     }
 
     /**
      * Whether [span] covers [episode] of [season].
      *
-     * A span that names no season covers every season, because a bare `E10` is
-     * how a file inside a season pack names itself; a span that names another
-     * season does not.
+     * E5: a bare `E10` never covers every season. A season pack names its
+     * season in the torrent and the file inherits only that one; a span with
+     * no known season matches no season-specific request.
      */
     fun spanCovers(span: EpisodeSpan?, season: Int?, episode: Int): Boolean {
         if (span == null) return false
-        if (span.season != null && season != null && span.season != season) return false
+        if (season != null && span.season != season) return false
         return episode in span.start..span.end
     }
 
@@ -336,6 +376,13 @@ internal object TorBoxCloudRules {
     fun yearsAgree(parsedYear: Int?, year: Int?): Boolean {
         if (parsedYear == null || year == null) return true
         return kotlin.math.abs(parsedYear - year) <= 1
+    }
+
+    /** E2/E3: base32 and hex spellings of the same v1 hash match. */
+    fun sameHash(left: String?, right: String?): Boolean {
+        val a = TorBoxResolve.normalizedHash(left) ?: return false
+        val b = TorBoxResolve.normalizedHash(right) ?: return false
+        return a == b
     }
 
     private fun score(candidate: Candidate, target: String, year: Int?): Double? {

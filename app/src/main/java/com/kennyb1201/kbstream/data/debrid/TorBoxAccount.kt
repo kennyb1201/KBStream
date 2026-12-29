@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.data.debrid
 
+import com.kennyb1201.kbstream.R
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
@@ -29,7 +30,9 @@ internal data class TorBoxAccount(
     val bandwidthUsed: Long? = null,
     val bandwidthTotal: Long? = null,
     val slotsUsed: Int? = null,
-    val slotsTotal: Int? = null
+    val slotsTotal: Int? = null,
+    /** G2: a raw expiry was present but unparseable; the line says unknown. */
+    val expiryUnknown: Boolean = false
 )
 
 /** One cached good answer, kept beside its key fingerprint and fetch time. */
@@ -45,11 +48,21 @@ internal sealed interface TorBoxAccountResult {
     data class Unreachable(val cached: CachedTorBoxAccount? = null) : TorBoxAccountResult
 }
 
-internal const val TORBOX_KEY_REJECTED_LINE =
-    "TorBox: key rejected — check it on torbox.app → Account → API"
-internal const val TORBOX_UNREACHABLE_LINE = "TorBox: couldn't check account status"
-internal const val TORBOX_PREMIUM_RENEW_LINE =
-    "renew on torbox.app to keep Cached sources working."
+internal val TORBOX_KEY_REJECTED_LINE: String
+    get() = TorBoxCopy.text(
+        R.string.torbox_key_rejected,
+        "TorBox: key rejected — check it on torbox.app → Account → API"
+    )
+internal val TORBOX_UNREACHABLE_LINE: String
+    get() = TorBoxCopy.text(
+        R.string.torbox_unreachable,
+        "TorBox: couldn't check account status"
+    )
+internal val TORBOX_PREMIUM_RENEW_LINE: String
+    get() = TorBoxCopy.text(
+        R.string.torbox_premium_renew,
+        "renew on torbox.app to keep Cached sources working."
+    )
 
 private const val DAY_MS = 24 * 60 * 60_000L
 private const val EXPIRING_MS = 7 * DAY_MS
@@ -84,25 +97,65 @@ internal object TorBoxAccountRules {
         val plan = (data["plan"] as? JsonPrimitive)?.content?.trim()?.toIntOrNull()
         val subscribed = (data["is_subscribed"] as? JsonPrimitive)
             ?.content?.trim()?.equals("true", ignoreCase = true) == true
-        val expires = parseTime((data["premium_expires_at"] as? JsonPrimitive)?.content)
+        val expiresRaw = (data["premium_expires_at"] as? JsonPrimitive)?.content
+        val expires = parseTime(expiresRaw)
+        val expiryUnknown = !expiresRaw.isNullOrBlank() &&
+            !expiresRaw.trim().equals("null", ignoreCase = true) && expires == null
         val cooldown = parseTime((data["cooldown_until"] as? JsonPrimitive)?.content)
         fun longOf(vararg keys: String): Long? = keys.firstNotNullOfOrNull { key ->
             (data[key] as? JsonPrimitive)?.content?.trim()?.toLongOrNull()
+                ?: (data["settings"] as? JsonObject)?.let { settings ->
+                    (settings[key] as? JsonPrimitive)?.content?.trim()?.toLongOrNull()
+                }
         }
         fun intOf(vararg keys: String): Int? = keys.firstNotNullOfOrNull { key ->
             (data[key] as? JsonPrimitive)?.content?.trim()?.toIntOrNull()
+                ?: (data["settings"] as? JsonObject)?.let { settings ->
+                    (settings[key] as? JsonPrimitive)?.content?.trim()?.toIntOrNull()
+                }
+        }
+        fun nestedLong(section: String, vararg keys: String): Long? {
+            val nested = data[section] as? JsonObject ?: return null
+            return keys.firstNotNullOfOrNull { key ->
+                (nested[key] as? JsonPrimitive)?.content?.trim()?.toLongOrNull()
+            }
+        }
+        fun nestedInt(section: String, vararg keys: String): Int? {
+            val nested = data[section] as? JsonObject ?: return null
+            return keys.firstNotNullOfOrNull { key ->
+                (nested[key] as? JsonPrimitive)?.content?.trim()?.toIntOrNull()
+            }
         }
         return TorBoxAccount(
             plan = plan,
             isSubscribed = subscribed,
             premiumExpiresAt = expires,
             cooldownUntil = cooldown,
-            storageUsed = longOf("storage_used", "storage_used_bytes", "total_storage_used"),
-            storageTotal = longOf("storage_total", "storage_total_bytes", "total_storage"),
-            bandwidthUsed = longOf("bandwidth_used", "total_bandwidth_used"),
-            bandwidthTotal = longOf("bandwidth_total", "total_bandwidth"),
-            slotsUsed = intOf("total_slots_used", "slots_used", "active_slots"),
-            slotsTotal = intOf("total_slots", "slots_total", "max_slots")
+            storageUsed = longOf(
+                "storage_used", "used_storage", "storage_used_bytes", "used_storage_bytes",
+                "total_storage_used", "used_storage_size", "storage_usage"
+            ) ?: nestedLong("storage", "used", "used_bytes", "usage"),
+            storageTotal = longOf(
+                "storage_total", "total_storage", "storage_total_bytes", "total_storage_bytes",
+                "storage_limit", "max_storage"
+            ) ?: nestedLong("storage", "total", "total_bytes", "limit", "capacity"),
+            bandwidthUsed = longOf(
+                "bandwidth_used", "used_bandwidth", "bandwidth_used_bytes", "used_bandwidth_bytes",
+                "total_bandwidth_used", "bandwidth_usage"
+            ) ?: nestedLong("bandwidth", "used", "used_bytes", "usage"),
+            bandwidthTotal = longOf(
+                "bandwidth_total", "total_bandwidth", "bandwidth_total_bytes", "total_bandwidth_bytes",
+                "bandwidth_limit", "monthly_bandwidth", "max_bandwidth"
+            ) ?: nestedLong("bandwidth", "total", "total_bytes", "limit", "monthly", "capacity"),
+            slotsUsed = intOf(
+                "slots_used", "used_slots", "total_slots_used", "active_slots",
+                "current_slots", "concurrent_slots_used", "active_downloads"
+            ) ?: nestedInt("slots", "used", "active"),
+            slotsTotal = intOf(
+                "slots_total", "total_slots", "slots_limit", "slot_limit", "max_slots",
+                "max_concurrent_slots", "concurrent_slots", "total_concurrent_slots"
+            ) ?: nestedInt("slots", "total", "limit", "max"),
+            expiryUnknown = expiryUnknown
         )
     }
 
@@ -121,8 +174,14 @@ internal object TorBoxAccountRules {
             ?.let { return it }
         // G2: offset-less timestamps parse as local time or answer unknown,
         // never a fabricated epoch.
-        return runCatching {
+        runCatching {
             LocalDateTime.parse(text).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        }.getOrNull()?.let { return it }
+        return runCatching {
+            LocalDateTime.parse(
+                text,
+                DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+            ).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         }.getOrNull()
     }
 
@@ -137,13 +196,48 @@ internal object TorBoxAccountRules {
 
     /** G2: distinct tiers stay distinct; unknown is never collapsed to Free. */
     fun planLabel(account: TorBoxAccount): String = when {
-        account.isSubscribed && account.plan == null -> "Premium"
-        account.plan == 0 -> "Free plan"
-        account.plan == 1 -> "Essential"
-        account.plan == 2 -> "Pro"
-        account.plan == 3 -> "Standard"
-        account.plan != null && account.plan > 0 -> "Premium plan ${account.plan}"
-        else -> "unknown plan"
+        account.isSubscribed && (account.plan == null || account.plan == 0) ->
+            TorBoxCopy.text(R.string.torbox_plan_premium, "Premium")
+        account.plan == 1 -> TorBoxCopy.text(R.string.torbox_plan_essential, "Essential")
+        account.plan == 2 -> TorBoxCopy.text(R.string.torbox_plan_pro, "Pro")
+        account.plan == 3 -> TorBoxCopy.text(R.string.torbox_plan_standard, "Standard")
+        account.plan == 0 -> TorBoxCopy.text(R.string.torbox_plan_free, "Free plan")
+        else -> TorBoxCopy.text(R.string.torbox_plan_unknown, "unknown plan")
+    }
+
+    /**
+     * G3: quota/plan refusals the cached account can answer before a write.
+     * Null means the cached answer does not report a limit; the API still has
+     * the last word. Nothing here is guessed from a missing field.
+     */
+    fun quotaRefusal(
+        account: TorBoxAccount?,
+        nowMs: Long = System.currentTimeMillis()
+    ): String? {
+        account ?: return null
+        if (account.cooldownUntil != null && account.cooldownUntil > nowMs) {
+            return "COOLDOWN_LIMIT"
+        }
+        val slotsUsed = account.slotsUsed
+        val slotsTotal = account.slotsTotal
+        if (slotsUsed != null && slotsTotal != null && slotsUsed >= slotsTotal) {
+            return "SLOT_LIMIT"
+        }
+        val storageUsed = account.storageUsed
+        val storageTotal = account.storageTotal
+        if (storageUsed != null && storageTotal != null &&
+            storageTotal > 0L && storageUsed >= storageTotal
+        ) {
+            return "STORAGE_FULL"
+        }
+        val bandwidthUsed = account.bandwidthUsed
+        val bandwidthTotal = account.bandwidthTotal
+        if (bandwidthUsed != null && bandwidthTotal != null &&
+            bandwidthTotal > 0L && bandwidthUsed >= bandwidthTotal
+        ) {
+            return "BANDWIDTH_LIMIT"
+        }
+        return null
     }
 
     /** The short VERIFY answer, kept in the existing "Connected — <this>" row. */
@@ -153,14 +247,27 @@ internal object TorBoxAccountRules {
         nowMs: Long = System.currentTimeMillis()
     ): String {
         val expires = account.premiumExpiresAt?.let { formatDate(it, zone) }
+        val label = planLabel(account)
         return when {
             isPremium(account) && expires != null && isExpired(account, nowMs) ->
-                "${planLabel(account)} expired $expires"
-            isPremium(account) && expires != null ->
-                "${planLabel(account)} · expires $expires"
-            isPremium(account) -> planLabel(account)
-            account.plan == 0 -> "Free plan"
-            else -> "unknown plan"
+                TorBoxCopy.text(
+                    R.string.torbox_verify_expired,
+                    "$label expired $expires",
+                    label,
+                    expires
+                )
+            isPremium(account) && expires != null -> TorBoxCopy.text(
+                R.string.torbox_verify_expires,
+                "$label · expires $expires",
+                label,
+                expires
+            )
+            isPremium(account) && account.expiryUnknown -> TorBoxCopy.text(
+                R.string.torbox_verify_expiry_unknown,
+                "$label · expiry unknown",
+                label
+            )
+            else -> label
         }
     }
 
@@ -175,52 +282,129 @@ internal object TorBoxAccountRules {
         val date = expiresAt?.let { formatDate(it, zone) }
         val premium = isPremium(account)
         val label = planLabel(account)
+        val renew = TORBOX_PREMIUM_RENEW_LINE
         var text = when {
             premium && date != null && expiresAt != null && expiresAt <= nowMs ->
-                "TorBox: $label expired $date — $TORBOX_PREMIUM_RENEW_LINE"
+                TorBoxCopy.text(
+                    R.string.torbox_account_expired,
+                    "TorBox: $label expired $date — $renew",
+                    label,
+                    date,
+                    renew
+                )
             premium && date != null && expiresAt != null &&
                 expiresAt > nowMs && expiresAt - nowMs <= EXPIRING_MS ->
-                "TorBox: $label expires $date — $TORBOX_PREMIUM_RENEW_LINE"
-            premium && date != null ->
-                "TorBox: $label · expires $date · key OK"
-            premium -> "TorBox: $label · key OK"
-            account.plan == 0 -> "TorBox: Free plan · key OK"
-            else -> "TorBox: unknown plan · key OK"
+                TorBoxCopy.text(
+                    R.string.torbox_account_expires_soon,
+                    "TorBox: $label expires $date — $renew",
+                    label,
+                    date,
+                    renew
+                )
+            premium && date != null -> TorBoxCopy.text(
+                R.string.torbox_account_ok_expires,
+                "TorBox: $label · expires $date · key OK",
+                label,
+                date
+            )
+            premium && account.expiryUnknown -> TorBoxCopy.text(
+                R.string.torbox_account_ok_expiry_unknown,
+                "TorBox: $label · expiry unknown · key OK",
+                label
+            )
+            else -> TorBoxCopy.text(
+                R.string.torbox_account_ok,
+                "TorBox: $label · key OK",
+                label
+            )
         }
         // G1: usage beside plan/expiry, labelled as account usage.
         val usage = usageSummary(account)
         if (usage.isNotEmpty()) text += " · $usage"
         val cooldown = account.cooldownUntil
         if (cooldown != null && cooldown > nowMs) {
-            text += " · cooling down until ${formatTime(cooldown, zone)}"
+            val time = formatTime(cooldown, zone)
+            text += TorBoxCopy.text(
+                R.string.torbox_account_cooldown,
+                " · cooling down until $time",
+                time
+            )
         }
         val age = nowMs - fetchedAtMs
         if (age > DAY_MS) {
             val days = (age / DAY_MS).coerceAtLeast(1L)
-            val unit = if (days == 1L) "day" else "days"
-            text += " · checked $days $unit ago"
+            text += if (days == 1L) {
+                TorBoxCopy.text(
+                    R.string.torbox_account_checked_one,
+                    " · checked 1 day ago",
+                    days
+                )
+            } else {
+                TorBoxCopy.text(
+                    R.string.torbox_account_checked_many,
+                    " · checked $days days ago",
+                    days
+                )
+            }
         }
         return text
     }
 
     fun usageSummary(account: TorBoxAccount): String {
         val parts = mutableListOf<String>()
-        account.storageUsed?.let { used ->
-            parts += "storage ${formatBytes(used)}" +
-                (account.storageTotal?.let { " / ${formatBytes(it)}" } ?: "")
+        val unknown = TorBoxCopy.text(R.string.torbox_usage_unknown, "unknown")
+        if (account.storageUsed != null || account.storageTotal != null) {
+            val used = account.storageUsed?.let(::formatBytes) ?: unknown
+            parts += account.storageTotal?.let { total ->
+                val formatted = formatBytes(total)
+                TorBoxCopy.text(
+                    R.string.torbox_usage_storage_total,
+                    "storage $used / $formatted",
+                    used,
+                    formatted
+                )
+            } ?: TorBoxCopy.text(
+                R.string.torbox_usage_storage,
+                "storage $used",
+                used
+            )
         }
-        account.bandwidthUsed?.let { used ->
-            parts += "bandwidth ${formatBytes(used)}" +
-                (account.bandwidthTotal?.let { " / ${formatBytes(it)}" } ?: "")
+        if (account.bandwidthUsed != null || account.bandwidthTotal != null) {
+            val used = account.bandwidthUsed?.let(::formatBytes) ?: unknown
+            parts += account.bandwidthTotal?.let { total ->
+                val formatted = formatBytes(total)
+                TorBoxCopy.text(
+                    R.string.torbox_usage_bandwidth_total,
+                    "bandwidth $used / $formatted",
+                    used,
+                    formatted
+                )
+            } ?: TorBoxCopy.text(
+                R.string.torbox_usage_bandwidth,
+                "bandwidth $used",
+                used
+            )
         }
-        account.slotsUsed?.let { used ->
-            parts += "slots $used" + (account.slotsTotal?.let { " / $it" } ?: "")
+        if (account.slotsUsed != null || account.slotsTotal != null) {
+            val used = account.slotsUsed?.toString() ?: unknown
+            parts += account.slotsTotal?.let { total ->
+                TorBoxCopy.text(
+                    R.string.torbox_usage_slots_total,
+                    "slots $used / $total",
+                    used,
+                    total.toString()
+                )
+            } ?: TorBoxCopy.text(
+                R.string.torbox_usage_slots,
+                "slots $used",
+                used
+            )
         }
         return parts.joinToString(" · ")
     }
 
     fun formatBytes(bytes: Long): String {
-        if (bytes < 0) return "unknown"
+        if (bytes < 0) return TorBoxCopy.text(R.string.torbox_usage_unknown, "unknown")
         val gb = bytes / (1024.0 * 1024.0 * 1024.0)
         return when {
             gb >= 1.0 -> String.format(java.util.Locale.US, "%.1f GB", gb)
@@ -239,16 +423,29 @@ internal object TorBoxAccountRules {
     ): String = cached?.let {
         // G2: a failed check ages the key-OK claim visibly, even inside 24h.
         val base = line(it.account, it.fetchedAtMs, nowMs, zone)
-        if (base.contains("checked ")) base
+        val age = (nowMs - it.fetchedAtMs).coerceAtLeast(0L)
+        if (age > DAY_MS) base
         else {
-            val age = (nowMs - it.fetchedAtMs).coerceAtLeast(0L)
             val minutes = age / 60_000L
             val whenText = when {
-                minutes < 1L -> "just now"
-                minutes < 60L -> "${minutes}m ago"
-                else -> "${minutes / 60L}h ago"
+                minutes < 1L -> TorBoxCopy.text(R.string.torbox_time_just_now, "just now")
+                minutes < 60L -> TorBoxCopy.text(
+                    R.string.torbox_time_minutes_ago,
+                    "${minutes}m ago",
+                    minutes
+                )
+                else -> TorBoxCopy.text(
+                    R.string.torbox_time_hours_ago,
+                    "${minutes / 60L}h ago",
+                    minutes / 60L
+                )
             }
-            "$base · last checked $whenText"
+            TorBoxCopy.text(
+                R.string.torbox_account_last_checked,
+                "$base · last checked $whenText",
+                base,
+                whenText
+            )
         }
     } ?: TORBOX_UNREACHABLE_LINE
 
@@ -264,12 +461,13 @@ internal object TorBoxAccountRules {
         cached.account.bandwidthUsed?.toString().orEmpty(),
         cached.account.bandwidthTotal?.toString().orEmpty(),
         cached.account.slotsUsed?.toString().orEmpty(),
-        cached.account.slotsTotal?.toString().orEmpty()
+        cached.account.slotsTotal?.toString().orEmpty(),
+        if (cached.account.expiryUnknown) "1" else "0"
     ).joinToString("|")
 
     fun decodeCached(text: String?): CachedTorBoxAccount? {
         val parts = text?.split('|') ?: return null
-        if (parts.size != 5 && parts.size != 11) return null
+        if (parts.size != 5 && parts.size != 11 && parts.size != 12) return null
         val fetchedAt = parts[4].toLongOrNull() ?: return null
         fun opt(index: Int): String? = parts.getOrNull(index)?.takeIf { it.isNotEmpty() }
         val account = TorBoxAccount(
@@ -282,7 +480,8 @@ internal object TorBoxAccountRules {
             bandwidthUsed = opt(7)?.toLongOrNull(),
             bandwidthTotal = opt(8)?.toLongOrNull(),
             slotsUsed = opt(9)?.toIntOrNull(),
-            slotsTotal = opt(10)?.toIntOrNull()
+            slotsTotal = opt(10)?.toIntOrNull(),
+            expiryUnknown = opt(11) == "1"
         )
         return CachedTorBoxAccount(account, fetchedAt)
     }

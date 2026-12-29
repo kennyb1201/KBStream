@@ -80,6 +80,7 @@ import coil3.compose.AsyncImage
 import com.kennyb1201.kbstream.data.addon.MetaPreview
 import com.kennyb1201.kbstream.data.debrid.CloudMatch
 import com.kennyb1201.kbstream.data.debrid.TORBOX_VERIFIED_MARKER
+import com.kennyb1201.kbstream.data.debrid.TorBoxCopy
 import com.kennyb1201.kbstream.data.debrid.TorBoxReview
 import com.kennyb1201.kbstream.data.debrid.TorBoxSyncStatus
 import com.kennyb1201.kbstream.data.format.DateFormats
@@ -229,6 +230,7 @@ import com.kennyb1201.kbstream.ui.theme.customAccentHexText
 import com.kennyb1201.kbstream.ui.theme.hsvFromArgb
 import com.kennyb1201.kbstream.ui.theme.kbCustomAccentState
 import com.kennyb1201.kbstream.ui.theme.refreshThemeMirrors
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.delay
@@ -3069,12 +3071,18 @@ fun SettingsScreen(
                                         torboxVerifying -> stringResource(R.string.settings_verifying)
                                         torboxVerify?.first == TORBOX_VERIFIED_MARKER ->
                                             stringResource(R.string.settings_verified_this_tv_checked_this_key_cached)
-                                        torboxVerify?.first != null ->
-                                            "Connected — ${torboxVerify?.first}"
+                                        torboxVerify?.first != null -> TorBoxCopy.text(
+                                            R.string.torbox_settings_connected,
+                                            "Connected — ${torboxVerify?.first}",
+                                            torboxVerify?.first.orEmpty()
+                                        )
                                         torboxVerify?.second != null ->
                                             torboxVerify?.second ?: ""
-                                        else -> "Saved — cached sources are badged in " +
-                                            "the stream picker."
+                                        else -> TorBoxCopy.text(
+                                            R.string.torbox_settings_saved,
+                                            "Saved — cached sources are badged in " +
+                                                "the stream picker."
+                                        )
                                     },
                                     color = if (torboxVerify?.second != null) KBTextLo else KBAccent,
                                     style = MaterialTheme.typography.bodySmall,
@@ -3278,12 +3286,16 @@ fun SettingsScreen(
                 // only place a decision can be made about it. It mirrors the
                 // cleanup's own tombstoning path, so a confirmed removal does
                 // not come back on the next round or on a TV pull.
+                val torboxReviewRowFocus = remember { FocusRequester() }
+                val torboxReviewScope = rememberCoroutineScope()
                 if (torboxReviewFiled > 0 && !torboxKidsHidden) {
                     Spacer(modifier = Modifier.height(6.dp))
                     KBCard(
                         onClick = { torboxReviewOpen = true },
                         shape = KBShapeRow,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(torboxReviewRowFocus)
                     ) {
                         Column(
                             modifier = Modifier
@@ -3324,14 +3336,19 @@ fun SettingsScreen(
                     TorBoxReviewDialog(
                         rows = torboxReviewRows,
                         filedCount = torboxReviewFiled,
-                        onKeep = { torboxReviewOpen = false },
+                        onKeep = {
+                            torboxReviewOpen = false
+                            restoreTorBoxDoorFocus(torboxReviewScope, torboxReviewRowFocus)
+                        },
                         onRemove = { selected ->
                             torboxReviewRemoved = TorBoxReview.remove(
                                 context = context,
                                 store = TorBoxCloudStore(context),
-                                rows = selected
+                                rows = selected,
+                                identity = com.kennyb1201.kbstream.data.debrid.TorBoxWriteIdentity.capture(context)
                             )
                             torboxReviewOpen = false
+                            restoreTorBoxDoorFocus(torboxReviewScope, torboxReviewRowFocus)
                         }
                     )
                 }
@@ -3402,6 +3419,8 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 if (!torboxKidsHidden) {
+                val torboxCloudRowFocus = remember { FocusRequester() }
+                val torboxCloudScope = rememberCoroutineScope()
                 NavigationRow(
                     label = stringResource(R.string.settings_torbox_cloud_files),
                     description = if (torboxKeySaved) {
@@ -3410,13 +3429,18 @@ fun SettingsScreen(
                         stringResource(R.string.settings_add_a_torbox_api_key_first)
                     },
                     enabled = torboxKeySaved,
+                    focusRequester = torboxCloudRowFocus,
                     onClick = { if (torboxKeySaved) torboxCloudOpen = true }
                 )
                 if (torboxCloudOpen && !torboxKidsHidden) {
                     TorBoxCloudListDialog(
-                        onDismiss = { torboxCloudOpen = false },
+                        onDismiss = {
+                            torboxCloudOpen = false
+                            restoreTorBoxDoorFocus(torboxCloudScope, torboxCloudRowFocus)
+                        },
                         onOpen = { type, id, title, season, episode, file ->
                             torboxCloudOpen = false
+                            restoreTorBoxDoorFocus(torboxCloudScope, torboxCloudRowFocus)
                             onOpenTorBoxFile(type, id, title, season, episode, file)
                         }
                     )
@@ -3442,32 +3466,35 @@ fun SettingsScreen(
                     TorBoxAddWebDownloadDialog(
                         onDismiss = {
                             torboxWebOpen = false
-                            torboxWebScope.launch {
-                                withFrameNanos { }
-                                runCatching { torboxWebRowFocus.requestFocus() }
-                            }
+                            restoreTorBoxDoorFocus(torboxWebScope, torboxWebRowFocus)
                         },
                         onAdded = {
                             torboxWebOpen = false
-                            torboxWebScope.launch {
-                                withFrameNanos { }
-                                runCatching { torboxWebRowFocus.requestFocus() }
-                            }
+                            restoreTorBoxDoorFocus(torboxWebScope, torboxWebRowFocus)
                         }
                     )
                 }
                 Spacer(modifier = Modifier.height(12.dp))
+                val torboxMagnetRowFocus = remember { FocusRequester() }
+                val torboxMagnetScope = rememberCoroutineScope()
                 var torboxMagnetOpen by remember { mutableStateOf(false) }
                 NavigationRow(
                     label = stringResource(R.string.torbox_web_add),
-                    description = stringResource(R.string.torbox_web_link_placeholder),
+                    description = stringResource(R.string.torbox_magnet_door_description),
                     enabled = torboxKeySaved,
+                    focusRequester = torboxMagnetRowFocus,
                     onClick = { if (torboxKeySaved) torboxMagnetOpen = true }
                 )
                 if (torboxMagnetOpen && !torboxKidsHidden) {
                     TorBoxAddMagnetDialog(
-                        onDismiss = { torboxMagnetOpen = false },
-                        onAdded = { torboxMagnetOpen = false }
+                        onDismiss = {
+                            torboxMagnetOpen = false
+                            restoreTorBoxDoorFocus(torboxMagnetScope, torboxMagnetRowFocus)
+                        },
+                        onAdded = {
+                            torboxMagnetOpen = false
+                            restoreTorBoxDoorFocus(torboxMagnetScope, torboxMagnetRowFocus)
+                        }
                     )
                 }
                 }
@@ -6694,14 +6721,17 @@ private fun SettingsNavRail(
             val profile = com.kennyb1201.kbstream.data.sync.ProfileManager
                 .activeProfile.collectAsStateWithLifecycle().value
             val kidsAddonLock = profile?.let { it.kidsMaxAge != null && it.kidsHideAddons } == true
+            // Batch A4: no TorBox cloud door is findable by search on a kids profile.
+            val kidsTorboxHidden = profile?.let { it.kidsMaxAge != null && !it.guest } == true
             val syncKeysAvailable = profile?.kidsMaxAge == null &&
                 SupabaseSync.authState.collectAsStateWithLifecycle().value is
                 SupabaseSync.AuthState.SignedIn
             SettingsSearchResults(
-                results = remember(searchQuery, kidsAddonLock, syncKeysAvailable) {
+                results = remember(searchQuery, kidsAddonLock, kidsTorboxHidden, syncKeysAvailable) {
                     SettingsSearchIndex.search(
                         searchQuery,
                         kidsAddonLock = kidsAddonLock,
+                        kidsTorboxHidden = kidsTorboxHidden,
                         syncKeysAvailable = syncKeysAvailable
                     )
                 },
@@ -9844,6 +9874,23 @@ private fun FrameRateDiagnosticLine(label: String, value: String) {
 }
 
 @Composable
+/**
+ * F2: after a TorBox door closes, put focus back on the row that opened it.
+ * Retries on the same slow-TV discipline as the dialog entry focus.
+ */
+private fun restoreTorBoxDoorFocus(scope: CoroutineScope, requester: FocusRequester) {
+    scope.launch {
+        var attempts = 0
+        while (attempts < DOOR_FOCUS_RESTORE_MAX_ATTEMPTS) {
+            withFrameNanos { }
+            attempts++
+            if (runCatching { requester.requestFocus() }.getOrDefault(false)) return@launch
+        }
+    }
+}
+
+private const val DOOR_FOCUS_RESTORE_MAX_ATTEMPTS = 600
+
 private fun NavigationRow(
     label: String,
     description: String,

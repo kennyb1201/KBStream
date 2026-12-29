@@ -234,7 +234,8 @@ class SettingsSearchContractTest {
                 "kids add-on lock in hand so the row it hides is not returned as a " +
                 "result that jumps nowhere",
             squash(rail).replace("( ", "(").replace(" )", ")").contains(
-                "SettingsSearchIndex.search(searchQuery, kidsAddonLock = kidsAddonLock, syncKeysAvailable = syncKeysAvailable)"
+                "SettingsSearchIndex.search(searchQuery, kidsAddonLock = kidsAddonLock, " +
+                    "kidsTorboxHidden = kidsTorboxHidden, syncKeysAvailable = syncKeysAvailable)"
             )
         )
         assertTrue(

@@ -101,7 +101,8 @@ class TorBoxCloudPickerContractTest {
             "one row, only when there is something to offer (spec F4c) - and never " +
                 "when the rows are already on (F4d)",
             request.contains("_cloudOffer.value = matches.isNotEmpty() &&") &&
-                request.contains("!AppPreferences.getTorboxCloudRows(getApplication())")
+                request.contains("!AppPreferences.getTorboxCloudRows(app)") &&
+                request.contains("!KidsGate.isKids(activeProfile)")
         )
         val reveal = model.substringAfter("fun revealCloudRows()")
             .substringBefore("\n    }")
@@ -245,7 +246,7 @@ class TorBoxCloudPickerContractTest {
         )
         assertTrue(
             "a failed request is not cached as an empty cloud",
-            picker.contains("if (answer == null) return@withLock held.orEmpty()")
+            picker.contains("if (page == null) return@withLock held.orEmpty()")
         )
         assertTrue(
             "the sync's own read feeds the picker's cache",
@@ -268,8 +269,9 @@ class TorBoxCloudPickerContractTest {
                 )
             }
         assertTrue(
-            "the sync still reads the same torrent list it always did",
-            source(SYNC).contains("val torrents = TorBoxClient.cloudTorrents(context)")
+            "the sync still reads the same paginated torrent list it always did",
+            source(SYNC).contains("TorBoxClient.cloudTorrentsPage(context)") &&
+                source(SYNC).contains("val torrents = torrentPage.items")
         )
     }
 

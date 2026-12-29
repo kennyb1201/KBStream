@@ -83,8 +83,15 @@ internal object TorBoxReview {
      *
      * Returns how many rows actually left the list.
      */
-    fun remove(context: Context, store: TorBoxCloudStore, rows: List<TorBoxReviewRow>): Int {
+    fun remove(
+        context: Context,
+        store: TorBoxCloudStore,
+        rows: List<TorBoxReviewRow>,
+        identity: TorBoxWriteIdentity = TorBoxWriteIdentity.capture(context)
+    ): Int {
         if (rows.isEmpty()) return 0
+        // Batch A2: a review removal belongs to the profile/key it started in.
+        if (!identity.matches(context)) return 0
         val removed = LocalLibraryStore.removeMyListEntries(context, rows.map { it.item })
         // The tracker copies go too, where the API allows it: a removal that
         // only tombstoned the local row would leave an MDBList/Trakt entry that

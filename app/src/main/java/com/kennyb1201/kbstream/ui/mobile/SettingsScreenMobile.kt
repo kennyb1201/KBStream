@@ -95,6 +95,7 @@ import com.kennyb1201.kbstream.data.debrid.CloudMatch
 import com.kennyb1201.kbstream.data.debrid.TORBOX_VERIFIED_MARKER
 import com.kennyb1201.kbstream.data.debrid.TorBoxClient
 import com.kennyb1201.kbstream.data.debrid.TorBoxCloudStore
+import com.kennyb1201.kbstream.data.debrid.TorBoxCopy
 import com.kennyb1201.kbstream.data.debrid.TorBoxReview
 import com.kennyb1201.kbstream.data.debrid.TorBoxSyncStatus
 import com.kennyb1201.kbstream.data.debrid.torboxSyncStatusLine
@@ -626,13 +627,18 @@ private fun SettingsHomeMobile(
     val kidsAddonLock = profile
         ?.let { p -> p.kidsMaxAge != null && p.kidsHideAddons }
         ?: false
+    // Batch A4: no TorBox cloud door is findable by search on a kids profile.
+    val kidsTorboxHidden = profile
+        ?.let { p -> p.kidsMaxAge != null && !p.guest }
+        ?: false
     val syncKeysAvailable = profile?.kidsMaxAge == null &&
         SupabaseSync.authState.collectAsStateWithLifecycle().value is
         SupabaseSync.AuthState.SignedIn
-    val results = remember(query, kidsAddonLock, syncKeysAvailable) {
+    val results = remember(query, kidsAddonLock, kidsTorboxHidden, syncKeysAvailable) {
         SettingsSearchIndex.search(
             query,
             kidsAddonLock = kidsAddonLock,
+            kidsTorboxHidden = kidsTorboxHidden,
             mobile = true,
             syncKeysAvailable = syncKeysAvailable
         ).take(SETTINGS_SEARCH_MAX_RESULTS)
@@ -1617,7 +1623,9 @@ private fun IntegrationsPaneMobile(
             // no message. The probe reads the account's own library route and
             // answers with what it holds (or why it said no).
             verify = { TorBoxClient.verifyKey(context) },
-            savedHint = "Connected —",
+            savedHint = "Connected —".let {
+                TorBoxCopy.text(R.string.torbox_settings_connected_hint, it)
+            },
             savedDescription = stringResource(R.string.settings_key_saved_cached_sources),
             alreadyVerified = AppPreferences.isTorboxVerified(context),
             onVerifyFinished = { accepted ->
@@ -1822,7 +1830,8 @@ private fun IntegrationsPaneMobile(
                     torboxReviewRemoved = TorBoxReview.remove(
                         context = context,
                         store = TorBoxCloudStore(context),
-                        rows = selected
+                        rows = selected,
+                        identity = com.kennyb1201.kbstream.data.debrid.TorBoxWriteIdentity.capture(context)
                     )
                     torboxReviewOpen = false
                 }
@@ -1904,7 +1913,7 @@ private fun IntegrationsPaneMobile(
             modifier = Modifier.fillMaxWidth(),
             onClick = { if (torboxKeyPresent) torboxMagnetOpen = true }
         )
-        SettingsCaptionMobile(stringResource(R.string.torbox_web_link_placeholder))
+        SettingsCaptionMobile(stringResource(R.string.torbox_magnet_door_description))
         if (torboxMagnetOpen) {
             TorBoxAddMagnetDialog(
                 onDismiss = { torboxMagnetOpen = false },

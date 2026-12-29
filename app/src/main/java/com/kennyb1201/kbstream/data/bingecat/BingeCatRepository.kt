@@ -4132,6 +4132,14 @@ class BingeCatRepository private constructor(private val context: Context?) {
         // 5xx - must be able to clear itself: otherwise the only way out is the
         // QR code, which is what "BingeCat keeps disconnecting" meant.
         val retryRefused = store.needsReconnect() && claimRefusedRetry(now)
+        // 2026-12-29: a pair the marker STILL calls refused is retried only when
+        // this caller won the window's claim. The claim used to guard the
+        // "token still fresh" shortcut alone, so an EXPIRED refused pair fell
+        // through and POSTed its spent refresh token on EVERY call - the paste
+        // read `listRowsNotReady=16 ... refresh=17` in 200 seconds. BingeCat
+        // rotates on every refresh and invalidates the previous pair at once,
+        // so replaying a spent token is the one request that must never go out.
+        if (store.needsReconnect() && !retryRefused) return null
         if (!force && !retryRefused && current.expiresAtEpochMillis - now > EXPIRY_SKEW_MS) {
             return current.accessToken
         }
@@ -4161,6 +4169,10 @@ class BingeCatRepository private constructor(private val context: Context?) {
                 refuseSession()
                 return@withLock null
             }
+            // The same gate inside the lock: callers queued behind the refresh
+            // that just earned `invalid_grant` saw the marker unset when they
+            // claimed, and must not send the spent token again.
+            if (store.needsReconnect() && !retryRefused) return@withLock null
             if (!force && !retryRefused && latest.expiresAtEpochMillis - now > EXPIRY_SKEW_MS) {
                 return@withLock latest.accessToken
             }
@@ -4184,6 +4196,11 @@ class BingeCatRepository private constructor(private val context: Context?) {
             // and only this attempt fails, so a later call can still refresh.
             if (response == null) {
                 BingeCatTrace.recordError("refresh-failed")
+                recordRefreshOutcome(
+                    generation = latest.generation,
+                    adopted = false,
+                    outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.TRANSIENT
+                )
                 return@withLock null
             }
             val granted = response.body()
@@ -4201,7 +4218,14 @@ class BingeCatRepository private constructor(private val context: Context?) {
                 // answering badly at renewal time, not this pair being dead. The
                 // pair stays, no marker is written, and the next call retries - a
                 // permanent reconnect prompt has to be earned.
-                if (!BingeCatRefreshRecovery.isGrantRefusal(verdict)) return@withLock null
+                if (!BingeCatRefreshRecovery.isGrantRefusal(verdict)) {
+                    recordRefreshOutcome(
+                        generation = latest.generation,
+                        adopted = false,
+                        outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.TRANSIENT
+                    )
+                    return@withLock null
+                }
                 // F1: `invalid_grant` is what a CONSUMED refresh token looks
                 // like. BingeCat rotates the pair on every refresh, so two
                 // devices refreshing the same grant before sync carries the
@@ -4218,7 +4242,14 @@ class BingeCatRepository private constructor(private val context: Context?) {
                     // Nothing to adopt, or the adopted pair was refused too: the
                     // grant really is gone, so it is flagged for the connect flow
                     // rather than retried on every read.
-                    AdoptRetry.Refused -> refuseSession()
+                    AdoptRetry.Refused -> {
+                        recordRefreshOutcome(
+                            generation = latest.generation,
+                            adopted = false,
+                            outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.REFUSED
+                        )
+                        refuseSession()
+                    }
                 }
                 return@withLock null
             }
@@ -4244,6 +4275,11 @@ class BingeCatRepository private constructor(private val context: Context?) {
             // works. It is kept in memory and retried on the next call, and the
             // access token is used right now.
             val saved = saveMintedPair(token)
+            recordRefreshOutcome(
+                generation = token.generation,
+                adopted = false,
+                outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.REFRESHED
+            )
             // A refresh ROTATES the pair (and may invalidate the old refresh
             // token), so the account copy is now stale: push the new one or a
             // sibling is signed out as soon as its own copy expires. Only when
@@ -4391,7 +4427,14 @@ class BingeCatRepository private constructor(private val context: Context?) {
                     clientId = BingeCatConfig.clientId
                 )
             )
-        }.getOrNull() ?: return AdoptRetry.Unavailable
+        }.getOrNull() ?: run {
+            recordRefreshOutcome(
+                generation = account.generation,
+                adopted = true,
+                outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.TRANSIENT
+            )
+            return AdoptRetry.Unavailable
+        }
         val granted = response.body()
         val access = granted?.accessToken?.takeIf { it.isNotBlank() }
         if (!response.isSuccessful || access == null) {
@@ -4404,6 +4447,11 @@ class BingeCatRepository private constructor(private val context: Context?) {
             return if (BingeCatRefreshRecovery.isGrantRefusal(verdict)) {
                 AdoptRetry.Refused
             } else {
+                recordRefreshOutcome(
+                    generation = account.generation,
+                    adopted = true,
+                    outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.TRANSIENT
+                )
                 AdoptRetry.Unavailable
             }
         }
@@ -4425,7 +4473,23 @@ class BingeCatRepository private constructor(private val context: Context?) {
         // generation behind, and the account copy has to carry the newest one.
         publishAuthToSync()
         BingeCatTrace.recordError(BingeCatRefreshRecovery.RECOVERED)
+        recordRefreshOutcome(
+            generation = token.generation,
+            adopted = true,
+            outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.ADOPTED
+        )
         return AdoptRetry.Recovered(token)
+    }
+
+    /** The one `sync auth:` diagnostics line per tracker (spec F6). */
+    private fun recordRefreshOutcome(generation: Long, adopted: Boolean, outcome: String) {
+        com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.record(
+            context,
+            com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.BINGECAT,
+            generation,
+            adopted,
+            outcome
+        )
     }
 
     /**

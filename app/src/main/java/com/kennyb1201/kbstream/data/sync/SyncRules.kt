@@ -286,8 +286,25 @@ internal object TraktAuthRules {
     /** Payload field carrying the account the session belongs to. */
     const val ACCOUNT_SLUG_FIELD = "account_slug"
 
-    fun shouldPublish(accessToken: String?, signedOut: Boolean): Boolean =
-        !accessToken.isNullOrBlank() || signedOut
+    /**
+     * Whether this device may publish its session row.
+     *
+     * A deliberate disconnect (blank token plus tombstone) always publishes.
+     * A refused pair never publishes: putting it over the account row signs
+     * every sibling out. An expired pair never publishes either unless its
+     * expiry is unreadable (0, an older build's row).
+     */
+    fun shouldPublish(
+        accessToken: String?,
+        signedOut: Boolean,
+        needsReconnect: Boolean = false,
+        expiresAtEpochMillis: Long = 0L,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean = when {
+        accessToken.isNullOrBlank() -> signedOut
+        needsReconnect -> false
+        else -> expiresAtEpochMillis <= 0L || expiresAtEpochMillis > nowMs
+    }
 
     fun clearsSession(accessToken: String?, signedOut: Boolean): Boolean =
         accessToken.isNullOrBlank() && signedOut
@@ -295,12 +312,12 @@ internal object TraktAuthRules {
     /**
      * Whether a pulled session may replace the local one.
      *
-     * Same access token: yes, always - a refresh on the other device rotated
-     * the refresh token and pushed the new expiry, and this device needs it.
-     * Different account: yes, always - that is a deliberate reconnect.
-     * Otherwise adopt unless the incoming session has already expired and the
-     * local one has not: that is exactly the stale-overwrite race, and an
-     * expired remote carries nothing this device can use.
+     * Generation is the ordering (spec 2026-12-29, A1): an incoming pair
+     * older than the local one is refused whatever its expiry says. At the
+     * same generation a different pair keeps the local session - a loser's
+     * stale copy must not undo the winner - except when both sides name a
+     * different account, because a deliberate reconnect must win. A newer
+     * generation is the sibling's rotated pair and is adopted.
      */
     fun shouldAdopt(
         incomingAccess: String?,
@@ -309,15 +326,16 @@ internal object TraktAuthRules {
         localAccess: String?,
         localExpiresAt: Long,
         localAccountSlug: String?,
-        nowMs: Long
+        nowMs: Long,
+        incomingGeneration: Long = 0L,
+        localGeneration: Long = 0L
     ): Boolean {
         if (incomingAccess.isNullOrBlank()) return false
         if (localAccess == null) return true
-        if (localAccess == incomingAccess) return true
-        // A reconnect to another account wins even with a shorter expiry - but
-        // only when BOTH sides name an account. A slug this device has not
-        // recorded yet (an older session, or a profile that just adopted one)
-        // is not evidence of a different account.
+        if (incomingGeneration < localGeneration) return false
+        // A reconnect to another account wins even when its generation is not
+        // ahead - but only when BOTH sides name an account. A slug this device
+        // has not recorded yet is not evidence of a different account.
         if (
             !incomingAccountSlug.isNullOrBlank() &&
             !localAccountSlug.isNullOrBlank() &&
@@ -325,9 +343,11 @@ internal object TraktAuthRules {
         ) {
             return true
         }
-        val incomingLive = incomingExpiresAt > nowMs
-        val localLive = localExpiresAt > nowMs
-        return incomingLive || !localLive
+        if (localAccess == incomingAccess) return true
+        if (incomingGeneration > localGeneration) return true
+        // Equal generation + different pair: keep the local pair. Expiry is
+        // not an ordering and must not mask a same-generation stale echo.
+        return false
     }
 }
 
@@ -542,8 +562,17 @@ internal object KitsuAuthRules {
     /** Payload field marking a blank session as a deliberate sign-out. */
     const val SIGNED_OUT_FIELD = "signed_out"
 
-    fun shouldPublish(accessToken: String?, signedOut: Boolean): Boolean =
-        !accessToken.isNullOrBlank() || signedOut
+    fun shouldPublish(
+        accessToken: String?,
+        signedOut: Boolean,
+        needsReconnect: Boolean = false,
+        expiresAtEpochMillis: Long = 0L,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean = when {
+        accessToken.isNullOrBlank() -> signedOut
+        needsReconnect -> false
+        else -> expiresAtEpochMillis <= 0L || expiresAtEpochMillis > nowMs
+    }
 
     fun clearsSession(accessToken: String?, signedOut: Boolean): Boolean =
         accessToken.isNullOrBlank() && signedOut
@@ -565,11 +594,13 @@ internal object KitsuAuthRules {
         localAccess: String?,
         localExpiresAt: Long,
         localAccountId: String?,
-        nowMs: Long
+        nowMs: Long,
+        incomingGeneration: Long = 0L,
+        localGeneration: Long = 0L
     ): Boolean {
         if (incomingAccess.isNullOrBlank()) return false
         if (localAccess == null) return true
-        if (localAccess == incomingAccess) return true
+        if (incomingGeneration < localGeneration) return false
         if (
             !incomingAccountId.isNullOrBlank() &&
             !localAccountId.isNullOrBlank() &&
@@ -577,9 +608,8 @@ internal object KitsuAuthRules {
         ) {
             return true
         }
-        val incomingLive = incomingExpiresAt > nowMs
-        val localLive = localExpiresAt > nowMs
-        return incomingLive || !localLive
+        if (localAccess == incomingAccess) return true
+        return incomingGeneration > localGeneration
     }
 
     /** See [adoptedRotatingRefreshToken]. */
@@ -619,8 +649,17 @@ internal object MalAuthRules {
     /** Payload field marking a blank session as a deliberate sign-out. */
     const val SIGNED_OUT_FIELD = "signed_out"
 
-    fun shouldPublish(accessToken: String?, signedOut: Boolean): Boolean =
-        !accessToken.isNullOrBlank() || signedOut
+    fun shouldPublish(
+        accessToken: String?,
+        signedOut: Boolean,
+        needsReconnect: Boolean = false,
+        expiresAtEpochMillis: Long = 0L,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean = when {
+        accessToken.isNullOrBlank() -> signedOut
+        needsReconnect -> false
+        else -> expiresAtEpochMillis <= 0L || expiresAtEpochMillis > nowMs
+    }
 
     fun clearsSession(accessToken: String?, signedOut: Boolean): Boolean =
         accessToken.isNullOrBlank() && signedOut
@@ -634,14 +673,15 @@ internal object MalAuthRules {
         incomingExpiresAt: Long,
         localAccess: String?,
         localExpiresAt: Long,
-        nowMs: Long
+        nowMs: Long,
+        incomingGeneration: Long = 0L,
+        localGeneration: Long = 0L
     ): Boolean {
         if (incomingAccess.isNullOrBlank()) return false
         if (localAccess == null) return true
+        if (incomingGeneration < localGeneration) return false
         if (localAccess == incomingAccess) return true
-        val incomingLive = incomingExpiresAt > nowMs
-        val localLive = localExpiresAt > nowMs
-        return incomingLive || !localLive
+        return incomingGeneration > localGeneration
     }
 
     /** See [adoptedRotatingRefreshToken]. */
@@ -684,8 +724,17 @@ internal object AniListAuthRules {
     /** Payload field marking a blank session as a deliberate sign-out. */
     const val SIGNED_OUT_FIELD = "signed_out"
 
-    fun shouldPublish(accessToken: String?, signedOut: Boolean): Boolean =
-        !accessToken.isNullOrBlank() || signedOut
+    fun shouldPublish(
+        accessToken: String?,
+        signedOut: Boolean,
+        needsReconnect: Boolean = false,
+        expiresAtEpochMillis: Long = 0L,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean = when {
+        accessToken.isNullOrBlank() -> signedOut
+        needsReconnect -> false
+        else -> expiresAtEpochMillis <= 0L || expiresAtEpochMillis > nowMs
+    }
 
     fun clearsSession(accessToken: String?, signedOut: Boolean): Boolean =
         accessToken.isNullOrBlank() && signedOut

@@ -1,8 +1,11 @@
 package com.kennyb1201.kbstream.ui.settings
 
+import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,32 +26,45 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.FormFactor
 import com.kennyb1201.kbstream.data.debrid.CloudMatch
+import com.kennyb1201.kbstream.data.debrid.CloudMatchConfidence
 import com.kennyb1201.kbstream.data.debrid.TorBoxClient
 import com.kennyb1201.kbstream.data.debrid.TorBoxCloudCache
+import com.kennyb1201.kbstream.data.debrid.TorBoxCopy
 import com.kennyb1201.kbstream.data.debrid.TorBoxCloudPicker
 import com.kennyb1201.kbstream.data.debrid.TorBoxCloudRules
 import com.kennyb1201.kbstream.data.debrid.TorBoxItem
 import com.kennyb1201.kbstream.data.debrid.TorBoxItemKind
 import com.kennyb1201.kbstream.data.debrid.TorBoxManageRules
+import com.kennyb1201.kbstream.data.debrid.TorBoxDeleteTracker
+import com.kennyb1201.kbstream.data.debrid.TorBoxHiddenFiles
+import com.kennyb1201.kbstream.data.debrid.TorBoxWriteIdentity
 import com.kennyb1201.kbstream.data.debrid.TorBoxWriteResult
 import com.kennyb1201.kbstream.data.download.formatDownloadBytes
 import com.kennyb1201.kbstream.data.reporting.TorBoxDiagnostics
 import com.kennyb1201.kbstream.ui.components.KBDialogPanel as TvKBDialogPanel
 import com.kennyb1201.kbstream.ui.components.KBCard
+import com.kennyb1201.kbstream.ui.components.maskCredentialText
 import com.kennyb1201.kbstream.ui.components.KBTextField as TvKBTextField
 import com.kennyb1201.kbstream.ui.components.touch.KBButton as TouchKBButton
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel as TouchKBDialogPanel
@@ -122,19 +138,29 @@ private fun TorBoxCloudListDialogContent(
     // Batch A5: one leg failing or truncating paints a partial state even
     // when the other leg has rows; counts cover only what actually loaded.
     var partialLeg by remember { mutableStateOf(false) }
+    var failedLegs by remember { mutableStateOf("") }
     var torrents by remember { mutableStateOf<List<TorBoxClient.CloudTorrent>>(emptyList()) }
     var webDownloads by remember {
         mutableStateOf<List<TorBoxClient.CloudWebDownload>>(emptyList())
     }
     var selectedKey by remember { mutableStateOf<String?>(null) }
     var confirming by remember { mutableStateOf<TorBoxItem?>(null) }
-    var deletingKey by remember { mutableStateOf<String?>(null) }
+    // D6: pending/in-flight/outcomes live in the process-scoped tracker, so a
+    // dismissed dialog still resolves its delete and reports it on next open.
+    val pendingDeletes by TorBoxDeleteTracker.pending.collectAsStateWithLifecycle()
+    val inFlightDeletes by TorBoxDeleteTracker.inFlight.collectAsStateWithLifecycle()
+    val deleteOutcomes by TorBoxDeleteTracker.outcomes.collectAsStateWithLifecycle()
+    val busyDeleteKeys = pendingDeletes.map { it.key }.toSet() + inFlightDeletes
     var deleteErrors by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var restoreRowKey by remember { mutableStateOf<String?>(null) }
+    var restoreFallbackKey by remember { mutableStateOf<String?>(null) }
     var refreshTick by remember { mutableStateOf(0) }
     var deleteDiag by remember { mutableStateOf("-") }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    // D5: local hidden file keys (emulated file-level delete; TorBox only
+    // deletes whole items).
+    var hiddenFileKeys by remember { mutableStateOf(TorBoxHiddenFiles.hidden(context)) }
     // Hoisted so opening an item and going BACK keeps the account search and
     // scroll position; reset when the dialog closes with its state.
     var accountQuery by remember { mutableStateOf("") }
@@ -155,6 +181,20 @@ private fun TorBoxCloudListDialogContent(
             TorBoxCloudCache.lastWebReadFailed ||
             TorBoxCloudCache.lastTorrentTruncated ||
             TorBoxCloudCache.lastWebTruncated
+        // A5: name the leg(s) that failed or truncated, using the same labels
+        // each account row already carries.
+        failedLegs = buildList {
+            if (TorBoxCloudCache.lastTorrentReadFailed ||
+                TorBoxCloudCache.lastTorrentTruncated
+            ) {
+                add(TorBoxItemKind.TORRENT.chip)
+            }
+            if (TorBoxCloudCache.lastWebReadFailed ||
+                TorBoxCloudCache.lastWebTruncated
+            ) {
+                add(TorBoxItemKind.WEB.chip)
+            }
+        }.joinToString(" · ")
         loading = false
         val items = TorBoxManageRules.items(freshTorrents, freshWeb)
         TorBoxDiagnostics.cloud(
@@ -171,6 +211,63 @@ private fun TorBoxCloudListDialogContent(
     }
     val selectedItem = items.firstOrNull { it.key == selectedKey }
 
+    // F2: after a delete or refresh, focus lands on the nearest surviving row,
+    // never item one.
+    fun neighborRowKey(targetKey: String): String? {
+        val current = torBoxAccountRows(items, accountQuery)
+        val index = current.indexOfFirst { it.key == targetKey }
+        if (index < 0) return null
+        return current.getOrNull(index + 1)?.key ?: current.getOrNull(index - 1)?.key
+    }
+
+    // D6: report outcomes the previous dialog session (or this one) observed.
+    LaunchedEffect(deleteOutcomes) {
+        if (deleteOutcomes.isEmpty()) return@LaunchedEffect
+        val fresh = deleteOutcomes
+        TorBoxDeleteTracker.acknowledge(fresh.map { it.id }.toSet())
+        fresh.forEach { outcome ->
+            val item = outcome.item
+            when (val result = outcome.result) {
+                TorBoxWriteResult.Ok -> {
+                    val nearest = neighborRowKey(item.key)
+                    torrents = torrents.filterNot {
+                        item.kind == TorBoxItemKind.TORRENT && it.id == item.id
+                    }
+                    webDownloads = webDownloads.filterNot {
+                        item.kind == TorBoxItemKind.WEB && it.id == item.id
+                    }
+                    if (selectedKey == item.key) selectedKey = null
+                    restoreRowKey = nearest.takeIf { selectedKey == null }
+                    deleteDiag = "ok"
+                    message = kbResources.getString(R.string.download_state_deleted)
+                    refreshTick++
+                }
+                is TorBoxWriteResult.Refused -> {
+                    val code = TorBoxManageRules.sanitizeCode(result.code)
+                    deleteDiag = "fail:$code"
+                    deleteErrors = deleteErrors + (
+                        item.key to TorBoxManageRules.deleteErrorLine(result.code)
+                    )
+                    restoreRowKey = item.key
+                    // E2: a stale/reused id refreshes the list instead of
+                    // leaving the row pointing at another account item.
+                    if (result.code == "STALE_ITEM") refreshTick++
+                }
+                TorBoxWriteResult.Unknown -> {
+                    deleteDiag = "fail:UNKNOWN"
+                    deleteErrors = deleteErrors + (
+                        item.key to TorBoxManageRules.deleteErrorLine("UNKNOWN")
+                    )
+                    restoreRowKey = item.key
+                    restoreFallbackKey = neighborRowKey(item.key)
+                    // D3: drop held rows and re-read so a landed delete cannot
+                    // paint as present; the fresh read is authoritative.
+                    refreshTick++
+                }
+            }
+        }
+    }
+
     val open: (CloudFileRow) -> Unit = { row ->
         val title = row.title ?: row.torrentName
         busy = true
@@ -184,7 +281,7 @@ private fun TorBoxCloudListDialogContent(
             if (resolved == null) {
                 message = kbResources.getString(
                     R.string.settings_torbox_tmdb_no_match,
-                    row.torrentName
+                    maskCredentialText(row.torrentName)
                 )
                 return@launch
             }
@@ -201,104 +298,112 @@ private fun TorBoxCloudListDialogContent(
                     torrentName = row.torrentName,
                     fileName = row.fileName,
                     size = row.size,
-                    isWeb = row.isWeb
+                    isWeb = row.isWeb,
+                    year = row.year,
+                    torrentHash = row.torrentHash,
+                    confidence = cloudRowConfidence(row)
                 )
             )
         }
     }
 
-    // G5: download-to-device door at file level (phone only; manager gates TV,
-    // kids, space and enqueue identity, and resolves the cloud ref to a real URL).
+    // G5: download-to-device door at item and file level (phone only; manager
+    // gates TV, kids, space and enqueue identity, and resolves the cloud ref to
+    // a real URL before anything is stored).
+    val enqueueCloudRow: suspend (CloudFileRow) ->
+        com.kennyb1201.kbstream.data.download.DownloadEnqueueResult = { row ->
+        val stream = TorBoxCloudPicker.rowStream(
+            CloudMatch(
+                torrentId = row.torrentId,
+                fileId = row.fileId,
+                torrentName = row.torrentName,
+                fileName = row.fileName,
+                size = row.size,
+                isWeb = row.isWeb,
+                year = row.year,
+                torrentHash = row.torrentHash,
+                confidence = cloudRowConfidence(row)
+            )
+        )
+        val target = com.kennyb1201.kbstream.data.download.DownloadTarget(
+            parentType = if (row.season != null) "series" else "movie",
+            parentId = row.title ?: row.torrentName,
+            title = row.title ?: row.torrentName,
+            episodeLabel = row.episodeText,
+            season = row.season,
+            episode = row.episode,
+            qualityLabel = row.fileName,
+            declaredSizeBytes = row.size.takeIf { it > 0L }
+        )
+        com.kennyb1201.kbstream.data.download.DownloadsManager
+            .enqueue(context, stream, target)
+    }
     val downloadFile: (CloudFileRow) -> Unit = { row ->
         scope.launch {
-            val stream = TorBoxCloudPicker.rowStream(
-                CloudMatch(
-                    torrentId = row.torrentId,
-                    fileId = row.fileId,
-                    torrentName = row.torrentName,
-                    fileName = row.fileName,
-                    size = row.size,
-                    isWeb = row.isWeb
-                )
-            )
-            val target = com.kennyb1201.kbstream.data.download.DownloadTarget(
-                parentType = if (row.season != null) "series" else "movie",
-                parentId = row.title ?: row.torrentName,
-                title = row.title ?: row.torrentName,
-                episodeLabel = row.episodeText,
-                season = row.season,
-                episode = row.episode,
-                qualityLabel = row.fileName,
-                declaredSizeBytes = row.size.takeIf { it > 0L }
-            )
-            message = when (
-                val result = com.kennyb1201.kbstream.data.download.DownloadsManager
-                    .enqueue(context, stream, target)
-            ) {
+            message = when (val result = enqueueCloudRow(row)) {
                 is com.kennyb1201.kbstream.data.download.DownloadEnqueueResult.Started -> null
                 is com.kennyb1201.kbstream.data.download.DownloadEnqueueResult.Refused -> result.reason
             }
         }
     }
+    val downloadItem: (TorBoxItem) -> Unit = { item ->
+        scope.launch {
+            val files = cloudFileRowsForItem(item)
+            if (!item.complete || files.isEmpty()) {
+                message = TorBoxCopy.text(
+                    R.string.torbox_no_playable_download,
+                    "No playable video files to download in this item."
+                )
+                return@launch
+            }
+            var refusal: String? = null
+            for (file in files) {
+                val result = enqueueCloudRow(file)
+                if (result is com.kennyb1201.kbstream.data.download.DownloadEnqueueResult.Refused) {
+                    refusal = result.reason
+                    break
+                }
+            }
+            message = refusal
+        }
+    }
 
     val performDelete: (TorBoxItem) -> Unit = performDelete@{ item ->
         // D6: a second press on a deleting row is a no-op with busy paint.
-        if (deletingKey != null) return@performDelete
+        if (TorBoxDeleteTracker.isBusy(item.key)) return@performDelete
+        // A2: pin the profile and key at press time, before the write can run.
+        val identity = TorBoxWriteIdentity.capture(context)
         confirming = null
-        deletingKey = item.key
         deleteErrors = deleteErrors - item.key
-        scope.launch {
-            val result = TorBoxClient.deleteAccountItem(context, item)
-            deletingKey = null
-            when (result) {
-                is TorBoxWriteResult.Ok -> {
-                    torrents = torrents.filterNot {
-                        item.kind == TorBoxItemKind.TORRENT && it.id == item.id
-                    }
-                    webDownloads = webDownloads.filterNot {
-                        item.kind == TorBoxItemKind.WEB && it.id == item.id
-                    }
-                    selectedKey = null
-                    deleteDiag = "ok"
-                    refreshTick++
-                }
-                is TorBoxWriteResult.Refused -> {
-                    val code = TorBoxManageRules.sanitizeCode(result.code)
-                    deleteDiag = "fail:$code"
-                    deleteErrors = deleteErrors + (
-                        item.key to TorBoxManageRules.deleteErrorLine(result.code)
-                    )
-                    restoreRowKey = item.key
-                    val current = TorBoxManageRules.items(torrents, webDownloads)
-                    TorBoxDiagnostics.cloud(
-                        items = current.size,
-                        torrents = torrents.size,
-                        webdlCount = webDownloads.size,
-                        bytes = current.sumOf { it.size },
-                        delete = deleteDiag
-                    )
-                }
-                TorBoxWriteResult.Unknown -> {
-                    deleteDiag = "fail:UNKNOWN"
-                    deleteErrors = deleteErrors + (
-                        item.key to TorBoxManageRules.deleteErrorLine("UNKNOWN")
-                    )
-                    restoreRowKey = item.key
-                    // D3: drop held rows and re-read so a landed delete cannot
-                    // paint as present; the fresh read is authoritative.
-                    refreshTick++
-                }
-            }
+        message = null
+        // D5/D6: the account write commits after the undo window, in a
+        // process-scoped coroutine so dismissing this dialog cannot cancel it.
+        TorBoxDeleteTracker.schedule(item) {
+            TorBoxClient.deleteAccountItem(context, item, identity)
         }
     }
 
     val body: @Composable () -> Unit = {
         if (selectedItem != null) {
+            val allFiles = remember(selectedItem) { cloudFileRowsForItem(selectedItem) }
+            val visibleFiles = remember(selectedItem, hiddenFileKeys) {
+                cloudFileRowsForItem(selectedItem).filterNot { row ->
+                    TorBoxHiddenFiles.key(selectedItem, row.fileName, row.fileId) in hiddenFileKeys
+                }
+            }
+            val fileBackFocus = remember(selectedItem.key) { FocusRequester() }
+            var fileRestoreKey by remember(selectedItem.key) { mutableStateOf<String?>(null) }
             Column {
                 if (FormFactor.isTv) {
                     KBCard(
-                        onClick = { selectedKey = null },
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
+                        onClick = {
+                            restoreRowKey = selectedItem.key
+                            selectedKey = null
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 6.dp)
+                            .focusRequester(fileBackFocus)
                     ) {
                         Text(
                             text = stringResource(R.string.settings_back_to_items),
@@ -311,18 +416,53 @@ private fun TorBoxCloudListDialogContent(
                     TouchKBButton(
                         label = stringResource(R.string.settings_back_to_items),
                         modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                        onClick = { selectedKey = null }
+                        onClick = {
+                            restoreRowKey = selectedItem.key
+                            selectedKey = null
+                        }
                     )
                 }
                 CloudListBody(
                     touch = !FormFactor.isTv,
                     loading = false,
-                    rows = cloudFileRowsForItem(selectedItem),
+                    rows = visibleFiles,
                     busy = busy,
                     message = message,
                     onRowClick = open,
                     onDownload = downloadFile,
-                    onDismiss = onDismiss
+                    onDeleteFile = { row ->
+                        // F2: focus moves to the nearest surviving file row,
+                        // never back to row one.
+                        val index = visibleFiles.indexOfFirst { candidate ->
+                            candidate.fileId == row.fileId && candidate.torrentId == row.torrentId
+                        }
+                        fileRestoreKey = visibleFiles.getOrNull(index + 1)?.let(::cloudRowKey)
+                            ?: visibleFiles.getOrNull(index - 1)?.let(::cloudRowKey)
+                        // D5: a single file hides without removing the item or
+                        // its sibling files (TorBox cannot delete one file).
+                        hiddenFileKeys = TorBoxHiddenFiles.hide(
+                            context,
+                            selectedItem,
+                            row.fileId,
+                            row.fileName
+                        )
+                        message = kbResources.getString(R.string.download_state_deleted)
+                    },
+                    onDismiss = onDismiss,
+                    entryFocus = if (FormFactor.isTv) fileBackFocus else null,
+                    entryKey = selectedItem.key,
+                    restoreRowKey = fileRestoreKey,
+                    onRestored = { fileRestoreKey = null },
+                    emptyText = if (selectedItem.complete && allFiles.isEmpty()) {
+                        // Batch F5: a complete item with only non-video files
+                        // says that, never the empty-cloud line.
+                        TorBoxCopy.text(
+                            R.string.torbox_no_playable_files,
+                            "No playable video files in this item."
+                        )
+                    } else {
+                        null
+                    }
                 )
             }
         } else {
@@ -332,14 +472,26 @@ private fun TorBoxCloudListDialogContent(
                 rows = items,
                 readFailed = readFailed,
                 partialLeg = partialLeg,
-                deletingKey = deletingKey,
+                failedLegs = failedLegs,
+                busyDeleteKeys = busyDeleteKeys,
+                pendingDeletes = pendingDeletes,
                 deleteErrors = deleteErrors,
                 restoreRowKey = restoreRowKey,
+                restoreFallbackKey = restoreFallbackKey,
                 query = accountQuery,
                 onQueryChange = { accountQuery = it },
                 message = message,
-                onRestored = { restoreRowKey = null },
+                onRestored = {
+                    restoreRowKey = null
+                    restoreFallbackKey = null
+                },
                 onRefresh = { refreshTick++ },
+                onUndo = { item ->
+                    if (TorBoxDeleteTracker.undo(item.key)) {
+                        restoreRowKey = item.key
+                    }
+                },
+                onDownload = downloadItem,
                 onSelect = { item -> if (item.complete) selectedKey = item.key },
                 onDelete = { item -> confirming = item },
                 onDismiss = onDismiss
@@ -359,13 +511,19 @@ private fun TorBoxCloudListDialogContent(
         if (FormFactor.isTv) {
             TvKBDialogPanel(
                 title = stringResource(R.string.settings_torbox_cloud),
-                subtitle = PANEL_SUBTITLE
+                subtitle = TorBoxCopy.text(
+                    R.string.torbox_cloud_panel_subtitle,
+                    PANEL_SUBTITLE
+                )
             ) { body() }
         } else {
             val screenHeight = LocalConfiguration.current.screenHeightDp
             TouchKBDialogPanel(
                 title = stringResource(R.string.settings_torbox_cloud),
-                subtitle = PANEL_SUBTITLE,
+                subtitle = TorBoxCopy.text(
+                    R.string.torbox_cloud_panel_subtitle,
+                    PANEL_SUBTITLE
+                ),
                 modifier = Modifier.heightIn(max = (screenHeight * 0.85f).dp)
             ) { body() }
         }
@@ -374,7 +532,7 @@ private fun TorBoxCloudListDialogContent(
     confirming?.let { item ->
         TorBoxDeleteConfirmDialog(
             item = item,
-            deleting = deletingKey == item.key,
+            deleting = item.key in busyDeleteKeys,
             onCancel = {
                 confirming = null
                 restoreRowKey = item.key
@@ -387,11 +545,26 @@ private fun TorBoxCloudListDialogContent(
 private const val PANEL_SUBTITLE = "Tap a finished file to play it"
 
 private suspend fun requestFocusWhenReady(requester: FocusRequester) {
-    repeat(12) {
+    // F1: the review dialog's proven discipline. Window focus is handed over by
+    // the window manager, not by composition, so a slow TV can miss a short
+    // frame budget while the dialog window is not focused yet. Retry until the
+    // request succeeds; the 600-frame stop is only a safety bound.
+    var attempts = 0
+    while (attempts < FOCUS_LANDING_MAX_ATTEMPTS) {
         withFrameNanos { }
-        if (runCatching { requester.requestFocus() }.getOrDefault(false)) return
+        attempts++
+        if (runCatching { requester.requestFocus() }.getOrDefault(false)) {
+            Log.i(FOCUS_TAG, "focus landed after $attempts frame(s)")
+            return
+        }
     }
+    Log.w(FOCUS_TAG, "focus never landed in $attempts frames")
 }
+
+private const val FOCUS_TAG = "TORBOX_CLOUD"
+
+/** F1: the review dialog's 600-frame landing bound, shared discipline. */
+private const val FOCUS_LANDING_MAX_ATTEMPTS = 600
 
 @Composable
 private fun TorBoxAccountBody(
@@ -400,42 +573,64 @@ private fun TorBoxAccountBody(
     rows: List<TorBoxItem>,
     readFailed: Boolean,
     partialLeg: Boolean,
-    deletingKey: String?,
+    failedLegs: String,
+    busyDeleteKeys: Set<String>,
+    pendingDeletes: List<TorBoxItem>,
     deleteErrors: Map<String, String>,
     restoreRowKey: String?,
+    restoreFallbackKey: String? = null,
     query: String,
     onQueryChange: (String) -> Unit,
     message: String?,
     onRestored: () -> Unit,
     onRefresh: () -> Unit,
+    onUndo: (TorBoxItem) -> Unit,
+    onDownload: ((TorBoxItem) -> Unit)? = null,
     onSelect: (TorBoxItem) -> Unit,
     onDelete: (TorBoxItem) -> Unit,
     onDismiss: () -> Unit
 ) {
     val focusers = remember { mutableMapOf<String, FocusRequester>() }
     val searchFocuser = remember { FocusRequester() }
+    val refreshFocuser = remember { FocusRequester() }
+    val closeFocuser = remember { FocusRequester() }
     var focusedRowKey by remember { mutableStateOf<String?>(null) }
+    var focusedControlKey by remember { mutableStateOf<String?>(null) }
     var searchFocused by remember { mutableStateOf(false) }
     val trimmedQuery = query.trim()
     val shown = remember(rows, query) { torBoxAccountRows(rows, query) }
-    LaunchedEffect(rows, shown, restoreRowKey) {
+    LaunchedEffect(rows, shown, restoreRowKey, restoreFallbackKey) {
+        if (touch) {
+            if (restoreRowKey != null || restoreFallbackKey != null) onRestored()
+            return@LaunchedEffect
+        }
         val restoreTarget = restoreRowKey?.takeIf { key -> shown.any { it.key == key } }
+            ?: restoreFallbackKey?.takeIf { key -> shown.any { it.key == key } }
         if (restoreTarget != null) {
             val requester = focusers.getOrPut(restoreTarget) { FocusRequester() }
             requestFocusWhenReady(requester)
+            focusedRowKey = restoreTarget
+            focusedControlKey = null
         } else {
             val focusedShown = focusedRowKey != null && shown.any { it.key == focusedRowKey }
-            if (!focusedShown) {
+            // F2: a refresh that lands while Refresh/Close holds focus must not
+            // pull focus to row one. Only an initial open (no control focus)
+            // chooses the first row.
+            val controlHoldsFocus = focusedControlKey != null && !searchFocused
+            if (!focusedShown && !controlHoldsFocus) {
                 val firstShown = shown.firstOrNull()?.key
                 if (firstShown != null && (trimmedQuery.isBlank() || !searchFocused)) {
                     val requester = focusers.getOrPut(firstShown) { FocusRequester() }
                     requestFocusWhenReady(requester)
                 } else if (trimmedQuery.isNotBlank() && !searchFocused) {
                     requestFocusWhenReady(searchFocuser)
+                } else if (firstShown == null && !loading && !searchFocused) {
+                    // F1: an empty cloud still lands on a named control.
+                    requestFocusWhenReady(closeFocuser)
                 }
             }
         }
-        if (restoreRowKey != null) onRestored()
+        if (restoreRowKey != null || restoreFallbackKey != null) onRestored()
     }
     Column {
         Row(
@@ -462,7 +657,12 @@ private fun TorBoxAccountBody(
                     openKeyboardOnFocus = false,
                     closeKeyboardOnBlur = true,
                     focusRequester = searchFocuser,
-                    onFocusChanged = { searchFocused = it },
+                    onFocusChanged = { focused ->
+                        searchFocused = focused
+                        focusedControlKey = if (focused) "search" else {
+                            if (focusedControlKey == "search") null else focusedControlKey
+                        }
+                    },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -483,7 +683,16 @@ private fun TorBoxAccountBody(
             if (touch) {
                 TouchKBButton(label = stringResource(R.string.addons_refresh), onClick = onRefresh)
             } else {
-                KBCard(onClick = onRefresh) {
+                KBCard(
+                    onClick = onRefresh,
+                    modifier = Modifier
+                        .focusRequester(refreshFocuser)
+                        .onFocusChanged { focused ->
+                            focusedControlKey = if (focused) "refresh" else {
+                                if (focusedControlKey == "refresh") null else focusedControlKey
+                            }
+                        }
+                ) {
                     Text(
                         text = stringResource(R.string.addons_refresh),
                         color = KBTextHi,
@@ -494,32 +703,72 @@ private fun TorBoxAccountBody(
             }
         }
         if (partialLeg && rows.isNotEmpty() && !loading) {
+            val base = stringResource(R.string.settings_couldnt_read_your_torbox_cloud_check_your)
             Text(
-                text = stringResource(R.string.settings_couldnt_read_your_torbox_cloud_check_your),
+                text = if (failedLegs.isBlank()) base else "$base ($failedLegs)",
                 color = KBDangerHi,
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
             )
+        }
+        // D5: whole-item delete commits only after this undo window closes.
+        pendingDeletes.forEach { item ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp)
+            ) {
+                Text(
+                    text = maskCredentialText(item.name),
+                    color = KBTextHi,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (touch) {
+                    TouchKBButton(
+                        label = stringResource(R.string.app_undo),
+                        onClick = { onUndo(item) }
+                    )
+                } else {
+                    KBCard(onClick = { onUndo(item) }) {
+                        Text(
+                            text = stringResource(R.string.app_undo),
+                            color = KBTextHi,
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+            }
         }
         when {
             loading -> Text(
                 text = stringResource(R.string.settings_reading_your_cloud),
                 color = KBTextLo,
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
             )
             readFailed && rows.isEmpty() -> Text(
                 text = stringResource(R.string.settings_couldnt_read_your_torbox_cloud_check_your),
                 color = KBDangerHi,
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }
             )
             rows.isEmpty() -> Text(
                 text = stringResource(R.string.settings_nothing_in_your_torbox_cloud_yet),
                 color = KBTextLo,
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
             )
             shown.isEmpty() -> Text(
                 text = stringResource(R.string.settings_torbox_no_items_match, trimmedQuery),
                 color = KBTextLo,
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
             )
             else -> LazyColumn(
                 modifier = Modifier
@@ -533,16 +782,20 @@ private fun TorBoxAccountBody(
                     TorBoxItemRow(
                         item = item,
                         touch = touch,
-                        deleting = deletingKey == item.key,
+                        deleting = item.key in busyDeleteKeys,
                         error = deleteErrors[item.key],
                         focuser = focuser,
                         onFocusChange = { focused ->
                             if (focused) {
                                 focusedRowKey = item.key
+                                focusedControlKey = null
                             } else if (focusedRowKey == item.key) {
                                 focusedRowKey = null
                             }
                         },
+                        onDownload = if (touch) onDownload?.let { action ->
+                            { action(item) }
+                        } else null,
                         onSelect = { onSelect(item) },
                         onDelete = { onDelete(item) }
                     )
@@ -553,7 +806,8 @@ private fun TorBoxAccountBody(
             Text(
                 text = line,
                 color = KBTextLo,
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
             )
         }
         Row(
@@ -567,7 +821,15 @@ private fun TorBoxAccountBody(
                     onClick = onDismiss
                 )
             } else {
-                TvCloseButton(onClick = onDismiss)
+                TvCloseButton(
+                    onClick = onDismiss,
+                    focusRequester = closeFocuser,
+                    onFocusChanged = { focused ->
+                        focusedControlKey = if (focused) "close" else {
+                            if (focusedControlKey == "close") null else focusedControlKey
+                        }
+                    }
+                )
             }
         }
     }
@@ -581,13 +843,30 @@ private fun TorBoxItemRow(
     error: String?,
     focuser: FocusRequester,
     onFocusChange: (Boolean) -> Unit = {},
+    onDownload: (() -> Unit)? = null,
     onSelect: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val state = TorBoxManageRules.stateLabel(item)
-    val meta = "${formatDownloadBytes(item.size)} · " +
+    var expanded by remember(item.key) { mutableStateOf(false) }
+    val shownName = if (expanded) item.name else maskCredentialText(item.name)
+    val rawState = TorBoxManageRules.stateLabel(item)
+    val state = if (!item.complete && item.progress > 0.0 && !rawState.contains("%")) {
+        "$rawState ${(item.progress.coerceIn(0.0, 1.0) * 100).toInt()}%"
+    } else {
+        rawState
+    }
+    // F5: a size TorBox did not send (0) is unknown, never painted as 0 B.
+    val sizeText = if (item.size > 0L) {
+        formatDownloadBytes(item.size)
+    } else {
+        stringResource(R.string.torbox_size_unknown)
+    }
+    val meta = "$sizeText · " +
         TorBoxManageRules.fileCountLabel(item.fileCount) +
-        if (item.complete) "" else " · Not playable yet"
+        if (item.complete) "" else " · " + stringResource(R.string.torbox_not_playable_yet)
+    val deleteLabel = stringResource(R.string.settings_delete)
+    val deletingLabel = stringResource(R.string.settings_deleting)
+    val rowDescription = "${item.name} · ${item.kind.chip} · $state · $meta"
     Column {
         if (touch) {
             val inert = !item.complete || deleting
@@ -611,13 +890,17 @@ private fun TorBoxItemRow(
                             KBShapeRow
                         )
                         .clickable(enabled = !inert, onClick = onSelect)
+                        .semantics {
+                            if (inert) disabled()
+                            contentDescription = rowDescription
+                        }
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
                     Text(
-                        text = item.name,
+                        text = shownName,
                         color = if (inert) KBTextLo else KBTextHi,
                         style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 2,
+                        maxLines = if (expanded) Int.MAX_VALUE else 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
@@ -634,10 +917,23 @@ private fun TorBoxItemRow(
                         modifier = Modifier.padding(top = 2.dp)
                     )
                 }
+                onDownload?.let { action ->
+                    TouchKBButton(
+                        label = stringResource(R.string.download_action_download),
+                        enabled = item.complete && !deleting,
+                        modifier = Modifier.semantics {
+                            contentDescription = "${stringResource(R.string.download_action_download)} ${item.name}"
+                        },
+                        onClick = action
+                    )
+                }
                 TouchKBButton(
-                    label = if (deleting) stringResource(R.string.settings_deleting) else stringResource(R.string.settings_delete),
+                    label = if (deleting) deletingLabel else deleteLabel,
                     danger = true,
                     enabled = !deleting,
+                    modifier = Modifier.semantics {
+                        contentDescription = "$deleteLabel ${item.name}"
+                    },
                     onClick = onDelete
                 )
             }
@@ -649,19 +945,32 @@ private fun TorBoxItemRow(
             ) {
                 KBCard(
                     onClick = { if (item.complete && !deleting) onSelect() },
+                    onLongClick = { expanded = !expanded },
                     modifier = Modifier
                         .weight(1f)
                         .focusRequester(focuser)
                         .onFocusChanged { onFocusChange(it.isFocused) }
+                        .semantics {
+                            if (!item.complete || deleting) disabled()
+                            contentDescription = rowDescription
+                        }
                 ) {
                     Column {
-                        Text(
-                            text = item.name,
-                            color = KBTextHi,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        if (expanded) {
+                            Text(
+                                text = shownName,
+                                color = KBTextHi,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        } else {
+                            Text(
+                                text = shownName,
+                                color = KBTextHi,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 text = item.kind.chip,
@@ -683,10 +992,15 @@ private fun TorBoxItemRow(
                 }
                 KBCard(
                     onClick = { if (!deleting) onDelete() },
-                    modifier = Modifier.width(112.dp)
+                    modifier = Modifier
+                        .width(112.dp)
+                        .semantics {
+                            if (deleting) disabled()
+                            contentDescription = "$deleteLabel ${item.name}"
+                        }
                 ) {
                     Text(
-                        text = if (deleting) stringResource(R.string.settings_deleting) else stringResource(R.string.settings_delete),
+                        text = if (deleting) deletingLabel else deleteLabel,
                         color = if (deleting) KBTextLo else KBDangerHi,
                         style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
@@ -699,7 +1013,9 @@ private fun TorBoxItemRow(
                 text = line,
                 color = KBDangerHi,
                 style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.padding(start = 4.dp, top = 2.dp)
+                modifier = Modifier
+                    .padding(start = 4.dp, top = 2.dp)
+                    .semantics { liveRegion = LiveRegionMode.Assertive }
             )
         }
     }
@@ -713,16 +1029,42 @@ private fun TorBoxDeleteConfirmDialog(
     onConfirm: () -> Unit
 ) {
     val cancelFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { requestFocusWhenReady(cancelFocus) }
+    LaunchedEffect(Unit) {
+        if (FormFactor.isTv) requestFocusWhenReady(cancelFocus)
+    }
+    var expandedName by remember(item.key) { mutableStateOf(false) }
+    val fullBody = TorBoxManageRules.deleteConfirmBody(item)
+    val maskedBody = if (item.name.isBlank()) {
+        fullBody
+    } else {
+        fullBody.replace(item.name, maskCredentialText(item.name))
+    }
+    val shownBody = if (expandedName) fullBody else maskedBody
+    val deleteLabel = stringResource(R.string.settings_delete)
+    val deletingLabel = stringResource(R.string.settings_deleting)
     Dialog(onDismissRequest = onCancel) {
         SettingsModalHold()
         val content: @Composable () -> Unit = {
             Column {
-                Text(
-                    text = TorBoxManageRules.deleteConfirmBody(item),
-                    color = KBTextLo,
-                    style = MaterialTheme.typography.bodyMedium
-                )
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .heightIn(max = 540.dp)
+                        .pointerInput(item.key) {
+                            detectTapGestures(onLongPress = { expandedName = !expandedName })
+                        }
+                        .semantics { contentDescription = fullBody }
+                ) {
+                    item {
+                        Text(
+                            text = shownBody,
+                            color = KBTextLo,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = if (expandedName) Int.MAX_VALUE else 6,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(top = 10.dp)
@@ -741,10 +1083,15 @@ private fun TorBoxDeleteConfirmDialog(
                         }
                         KBCard(
                             onClick = { if (!deleting) onConfirm() },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .semantics {
+                                    if (deleting) disabled()
+                                    contentDescription = "$deleteLabel ${item.name}"
+                                }
                         ) {
                             Text(
-                                text = if (deleting) stringResource(R.string.settings_deleting) else stringResource(R.string.settings_delete),
+                                text = if (deleting) deletingLabel else deleteLabel,
                                 color = if (deleting) KBTextLo else KBDangerHi,
                                 style = MaterialTheme.typography.labelLarge,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
@@ -757,9 +1104,11 @@ private fun TorBoxDeleteConfirmDialog(
                             onClick = onCancel
                         )
                         TouchKBButton(
-                            label = if (deleting) stringResource(R.string.settings_deleting) else stringResource(R.string.settings_delete),
+                            label = if (deleting) deletingLabel else deleteLabel,
                             enabled = !deleting,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .semantics { contentDescription = "$deleteLabel ${item.name}" },
                             onClick = onConfirm
                         )
                     }
@@ -784,7 +1133,13 @@ internal fun CloudListBody(
     message: String?,
     onRowClick: (CloudFileRow) -> Unit,
     onDownload: ((CloudFileRow) -> Unit)? = null,
-    onDismiss: () -> Unit
+    onDeleteFile: ((CloudFileRow) -> Unit)? = null,
+    onDismiss: () -> Unit,
+    entryFocus: FocusRequester? = null,
+    entryKey: String? = null,
+    restoreRowKey: String? = null,
+    onRestored: (() -> Unit)? = null,
+    emptyText: String? = null
 ) {
     // Dialog-local, both of them: they reset when the dialog closes, and neither
     // touches the fetch - search and sort are over rows already in memory (F2,
@@ -794,6 +1149,39 @@ internal fun CloudListBody(
     // What the list actually draws. Keyed on all three so a new answer from
     // TorBox re-filters with the query that is on screen.
     val shown = remember(query, rows, sort) { cloudFileListRows(rows, query, sort) }
+    // F1/F2: file-level focus lands on the first file row (painted order), or
+    // Back when there is no playable row. A drill, a back and a file delete each
+    // name their target instead of letting focus fall to row one.
+    val fileFocusers = remember { mutableMapOf<String, FocusRequester>() }
+    var focusedRowKey by remember { mutableStateOf<String?>(null) }
+    val firstEnabledRowKey = shown.firstOrNull { row -> row.title != null && !busy }
+        ?.let(::cloudRowKey)
+    LaunchedEffect(shown, rows, restoreRowKey, entryKey, busy) {
+        if (!touch) {
+            val restoreTarget = restoreRowKey?.takeIf { key ->
+                shown.any { cloudRowKey(it) == key }
+            }
+            if (restoreTarget != null) {
+                val requester = fileFocusers.getOrPut(restoreTarget) { FocusRequester() }
+                requestFocusWhenReady(requester)
+                focusedRowKey = restoreTarget
+            } else {
+                val focusedShown = focusedRowKey != null && shown.any {
+                    cloudRowKey(it) == focusedRowKey
+                }
+                if (!focusedShown) {
+                    val wanted = firstEnabledRowKey
+                    val requester = if (wanted != null) {
+                        fileFocusers.getOrPut(wanted) { FocusRequester() }
+                    } else {
+                        entryFocus
+                    }
+                    if (requester != null) requestFocusWhenReady(requester)
+                }
+            }
+        }
+        if (restoreRowKey != null) onRestored?.invoke()
+    }
 
     Column {
         // F1: ONE compact controls row above the list, in the shared body so
@@ -840,17 +1228,28 @@ internal fun CloudListBody(
             }
         }
 
+        if (busy) {
+            // F5: resolving a file to play shows busy, never a silent dead press.
+            Text(
+                text = stringResource(R.string.settings_reading_your_cloud),
+                color = KBTextLo,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
+        }
         when {
             loading -> Text(
                 text = stringResource(R.string.settings_reading_your_cloud),
                 color = KBTextLo,
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
             )
 
             rows.isEmpty() -> Text(
-                text = stringResource(R.string.settings_nothing_in_your_torbox_cloud_yet_or),
+                text = emptyText ?: stringResource(R.string.settings_nothing_in_your_torbox_cloud_yet_or),
                 color = KBTextLo,
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
             )
 
             // F4: the query matched nothing. Distinct from an empty cloud, and
@@ -862,7 +1261,8 @@ internal fun CloudListBody(
                     query.trim()
                 ),
                 color = KBTextLo,
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
             )
 
             // The list is what flexes, so a full list (or a message line, or a
@@ -877,15 +1277,26 @@ internal fun CloudListBody(
                     .then(if (touch) Modifier else Modifier.heightIn(max = 400.dp)),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                items(shown, key = { row ->
-                    "${if (row.isWeb) "web" else "torrent"}:${row.torrentId}:${row.fileId}"
-                }) { row ->
+                items(shown, key = { row -> cloudRowKey(row) }) { row ->
+                    val rowKey = cloudRowKey(row)
+                    val focuser = remember(rowKey) {
+                        fileFocusers.getOrPut(rowKey) { FocusRequester() }
+                    }
                     CloudFileTile(
                         row = row,
                         touch = touch,
                         onDownload = if (touch) onDownload?.let { { it(row) } } else null,
+                        onDelete = onDeleteFile?.let { { it(row) } },
                         enabled = row.title != null && !busy,
-                        onClick = { onRowClick(row) }
+                        onClick = { onRowClick(row) },
+                        focuser = if (touch) null else focuser,
+                        onFocusChange = { focused ->
+                            if (focused) {
+                                focusedRowKey = rowKey
+                            } else if (focusedRowKey == rowKey) {
+                                focusedRowKey = null
+                            }
+                        }
                     )
                 }
             }
@@ -895,7 +1306,8 @@ internal fun CloudListBody(
             Text(
                 text = line,
                 color = KBTextLo,
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
             )
         }
 
@@ -916,6 +1328,10 @@ internal fun CloudListBody(
     }
 }
 
+/** Stable identity for one cloud file row, shared by the list key and focus. */
+private fun cloudRowKey(row: CloudFileRow): String =
+    "${if (row.isWeb) "web" else "torrent"}:${row.torrentId}:${row.fileId}"
+
 /**
  * The sort cycle, on the TV's focus surface: the label IS the current mode, so
  * the control says what it is showing without a menu.
@@ -934,8 +1350,26 @@ private fun SortCard(label: String, onClick: () -> Unit) {
 
 /** The TV panel's CLOSE: the same press surface its rows use. */
 @Composable
-private fun TvCloseButton(onClick: () -> Unit) {
-    KBCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+private fun TvCloseButton(
+    onClick: () -> Unit,
+    focusRequester: FocusRequester? = null,
+    onFocusChanged: ((Boolean) -> Unit)? = null
+) {
+    KBCard(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier
+            )
+            .then(
+                if (onFocusChanged != null) {
+                    Modifier.onFocusChanged { onFocusChanged(it.isFocused) }
+                } else {
+                    Modifier
+                }
+            )
+    ) {
         Text(
             text = stringResource(R.string.action_close),
             color = KBTextHi,
@@ -943,6 +1377,23 @@ private fun TvCloseButton(onClick: () -> Unit) {
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
         )
     }
+}
+
+/** E6: a tapped cloud row is exact only when the file itself names the identity. */
+internal fun cloudRowConfidence(row: CloudFileRow): CloudMatchConfidence {
+    val explicit = if (row.season != null && row.episode != null) {
+        val span = TorBoxCloudRules.episodeSpan(row.fileName)
+        span?.season == row.season && row.episode in span.start..span.end
+    } else {
+        val parsed = TorBoxCloudRules.parseName(row.fileName)
+        val title = row.title
+        parsed != null && title != null &&
+            TorBoxCloudRules.normalizedTitle(parsed.title) ==
+            TorBoxCloudRules.normalizedTitle(title) &&
+            parsed.year != null && row.year != null &&
+            TorBoxCloudRules.yearsAgree(parsed.year, row.year)
+    }
+    return TorBoxCloudRules.matchConfidence(row.year, row.year, explicit)
 }
 
 /** One file the dialog can list, with what its name says about it. */
@@ -958,7 +1409,11 @@ internal data class CloudFileRow(
     /** The file's size in bytes, or 0 when TorBox's answer omitted it. */
     val size: Long = 0L,
     /** True when this file belongs to a web download, not a torrent. */
-    val isWeb: Boolean = false
+    val isWeb: Boolean = false,
+    /** E2: paint-time hash fingerprint for torrent items. */
+    val torrentHash: String = "",
+    /** E4/E6: parsed release year, carried into the match identity. */
+    val year: Int? = null
 ) {
     /**
      * The episode the file states, in the subtitle's own format, or null when it
@@ -981,11 +1436,28 @@ internal data class CloudFileRow(
     /** The second line: the title and the episode the file states, or its raw state. */
     val subtitle: String
         get() {
-            val name = title ?: return "Not recognised — no action"
+            val name = title ?: return TorBoxCopy.text(
+                R.string.torbox_not_recognised,
+                "Not recognised — no action"
+            )
             // F5: an episode play and a title-only open say different things,
             // never the same bare "Ready".
-            val action = if (episodeText != null) "Play episode" else "Open title"
-            return "$name · ${episodeText ?: "title only"} · $action"
+            val action = if (episodeText != null) {
+                TorBoxCopy.text(R.string.torbox_play_episode, "Play episode")
+            } else {
+                TorBoxCopy.text(R.string.torbox_open_title, "Open title")
+            }
+            val episodePhrase = episodeText ?: TorBoxCopy.text(
+                R.string.torbox_title_only,
+                "title only"
+            )
+            return TorBoxCopy.text(
+                R.string.torbox_file_subtitle,
+                "$name · $episodePhrase · $action",
+                name,
+                episodePhrase,
+                action
+            )
         }
 }
 
@@ -998,12 +1470,20 @@ internal data class CloudFileRow(
  * not here: [TorBoxClient.CloudTorrent] carries no date, so that needs the
  * client (spec F5), not a comparator.
  */
-internal enum class CloudFileSort(val label: String) {
+internal enum class CloudFileSort(private val fallbackLabel: String) {
     // F6: the API order is not a date; name what it actually is.
     NEWEST("TorBox order"),
     NAME("Name"),
     EPISODE("Episode"),
     LARGEST("Largest");
+
+    val label: String
+        get() = when (this) {
+            NEWEST -> TorBoxCopy.text(R.string.torbox_sort_torbox, fallbackLabel)
+            NAME -> TorBoxCopy.text(R.string.torbox_sort_name, fallbackLabel)
+            EPISODE -> TorBoxCopy.text(R.string.torbox_sort_episode, fallbackLabel)
+            LARGEST -> TorBoxCopy.text(R.string.torbox_sort_largest, fallbackLabel)
+        }
 
     /** The next mode in the cycle: NEWEST → NAME → EPISODE → LARGEST → NEWEST. */
     fun next(): CloudFileSort = entries[(ordinal + 1) % entries.size]
@@ -1097,6 +1577,7 @@ internal fun cloudFileRows(
         val parsed = TorBoxCloudRules.parseName(torrent.name)
         torrent.files
             .filter { TorBoxCloudRules.isVideo(it.name) }
+            .filterNot { TorBoxCloudRules.isSampleOrExtra(it.name) }
             .map { file ->
                 val span = TorBoxCloudRules.fileSpan(torrent.name, file.name)
                 CloudFileRow(
@@ -1108,7 +1589,9 @@ internal fun cloudFileRows(
                     season = span?.season,
                     episode = span?.start,
                     episodeEnd = span?.end,
-                    size = file.size
+                    size = file.size,
+                    torrentHash = torrent.hash,
+                    year = parsed?.year
                 )
             }
     }
@@ -1119,6 +1602,7 @@ internal fun cloudFileRowsForItem(item: TorBoxItem): List<CloudFileRow> {
     val parsed = TorBoxCloudRules.parseName(item.name)
     return item.files
         .filter { TorBoxCloudRules.isVideo(it.name) }
+        .filterNot { TorBoxCloudRules.isSampleOrExtra(it.name) }
         .map { file ->
             val span = TorBoxCloudRules.fileSpan(item.name, file.name)
             CloudFileRow(
@@ -1131,7 +1615,9 @@ internal fun cloudFileRowsForItem(item: TorBoxItem): List<CloudFileRow> {
                 episode = span?.start,
                 episodeEnd = span?.end,
                 size = file.size,
-                isWeb = item.kind == TorBoxItemKind.WEB
+                isWeb = item.kind == TorBoxItemKind.WEB,
+                torrentHash = if (item.kind == TorBoxItemKind.TORRENT) item.hash else "",
+                year = parsed?.year
             )
         }
 }
@@ -1142,8 +1628,14 @@ private fun CloudFileTile(
     touch: Boolean,
     enabled: Boolean,
     onDownload: (() -> Unit)? = null,
-    onClick: () -> Unit
+    onDelete: (() -> Unit)? = null,
+    onClick: () -> Unit,
+    focuser: FocusRequester? = null,
+    onFocusChange: ((Boolean) -> Unit)? = null
 ) {
+    var expanded by remember(row.fileName) { mutableStateOf(false) }
+    val shownName = if (expanded) row.fileName else maskCredentialText(row.fileName)
+    val deleteText = stringResource(R.string.settings_delete)
     if (!enabled) {
         Column(
             modifier = Modifier
@@ -1152,13 +1644,20 @@ private fun CloudFileTile(
                 .clip(KBShapeRow)
                 .background(KBSurfaceRaised.copy(alpha = 0.5f), KBShapeRow)
                 .border(1.dp, KBTextLo.copy(alpha = 0.16f), KBShapeRow)
+                .pointerInput(row.fileName) {
+                    detectTapGestures(onLongPress = { expanded = !expanded })
+                }
+                .semantics {
+                    disabled()
+                    contentDescription = "${row.fileName} · ${row.subtitle}"
+                }
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             Text(
-                text = row.fileName,
+                text = shownName,
                 color = KBTextHi,
                 style = MaterialTheme.typography.bodyMedium,
-                maxLines = 2,
+                maxLines = if (expanded) Int.MAX_VALUE else 2,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
@@ -1179,14 +1678,20 @@ private fun CloudFileTile(
                 .clip(KBShapeRow)
                 .background(KBSurfaceRaised, KBShapeRow)
                 .border(1.dp, KBTextLo.copy(alpha = 0.22f), KBShapeRow)
-                .clickable(onClick = onClick)
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = { expanded = !expanded }
+                )
+                .semantics {
+                    contentDescription = "${row.fileName} · ${row.subtitle}"
+                }
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             Text(
-                text = row.fileName,
+                text = shownName,
                 color = KBTextHi,
                 style = MaterialTheme.typography.bodyMedium,
-                maxLines = 2,
+                maxLines = if (expanded) Int.MAX_VALUE else 2,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
@@ -1207,23 +1712,70 @@ private fun CloudFileTile(
                         .clickable(onClick = action)
                 )
             }
+            onDelete?.let { action ->
+                Text(
+                    text = deleteText,
+                    color = KBDangerHi,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier
+                        .padding(top = 4.dp)
+                        .clickable(onClick = action)
+                        .semantics { contentDescription = "$deleteText ${row.fileName}" }
+                )
+            }
         }
         return
     }
-    KBCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Column {
-            Text(
-                text = row.fileName,
-                color = KBTextHi,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = row.subtitle,
-                color = KBAccent,
-                style = MaterialTheme.typography.labelSmall
-            )
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        KBCard(
+            onClick = onClick,
+            onLongClick = { expanded = !expanded },
+            modifier = Modifier
+                .weight(1f)
+                .then(if (focuser != null) Modifier.focusRequester(focuser) else Modifier)
+                .then(
+                    if (onFocusChange != null) {
+                        Modifier.onFocusChanged { onFocusChange(it.isFocused) }
+                    } else {
+                        Modifier
+                    }
+                )
+                .semantics {
+                    contentDescription = "${row.fileName} · ${row.subtitle}"
+                }
+        ) {
+            Column {
+                Text(
+                    text = shownName,
+                    color = KBTextHi,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = if (expanded) Int.MAX_VALUE else 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = row.subtitle,
+                    color = KBAccent,
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+        }
+        onDelete?.let { action ->
+            KBCard(
+                onClick = action,
+                modifier = Modifier.semantics {
+                    contentDescription = "$deleteText ${row.fileName}"
+                }
+            ) {
+                Text(
+                    text = deleteText,
+                    color = KBDangerHi,
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
+                )
+            }
         }
     }
 }

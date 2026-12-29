@@ -89,6 +89,10 @@ import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.MobileFilterChip
 import com.kennyb1201.kbstream.ui.components.touch.PosterContextMenu
 import com.kennyb1201.kbstream.ui.components.touch.KBCard
+import com.kennyb1201.kbstream.ui.streams.TorBoxAddOfferDialog
+import com.kennyb1201.kbstream.ui.streams.TorBoxCloudConfirmDialog
+import com.kennyb1201.kbstream.ui.streams.TorBoxPendingAddOffer
+import com.kennyb1201.kbstream.ui.streams.TorBoxPendingCloudPlay
 import com.kennyb1201.kbstream.ui.streams.PickerLanguageFilter
 import com.kennyb1201.kbstream.ui.streams.PickerQualityFilter
 import com.kennyb1201.kbstream.ui.streams.PickerReturnState
@@ -289,6 +293,14 @@ fun StreamsScreenMobile(
         // nothing when the card is pressed.
         val resolveScope = rememberCoroutineScope()
         var mintingRowKey by remember(loadedKey, pickerProfileId) { mutableStateOf<String?>(null) }
+        // D2: cached-not-held press offer (create-off offer / create-on statement).
+        var addOffer by remember(loadedKey, pickerProfileId) {
+            mutableStateOf<TorBoxPendingAddOffer?>(null)
+        }
+        // E6: fuzzy cloud row waiting for filename confirmation.
+        var cloudConfirm by remember(loadedKey, pickerProfileId) {
+            mutableStateOf<TorBoxPendingCloudPlay?>(null)
+        }
         val phoneIsLiveChannel = PlaybackContentKind.isLive(contentType)
 
         /**
@@ -304,15 +316,12 @@ fun StreamsScreenMobile(
             PlayedLinkCache.forget(context, routeKey)
         }
 
-        fun selectSource(
+        fun startSelected(
             selected: Stream,
             allSources: List<Stream>,
             addons: List<String?>,
             selectedAddon: String?
         ) {
-            // SourcePicker Batch I3: a second tap/OK while the mint is in
-            // flight is the same press, never a second resolve.
-            if (mintingRowKey != null) return
             // Stamped before the TorBox mint below, which is part of the wait
             // the viewer is watching (see the TV picker's note, spec 2026-11-15
             // Play-to-first-frame F1).
@@ -333,9 +342,24 @@ fun StreamsScreenMobile(
             mintingRowKey = pressedKey
             resolveScope.launch {
                 try {
-                    val result = TorBoxResolve.playableResult(context, selected, torBoxRequest)
+                    val result = TorBoxResolve.playableResult(
+                        context,
+                        selected,
+                        torBoxRequest,
+                        approvedCreate = false
+                    )
                     val resolved = result.stream
                     if (resolved == null) {
+                        if (result.offerAddToAccount) {
+                            // D2: offer the account write instead of a bare failure.
+                            addOffer = TorBoxPendingAddOffer(
+                                selected,
+                                allSources,
+                                addons,
+                                selectedAddon
+                            )
+                            return@launch
+                        }
                         val message = if (result.noFileMatch && torBoxRequest.isEpisode) {
                             kbResources.getString(
                                 R.string.app_that_source_s_pack_doesn_t_contain,
@@ -363,6 +387,29 @@ fun StreamsScreenMobile(
                     if (mintingRowKey == pressedKey) mintingRowKey = null
                 }
             }
+        }
+
+        fun selectSource(
+            selected: Stream,
+            allSources: List<Stream>,
+            addons: List<String?>,
+            selectedAddon: String?
+        ) {
+            // SourcePicker Batch I3: a second tap/OK while the mint is in
+            // flight is the same press, never a second resolve.
+            if (mintingRowKey != null) return
+            // E6: a title-only/low-confidence cloud match confirms with its
+            // matched filename before anything is minted or written.
+            if (TorBoxCloudPicker.needsConfirm(selected)) {
+                cloudConfirm = TorBoxPendingCloudPlay(
+                    selected,
+                    allSources,
+                    addons,
+                    selectedAddon
+                )
+                return
+            }
+            startSelected(selected, allSources, addons, selectedAddon)
         }
 
         // "Play Manually" (or an episode long-press) opens THIS picker and must
@@ -1188,6 +1235,89 @@ fun StreamsScreenMobile(
                     }
                 }
             }
+        }
+
+        cloudConfirm?.let { pending ->
+            TorBoxCloudConfirmDialog(
+                fileName = pending.stream.behaviorHints?.filename
+                    ?: pending.stream.title.orEmpty(),
+                onDismiss = { cloudConfirm = null },
+                onConfirm = {
+                    cloudConfirm = null
+                    startSelected(
+                        pending.stream,
+                        pending.allSources,
+                        pending.addons,
+                        pending.selectedAddon
+                    )
+                }
+            )
+        }
+
+        addOffer?.let { offer ->
+            TorBoxAddOfferDialog(
+                onDismiss = { addOffer = null },
+                onConfirm = {
+                    // D2: identity is pinned at the accept press; declining
+                    // above writes nothing because no request was made yet.
+                    addOffer = null
+                    val identity = com.kennyb1201.kbstream.data.debrid.TorBoxWriteIdentity
+                        .capture(context)
+                    val pressedKey = SourceRowMenuRules.rowKeyOf(offer.stream)
+                    mintingRowKey = pressedKey
+                    resolveScope.launch {
+                        try {
+                            val write = TorBoxClient.createTorrentByHash(
+                                context,
+                                offer.stream.infoHash.orEmpty(),
+                                identity
+                            )
+                            val landed = write is com.kennyb1201.kbstream.data.debrid.TorBoxWriteResult.Ok ||
+                                (write is com.kennyb1201.kbstream.data.debrid.TorBoxWriteResult.Refused &&
+                                    write.code == "ALREADY_PRESENT")
+                            if (!landed) {
+                                showPillToast(
+                                    context,
+                                    kbResources.getString(
+                                        R.string.app_torbox_could_not_prepare_this_source
+                                    )
+                                )
+                                return@launch
+                            }
+                            val result = TorBoxResolve.playableResult(
+                                context,
+                                offer.stream,
+                                torBoxRequest,
+                                approvedCreate = false
+                            )
+                            val resolved = result.stream
+                            if (resolved == null) {
+                                showPillToast(
+                                    context,
+                                    kbResources.getString(
+                                        R.string.app_torbox_could_not_prepare_this_source
+                                    )
+                                )
+                                return@launch
+                            }
+                            rememberManualPick(offer.stream)
+                            val handedSources = TorBoxCloudPicker.forPlayer(
+                                offer.allSources.map {
+                                    if (it === offer.stream) resolved else it
+                                }
+                            )
+                            onStreamSelected(
+                                resolved,
+                                handedSources,
+                                addonsFor(handedSources),
+                                offer.selectedAddon
+                            )
+                        } finally {
+                            if (mintingRowKey == pressedKey) mintingRowKey = null
+                        }
+                    }
+                }
+            )
         }
 
         // The row's download menu.

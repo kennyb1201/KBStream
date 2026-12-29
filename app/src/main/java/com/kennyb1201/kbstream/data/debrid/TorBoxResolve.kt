@@ -81,6 +81,9 @@ internal object TorBoxResolve {
     private const val REQUEST_DL_URL = "https://api.torbox.app/v1/api/torrents/requestdl"
     private const val WEB_REQUEST_DL_URL = "https://api.torbox.app/v1/api/webdl/requestdl"
 
+    /** Batch H5: list/JSON bodies are capped before parsing. */
+    private const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+
     /** A hash shorter than this cannot be a torrent infohash. */
     private const val MIN_HASH_LENGTH = 32
 
@@ -151,7 +154,9 @@ internal object TorBoxResolve {
     data class PlayableResult(
         val stream: Stream?,
         val outcome: String,
-        val pick: String? = null
+        val pick: String? = null,
+        /** Batch D2: cached but not account-held; offer adding at press time. */
+        val offerAddToAccount: Boolean = false
     ) {
         val noFileMatch: Boolean get() = outcome == OUTCOME_NO_FILE_MATCH
     }
@@ -226,8 +231,9 @@ internal object TorBoxResolve {
     suspend fun playableStream(
         context: Context,
         stream: Stream,
-        request: TorBoxRequest?
-    ): Stream? = playableResult(context, stream, request).stream
+        request: TorBoxRequest?,
+        approvedCreate: Boolean = true
+    ): Stream? = playableResult(context, stream, request, approvedCreate).stream
 
     /**
      * [playableStream] with its outcome kept, so a manual picker can tell an
@@ -236,9 +242,10 @@ internal object TorBoxResolve {
     suspend fun playableResult(
         context: Context,
         stream: Stream,
-        request: TorBoxRequest?
+        request: TorBoxRequest?,
+        approvedCreate: Boolean = true
     ): PlayableResult =
-        prepare(context, stream, request, premint = false)
+        prepare(context, stream, request, premint = false, approvedCreate = approvedCreate)
 
     /**
      * Starts [playableStream]'s work before the walk reaches the row (spec round
@@ -255,7 +262,7 @@ internal object TorBoxResolve {
         context: Context,
         stream: Stream,
         request: TorBoxRequest?
-    ): Stream? = prepare(context, stream, request, premint = true).stream
+    ): Stream? = prepare(context, stream, request, premint = true, approvedCreate = false).stream
 
     /** Records a race outcome on the resolve line (spec F2/F4). */
     fun noteRace(outcome: String) {
@@ -299,7 +306,8 @@ internal object TorBoxResolve {
         context: Context,
         stream: Stream,
         request: TorBoxRequest?,
-        premint: Boolean
+        premint: Boolean,
+        approvedCreate: Boolean = true
     ): PlayableResult = withContext(Dispatchers.IO) {
             // A cloud row names a file in the account rather than a hash, and
             // its link is minted from exactly the same `requestdl` call: the
@@ -311,11 +319,31 @@ internal object TorBoxResolve {
                 if (!TorBoxCloudPicker.isIssuedRef(stream.url)) {
                     return@withContext PlayableResult(null, "not-app-row")
                 }
+                if (!TorBoxCloudPicker.isIssuedRow(stream)) {
+                    return@withContext PlayableResult(null, "not-app-row")
+                }
+                val issued = TorBoxCloudPicker.issuedMatch(stream.url)
+                    ?: return@withContext PlayableResult(null, "not-app-row")
+                // E2: verify the paint-time identity against the LIVE account
+                // item before minting. A reused id answers stale and refreshes.
+                when (TorBoxClient.verifyCloudMatch(context, issued)) {
+                    CloudVerifyResult.STALE -> {
+                        TorBoxCloudCache.invalidate()
+                        return@withContext PlayableResult(null, "stale")
+                    }
+                    CloudVerifyResult.UNAVAILABLE ->
+                        return@withContext PlayableResult(null, "cloud-failed")
+                    CloudVerifyResult.LIVE -> Unit
+                }
                 val played = playCloudFile(context, stream, ref)
                 if (played == null && !premint) TorBoxCachedBadges.notePressFailure(stream)
                 return@withContext PlayableResult(played, if (played != null) "played" else "cloud-failed")
             }
             if (!isUnresolved(stream)) return@withContext PlayableResult(null, "skipped")
+            // E3: a v2 hash is never sent as `urn:btih:`; answer unsupported named.
+            if (isV2Hash(stream.infoHash)) {
+                return@withContext PlayableResult(null, "unsupported-hash")
+            }
             val hash = normalizedHash(stream.infoHash) ?: return@withContext PlayableResult(null, "skipped")
             // The next-episode preload resolves this row a few seconds before
             // the handoff asks for it, and round 2's pre-mint starts one during
@@ -341,7 +369,7 @@ internal object TorBoxResolve {
                 return@withContext PlayableResult(playable(stream, entry.url), "played", entry.pick)
             }
             val joined = flights.run(flightKey(context, hash, stream.fileIdx, request)) {
-                resolveHash(context, stream, hash, request, premint)
+                resolveHash(context, stream, hash, request, premint, approvedCreate)
             }
             if (joined.joined) {
                 val result = joined.value
@@ -382,9 +410,12 @@ internal object TorBoxResolve {
         hash: String,
         fileIdx: Int?,
         request: TorBoxRequest?
-    ): String =
-        "${ProfileStorage.activeProfileId(context).orEmpty()}:$hash:${fileIdx ?: "-"}" +
+    ): String {
+        val apiKey = AppPreferences.getTorboxApiKey(context)
+        val fp = if (apiKey.isBlank()) "" else torboxKeyFingerprint(apiKey)
+        return "${ProfileStorage.activeProfileId(context).orEmpty()}:$fp:$hash:${fileIdx ?: "-"}" +
             (episodeKey(request)?.let { ":$it" } ?: "")
+    }
 
     /**
      * Link memo key (spec F3): the requested S/E is part of the key for an
@@ -405,11 +436,15 @@ internal object TorBoxResolve {
         stream: Stream,
         hash: String,
         request: TorBoxRequest?,
-        premint: Boolean
+        premint: Boolean,
+        approvedCreate: Boolean = true
     ): PlayableResult {
             val apiKey = AppPreferences.getTorboxApiKey(context)
             if (apiKey.isBlank()) return PlayableResult(null, "failed:no-key")
-            val allowCreate = AppPreferences.getTorboxResolveCreate(context)
+            // D2: create-on still states the account write before it happens.
+            // A manual press passes approvedCreate=false, so the resolver stops
+            // at an add offer and creates nothing until the viewer accepts.
+            val allowCreate = AppPreferences.getTorboxResolveCreate(context) && approvedCreate
 
             // Shares the badge pass's memo: when the chip is already on screen
             // this answers without a request, and when it is not (a fresh
@@ -477,7 +512,7 @@ internal object TorBoxResolve {
                     // [Rejection] is the one exception whose text this file built
                     // itself, from a status code and TorBox's own error code.
                     val reason = reasonOf(it)
-                    Log.w(TAG, "resolve failed: $reason")
+                    Log.w(TAG, "resolve failed: ${TorBoxRedaction.scrub(reason)}")
                     TorBoxTrace.note("resolve failed: $reason")
                     story.outcome = "failed:" + reason.lowercase().replace(' ', '-')
                 }
@@ -490,8 +525,14 @@ internal object TorBoxResolve {
             if (played != null && !premint) TorBoxFunnel.played()
             // SourcePicker Batch D1: a failed press demotes this row's Cached
             // claim for the session - what was claimed is not proven playable.
-            if (played == null && !premint) TorBoxCachedBadges.notePressFailure(stream)
-            return PlayableResult(played, story.outcome, story.pick)
+            // D2: a cached-not-held row is not a false claim; it is an offer.
+            val offerAdd = played == null &&
+                story.outcome == "not-in-account" &&
+                !premint
+            if (played == null && !premint && !offerAdd) {
+                TorBoxCachedBadges.notePressFailure(stream)
+            }
+            return PlayableResult(played, story.outcome, story.pick, offerAdd)
         }
 
     /**
@@ -730,7 +771,7 @@ internal object TorBoxResolve {
             )
             playable(stream, url)
         }.onFailure {
-            val reason = reasonOf(it)
+            val reason = TorBoxRedaction.scrub(reasonOf(it))
             Log.w(TAG, "cloud play failed: $reason")
             TorBoxTrace.note("cloud play failed: $reason")
         }.getOrNull()
@@ -802,7 +843,7 @@ internal object TorBoxResolve {
                         // The entry named a torrent this account no longer
                         // serves. Drop it so the next play starts from the
                         // live path, and let this one fall through to it.
-                        Log.w(TAG, "memo link refused: ${reasonOf(it)}")
+                        Log.w(TAG, "memo link refused: ${TorBoxRedaction.scrub(reasonOf(it))}")
                         forgetMemo(context, apiKey, hash)
                         story.dlAttempts = 0
                     }
@@ -1025,7 +1066,10 @@ internal object TorBoxResolve {
                 val lookup = findInAccount(apiKey, hash)
             ) {
                 is AccountLookup.Found -> lookup.torrent
-                else -> null
+                // B3: a failed read stays a named failure here too, never a
+                // bare "not found" that hides a rate limit or auth refusal.
+                is AccountLookup.Failure -> throw Rejection(lookup.reason)
+                AccountLookup.NotFound -> null
             }
             if (existing == null) return null
             rememberTorrent(context, apiKey, hash, existing)
@@ -1067,7 +1111,7 @@ internal object TorBoxResolve {
     private fun snapshotTorrent(apiKey: String, hash: String): Torrent? {
         val rows = TorBoxCloudCache.snapshotFor(apiKey) ?: return null
         return rows
-            .firstOrNull { it.hash.equals(hash, ignoreCase = true) }
+            .firstOrNull { TorBoxCloudRules.sameHash(it.hash, hash) }
             ?.takeIf { it.files.isNotEmpty() }
             ?.let { row ->
                 Torrent(
@@ -1103,23 +1147,29 @@ internal object TorBoxResolve {
         var page = 0
         while (page < LOOKUP_MAX_PAGES) {
             page++
+            // H4: bypass TorBox's cache on the first page only.
+            val pageQuery = if (offset == 0) {
+                "bypass_cache=true&limit=$LOOKUP_PAGE_LIMIT&offset=$offset&files=true"
+            } else {
+                "limit=$LOOKUP_PAGE_LIMIT&offset=$offset&files=true"
+            }
             val request = Request.Builder()
-                .url("$MYLIST_URL?bypass_cache=true&limit=$LOOKUP_PAGE_LIMIT&offset=$offset&files=true")
+                .url("$MYLIST_URL?$pageQuery")
                 .header("Authorization", "Bearer $apiKey")
                 .build()
             // awaitResponse, not execute(): a cancelled walk must abort the exchange
             // rather than leave a write running behind the gone screen (spec S3).
-            val outcome = client.newCall(request).awaitResponse().use { response ->
+            val outcome = awaitWithRetry(request).use { response ->
                 if (!response.isSuccessful) {
                     // Named, not swallowed (2026-12-03): a refused `mylist` used to
                     // leave the press with nothing to say, and the paste could not
                     // tell a rate limit from a missing torrent.
                     val named = failureName("mylist", response.code, response.body?.string())
-                    Log.w(TAG, named)
+                    Log.w(TAG, TorBoxRedaction.scrub(named))
                     TorBoxTrace.note("resolve · $named")
                     return@use AccountLookup.Failure(named)
                 }
-                val body = response.body?.string().orEmpty()
+                val body = readBodyCapped(response, "mylist")
                 val root = runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject
                     ?: return@use AccountLookup.Failure("mylist malformed-envelope")
                 val success = (root["success"] as? JsonPrimitive)?.content
@@ -1132,7 +1182,7 @@ internal object TorBoxResolve {
                 val entries = parseTorrentList(body)
                 entries.forEach { entry ->
                     if (seen.add(entry.second) &&
-                        entry.first.equals(wanted, ignoreCase = true)
+                        TorBoxCloudRules.sameHash(entry.first, wanted)
                     ) {
                         return@use AccountLookup.Found(Torrent(entry.second, entry.third))
                     }
@@ -1160,14 +1210,14 @@ internal object TorBoxResolve {
             .url("$MYLIST_URL?id=$torrentId&bypass_cache=true")
             .header("Authorization", "Bearer $apiKey")
             .build()
-        client.newCall(request).awaitResponse().use { response ->
+        awaitWithRetry(request).use { response ->
             if (!response.isSuccessful) {
                 val named = failureName("mylist?id", response.code, response.body?.string())
-                Log.w(TAG, named)
+                Log.w(TAG, TorBoxRedaction.scrub(named))
                 TorBoxTrace.note("resolve · $named")
                 return null
             }
-            val body = response.body?.string().orEmpty()
+            val body = readBodyCapped(response, "mylist?id")
             val torrent = parseTorrent(body) ?: return null
             return if (torrent.id > 0) torrent else torrent.copy(id = torrentId)
         }
@@ -1199,8 +1249,8 @@ internal object TorBoxResolve {
             .header("Authorization", "Bearer $apiKey")
             .post(body)
             .build()
-        client.newCall(request).awaitResponse().use { response ->
-            val text = response.body?.string().orEmpty()
+        awaitWithRetry(request).use { response ->
+            val text = readBodyCapped(response, "createtorrent")
             if (!response.isSuccessful) {
                 // DUPLICATE_ITEM means the account already holds what we were
                 // about to add - see this function's own note. Any other
@@ -1210,7 +1260,7 @@ internal object TorBoxResolve {
                     TorBoxTrace.note("resolve · createtorrent HTTP ${response.code} $DUPLICATE_CODE")
                     return null
                 }
-                Log.w(TAG, named)
+                Log.w(TAG, TorBoxRedaction.scrub(named))
                 throw Rejection(named)
             }
             return parseCreatedTorrentId(text)
@@ -1226,9 +1276,9 @@ internal object TorBoxResolve {
      * on TorBox's side asynchronously, and the first attempt can land before the
      * file is linkable. [TorBoxBackoff] starts at 300 ms rather than the flat
      * 1.2 s this used to sleep, and the wait is a cancellable `delay` (spec F2).
-     * `token` is the documented auth for this route (it does not take the bearer
-     * header), so the key travels in the query string of one in-memory request -
-     * it is never logged, never recorded in the trace, and never shown.
+     * Batch H3: the key travels in the Authorization header, never in a URL
+     * query; the URL is safe to name and is still never logged. Batch H4 honors
+     * a 429's Retry-After with a bounded wait and never retries 401/404.
      */
     private suspend fun requestDownloadUrl(
         apiKey: String,
@@ -1243,8 +1293,13 @@ internal object TorBoxResolve {
                 story.dlAttempts = attempt + 1
                 // delay, not Thread.sleep: this runs on a coroutine, and the wait
                 // has to be cancellable like the calls around it (spec S3).
-                if (attempt > 0) delay(TorBoxBackoff.delayMs(attempt))
-                runCatching { requestDownloadOnce(apiKey, torrentId, fileId) }
+                if (attempt > 0) {
+                    val retryAfter = (lastFailure as? Rejection)?.retryAfterMs
+                    delay(TorBoxBackoff.delayMs(attempt, retryAfter))
+                }
+                // Cancellable: Back must abort the exchange, not be swallowed
+                // into "this attempt failed" and retried (Batch H4).
+                runCatchingCancellable { requestDownloadOnce(apiKey, torrentId, fileId) }
                     .onSuccess { return it }
                     .onFailure {
                         lastFailure = it
@@ -1261,12 +1316,15 @@ internal object TorBoxResolve {
 
     private suspend fun requestDownloadOnce(apiKey: String, torrentId: Long, fileId: Int): String {
         val request = Request.Builder()
-            .url("$REQUEST_DL_URL?token=$apiKey&torrent_id=$torrentId&file_id=$fileId&redirect=false")
+            .url("$REQUEST_DL_URL?torrent_id=$torrentId&file_id=$fileId&redirect=false")
+            .header("Authorization", "Bearer $apiKey")
             .build()
         client.newCall(request).awaitResponse().use { response ->
-            val text = response.body?.string().orEmpty()
+            val text = readBodyCapped(response, "requestdl")
             if (!response.isSuccessful) {
-                throw Rejection(failureName("requestdl", response.code, text))
+                throw Rejection(failureName("requestdl", response.code, text)).also {
+                    it.retryAfterMs = TorBoxBackoff.retryAfterMs(response.header("Retry-After"))
+                }
             }
             return parseDownloadUrl(text)
                 ?: throw Rejection("requestdl body had no link")
@@ -1285,8 +1343,11 @@ internal object TorBoxResolve {
         try {
             repeat(TorBoxBackoff.ATTEMPTS) { attempt ->
                 story.dlAttempts = attempt + 1
-                if (attempt > 0) delay(TorBoxBackoff.delayMs(attempt))
-                runCatching { requestWebDownloadOnce(apiKey, webId, fileId) }
+                if (attempt > 0) {
+                    val retryAfter = (lastFailure as? Rejection)?.retryAfterMs
+                    delay(TorBoxBackoff.delayMs(attempt, retryAfter))
+                }
+                runCatchingCancellable { requestWebDownloadOnce(apiKey, webId, fileId) }
                     .onSuccess { return it }
                     .onFailure {
                         lastFailure = it
@@ -1306,12 +1367,15 @@ internal object TorBoxResolve {
         fileId: Int
     ): String {
         val request = Request.Builder()
-            .url("$WEB_REQUEST_DL_URL?token=$apiKey&web_id=$webId&file_id=$fileId&redirect=false")
+            .url("$WEB_REQUEST_DL_URL?web_id=$webId&file_id=$fileId&redirect=false")
+            .header("Authorization", "Bearer $apiKey")
             .build()
         client.newCall(request).awaitResponse().use { response ->
-            val text = response.body?.string().orEmpty()
+            val text = readBodyCapped(response, "webdl requestdl")
             if (!response.isSuccessful) {
-                throw Rejection(failureName("webdl requestdl", response.code, text))
+                throw Rejection(failureName("webdl requestdl", response.code, text)).also {
+                    it.retryAfterMs = TorBoxBackoff.retryAfterMs(response.header("Retry-After"))
+                }
             }
             return parseDownloadUrl(text)
                 ?: throw Rejection("webdl requestdl body had no link")
@@ -1328,11 +1392,47 @@ internal object TorBoxResolve {
      * class is the exception to that rule - its message is a route, a status
      * code and TorBox's own error code, all of which this object wrote itself.
      */
-    class Rejection(reason: String) : IllegalStateException(reason)
+    class Rejection(
+        reason: String
+    ) : IllegalStateException(reason) {
+        /** Bounded Retry-After for a 429 answer, in milliseconds. */
+        var retryAfterMs: Long? = null
+    }
 
     /** The reason to print for [error]: safe text for a [Rejection], else a type. */
     private fun reasonOf(error: Throwable): String =
         (error as? Rejection)?.message ?: error.javaClass.simpleName
+
+    /** Batch H4: bounded Retry-After handling for list/fetch/create routes. */
+    private suspend fun awaitWithRetry(request: Request): okhttp3.Response {
+        var attempt = 0
+        while (true) {
+            val response = client.newCall(request).awaitResponse()
+            if (response.code != 429 || attempt >= TorBoxBackoff.ATTEMPTS - 1) return response
+            val retryAfter = TorBoxBackoff.retryAfterMs(response.header("Retry-After"))
+            response.close()
+            attempt++
+            delay(TorBoxBackoff.delayMs(attempt, retryAfter))
+        }
+    }
+
+    private fun readBodyCapped(response: okhttp3.Response, route: String): String {
+        val body = response.body ?: return ""
+        val input = body.byteStream()
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > MAX_RESPONSE_BYTES) {
+                throw Rejection("$route body exceeded cap")
+            }
+            out.write(buffer, 0, read)
+        }
+        return out.toString("UTF-8")
+    }
 
     /** `route HTTP 429 ACTIVE_LIMIT`, from values this object owns. */
     private fun failureName(route: String, code: Int, body: String?): String =
@@ -1368,6 +1468,15 @@ internal object TorBoxResolve {
         stream.url.isNullOrBlank() && !stream.infoHash.isNullOrBlank()
 
     /** The torrent infohash in the spelling the API expects, or null if absent. */
+    /** E3: whether [infoHash] is a v2/multihash value, never cast to `urn:btih:`. */
+    fun isV2Hash(infoHash: String?): Boolean {
+        val raw = infoHash?.trim()?.lowercase() ?: return false
+        if (raw.startsWith("urn:btmh:")) return true
+        val bare = raw.removePrefix("urn:btih:")
+        if (Regex("^[0-9a-f]{64}$").matches(bare)) return true
+        return Regex("^1220[0-9a-f]{64}$").matches(bare)
+    }
+
     fun normalizedHash(infoHash: String?): String? {
         var raw = infoHash?.trim()?.lowercase().orEmpty()
         if (raw.startsWith("urn:btih:")) raw = raw.removePrefix("urn:btih:")
@@ -1375,7 +1484,7 @@ internal object TorBoxResolve {
         // (`&`, `#`, `?`) cannot pass either shape check.
         if (HEX_HASH.matches(raw)) return raw
         if (BASE32_HASH.matches(raw)) {
-            return base32ToHex(raw)
+            return base32ToHex(raw).takeIf { it.isNotEmpty() }
         }
         // v2 hashes (64 hex / urn:btmh) are never sent as urn:btih:.
         return null
@@ -1458,24 +1567,34 @@ internal object TorBoxResolve {
         val season = episodeRequest.season ?: return null
         val episode = episodeRequest.episode ?: return null
         val effective = effectiveScheme(episodeRequest, scheme)
-        val videoFiles = files.filter { TorBoxCloudRules.isVideo(it.name) }
-        val videos = videoFiles.ifEmpty { files }
+        // E5: samples/extras and non-video files never enter the episode pool.
+        val videos = files.filter {
+            TorBoxCloudRules.isVideo(it.name) && !isExtraName(it.name)
+        }
+        if (videos.isEmpty()) return null
         val ranked = videos.sortedWith(
-            compareBy<TorrentFile> { isExtraName(it.name) }
-                .thenByDescending { it.size }
+            compareByDescending<TorrentFile> { it.size }
                 .thenBy { it.id }
                 .thenBy { it.name }
         )
         val parsed = ranked.map { it to EpisodeMatch.declaredIn(it.name) }
 
-        // 1. Filename-declared exact match.
-        parsed.firstOrNull { (_, declared) -> declaresExact(declared, season, episode) }
+        // 1. Filename-declared exact match. E5: when one of the exact files is
+        // the caller's chosen fileIdx (e.g. 720p instead of the remux), honor it.
+        val exact = parsed.filter { (_, declared) -> declaresExact(declared, season, episode) }
+        exact.firstOrNull { (file, _) -> fileIdx != null && file.id == fileIdx }
+            ?.let { (file, declared) -> return PickResult(file, "match", declared) }
+        exact.firstOrNull()
             ?.let { (file, declared) -> return PickResult(file, "match", declared) }
 
         // 2. Multi-episode bundle or segment-equivalent match.
-        parsed.firstOrNull { (file, declared) ->
+        val equivalent = parsed.filter { (file, declared) ->
             isEquivalent(file, declared, season, episode, effective)
-        }?.let { (file, declared) -> return PickResult(file, "equivalent", declared) }
+        }
+        equivalent.firstOrNull { (file, _) -> fileIdx != null && file.id == fileIdx }
+            ?.let { (file, declared) -> return PickResult(file, "equivalent", declared) }
+        equivalent.firstOrNull()
+            ?.let { (file, declared) -> return PickResult(file, "equivalent", declared) }
 
         // Single video tolerance: unlabeled plays; same-season different fails.
         if (videos.size == 1) {
@@ -1496,7 +1615,7 @@ internal object TorBoxResolve {
         // 4. Add-on fileIdx, only when the filename does not contradict (F3).
         if (fileIdx != null) {
             val indexed = files.firstOrNull { it.id == fileIdx }
-            if (indexed != null && (TorBoxCloudRules.isVideo(indexed.name) || videoFiles.isEmpty())) {
+            if (indexed != null && videos.any { it.id == indexed.id }) {
                 val declared = EpisodeMatch.declaredIn(indexed.name)
                 if (!contradicts(indexed, declared, season, episode, effective)) {
                     return PickResult(indexed, "index", declared)
@@ -1514,24 +1633,30 @@ internal object TorBoxResolve {
         fileIdx: Int?,
         filename: String?
     ): PickResult? {
+        fun playable(file: TorrentFile): Boolean =
+            TorBoxCloudRules.isVideo(file.name) && !isExtraName(file.name)
+        // E5: fileIdx is verified as a FILE ID, never a list index, and a
+        // sample or non-video file id is never played as the movie.
         if (fileIdx != null) {
-            files.firstOrNull { it.id == fileIdx }?.let {
+            files.firstOrNull { it.id == fileIdx && playable(it) }?.let {
                 return PickResult(it, "movie", EpisodeMatch.declaredIn(it.name))
             }
         }
         if (!filename.isNullOrBlank()) {
             val wanted = filename.trim()
             val base = baseName(wanted)
-            files.firstOrNull { it.name.equals(wanted, ignoreCase = true) }?.let {
+            files.firstOrNull {
+                playable(it) && it.name.equals(wanted, ignoreCase = true)
+            }?.let {
                 return PickResult(it, "movie", EpisodeMatch.declaredIn(it.name))
             }
-            files.firstOrNull { baseName(it.name).equals(base, ignoreCase = true) }?.let {
+            files.firstOrNull {
+                playable(it) && baseName(it.name).equals(base, ignoreCase = true)
+            }?.let {
                 return PickResult(it, "movie", EpisodeMatch.declaredIn(it.name))
             }
         }
-        val picked = files.filter { TorBoxCloudRules.isVideo(it.name) }
-            .maxByOrNull { it.size }
-            ?: files.maxByOrNull { it.size }
+        val picked = files.filter(::playable).maxByOrNull { it.size }
         return picked?.let { PickResult(it, "movie", EpisodeMatch.declaredIn(it.name)) }
     }
 
@@ -1607,18 +1732,14 @@ internal object TorBoxResolve {
     private fun baseName(name: String): String =
         name.substringAfterLast('/').substringAfterLast('\\')
 
-    private fun isExtraName(name: String): Boolean {
-        val lower = baseName(name).lowercase()
-        return lower.contains("sample") ||
-            lower.contains("trailer") ||
-            lower.contains("extra") ||
-            lower.contains("featurette")
-    }
+    private fun isExtraName(name: String): Boolean =
+        TorBoxCloudRules.isSampleOrExtra(name)
 
     private fun playedLinkLine(pick: PickResult): String {
         val declared = EpisodeMatch.declaredLabel(pick.declared) ?: "none"
-        return "resolve · playing TorBox link (file ${pick.file.id} " +
-            "declared=$declared verdict=${pick.verdict})"
+        // H2: no file (or torrent) id reaches the trace.
+        return "resolve · playing TorBox link " +
+            "(declared=$declared verdict=${pick.verdict})"
     }
 
     private fun noteNoFileMatch(torrent: Torrent, request: TorBoxRequest, story: ResolveStory) {

@@ -76,7 +76,11 @@ class SettingsScreenMobileSearchContractTest {
         // not draw.
         assertTrue(
             "the mobile search call must pass mobile = true",
-            text.contains("SettingsSearchIndex.search(query, kidsAddonLock = kidsAddonLock, mobile = true, syncKeysAvailable = syncKeysAvailable)")
+            text.contains(
+                "SettingsSearchIndex.search(query, kidsAddonLock = kidsAddonLock, " +
+                    "kidsTorboxHidden = kidsTorboxHidden, mobile = true, " +
+                    "syncKeysAvailable = syncKeysAvailable)"
+            )
         )
         assertTrue(
             "the kids add-on lock still drops the Add-ons result",

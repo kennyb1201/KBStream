@@ -23,9 +23,11 @@ import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
@@ -247,6 +249,11 @@ class TraktRepository private constructor(private val context: Context?) {
          */
         private const val PUBLIC_LISTS_TTL_MS = 30 * 60 * 1000L
 
+        /** Bounded recovery after a refused refresh: pull + re-read window. */
+        internal const val TRAKT_REFRESH_RECOVERY_PULL_TIMEOUT_MS = 2_500L
+        internal const val TRAKT_REFRESH_RECOVERY_WAIT_MS = 600L
+        internal const val TRAKT_REFRESH_RECOVERY_ATTEMPTS = 5
+
         @Volatile
         private var instance: TraktRepository? = null
 
@@ -290,6 +297,10 @@ class TraktRepository private constructor(private val context: Context?) {
      * the new expiry and returns without a second exchange.
      */
     private val refreshMutex = Mutex()
+
+    /** True while a refused refresh is waiting for a sibling's pair. */
+    @Volatile
+    private var recoveringRefresh = false
 
     @Volatile
     private var cachedSnapshot: TraktWatchedSnapshot? = null
@@ -345,7 +356,12 @@ class TraktRepository private constructor(private val context: Context?) {
             addInterceptor(
                 TraktHeadersInterceptor(
                     onRefused = {
-                        runCatching { store.setNeedsReconnect(true) }
+                        // B2: do not latch while the bounded recovery window is
+                        // still running; refreshIfDueLocked latches only if it
+                        // fails, and a recovered pair clears the marker.
+                        if (!recoveringRefresh) {
+                            runCatching { store.setNeedsReconnect(true) }
+                        }
                     }
                 )
             )
@@ -385,6 +401,15 @@ class TraktRepository private constructor(private val context: Context?) {
     suspend fun requestDeviceCode(): TraktDeviceCodeResponse {
         require(TraktConfig.isConfigured) { "TRAKT_CLIENT_ID is missing" }
         check(guard.tryAcquire()) { "Trakt request budget exhausted" }
+        // A3: learn the account copy's generation before the new grant is
+        // minted, so a reconnect on a stale device cannot mint below it.
+        context?.applicationContext?.let { app ->
+            withTimeoutOrNull(TRAKT_REFRESH_RECOVERY_PULL_TIMEOUT_MS) {
+                runCatching {
+                    com.kennyb1201.kbstream.data.sync.SupabaseSync.pullPrefsNow(app)
+                }
+            }
+        }
         return api.requestDeviceCode(TraktDeviceCodeRequest(TraktConfig.clientId))
     }
 
@@ -413,7 +438,8 @@ class TraktRepository private constructor(private val context: Context?) {
         }
         val result = TraktPollExchange(
             fetch = { code -> fetchPoll(code) },
-            save = { token -> store.save(token) }
+            save = { token -> store.save(token) },
+            nextGeneration = { store.nextGeneration() }
         ).pollOnce(
             deviceCode = deviceCode,
             elapsedSeconds = elapsedSeconds,
@@ -529,9 +555,49 @@ class TraktRepository private constructor(private val context: Context?) {
         val body = response?.body()
         val access = body?.accessToken?.takeIf { it.isNotBlank() }
         if (body == null || access == null) {
-            // One recovery re-read before anything declares the grant dead
-            // (spec F6): the sibling's rotated pair can land DURING this call,
-            // and a refresh refused because of it says nothing about the grant.
+            val status = response?.code() ?: 0
+            val grantRefused = response != null &&
+                status !in 500..599 && status != 429
+            if (grantRefused) {
+                // B1: pull sync and wait a bounded window for a sibling's
+                // rotated pair before recording the refusal. Many racers lose
+                // here because the winner's publish is still in flight.
+                val recovered = recoverRotatedPairAfterRefusal(
+                    nowMs = nowMs,
+                    beforeGeneration = token.generation
+                )
+                if (recovered != null) {
+                    runCatching { store.setNeedsReconnect(false) }
+                    com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.record(
+                        context = context?.applicationContext,
+                        tracker = com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.TRAKT,
+                        generation = recovered.generation,
+                        adopted = true,
+                        outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.ADOPTED,
+                        generationBefore = token.generation,
+                        recovery = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.RECOVERY_ADOPTED
+                    )
+                    return true
+                }
+                // B2: latch only after recovery failed.
+                runCatching { store.setNeedsReconnect(true) }
+                val latest = store.read() ?: token
+                com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.record(
+                    context = context?.applicationContext,
+                    tracker = com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.TRAKT,
+                    generation = latest.generation,
+                    adopted = false,
+                    outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.REFUSED,
+                    generationBefore = token.generation,
+                    recovery = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.RECOVERY_REFUSED
+                )
+                // A refused device never publishes its dead pair (A2): the
+                // publish gate refuses it, and records the decline reason.
+                return false
+            }
+            // A transient failure (network, 5xx, 429) never latches. An
+            // immediate re-read still catches a sibling pair that landed
+            // during the call; otherwise the next pass retries.
             val recovered = store.read()
             val adopted = recovered != null &&
                 com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.shouldAdopt(
@@ -547,18 +613,14 @@ class TraktRepository private constructor(private val context: Context?) {
                 adopted = adopted,
                 outcome = if (adopted) {
                     com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.ADOPTED
-                } else if (response == null) {
-                    com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.TRANSIENT
                 } else {
-                    com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.REFUSED
-                }
+                    com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.TRANSIENT
+                },
+                generationBefore = token.generation
             )
             return adopted
         }
-        val generation = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.nextGeneration(
-            localGeneration = token.generation,
-            accountGeneration = 0L
-        )
+        val generation = store.nextGeneration()
         store.save(
             TraktToken(
                 accessToken = access,
@@ -576,7 +638,8 @@ class TraktRepository private constructor(private val context: Context?) {
             tracker = com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.TRAKT,
             generation = generation,
             adopted = false,
-            outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.REFRESHED
+            outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.REFRESHED,
+            generationBefore = token.generation
         )
         // A refresh ROTATES the single-use refresh token, so the account copy
         // is now stale: push the new pair or a sibling will be signed out as
@@ -597,6 +660,55 @@ class TraktRepository private constructor(private val context: Context?) {
     }
 
     /**
+     * B1: bounded recovery after a refused refresh. One recovery re-read was
+     * not enough when the winner's publish was still in flight.
+     *
+     * Pull the account copy once (bounded) and re-read for a sibling's newer
+     * generation up to [TRAKT_REFRESH_RECOVERY_ATTEMPTS] times, sleeping at most
+     * [TRAKT_REFRESH_RECOVERY_WAIT_MS] between reads. A recovered usable pair is
+     * returned; null means the refusal stands.
+     */
+    private suspend fun recoverRotatedPairAfterRefusal(
+        nowMs: Long,
+        beforeGeneration: Long
+    ): TraktToken? {
+        recoveringRefresh = true
+        try {
+            context?.applicationContext?.let { app ->
+                withTimeoutOrNull(TRAKT_REFRESH_RECOVERY_PULL_TIMEOUT_MS) {
+                    runCatching {
+                        com.kennyb1201.kbstream.data.sync.SupabaseSync
+                            .pullPrefsNow(app)
+                    }
+                }
+            }
+            var attempt = 0
+            while (attempt < TRAKT_REFRESH_RECOVERY_ATTEMPTS) {
+                val candidate = store.read()
+                if (candidate != null &&
+                    com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.shouldAdopt(
+                        before = beforeGeneration,
+                        after = candidate.generation,
+                        usable = !TraktDeviceFlowRules.refreshDue(
+                            candidate.expiresAtEpochMillis,
+                            nowMs
+                        )
+                    )
+                ) {
+                    return candidate
+                }
+                if (attempt < TRAKT_REFRESH_RECOVERY_ATTEMPTS - 1) {
+                    delay(TRAKT_REFRESH_RECOVERY_WAIT_MS)
+                }
+                attempt++
+            }
+            return null
+        } finally {
+            recoveringRefresh = false
+        }
+    }
+
+    /**
      * True when Trakt refused this profile's session and only a reconnect fixes
      * it (spec audit 2026-11-18, Onboarding M2).
      *
@@ -613,10 +725,14 @@ class TraktRepository private constructor(private val context: Context?) {
         // dropped (M2).
         if (needsReconnect()) return null
         val token = store.read() ?: return null
-        if (TraktDeviceFlowRules.refreshDue(token.expiresAtEpochMillis, nowMs)) {
-            refreshIfDue(nowMs)
-        }
-        return store.accessToken()
+        val due = TraktDeviceFlowRules.refreshDue(token.expiresAtEpochMillis, nowMs)
+        if (!due) return token.accessToken
+        // B3: when refresh was due and failed, answer null for this pass. Never
+        // hand out the expired token to earn a latching 401.
+        if (!refreshIfDue(nowMs)) return null
+        val refreshed = store.read() ?: return null
+        if (TraktDeviceFlowRules.refreshDue(refreshed.expiresAtEpochMillis, nowMs)) return null
+        return refreshed.accessToken
     }
 
     /** Reads the connected account's slug for the screen's account line. */
@@ -698,6 +814,26 @@ class TraktRepository private constructor(private val context: Context?) {
      */
     private fun publishAuthToSync() {
         val appContext = context ?: return
+        if (!com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder
+                .hasTraktAuthToPublish(appContext)
+        ) {
+            val authStore = store
+            val session = authStore.read()
+            val reason = when {
+                authStore.needsReconnect() -> "refused"
+                session == null && !authStore.isSignedOut() -> "empty"
+                session != null &&
+                    session.expiresAtEpochMillis in 1L..System.currentTimeMillis() -> "expired"
+                else -> "gate"
+            }
+            com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.recordPublishDeclined(
+                context = appContext,
+                tracker = com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.TRAKT,
+                generation = session?.generation ?: authStore.generation(),
+                reason = reason
+            )
+            return
+        }
         runCatching {
             com.kennyb1201.kbstream.data.sync.SupabaseSync.enqueuePrefs(
                 appContext,
@@ -705,6 +841,11 @@ class TraktRepository private constructor(private val context: Context?) {
                 com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder
                     .buildTraktAuth(appContext)
             )
+            com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace
+                .clearPublishDeclined(
+                    appContext,
+                    com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.TRAKT
+                )
         }
     }
 

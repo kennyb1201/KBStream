@@ -120,7 +120,7 @@ class TorBoxVerifyAndSyncContractTest {
                 "record - otherwise tapping away loses it: $setter",
             setter.contains(
                 "if (normalized != previous) { clearTorboxVerification(context) " +
-                    "clearTorboxAccountStatus(context) }"
+                    "clearTorboxAccountStatus(context)"
             )
         )
         assertTrue(

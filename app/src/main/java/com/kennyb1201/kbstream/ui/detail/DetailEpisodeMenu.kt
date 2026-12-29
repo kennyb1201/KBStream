@@ -123,6 +123,7 @@ internal fun DetailEpisodeMenuOverlay(
     id: String,
     type: String,
     displayName: String,
+    year: Int? = null,
     poster: String?,
     description: String?,
     backdropUrl: String?,
@@ -329,7 +330,8 @@ internal fun DetailEpisodeMenuOverlay(
                                 selected.runtimeMinutes
                                     ?.takeIf {
                                         it > 0
-                                    }
+                                    },
+                            year = year
                         ),
                         id,
                         type,
@@ -405,7 +407,8 @@ internal fun DetailEpisodeMenuOverlay(
                                     ?: selected.runtimeMinutes
                                         ?.takeIf {
                                             it > 0
-                                        }
+                                        },
+                            year = year
                         )
 
                     com.kennyb1201.kbstream.ui.components.ManualSourceSelection.request(

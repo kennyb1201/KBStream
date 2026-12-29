@@ -119,6 +119,10 @@ object AutoplayWalk {
         }
         while (true) {
             val candidate = pick(remaining) ?: return null
+            // E6: a fuzzy cloud match must confirm with its filename before it
+            // plays, so auto-play leaves it to the picker (the manual press that
+            // owns the confirm dialog). Exact cloud matches still auto-start.
+            if (TorBoxCloudPicker.needsConfirm(candidate)) return null
             // A cloud row carries a reference rather than a link (see
             // TorBoxCloudPicker), so it is prepared like a hash row: handing its
             // `kbstream-torbox-cloud:` address to the player would be a dead

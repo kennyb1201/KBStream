@@ -72,6 +72,14 @@ object DownloadGates {
         // have no file to enqueue.
         if (wrongEpisode || knownBad) return DownloadGate.Hidden
         if (stream.externalTargetUrl != null) return DownloadGate.Hidden
+        // E1: an add-on-supplied cloud scheme URL was never issued by this app,
+        // so it never downloads anything from the viewer's account.
+        if (TorBoxCloudPicker.isCloudRow(stream) &&
+            (!TorBoxCloudPicker.isIssuedRef(stream.url) ||
+                !TorBoxCloudPicker.isIssuedRow(stream))
+        ) {
+            return DownloadGate.Hidden
+        }
         if (stream.url.isNullOrBlank() && stream.infoHash.isNullOrBlank()) {
             return DownloadGate.Hidden
         }

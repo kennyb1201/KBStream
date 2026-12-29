@@ -28,6 +28,12 @@ data class TraktUiState(
      */
     val isLoadingCounts: Boolean = false,
     val isLoading: Boolean = false,
+    /**
+     * Explicit linking state (spec 2026-12-29, D1): true from the instant a
+     * connect/reconnect starts until approval, failure, cancel or disconnect.
+     * Linking outranks needsReconnect in the screens' branch order.
+     */
+    val isLinking: Boolean = false,
     /** True while the poll loop is waiting for approval. */
     val isPolling: Boolean = false,
     /** The 8-character code the viewer types at trakt.tv/activate. */

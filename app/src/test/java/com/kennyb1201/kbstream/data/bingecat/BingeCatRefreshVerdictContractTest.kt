@@ -305,4 +305,64 @@ class BingeCatRefreshVerdictContractTest {
             )
         )
     }
+
+    @Test
+    fun `a refused pair is not refreshed again until the window's claim is won`() {
+        // 2026-12-29: `listRowsNotReady=16 ... refresh=17` in a 200-second
+        // process. The claim only guarded the "token still fresh" exit, so an
+        // EXPIRED refused pair fell through and POSTed its spent refresh token
+        // on every call. BingeCat rotates on every refresh and invalidates the
+        // previous pair at once; replaying a spent token is the one request the
+        // client must never send.
+        val ensure = between(
+            repository,
+            "private suspend fun ensureFreshToken(",
+            "/**\n     * Persists a pair the server has just minted"
+        )
+        val preLock = ensure.indexOf("if (store.needsReconnect() && !retryRefused) return null")
+        val inLock = ensure.indexOf(
+            "if (store.needsReconnect() && !retryRefused) return@withLock null"
+        )
+        val post = ensure.indexOf("service.refreshToken(")
+        assertTrue("the pre-lock gate exists", preLock >= 0)
+        assertTrue("the in-lock gate exists (queued callers after a refusal)", inLock >= 0)
+        assertTrue("and both gates sit before the refresh POST", preLock < post && inLock < post)
+    }
+
+    @Test
+    fun `a repeated refusal keeps the first refusal's timestamp`() {
+        // `pair=refused(<1h)` was rewritten by every six-hour retry and 401, so
+        // a week-old refusal could not be told from a fresh one.
+        val mark = between(
+            source("com/kennyb1201/kbstream/data/bingecat/BingeCatTokenStore.kt"),
+            "fun markNeedsReconnect()",
+            "fun needsReconnect(): Boolean"
+        )
+        assertTrue(
+            "the same refused pair is recognised",
+            mark.contains("val already = prefs?.getBoolean(KEY_NEEDS_RECONNECT, false) == true &&")
+        )
+        assertTrue(
+            "and its original timestamp is reused",
+            mark.contains("if (already) {") &&
+                mark.contains("prefs?.getLong(KEY_REFUSED_AT, 0L)?.takeIf { it > 0L }")
+        )
+    }
+
+    @Test
+    fun `the sync auth line names BingeCat's refresh verdict`() {
+        assertTrue(
+            "the trace has a BingeCat slot",
+            source("com/kennyb1201/kbstream/data/sync/TrackerRefreshTrace.kt")
+                .contains("const val BINGECAT = \"bingecat\"")
+        )
+        assertTrue(
+            "and the repository records its refresh outcomes there",
+            repository.contains("TrackerRefreshTrace.BINGECAT") &&
+                repository.contains("TrackerRefreshRules.REFRESHED") &&
+                repository.contains("TrackerRefreshRules.REFUSED") &&
+                repository.contains("TrackerRefreshRules.TRANSIENT") &&
+                repository.contains("TrackerRefreshRules.ADOPTED")
+        )
+    }
 }

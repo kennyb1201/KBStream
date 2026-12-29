@@ -336,7 +336,8 @@ internal fun episodeStreamsTarget(
     season: Int,
     resume: WatchHistoryEntity?,
     totalEpisodesInSeason: Int?,
-    displayName: String
+    displayName: String,
+    year: Int? = null
 ): StreamsTarget {
     val epSuffix = episode.name?.let { " • $it" } ?: ""
     return StreamsTarget(
@@ -352,7 +353,8 @@ internal fun episodeStreamsTarget(
             ?.div(60_000L)
             ?.toInt()
             ?.takeIf { it > 0 }
-            ?: episode.runtimeMinutes?.takeIf { it > 0 }
+            ?: episode.runtimeMinutes?.takeIf { it > 0 },
+        year = year
     )
 }
 
@@ -8637,7 +8639,9 @@ fun DetailScreen(
                             season = season,
                             resume = resumeRow,
                             totalEpisodesInSeason = seasonEpisodeNumbersFor(season)?.size,
-                            displayName = displayName
+                            displayName = displayName,
+                            year = (tmdbDetail?.releaseDate ?: tmdbDetail?.firstAirDate)
+                                ?.take(4)?.toIntOrNull()
                         )
                         onNavigateStreams(
                             target,
@@ -9676,7 +9680,9 @@ fun DetailScreen(
                                                                     season = effectiveSeason ?: 1,
                                                                     resume = resumeRow,
                                                                     totalEpisodesInSeason = airedEpisodesInSeason,
-                                                                    displayName = displayName
+                                                                    displayName = displayName,
+                                                                    year = (tmdbDetail?.releaseDate ?: tmdbDetail?.firstAirDate)
+                                                                        ?.take(4)?.toIntOrNull()
                                                                 )
 
                                                             onNavigateStreams(
@@ -11763,6 +11769,8 @@ fun DetailScreen(
                         id = id,
                         type = type,
                         displayName = displayName,
+                        year = (tmdbDetail?.releaseDate ?: tmdbDetail?.firstAirDate)
+                            ?.take(4)?.toIntOrNull(),
                         poster = m.poster,
                         description = m.description,
                         backdropUrl = backdropUrl,

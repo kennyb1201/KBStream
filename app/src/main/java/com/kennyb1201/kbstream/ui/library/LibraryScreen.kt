@@ -9,7 +9,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,8 +22,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -142,7 +139,6 @@ import com.kennyb1201.kbstream.ui.components.rememberIdleLazyGridState
 import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
 import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
 import com.kennyb1201.kbstream.ui.components.PosterContextMenu
-import com.kennyb1201.kbstream.ui.history.HistoryNavigation
 import com.kennyb1201.kbstream.ui.components.rememberLongPressModifier
 import com.kennyb1201.kbstream.ui.components.GlobalPosterCard
 import com.kennyb1201.kbstream.ui.components.isSeriesType
@@ -489,7 +485,6 @@ internal fun LibraryFocusStrip(
 @Composable
 fun LibraryScreen(
     onItemClick: (mediaType: String, id: String) -> Unit,
-    onOpenHistory: (() -> Unit)? = null,
     viewModel: LibraryViewModel =
         hiltViewModel()
 ) {
@@ -499,7 +494,6 @@ fun LibraryScreen(
     if (!com.kennyb1201.kbstream.FormFactor.isTv) {
         LibraryScreenMobile(
             onItemClick = onItemClick,
-            onOpenHistory = onOpenHistory,
             viewModel = viewModel
         )
         return
@@ -530,9 +524,6 @@ fun LibraryScreen(
             override fun deleteLocalList(listId: Int) = viewModel.deleteLocalList(listId)
             override fun deleteRemoteList(list: LibraryList) = viewModel.deleteRemoteList(list)
             override fun refresh() = viewModel.refresh()
-            override fun openHistory() {
-                onOpenHistory?.invoke()
-            }
         }
     }
     LibraryScreenContent(
@@ -540,100 +531,6 @@ fun LibraryScreen(
         hiddenTitleKeys = hiddenTitleKeys,
         actions = actions
     )
-}
-
-/**
- * Batch H4: the Watched/History shelf. Lists completed + in-progress history
- * titles in one horizontal rail, with a History door that restores D-pad focus
- * when the History screen returns.
- */
-@Composable
-private fun LibraryHistoryShelf(
-    items: List<LibraryItem>,
-    watchedKeys: Set<String>,
-    partiallyWatchedKeys: Set<String>,
-    openHistory: () -> Unit,
-    onItemClick: (String, String) -> Unit
-) {
-    val historyDoorFocus = remember { FocusRequester() }
-    LaunchedEffect(HistoryNavigation.pendingReturnFocus) {
-        if (HistoryNavigation.pendingReturnFocus == "library") {
-            runCatching { historyDoorFocus.requestFocus() }
-            HistoryNavigation.pendingReturnFocus = null
-        }
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 8.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = stringResource(R.string.history_shelf_title),
-                style = MaterialTheme.typography.titleSmall,
-                color = KBTextHi,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = stringResource(R.string.history_open),
-                style = MaterialTheme.typography.labelMedium,
-                color = KBAccentText,
-                modifier = Modifier
-                    .focusRequester(historyDoorFocus)
-                    .clickable(onClick = openHistory)
-                    .padding(vertical = 4.dp, horizontal = 6.dp)
-            )
-        }
-        if (items.isEmpty()) {
-            Text(
-                text = stringResource(R.string.history_shelf_empty),
-                style = MaterialTheme.typography.labelSmall,
-                color = KBTextLo,
-                modifier = Modifier.padding(vertical = 4.dp)
-            )
-        } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items.forEach { item ->
-                    val id = item.navigationId ?: return@forEach
-                    val isWatched = item.watchedKeyCandidates().any { it in watchedKeys }
-                    val isPartial = item.watchedKeyCandidates().any { it in partiallyWatchedKeys }
-                    Column(
-                        modifier = Modifier
-                            .width(104.dp)
-                            .clickable { onItemClick(item.mediaType, id) }
-                            .padding(2.dp)
-                    ) {
-                        Text(
-                            text = item.title,
-                            color = KBTextHi,
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = when {
-                                isWatched -> "✓"
-                                isPartial -> "▶"
-                                else -> ""
-                            },
-                            color = KBTextLo,
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
-                }
-            }
-        }
-    }
 }
 
 /**
@@ -656,7 +553,6 @@ internal interface LibraryHostActions {
     fun deleteLocalList(listId: Int) {}
     fun deleteRemoteList(list: LibraryList) {}
     fun refresh() {}
-    fun openHistory() {}
 }
 
 /**
@@ -731,9 +627,7 @@ internal fun LibraryScreenContent(
                 watchlistItems =
                     stateRaw.watchlistItems.filterNot(::hiddenItem),
                 selectedListItems =
-                    stateRaw.selectedListItems.filterNot(::hiddenItem),
-                historyShelfItems =
-                    stateRaw.historyShelfItems.filterNot(::hiddenItem)
+                    stateRaw.selectedListItems.filterNot(::hiddenItem)
             )
             filtered.copy(
                 lists = libraryListsWithCounts(
@@ -1122,14 +1016,6 @@ internal fun LibraryScreenContent(
             )
             Spacer(modifier = Modifier.height(8.dp))
         }
-
-        LibraryHistoryShelf(
-            items = state.historyShelfItems,
-            watchedKeys = state.watchedKeys,
-            partiallyWatchedKeys = state.partiallyWatchedKeys,
-            openHistory = actions::openHistory,
-            onItemClick = onItemClick
-        )
 
         Spacer(modifier = Modifier.height(12.dp))
 

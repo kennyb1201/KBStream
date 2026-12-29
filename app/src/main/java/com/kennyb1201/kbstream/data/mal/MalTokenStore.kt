@@ -46,6 +46,7 @@ internal class MalTokenStore(
 
         /** The pair's ordering across devices (spec 2026-12-11, F6). */
         const val KEY_GENERATION = "generation"
+        const val KEY_ACCOUNT_GENERATION = "account_generation"
         const val KEY_SIGNED_OUT = "signed_out"
         const val KEY_NEEDS_RECONNECT = "needs_reconnect"
 
@@ -93,11 +94,13 @@ internal class MalTokenStore(
         get() = open()
 
     fun save(token: MalToken) {
+        val accountGeneration = maxOf(accountGeneration(), token.generation)
         prefs?.edit()
             ?.putString(KEY_ACCESS_TOKEN, token.accessToken)
             ?.putString(KEY_REFRESH_TOKEN, token.refreshToken)
             ?.putLong(KEY_EXPIRES_AT, token.expiresAtMs)
             ?.putLong(KEY_GENERATION, token.generation)
+            ?.putLong(KEY_ACCOUNT_GENERATION, accountGeneration)
             // A fresh session retires both markers: it is neither a deliberate
             // disconnect nor a dead grant any more.
             ?.putBoolean(KEY_SIGNED_OUT, false)
@@ -144,6 +147,22 @@ internal class MalTokenStore(
     }
 
     fun hasSession(): Boolean = accessToken() != null
+
+    fun generation(): Long = prefs?.getLong(KEY_GENERATION, 0L) ?: 0L
+
+    fun accountGeneration(): Long =
+        prefs?.getLong(KEY_ACCOUNT_GENERATION, 0L) ?: 0L
+
+    fun recordAccountGeneration(generation: Long) {
+        if (generation <= accountGeneration()) return
+        prefs?.edit()?.putLong(KEY_ACCOUNT_GENERATION, generation)?.apply()
+    }
+
+    fun nextGeneration(): Long =
+        com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.nextGeneration(
+            localGeneration = generation(),
+            accountGeneration = accountGeneration()
+        )
 
     /** The cached display name of the connected account, if it was ever read. */
     fun viewerName(): String? =

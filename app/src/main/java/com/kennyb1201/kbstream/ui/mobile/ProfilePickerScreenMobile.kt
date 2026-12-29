@@ -96,8 +96,7 @@ import com.kennyb1201.kbstream.ui.theme.MobileTheme
 @Composable
 fun ProfilePickerScreenMobile(
     onSelect: () -> Unit,
-    onManage: () -> Unit,
-    onOpenHistory: (() -> Unit)? = null
+    onManage: () -> Unit
 ) {
     val context = LocalContext.current
     val kbResources = androidx.compose.ui.platform.LocalResources.current
@@ -304,18 +303,6 @@ fun ProfilePickerScreenMobile(
                             }
                         }
                     )
-                }
-                if (onOpenHistory != null) {
-                    item(key = "history") {
-                        ProfileAvatarTileMobile(
-                            name = stringResource(R.string.settings_section_history),
-                            avatarIndex = -1,
-                            customAvatarUrl = null,
-                            selected = false,
-                            description = stringResource(R.string.settings_section_history),
-                            onClick = { onOpenHistory?.invoke() }
-                        )
-                    }
                 }
             }
         }

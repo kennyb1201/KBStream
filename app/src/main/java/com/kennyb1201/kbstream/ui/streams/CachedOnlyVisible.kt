@@ -18,9 +18,10 @@ internal object CachedOnlyVisible {
     fun keptIndices(
         streams: List<Stream>,
         cachedHashes: Set<String>,
-        filesByHash: Map<String, List<TorBoxCachedFile>> = emptyMap()
+        filesByHash: Map<String, List<TorBoxCachedFile>> = emptyMap(),
+        unjudgedHashes: Set<String> = emptySet()
     ): List<Int> = streams.indices.filter {
-        TorBoxCachedOnly.keeps(streams[it], cachedHashes, filesByHash)
+        TorBoxCachedOnly.keeps(streams[it], cachedHashes, filesByHash, unjudgedHashes)
     }
 
     fun <T> alongside(values: List<T>, streamCount: Int, kept: List<Int>): List<T> =
@@ -29,10 +30,13 @@ internal object CachedOnlyVisible {
     fun groups(
         groups: List<StreamAddonGroup>,
         cachedHashes: Set<String>,
-        filesByHash: Map<String, List<TorBoxCachedFile>> = emptyMap()
+        filesByHash: Map<String, List<TorBoxCachedFile>> = emptyMap(),
+        unjudgedHashes: Set<String> = emptySet()
     ): List<StreamAddonGroup> =
         groups.mapNotNull { group ->
-            val kept = TorBoxCachedOnly.rows(group.streams, cachedHashes, filesByHash)
+            val kept = group.streams.filter {
+                TorBoxCachedOnly.keeps(it, cachedHashes, filesByHash, unjudgedHashes)
+            }
             if (kept.isEmpty()) null else group.copy(streams = kept)
         }
 

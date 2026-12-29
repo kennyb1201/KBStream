@@ -240,6 +240,7 @@ import com.kennyb1201.kbstream.ui.player.putPlayerPayloads
 import com.kennyb1201.kbstream.ui.player.sourceAddonsJson
 import com.kennyb1201.kbstream.ui.player.toPlayer
 import com.kennyb1201.kbstream.ui.streams.StreamsScreen
+import com.kennyb1201.kbstream.ui.streams.TorBoxCloudConfirmDialog
 import com.kennyb1201.kbstream.ui.streams.StreamsViewModel
 import com.kennyb1201.kbstream.ui.decade.DecadeScreen
 import com.kennyb1201.kbstream.ui.studio.StudioScreen
@@ -787,6 +788,11 @@ internal fun detailPrephaseCover(
 // autoselect is on: the current screen stays visible (with a brief "Finding
 // sources" overlay) and playback starts straight from the player. The streams
 // picker is only reached as a fallback when nothing playable resolves.
+private data class CloudTapPending(
+    val fileName: String,
+    val run: () -> Unit
+)
+
 private data class PendingPlay(
     val target: StreamsTarget,
     val parentId: String,
@@ -4228,6 +4234,8 @@ fun AppRoot(
     // user into a profile. Canceling an in-flight auto-play keeps priority
     // over the prompt.
     var confirmExit by remember { mutableStateOf(false) }
+    // E6: fuzzy cloud file tap waits for filename confirmation before playing.
+    var cloudTapConfirm by remember { mutableStateOf<CloudTapPending?>(null) }
     // Only the ENTRY picker (no returnTo) treats Back as exit; a picker opened
     // from inside the app belongs to its returnTo screen.
     // `screen` is a delegated property, so it cannot be smart-cast: read the
@@ -4319,6 +4327,17 @@ fun AppRoot(
         if (screen !is Screen.Settings) {
             UpdateAvailablePopup(isPlaying = screen is Screen.Player)
         }
+    }
+
+    cloudTapConfirm?.let { pending ->
+        TorBoxCloudConfirmDialog(
+            fileName = pending.fileName,
+            onDismiss = { cloudTapConfirm = null },
+            onConfirm = {
+                cloudTapConfirm = null
+                pending.run()
+            }
+        )
     }
 
     // The exit prompt sits before the onboarding early-return so Back is also
@@ -4717,10 +4736,6 @@ fun AppRoot(
                     screen = Screen.ProfileEdit(
                         returnTo = current.returnTo ?: Screen.ProfilePicker()
                     )
-                },
-                onOpenHistory = {
-                    com.kennyb1201.kbstream.ui.history.HistoryNavigation.pendingReturnFocus = "profile"
-                    screen = Screen.History(returnTo = current)
                 }
             )
         }
@@ -5068,7 +5083,8 @@ fun AppRoot(
                                 displayName = title,
                                 season = season,
                                 episode = episode,
-                                resumePositionMs = 0L
+                                resumePositionMs = 0L,
+                                year = file.year
                             )
 
                         type == "series" -> null
@@ -5080,7 +5096,8 @@ fun AppRoot(
                             displayName = title,
                             season = null,
                             episode = null,
-                            resumePositionMs = 0L
+                            resumePositionMs = 0L,
+                            year = file.year
                         )
                     }
                     if (playTarget == null) {
@@ -5090,43 +5107,53 @@ fun AppRoot(
                             returnTo = Screen.Settings
                         )
                     } else {
-                        // A pending "Play Manually" is consumed so it cannot
-                        // leak into a later Play, but it does NOT divert this
-                        // tap: the tap is itself a manual choice - of one
-                        // specific file - and a newer, more specific one.
-                        // consume() deliberately leaves the picked key in
-                        // place, so a fall through to the picker still finds
-                        // it and suppresses that picker's own auto-select,
-                        // which is exactly where the manual intent can still
-                        // be honoured.
-                        ManualSourceSelection.consume()
-                        val parentType =
-                            if (playTarget.contentType == "series") "series" else "movie"
-                        if (AppPreferences.getAutoSelectStream(context)) {
-                            // Fresh user-initiated play: the binge watchdog's
-                            // consecutive-autoplay count restarts here, as it
-                            // does for a Play press.
-                            AppPreferences.resetConsecutiveAutoplays(context)
-                            pendingAutoPlay = PendingPlay(
-                                target = playTarget,
-                                parentId = id,
-                                parentType = parentType,
-                                itemPoster = null,
-                                backdropUrl = null,
-                                clearLogoUrl = null,
-                                overview = null,
-                                cast = emptyList(),
-                                returnTo = Screen.Settings,
-                                cloudMatch = file
-                            )
+                        val beginPlay: () -> Unit = {
+                            // A pending "Play Manually" is consumed so it cannot
+                            // leak into a later Play, but it does NOT divert this
+                            // tap: the tap is itself a manual choice - of one
+                            // specific file - and a newer, more specific one.
+                            // consume() deliberately leaves the picked key in
+                            // place, so a fall through to the picker still finds
+                            // it and suppresses that picker's own auto-select,
+                            // which is exactly where the manual intent can still
+                            // be honoured.
+                            ManualSourceSelection.consume()
+                            val parentType =
+                                if (playTarget.contentType == "series") "series" else "movie"
+                            if (AppPreferences.getAutoSelectStream(context)) {
+                                // Fresh user-initiated play: the binge watchdog's
+                                // consecutive-autoplay count restarts here, as it
+                                // does for a Play press.
+                                AppPreferences.resetConsecutiveAutoplays(context)
+                                pendingAutoPlay = PendingPlay(
+                                    target = playTarget,
+                                    parentId = id,
+                                    parentType = parentType,
+                                    itemPoster = null,
+                                    backdropUrl = null,
+                                    clearLogoUrl = null,
+                                    overview = null,
+                                    cast = emptyList(),
+                                    returnTo = Screen.Settings,
+                                    cloudMatch = file
+                                )
+                            } else {
+                                screen = Screen.Streams(
+                                    target = playTarget,
+                                    parentId = id,
+                                    parentType = parentType,
+                                    itemPoster = null,
+                                    returnTo = Screen.Settings
+                                )
+                            }
+                        }
+                        // E6: confirm a title-only/low-confidence cloud match
+                        // with the matched filename; cancel writes and plays
+                        // nothing. Exact identity matches play direct.
+                        if (TorBoxCloudPicker.needsConfirm(file)) {
+                            cloudTapConfirm = CloudTapPending(file.fileName, beginPlay)
                         } else {
-                            screen = Screen.Streams(
-                                target = playTarget,
-                                parentId = id,
-                                parentType = parentType,
-                                itemPoster = null,
-                                returnTo = Screen.Settings
-                            )
+                            beginPlay()
                         }
                     }
                 }
@@ -5449,10 +5476,6 @@ fun AppRoot(
                         id,
                         returnTo = Screen.Library
                     )
-                },
-                onOpenHistory = {
-                    com.kennyb1201.kbstream.ui.history.HistoryNavigation.pendingReturnFocus = "library"
-                    screen = Screen.History(returnTo = Screen.Library)
                 }
             )
         }

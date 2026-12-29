@@ -89,13 +89,26 @@ class TrackerAuthSyncRulesTest {
     }
 
     @Test
-    fun `two expired kitsu sessions still replace each other`() {
+    fun `a same-generation kitsu echo keeps the local session`() {
+        assertFalse(
+            kitsuAdopt(
+                incomingAccess = "remote",
+                incomingExpiresAt = NOW + DAY,
+                localAccess = "local",
+                localExpiresAt = NOW - WEEK,
+                incomingGeneration = 2L,
+                localGeneration = 2L
+            )
+        )
         assertTrue(
+            "a newer generation is the sibling rotation",
             kitsuAdopt(
                 incomingAccess = "remote",
                 incomingExpiresAt = NOW - DAY,
                 localAccess = "local",
-                localExpiresAt = NOW - WEEK
+                localExpiresAt = NOW - WEEK,
+                incomingGeneration = 3L,
+                localGeneration = 2L
             )
         )
     }
@@ -195,12 +208,14 @@ class TrackerAuthSyncRulesTest {
             )
         )
         assertTrue(
-            "a live session replaces an expired one, which is how a reconnect lands",
+            "a newer-generation session replaces an expired one, which is how a reconnect lands",
             malAdopt(
                 incomingAccess = "reconnected",
                 incomingExpiresAt = NOW + WEEK,
                 localAccess = "dead",
-                localExpiresAt = NOW - DAY
+                localExpiresAt = NOW - DAY,
+                incomingGeneration = 1L,
+                localGeneration = 0L
             )
         )
     }
@@ -261,7 +276,9 @@ class TrackerAuthSyncRulesTest {
         incomingAccountId: String? = "111",
         localAccess: String? = null,
         localExpiresAt: Long = 0L,
-        localAccountId: String? = null
+        localAccountId: String? = null,
+        incomingGeneration: Long = 0L,
+        localGeneration: Long = 0L
     ): Boolean = KitsuAuthRules.shouldAdopt(
         incomingAccess = incomingAccess,
         incomingExpiresAt = incomingExpiresAt,
@@ -269,20 +286,26 @@ class TrackerAuthSyncRulesTest {
         localAccess = localAccess,
         localExpiresAt = localExpiresAt,
         localAccountId = localAccountId,
-        nowMs = NOW
+        nowMs = NOW,
+        incomingGeneration = incomingGeneration,
+        localGeneration = localGeneration
     )
 
     private fun malAdopt(
         incomingAccess: String?,
         incomingExpiresAt: Long,
         localAccess: String? = null,
-        localExpiresAt: Long = 0L
+        localExpiresAt: Long = 0L,
+        incomingGeneration: Long = 0L,
+        localGeneration: Long = 0L
     ): Boolean = MalAuthRules.shouldAdopt(
         incomingAccess = incomingAccess,
         incomingExpiresAt = incomingExpiresAt,
         localAccess = localAccess,
         localExpiresAt = localExpiresAt,
-        nowMs = NOW
+        nowMs = NOW,
+        incomingGeneration = incomingGeneration,
+        localGeneration = localGeneration
     )
 
     private fun anilistAdopt(

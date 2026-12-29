@@ -197,10 +197,22 @@ internal class BingeCatTokenStore(
         // [KEY_REFUSED_ACCESS]). The value comes through [read], because the
         // refused pair is whichever one was actually sent.
         val refused = read()?.accessToken ?: readLocal()?.accessToken
+        // 2026-12-29: a repeated refusal of the SAME pair (the six-hour retry,
+        // the 401 path) keeps the FIRST timestamp. Overwriting it made a
+        // week-old refusal read `pair=refused(<1h)` after every retry, which is
+        // the one fact the age exists to tell apart.
+        val already = prefs?.getBoolean(KEY_NEEDS_RECONNECT, false) == true &&
+            prefs?.getString(KEY_REFUSED_ACCESS, null) == refused
+        val since = if (already) {
+            prefs?.getLong(KEY_REFUSED_AT, 0L)?.takeIf { it > 0L }
+                ?: System.currentTimeMillis()
+        } else {
+            System.currentTimeMillis()
+        }
         prefs?.edit()
             ?.putBoolean(KEY_NEEDS_RECONNECT, true)
             ?.putString(KEY_REFUSED_ACCESS, refused)
-            ?.putLong(KEY_REFUSED_AT, System.currentTimeMillis())
+            ?.putLong(KEY_REFUSED_AT, since)
             ?.apply()
     }
 

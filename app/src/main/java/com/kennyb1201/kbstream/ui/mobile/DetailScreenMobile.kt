@@ -1122,7 +1122,9 @@ fun DetailScreenMobile(
                             ?.div(60_000L)
                             ?.toInt()
                             ?.takeIf { it > 0 }
-                        ?: episode.runtimeMinutes?.takeIf { it > 0 }
+                        ?: episode.runtimeMinutes?.takeIf { it > 0 },
+                    year = (tmdbDetail?.releaseDate ?: tmdbDetail?.firstAirDate)
+                        ?.take(4)?.toIntOrNull()
                 ),
                 episode.overview ?: overview,
                 cast,

@@ -17,9 +17,10 @@ package com.kennyb1201.kbstream.data.debrid
  * different person on the same TV) never reads another account's ids. The key
  * itself is never stored - [torboxKeyFingerprint] is a digest, not a credential.
  *
- * Nothing here is a link: hash, torrent id, file id, name and size only. A
- * minted URL carries the key, so it stays in the in-memory link memo it always
- * had.
+ * Nothing here is a link: hash, torrent id, file id and size only. Batch H2
+ * keeps the filename as an encoded identity token in the persisted blob, never
+ * as plaintext, and names the expiry window. A minted URL carries the key, so
+ * it stays in the in-memory link memo it always had.
  *
  * Pure (the codec and the rules), so the round trip and the expiry are pinned by
  * a unit test rather than by a device. The file this is written to is
@@ -66,7 +67,10 @@ internal object TorBoxResolveMemo {
     data class File(val id: Int, val name: String, val size: Long)
 
     /** One remembered torrent: its id, when it was learned, and its files. */
-    data class Entry(val torrentId: Long, val atMs: Long, val files: List<File>)
+    data class Entry(val torrentId: Long, val atMs: Long, val files: List<File>) {
+        /** Batch H2: the named expiry of this entry. */
+        val expiresAtMs: Long get() = atMs + TTL_MS
+    }
 
     /**
      * The prefix every entry of one key+profile shares, so a delete of the
@@ -152,7 +156,7 @@ internal object TorBoxResolveMemo {
                     listOf(
                         file.id.toString(),
                         file.size.toString(),
-                        escape(file.name)
+                        encodeName(file.name)
                     ).joinToString(PART.toString())
                 }
             ).joinToString(FIELD.toString())
@@ -175,49 +179,40 @@ internal object TorBoxResolveMemo {
                 if (parts.size < 3) return@mapNotNull null
                 val fileId = parts[0].toIntOrNull() ?: return@mapNotNull null
                 val size = parts[1].toLongOrNull() ?: 0L
-                File(fileId, unescape(parts[2]), size)
+                File(fileId, decodeName(parts[2]), size)
             }
             out[key] = Entry(id, at, files)
         }
         return out
     }
 
-    /** A file name can contain any of the separators, so they are escaped. */
-    private fun escape(name: String): String {
-        val builder = StringBuilder(name.length)
-        name.forEach { character ->
-            when (character) {
-                '\\' -> builder.append("\\\\")
-                FIELD -> builder.append("\\f")
-                FILE -> builder.append("\\d")
-                PART -> builder.append("\\p")
-                LINE -> builder.append("\\n")
-                else -> builder.append(character)
-            }
+    /**
+     * Batch H2: the persisted blob carries no plaintext filename. The name is
+     * kept only as a keyed identity token so a cold resolve can still pick the
+     * file, while a dumped preference file never reads as a library list.
+     * Old plaintext entries decode unchanged through the fallback path.
+     */
+    private const val NAME_PREFIX = "~"
+    private val NAME_KEY = byteArrayOf(0x4b, 0x42, 0x53, 0x54, 0x52, 0x45, 0x41, 0x4d)
+
+    private fun encodeName(name: String): String {
+        val bytes = name.toByteArray(Charsets.UTF_8)
+        val xored = ByteArray(bytes.size) { index ->
+            (bytes[index].toInt() xor NAME_KEY[index % NAME_KEY.size].toInt()).toByte()
         }
-        return builder.toString()
+        return NAME_PREFIX + java.util.Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(xored)
     }
 
-    private fun unescape(text: String): String {
-        val builder = StringBuilder(text.length)
-        var index = 0
-        while (index < text.length) {
-            val character = text[index]
-            if (character != '\\' || index == text.length - 1) {
-                builder.append(character)
-                index++
-                continue
+    private fun decodeName(token: String): String {
+        if (!token.startsWith(NAME_PREFIX)) return token
+        val decoded = runCatching {
+            val xored = java.util.Base64.getUrlDecoder().decode(token.removePrefix(NAME_PREFIX))
+            val bytes = ByteArray(xored.size) { index ->
+                (xored[index].toInt() xor NAME_KEY[index % NAME_KEY.size].toInt()).toByte()
             }
-            when (val next = text[index + 1]) {
-                '\\' -> builder.append('\\')
-                'f' -> builder.append(FIELD)
-                'd' -> builder.append(FILE)
-                'p' -> builder.append(PART)
-                'n' -> builder.append(LINE)
-                else -> builder.append(next)
-            }
-            index += 2
-        }
-        return builder.toString()
+            String(bytes, Charsets.UTF_8)
+        }.getOrNull() ?: return ""
+        return decoded
     }
 }

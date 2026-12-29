@@ -104,15 +104,73 @@ class TraktAuthRulesTest {
     }
 
     @Test
-    fun `two expired sessions still replace each other`() {
-        assertTrue(
-            "an expired local has nothing to lose, and the incoming one may " +
-                "carry a usable refresh token",
+    fun `a same-generation different pair keeps the local session`() {
+        assertFalse(
+            "A1: equal generation with a different pair is a stale echo or a " +
+                "loser's copy, not a newer rotation",
             adopt(
                 incomingAccess = "remote",
-                incomingExpiresAt = NOW - DAY,
+                incomingExpiresAt = NOW + DAY,
                 localAccess = "local",
-                localExpiresAt = NOW - WEEK
+                localExpiresAt = NOW + WEEK,
+                incomingGeneration = 2L,
+                localGeneration = 2L
+            )
+        )
+    }
+
+    @Test
+    fun `a newer generation is adopted and an older generation is refused`() {
+        assertTrue(
+            "the sibling's rotated pair wins on generation even when it is expired",
+            adopt(
+                incomingAccess = "rotated",
+                incomingExpiresAt = NOW - MINUTE,
+                localAccess = "local",
+                localExpiresAt = NOW + WEEK,
+                incomingGeneration = 3L,
+                localGeneration = 2L
+            )
+        )
+        assertFalse(
+            "an old echo never replaces a newer local pair",
+            adopt(
+                incomingAccess = "older",
+                incomingExpiresAt = NOW + DAY,
+                localAccess = "local",
+                localExpiresAt = NOW + WEEK,
+                incomingGeneration = 1L,
+                localGeneration = 2L
+            )
+        )
+    }
+
+    @Test
+    fun `a refused or expired pair never publishes but a tombstone does`() {
+        assertFalse(
+            TraktAuthRules.shouldPublish(
+                "tok",
+                signedOut = false,
+                needsReconnect = true,
+                expiresAtEpochMillis = NOW + DAY,
+                nowMs = NOW
+            )
+        )
+        assertFalse(
+            TraktAuthRules.shouldPublish(
+                "tok",
+                signedOut = false,
+                expiresAtEpochMillis = NOW - MINUTE,
+                nowMs = NOW
+            )
+        )
+        assertTrue(
+            TraktAuthRules.shouldPublish(
+                null,
+                signedOut = true,
+                needsReconnect = true,
+                expiresAtEpochMillis = 0L,
+                nowMs = NOW
             )
         )
     }
@@ -129,7 +187,9 @@ class TraktAuthRulesTest {
         incomingAccountSlug: String? = "me",
         localAccess: String? = null,
         localExpiresAt: Long = 0L,
-        localAccountSlug: String? = null
+        localAccountSlug: String? = null,
+        incomingGeneration: Long = 0L,
+        localGeneration: Long = 0L
     ): Boolean = TraktAuthRules.shouldAdopt(
         incomingAccess = incomingAccess,
         incomingExpiresAt = incomingExpiresAt,
@@ -137,7 +197,9 @@ class TraktAuthRulesTest {
         localAccess = localAccess,
         localExpiresAt = localExpiresAt,
         localAccountSlug = localAccountSlug,
-        nowMs = NOW
+        nowMs = NOW,
+        incomingGeneration = incomingGeneration,
+        localGeneration = localGeneration
     )
 
     private companion object {

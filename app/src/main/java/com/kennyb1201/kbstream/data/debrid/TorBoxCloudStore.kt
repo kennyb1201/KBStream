@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.data.debrid
 
 import android.content.Context
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import java.time.Instant
 import java.time.ZoneId
@@ -520,25 +521,53 @@ internal fun torboxSyncStatusLine(
     // keep one meaning.
     pendingReview: Int = round?.candidates ?: 0
 ): String {
-    if (round == null) return "Not run yet on this device"
+    if (round == null) {
+        return TorBoxCopy.text(
+            R.string.torbox_sync_never,
+            "Not run yet on this device"
+        )
+    }
     val at = DateTimeFormatter.ofPattern("HH:mm")
         .format(Instant.ofEpochMilli(round.atMillis).atZone(zone))
     var base = when (round.outcome) {
         // A gate exit is still a round: it says why nothing happened, which is
         // more than the silent return it replaced.
-        TorBoxLibrarySync.Outcome.NO_KEY -> "Last sync $at — no TorBox key set"
-        TorBoxLibrarySync.Outcome.DISABLED -> "Last sync $at — sync is off"
+        TorBoxLibrarySync.Outcome.NO_KEY -> TorBoxCopy.text(
+            R.string.torbox_sync_no_key,
+            "Last sync $at — no TorBox key set",
+            at
+        )
+        TorBoxLibrarySync.Outcome.DISABLED -> TorBoxCopy.text(
+            R.string.torbox_sync_disabled,
+            "Last sync $at — sync is off",
+            at
+        )
         // A round that ran with nobody signed in at the profile level wrote
         // nothing on purpose; saying so is the difference between "it ran and
         // added nothing" and "it never got a profile to add to".
-        TorBoxLibrarySync.Outcome.DEFERRED ->
-            "Last sync $at — no profile active, adds deferred"
-        TorBoxLibrarySync.Outcome.CLOUD_EMPTY -> "Last sync $at — cloud is empty"
-        TorBoxLibrarySync.Outcome.FAILED ->
-            "Last sync $at — failed" + (round.failure?.let { " ($it)" } ?: "")
-        TorBoxLibrarySync.Outcome.ABORTED ->
+        TorBoxLibrarySync.Outcome.DEFERRED -> TorBoxCopy.text(
+            R.string.torbox_sync_deferred,
+            "Last sync $at — no profile active, adds deferred",
+            at
+        )
+        TorBoxLibrarySync.Outcome.CLOUD_EMPTY -> TorBoxCopy.text(
+            R.string.torbox_sync_cloud_empty,
+            "Last sync $at — cloud is empty",
+            at
+        )
+        TorBoxLibrarySync.Outcome.FAILED -> TorBoxCopy.text(
+            R.string.torbox_sync_failed,
+            "Last sync $at — failed" + (round.failure?.let { " ($it)" } ?: ""),
+            at,
+            round.failure?.let { " ($it)" } ?: ""
+        )
+        TorBoxLibrarySync.Outcome.ABORTED -> TorBoxCopy.text(
+            R.string.torbox_sync_aborted,
             "Last sync $at — stopped before finishing" +
-                (round.failure?.let { " ($it)" } ?: "")
+                (round.failure?.let { " ($it)" } ?: ""),
+            at,
+            round.failure?.let { " ($it)" } ?: ""
+        )
         TorBoxLibrarySync.Outcome.COMPLETED ->
             // Adds are the news whenever there are any - that is the round the
             // viewer was waiting for. With nothing added, the skips are what has
@@ -547,12 +576,29 @@ internal fun torboxSyncStatusLine(
             // nothing (every name unparseable, or every search failed) says so
             // rather than reporting "0 added" as if it had searched.
             if (round.added > 0) {
-                "Last sync $at — ${round.scanned} in cloud, ${round.added} added"
+                TorBoxCopy.text(
+                    R.string.torbox_sync_added,
+                    "Last sync $at — ${round.scanned} in cloud, ${round.added} added",
+                    at,
+                    round.scanned,
+                    round.added
+                )
             } else if (round.handledSkips > 0) {
-                "Last sync $at — ${round.scanned} in cloud, " +
-                    "${round.handledSkips} already handled"
+                TorBoxCopy.text(
+                    R.string.torbox_sync_handled,
+                    "Last sync $at — ${round.scanned} in cloud, " +
+                        "${round.handledSkips} already handled",
+                    at,
+                    round.scanned,
+                    round.handledSkips
+                )
             } else {
-                "Last sync $at — ${round.scanned} in cloud, nothing added"
+                TorBoxCopy.text(
+                    R.string.torbox_sync_nothing_added,
+                    "Last sync $at — ${round.scanned} in cloud, nothing added",
+                    at,
+                    round.scanned
+                )
             }
     }
     // The cleanup's own outcome, when it had one. Appended rather than folded
@@ -561,8 +607,21 @@ internal fun torboxSyncStatusLine(
     // nothing" - which is exactly how the field's still-leaking Library looked
     // from Settings while the pass was silently keeping every row.
     if (round.removed > 0) {
-        val titles = if (round.removed == 1) "title" else "titles"
-        base = "$base · removed ${round.removed} $titles owned by another profile"
+        base = if (round.removed == 1) {
+            TorBoxCopy.text(
+                R.string.torbox_sync_removed_one,
+                "$base · removed ${round.removed} title owned by another profile",
+                base,
+                round.removed
+            )
+        } else {
+            TorBoxCopy.text(
+                R.string.torbox_sync_removed_many,
+                "$base · removed ${round.removed} titles owned by another profile",
+                base,
+                round.removed
+            )
+        }
     }
     // The rows no rule could attribute are the third fact, and the one the
     // field's Library leak was invisible as: a completed round with nothing
@@ -570,14 +629,28 @@ internal fun torboxSyncStatusLine(
     // missing sibling evidence when there is none, because on that device "no
     // sibling copy" is why they could not be decided, not a sign they are fine.
     if (pendingReview > 0) {
-        val titles = if (pendingReview == 1) "title" else "titles"
+        val titles = if (pendingReview == 1) {
+            TorBoxCopy.text(R.string.torbox_sync_title_one, "title")
+        } else {
+            TorBoxCopy.text(R.string.torbox_sync_title_many, "titles")
+        }
         val why = if (round.siblingEvidence) {
             ""
         } else {
-            " (no sibling library on this device to compare)"
+            TorBoxCopy.text(
+                R.string.torbox_sync_no_sibling,
+                " (no sibling library on this device to compare)"
+            )
         }
-        base = "$base · found $pendingReview cloud $titles it could not " +
-            "attribute$why — see the review row"
+        base = TorBoxCopy.text(
+            R.string.torbox_sync_review_suffix,
+            "$base · found $pendingReview cloud $titles it could not " +
+                "attribute$why — see the review row",
+            base,
+            pendingReview,
+            titles,
+            why
+        )
     }
     return base
 }

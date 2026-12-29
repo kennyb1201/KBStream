@@ -6443,6 +6443,7 @@ fun HomeScreen(
     // draws nothing, so this LINE says why and where the fix is.
     val bingecatNeedsReconnect = rememberBingeCatReconnectNotice()
     val bingecatRingLocked = rememberBingeCatRingLocked()
+    val traktReconnectNotice = rememberTraktReconnectNotice()
     val railsAfterHiddenTitles = remember(railsRawForProfile, hiddenTitleKeys) {
         // Nothing hidden is the common case, so do not walk every rail just to
         // prove it: HiddenTitles.hides early-outs per item, but the pass still
@@ -8964,6 +8965,24 @@ fun HomeScreen(
                                                 R.string.library_bingecat_needs_reconnecting_your_pinned_bingecat_rails
                                             }
                                         ),
+                                        modifier = Modifier.padding(horizontal = 24.dp)
+                                    )
+                                }
+                            }
+
+                            // C1: Trakt needs reconnecting. Settled state only,
+                            // never during loading, dismissible until the state
+                            // changes; same shape on TV and phone.
+                            if (traktReconnectNotice.needed &&
+                                pinnedLibraryRailsState.settled &&
+                                !isLoading &&
+                                !traktReconnectNotice.dismissed
+                            ) {
+                                item(key = "trakt_reconnect", contentType = "status") {
+                                    KBStatusMessage(
+                                        message = stringResource(R.string.trakt_needs_reconnect_title),
+                                        onRetry = traktReconnectNotice.onDismiss,
+                                        actionLabel = stringResource(R.string.action_close),
                                         modifier = Modifier.padding(horizontal = 24.dp)
                                     )
                                 }

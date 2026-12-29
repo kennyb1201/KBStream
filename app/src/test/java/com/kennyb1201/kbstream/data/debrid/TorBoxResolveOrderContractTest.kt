@@ -31,6 +31,9 @@ class TorBoxResolveOrderContractTest {
         .substringAfter("private suspend fun knownTorrent(")
         .substringBefore("/**\n     * The account's entry for [hash] as the cloud snapshot")
 
+    /** Only the resolve function itself, not the helpers defined after it. */
+    private fun resolveBody(): String = resolve().substringBefore("private fun memoEntry(")
+
     // ── F1: the memo answers first, and the list is the last resort ──────────
 
     @Test
@@ -49,8 +52,9 @@ class TorBoxResolveOrderContractTest {
     @Test
     fun `a memo hit with files goes straight to the link, with no refetch`() {
         val body = resolve()
-        val memoBranch = body.substringAfter("if (memo != null && TorBoxResolveMemo.usable(memo, now)) {")
-            .substringBefore("story.accountMs +=")
+        val memoBranch = body.substringAfter(
+            "if (usableMemo != null) {\n            story.account = \"memo\""
+        ).substringBefore("story.accountMs +=")
         assertTrue(
             "the files are in the entry, so the play mints its link from them",
             memoBranch.contains("requestDownloadUrl(apiKey, torrent.id, file.id, story)")
@@ -74,7 +78,7 @@ class TorBoxResolveOrderContractTest {
         )
         assertFalse(
             "nothing loops back to the memo inside one resolve",
-            body.contains("while (")
+            resolveBody().contains("while (")
         )
     }
 
@@ -112,9 +116,18 @@ class TorBoxResolveOrderContractTest {
             "createTorrent answers null for DUPLICATE_ITEM",
             body.contains("if (id == null) {")
         )
+        val duplicateBranch = body.substringAfter(
+            "val existing = snapshotTorrent(apiKey, hash) ?: when ("
+        )
         assertTrue(
-            "and the existing torrent is looked up through the same snapshot-then-list order",
-            body.contains("snapshotTorrent(apiKey, hash) ?: findInAccount(apiKey, hash)")
+            "and the existing torrent is looked up through the same snapshot-then-live order",
+            body.contains("val existing = snapshotTorrent(apiKey, hash) ?: when (") &&
+                duplicateBranch.contains("val lookup = findInAccount(apiKey, hash)") &&
+                duplicateBranch.contains("is AccountLookup.Found -> lookup.torrent")
+        )
+        assertTrue(
+            "and a failed read-back stays a named failure, never absence (B3)",
+            duplicateBranch.contains("is AccountLookup.Failure -> throw Rejection(lookup.reason)")
         )
         assertTrue(
             "the reason is named, so the next paste can see it",

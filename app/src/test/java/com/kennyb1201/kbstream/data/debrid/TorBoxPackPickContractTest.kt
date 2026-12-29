@@ -66,7 +66,10 @@ class TorBoxPackPickContractTest {
         for (picker in listOf("TV" to tv, "mobile" to mobile)) {
             assertTrue(
                 "${picker.first} picker must use playableResult",
-                picker.second.contains("TorBoxResolve.playableResult(context, selected, torBoxRequest)")
+                picker.second.contains("TorBoxResolve.playableResult(") &&
+                    picker.second.contains("selected,") &&
+                    picker.second.contains("torBoxRequest,") &&
+                    picker.second.contains("approvedCreate = false")
             )
             assertTrue(
                 "${picker.first} picker must use the requested-S/E toast copy",

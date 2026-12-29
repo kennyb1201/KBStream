@@ -18,6 +18,7 @@ import com.kennyb1201.kbstream.data.debrid.TorBoxWriteIdentity
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import androidx.work.Data
 import java.util.concurrent.TimeUnit
+import com.kennyb1201.kbstream.data.debrid.TorBoxRedaction
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -52,12 +53,15 @@ class TorBoxLibraryWorker(
             }
             val report = TorBoxLibrarySync.sync(applicationContext, identity)
             // Round cap continuation: the next batch runs immediately, carrying
-            // the same pinned identity, so a large account finishes without a
-            // Resync and an interrupted round resumes where it stopped.
-            if (identity != null && report.remaining > 0 &&
+            // the same pinned identity (or the live session's identity for a
+            // periodic round), so a large account finishes without a Resync and
+            // an interrupted round resumes where it stopped.
+            val continuationIdentity =
+                identity ?: TorBoxWriteIdentity.captureLive(applicationContext)
+            if (continuationIdentity != null && report.remaining > 0 &&
                 report.failure == "round-cap" && report.outcome == TorBoxLibrarySync.Outcome.COMPLETED
             ) {
-                enqueueOneShot(applicationContext, identity)
+                enqueueOneShot(applicationContext, continuationIdentity)
             }
             Result.success()
         } catch (e: CancellationException) {
@@ -65,8 +69,9 @@ class TorBoxLibraryWorker(
             throw e
         } catch (e: Exception) {
             // A failed round is not worth a retry storm (the next periodic run
-            // covers it), but it is worth a log line.
-            Log.e(TAG, "TorBox library sync failed: ${e.message}", e)
+            // covers it), but it is worth a log line. H2: scrub links/hashes
+            // and log only the error class; no exception message or trace.
+            Log.e(TAG, "TorBox library sync failed: ${e.javaClass.simpleName} ${TorBoxRedaction.scrub(e.message)}")
             Result.success()
         }
     }

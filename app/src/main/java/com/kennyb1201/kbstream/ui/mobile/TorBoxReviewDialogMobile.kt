@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,14 +29,24 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.kennyb1201.kbstream.R
+import com.kennyb1201.kbstream.data.debrid.TorBoxCopy
 import com.kennyb1201.kbstream.data.debrid.TorBoxReviewRow
 import com.kennyb1201.kbstream.ui.components.touch.KBButton
 import com.kennyb1201.kbstream.ui.components.touch.KBCard
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel
+import com.kennyb1201.kbstream.ui.components.maskCredentialText
 import com.kennyb1201.kbstream.ui.settings.UNOWNED_REVIEW_BODY
 import com.kennyb1201.kbstream.ui.settings.UNOWNED_REVIEW_REMOVAL
 import com.kennyb1201.kbstream.ui.settings.filedCountLine
@@ -98,21 +110,29 @@ private fun TorBoxReviewDialogMobileContent(
 
     Dialog(onDismissRequest = onKeep) {
         KBDialogPanel(title = stringResource(R.string.app_unowned_cloud_titles)) {
-            Text(
-                text = UNOWNED_REVIEW_BODY,
-                color = KBTextLo,
-                style = MaterialTheme.typography.bodyMedium
-            )
-            Text(
-                text = filedCountLine(shown = rows.size, filed = filedCount),
-                color = KBTextHi,
-                style = MaterialTheme.typography.labelSmall
-            )
-            Text(
-                text = UNOWNED_REVIEW_REMOVAL,
-                color = KBTextLo,
-                style = MaterialTheme.typography.labelSmall
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 120.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Text(
+                    text = UNOWNED_REVIEW_BODY,
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    text = filedCountLine(shown = rows.size, filed = filedCount),
+                    color = KBTextHi,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                )
+                Text(
+                    text = UNOWNED_REVIEW_REMOVAL,
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
 
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 val listCap = (maxHeight - PINNED_ROW_HEIGHT).coerceIn(96.dp, 340.dp)
@@ -131,6 +151,12 @@ private fun TorBoxReviewDialogMobileContent(
                     ) {
                         items(rows, key = { it.key }) { row ->
                             val ticked = row.key in selected
+                            var expanded by remember(row.key) { mutableStateOf(false) }
+                            val shownTitle = if (expanded) {
+                                row.item.title
+                            } else {
+                                maskCredentialText(row.item.title)
+                            }
                             KBCard(
                                 onClick = {
                                     selected = if (ticked) {
@@ -139,8 +165,15 @@ private fun TorBoxReviewDialogMobileContent(
                                         selected + row.key
                                     }
                                 },
+                                onLongClick = { expanded = !expanded },
                                 shape = KBShapeRow,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .semantics {
+                                        role = Role.Checkbox
+                                        toggleableState = ToggleableState(ticked)
+                                        contentDescription = row.item.title
+                                    }
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -165,10 +198,10 @@ private fun TorBoxReviewDialogMobileContent(
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = row.item.title,
+                                            text = shownTitle,
                                             color = KBTextHi,
                                             style = MaterialTheme.typography.bodyMedium,
-                                            maxLines = 1,
+                                            maxLines = if (expanded) Int.MAX_VALUE else 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
@@ -176,13 +209,24 @@ private fun TorBoxReviewDialogMobileContent(
                                                 row.item.year?.let { append("$it · ") }
                                                 append(
                                                     if (row.item.mediaType.isSeries()) {
-                                                        "Series"
+                                                        TorBoxCopy.text(
+                                                            R.string.torbox_media_series,
+                                                            "Series"
+                                                        )
                                                     } else {
-                                                        "Movie"
+                                                        TorBoxCopy.text(
+                                                            R.string.torbox_media_movie,
+                                                            "Movie"
+                                                        )
                                                     }
                                                 )
                                                 if (row.item.origin.isSyncMark()) {
-                                                    append(" · added by sync")
+                                                    append(
+                                                        TorBoxCopy.text(
+                                                            R.string.torbox_review_added_by_sync,
+                                                            " · added by sync"
+                                                        )
+                                                    )
                                                 }
                                             },
                                             color = KBTextLo,
@@ -208,23 +252,39 @@ private fun TorBoxReviewDialogMobileContent(
                     ) {
                         Text(
                             text = if (selected.size == 1) {
-                                "1 selected"
+                                TorBoxCopy.text(
+                                    R.string.torbox_review_selected_one,
+                                    "1 selected"
+                                )
                             } else {
-                                "${selected.size} selected"
+                                TorBoxCopy.text(
+                                    R.string.torbox_review_selected_many,
+                                    "${selected.size} selected",
+                                    selected.size
+                                )
                             },
                             color = KBTextLo,
                             style = MaterialTheme.typography.labelSmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .semantics { liveRegion = LiveRegionMode.Polite }
                         )
                         Spacer(modifier = Modifier.width(2.dp))
                         KBButton(label = stringResource(R.string.settings_keep), onClick = onKeep)
                         KBButton(
                             label = if (selected.size == 1) {
-                                "REMOVE 1"
+                                TorBoxCopy.text(
+                                    R.string.torbox_review_remove_one,
+                                    "REMOVE 1"
+                                )
                             } else {
-                                "REMOVE ${selected.size}"
+                                TorBoxCopy.text(
+                                    R.string.torbox_review_remove_many,
+                                    "REMOVE ${selected.size}",
+                                    selected.size
+                                )
                             },
                             // No focus glow on a phone, so the shared `danger`
                             // tint is the whole affordance and it stays legible

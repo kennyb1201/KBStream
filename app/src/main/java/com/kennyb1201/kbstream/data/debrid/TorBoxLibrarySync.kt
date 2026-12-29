@@ -53,7 +53,9 @@ import kotlinx.coroutines.withContext
 internal object TorBoxLibrarySync {
 
     private const val TAG = "TORBOX_LIBRARY"
-    private const val MAX_ROUND_ITEMS = 5000
+    // C1/C3: above the ~7,477-item field scale, so one round catches up a
+    // normal account; larger accounts continue through the capped next round.
+    private const val MAX_ROUND_ITEMS = 10_000
     private const val SYNC_SEARCH_CONCURRENCY = 4
 
     private data class SearchGroup(
@@ -209,13 +211,15 @@ internal object TorBoxLibrarySync {
         // round has just paid for the same `mylist`, so the next picker does not
         // ask again. Seeded even on an EMPTY cloud - "nothing here" is an answer
         // worth holding for the TTL, unlike a failed request.
-        TorBoxCloudCache.seed(torrents, apiKey)
+        TorBoxCloudCache.seed(torrents, apiKey, truncated = torrentPage.truncated)
         // Web downloads sync under the same toggle and ownership rules (spec F2).
         // Negative ids keep them distinct from torrent ids in the processed-mark set.
         val webPage = TorBoxClient.cloudWebDownloadsPage(context)
         val webFailed = webPage == null
         val webDownloads = webPage?.items.orEmpty()
-        if (webPage != null) TorBoxCloudCache.seedWebDownloads(webDownloads, apiKey)
+        if (webPage != null) {
+            TorBoxCloudCache.seedWebDownloads(webDownloads, apiKey, truncated = webPage.truncated)
+        }
         val partial = torrentPage.truncated || webPage?.truncated == true || webFailed
         val failure = when {
             webFailed -> "webdl-list"
@@ -225,7 +229,16 @@ internal object TorBoxLibrarySync {
             else -> null
         }
         val syncTorrents = torrents + webDownloads.map {
-            TorBoxClient.CloudTorrent(id = -it.id, name = it.name)
+            TorBoxClient.CloudTorrent(
+                id = -it.id,
+                name = it.name,
+                complete = it.complete,
+                progress = it.progress,
+                files = it.files,
+                size = it.size,
+                state = it.state,
+                createdAtMs = it.createdAtMs
+            )
         }
         if (syncTorrents.isEmpty()) {
             val outcome = if (partial) Outcome.FAILED else Outcome.CLOUD_EMPTY
@@ -284,10 +297,16 @@ internal object TorBoxLibrarySync {
         var aborted = false
         val pendingMarks = mutableListOf<Long>()
 
-        // C1/C3: already-handled items cost nothing; the round cap leaves the
-        // rest unmarked so the next round resumes instead of restarting.
-        val unhandled = syncTorrents.filter { it.id !in handled }
-        skips += syncTorrents.size - unhandled.size
+        // C1/C3/C4: already-handled items cost nothing, and an incomplete,
+        // failed or expired item is never searched or added as a Library title.
+        // It stays unmarked so a later completed item can still sync.
+        val unhandled = syncTorrents.filter {
+            it.id !in handled && torboxLibraryItemReady(it.complete, it.state)
+        }
+        val notReady = syncTorrents.count {
+            it.id !in handled && !torboxLibraryItemReady(it.complete, it.state)
+        }
+        skips += syncTorrents.size - unhandled.size - notReady
         val roundItems = unhandled.take(MAX_ROUND_ITEMS)
         val remainingBeforeTimeout = unhandled.size - roundItems.size
         val parsedByTorrent = HashMap<Long, TorBoxCloudRules.ParsedName?>()
@@ -305,25 +324,26 @@ internal object TorBoxLibrarySync {
         }
         val searchResults = ConcurrentHashMap<String, SearchOutcome>()
         val searchStartedAt = System.currentTimeMillis()
-        coroutineScope {
-            val permits = Semaphore(SYNC_SEARCH_CONCURRENCY)
-            groups.values.map { group ->
-                async(Dispatchers.IO) {
-                    permits.withPermit {
-                        val result = searchCandidates(repository, group.name, group.parsed)
-                        searchResults[group.key] = SearchOutcome(result)
-                    }
-                }
-            }.awaitAll()
-        }
-        searched = groups.size
-        Log.i(
-            TAG,
-            "TorBox sync search wave: ${groups.size} unique titles from " +
-                "${roundItems.size} items in ${System.currentTimeMillis() - searchStartedAt} ms"
-        )
-
         try {
+            // C3: deduped searches are bounded and cancellable before the add loop.
+            coroutineScope {
+                val permits = Semaphore(SYNC_SEARCH_CONCURRENCY)
+                groups.values.map { group ->
+                    async(Dispatchers.IO) {
+                        permits.withPermit {
+                            val result = searchCandidates(repository, group.name, group.parsed)
+                            searchResults[group.key] = SearchOutcome(result)
+                        }
+                    }
+                }.awaitAll()
+            }
+            searched = groups.size
+            Log.i(
+                TAG,
+                "TorBox sync search wave: ${groups.size} unique titles from " +
+                    "${roundItems.size} items in ${System.currentTimeMillis() - searchStartedAt} ms"
+            )
+
             for (torrent in roundItems) {
                 if (!identityStillValid()) {
                     aborted = true
@@ -450,6 +470,10 @@ internal object TorBoxLibrarySync {
             // marks already earned so the next round resumes instead of restarting.
             withContext(NonCancellable) {
                 if (pendingMarks.isNotEmpty()) store.markProcessed(pendingMarks)
+                // Processed marks include parse failures and every terminal skip;
+                // tombstoned items were skipped but deliberately not marked.
+                val done = (pendingMarks.size + tombstoneSkips)
+                    .coerceAtMost(roundItems.size)
                 val partialReport = Report(
                     scanned = syncTorrents.size,
                     added = added,
@@ -457,9 +481,8 @@ internal object TorBoxLibrarySync {
                     tombstoneSkips = tombstoneSkips,
                     removed = removed,
                     ceilingSkips = ceilingSkips,
-                    searched = searched,
-                    remaining = syncTorrents.size - added -
-                        pendingMarks.size - tombstoneSkips - ceilingSkips,
+                    searched = maxOf(searched, searchResults.size),
+                    remaining = remainingBeforeTimeout + (roundItems.size - done),
                     partial = true,
                     failure = "timeout",
                     outcome = Outcome.ABORTED
@@ -540,10 +563,13 @@ internal object TorBoxLibrarySync {
     fun forgetDeleted(
         context: Context,
         removedName: String,
-        remainingNames: List<String>,
+        remainingNames: List<String>?,
         removedKind: String? = null,
         removedYear: Int? = null
     ): Int {
+        // D4: an unknown remaining list never means "nothing remains"; skip
+        // cleanup so a same-title sibling is never removed on a guess.
+        if (remainingNames == null) return 0
         val parsed = TorBoxCloudRules.parseName(removedName) ?: return 0
         val identity = titleIdentityName(parsed.title) ?: return 0
         val year = removedYear ?: parsed.year
@@ -622,19 +648,24 @@ internal object TorBoxLibrarySync {
             )
         }
 
-        val removed = LocalLibraryStore.removeMyListEntriesForProfile(
-            context,
-            liveProfileId,
-            doomed
-        )
+        val removed = runCatching {
+            LocalLibraryStore.removeMyListEntriesForProfile(
+                context,
+                liveProfileId,
+                doomed
+            )
+        }.onFailure {
+            Log.w(TAG, "ownership cleanup removal failed: ${it.javaClass.simpleName}")
+        }.getOrDefault(0)
         // C5: spend the one-time flag only against a COMPLETE list and only
         // when every planned removal actually landed; otherwise the next round
         // retries instead of claiming success.
-        if (completeList && removed == doomed.size) store.markOwnershipRemediated()
+        val remediated = completeList && removed == doomed.size
+        if (remediated) store.markOwnershipRemediated()
         Log.i(
             TAG,
             "one-time ownership cleanup: removed $removed of ${doomed.size} " +
-                "title(s); remediation " + if (completeList && removed == doomed.size) "complete" else "retryable"
+                "title(s); remediation " + if (remediated) "complete" else "retryable"
         )
         return removed
     }
@@ -725,6 +756,21 @@ internal object TorBoxLibrarySync {
             posterPath = posterPath,
             voteAverage = voteAverage
         )
+}
+
+/**
+ * Batch C4: only a finished, non-failed, non-expired cloud item is a Library
+ * title. Missing completion state counts as incomplete, matching the cloud
+ * picker's rule that silence is never completeness.
+ */
+internal fun torboxLibraryItemReady(complete: Boolean, state: String): Boolean {
+    val word = state.trim().lowercase()
+    if (word.contains("fail") || word.contains("error") || word.contains("expir") ||
+        word.contains("missing") || word.contains("stall") || word.contains("delet")
+    ) {
+        return false
+    }
+    return complete
 }
 
 /**

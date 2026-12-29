@@ -377,6 +377,10 @@ class SimklViewModel @Inject constructor(
         codeJob = viewModelScope.launch {
             _uiState.value = _uiState.value.copy(
                 isLoading = true,
+                // D4 sibling sweep: clear the connected branch for UI
+                // selection while linking, so a legacy reconnect shows its
+                // code instead of staying on the Connected panel.
+                isConnected = false,
                 errorMessage = null,
                 userCode = null,
                 deviceCode = null,
@@ -389,7 +393,7 @@ class SimklViewModel @Inject constructor(
                 .onSuccess { authorization ->
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
-                        isConnected = repository.hasToken(),
+                        isConnected = false,
                         isLegacySession = repository.isLegacySession(),
                         userCode = authorization.userCode,
                         deviceCode = authorization.deviceCode,
@@ -407,6 +411,7 @@ class SimklViewModel @Inject constructor(
                 .onFailure { error ->
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
+                        isConnected = repository.hasToken(),
                         errorMessage = error.message
                             ?: appContext.getString(R.string.simkl_error_request_code),
                         statusMessage = null
@@ -668,6 +673,11 @@ class SimklViewModel @Inject constructor(
     private fun fail(message: String) {
         _uiState.value = _uiState.value.copy(
             isLoading = false,
+            isConnected = repository.hasToken(),
+            userCode = null,
+            deviceCode = null,
+            verificationUrl = null,
+            secondsRemaining = null,
             errorMessage = message,
             statusMessage = null
         )

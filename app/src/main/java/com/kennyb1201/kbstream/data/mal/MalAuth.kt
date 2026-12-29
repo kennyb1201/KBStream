@@ -114,7 +114,7 @@ internal object MalAuth {
                 return ConnectResult.Failed("MAL did not issue a token")
         }
 
-        store.save(token)
+        store.save(token.copy(generation = store.nextGeneration()))
         store.clearPendingFlow()
         // The session travels now, not on the next bulk push: a sibling should
         // adopt it without re-running the browser flow. Only after the save
@@ -196,7 +196,7 @@ internal object MalAuth {
             val nextGeneration =
                 com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.nextGeneration(
                     localGeneration = fresh?.generation ?: 0L,
-                    accountGeneration = 0L
+                    accountGeneration = store.accountGeneration()
                 )
             store.save(refreshed.copy(generation = nextGeneration))
             com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.record(
@@ -234,6 +234,11 @@ internal object MalAuth {
      */
     private fun publishAuthToSync(context: Context) {
         val appContext = context.applicationContext
+        if (!com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder
+                .hasMalAuthToPublish(appContext)
+        ) {
+            return
+        }
         runCatching {
             com.kennyb1201.kbstream.data.sync.SupabaseSync.enqueuePrefs(
                 appContext,
