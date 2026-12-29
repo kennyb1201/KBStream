@@ -26,11 +26,15 @@ import org.json.JSONObject
 object BywHandoff {
     private const val PREFS_NAME = "kbstream_byw_handoff"
     private const val KEY_PENDING = "pending_byw_json"
+    private const val KEY_PENDING_AT = "pending_byw_at"
     private const val ACTION_DETAILS = "go_details"
     private const val ACTION_PLAY = "play_now"
 
     @Volatile
     private var pendingByw: PendingByw? = null
+
+    @Volatile
+    private var pendingBywAt: Long = 0L
 
     /**
      * One explicit BYW press: the action, the picked title and the artwork the
@@ -48,12 +52,21 @@ object BywHandoff {
     )
 
     fun persist(context: Context, pending: PendingByw) {
+        val now = System.currentTimeMillis()
         pendingByw = pending
+        pendingBywAt = now
         // commit(), not apply(): the player finishes immediately after this
         // call, and a phone can kill the process before an async write lands.
         prefs(context).edit()
             .putString(KEY_PENDING, encode(pending))
+            .putLong(KEY_PENDING_AT, now)
             .commit()
+    }
+
+    /** When the currently pending BYW ticket was written (0 when unknown). */
+    fun pendingAt(context: Context): Long = synchronized(this) {
+        if (pendingByw != null) pendingBywAt
+        else prefs(context).getLong(KEY_PENDING_AT, 0L)
     }
 
     /**
@@ -64,6 +77,7 @@ object BywHandoff {
     fun consumePersisted(context: Context): PendingByw? = synchronized(this) {
         val fromMemory = pendingByw
         pendingByw = null
+        pendingBywAt = 0L
         if (fromMemory != null) {
             clearPrefs(context)
             return@synchronized fromMemory
@@ -96,6 +110,7 @@ object BywHandoff {
         val pending = decode(raw)
         if (raw != null) {
             pendingByw = null
+            pendingBywAt = 0L
             clearPrefs(context)
         }
         pending
@@ -103,6 +118,7 @@ object BywHandoff {
 
     fun clear(context: Context) {
         pendingByw = null
+        pendingBywAt = 0L
         clearPrefs(context)
     }
 

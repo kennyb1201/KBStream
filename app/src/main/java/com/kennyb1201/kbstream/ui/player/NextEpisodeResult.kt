@@ -35,6 +35,13 @@ object NextEpisodeResult {
 
     @Volatile var pendingNextEpisode: PendingNext? = null
 
+    /**
+     * Last stream id this process's cold/resume recovery already routed. A late
+     * player-result callback with the same next_episode extras must not advance
+     * it a second time (callback/recovery race acceptance).
+     */
+    @Volatile var lastRecoveryRoutedStreamId: String? = null
+
     data class PendingNext(
         val season: Int,
         val episode: Int,
@@ -91,6 +98,7 @@ object NextEpisodeResult {
         countdownFired: Boolean = false
     ) {
         pendingNextEpisode = pending
+        lastRecoveryRoutedStreamId = null
         // commit(), not apply(): the player finishes immediately after
         // persisting, so this write has to be on disk before the process may
         // die - an unflushed apply() loses the handoff across process death, and
@@ -171,6 +179,30 @@ object NextEpisodeResult {
         }
         pending
     }
+
+    /**
+     * A1: consume only at the recovery's route decision. If a callback or a
+     * sibling recovery already spent this exact ticket, return false and write
+     * nothing; one advance still happens, owned by the first claimer.
+     */
+    fun consumeIfStillPending(context: Context, expected: PendingNext): Boolean =
+        synchronized(this) {
+            val current = pendingNextEpisode ?:
+                decode(prefs(context).getString(KEY_PENDING, null))
+            if (current == null || current != expected) return@synchronized false
+            pendingNextEpisode = null
+            clearPrefs(context)
+            true
+        }
+
+    /** Marks a recovery route so a late duplicate callback cannot advance twice. */
+    fun markRecoveryRouted(streamId: String) {
+        lastRecoveryRoutedStreamId = streamId
+    }
+
+    /** True when this stream id was already routed by recovery in this process. */
+    fun wasRecoveryRouted(streamId: String?): Boolean =
+        !streamId.isNullOrBlank() && lastRecoveryRoutedStreamId == streamId
 
     fun clear(context: Context) {
         pendingNextEpisode = null

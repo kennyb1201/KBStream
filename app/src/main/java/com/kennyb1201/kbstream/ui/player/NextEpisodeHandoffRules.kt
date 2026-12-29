@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.player
 
+import com.kennyb1201.kbstream.Screen
 import com.kennyb1201.kbstream.data.player.AnimeDetect
 import com.kennyb1201.kbstream.data.player.PlayerEngine
 
@@ -172,10 +173,99 @@ internal object NextEpisodeHandoffRules {
     }
 
     /**
-     * Whether a suspended next-episode recovery has been superseded by a newer
-     * destination or a fresh explicit intent while it yielded. Screen identity
-     * is reference identity: a recreated shell or callback destination is a new
-     * instance, while the generation catches any write even to an equal value.
+     * A ticket only supersedes a handoff when it was written AFTER the handoff.
+     * A stale BYW/actor ticket left over from an earlier exit is older intent
+     * and must not hijack the newer next-episode advance.
+     */
+    fun pendingTicketSupersedes(handoffAt: Long, ticketAt: Long?): Boolean =
+        ticketAt != null && ticketAt > handoffAt
+
+    /** Whether an already-pending autoplay is this same advance. */
+    fun autoPlayTargetMatchesAdvance(
+        pendingStreamId: String,
+        pendingSeason: Int,
+        pendingEpisode: Int,
+        targetStreamId: String?,
+        targetSeason: Int?,
+        targetEpisode: Int?
+    ): Boolean = !targetStreamId.isNullOrBlank() &&
+        targetStreamId == pendingStreamId &&
+        targetSeason == pendingSeason &&
+        targetEpisode == pendingEpisode
+
+    /** True when a screen is the same show's Detail page underneath the handoff. */
+    private fun sameShowDetailUnderneath(screen: Any?, pendingShowId: String?): Boolean {
+        if (screen !is Screen.Detail || pendingShowId.isNullOrBlank()) return false
+        val pendingKey = AnimeDetect.titleIdOf(pendingShowId)
+        val screenKey = AnimeDetect.titleIdOf(screen.id)
+        return screen.id.equals(pendingShowId, ignoreCase = true) ||
+            (screenKey.isNotBlank() && screenKey.equals(pendingKey, ignoreCase = true))
+    }
+
+    /**
+     * A2: recovery compares destinations by value/route, never by instance.
+     * A mirror-follow or restore-settle into the same show's Detail page is the
+     * page underneath the handoff, not a newer navigation that supersedes it.
+     */
+    private fun recoverySameScreen(
+        startScreen: Any?,
+        currentScreen: Any?,
+        pendingShowId: String?
+    ): Boolean {
+        if (startScreen === currentScreen) return true
+        if (startScreen is Screen.Detail && currentScreen is Screen.Detail &&
+            startScreen.type.equals(currentScreen.type, ignoreCase = true) &&
+            startScreen.id.equals(currentScreen.id, ignoreCase = true)
+        ) {
+            return true
+        }
+        if (sameShowDetailUnderneath(currentScreen, pendingShowId)) return true
+        return startScreen == currentScreen
+    }
+
+    /**
+     * B2 diagnostic: screen kind and safe identity only, never a URL or token.
+     */
+    fun screenDiagnostic(screen: Any?): String = when (screen) {
+        null -> "none"
+        is Screen.Detail -> "detail:${screen.type}:${screen.id}"
+        is Screen.Player -> "player:${screen.parentId}"
+        is Screen.Streams -> "streams:${screen.parentId}"
+        is Screen.Actor -> "actor:${screen.personId}"
+        is Screen.Home -> "home"
+        is Screen.Search -> "search"
+        is Screen.ProfilePicker -> "profile-picker"
+        else -> screen::class.simpleName?.lowercase() ?: "screen"
+    }
+
+    /**
+     * A1/A2/A3/A4 fence. Returns the firing input name when a suspended
+     * recovery has been superseded, or null when it may route.
+     */
+    fun recoverySupersedeReason(
+        startScreen: Any?,
+        currentScreen: Any?,
+        startGeneration: Long,
+        currentGeneration: Long,
+        handoffAt: Long = 0L,
+        pendingBywAt: Long? = null,
+        pendingActorAt: Long? = null,
+        pendingAutoPlaySet: Boolean = false,
+        pendingAutoPlayMatches: Boolean = true,
+        pendingShowId: String? = null
+    ): String? {
+        val sameShowDetail = sameShowDetailUnderneath(currentScreen, pendingShowId)
+        if (!recoverySameScreen(startScreen, currentScreen, pendingShowId)) return "screen"
+        if (currentGeneration != startGeneration && !sameShowDetail) return "generation"
+        if (pendingTicketSupersedes(handoffAt, pendingBywAt)) return "byw"
+        if (pendingTicketSupersedes(handoffAt, pendingActorAt)) return "actor"
+        if (pendingAutoPlaySet && !pendingAutoPlayMatches) return "pending"
+        return null
+    }
+
+    /**
+     * Backwards-compatible boolean wrapper. Timestamped callers use
+     * [recoverySupersedeReason] so they also get the B2 firing-input name.
      */
     fun recoverySuperseded(
         startScreen: Any?,
@@ -184,10 +274,22 @@ internal object NextEpisodeHandoffRules {
         currentGeneration: Long,
         pendingByw: Boolean,
         pendingActor: Boolean,
-        pendingAutoPlaySet: Boolean
-    ): Boolean = currentScreen !== startScreen ||
-        currentGeneration != startGeneration ||
-        pendingByw ||
-        pendingActor ||
-        pendingAutoPlaySet
+        pendingAutoPlaySet: Boolean,
+        handoffAt: Long = 0L,
+        pendingBywAt: Long? = null,
+        pendingActorAt: Long? = null,
+        pendingAutoPlayMatches: Boolean = false,
+        pendingShowId: String? = null
+    ): Boolean = recoverySupersedeReason(
+        startScreen = startScreen,
+        currentScreen = currentScreen,
+        startGeneration = startGeneration,
+        currentGeneration = currentGeneration,
+        handoffAt = handoffAt,
+        pendingBywAt = pendingBywAt ?: if (pendingByw) Long.MAX_VALUE else null,
+        pendingActorAt = pendingActorAt ?: if (pendingActor) Long.MAX_VALUE else null,
+        pendingAutoPlaySet = pendingAutoPlaySet,
+        pendingAutoPlayMatches = pendingAutoPlayMatches,
+        pendingShowId = pendingShowId
+    ) != null
 }

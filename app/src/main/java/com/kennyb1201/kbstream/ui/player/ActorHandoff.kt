@@ -49,6 +49,7 @@ import org.json.JSONObject
 object ActorHandoff {
     private const val PREFS_NAME = "kbstream_actor_handoff"
     private const val KEY_PENDING = "pending_actor_json"
+    private const val KEY_PENDING_AT = "pending_actor_at"
 
     /**
      * Retained source window in the PERSISTED copy. The in-memory ticket keeps
@@ -65,6 +66,9 @@ object ActorHandoff {
 
     @Volatile
     private var pendingActor: PendingActor? = null
+
+    @Volatile
+    private var pendingActorAt: Long = 0L
 
     /**
      * One cast tap: the person, the playhead it saved, and the session identity
@@ -125,14 +129,23 @@ object ActorHandoff {
     )
 
     fun persist(context: Context, pending: PendingActor) {
+        val now = System.currentTimeMillis()
         pendingActor = pending
+        pendingActorAt = now
         // commit(), not apply(): the player finishes immediately after this
         // call, and a phone can kill the process before an async write lands.
         // The ticket exists precisely for that kill, so it has to be on disk
         // before the activity is.
         prefs(context).edit()
             .putString(KEY_PENDING, encode(pending))
+            .putLong(KEY_PENDING_AT, now)
             .commit()
+    }
+
+    /** When the currently pending actor ticket was written (0 when unknown). */
+    fun pendingAt(context: Context): Long = synchronized(this) {
+        if (pendingActor != null) pendingActorAt
+        else prefs(context).getLong(KEY_PENDING_AT, 0L)
     }
 
     /**
@@ -143,6 +156,7 @@ object ActorHandoff {
     fun consumePersisted(context: Context): PendingActor? = synchronized(this) {
         val fromMemory = pendingActor
         pendingActor = null
+        pendingActorAt = 0L
         if (fromMemory != null) {
             clearPrefs(context)
             return@synchronized fromMemory
@@ -175,6 +189,7 @@ object ActorHandoff {
         val pending = decode(prefs(context).getString(KEY_PENDING, null))
         if (pending != null) {
             pendingActor = null
+            pendingActorAt = 0L
             clearPrefs(context)
         }
         pending
@@ -182,6 +197,7 @@ object ActorHandoff {
 
     fun clear(context: Context) {
         pendingActor = null
+        pendingActorAt = 0L
         clearPrefs(context)
     }
 

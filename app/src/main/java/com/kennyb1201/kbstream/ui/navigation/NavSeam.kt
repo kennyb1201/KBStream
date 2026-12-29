@@ -88,9 +88,10 @@ internal class NavSeam(
     val mirrorDestination: Screen get() = mirror.value
 
     /**
-     * Monotonic count of destination writes through this seam. Recovery paths
-     * that suspend capture it before yielding and abort if a newer explicit
-     * destination landed while they waited.
+     * Monotonic count of completed user destination changes through this seam.
+     * Recovery paths that suspend capture it before yielding and abort if a
+     * newer explicit destination landed while they waited. Same-destination
+     * drops and queued pre-graph flushes do not bump it (A3).
      */
     var generation: Long = 0L
         private set
@@ -100,7 +101,15 @@ internal class NavSeam(
         navigateTo(value)
 
     fun navigateTo(value: Screen) {
-        generation += 1
+        navigate(value, countGeneration = true)
+    }
+
+    /**
+     * A3: generation counts completed user destination changes only. A
+     * same-destination drop and a queued pre-graph flush do not bump it; the
+     * value comparison handles restore-settle without a false supersession.
+     */
+    private fun navigate(value: Screen, countGeneration: Boolean) {
         // A player launched from a matchup sheet returns to the hub with that
         // sheet's game/tournament id. That return must build the hub again even
         // when the route already names the same id - the hub cleared its local
@@ -118,6 +127,7 @@ internal class NavSeam(
         // The player is an overlay, so it is not translated: it is published and
         // the destination underneath stays exactly where it was.
         if (value is Screen.Player) {
+            if (countGeneration) generation += 1
             // Launching this session takes the actor page's return: the entry
             // that named it in the route has been consumed (see
             // ActorReturnRegistry). Anything else in the registry - a second
@@ -146,10 +156,12 @@ internal class NavSeam(
         val reopenSportsSheet = returningFromPlayer && value is Screen.Sports &&
             (value.detailGameId != null || value.detailTournamentId != null)
         if (reopenSportsSheet) {
+            if (countGeneration) generation += 1
             navigateNow(target)
             return
         }
         if (NavRoutes.screenOfEntry(current) == value) return
+        if (countGeneration) generation += 1
         navigateNow(target)
     }
 
@@ -177,7 +189,9 @@ internal class NavSeam(
         val waiting = queued
         if (waiting != null && entry != null) {
             queued = null
-            navigateTo(waiting)
+            // A queued write settles the restored graph; it is not a newer
+            // user navigation during a recovery lookup.
+            navigate(waiting, countGeneration = false)
             return
         }
         if (entry == null) return

@@ -312,6 +312,12 @@ private const val HANDOFF_PREFETCH_TIMEOUT_MS = 15_000L
 /** Grace for the player-result callback before ON_RESUME recovery takes over. */
 private const val NEXT_EPISODE_CALLBACK_GRACE_MS = 750L
 
+/** Cold recovery bound: wait for the restored graph entry before snapshotting. */
+private const val NEXT_EPISODE_COLD_GRAPH_WAIT_MS = 1_500L
+
+/** Cold callback grace after graph attach, matching the resume deferral. */
+private const val NEXT_EPISODE_COLD_GRACE_MS = NEXT_EPISODE_CALLBACK_GRACE_MS
+
 sealed class Screen {
 
     object Home : Screen()
@@ -1158,6 +1164,26 @@ private suspend fun recoveredEpisodeAlreadyWatched(
             "postdates=${verdict.postdatesHandoff}"
     )
     return verdict.retire
+}
+
+/**
+ * B1: cold recovery waits a bounded time for the restored graph entry, then a
+ * short callback grace, before it snapshots the destination or consumes. This
+ * is the cold twin of the resume DEFER_PLAYER_CALLBACK grace: a recreated
+ * shell's mirror-follow/restore-settle is not a newer user navigation.
+ */
+private suspend fun awaitColdNextEpisodeSettle(
+    navController: androidx.navigation.NavHostController
+): Boolean {
+    val deadline = android.os.SystemClock.uptimeMillis() + NEXT_EPISODE_COLD_GRAPH_WAIT_MS
+    while (navController.currentBackStackEntry == null &&
+        android.os.SystemClock.uptimeMillis() < deadline
+    ) {
+        androidx.compose.runtime.withFrameNanos { }
+    }
+    if (navController.currentBackStackEntry == null) return false
+    delay(NEXT_EPISODE_COLD_GRACE_MS)
+    return navController.currentBackStackEntry != null
 }
 
 /**
@@ -2642,8 +2668,9 @@ fun AppRoot(
     }
 
     // Shared recovery path for a persisted handoff, used by cold launch
-    // (source=cold) and the ON_RESUME watchdog (source=resume). Callers have
-    // already taken it through restoreIfDropped, the single consumption point.
+    // (source=cold) and the ON_RESUME watchdog (source=resume). Callers PEEK
+    // and do not consume; this function claims the ticket only after its route
+    // decision passes, so an aborted attempt never loses the advance.
     suspend fun routeRecoveredNextEpisodeHandoff(
         pending: NextEpisodeResult.PendingNext,
         source: String
@@ -2653,28 +2680,67 @@ fun AppRoot(
         // prefixed show id is not truncated to its prefix.
         val showId = com.kennyb1201.kbstream.data.player.AnimeDetect
             .titleIdOf(pending.streamId)
-        // Capture the destination identity and nav generation before the
-        // already-watched lookup can yield. A callback or newer explicit press
-        // that lands meanwhile owns the screen; this recovery must not write
-        // over it.
+        // Capture the destination identity, nav generation and handoff time
+        // before the already-watched lookup can yield. A callback or newer
+        // explicit press that lands meanwhile owns the screen; this recovery
+        // must not write over it.
+        val handoffAt = NextEpisodeResult.handoffAt(context)
         val startScreen = screen
         val startGeneration = navSeam.generation
         val alreadyWatched = recoveredEpisodeAlreadyWatched(context, showId, pending)
-        if (NextEpisodeHandoffRules.recoverySuperseded(
-                startScreen = startScreen,
-                currentScreen = screen,
-                startGeneration = startGeneration,
-                currentGeneration = navSeam.generation,
-                pendingByw = BywHandoff.peekPersisted(context) != null,
-                pendingActor = ActorHandoff.peekPersisted(context) != null,
-                pendingAutoPlaySet = pendingAutoPlay != null
+        val bywPending = BywHandoff.peekPersisted(context) != null
+        val actorPending = ActorHandoff.peekPersisted(context) != null
+        val bywAt = if (bywPending) BywHandoff.pendingAt(context) else null
+        val actorAt = if (actorPending) ActorHandoff.pendingAt(context) else null
+        val currentScreen = screen
+        val currentGeneration = navSeam.generation
+        val autoPlayTarget = pendingAutoPlay?.target
+        val autoPlayMatches = autoPlayTarget != null &&
+            NextEpisodeHandoffRules.autoPlayTargetMatchesAdvance(
+                pendingStreamId = pending.streamId,
+                pendingSeason = pending.season,
+                pendingEpisode = pending.episode,
+                targetStreamId = autoPlayTarget.streamId,
+                targetSeason = autoPlayTarget.season,
+                targetEpisode = autoPlayTarget.episode
             )
-        ) {
+        val firedBy = NextEpisodeHandoffRules.recoverySupersedeReason(
+            startScreen = startScreen,
+            currentScreen = currentScreen,
+            startGeneration = startGeneration,
+            currentGeneration = currentGeneration,
+            handoffAt = handoffAt,
+            pendingBywAt = bywAt,
+            pendingActorAt = actorAt,
+            pendingAutoPlaySet = autoPlayTarget != null,
+            pendingAutoPlayMatches = autoPlayMatches,
+            pendingShowId = showId
+        )
+        val diagnosticTail = " start=${NextEpisodeHandoffRules.screenDiagnostic(startScreen)}" +
+            " current=${NextEpisodeHandoffRules.screenDiagnostic(currentScreen)}" +
+            " genStart=$startGeneration genNow=$currentGeneration"
+        if (firedBy != null) {
+            // A newer real intent owns the screen now. Retire the next-episode
+            // ticket instead of leaving it to hijack a later resume.
+            NextEpisodeResult.clear(context)
             com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
-                "handoff: recovery aborted-superseded source=$source id=${pending.streamId}"
+                "handoff: recovery aborted-superseded source=$source id=${pending.streamId}" +
+                    " firing=$firedBy$diagnosticTail"
             )
             return true
         }
+        // Stale BYW/actor tickets older than this handoff must not hijack it;
+        // retire them when this newer advance routes.
+        if (bywAt != null && bywAt <= handoffAt) BywHandoff.clear(context)
+        if (actorAt != null && actorAt <= handoffAt) ActorHandoff.clear(context)
+        if (!NextEpisodeResult.consumeIfStillPending(context, pending)) {
+            com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                "handoff: recovery aborted-already-consumed source=$source id=${pending.streamId}" +
+                    diagnosticTail
+            )
+            return true
+        }
+        NextEpisodeResult.markRecoveryRouted(pending.streamId)
         if (alreadyWatched) {
             // A stale handoff naming an already-watched episode: open the
             // show instead of replaying it.
@@ -2695,10 +2761,12 @@ fun AppRoot(
         }
         val routedLine = if (source == "resume") {
             "handoff: recovery routed source=resume " +
-                "s=${pending.season} e=${pending.episode} id=${pending.streamId}"
+                "s=${pending.season} e=${pending.episode} id=${pending.streamId} " +
+                "firing=none$diagnosticTail"
         } else {
             "handoff: recovery routed source=cold " +
-                "s=${pending.season} e=${pending.episode} id=${pending.streamId}"
+                "s=${pending.season} e=${pending.episode} id=${pending.streamId} " +
+                "firing=none$diagnosticTail"
         }
         com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(routedLine)
         val recoveredTarget = StreamsTarget(
@@ -2795,10 +2863,11 @@ fun AppRoot(
                                     )
                                 }
                             } else {
-                                // Consume synchronously before the
-                                // already-watched check can yield, so two rapid
-                                // resumes cannot route the same handoff.
-                                val pending = NextEpisodeResult.restoreIfDropped(context)
+                                // A1: peek only. The route claims the ticket at
+                                // its decision, so an aborted attempt leaves it
+                                // for retry and a callback/recovery race still
+                                // advances exactly once.
+                                val pending = NextEpisodeResult.peekPersisted(context)
                                 if (pending != null) {
                                     nextEpisodeResumeScope.launch {
                                         routeRecoveredNextEpisodeHandoff(pending, "resume")
@@ -2831,7 +2900,7 @@ fun AppRoot(
                                     pendingAutoPlay == null &&
                                     !PlaybackPresence.isActive
                                 ) {
-                                    val pending = NextEpisodeResult.restoreIfDropped(context)
+                                    val pending = NextEpisodeResult.peekPersisted(context)
                                     if (pending != null) {
                                         routeRecoveredNextEpisodeHandoff(pending, "resume")
                                     }
@@ -4175,9 +4244,14 @@ fun AppRoot(
                 com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
                     "handoff: recovery retired-picker source=cold"
                 )
-            } else {
-                NextEpisodeResult.restoreIfDropped(context)?.let { pending ->
-                    if (routeRecoveredNextEpisodeHandoff(pending, "cold")) {
+            } else if (NextEpisodeResult.peekPersisted(context) != null) {
+                // B1: only a pending ticket pays the bounded graph-attach and
+                // callback grace. Peek again after the wait, then let the route
+                // claim the ticket at its decision; a late callback that spent
+                // it wins and we leave everything alone.
+                if (awaitColdNextEpisodeSettle(navController)) {
+                    val pending = NextEpisodeResult.peekPersisted(context)
+                    if (pending != null && routeRecoveredNextEpisodeHandoff(pending, "cold")) {
                         return@LaunchedEffect
                     }
                 }
@@ -6328,6 +6402,19 @@ fun AppRoot(
                 contract = androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
             ) { result ->
                 val resultAction = result.data?.getStringExtra("player_result_action")
+                val recoveredNextId = result.data?.getStringExtra("next_stream_id")
+                // Callback and cold/resume recovery racing: whichever claimed
+                // the ticket first owns the single advance. A late callback
+                // carrying the same next_episode extras must not advance twice.
+                if (resultAction == "next_episode" &&
+                    NextEpisodeResult.wasRecoveryRouted(recoveredNextId)
+                ) {
+                    com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                        "handoff: callback duplicate-recovery suppressed " +
+                            "id=${recoveredNextId.orEmpty()}"
+                    )
+                    return@rememberLauncherForActivityResult
+                }
                 val bywId = result.data?.getStringExtra("byw_id")
                 // Capture countdown ownership before any ticket is cleared: a
                 // countdown-fired ticket always owns this exit.

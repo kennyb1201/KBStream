@@ -234,7 +234,7 @@ class NextEpisodeHandoffFixContractTest {
             "livePlayerSession = PlaybackPresence.isActive",
             "pendingAutoPlaySet = pendingAutoPlay != null",
             "profilePickerOnScreen = screen is Screen.ProfilePicker",
-            "NextEpisodeResult.restoreIfDropped(context)",
+            "NextEpisodeResult.consumeIfStillPending(context, pending)",
             "routeRecoveredNextEpisodeHandoff(pending, \"resume\")",
             "routeRecoveredNextEpisodeHandoff(pending, \"cold\")",
             "recoveredEpisodeAlreadyWatched(context, showId, pending)",

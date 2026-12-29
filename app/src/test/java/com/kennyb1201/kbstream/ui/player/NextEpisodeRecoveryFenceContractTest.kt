@@ -103,13 +103,14 @@ class NextEpisodeRecoveryFenceContractTest {
         val yield = route.indexOf(
             "val alreadyWatched = recoveredEpisodeAlreadyWatched(context, showId, pending)"
         )
-        val guard = route.indexOf("if (NextEpisodeHandoffRules.recoverySuperseded(")
+        val guard = route.indexOf("NextEpisodeHandoffRules.recoverySupersedeReason(")
         val abortTrace = route.indexOf(
             "\"handoff: recovery aborted-superseded source=\$source id=\${pending.streamId}\""
         )
+        val claim = route.indexOf("NextEpisodeResult.consumeIfStillPending(context, pending)")
         val writes = Regex(Regex.escape("screen = Screen.Detail(")).findAll(route).toList()
 
-        assertTrue("the recovery must snapshot the screen instance", captureScreen >= 0)
+        assertTrue("the recovery must snapshot the screen", captureScreen >= 0)
         assertTrue("the recovery must snapshot the nav generation", captureGeneration >= 0)
         assertTrue("both snapshots are taken before the suspension", yield > captureGeneration && yield > captureScreen)
         assertTrue("the fence runs after the yield", guard > yield)
@@ -117,22 +118,28 @@ class NextEpisodeRecoveryFenceContractTest {
         assertEquals("the fence precedes both Detail writes", 2, writes.size)
         assertTrue("the fence must run before the first screen write", guard < writes.first().range.first)
         assertTrue(
-            "the fence checks every superseding signal",
-            route.contains("pendingByw = BywHandoff.peekPersisted(context) != null") &&
-                route.contains("pendingActor = ActorHandoff.peekPersisted(context) != null") &&
-                route.contains("pendingAutoPlaySet = pendingAutoPlay != null")
+            "A1 consumes only after the fence, not before the lookup",
+            claim > guard && claim < writes.first().range.first
+        )
+        assertTrue(
+            "A4 compares ticket timestamps and pending-autoplay target",
+            route.contains("pendingBywAt = bywAt") &&
+                route.contains("pendingActorAt = actorAt") &&
+                route.contains("autoPlayTargetMatchesAdvance(") &&
+                route.contains("pendingAutoPlayMatches = autoPlayMatches")
         )
     }
 
     @Test
-    fun `the nav seam bumps its generation on every destination write`() {
+    fun `the nav seam bumps its generation on actual navigation only`() {
         assertTrue(navSeam.contains("var generation: Long = 0L private set"))
-        val navigate = navSeam.substringAfter("fun navigateTo(value: Screen) {")
-        val bump = navigate.indexOf("generation += 1")
-        assertTrue("navigateTo must bump the generation", bump >= 0)
+        val navigate = navSeam.substringAfter("private fun navigate(value: Screen, countGeneration: Boolean) {")
+        val earlyReturn = navigate.indexOf("if (NavRoutes.screenOfEntry(current) == value) return")
+        val bump = navigate.indexOf("if (countGeneration) generation += 1", earlyReturn)
+        assertTrue("a completed navigation must bump the generation after the drop check", earlyReturn >= 0 && bump > earlyReturn)
         assertTrue(
-            "the bump happens before the same-screen early return",
-            bump < navigate.indexOf("if (NavRoutes.screenOfEntry(current) == value) return")
+            "a queued flush uses countGeneration = false",
+            navSeam.contains("navigate(waiting, countGeneration = false)")
         )
     }
 

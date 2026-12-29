@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -90,12 +91,15 @@ class BywHandoffTest {
     }
 
     @Test
-    fun `peek reads without consuming`() {
+    fun `peek reads without consuming and persist records a timestamp`() {
         val pending = ticket()
+        val before = System.currentTimeMillis()
         BywHandoff.persist(context, pending)
 
         assertEquals(pending, BywHandoff.peekPersisted(context))
+        assertTrue("persist records the handoff time", BywHandoff.pendingAt(context) >= before)
         assertEquals(pending, BywHandoff.consumePersisted(context))
+        assertEquals("consuming clears the timestamp", 0L, BywHandoff.pendingAt(context))
     }
 
     @Test

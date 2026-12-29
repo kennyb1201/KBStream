@@ -104,7 +104,7 @@ class BywHandoffWiringContractTest {
         val cold = main.substring(main.indexOf("if (handledByExtras)"))
         val bywCold = cold.indexOf("BywHandoff.restoreIfDropped(context)")
         val actorCold = cold.indexOf("ActorHandoff.restoreIfDropped(context)")
-        val nextCold = cold.indexOf("NextEpisodeResult.restoreIfDropped(context)")
+        val nextCold = cold.indexOf("NextEpisodeResult.peekPersisted(context)")
         assertTrue("cold launch must restore a BYW ticket", bywCold >= 0)
         assertTrue(
             "BYW recovery runs before actor and next-episode recovery",
@@ -144,7 +144,7 @@ class BywHandoffWiringContractTest {
             route.contains("if (bywPeek != null) {") &&
                 route.contains("NextEpisodeResult.clear(context)") &&
                 route.indexOf("BywHandoff.restoreIfDropped(context)") <
-                route.indexOf("NextEpisodeResult.restoreIfDropped(context)")
+                route.indexOf("NextEpisodeResult.peekPersisted(context)")
         )
         assertFalse(
             "a BYW route must not also launch the next-episode recovery",

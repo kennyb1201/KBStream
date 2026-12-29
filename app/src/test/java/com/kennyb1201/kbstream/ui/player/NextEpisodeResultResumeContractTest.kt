@@ -4,8 +4,10 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,6 +44,34 @@ class NextEpisodeResultResumeContractTest {
         assertEquals(ticket, NextEpisodeResult.restoreIfDropped(context))
         assertNull("the routed handoff cannot fire again", NextEpisodeResult.peekPersisted(context))
         assertNull(NextEpisodeResult.restoreIfDropped(context))
+    }
+
+    @Test
+    fun `consumeIfStillPending claims once and refuses a mismatched or already-spent ticket`() {
+        val ticket = pending()
+        NextEpisodeResult.persist(context, ticket)
+        assertNull(
+            "a wrong expected ticket cannot spend the pending advance",
+            NextEpisodeResult.peekPersisted(context)?.copy(episode = 99)
+        )
+        assertEquals(
+            false,
+            NextEpisodeResult.consumeIfStillPending(context, ticket.copy(episode = 99))
+        )
+        assertEquals(ticket, NextEpisodeResult.peekPersisted(context))
+        assertEquals(true, NextEpisodeResult.consumeIfStillPending(context, ticket))
+        assertNull(NextEpisodeResult.peekPersisted(context))
+        assertEquals(false, NextEpisodeResult.consumeIfStillPending(context, ticket))
+    }
+
+    @Test
+    fun `recovery marker suppresses only the same routed stream id`() {
+        val ticket = pending()
+        NextEpisodeResult.persist(context, ticket)
+        assertFalse(NextEpisodeResult.wasRecoveryRouted(ticket.streamId))
+        NextEpisodeResult.markRecoveryRouted(ticket.streamId)
+        assertTrue(NextEpisodeResult.wasRecoveryRouted(ticket.streamId))
+        assertFalse(NextEpisodeResult.wasRecoveryRouted("tt40476444:1:13"))
     }
 
     @Test

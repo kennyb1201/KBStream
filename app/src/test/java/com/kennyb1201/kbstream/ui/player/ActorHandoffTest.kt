@@ -78,6 +78,15 @@ class ActorHandoffTest {
     // ── the store ──────────────────────────────────────────────────────────
 
     @Test
+    fun `persist records a pending timestamp and clearing resets it`() {
+        val before = System.currentTimeMillis()
+        ActorHandoff.persist(context, ticket())
+        assertTrue("persist records the ticket time", ActorHandoff.pendingAt(context) >= before)
+        ActorHandoff.clear(context)
+        assertEquals(0L, ActorHandoff.pendingAt(context))
+    }
+
+    @Test
     fun `a persisted ticket comes back whole`() {
         val pending = ticket()
 
