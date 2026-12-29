@@ -27,6 +27,20 @@ class PlayerSourcePickerSelectionContractTest {
     }
 
     @Test
+    fun `the in-player filter bar has no search field and shows a focus ring on chips`() {
+        val picker = read("PlayerSourcePicker.kt")
+        assertTrue(
+            "the in-player filter bar no longer carries a search field",
+            !picker.contains("EditText") && !picker.contains("TextWatcher")
+        )
+        assertTrue(
+            "filter chips repaint their background on focus",
+            picker.contains("setOnFocusChangeListener { chip, hasFocus ->") &&
+                picker.contains("pillChipBackground(context, selected = selected, focused = hasFocus)")
+        )
+    }
+
+    @Test
     fun `the native player tracks the picked row by identity`() {
         val native = read("NativePlayerActivity.kt")
         assertTrue(

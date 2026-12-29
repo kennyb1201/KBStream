@@ -700,7 +700,7 @@ fun ActorScreenMobile(
                                     onPlayFromBeginning = {
                                         PlayFromBeginningSelection.request(
                                             creditActionType,
-                                            listOf(credit.id)
+                                            listOf(credit.id.toString())
                                         )
                                         creditClick()
                                     },
@@ -792,7 +792,7 @@ fun ActorScreenMobile(
                                     onPlayFromBeginning = {
                                         PlayFromBeginningSelection.request(
                                             creditActionType,
-                                            listOf(credit.id)
+                                            listOf(credit.id.toString())
                                         )
                                         creditClick()
                                     },
@@ -893,7 +893,7 @@ fun ActorScreenMobile(
                                     onPlayFromBeginning = {
                                         PlayFromBeginningSelection.request(
                                             creditActionType,
-                                            listOf(credit.id)
+                                            listOf(credit.id.toString())
                                         )
                                         creditClick()
                                     },

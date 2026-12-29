@@ -375,7 +375,15 @@ fun KBFolderScreen(
                 openDetail()
             },
             onPlayFromBeginning = {
-                PlayFromBeginningSelection.request(type, listOf(imdbId))
+                PlayFromBeginningSelection.request(
+                    normalizedType,
+                    listOfNotNull(
+                        item.id,
+                        identity.first,
+                        item.tmdbId?.toString(),
+                        identity.second?.toString()
+                    )
+                )
                 openDetail()
             },
             onWatched = {

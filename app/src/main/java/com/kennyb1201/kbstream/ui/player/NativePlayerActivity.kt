@@ -17775,9 +17775,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     // --- Up Next ---
     /**
-     * Best-effort TMDB fetch of the next episode's name/runtime so the
-     * overlay's Next button can hand off a real title. Runs once per target;
-     * the up-next panel does its own (matching) fetch when it appears.
+     * Best-effort TMDB fetch of the next episode's name/runtime/overview so the
+     * overlay's Next button can hand off a real title and its own synopsis
+     * (field 2026-12-29: the title changed but the overview stayed on the
+     * previous episode). Runs once per target; the up-next panel does its own
+     * (matching) fetch when it appears.
      */
     private fun prefetchNextEpisodeName() {
         if (season == null) return // movies have no next episode
@@ -17807,6 +17809,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             ) {
                 nextEp.name?.takeIf { it.isNotBlank() }?.let { pendingNextEpisodeName = it }
                 nextEp.runtimeMinutes?.takeIf { it > 0 }?.let { pendingNextEpisodeRuntime = it }
+                pendingNextEpisodeOverview = nextEp.overview?.takeIf { it.isNotBlank() }
             }
         }
     }

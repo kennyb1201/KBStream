@@ -143,10 +143,9 @@ class NextEpisodeResultOverviewContractTest {
                 src.contains("pendingNextEpisodeOverview: String? = null")
             )
             assertTrue(
-                "$engine must take it from the resolved episode",
-                src.contains(
-                    "pendingNextEpisodeOverview = nextEp.overview?.takeIf { it.isNotBlank() }"
-                )
+                "$engine must take it from the resolved episode in both the panel " +
+                    "and the overlay Next prefetch",
+                (src.split("pendingNextEpisodeOverview = nextEp.overview?.takeIf { it.isNotBlank() }").size - 1) >= 2
             )
             assertTrue(
                 "$engine must carry it into the handoff",
@@ -160,20 +159,25 @@ class NextEpisodeResultOverviewContractTest {
     }
 
     @Test
-    fun `MainActivity prefers the handoff's overview and falls back only when it has none`() {
+    fun `MainActivity uses only the handoff's overview, never the finished episode's`() {
         val src = readSource(MAIN)
 
         assertTrue(
-            "the persisted branch must prefer the handoff",
-            src.contains("overview = next.overview ?: current.overview,")
+            "the persisted branch uses the handoff's overview",
+            src.contains("overview = next.overview,")
         )
         assertTrue(
             "the result-extras branch must read the extra",
             src.contains("val nextOverview = data.getStringExtra(\"next_overview\")")
         )
         assertTrue(
-            "the result-extras branch must prefer the handoff",
-            src.contains("overview = nextOverview ?: current.overview,")
+            "the result-extras branch uses only the handoff's overview",
+            src.contains("overview = nextOverview,")
+        )
+        assertTrue(
+            "no next-episode branch may fall back to the finished episode's overview",
+            !src.contains("overview = next.overview ?: current.overview") &&
+                !src.contains("overview = nextOverview ?: current.overview")
         )
     }
 

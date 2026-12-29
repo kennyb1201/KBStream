@@ -6518,12 +6518,12 @@ fun AppRoot(
                             backdropUrl = current.backdropUrl,
                             clearLogoUrl = current.clearLogoUrl,
                             // The episode being handed TO, not the finished
-                            // one: NextEpisodeResult carries the overview the
-                            // Up Next panel resolved, and current.overview is
-                            // only the fallback for a handoff that has none
-                            // (panel dismissed early, TMDB miss, an older
-                            // persisted string, the external engine).
-                            overview = next.overview ?: current.overview,
+                            // one: never fall back to the finished episode's
+                            // overview, or the new session shows the previous
+                            // episode's synopsis when the next lookup missed
+                            // (field 2026-12-29). A missing overview stays
+                            // null and the chrome hides the description.
+                            overview = next.overview,
                             cast = nextCast,
                             returnTo = current.returnTo,
                             totalEpisodesInSeason = current.totalEpisodesInSeason,
@@ -6541,7 +6541,7 @@ fun AppRoot(
                             itemPoster = current.itemPoster,
                             backdropUrl = current.backdropUrl,
                             clearLogoUrl = current.clearLogoUrl,
-                            overview = next.overview ?: current.overview,
+                            overview = next.overview,
                             cast = nextCast
                         )
                         com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
@@ -6667,10 +6667,10 @@ fun AppRoot(
                                     itemPoster = current.itemPoster,
                                     backdropUrl = current.backdropUrl,
                                     clearLogoUrl = current.clearLogoUrl,
-                                    // See the persisted branch above: the
-                                    // handoff's own overview wins, the finished
-                                    // episode's is only the fallback.
-                                    overview = nextOverview ?: current.overview,
+                                    // See the persisted branch above: use only
+                                    // the handed-off episode's overview, never
+                                    // the finished episode's.
+                                    overview = nextOverview,
                                     cast = nextCast,
                                     returnTo = current.returnTo,
                                     totalEpisodesInSeason = current.totalEpisodesInSeason,
@@ -6688,7 +6688,7 @@ fun AppRoot(
                                     itemPoster = current.itemPoster,
                                     backdropUrl = current.backdropUrl,
                                     clearLogoUrl = current.clearLogoUrl,
-                                    overview = nextOverview ?: current.overview,
+                                    overview = nextOverview,
                                     cast = nextCast
                                 )
                                 com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(

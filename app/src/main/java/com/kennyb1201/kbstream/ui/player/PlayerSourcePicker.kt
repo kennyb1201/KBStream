@@ -1,12 +1,9 @@
 package com.kennyb1201.kbstream.ui.player
 
 import android.content.Context
-import android.text.Editable
-import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -35,11 +32,12 @@ import com.kennyb1201.kbstream.ui.theme.themeAccentColor
 /**
  * SourcePicker Batch F4/F5/F6: shared in-player picker pieces for both engines.
  *
- * The in-player picker is the compact surface: one search field, one scrolling
- * chip row (quality / language / cached / size / sort / reverse / clear), and a
- * header that always names the row count and active filter instead of a bare
- * SOURCES label. Rows keep their original source index so selection, hash
- * resolution and external-link handling are unchanged.
+ * The in-player picker is the compact surface: one scrolling chip row (quality /
+ * language / cached / size / sort / reverse / clear), and a header that always
+ * names the row count and active filter instead of a bare SOURCES label. Rows
+ * keep their original source index so selection, hash resolution and
+ * external-link handling are unchanged. There is no search field: the viewer
+ * picked a title and is filtering its sources, so the query field was removed.
  *
  * Batch H copy debt: filter/sort labels, the cached-only indicator, cap/hidden
  * counts and the autoplay/last-picked mark labels are named for Batch H.
@@ -183,20 +181,10 @@ internal class PlayerSourceFilterBar(
         setPadding(0, 0, 0, dp(6))
     }
     private val localized = pickerLocalizedContext(context)
-    private val search = EditText(context).apply {
-        hint = localized.getString(R.string.settings_search_files)
-        setSingleLine(true)
-        textSize = 13f
-        setTextColor(ContextCompat.getColor(context, R.color.kb_text_hi))
-        setHintTextColor(ContextCompat.getColor(context, R.color.kb_text_lo))
-        isFocusable = true
-        isFocusableInTouchMode = true
-    }
     private val chips = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
     }
-    private var syncing = false
 
     init {
         val index = container.indexOfChild(before)
@@ -205,13 +193,6 @@ internal class PlayerSourceFilterBar(
             ViewGroup.LayoutParams.WRAP_CONTENT
         )
         if (index >= 0) container.addView(root, index, params) else container.addView(root, params)
-        root.addView(
-            search,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-        )
         val scroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
             addView(chips)
@@ -223,29 +204,11 @@ internal class PlayerSourceFilterBar(
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(3) }
         )
-        search.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-            override fun afterTextChanged(s: Editable?) {
-                if (syncing) return
-                val next = s?.toString().orEmpty()
-                if (next != state.query) {
-                    state = state.copy(query = next)
-                    onChange(state)
-                }
-            }
-        })
         rebuildChips()
     }
 
     fun show(newState: SourcePickerFilterState = state) {
-        state = newState
-        syncing = true
-        if (search.text.toString() != state.query) {
-            search.setText(state.query)
-            search.setSelection(search.text.length)
-        }
-        syncing = false
+        state = newState.copy(query = "")
         rebuildChips()
         root.visibility = View.VISIBLE
     }
@@ -330,13 +293,7 @@ internal class PlayerSourceFilterBar(
     }
 
     private fun update(next: SourcePickerFilterState) {
-        state = next
-        syncing = true
-        if (search.text.toString() != next.query) {
-            search.setText(next.query)
-            search.setSelection(search.text.length)
-        }
-        syncing = false
+        state = next.copy(query = "")
         rebuildChips()
         onChange(state)
     }
@@ -350,11 +307,19 @@ internal class PlayerSourceFilterBar(
             minHeight = dp(34)
             isFocusable = true
             isClickable = true
+            isSelected = selected
             setTextColor(
                 if (selected) themeAccentColor(context)
                 else ContextCompat.getColor(context, R.color.kb_text_hi)
             )
-            setBackgroundResource(R.drawable.pill_chip_bg)
+            // The fixed pill_chip_bg had no focused state, so the D-pad moved
+            // between chips with no visible ring (field 2026-12-29). Build the
+            // background per state with the same themed chip helper the other
+            // player pills use, so focus always shows the 2dp accent ring.
+            background = pillChipBackground(context, selected = selected, focused = false)
+            setOnFocusChangeListener { chip, hasFocus ->
+                chip.background = pillChipBackground(context, selected = selected, focused = hasFocus)
+            }
             setOnClickListener { onClick() }
         }
         chips.addView(

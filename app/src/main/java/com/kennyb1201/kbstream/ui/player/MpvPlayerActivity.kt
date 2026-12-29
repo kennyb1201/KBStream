@@ -943,6 +943,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private var endPanelsShown = false
     private var pendingNextSeason: Int? = null
     private var pendingNextEpisode: Int? = null
+    private var overlayNextPrefetchKey: String? = null
     private var pendingNextEpisodeName: String? = null
     // The next episode's synopsis, from the same TMDB lookup as the name and
     // still. Carried into the handoff so the next session's overlay does not
@@ -3005,7 +3006,12 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // before this one on purpose. It travels the same result extras the
         // forward step does, which is also how the main player's restartEpisode
         // steps back a title.
-        launchNextEpisode(showSeason, target)
+        val overview = if (offset > 0 && nextEpisodeTarget() == (showSeason to target)) {
+            pendingNextEpisodeOverview
+        } else {
+            null
+        }
+        launchNextEpisode(showSeason, target, episodeOverview = overview)
     }
 
     /** Opens this player when a remote app taps the now-playing card. */
@@ -10546,6 +10552,34 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private fun showControls() {
         chrome?.show()
         startClock()
+        // Resolve the next episode's name and overview while the viewer is on
+        // this one, so the overlay's Next button hands off its own synopsis
+        // rather than the previous episode's (field 2026-12-29).
+        prefetchNextEpisodeMeta()
+    }
+
+    /** Best-effort next-episode name/overview lookup, once per target. */
+    private fun prefetchNextEpisodeMeta() {
+        val target = nextEpisodeTarget() ?: return
+        val key = "${target.first}:${target.second}"
+        if (overlayNextPrefetchKey == key) return
+        overlayNextPrefetchKey = key
+        lifecycleScope.launch {
+            val tmdb = withContext(Dispatchers.IO) {
+                runCatchingCancellable { tmdbId() }.getOrNull()
+            } ?: return@launch
+            val nextEp = withContext(Dispatchers.IO) {
+                runCatchingCancellable {
+                    tmdbRepository.getSeasonEpisodes(tmdb, target.first, parentId)
+                }.getOrNull()?.firstOrNull { it.episodeNumber == target.second }
+            }
+            if (nextEp != null && !isUnaired(nextEp.airDate) &&
+                overlayNextPrefetchKey == key
+            ) {
+                nextEp.name?.takeIf { it.isNotBlank() }?.let { pendingNextEpisodeName = it }
+                pendingNextEpisodeOverview = nextEp.overview?.takeIf { it.isNotBlank() }
+            }
+        }
     }
 
     private fun setControlsVisible(visibility: Int) {
@@ -11873,7 +11907,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 showToast(getString(R.string.player_toast_next_not_aired))
                 return@launch
             }
-            launchNextEpisode(target.first, target.second)
+            val overview = if (target == rawTarget) pendingNextEpisodeOverview else null
+            launchNextEpisode(target.first, target.second, episodeOverview = overview)
         }
     }
 

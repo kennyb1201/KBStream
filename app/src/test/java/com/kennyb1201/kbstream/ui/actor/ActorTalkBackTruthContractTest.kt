@@ -70,8 +70,9 @@ class ActorTalkBackTruthContractTest {
         )
         assertTrue(
             "Play from Beginning requests the identity-scoped start-over handoff",
-            rail.contains("PlayFromBeginningSelection.request(creditActionType, listOf(credit.id))") &&
-                rail.contains("openDetail()")
+            rail.contains(
+                "PlayFromBeginningSelection.request(actionMediaType, listOf(credit.id.toString()))"
+            ) && rail.contains("openDetail()")
         )
         assertTrue(
             "Hide arms the neighbour handoff with the pressed card's own target",
@@ -103,7 +104,7 @@ class ActorTalkBackTruthContractTest {
             phone.contains("ManualSourceSelection.request() creditClick()") &&
                 phone.contains("PlayFromBeginningSelection.request(") &&
                 phone.contains("creditActionType,") &&
-                phone.contains("listOf(credit.id)") &&
+                phone.contains("listOf(credit.id.toString())") &&
                 phone.contains("creditClick()")
         )
         assertTrue(

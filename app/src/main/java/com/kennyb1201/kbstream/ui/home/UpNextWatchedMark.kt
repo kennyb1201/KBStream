@@ -20,7 +20,8 @@ sealed interface UpNextWatchedTarget {
     data class WholeTitle(
         override val parentId: String,
         override val title: String,
-        val type: String
+        val type: String,
+        val poster: String? = null
     ) : UpNextWatchedTarget
 
     /** Exactly one episode of a show. */
@@ -79,6 +80,7 @@ fun upNextWatchedTarget(item: UpNextItem): UpNextWatchedTarget? {
     return UpNextWatchedTarget.WholeTitle(
         parentId = parentId,
         title = title,
-        type = if (upNextMediaType(item.parentType) == "series") "series" else "movie"
+        type = if (upNextMediaType(item.parentType) == "series") "series" else "movie",
+        poster = item.poster
     )
 }
