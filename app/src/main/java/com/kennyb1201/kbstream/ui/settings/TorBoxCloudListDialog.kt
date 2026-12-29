@@ -687,8 +687,8 @@ private fun TorBoxAccountBody(
                     onClick = onRefresh,
                     modifier = Modifier
                         .focusRequester(refreshFocuser)
-                        .onFocusChanged { focused ->
-                            focusedControlKey = if (focused) "refresh" else {
+                        .onFocusChanged { focusState ->
+                            focusedControlKey = if (focusState.isFocused) "refresh" else {
                                 if (focusedControlKey == "refresh") null else focusedControlKey
                             }
                         }
@@ -866,6 +866,7 @@ private fun TorBoxItemRow(
         if (item.complete) "" else " · " + stringResource(R.string.torbox_not_playable_yet)
     val deleteLabel = stringResource(R.string.settings_delete)
     val deletingLabel = stringResource(R.string.settings_deleting)
+    val downloadLabel = stringResource(R.string.download_action_download)
     val rowDescription = "${item.name} · ${item.kind.chip} · $state · $meta"
     Column {
         if (touch) {
@@ -919,10 +920,10 @@ private fun TorBoxItemRow(
                 }
                 onDownload?.let { action ->
                     TouchKBButton(
-                        label = stringResource(R.string.download_action_download),
+                        label = downloadLabel,
                         enabled = item.complete && !deleting,
                         modifier = Modifier.semantics {
-                            contentDescription = "${stringResource(R.string.download_action_download)} ${item.name}"
+                            contentDescription = "$downloadLabel ${item.name}"
                         },
                         onClick = action
                     )

@@ -9873,7 +9873,6 @@ private fun FrameRateDiagnosticLine(label: String, value: String) {
     }
 }
 
-@Composable
 /**
  * F2: after a TorBox door closes, put focus back on the row that opened it.
  * Retries on the same slow-TV discipline as the dialog entry focus.
@@ -9891,6 +9890,7 @@ private fun restoreTorBoxDoorFocus(scope: CoroutineScope, requester: FocusReques
 
 private const val DOOR_FOCUS_RESTORE_MAX_ATTEMPTS = 600
 
+@Composable
 private fun NavigationRow(
     label: String,
     description: String,
