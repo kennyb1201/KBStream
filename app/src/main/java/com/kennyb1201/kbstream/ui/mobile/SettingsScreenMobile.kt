@@ -1759,7 +1759,7 @@ private fun IntegrationsPaneMobile(
             TorBoxReview.filedCount(context)
         }
         // Batch A4: kids profiles never see a cloud browser/add/review door.
-        val torboxKidsHidden = LocalSettingsKidsGate.current.profile?.let {
+        val torboxKidsHidden = LocalSettingsKidsGate.current?.profile?.let {
             it.kidsMaxAge != null && !it.guest
         } == true
         var torboxReviewOpen by remember(profileRowKey) { mutableStateOf(false) }
