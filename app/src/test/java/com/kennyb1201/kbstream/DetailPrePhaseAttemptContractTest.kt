@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream
 
+import com.kennyb1201.kbstream.ui.components.ManualSourceSelection
 import com.kennyb1201.kbstream.ui.detail.DetailPrephaseGateTrace
 import com.kennyb1201.kbstream.ui.detail.StreamsTarget
 import java.io.File
@@ -92,6 +93,32 @@ class DetailPrePhaseAttemptContractTest {
             )
         )
         assertNull(detailPrephaseCover(attempt, matching, autoSelect = false))
+    }
+
+    @Test
+    fun `the arrival line names where its play intent came from`() {
+        assertEquals(
+            "a pending CW target is cw",
+            "cw",
+            detailArrivalSource(Screen.Detail("series", "tt1", pendingTarget = target()))
+        )
+        assertEquals(
+            "the billboard flag is billboard",
+            "billboard",
+            detailArrivalSource(Screen.Detail("movie", "tt3", autoPlay = true))
+        )
+        assertEquals(
+            "a plain Detail arrival is detail",
+            "detail",
+            detailArrivalSource(Screen.Detail("series", "tt1"))
+        )
+        ManualSourceSelection.request()
+        assertEquals(
+            "a manual press is manual",
+            "manual",
+            detailArrivalSource(Screen.Detail("series", "tt1"))
+        )
+        ManualSourceSelection.consume()
     }
 
     @Test
@@ -192,8 +219,10 @@ class DetailPrePhaseAttemptContractTest {
                 watchdog.contains("detailAttemptMatches(attempt, onDetail)")
         )
         assertTrue(
-            "the timeout trace names the last gate and cap",
-            watchdog.contains("\"prephase: timeout gate=\$lastGate capMs=\$capMs\"")
+            "the timeout trace names the last gate, cap and no-suppression verdict",
+            watchdog.contains(
+                "\"prephase: timeout gate=\$lastGate capMs=\$capMs timeoutSuppress=none\""
+            )
         )
         assertTrue(
             "expiry cancels this arrival identity and clears the shell/HandoffMemory state",
@@ -209,9 +238,9 @@ class DetailPrePhaseAttemptContractTest {
                 main.contains("autoPlay = if (arrivalSuppressed) {")
         )
         assertTrue(
-            "the target landing opens Streams with suppression and stable Detail return",
-            watchdog.contains("autoPlayedStreamKeys =") &&
-                watchdog.contains("streamNavigationKey(") &&
+            "the target landing opens Streams with stable Detail return and no auto-select suppression",
+            !watchdog.contains("autoPlayedStreamKeys") &&
+                watchdog.contains("autoSelectSuppress=none") &&
                 watchdog.contains("returnTo = attempt.copy(pendingTarget = null, autoPlay = false)") &&
                 watchdog.contains("parentType = attempt.type")
         )
@@ -396,6 +425,15 @@ class DetailPrePhaseAttemptContractTest {
         trace.reset()
         trace.note("episodes") { gates += it }
         assertEquals("prephase: waiting gate=episodes", lines.last())
+
+        val shaped = mutableListOf<String>()
+        val shapedTrace = DetailPrephaseGateTrace { shaped += it }
+        shapedTrace.detail("episodes=0 shape=read-parked timeoutSuppress=none")
+        shapedTrace.note("episodes")
+        assertEquals(
+            "prephase: waiting gate=episodes episodes=0 shape=read-parked timeoutSuppress=none",
+            shaped.last()
+        )
     }
 
     @Test

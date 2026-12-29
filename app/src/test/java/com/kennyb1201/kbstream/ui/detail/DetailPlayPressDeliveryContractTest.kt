@@ -133,14 +133,11 @@ class DetailPlayPressDeliveryContractTest {
             )
         )
         assertTrue(
-            "and the deep link keeps waiting while the load is in flight or the season " +
-                "loaded empty - a failed list is neither, so the deep link proceeds on its " +
-                "own pair instead of parking for good (see " +
-                "DetailSilentDeadEndsContractTest)",
-            body.contains(
-                "} else {\nepisodesLoading ||\n" +
-                    "(episodes.isEmpty() && episodeError == null)\n}"
-            )
+            "A1: the deep link proceeds on its exact pair when the listing is empty, " +
+                "while a no-target park still waits (see DetailSilentDeadEndsContractTest)",
+            body.contains("!deepLinkExactTarget") &&
+                body.contains("episodes.isEmpty() &&") &&
+                body.contains("episodeError == null &&")
         )
         assertTrue(
             "the qualified wait is what the guard reads",

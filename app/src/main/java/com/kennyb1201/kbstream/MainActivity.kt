@@ -766,6 +766,18 @@ internal fun shouldRetireDetailAttempt(
 /** Whether retiring an arrival for [reason] must suppress its delivery forever. */
 internal fun retireSuppressesDelivery(reason: String): Boolean = reason != "navigate"
 
+/**
+ * Names where a one-shot Detail arrival got its play intent (CW empty-listing
+ * fix, Batch B2), so `autoPlay=false` in a paste is explained by the source
+ * instead of reading as a bug.
+ */
+internal fun detailArrivalSource(attempt: Screen.Detail): String = when {
+    attempt.autoPlay -> "billboard"
+    ManualSourceSelection.isPending() -> "manual"
+    attempt.pendingTarget != null -> "cw"
+    else -> "detail"
+}
+
 /** The cover predicate for one taken Detail arrival, independent of the current screen. */
 internal fun detailPrephaseCoverWanted(
     attempt: Screen.Detail,
@@ -2393,6 +2405,7 @@ fun AppRoot(
         val target = arrival.pendingTarget
         com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
             "prephase: arrival type=${arrival.type} id=${arrival.id} " +
+                "source=${detailArrivalSource(arrival)} " +
                 "s=${target?.season ?: "-"} e=${target?.episode ?: "-"} " +
                 "autoPlay=${arrival.autoPlay}" +
                 if (recreated) " recreate=true" else ""
@@ -3708,7 +3721,7 @@ fun AppRoot(
         }
         val lastGate = lastDetailPrephaseGate ?: "none"
         com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
-            "prephase: timeout gate=$lastGate capMs=$capMs"
+            "prephase: timeout gate=$lastGate capMs=$capMs timeoutSuppress=none"
         )
         cancelledDetailAttempt = attempt
         detailArrivalAttempt = null
@@ -3717,11 +3730,12 @@ fun AppRoot(
         detailAttemptStartedAtMs = 0L
         val target = attempt.pendingTarget
         if (target != null) {
-            autoPlayedStreamKeys =
-                (autoPlayedStreamKeys + streamNavigationKey(
-                    target.contentType,
-                    target.streamId
-                )).distinct()
+            // A3: timeout landing does not suppress auto-select for a CW play
+            // intent. Loop safety is the cancelled-arrival identity above:
+            // returning to Detail sees arrivalSuppressed and never re-delivers.
+            com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                "prephase: picker reason=timeout autoSelectSuppress=none"
+            )
             screen = Screen.Streams(
                 target = target,
                 parentId = attempt.id,

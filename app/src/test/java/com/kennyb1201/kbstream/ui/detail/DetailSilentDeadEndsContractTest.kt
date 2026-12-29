@@ -131,13 +131,16 @@ class DetailSilentDeadEndsContractTest {
     }
 
     @Test
-    fun `the deep link waits only while loading or on a loaded-empty list`() {
+    fun `the deep link waits only while loading, and an exact target proceeds on an empty list`() {
         assertTrue(
-            "F2: the wait now distinguishes a failed list from an empty one",
-            autoPlay.contains("episodes.isEmpty() && episodeError == null")
+            "A1: an empty answer no longer parks a deep link that names its target pair",
+            autoPlay.contains("deepLinkExactTarget") &&
+                autoPlay.contains("initialTarget?.season != null &&") &&
+                autoPlay.contains("initialTarget?.episode != null &&") &&
+                autoPlay.contains("!deepLinkExactTarget")
         )
         assertFalse(
-            "F2: the old rule - an empty list always parks - is what stranded the deep link",
+            "A1: the old unqualified empty-list park is gone",
             autoPlay.contains("episodesLoading || episodes.isEmpty()")
         )
         assertTrue(
@@ -155,8 +158,7 @@ class DetailSilentDeadEndsContractTest {
         val returnAt = autoPlay.indexOf("return@LaunchedEffect", guardAt)
         val targetAt = autoPlay.indexOf("val autoPlayTarget", returnAt)
         assertTrue(
-            "F2: and the wait still returns before the target is built, so a loaded-empty " +
-                "season keeps parking",
+            "A1: a genuine no-target wait still returns before the target is built",
             waitAt >= 0 && guardAt > waitAt && traceAt > guardAt &&
                 returnAt > traceAt && targetAt > returnAt
         )

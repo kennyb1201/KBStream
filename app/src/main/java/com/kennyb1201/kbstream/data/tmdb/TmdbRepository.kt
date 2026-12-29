@@ -520,6 +520,29 @@ internal fun seasonEpisodesAreAnAnswer(
 ): Boolean = !episodes.isNullOrEmpty()
 
 /**
+ * Why a season listing came back the way it did, so the Detail delivery gate
+ * can name the shape instead of guessing from an empty list.
+ *
+ * `READ_PARKED` is the TMDB read-park bucket, `NEGATIVE_CACHE` the short
+ * negative window that follows a failure or empty answer, and `ZERO_NAMED` a
+ * fetched season whose rows were all unnamed or absent. `FAILED` is set by the
+ * caller when the read threw.
+ */
+enum class SeasonEpisodesShape(val traceName: String) {
+    ANSWERED("answered"),
+    READ_PARKED("read-parked"),
+    NEGATIVE_CACHE("negative-cache"),
+    ZERO_NAMED("zero-named"),
+    FAILED("failed")
+}
+
+/** A season listing paired with its typed answer shape. */
+data class SeasonEpisodesAnswer(
+    val episodes: List<ResolvedEpisode>,
+    val shape: SeasonEpisodesShape
+)
+
+/**
  * True when every episode in [episodes] has already aired, by [todayMs].
  *
  * The season list of a fully aired season cannot change (spec 2026-12-08, F3):
@@ -4477,7 +4500,19 @@ class TmdbRepository private constructor(context: Context) :
          * legs name themselves so a paste can attribute the volume.
          */
         leg: String = "ui"
-    ): List<ResolvedEpisode> {
+    ): List<ResolvedEpisode> =
+        getSeasonEpisodesAnswer(tvId, season, imdbId, leg).episodes
+
+    /**
+     * The same read as [getSeasonEpisodes], with the empty-answer shape kept
+     * typed for the Detail delivery gate (CW empty-listing fix, Batch A2).
+     */
+    suspend fun getSeasonEpisodesAnswer(
+        tvId: Int,
+        season: Int,
+        imdbId: String,
+        leg: String = "ui"
+    ): SeasonEpisodesAnswer {
         val coalesceKey = "$tvId:$season:$imdbId"
         val lock = seasonLoadLocks.getOrPut(coalesceKey) { Mutex() }
         return lock.withLock {
@@ -4490,7 +4525,7 @@ class TmdbRepository private constructor(context: Context) :
         season: Int,
         imdbId: String,
         leg: String
-    ): List<ResolvedEpisode> {
+    ): SeasonEpisodesAnswer {
         if (apiKey.isBlank()) {
             throw IllegalStateException("TMDB API key is missing")
         }
@@ -4566,7 +4601,10 @@ class TmdbRepository private constructor(context: Context) :
                 seasonMemoryHits.incrementAndGet()
                 countSeasonLeg(leg, fetched = false)
                 named = withCachedTvdbFill(named, season, streamRootId, tvId)
-                return seasonWithOrderNumbers(named, season, orderCatalogue)
+                return SeasonEpisodesAnswer(
+                    seasonWithOrderNumbers(named, season, orderCatalogue),
+                    SeasonEpisodesShape.ANSWERED
+                )
             }
         }
 
@@ -4584,21 +4622,28 @@ class TmdbRepository private constructor(context: Context) :
                 seasonDiskHits.incrementAndGet()
                 countSeasonLeg(leg, fetched = false)
                 named = withCachedTvdbFill(named, season, streamRootId, tvId)
-                return seasonWithOrderNumbers(named, season, orderCatalogue)
+                return SeasonEpisodesAnswer(
+                    seasonWithOrderNumbers(named, season, orderCatalogue),
+                    SeasonEpisodesShape.ANSWERED
+                )
             }
         }
 
         // Parked, and neither cache could answer: do not ask. The gate would
         // refuse the request anyway; answering the empty list keeps this leg's
         // contract (a list, never a throw) and saves the in-flight machinery.
-        if (parked) return emptyList()
+        if (parked) {
+            return SeasonEpisodesAnswer(emptyList(), SeasonEpisodesShape.READ_PARKED)
+        }
 
         // A season another leg just failed or found empty is not asked again
         // inside the negative window (spec 2026-12-08, F3): one build would
         // otherwise pay for the same hopeless lookup once per walk.
         val negativeAt = seasonNegative[key]
         if (negativeAt != null) {
-            if (seasonNegativeStillHeld(negativeAt, now)) return emptyList()
+            if (seasonNegativeStillHeld(negativeAt, now)) {
+                return SeasonEpisodesAnswer(emptyList(), SeasonEpisodesShape.NEGATIVE_CACHE)
+            }
             seasonNegative.remove(key, negativeAt)
         }
 
@@ -4667,7 +4712,14 @@ class TmdbRepository private constructor(context: Context) :
         // F2 cached TVDB gap-fill applies on the way out, so CW/Upcoming date
         // decisions see a known date without a TVDB request from this path.
         episodes = withCachedTvdbFill(episodes, season, streamRootId, tvId)
-        return seasonWithOrderNumbers(episodes, season, orderCatalogue)
+        return SeasonEpisodesAnswer(
+            seasonWithOrderNumbers(episodes, season, orderCatalogue),
+            if (episodes.isEmpty()) {
+                SeasonEpisodesShape.ZERO_NAMED
+            } else {
+                SeasonEpisodesShape.ANSWERED
+            }
+        )
     }
 
     /** Cached-only TVDB gap-fill (F2); a no-op when no TVDB episode cache exists. */

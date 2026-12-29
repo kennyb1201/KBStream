@@ -31,7 +31,7 @@ class DetailSeasonNoBlankContractTest {
     fun `the TMDB branch does not empty the row before the fetch`() {
         val branch = body(
             "latestEpisodeSeasonRequest = season\n        // Same no-blank rule as the synthetic branch above",
-            "val seasonEpisodes = tmdbRepository.getSeasonEpisodes"
+            "val answer = tmdbRepository.getSeasonEpisodesAnswer"
         )
         assertTrue(
             "no synchronous emptyList before the launch: $branch",

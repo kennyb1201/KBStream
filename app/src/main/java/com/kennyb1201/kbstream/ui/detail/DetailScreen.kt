@@ -148,6 +148,7 @@ import com.kennyb1201.kbstream.data.kb.BrowseHomeShortcuts
 import com.kennyb1201.kbstream.data.airdates.AirDateCorrection
 import com.kennyb1201.kbstream.data.airdates.AirDateCorrections
 import com.kennyb1201.kbstream.data.reporting.DetailTrace
+import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
 import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
@@ -2651,6 +2652,7 @@ fun DetailScreen(
     // plate on the card, not a fallback for the score above.
     val episodeMalRatings by viewModel.episodeMalRatings.collectAsStateWithLifecycle()
     val episodeError by viewModel.episodeError.collectAsStateWithLifecycle()
+    val episodeListingState by viewModel.episodeListingState.collectAsStateWithLifecycle()
     val resumeInfo by viewModel.resumeInfo.collectAsStateWithLifecycle()
     // All in-progress rows for this title, keyed by episodeStreamId: lets
     // EVERY in-progress episode card show its own progress bar / time left,
@@ -7048,19 +7050,59 @@ fun DetailScreen(
                 // is not list-validated; if it is stale, `playTargetFor` falls
                 // back to the season's first file, which is a degraded-but-
                 // playing outcome and beats stalling with nothing said.
+                // A1: an empty listing cannot veto an exact deep-link target.
+                // When the CW/Up Next target already names its season and
+                // episode, an empty payload (read-park, negative-cache,
+                // zero-named or synthetic-empty) proceeds on that pair at
+                // once; only a genuine no-target park stays bounded by the
+                // shell watchdog.
+                val deepLinkExactTarget =
+                    normalizedType == "series" &&
+                        initialTarget?.season != null &&
+                        initialTarget?.episode != null
                 val waitingForEpisodes =
                     if (manualPick || startOver) {
                         episodesLoading
                     } else {
                         episodesLoading ||
-                            (episodes.isEmpty() && episodeError == null)
+                            (
+                                episodes.isEmpty() &&
+                                    episodeError == null &&
+                                    !deepLinkExactTarget
+                                )
                     }
                 if (
                     normalizedType == "series" &&
                     waitingForEpisodes
                 ) {
+                    prephaseGateTrace.detail(
+                        "episodes=${episodes.size} loading=$episodesLoading " +
+                            "error=${episodeError != null} " +
+                            "loadedSeason=${vmLoadedSeason ?: "-"} " +
+                            "targetSeason=${initialTarget?.season ?: effectiveSeason ?: "-"} " +
+                            "targetEpisode=${initialTarget?.episode ?: "-"} " +
+                            "shape=${episodeListingState?.traceName ?: "none"} " +
+                            "exactTarget=$deepLinkExactTarget verdict=wait " +
+                            "timeoutSuppress=none"
+                    )
                     prephaseGateTrace.note("episodes", onPrephaseWaitingGate)
                     return@LaunchedEffect
+                }
+                if (
+                    normalizedType == "series" &&
+                    deepLinkExactTarget &&
+                    episodes.isEmpty() &&
+                    !episodesLoading
+                ) {
+                    PlaybackSessionTrace.note(
+                        "prephase: episodes proceed episodes=0 " +
+                            "error=${episodeError != null} " +
+                            "loadedSeason=${vmLoadedSeason ?: "-"} " +
+                            "targetSeason=${initialTarget?.season ?: "-"} " +
+                            "targetEpisode=${initialTarget?.episode ?: "-"} " +
+                            "shape=${episodeListingState?.traceName ?: "none"} " +
+                            "exactTarget=true"
+                    )
                 }
                 // A manual pick and a "play from the beginning" are both
                 // fresh starts: unlike the Continue Watching deep link they

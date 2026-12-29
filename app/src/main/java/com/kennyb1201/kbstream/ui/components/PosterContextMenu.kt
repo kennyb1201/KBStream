@@ -605,6 +605,10 @@ object ManualSourceSelection {
         }
     }
 
+    /** True while a fresh, unconsumed manual request is waiting for its screen. */
+    fun isPending(): Boolean =
+        requested && System.currentTimeMillis() - requestedAtMs <= VALID_FOR_MS
+
     /** Reads the request once and clears it, whether or not it was still fresh. */
     fun consume(): Boolean {
         val wanted =

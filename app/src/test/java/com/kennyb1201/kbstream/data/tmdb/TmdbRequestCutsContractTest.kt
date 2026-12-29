@@ -169,8 +169,9 @@ class TmdbRequestCutsContractTest {
                 repository.contains("(parked || now - diskCached.updatedAt < seasonEpisodesDiskTtlMs)")
         )
         assertTrue(
-            "and a season it does not have answers the empty list, not a throw",
-            repository.contains("if (parked) return emptyList()")
+            "and a season it does not have answers the typed empty read-park shape, not a throw",
+            repository.contains("if (parked) {") &&
+                repository.contains("SeasonEpisodesShape.READ_PARKED")
         )
         assertTrue(
             "the hero serves its memory, seeded and disk rows while parked",

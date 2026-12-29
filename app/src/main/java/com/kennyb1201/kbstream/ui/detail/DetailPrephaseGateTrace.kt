@@ -14,15 +14,28 @@ internal class DetailPrephaseGateTrace(
     }
 ) {
     private var lastGate: String? = null
+    private var lastLine: String? = null
+    private var pendingDetail: String? = null
+
+    /** Attaches shape facts to the next [note] line for [gate]. */
+    fun detail(detail: String) {
+        pendingDetail = detail
+    }
 
     fun note(gate: String, onGate: (String) -> Unit = {}) {
-        if (lastGate == gate) return
+        val detail = pendingDetail
+        pendingDetail = null
+        val line = "prephase: waiting gate=$gate" + if (detail.isNullOrBlank()) "" else " $detail"
+        if (lastGate == gate && lastLine == line) return
         lastGate = gate
-        noteLine("prephase: waiting gate=$gate")
+        lastLine = line
+        noteLine(line)
         onGate(gate)
     }
 
     fun reset() {
         lastGate = null
+        lastLine = null
+        pendingDetail = null
     }
 }

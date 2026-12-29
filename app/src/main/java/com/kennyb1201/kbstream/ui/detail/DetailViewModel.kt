@@ -42,6 +42,7 @@ import com.kennyb1201.kbstream.data.player.EpisodePanelStore
 import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
 import com.kennyb1201.kbstream.data.player.fileEpisodeStreamId
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
+import com.kennyb1201.kbstream.data.tmdb.SeasonEpisodesShape
 import com.kennyb1201.kbstream.data.tmdb.DetailGenreResolution
 import com.kennyb1201.kbstream.data.tmdb.DetailGenreResolver
 import com.kennyb1201.kbstream.data.tmdb.TmdbCollectionDetail
@@ -660,6 +661,11 @@ class DetailViewModel @Inject constructor(
 
     private val _episodeError = MutableStateFlow<String?>(null)
     val episodeError: StateFlow<String?> = _episodeError.asStateFlow()
+
+    /** Typed shape of the latest season listing answer (Batch A2/B1). */
+    private val _episodeListingState = MutableStateFlow<EpisodeListingState?>(null)
+    val episodeListingState: StateFlow<EpisodeListingState?> =
+        _episodeListingState.asStateFlow()
 
     private val _resumeInfo = MutableStateFlow<WatchHistoryEntity?>(null)
     val resumeInfo: StateFlow<WatchHistoryEntity?> = _resumeInfo.asStateFlow()
@@ -2615,6 +2621,7 @@ class DetailViewModel @Inject constructor(
         ratingsSeasonEpisodesRequested.clear()
         ratingsTabRequested = false
         _episodeError.value = null
+        _episodeListingState.value = null
         _episodesLoading.value = false
         _inProgressByStreamId.value = emptyMap()
         // Stop the previous title's progress observer with the state it was
@@ -4584,6 +4591,7 @@ for ((metaAddon, response, error) in probeResults) {
             // _episodesLoading still says a load is in flight, so the row can
             // say so over the old cards instead of going blank.
             _episodeError.value = null
+            _episodeListingState.value = null
 
             viewModelScope.launch {
                 _episodesLoading.value = true
@@ -4629,6 +4637,11 @@ for ((metaAddon, response, error) in probeResults) {
                     // exactly why it went unnoticed - not a reason to publish.
                     if (latestEpisodeSeasonRequest != season) return@launch
                     _episodes.value = applyAirDateCorrections(syntheticEpisodes, season)
+                    _episodeListingState.value = if (_episodes.value.isEmpty()) {
+                        EpisodeListingState.SYNTHETIC_EMPTY
+                    } else {
+                        EpisodeListingState.ANSWERED
+                    }
                     EpisodePanelStore.publishSeason(parentId, season, _episodes.value)
                     _loadedSeason.value = season
                     updateBingeEstimate()
@@ -4646,6 +4659,13 @@ for ((metaAddon, response, error) in probeResults) {
                     } ?: _episodes.value.firstOrNull()
                     _targetEpisode.value = targetEp
                     publishPlayButtonLabel()
+                } catch (e: Exception) {
+                    if (latestEpisodeSeasonRequest == season) {
+                        _episodes.value = emptyList()
+                        _episodeError.value = e.message
+                            ?: app.getString(R.string.detail_episodes_load_failed)
+                        _episodeListingState.value = EpisodeListingState.FAILED
+                    }
                 } finally {
                     if (latestEpisodeSeasonRequest == season) {
                         _episodesLoading.value = false
@@ -4657,6 +4677,14 @@ for ((metaAddon, response, error) in probeResults) {
 
         val tvId = _tmdbDetail.value?.id
         if (tvId == null) {
+            // A2: never return with no state. The gate can decide on the
+            // typed answer, and a deep-link target proceeds instead of
+            // parking on an empty list that has no error to wake it.
+            latestEpisodeSeasonRequest = season
+            _episodesLoading.value = false
+            _episodes.value = emptyList()
+            _episodeError.value = app.getString(R.string.detail_episodes_load_failed)
+            _episodeListingState.value = EpisodeListingState.MISSING_TMDB_DETAIL
             Log.e("KBStream", "episodes skipped: tmdbDetail id is null for imdbId=$imdbId season=$season")
             return
         }
@@ -4671,15 +4699,29 @@ for ((metaAddon, response, error) in probeResults) {
         // FAILED load still clears the row: keeping the previous season's
         // episodes under this season's label would be a lie.
         _episodeError.value = null
+        _episodeListingState.value = null
 
         viewModelScope.launch {
             _episodesLoading.value = true
             try {
-                val seasonEpisodes = tmdbRepository.getSeasonEpisodes(tvId, season, imdbId)
+                val answer = tmdbRepository.getSeasonEpisodesAnswer(tvId, season, imdbId)
+                val seasonEpisodes = answer.episodes
                 if (latestEpisodeSeasonRequest == season) {
                     _episodes.value = applyAirDateCorrections(seasonEpisodes, season)
                     EpisodePanelStore.publishSeason(imdbId, season, _episodes.value)
                     _episodeError.value = null
+                    _episodeListingState.value = when (answer.shape) {
+                        SeasonEpisodesShape.READ_PARKED -> EpisodeListingState.READ_PARKED
+                        SeasonEpisodesShape.NEGATIVE_CACHE -> EpisodeListingState.NEGATIVE_CACHE
+                        SeasonEpisodesShape.ZERO_NAMED -> EpisodeListingState.ZERO_NAMED
+                        SeasonEpisodesShape.FAILED -> EpisodeListingState.FAILED
+                        SeasonEpisodesShape.ANSWERED ->
+                            if (seasonEpisodes.isEmpty()) {
+                                EpisodeListingState.ZERO_NAMED
+                            } else {
+                                EpisodeListingState.ANSWERED
+                            }
+                    }
                     _loadedSeason.value = season
                     updateBingeEstimate()
                     // After the row, not before it: the cards must not wait on
@@ -4843,6 +4885,7 @@ for ((metaAddon, response, error) in probeResults) {
                         _tvdbAttribution.value = true
                         _episodes.value = applyAirDateCorrections(tvdbSpecialsOnly, season)
                         _episodeError.value = null
+                        _episodeListingState.value = EpisodeListingState.ANSWERED
                         updateBingeEstimate()
                         val targetEp = _episodes.value.firstOrNull()
                         _targetEpisode.value = targetEp
@@ -4852,6 +4895,7 @@ for ((metaAddon, response, error) in probeResults) {
                         _tvdbBingeLabel.value = null
                         _episodeError.value = e.message
                             ?: app.getString(R.string.detail_episodes_load_failed)
+                        _episodeListingState.value = EpisodeListingState.FAILED
                     }
                 }
             } finally {
