@@ -116,10 +116,11 @@ class TorBoxBatchBContractTest {
         val web = client.substringAfter("private fun queryWebDownloads(")
             .substringBefore("internal fun parseCloudTorrents(")
         listOf("torrent" to library, "web" to web).forEach { (leg, body) ->
-            assertTrue("$leg walk terminates on raw page size", body.contains("if (rawSize < PAGE_LIMIT) return@use true"))
+            assertTrue("$leg walk terminates on raw page size", body.contains("if (rawSize < requestLimit) return@use true"))
             assertTrue("$leg walk advances by raw page size", body.contains("offset += rawSize"))
             assertTrue("$leg walk dedupes by id before adding", body.contains("seen.add("))
             assertTrue("$leg walk returns the truncation flag", body.contains("PageResult(out, truncated)"))
+            assertTrue("$leg walk derives later pages from measured bytes", body.contains("nextCloudPageLimit("))
         }
         val picker = source(PICKER)
         assertTrue(picker.contains("lastTorrentTruncated = page.truncated"))

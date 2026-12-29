@@ -175,24 +175,31 @@ private fun TorBoxCloudListDialogContent(
         val freshWeb = TorBoxCloudCache.freshWebDownloads(context, force = true)
         torrents = freshTorrents
         webDownloads = freshWeb
+        val torrentFailure = TorBoxCloudCache.lastTorrentFailure
+        val webFailure = TorBoxCloudCache.lastWebFailure
         readFailed = TorBoxCloudCache.lastTorrentReadFailed ||
             TorBoxCloudCache.lastWebReadFailed
         partialLeg = TorBoxCloudCache.lastTorrentReadFailed ||
             TorBoxCloudCache.lastWebReadFailed ||
             TorBoxCloudCache.lastTorrentTruncated ||
-            TorBoxCloudCache.lastWebTruncated
-        // A5: name the leg(s) that failed or truncated, using the same labels
-        // each account row already carries.
+            TorBoxCloudCache.lastWebTruncated ||
+            torrentFailure != null || webFailure != null
+        // A5/B1: name the leg(s) that failed or truncated, using the same
+        // labels each account row already carries, plus the failure reason.
         failedLegs = buildList {
             if (TorBoxCloudCache.lastTorrentReadFailed ||
-                TorBoxCloudCache.lastTorrentTruncated
+                TorBoxCloudCache.lastTorrentTruncated ||
+                torrentFailure != null
             ) {
                 add(TorBoxItemKind.TORRENT.chip)
+                torrentFailure?.let { add(it.shortLabel()) }
             }
             if (TorBoxCloudCache.lastWebReadFailed ||
-                TorBoxCloudCache.lastWebTruncated
+                TorBoxCloudCache.lastWebTruncated ||
+                webFailure != null
             ) {
                 add(TorBoxItemKind.WEB.chip)
+                webFailure?.let { add(it.shortLabel()) }
             }
         }.joinToString(" · ")
         loading = false
@@ -202,7 +209,9 @@ private fun TorBoxCloudListDialogContent(
             torrents = freshTorrents.size,
             webdlCount = freshWeb.size,
             bytes = items.sumOf { it.size },
-            delete = deleteDiag
+            delete = deleteDiag,
+            torrentRead = TorBoxCloudCache.torrentReadOutcome(),
+            webRead = TorBoxCloudCache.webReadOutcome()
         )
     }
 
@@ -752,12 +761,17 @@ private fun TorBoxAccountBody(
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
             )
-            readFailed && rows.isEmpty() -> Text(
-                text = stringResource(R.string.settings_couldnt_read_your_torbox_cloud_check_your),
-                color = KBDangerHi,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }
-            )
+            readFailed && rows.isEmpty() -> {
+                val base = stringResource(
+                    R.string.settings_couldnt_read_your_torbox_cloud_check_your
+                )
+                Text(
+                    text = if (failedLegs.isBlank()) base else "$base ($failedLegs)",
+                    color = KBDangerHi,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }
+                )
+            }
             rows.isEmpty() -> Text(
                 text = stringResource(R.string.settings_nothing_in_your_torbox_cloud_yet),
                 color = KBTextLo,

@@ -626,6 +626,22 @@ internal object TorBoxCloudCache {
     var lastWebTruncated: Boolean = false
         private set
 
+    /** Last classified failure for each leg (route/page/outcome/bytes only). */
+    @Volatile
+    var lastTorrentFailure: TorBoxClient.CloudReadFailure? = null
+        private set
+
+    @Volatile
+    var lastWebFailure: TorBoxClient.CloudReadFailure? = null
+        private set
+
+    /** When each leg was last attempted; drives the age in diagnostics. */
+    @Volatile
+    private var lastTorrentReadAtMs: Long = 0L
+
+    @Volatile
+    private var lastWebReadAtMs: Long = 0L
+
     private fun activeFingerprint(): String? {
         val app = com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext ?: return null
         val key = AppPreferences.getTorboxApiKey(app)
@@ -706,6 +722,8 @@ internal object TorBoxCloudCache {
             held = entries
             if (!force && held != null && keyFingerprint == fp && now - atMs < TTL_MS) {
                 lastTorrentReadFailed = false
+                lastTorrentFailure = null
+                lastTorrentReadAtMs = atMs
                 true
             } else {
                 false
@@ -718,6 +736,12 @@ internal object TorBoxCloudCache {
         val page = TorBoxClient.cloudTorrentsPage(context)
         return lock.withLock {
             lastTorrentReadFailed = page == null
+            lastTorrentReadAtMs = System.currentTimeMillis()
+            lastTorrentFailure = page?.failure ?: if (page == null) {
+                TorBoxClient.lastCloudFailure("mylist")
+            } else {
+                null
+            }
             if (page == null) return@withLock held.orEmpty()
             if (torboxKeyFingerprint(AppPreferences.getTorboxApiKey(context)) != fp) {
                 return@withLock emptyList()
@@ -744,6 +768,8 @@ internal object TorBoxCloudCache {
             held = webEntries
             if (!force && held != null && webKeyFingerprint == fp && now - webAtMs < TTL_MS) {
                 lastWebReadFailed = false
+                lastWebFailure = null
+                lastWebReadAtMs = webAtMs
                 true
             } else {
                 false
@@ -753,6 +779,12 @@ internal object TorBoxCloudCache {
         val page = TorBoxClient.cloudWebDownloadsPage(context)
         return lock.withLock {
             lastWebReadFailed = page == null
+            lastWebReadAtMs = System.currentTimeMillis()
+            lastWebFailure = page?.failure ?: if (page == null) {
+                TorBoxClient.lastCloudFailure("webdl-mylist")
+            } else {
+                null
+            }
             if (page == null) return@withLock held.orEmpty()
             if (torboxKeyFingerprint(AppPreferences.getTorboxApiKey(context)) != fp) {
                 return@withLock emptyList()
@@ -785,6 +817,8 @@ internal object TorBoxCloudCache {
         // B4/B6: the seed carries the page walk's own truncation state and
         // clears the stale failure mark from an earlier outage round.
         lastTorrentReadFailed = false
+        lastTorrentFailure = null
+        lastTorrentReadAtMs = System.currentTimeMillis()
         lastTorrentTruncated = truncated
         bumpVersion()
     }
@@ -800,6 +834,8 @@ internal object TorBoxCloudCache {
         webAtMs = System.currentTimeMillis()
         webKeyFingerprint = torboxKeyFingerprint(apiKey)
         lastWebReadFailed = false
+        lastWebFailure = null
+        lastWebReadAtMs = System.currentTimeMillis()
         lastWebTruncated = truncated
         bumpVersion()
     }
@@ -839,8 +875,65 @@ internal object TorBoxCloudCache {
         webKeyFingerprint = null
         lastTorrentReadFailed = false
         lastWebReadFailed = false
+        lastTorrentFailure = null
+        lastWebFailure = null
+        lastTorrentReadAtMs = 0L
+        lastWebReadAtMs = 0L
         lastTorrentTruncated = false
         lastWebTruncated = false
         bumpVersion()
+    }
+
+    /** Last outcome + age of the torrent leg, for the diagnostics paste. */
+    @Synchronized
+    fun torrentReadOutcome(now: Long = System.currentTimeMillis()): String =
+        legOutcome(
+            now = now,
+            readAtMs = lastTorrentReadAtMs,
+            failed = lastTorrentReadFailed,
+            truncated = lastTorrentTruncated,
+            failure = lastTorrentFailure,
+            heldAtMs = atMs,
+            heldKeyMatches = keyFingerprint == activeFingerprint() && entries != null
+        )
+
+    /** Last outcome + age of the web-download leg, for the diagnostics paste. */
+    @Synchronized
+    fun webReadOutcome(now: Long = System.currentTimeMillis()): String =
+        legOutcome(
+            now = now,
+            readAtMs = lastWebReadAtMs,
+            failed = lastWebReadFailed,
+            truncated = lastWebTruncated,
+            failure = lastWebFailure,
+            heldAtMs = webAtMs,
+            heldKeyMatches = webKeyFingerprint == activeFingerprint() && webEntries != null
+        )
+
+    private fun legOutcome(
+        now: Long,
+        readAtMs: Long,
+        failed: Boolean,
+        truncated: Boolean,
+        failure: TorBoxClient.CloudReadFailure?,
+        heldAtMs: Long,
+        heldKeyMatches: Boolean
+    ): String {
+        if (readAtMs <= 0L) return "unknown age=-"
+        val ageSec = ((now - readAtMs).coerceAtLeast(0L) / 1000L)
+        val age = "age=${ageSec}s"
+        val cacheAge = if (heldKeyMatches && heldAtMs > 0L) {
+            " cache_age=${((now - heldAtMs).coerceAtLeast(0L) / 1000L)}s"
+        } else {
+            ""
+        }
+        val outcome = when {
+            failure != null && failed -> "fail(${failure.label()})"
+            failure != null -> "partial(${failure.label()})"
+            failed -> "fail"
+            truncated -> "partial"
+            else -> "ok"
+        }
+        return "$outcome $age$cacheAge"
     }
 }

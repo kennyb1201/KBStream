@@ -76,8 +76,12 @@ internal object TorBoxClient {
     private const val CREATE_TORRENT_URL = "https://api.torbox.app/v1/api/torrents/createtorrent"
     private const val PAGE_LIMIT = 1000
 
-    /** Batch H5: list/JSON bodies are capped before parsing. */
-    private const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+    /** Failure routes for the two cloud list legs, safe for diagnostics. */
+    private const val ROUTE_TORRENTS = "mylist"
+    private const val ROUTE_WEB = "webdl-mylist"
+
+    /** Last classified failure per cloud list route (no token material). */
+    private val lastFailures = ConcurrentHashMap<String, CloudReadFailure>()
 
     /** Batch H4: a failed checkcached batch is not re-asked inside this TTL. */
     private const val CHECK_FAILED_TTL_MS = 60_000L
@@ -573,20 +577,71 @@ internal object TorBoxClient {
     suspend fun cloudTorrents(context: Context): List<CloudTorrent> =
         cloudTorrentsOrNull(context) ?: emptyList()
 
-    /** One page-walk answer plus whether the page cap cut it short. */
-    data class PageResult<T>(val items: List<T>, val truncated: Boolean)
+    /** Why one cloud list leg could not finish, in diagnostics-safe terms. */
+    data class CloudReadFailure(
+        val route: String,
+        val page: Int,
+        val outcome: String,
+        val httpCode: Int? = null,
+        val pagesAccumulated: Int = 0,
+        val bodyBytes: Long = 0L
+    ) {
+        /** Machine-readable paste phrase: route, page, outcome, counts, bytes. */
+        fun label(): String = buildString {
+            append("route=").append(route)
+            append(" page=").append(page)
+            append(" outcome=").append(outcome)
+            httpCode?.let { append(" http=").append(it) }
+            append(" pages=").append(pagesAccumulated)
+            append(" bytes=").append(bodyBytes)
+        }
+
+        /** Short leg + reason phrase for the on-screen partial/error line. */
+        fun shortLabel(): String = "$route page $page $outcome"
+    }
+
+    /** One page-walk answer plus truncation and optional partial failure. */
+    data class PageResult<T>(
+        val items: List<T>,
+        val truncated: Boolean,
+        val failure: CloudReadFailure? = null,
+        val pagesRead: Int = 0
+    )
+
+    internal fun lastCloudFailure(route: String): CloudReadFailure? = lastFailures[route]
 
     /**
-     * [cloudTorrents], with truncation named. NULL means could not ask (no key,
-     * failed request or bad envelope), never an empty cloud.
+     * [cloudTorrents], with truncation named. NULL means could not ask (no key
+     * or a failed first page), never an empty cloud. A later-page failure
+     * returns the accumulated pages with [PageResult.truncated] and failure.
      */
     suspend fun cloudTorrentsPage(context: Context): PageResult<CloudTorrent>? =
         withContext(Dispatchers.IO) {
             val apiKey = AppPreferences.getTorboxApiKey(context)
-            if (apiKey.isBlank()) return@withContext null
-            runCatchingCancellable { queryLibrary(apiKey) }
-                .onFailure { Log.w(TAG, "mylist failed: ${it.javaClass.simpleName}") }
+            if (apiKey.isBlank()) {
+                lastFailures[ROUTE_TORRENTS] = CloudReadFailure(
+                    route = ROUTE_TORRENTS,
+                    page = 1,
+                    outcome = "no-key"
+                )
+                return@withContext null
+            }
+            val page = runCatchingCancellable { queryLibrary(apiKey) }
+                .onFailure {
+                    Log.w(TAG, "mylist failed: ${it.javaClass.simpleName}")
+                    lastFailures[ROUTE_TORRENTS] = failureFromThrowable(
+                        route = ROUTE_TORRENTS,
+                        page = 1,
+                        pagesAccumulated = 0,
+                        bodyBytes = 0L,
+                        error = it
+                    )
+                }
                 .getOrNull()
+            if (page == null) return@withContext null
+            page.failure?.let { lastFailures[ROUTE_TORRENTS] = it }
+                ?: lastFailures.remove(ROUTE_TORRENTS)
+            if (page.failure != null && page.items.isEmpty()) null else page
         }
 
     /**
@@ -601,14 +656,34 @@ internal object TorBoxClient {
     suspend fun cloudTorrentsOrNull(context: Context): List<CloudTorrent>? =
         cloudTorrentsPage(context)?.items
 
-    /** Web downloads with truncation named; null for no key / a failed request. */
+    /** Web downloads with truncation named; null for no key / a failed first page. */
     suspend fun cloudWebDownloadsPage(context: Context): PageResult<CloudWebDownload>? =
         withContext(Dispatchers.IO) {
             val apiKey = AppPreferences.getTorboxApiKey(context)
-            if (apiKey.isBlank()) return@withContext null
-            runCatchingCancellable { queryWebDownloads(apiKey) }
-                .onFailure { Log.w(TAG, "webdl mylist failed: ${it.javaClass.simpleName}") }
+            if (apiKey.isBlank()) {
+                lastFailures[ROUTE_WEB] = CloudReadFailure(
+                    route = ROUTE_WEB,
+                    page = 1,
+                    outcome = "no-key"
+                )
+                return@withContext null
+            }
+            val page = runCatchingCancellable { queryWebDownloads(apiKey) }
+                .onFailure {
+                    Log.w(TAG, "webdl mylist failed: ${it.javaClass.simpleName}")
+                    lastFailures[ROUTE_WEB] = failureFromThrowable(
+                        route = ROUTE_WEB,
+                        page = 1,
+                        pagesAccumulated = 0,
+                        bodyBytes = 0L,
+                        error = it
+                    )
+                }
                 .getOrNull()
+            if (page == null) return@withContext null
+            page.failure?.let { lastFailures[ROUTE_WEB] = it }
+                ?: lastFailures.remove(ROUTE_WEB)
+            if (page.failure != null && page.items.isEmpty()) null else page
         }
 
     /** The account's web downloads, or null for no key / a failed request. */
@@ -995,28 +1070,45 @@ internal object TorBoxClient {
         }
     }
 
-    private fun readBodyCapped(response: okhttp3.Response, route: String): String {
-        val body = response.body ?: return ""
+    private data class BodyRead(val text: String, val bytes: Long)
+
+    private class CloudBodyReadException(
+        val bytesRead: Long,
+        val route: String,
+        cause: Throwable
+    ) : Exception(cause)
+
+    private class CloudReadFailureException(val failure: CloudReadFailure) :
+        IllegalStateException(failure.label())
+
+    /**
+     * Reads the response body without a guessed byte ceiling. The list walks
+     * keep one page in memory at a time and derive later page sizes from the
+     * measured page bytes; no route fails on a fixed byte cap.
+     */
+    private fun readBodyCapped(response: okhttp3.Response, route: String): String =
+        readBodyMeasured(response, route).text
+
+    private fun readBodyMeasured(response: okhttp3.Response, route: String): BodyRead {
+        val body = response.body ?: return BodyRead("", 0L)
         val input = body.byteStream()
         val out = java.io.ByteArrayOutputStream()
         val buffer = ByteArray(8192)
-        var total = 0
-        while (true) {
-            val read = input.read(buffer)
-            if (read < 0) break
-            total += read
-            if (total > MAX_RESPONSE_BYTES) {
-                throw IllegalStateException("$route body exceeded cap")
+        var total = 0L
+        try {
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                total += read
+                out.write(buffer, 0, read)
             }
-            out.write(buffer, 0, read)
+        } catch (error: java.io.IOException) {
+            throw CloudBodyReadException(total, route, error)
         }
-        return out.toString("UTF-8")
+        return BodyRead(out.toString("UTF-8"), total)
     }
 
     private fun cloudDataArray(body: String, route: String): JsonArray {
-        if (body.length > MAX_RESPONSE_BYTES) {
-            throw IllegalStateException("$route body exceeded cap")
-        }
         val root = runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject
             ?: throw IllegalStateException("$route body was not a JSON object")
         val success = (root["success"] as? JsonPrimitive)?.content
@@ -1027,89 +1119,275 @@ internal object TorBoxClient {
             ?: throw IllegalStateException("$route body had no data array")
     }
 
-    // private fun queryLibrary(apiKey: String)
+    private fun envelopeFailure(
+        route: String,
+        page: Int,
+        pagesAccumulated: Int,
+        bodyBytes: Long,
+        error: IllegalStateException
+    ): CloudReadFailure {
+        val message = error.message.orEmpty()
+        val outcome = when {
+            message.contains("not a JSON object") -> "envelope-shape:not-json"
+            message.contains("envelope answered failure") -> "envelope-shape:success-false"
+            message.contains("no data array") -> "envelope-shape:missing-data"
+            else -> "envelope-shape:malformed"
+        }
+        return CloudReadFailure(
+            route = route,
+            page = page,
+            outcome = outcome,
+            pagesAccumulated = pagesAccumulated,
+            bodyBytes = bodyBytes
+        )
+    }
+
+    private fun httpFailure(
+        route: String,
+        page: Int,
+        pagesAccumulated: Int,
+        response: okhttp3.Response
+    ): CloudReadFailure {
+        val bytes = runCatching {
+            response.body?.string()?.toByteArray(Charsets.UTF_8)?.size?.toLong() ?: 0L
+        }.getOrDefault(0L)
+        return CloudReadFailure(
+            route = route,
+            page = page,
+            outcome = "http-${response.code}",
+            httpCode = response.code,
+            pagesAccumulated = pagesAccumulated,
+            bodyBytes = bytes
+        )
+    }
+
+    private fun outcomeForThrowable(error: Throwable): String = when {
+        error is java.net.SocketTimeoutException -> "timeout"
+        error is java.io.InterruptedIOException ->
+            if (error.message?.contains("timeout", ignoreCase = true) == true) {
+                "timeout"
+            } else {
+                "io:${error.javaClass.simpleName}"
+            }
+        error is java.util.concurrent.TimeoutException -> "timeout"
+        else -> "io:${error.javaClass.simpleName}"
+    }
+
+    private fun failureFromThrowable(
+        route: String,
+        page: Int,
+        pagesAccumulated: Int,
+        bodyBytes: Long,
+        error: Throwable
+    ): CloudReadFailure {
+        if (error is CloudReadFailureException) return error.failure
+        if (error is CloudBodyReadException) {
+            val cause = error.cause ?: error
+            return CloudReadFailure(
+                route = error.route,
+                page = page,
+                outcome = outcomeForThrowable(cause),
+                pagesAccumulated = pagesAccumulated,
+                bodyBytes = error.bytesRead
+            )
+        }
+        return CloudReadFailure(
+            route = route,
+            page = page,
+            outcome = outcomeForThrowable(error),
+            pagesAccumulated = pagesAccumulated,
+            bodyBytes = bodyBytes
+        )
+    }
+
+    /**
+     * Next page limit derived from the page just measured: keep later pages
+     * near half of the first measured page's bytes, using the measured bytes
+     * per row. This is an adaptive memory target, never a failure cap.
+     */
+    internal fun nextCloudPageLimit(
+        currentLimit: Int,
+        rawSize: Int,
+        pageBytes: Long,
+        targetBytes: Long
+    ): Int {
+        if (currentLimit <= 1 || rawSize <= 0 || pageBytes <= 0L || targetBytes <= 0L) {
+            return currentLimit
+        }
+        val safeRaw = rawSize.toLong()
+        val derived = ((targetBytes * safeRaw) / pageBytes)
+            .coerceAtLeast(1L)
+            .coerceAtMost(Int.MAX_VALUE.toLong())
+            .toInt()
+        return minOf(currentLimit, derived)
+    }
+
     private suspend fun queryLibrary(apiKey: String): PageResult<CloudTorrent> {
         val out = mutableListOf<CloudTorrent>()
         val seen = HashSet<Long>()
         var offset = 0
         var pages = 0
         var truncated = false
+        var failure: CloudReadFailure? = null
+        var pageLimit = PAGE_LIMIT
+        var targetBytes: Long? = null
         while (pages < MAX_PAGES) {
             pages++
+            val pageNumber = pages
+            val requestLimit = pageLimit
             // H4: bypass TorBox's cache on page one only; later pages must
             // not force a fresh upstream read per page.
             val pageQuery = if (offset == 0) {
-                "bypass_cache=true&limit=$PAGE_LIMIT&offset=$offset&files=true"
+                "bypass_cache=true&limit=$requestLimit&offset=$offset&files=true"
             } else {
-                "limit=$PAGE_LIMIT&offset=$offset&files=true"
+                "limit=$requestLimit&offset=$offset&files=true"
             }
             val request = Request.Builder()
                 .url("$MYLIST_URL?$pageQuery")
                 .header("Authorization", "Bearer $apiKey")
                 .build()
-            val done = awaitWithRetry(request).use { response ->
-                // Throws rather than answering empty: a failed request and an
-                // empty cloud are different facts, and [cloudTorrentsOrNull]
-                // is what the cloud-file cache reads to tell them apart.
-                if (!response.isSuccessful) {
-                    Log.w(TAG, "mylist HTTP ${response.code}")
-                    throw IllegalStateException("mylist HTTP ${response.code}")
+            try {
+                val done = awaitWithRetry(request).use { response ->
+                    // A failed request and an empty cloud are different facts.
+                    if (!response.isSuccessful) {
+                        Log.w(TAG, "mylist HTTP ${response.code}")
+                        throw CloudReadFailureException(
+                            httpFailure(ROUTE_TORRENTS, pageNumber, out.size, response)
+                        )
+                    }
+                    val bodyRead = readBodyMeasured(response, ROUTE_TORRENTS)
+                    val data = try {
+                        cloudDataArray(bodyRead.text, ROUTE_TORRENTS)
+                    } catch (error: IllegalStateException) {
+                        throw CloudReadFailureException(
+                            envelopeFailure(
+                                route = ROUTE_TORRENTS,
+                                page = pageNumber,
+                                pagesAccumulated = out.size,
+                                bodyBytes = bodyRead.bytes,
+                                error = error
+                            )
+                        )
+                    }
+                    // Termination uses the RAW page size, not the parsed size:
+                    // one dropped blank row in a full page must not end the walk.
+                    val rawSize = data.size
+                    parseCloudTorrentsFromArray(data).forEach { torrent ->
+                        if (seen.add(torrent.id)) out += torrent
+                    }
+                    if (rawSize < requestLimit) return@use true
+                    offset += rawSize
+                    if (targetBytes == null && bodyRead.bytes > 0L) {
+                        targetBytes = (bodyRead.bytes / 2).coerceAtLeast(1L)
+                    }
+                    pageLimit = nextCloudPageLimit(
+                        currentLimit = pageLimit,
+                        rawSize = rawSize,
+                        pageBytes = bodyRead.bytes,
+                        targetBytes = targetBytes ?: bodyRead.bytes
+                    )
+                    false
                 }
-                val body = readBodyCapped(response, "mylist")
-                val data = cloudDataArray(body, "mylist")
-                // Termination uses the RAW page size, not the parsed size: one
-                // dropped blank row in a full page must not end the walk.
-                val rawSize = data.size
-                parseCloudTorrentsFromArray(data).forEach { torrent ->
-                    if (seen.add(torrent.id)) out += torrent
-                }
-                if (rawSize < PAGE_LIMIT) return@use true
-                offset += rawSize
-                false
+                if (done) break
+                if (pages == MAX_PAGES) truncated = true
+            } catch (error: Throwable) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                failure = failureFromThrowable(
+                    route = ROUTE_TORRENTS,
+                    page = pageNumber,
+                    pagesAccumulated = out.size,
+                    bodyBytes = 0L,
+                    error = error
+                )
+                // Later-page failure keeps earlier pages and marks them
+                // truncated; a page-one failure leaves no rows for the cache
+                // to replace and is handled as a failed leg.
+                if (out.isNotEmpty()) truncated = true
+                break
             }
-            if (done) break
-            if (pages == MAX_PAGES) truncated = true
         }
-        return PageResult(out, truncated)
+        val result = PageResult(out, truncated)
+        return result.copy(failure = failure, pagesRead = pages)
     }
 
-    // private fun queryWebDownloads(apiKey: String)
     private suspend fun queryWebDownloads(apiKey: String): PageResult<CloudWebDownload> {
         val out = mutableListOf<CloudWebDownload>()
         val seen = HashSet<Long>()
         var offset = 0
         var pages = 0
         var truncated = false
+        var failure: CloudReadFailure? = null
+        var pageLimit = PAGE_LIMIT
+        var targetBytes: Long? = null
         while (pages < MAX_PAGES) {
             pages++
+            val pageNumber = pages
+            val requestLimit = pageLimit
             val pageQuery = if (offset == 0) {
-                "bypass_cache=true&limit=$PAGE_LIMIT&offset=$offset&files=true"
+                "bypass_cache=true&limit=$requestLimit&offset=$offset&files=true"
             } else {
-                "limit=$PAGE_LIMIT&offset=$offset&files=true"
+                "limit=$requestLimit&offset=$offset&files=true"
             }
             val request = Request.Builder()
                 .url("$WEBLIST_URL?$pageQuery")
                 .header("Authorization", "Bearer $apiKey")
                 .build()
-            val done = awaitWithRetry(request).use { response ->
-                if (!response.isSuccessful) {
-                    Log.w(TAG, "webdl mylist HTTP ${response.code}")
-                    throw IllegalStateException("webdl mylist HTTP ${response.code}")
+            try {
+                val done = awaitWithRetry(request).use { response ->
+                    if (!response.isSuccessful) {
+                        Log.w(TAG, "webdl mylist HTTP ${response.code}")
+                        throw CloudReadFailureException(
+                            httpFailure(ROUTE_WEB, pageNumber, out.size, response)
+                        )
+                    }
+                    val bodyRead = readBodyMeasured(response, ROUTE_WEB)
+                    val data = try {
+                        cloudDataArray(bodyRead.text, "webdl mylist")
+                    } catch (error: IllegalStateException) {
+                        throw CloudReadFailureException(
+                            envelopeFailure(
+                                route = ROUTE_WEB,
+                                page = pageNumber,
+                                pagesAccumulated = out.size,
+                                bodyBytes = bodyRead.bytes,
+                                error = error
+                            )
+                        )
+                    }
+                    val rawSize = data.size
+                    parseCloudWebDownloadsFromArray(data).forEach { download ->
+                        if (seen.add(download.id)) out += download
+                    }
+                    if (rawSize < requestLimit) return@use true
+                    offset += rawSize
+                    if (targetBytes == null && bodyRead.bytes > 0L) {
+                        targetBytes = (bodyRead.bytes / 2).coerceAtLeast(1L)
+                    }
+                    pageLimit = nextCloudPageLimit(
+                        currentLimit = pageLimit,
+                        rawSize = rawSize,
+                        pageBytes = bodyRead.bytes,
+                        targetBytes = targetBytes ?: bodyRead.bytes
+                    )
+                    false
                 }
-                val body = readBodyCapped(response, "webdl mylist")
-                val data = cloudDataArray(body, "webdl mylist")
-                val rawSize = data.size
-                parseCloudWebDownloadsFromArray(data).forEach { download ->
-                    if (seen.add(download.id)) out += download
-                }
-                if (rawSize < PAGE_LIMIT) return@use true
-                offset += rawSize
-                false
+                if (done) break
+                if (pages == MAX_PAGES) truncated = true
+            } catch (error: Throwable) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                failure = failureFromThrowable(
+                    route = ROUTE_WEB,
+                    page = pageNumber,
+                    pagesAccumulated = out.size,
+                    bodyBytes = 0L,
+                    error = error
+                )
+                if (out.isNotEmpty()) truncated = true
+                break
             }
-            if (done) break
-            if (pages == MAX_PAGES) truncated = true
         }
-        return PageResult(out, truncated)
+        val result = PageResult(out, truncated)
+        return result.copy(failure = failure, pagesRead = pages)
     }
 
     /**

@@ -81,9 +81,6 @@ internal object TorBoxResolve {
     private const val REQUEST_DL_URL = "https://api.torbox.app/v1/api/torrents/requestdl"
     private const val WEB_REQUEST_DL_URL = "https://api.torbox.app/v1/api/webdl/requestdl"
 
-    /** Batch H5: list/JSON bodies are capped before parsing. */
-    private const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024
-
     /** A hash shorter than this cannot be a torrent infohash. */
     private const val MIN_HASH_LENGTH = 32
 
@@ -1159,37 +1156,56 @@ internal object TorBoxResolve {
                 .build()
             // awaitResponse, not execute(): a cancelled walk must abort the exchange
             // rather than leave a write running behind the gone screen (spec S3).
-            val outcome = awaitWithRetry(request).use { response ->
-                if (!response.isSuccessful) {
-                    // Named, not swallowed (2026-12-03): a refused `mylist` used to
-                    // leave the press with nothing to say, and the paste could not
-                    // tell a rate limit from a missing torrent.
-                    val named = failureName("mylist", response.code, response.body?.string())
-                    Log.w(TAG, TorBoxRedaction.scrub(named))
-                    TorBoxTrace.note("resolve · $named")
-                    return@use AccountLookup.Failure(named)
-                }
-                val body = readBodyCapped(response, "mylist")
-                val root = runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject
-                    ?: return@use AccountLookup.Failure("mylist malformed-envelope")
-                val success = (root["success"] as? JsonPrimitive)?.content
-                if (success != null && !success.trim().equals("true", ignoreCase = true)) {
-                    return@use AccountLookup.Failure("mylist envelope-failure")
-                }
-                val data = root["data"] as? JsonArray
-                    ?: return@use AccountLookup.Failure("mylist malformed-envelope")
-                val rawSize = data.size
-                val entries = parseTorrentList(body)
-                entries.forEach { entry ->
-                    if (seen.add(entry.second) &&
-                        TorBoxCloudRules.sameHash(entry.first, wanted)
-                    ) {
-                        return@use AccountLookup.Found(Torrent(entry.second, entry.third))
+            val outcome = try {
+                awaitWithRetry(request).use { response ->
+                    if (!response.isSuccessful) {
+                        // Named, not swallowed (2026-12-03): a refused `mylist` used to
+                        // leave the press with nothing to say, and the paste could not
+                        // tell a rate limit from a missing torrent.
+                        val named = failureName("mylist", response.code, response.body?.string())
+                        Log.w(TAG, TorBoxRedaction.scrub(named))
+                        TorBoxTrace.note("resolve · $named")
+                        return@use AccountLookup.Failure(named)
                     }
+                    val body = readBodyCapped(response, "mylist")
+                    val root = runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject
+                        ?: return@use AccountLookup.Failure("mylist page=$page malformed-envelope")
+                    val success = (root["success"] as? JsonPrimitive)?.content
+                    if (success != null && !success.trim().equals("true", ignoreCase = true)) {
+                        return@use AccountLookup.Failure("mylist page=$page envelope-failure")
+                    }
+                    val data = root["data"] as? JsonArray
+                        ?: return@use AccountLookup.Failure("mylist page=$page malformed-envelope")
+                    val rawSize = data.size
+                    val entries = parseTorrentList(body)
+                    entries.forEach { entry ->
+                        if (seen.add(entry.second) &&
+                            TorBoxCloudRules.sameHash(entry.first, wanted)
+                        ) {
+                            return@use AccountLookup.Found(Torrent(entry.second, entry.third))
+                        }
+                    }
+                    if (rawSize < LOOKUP_PAGE_LIMIT) return@use AccountLookup.NotFound
+                    offset += rawSize
+                    null
                 }
-                if (rawSize < LOOKUP_PAGE_LIMIT) return@use AccountLookup.NotFound
-                offset += rawSize
-                null
+            } catch (error: Throwable) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                val outcomeClass = when {
+                    error is java.net.SocketTimeoutException -> "timeout"
+                    error is java.io.InterruptedIOException ->
+                        if (error.message?.contains("timeout", ignoreCase = true) == true) {
+                            "timeout"
+                        } else {
+                            "io:${error.javaClass.simpleName}"
+                        }
+                    error is java.util.concurrent.TimeoutException -> "timeout"
+                    else -> "io:${error.javaClass.simpleName}"
+                }
+                val named = "mylist page=$page $outcomeClass"
+                Log.w(TAG, TorBoxRedaction.scrub(named))
+                TorBoxTrace.note("resolve · $named")
+                AccountLookup.Failure(named)
             }
             if (outcome != null) return outcome
             if (page == LOOKUP_MAX_PAGES) {
@@ -1416,23 +1432,8 @@ internal object TorBoxResolve {
         }
     }
 
-    private fun readBodyCapped(response: okhttp3.Response, route: String): String {
-        val body = response.body ?: return ""
-        val input = body.byteStream()
-        val out = java.io.ByteArrayOutputStream()
-        val buffer = ByteArray(8192)
-        var total = 0
-        while (true) {
-            val read = input.read(buffer)
-            if (read < 0) break
-            total += read
-            if (total > MAX_RESPONSE_BYTES) {
-                throw Rejection("$route body exceeded cap")
-            }
-            out.write(buffer, 0, read)
-        }
-        return out.toString("UTF-8")
-    }
+    private fun readBodyCapped(response: okhttp3.Response, route: String): String =
+        response.body?.string().orEmpty()
 
     /** `route HTTP 429 ACTIVE_LIMIT`, from values this object owns. */
     private fun failureName(route: String, code: Int, body: String?): String =

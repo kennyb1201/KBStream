@@ -13,7 +13,8 @@ internal object TorBoxDiagnostics {
         "torbox.account plan=unknown expires_in_days=- cooldown=0 check=unreachable"
 
     @Volatile
-    private var cloud = "torbox.cloud items=0 torrents=0 webdl=0 bytes=0 delete=-"
+    private var cloud = "torbox.cloud items=0 torrents=0 webdl=0 bytes=0 delete=- " +
+        "torrent_read=unknown age=- webdl_read=unknown age=-"
 
     @Volatile
     private var webdl = "torbox.webdl add=- hoster_match=-"
@@ -22,9 +23,17 @@ internal object TorBoxDiagnostics {
         account = line.trim()
     }
 
-    fun cloud(items: Int, torrents: Int, webdlCount: Int, bytes: Long, delete: String = "-") {
+    fun cloud(
+        items: Int,
+        torrents: Int,
+        webdlCount: Int,
+        bytes: Long,
+        delete: String = "-",
+        torrentRead: String = "unknown age=-",
+        webRead: String = "unknown age=-"
+    ) {
         cloud = "torbox.cloud items=$items torrents=$torrents webdl=$webdlCount " +
-            "bytes=$bytes delete=$delete"
+            "bytes=$bytes delete=$delete torrent_read=$torrentRead webdl_read=$webRead"
     }
 
     fun webdl(add: String, hosterMatch: String = "-") {
@@ -35,7 +44,8 @@ internal object TorBoxDiagnostics {
 
     fun reset() {
         account = "torbox.account plan=unknown expires_in_days=- cooldown=0 check=unreachable"
-        cloud = "torbox.cloud items=0 torrents=0 webdl=0 bytes=0 delete=-"
+        cloud = "torbox.cloud items=0 torrents=0 webdl=0 bytes=0 delete=- " +
+            "torrent_read=unknown age=- webdl_read=unknown age=-"
         webdl = "torbox.webdl add=- hoster_match=-"
     }
 }
