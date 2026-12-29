@@ -13,10 +13,22 @@ import com.kennyb1201.kbstream.data.library.LibraryTombstones
 import com.kennyb1201.kbstream.data.library.LocalLibraryStore
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.data.sync.KidsMode
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.sync.ProfileSession
+import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.TmdbSearchTitleResult
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 
 /**
  * Mirrors the viewer's TorBox cloud into their KBStream Library.
@@ -42,6 +54,16 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbSearchTitleResult
 internal object TorBoxLibrarySync {
 
     private const val TAG = "TORBOX_LIBRARY"
+    private const val MAX_ROUND_ITEMS = 5000
+    private const val SYNC_SEARCH_CONCURRENCY = 4
+
+    private data class SearchGroup(
+        val key: String,
+        val name: String,
+        val parsed: TorBoxCloudRules.ParsedName
+    )
+
+    private data class SearchOutcome(val candidates: List<TorBoxCloudRules.Candidate>?)
 
     /**
      * How a round ended.
@@ -62,7 +84,13 @@ internal object TorBoxLibrarySync {
          */
         DEFERRED,
         CLOUD_EMPTY,
-        COMPLETED
+        COMPLETED,
+
+        /** The cloud read failed or was truncated; never reported as empty. */
+        FAILED,
+
+        /** The profile or key changed mid-round; the round stopped cleanly. */
+        ABORTED
     }
 
     /**
@@ -96,6 +124,16 @@ internal object TorBoxLibrarySync {
         val candidates: Int = 0,
         /** Whether ANY sibling profile on this device had a My List row. */
         val siblingEvidence: Boolean = false,
+        /** Titles skipped by the active profile's kids ceiling. */
+        val ceilingSkips: Int = 0,
+        /** Torrents actually searched this round (duplicates counted once). */
+        val searched: Int = 0,
+        /** Items left for the next continuation round. */
+        val remaining: Int = 0,
+        /** True when one leg failed or a page cap truncated the answer. */
+        val partial: Boolean = false,
+        /** Named failed leg/reason, when partial or failed. */
+        val failure: String? = null,
         val outcome: Outcome = Outcome.COMPLETED
     )
 
@@ -104,33 +142,43 @@ internal object TorBoxLibrarySync {
      * without any network work when the toggle is off or no key is set, which is
      * the common case.
      */
-    suspend fun sync(context: Context): Report {
-        val store = TorBoxCloudStore(context)
-
+    suspend fun sync(
+        context: Context,
+        workerIdentity: TorBoxWriteIdentity? = null
+    ): Report {
         if (!AppPreferences.getTorboxLibrarySync(context)) {
-            return file(store, Report(0, 0, outcome = Outcome.DISABLED))
+            return file(TorBoxCloudStore(context), Report(0, 0, outcome = Outcome.DISABLED))
         }
-        if (AppPreferences.getTorboxApiKey(context).isBlank()) {
-            return file(store, Report(0, 0, outcome = Outcome.NO_KEY))
+        val apiKey = AppPreferences.getTorboxApiKey(context)
+        if (apiKey.isBlank()) {
+            return file(TorBoxCloudStore(context), Report(0, 0, outcome = Outcome.NO_KEY))
         }
 
-        // No adds without a LIVE profile. A round runs at launch, on a 12 h
-        // schedule and on toggle/key changes - most of them with no session and
-        // no chosen profile - and the library store resolves its partition at
-        // WRITE time from whatever is ambient. That is how one shared household
-        // TorBox account ended up mirrored into the profile that happened to be
-        // active on a cold launch, kids' titles and all. A round with no live
-        // profile is therefore a scan-only round: nothing written, nothing
-        // marked, and the torrents are picked up by the first round that runs
-        // inside a live session.
-        val liveProfileId = ProfileSession.liveProfileId(context)
-        if (liveProfileId == null) {
-            Log.i(
-                TAG,
-                "TorBox library sync deferred: no profile is live in a session; " +
-                    "nothing written, nothing marked"
-            )
-            return file(store, Report(0, 0, outcome = Outcome.DEFERRED))
+        // Batch A2: pin the profile and key at start. A worker carries the
+        // identity in its input; an in-process round captures the live session.
+        val identity = workerIdentity ?: run {
+            val live = ProfileSession.liveProfileId(context)
+            if (live == null) {
+                Log.i(
+                    TAG,
+                    "TorBox library sync deferred: no profile is live in a session; " +
+                        "nothing written, nothing marked"
+                )
+                return file(TorBoxCloudStore(context), Report(0, 0, outcome = Outcome.DEFERRED))
+            }
+            TorBoxWriteIdentity(live, torboxKeyFingerprint(apiKey))
+        }
+        val liveProfileId = identity.profileId
+        val store = TorBoxCloudStore(context, liveProfileId)
+        val keyFingerprint = torboxKeyFingerprint(apiKey)
+        fun identityStillValid(): Boolean {
+            if (identity.keyFingerprint != keyFingerprint) return false
+            if (TorBoxWriteIdentity.currentKeyFingerprint(context) != keyFingerprint) return false
+            if (workerIdentity == null && ProfileSession.liveProfileId(context) != liveProfileId) return false
+            return liveProfileId == null || ProfileManager.profileFor(context, liveProfileId) != null
+        }
+        if (liveProfileId == null || !identityStillValid()) {
+            return file(store, Report(0, 0, outcome = Outcome.ABORTED))
         }
 
         // Marks written before the count fix are indistinguishable from good
@@ -142,21 +190,56 @@ internal object TorBoxLibrarySync {
             Log.i(TAG, "one-time mark reset for this build: every cloud torrent is re-checked once")
         }
 
-        val torrents = TorBoxClient.cloudTorrents(context)
+        // Batch B6: a failed read seeds nothing and never files CLOUD_EMPTY.
+        val torrentPage = TorBoxClient.cloudTorrentsPage(context)
+        if (torrentPage == null) {
+            Log.w(TAG, "TorBox library sync failed: torrent list unavailable")
+            return file(
+                store,
+                Report(
+                    scanned = 0,
+                    added = 0,
+                    partial = true,
+                    failure = "torrent-list",
+                    outcome = Outcome.FAILED
+                )
+            )
+        }
+        val torrents = torrentPage.items
         // The picker's cloud-file cache is fed from this read (spec F1d): the
         // round has just paid for the same `mylist`, so the next picker does not
         // ask again. Seeded even on an EMPTY cloud - "nothing here" is an answer
         // worth holding for the TTL, unlike a failed request.
-        TorBoxCloudCache.seed(torrents, AppPreferences.getTorboxApiKey(context))
+        TorBoxCloudCache.seed(torrents, apiKey)
         // Web downloads sync under the same toggle and ownership rules (spec F2).
         // Negative ids keep them distinct from torrent ids in the processed-mark set.
-        val webDownloads = TorBoxClient.cloudWebDownloadsOrNull(context).orEmpty()
-        TorBoxCloudCache.seedWebDownloads(webDownloads, AppPreferences.getTorboxApiKey(context))
+        val webPage = TorBoxClient.cloudWebDownloadsPage(context)
+        val webFailed = webPage == null
+        val webDownloads = webPage?.items.orEmpty()
+        if (webPage != null) TorBoxCloudCache.seedWebDownloads(webDownloads, apiKey)
+        val partial = torrentPage.truncated || webPage?.truncated == true || webFailed
+        val failure = when {
+            webFailed -> "webdl-list"
+            torrentPage.truncated && webPage?.truncated == true -> "both-pages-cap"
+            torrentPage.truncated -> "torrent-pages-cap"
+            webPage?.truncated == true -> "webdl-pages-cap"
+            else -> null
+        }
         val syncTorrents = torrents + webDownloads.map {
             TorBoxClient.CloudTorrent(id = -it.id, name = it.name)
         }
         if (syncTorrents.isEmpty()) {
-            return file(store, Report(0, 0, outcome = Outcome.CLOUD_EMPTY))
+            val outcome = if (partial) Outcome.FAILED else Outcome.CLOUD_EMPTY
+            return file(
+                store,
+                Report(
+                    scanned = 0,
+                    added = 0,
+                    partial = partial,
+                    failure = failure,
+                    outcome = outcome
+                )
+            )
         }
 
         // The shared cloud's title set and the siblings' lists: arm B's evidence,
@@ -177,7 +260,8 @@ internal object TorBoxLibrarySync {
             store = store,
             liveProfileId = liveProfileId,
             cloudTitles = cloudTitles,
-            siblingTitles = siblingTitles
+            siblingTitles = siblingTitles,
+            completeList = !partial
         )
 
         // Read AFTER the cleanup, on purpose: the rows it just removed are
@@ -196,135 +280,219 @@ internal object TorBoxLibrarySync {
         var added = 0
         var skips = 0
         var tombstoneSkips = 0
+        var ceilingSkips = 0
+        var searched = 0
+        var aborted = false
+        val pendingMarks = mutableListOf<Long>()
 
-        for (torrent in syncTorrents) {
-            // Already dealt with in an earlier round: skip before spending a
-            // TMDB search on it. Counted, because "129 already handled" is the
-            // difference between a caught-up library and a broken round.
-            if (torrent.id in handled) {
-                skips++
-                continue
-            }
+        // C1/C3: already-handled items cost nothing; the round cap leaves the
+        // rest unmarked so the next round resumes instead of restarting.
+        val unhandled = syncTorrents.filter { it.id !in handled }
+        skips += syncTorrents.size - unhandled.size
+        val roundItems = unhandled.take(MAX_ROUND_ITEMS)
+        val remainingBeforeTimeout = unhandled.size - roundItems.size
+        val parsedByTorrent = HashMap<Long, TorBoxCloudRules.ParsedName?>()
+        roundItems.forEach { parsedByTorrent[it.id] = TorBoxCloudRules.parseName(it.name) }
+        // Parse failures are deterministic and marked on sight (existing rule).
+        roundItems.filter { parsedByTorrent[it.id] == null }.forEach { pendingMarks += it.id }
 
-            val parsed = TorBoxCloudRules.parseName(torrent.name)
-            if (parsed == null) {
-                // Marked on SIGHT, not after retries, and deliberately: the
-                // input is immutable and the parser deterministic, so the next
-                // round would decide exactly the same thing. Its revisit path is
-                // the Settings "Resync TorBox cloud" row, which is what makes
-                // this asymmetry a choice - if the parser ever learns a shape it
-                // refused here, a Resync looks at the name again.
-                store.markProcessed(torrent.id)
-                continue
-            }
-
-            val candidates = searchCandidates(repository, torrent.name, parsed)
-            if (candidates == null) {
-                // A FAILED search, not an empty one. TMDB being unreachable (an
-                // outage, an offline box) says nothing about whether this title
-                // exists, so it must not touch the give-up budget: that budget
-                // is IRREVERSIBLE - `markProcessed` never expires and
-                // `processed()` is consulted before searching - so three bad
-                // rounds would have dropped every unmatched torrent for good,
-                // even after TMDB came back. The torrent simply stays unrecorded
-                // and is looked at again next round.
-                Log.w(TAG, "TMDB search failed for '${torrent.name}'; leaving it for the next round")
-                continue
-            }
-            if (candidates.isEmpty()) {
-                // A genuine no-match, which is a statement about the title. It is
-                // retried for [TorBoxCloudRules.EMPTY_SEARCH_ATTEMPTS] rounds and
-                // then recorded as handled: leaving it unrecorded spent a TMDB
-                // search on it on every launch and every schedule tick, forever.
-                val attempts = store.noteEmptySearch(torrent.id)
-                if (!TorBoxCloudRules.retriesEmptySearch(attempts)) {
-                    Log.i(
-                        TAG,
-                        "giving up on '${torrent.name}' after $attempts empty searches"
-                    )
-                    store.markProcessed(torrent.id)
+        // C3: dedupe identical titles and run bounded-concurrency searches.
+        val groups = LinkedHashMap<String, SearchGroup>()
+        roundItems.forEach { torrent ->
+            val parsed = parsedByTorrent[torrent.id] ?: return@forEach
+            val key = "${TorBoxCloudRules.normalizedTitle(parsed.title)}|${parsed.year ?: "-"}" +
+                "|${TorBoxCloudRules.looksLikeSeries(torrent.name)}"
+            groups.putIfAbsent(key, SearchGroup(key, torrent.name, parsed))
+        }
+        val searchResults = ConcurrentHashMap<String, SearchOutcome>()
+        val searchStartedAt = System.currentTimeMillis()
+        coroutineScope {
+            val permits = Semaphore(SYNC_SEARCH_CONCURRENCY)
+            groups.values.map { group ->
+                async(Dispatchers.IO) {
+                    permits.withPermit {
+                        val result = searchCandidates(repository, group.name, group.parsed)
+                        searchResults[group.key] = SearchOutcome(result)
+                    }
                 }
-                continue
-            }
-            // The name resolves, so any earlier empty-search streak is over.
-            store.clearEmptySearch(torrent.id)
+            }.awaitAll()
+        }
+        searched = groups.size
+        Log.i(
+            TAG,
+            "TorBox sync search wave: ${groups.size} unique titles from " +
+                "${roundItems.size} items in ${System.currentTimeMillis() - searchStartedAt} ms"
+        )
 
-            val match = TorBoxCloudRules.bestMatch(parsed, candidates)
-            if (match == null) {
-                // Searched fine, matched nothing confidently: the same
-                // uncertainty as an empty result, so the same budget. One round
-                // used to be enough to lose a title TMDB simply had not indexed
-                // (or spelled differently) that day.
-                val attempts = store.noteNoMatch(torrent.id)
-                if (!TorBoxCloudRules.retriesNoMatch(attempts)) {
-                    Log.i(
-                        TAG,
-                        "giving up on '${torrent.name}' after $attempts rounds with no " +
-                            "confident match"
-                    )
-                    store.markProcessed(torrent.id)
+        try {
+            for (torrent in roundItems) {
+                if (!identityStillValid()) {
+                    aborted = true
+                    break
                 }
-                continue
-            }
-            // It matched a real title, so every retry streak is over.
-            store.clearNoMatch(torrent.id)
+                // Already dealt with in an earlier round: skip before spending a
+                // TMDB search on it (handled list was read before the cap).
+                if (torrent.id in handled) {
+                    skips++
+                    continue
+                }
 
-            // The one shared household account holds every profile's titles,
-            // and this round may only write the ones that are this profile's.
-            // Same evidence Continue Watching filters tracker cards by
-            // ([titleOwnedByAnotherProfile]): a title POSITIVELY owned by a
-            // sibling is not added here. Owned by this profile, or owned by
-            // nobody (a cloud title no profile has watched), adds as before.
-            if (titleOwnedByAnotherProfile(owners, match.mediaType, match.title, liveProfileId)) {
+                val parsed = parsedByTorrent[torrent.id]
+                if (parsed == null) {
+                    // Marked on SIGHT, not after retries, and deliberately: the
+                    // input is immutable and the parser deterministic, so the next
+                    // round would decide exactly the same thing. Its revisit path is
+                    // the Settings "Resync TorBox cloud" row, which is what makes
+                    // this asymmetry a choice - if the parser ever learns a shape it
+                    // refused here, a Resync looks at the name again.
+                    if (torrent.id !in pendingMarks) pendingMarks += torrent.id
+                    continue
+                }
+
+                val lookupKey = "${TorBoxCloudRules.normalizedTitle(parsed.title)}|" +
+                    "${parsed.year ?: "-"}|${TorBoxCloudRules.looksLikeSeries(torrent.name)}"
+                val candidates = searchResults[lookupKey]?.candidates
+                if (candidates == null) {
+                    // A FAILED search, not an empty one. Leave the item
+                    // unprocessed so a later round retries it.
+                    Log.w(TAG, "TMDB search failed; leaving this item for the next round")
+                    continue
+                }
+                if (candidates.isEmpty()) {
+                    // A genuine no-match, retried for the existing budget.
+                    val attempts = store.noteEmptySearch(torrent.id)
+                    if (!TorBoxCloudRules.retriesEmptySearch(attempts)) {
+                        Log.i(TAG, "giving up on a title after $attempts empty searches")
+                        pendingMarks += torrent.id
+                    }
+                    continue
+                }
+                // The name resolves, so any earlier empty-search streak is over.
+                store.clearEmptySearch(torrent.id)
+
+                val match = TorBoxCloudRules.bestMatch(parsed, candidates)
+                if (match == null) {
+                    val attempts = store.noteNoMatch(torrent.id)
+                    if (!TorBoxCloudRules.retriesNoMatch(attempts)) {
+                        Log.i(TAG, "giving up on a title after $attempts rounds with no confident match")
+                        pendingMarks += torrent.id
+                    }
+                    continue
+                }
+                // It matched a real title, so every retry streak is over.
+                store.clearNoMatch(torrent.id)
+
+                // The one shared household account holds every profile's titles,
+                // and this round may only write the ones that are this profile's.
+                if (titleOwnedByAnotherProfile(owners, match.mediaType, match.title, liveProfileId)) {
+                    Log.i(TAG, "not adding a title owned by another profile")
+                    pendingMarks += torrent.id
+                    continue
+                }
+
+                // Batch A3: kids ceiling applies to shared-account adds too.
+                val kidsMaxAge = liveProfileId?.let {
+                    ProfileManager.profileFor(context, it)?.kidsMaxAge
+                }
+                if (kidsMaxAge != null) {
+                    val cert = runCatchingCancellable {
+                        repository.usCertification(match.tmdbId, match.mediaType)
+                    }.getOrNull()
+                    if (!KidsMode.allowed(kidsMaxAge, cert)) {
+                        ceilingSkips++
+                        pendingMarks += torrent.id
+                        Log.i(TAG, "not adding a title above the active kids ceiling")
+                        continue
+                    }
+                }
+
+                val imdbId = runCatchingCancellable {
+                    repository.resolveImdbId(match.tmdbId, match.mediaType)
+                }.getOrNull()
+
+                // Removed on purpose, here or on another device: a sync round never
+                // puts it back, whatever the processed marks say.
+                if (LibraryTombstones.isRemoved(tombstones, match.mediaType, imdbId, match.tmdbId)) {
+                    tombstoneSkips++
+                    Log.i(TAG, "not adding a title removed from My List on purpose")
+                    continue
+                }
+
+                if (!identityStillValid()) {
+                    aborted = true
+                    break
+                }
+                val wasAdded = runCatchingCancellable {
+                    LibraryMirror.addToLibrary(
+                        context = context,
+                        mediaType = match.mediaType,
+                        imdbId = imdbId,
+                        tmdbId = match.tmdbId,
+                        title = match.title,
+                        year = match.year,
+                        posterUrl = match.posterPath?.let { TmdbRepository.POSTER_BASE + it },
+                        // The marker that lets the untoggle question count this row
+                        // and the cleanup below name it (see LibraryOrigin).
+                        origin = LibraryOrigin.TORBOX_SYNC,
+                        profileId = liveProfileId
+                    )
+                }.onFailure { Log.w(TAG, "add failed: ${it.javaClass.simpleName}") }
+                    .getOrDefault(false)
+
+                // Batch C4: mark only when the add actually landed. A failed add
+                // stays unprocessed and retries next round without a Resync.
+                if (wasAdded) {
+                    added++
+                    pendingMarks += torrent.id
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            // C3: a WorkManager timeout files a partial report and keeps the
+            // marks already earned so the next round resumes instead of restarting.
+            withContext(NonCancellable) {
+                if (pendingMarks.isNotEmpty()) store.markProcessed(pendingMarks)
+                val partialReport = Report(
+                    scanned = syncTorrents.size,
+                    added = added,
+                    handledSkips = skips,
+                    tombstoneSkips = tombstoneSkips,
+                    removed = removed,
+                    ceilingSkips = ceilingSkips,
+                    searched = searched,
+                    remaining = syncTorrents.size - added -
+                        pendingMarks.size - tombstoneSkips - ceilingSkips,
+                    partial = true,
+                    failure = "timeout",
+                    outcome = Outcome.ABORTED
+                )
+                store.recordRound(partialReport)
                 Log.i(
                     TAG,
-                    "not adding '${torrent.name}': '${match.title}' belongs to another profile"
+                    "TorBox library sync interrupted: outcome=ABORTED, " +
+                        "${pendingMarks.size} marked before stop, " +
+                        "${partialReport.remaining} remaining"
                 )
-                // Marked handled rather than retried: the decision was made on
-                // evidence that does not change per round, and re-deciding it
-                // would cost a TMDB search every time. A manual Resync clears
-                // this mark with every other one, so a viewer who disagrees can
-                // make the sync look again.
-                store.markProcessed(torrent.id)
-                continue
             }
-
-            val imdbId = runCatchingCancellable {
-                repository.resolveImdbId(match.tmdbId, match.mediaType)
-            }.getOrNull()
-
-            // Removed on purpose, here or on another device: a sync round never
-            // puts it back, whatever the processed marks say. The only way back
-            // is a MANUAL re-add, which clears the record (see
-            // LocalLibraryStore.addToMyList). Not marked handled: the record can
-            // be cleared later, and a mark would hide the title until a Resync.
-            if (LibraryTombstones.isRemoved(tombstones, match.mediaType, imdbId, match.tmdbId)) {
-                tombstoneSkips++
-                Log.i(
-                    TAG,
-                    "not adding '${torrent.name}': '${match.title}' was removed from My List on purpose"
+            throw cancelled
+        }
+        if (pendingMarks.isNotEmpty()) store.markProcessed(pendingMarks)
+        if (aborted) {
+            return file(
+                store,
+                Report(
+                    scanned = syncTorrents.size,
+                    added = added,
+                    handledSkips = skips,
+                    tombstoneSkips = tombstoneSkips,
+                    removed = removed,
+                    ceilingSkips = ceilingSkips,
+                    searched = searched,
+                    remaining = syncTorrents.size - added - skips,
+                    partial = true,
+                    failure = "identity-changed",
+                    outcome = Outcome.ABORTED
                 )
-                continue
-            }
-
-            val wasAdded = runCatchingCancellable {
-                LibraryMirror.addToLibrary(
-                    context = context,
-                    mediaType = match.mediaType,
-                    imdbId = imdbId,
-                    tmdbId = match.tmdbId,
-                    title = match.title,
-                    year = match.year,
-                    posterUrl = match.posterPath?.let { TmdbRepository.POSTER_BASE + it },
-                    // The marker that lets the untoggle question count this row
-                    // and the cleanup below name it (see LibraryOrigin).
-                    origin = LibraryOrigin.TORBOX_SYNC
-                )
-            }.onFailure { Log.w(TAG, "add failed for '${torrent.name}': ${it.message}") }
-                .getOrDefault(false)
-
-            if (wasAdded) added++
-            store.markProcessed(torrent.id)
+            )
         }
 
         // The rows the two arms could not decide, filed for the viewer's eye.
@@ -334,13 +502,15 @@ internal object TorBoxLibrarySync {
         // in the same breath instead of leaving them to a second press.
         val candidates = torboxUnattributableRows(
             ownerByTitleKey = owners,
-            entries = LocalLibraryStore.myList(context),
+            entries = liveProfileId?.let { LocalLibraryStore.myListForProfile(context, it) }
+                ?: LocalLibraryStore.myList(context),
             cloudTitles = cloudTitles,
             siblingTitles = siblingTitles,
             liveProfileId = liveProfileId
         )
         store.recordReviewCandidates(candidates.map { LocalLibraryStore.dedupeKey(it) }.toSet())
 
+        val remaining = remainingBeforeTimeout
         return file(
             store,
             Report(
@@ -351,6 +521,11 @@ internal object TorBoxLibrarySync {
                 removed = removed,
                 candidates = candidates.size,
                 siblingEvidence = siblingTitles.isNotEmpty(),
+                ceilingSkips = ceilingSkips,
+                searched = searched,
+                remaining = remaining,
+                partial = partial || remaining > 0,
+                failure = failure ?: if (remaining > 0) "round-cap" else null,
                 outcome = Outcome.COMPLETED
             )
         )
@@ -366,20 +541,49 @@ internal object TorBoxLibrarySync {
     fun forgetDeleted(
         context: Context,
         removedName: String,
-        remainingNames: List<String>
+        remainingNames: List<String>,
+        removedKind: String? = null,
+        removedYear: Int? = null
     ): Int {
         val parsed = TorBoxCloudRules.parseName(removedName) ?: return 0
         val identity = titleIdentityName(parsed.title) ?: return 0
+        val year = removedYear ?: parsed.year
+        val mediaType = if (TorBoxCloudRules.looksLikeSeries(removedName)) "series" else "movie"
+        // A remaining item only protects the same year + media type: Dune 2021
+        // never keeps Dune 1984 (or a series of the same name) alive.
         val stillInCloud = remainingNames.any { other ->
             val otherParsed = TorBoxCloudRules.parseName(other) ?: return@any false
+            val otherType = if (TorBoxCloudRules.looksLikeSeries(other)) "series" else "movie"
+            if (otherType != mediaType) return@any false
+            if (year != null && otherParsed.year != null && year != otherParsed.year) {
+                return@any false
+            }
             titleIdentityName(otherParsed.title) == identity
         }
         if (stillInCloud) return 0
-        val doomed = LocalLibraryStore.myList(context).filter { entry ->
-            entry.origin == LibraryOrigin.TORBOX_SYNC &&
-                titleIdentityName(entry.title) == identity
+        // Batch D4: remove matching sync rows from EVERY profile, not only the
+        // ambient one. Missing/absent snapshot never means "nothing remains":
+        // the account delete already supplies an authoritative remaining list.
+        val profiles = (ProfileManager.profileIds(context) + listOfNotNull(
+            ProfileStorage.activeProfileId(context)
+        )).distinct()
+        var removed = 0
+        profiles.forEach { profileId ->
+            val entries = LocalLibraryStore.myListForProfile(context, profileId).filter { entry ->
+                entry.origin == LibraryOrigin.TORBOX_SYNC &&
+                    LocalLibraryStore.normalizedType(entry.mediaType) == mediaType &&
+                    (year == null || entry.year == null || entry.year == year) &&
+                    titleIdentityName(entry.title) == identity
+            }
+            if (entries.isNotEmpty()) {
+                removed += LocalLibraryStore.removeMyListEntriesForProfile(
+                    context,
+                    profileId,
+                    entries
+                )
+            }
         }
-        return LocalLibraryStore.removeMyListEntries(context, doomed)
+        return removed
     }
 
     /**
@@ -404,13 +608,14 @@ internal object TorBoxLibrarySync {
         store: TorBoxCloudStore,
         liveProfileId: String,
         cloudTitles: Set<String>,
-        siblingTitles: Set<String>
+        siblingTitles: Set<String>,
+        completeList: Boolean
     ): Int {
         if (!store.ownershipRemediationPending()) return 0
 
         val owners = TitleProfileOwnership.snapshot(context)
 
-        val doomed = LocalLibraryStore.myList(context).filter { entry ->
+        val doomed = LocalLibraryStore.myListForProfile(context, liveProfileId).filter { entry ->
             torboxRowLeakedFromAnotherProfile(
                 ownerByTitleKey = owners,
                 entry = entry,
@@ -420,11 +625,19 @@ internal object TorBoxLibrarySync {
             )
         }
 
-        val removed = LocalLibraryStore.removeMyListEntries(context, doomed)
-        store.markOwnershipRemediated()
+        val removed = LocalLibraryStore.removeMyListEntriesForProfile(
+            context,
+            liveProfileId,
+            doomed
+        )
+        // C5: spend the one-time flag only against a COMPLETE list and only
+        // when every planned removal actually landed; otherwise the next round
+        // retries instead of claiming success.
+        if (completeList && removed == doomed.size) store.markOwnershipRemediated()
         Log.i(
             TAG,
-            "one-time ownership cleanup: removed $removed title(s) this profile does not own"
+            "one-time ownership cleanup: removed $removed of ${doomed.size} " +
+                "title(s); remediation " + if (completeList && removed == doomed.size) "complete" else "retryable"
         )
         return removed
     }
@@ -461,9 +674,11 @@ internal object TorBoxLibrarySync {
             TAG,
             "TorBox library sync: outcome=${report.outcome}, ${report.scanned} seen, " +
                 "${report.added} added, ${report.handledSkips} already handled, " +
-                "${report.tombstoneSkips} removed on purpose elsewhere, " +
-                "${report.removed} removed as another profile's, " +
+                "${report.ceilingSkips} skipped by ceiling, ${report.searched} searched, " +
+                "${report.remaining} remaining, ${report.tombstoneSkips} removed on purpose " +
+                "elsewhere, ${report.removed} removed as another profile's, " +
                 "${report.candidates} awaiting review" +
+                (if (report.failure != null) " failure=${report.failure}" else "") +
                 (if (report.siblingEvidence) "" else " (no sibling list on this device)")
         )
         return report

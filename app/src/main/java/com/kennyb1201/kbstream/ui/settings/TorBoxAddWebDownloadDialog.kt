@@ -57,6 +57,16 @@ internal fun TorBoxAddWebDownloadDialog(
     onDismiss: () -> Unit,
     onAdded: () -> Unit
 ) {
+    TorBoxKidsDoorGate {
+        TorBoxAddWebDownloadDialogContent(onDismiss = onDismiss, onAdded = onAdded)
+    }
+}
+
+@Composable
+private fun TorBoxAddWebDownloadDialogContent(
+    onDismiss: () -> Unit,
+    onAdded: () -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var link by remember { mutableStateOf("") }

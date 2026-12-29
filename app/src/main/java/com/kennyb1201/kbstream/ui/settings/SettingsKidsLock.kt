@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -106,6 +107,24 @@ internal class SettingsKidsGate(
 }
 
 internal val LocalSettingsKidsGate = compositionLocalOf<SettingsKidsGate?> { null }
+
+/**
+ * Batch A4: any TorBox cloud surface reached while a kids profile is active
+ * demands the parent PIN before painting content. Reuses the Settings B2 gate
+ * (session unlock, same prompt/throttle) rather than forking verification.
+ */
+@Composable
+internal fun TorBoxKidsDoorGate(content: @Composable () -> Unit) {
+    val provided = LocalSettingsKidsGate.current
+    val fallback = if (provided == null) rememberSettingsKidsGate() else null
+    val gate = provided ?: fallback ?: return
+    if (gate.requiresPin("integrations.torbox") && !gate.verified) {
+        LaunchedEffect(gate) { gate.gate("integrations.torbox") { } }
+        if (fallback != null) SettingsKidsGateHost(fallback)
+        return
+    }
+    content()
+}
 
 @Composable
 internal fun rememberSettingsKidsGate(): SettingsKidsGate {

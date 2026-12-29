@@ -31,6 +31,11 @@ internal class TorBoxSingleFlight<T> {
 
     private val flights = ConcurrentHashMap<String, CompletableDeferred<Result<T>>>()
 
+    /** Forgets in-flight entries; used when the account key changes. */
+    fun clear() {
+        flights.clear()
+    }
+
     /**
      * Runs [block] for [key], or awaits the run already in flight for it.
      *

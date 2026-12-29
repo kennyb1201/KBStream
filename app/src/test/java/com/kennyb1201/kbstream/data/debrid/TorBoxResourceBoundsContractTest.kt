@@ -53,7 +53,7 @@ class TorBoxResourceBoundsContractTest {
     fun `a filled batch is what triggers the prune`() {
         // One batch, one stamp, every hash it answered for (2026-12-10): the
         // insert became a loop over the batch's answers.
-        val filled = client.indexOf("cache[hash] = Entry(")
+        val filled = client.indexOf("cache[cacheKey(fp, hash)] = Entry(")
         val pruned = client.indexOf("pruneCache(stamp)")
         assertTrue("the batch insert must be in the source", filled >= 0)
         assertTrue("the prune must follow the insert it bounds", pruned > filled)

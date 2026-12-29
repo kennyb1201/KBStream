@@ -3274,6 +3274,19 @@ object AppPreferences {
         if (normalized != previous) {
             clearTorboxVerification(context)
             clearTorboxAccountStatus(context)
+            // A key change invalidates every in-memory TorBox cache leg (A1).
+            com.kennyb1201.kbstream.data.debrid.TorBoxCloudCache.invalidate()
+            com.kennyb1201.kbstream.data.debrid.TorBoxClient.invalidateCache()
+            com.kennyb1201.kbstream.data.debrid.TorBoxResolve.invalidateCache()
+            if (previous.isNotBlank()) {
+                runCatching {
+                    com.kennyb1201.kbstream.data.debrid.TorBoxResolveMemoStore.clearScope(
+                        context,
+                        previous,
+                        com.kennyb1201.kbstream.data.sync.ProfileStorage.activeProfileId(context)
+                    )
+                }
+            }
         }
         stampApiKeyEdit(context, KEY_TORBOX_API_KEY, System.currentTimeMillis())
         pushApiKeysBlob()

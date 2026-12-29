@@ -80,6 +80,18 @@ internal fun TorBoxReviewDialogMobile(
     onKeep: () -> Unit,
     onRemove: (List<TorBoxReviewRow>) -> Unit
 ) {
+    com.kennyb1201.kbstream.ui.settings.TorBoxKidsDoorGate {
+        TorBoxReviewDialogMobileContent(rows, filedCount, onKeep, onRemove)
+    }
+}
+
+@Composable
+private fun TorBoxReviewDialogMobileContent(
+    rows: List<TorBoxReviewRow>,
+    filedCount: Int,
+    onKeep: () -> Unit,
+    onRemove: (List<TorBoxReviewRow>) -> Unit
+) {
     var selected by remember(rows) {
         mutableStateOf(rows.filter { it.preSelected }.map { it.key }.toSet())
     }

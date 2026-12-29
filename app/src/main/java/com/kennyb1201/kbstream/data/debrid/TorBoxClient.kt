@@ -24,6 +24,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
@@ -64,6 +65,7 @@ internal object TorBoxClient {
     private const val CONTROL_TORRENT_URL = "https://api.torbox.app/v1/api/torrents/controltorrent"
     private const val CONTROL_WEB_URL = "https://api.torbox.app/v1/api/webdl/controlwebdownload"
     private const val CREATE_WEB_URL = "https://api.torbox.app/v1/api/webdl/createwebdownload"
+    private const val CREATE_TORRENT_URL = "https://api.torbox.app/v1/api/torrents/createtorrent"
     private const val PAGE_LIMIT = 1000
 
     /** The API caps a query at ~100 hashes; larger lists are split into chunks. */
@@ -109,8 +111,23 @@ internal object TorBoxClient {
         val files: List<TorBoxCachedFile> = emptyList()
     )
 
-    /** Process-wide memo: hash -> (cached, when learned). */
+    /** Process-wide memo: fingerprint|hash -> (cached, when learned). */
     private val cache = ConcurrentHashMap<String, Entry>()
+
+    private fun activeFingerprint(): String? {
+        val app = com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext ?: return null
+        val key = AppPreferences.getTorboxApiKey(app)
+        if (key.isBlank()) return null
+        return torboxKeyFingerprint(key)
+    }
+
+    private fun cacheKey(fingerprint: String, hash: String): String = "$fingerprint|$hash"
+
+    /** Forgets every in-memory answer; called when the key changes or clears. */
+    fun invalidateCache() {
+        cache.clear()
+        hosterPatterns = null
+    }
 
     /**
      * Ceiling on the memo, so browsing many titles cannot grow it without
@@ -138,11 +155,12 @@ internal object TorBoxClient {
      */
     fun knownCached(hashes: Collection<String?>): Set<String> {
         if (cache.isEmpty()) return emptySet()
+        val fp = activeFingerprint() ?: return emptySet()
         val now = System.currentTimeMillis()
         return hashes
             .mapNotNull { it?.trim()?.lowercase() }
             .filter { hash ->
-                val entry = cache[hash] ?: return@filter false
+                val entry = cache[cacheKey(fp, hash)] ?: return@filter false
                 entry.cached && now - entry.atMs < CACHE_TTL_MS
             }
             .toSet()
@@ -151,17 +169,25 @@ internal object TorBoxClient {
     /** File-level cached proof held by the memo for [hashes], without I/O. */
     fun knownCachedFiles(hashes: Collection<String?>): Map<String, List<TorBoxCachedFile>> {
         if (cache.isEmpty()) return emptyMap()
+        val fp = activeFingerprint() ?: return emptyMap()
         val now = System.currentTimeMillis()
         val out = HashMap<String, List<TorBoxCachedFile>>()
         hashes.forEach { raw ->
             val hash = raw?.trim()?.lowercase() ?: return@forEach
             val normalized = com.kennyb1201.kbstream.domain.streamengine.StreamDedup.normalizeHash(hash)
-            val entry = cache[hash]
-                ?: normalized?.let { cache[it] }
-                ?: cache.entries.firstOrNull { (key, _) ->
-                    com.kennyb1201.kbstream.domain.streamengine.StreamDedup
-                        .normalizeHash(key) == normalized
-                }?.value
+            fun fromMemo(candidate: String): Entry? = cache[cacheKey(fp, candidate)]
+            val entry = fromMemo(hash)
+                ?: normalized?.let { fromMemo(it) }
+                ?: hashes.firstNotNullOfOrNull { other ->
+                    val otherClean = other?.trim()?.lowercase() ?: return@firstNotNullOfOrNull null
+                    if (com.kennyb1201.kbstream.domain.streamengine.StreamDedup
+                            .normalizeHash(otherClean) == normalized
+                    ) {
+                        fromMemo(otherClean)
+                    } else {
+                        null
+                    }
+                }
                 ?: return@forEach
             if (entry.cached && entry.files.isNotEmpty() && now - entry.atMs < CACHE_TTL_MS) {
                 out[hash] = entry.files
@@ -183,9 +209,12 @@ internal object TorBoxClient {
      */
     fun answersAll(hashes: Collection<String?>): Boolean {
         if (cache.isEmpty()) return false
+        val fp = activeFingerprint() ?: return false
         val cleaned = hashes.mapNotNull { it?.trim()?.lowercase() }.filter { it.isNotEmpty() }
         if (cleaned.isEmpty()) return false
-        val learnedAt = cleaned.mapNotNull { hash -> cache[hash]?.let { hash to it.atMs } }.toMap()
+        val learnedAt = cleaned.mapNotNull { hash ->
+            cache[cacheKey(fp, hash)]?.let { hash to it.atMs }
+        }.toMap()
         // The rule itself is [TorBoxWarmRule], so its edge cases are a unit
         // test rather than a reading of this object.
         return TorBoxWarmRule.answersAll(learnedAt, cleaned, System.currentTimeMillis(), CACHE_TTL_MS)
@@ -227,9 +256,10 @@ internal object TorBoxClient {
                 return@withContext TorBoxCachedAnswer.Unavailable
             }
 
+            val fp = torboxKeyFingerprint(apiKey)
             val now = System.currentTimeMillis()
             val toQuery = wanted.filter { hash ->
-                cache[hash]?.let { now - it.atMs >= CACHE_TTL_MS } ?: true
+                cache[cacheKey(fp, hash)]?.let { now - it.atMs >= CACHE_TTL_MS } ?: true
             }
 
             // An empty [toQuery] is already an answer: every hash was fresh in
@@ -283,7 +313,7 @@ internal object TorBoxClient {
                 answered = true
                 val stamp = System.currentTimeMillis()
                 stamps.forEach { (hash, cached) ->
-                    cache[hash] = Entry(
+                    cache[cacheKey(fp, hash)] = Entry(
                         cached = cached,
                         atMs = stamp,
                         files = filesSeen[hash].orEmpty()
@@ -303,12 +333,12 @@ internal object TorBoxClient {
 
             val at = System.currentTimeMillis()
             val cachedNow = wanted.filter { hash ->
-                val entry = cache[hash] ?: return@filter false
+                val entry = cache[cacheKey(fp, hash)] ?: return@filter false
                 entry.cached && at - entry.atMs < CACHE_TTL_MS
             }.toSet()
             val filesNow = HashMap<String, List<TorBoxCachedFile>>()
             cachedNow.forEach { hash ->
-                val files = cache[hash]?.files.orEmpty()
+                val files = cache[cacheKey(fp, hash)]?.files.orEmpty()
                 if (files.isNotEmpty()) filesNow[hash] = files
             }
             TorBoxTrace.note(
@@ -336,6 +366,11 @@ internal object TorBoxClient {
                 throw IllegalStateException("checkcached HTTP ${response.code}")
             }
             val body = response.body?.string().orEmpty()
+            val envelope = runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject
+            val successField = (envelope?.get("success") as? JsonPrimitive)?.content
+            if (successField != null && !successField.trim().equals("true", ignoreCase = true)) {
+                throw IllegalStateException("checkcached envelope answered failure")
+            }
             val cached = parseCachedOrNull(body)
                 ?: throw IllegalStateException("checkcached body was not the expected shape")
             return CachedQueryResult(cached, parseCachedFiles(body))
@@ -478,6 +513,22 @@ internal object TorBoxClient {
     suspend fun cloudTorrents(context: Context): List<CloudTorrent> =
         cloudTorrentsOrNull(context) ?: emptyList()
 
+    /** One page-walk answer plus whether the page cap cut it short. */
+    data class PageResult<T>(val items: List<T>, val truncated: Boolean)
+
+    /**
+     * [cloudTorrents], with truncation named. NULL means could not ask (no key,
+     * failed request or bad envelope), never an empty cloud.
+     */
+    suspend fun cloudTorrentsPage(context: Context): PageResult<CloudTorrent>? =
+        withContext(Dispatchers.IO) {
+            val apiKey = AppPreferences.getTorboxApiKey(context)
+            if (apiKey.isBlank()) return@withContext null
+            runCatching { queryLibrary(apiKey) }
+                .onFailure { Log.w(TAG, "mylist failed: ${it.javaClass.simpleName}") }
+                .getOrNull()
+        }
+
     /**
      * [cloudTorrents], answering NULL for "could not ask" - no key, or a failed
      * request - instead of the empty list a genuinely empty cloud answers.
@@ -488,23 +539,21 @@ internal object TorBoxClient {
      * want the rows keep using [cloudTorrents].
      */
     suspend fun cloudTorrentsOrNull(context: Context): List<CloudTorrent>? =
+        cloudTorrentsPage(context)?.items
+
+    /** Web downloads with truncation named; null for no key / a failed request. */
+    suspend fun cloudWebDownloadsPage(context: Context): PageResult<CloudWebDownload>? =
         withContext(Dispatchers.IO) {
             val apiKey = AppPreferences.getTorboxApiKey(context)
             if (apiKey.isBlank()) return@withContext null
-            runCatching { queryLibrary(apiKey) }
-                .onFailure { Log.w(TAG, "mylist failed: ${it.message}") }
+            runCatching { queryWebDownloads(apiKey) }
+                .onFailure { Log.w(TAG, "webdl mylist failed: ${it.javaClass.simpleName}") }
                 .getOrNull()
         }
 
     /** The account's web downloads, or null for no key / a failed request. */
     suspend fun cloudWebDownloadsOrNull(context: Context): List<CloudWebDownload>? =
-        withContext(Dispatchers.IO) {
-            val apiKey = AppPreferences.getTorboxApiKey(context)
-            if (apiKey.isBlank()) return@withContext null
-            runCatching { queryWebDownloads(apiKey) }
-                .onFailure { Log.w(TAG, "webdl mylist failed: ${it.message}") }
-                .getOrNull()
-        }
+        cloudWebDownloadsPage(context)?.items
 
     /**
      * Deletes one torrent or web download (spec F1). One explicit POST, no
@@ -512,8 +561,14 @@ internal object TorBoxClient {
      * resolve memo for a torrent's hash, and library-sync state for its title
      * are invalidated so the picker and Library stop offering it at once.
      */
-    suspend fun deleteAccountItem(context: Context, item: TorBoxItem): TorBoxWriteResult =
+    suspend fun deleteAccountItem(
+        context: Context,
+        item: TorBoxItem,
+        identity: TorBoxWriteIdentity = TorBoxWriteIdentity.capture(context)
+    ): TorBoxWriteResult =
         withContext(Dispatchers.IO) {
+            if (!identity.matchesKey(context)) return@withContext TorBoxWriteResult.Refused("KEY_CHANGED")
+            if (!identity.matchesProfile(context)) return@withContext TorBoxWriteResult.Refused("PROFILE_CHANGED")
             val apiKey = AppPreferences.getTorboxApiKey(context)
             if (apiKey.isBlank()) return@withContext TorBoxWriteResult.Refused("NO_KEY")
             val url = if (item.kind == TorBoxItemKind.TORRENT) {
@@ -534,12 +589,19 @@ internal object TorBoxClient {
                     .build()
                 client.newCall(request).execute().use { response ->
                     val text = response.body?.string().orEmpty()
-                    val success = response.isSuccessful && parseEnvelopeSuccess(text)
-                    if (!success) {
+                    if (!response.isSuccessful) {
                         val code = TorBoxResolve.errorCodeOf(text)
                             ?: "HTTP ${response.code}"
                         Log.w(TAG, "delete HTTP ${response.code}")
                         return@use TorBoxWriteResult.Refused(code)
+                    }
+                    if (!parseEnvelopeSuccess(text)) {
+                        // A success HTTP status with no success envelope may have
+                        // deleted the item: answer Unknown and drop every held
+                        // list so a landed delete never paints as present.
+                        Log.w(TAG, "delete response had no success envelope")
+                        TorBoxCloudCache.invalidate()
+                        return@use TorBoxWriteResult.Unknown
                     }
                     val remaining = TorBoxCloudCache.snapshot()
                         .orEmpty()
@@ -553,15 +615,27 @@ internal object TorBoxClient {
                     if (item.kind == TorBoxItemKind.TORRENT && item.hash.isNotBlank()) {
                         TorBoxResolve.forgetHash(context, item.hash)
                     }
-                    TorBoxCloudStore(context).forgetProcessed(
+                    // Local cleanup belongs to the profile captured at press
+                    // time, never to an incoming profile after a mid-flight switch.
+                    TorBoxCloudStore(context, identity.profileId).forgetProcessed(
                         if (item.kind == TorBoxItemKind.TORRENT) item.id else -item.id
                     )
-                    TorBoxLibrarySync.forgetDeleted(context, item.name, remaining)
+                    TorBoxLibrarySync.forgetDeleted(
+                        context = context,
+                        removedName = item.name,
+                        remainingNames = remaining,
+                        removedKind = item.kind.name.lowercase(),
+                        removedYear = TorBoxCloudRules.parseName(item.name)?.year
+                    )
                     TorBoxWriteResult.Ok
                 }
             }.getOrElse { error ->
+                // No response arrived after the request was sent: the delete
+                // may have landed. Answer Unknown, invalidate the held list and
+                // let the next refresh show the truth instead of inviting a retry.
                 Log.w(TAG, "delete failed: ${error.javaClass.simpleName}")
-                TorBoxWriteResult.Refused("NETWORK")
+                TorBoxCloudCache.invalidate()
+                TorBoxWriteResult.Unknown
             }
         }
 
@@ -673,10 +747,30 @@ internal object TorBoxClient {
         return TorBoxAccountResult.Unreachable(cached)
     }
 
-    private fun queryLibrary(apiKey: String): List<CloudTorrent> {
+    /**
+     * Reads a mylist page, checking the envelope first. A body that is not a
+     * JSON object, says `success:false`, or has no `data` array is a failure -
+     * never an empty cloud.
+     */
+    private fun cloudDataArray(body: String, route: String): JsonArray {
+        val root = runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject
+            ?: throw IllegalStateException("$route body was not a JSON object")
+        val success = (root["success"] as? JsonPrimitive)?.content
+        if (success != null && !success.trim().equals("true", ignoreCase = true)) {
+            throw IllegalStateException("$route envelope answered failure")
+        }
+        return root["data"] as? JsonArray
+            ?: throw IllegalStateException("$route body had no data array")
+    }
+
+    private fun queryLibrary(apiKey: String): PageResult<CloudTorrent> {
         val out = mutableListOf<CloudTorrent>()
+        val seen = HashSet<Long>()
         var offset = 0
-        repeat(MAX_PAGES) {
+        var pages = 0
+        var truncated = false
+        while (pages < MAX_PAGES) {
+            pages++
             // The documented query parameter is bypass_cache (snake_case): the
             // old camelCase spelling was silently ignored and rode TorBox's
             // 600 s cache.
@@ -684,7 +778,7 @@ internal object TorBoxClient {
                 .url("$MYLIST_URL?bypass_cache=true&limit=$PAGE_LIMIT&offset=$offset&files=true")
                 .header("Authorization", "Bearer $apiKey")
                 .build()
-            client.newCall(request).execute().use { response ->
+            val done = client.newCall(request).execute().use { response ->
                 // Throws rather than answering empty: a failed request and an
                 // empty cloud are different facts, and [cloudTorrentsOrNull]
                 // is what the cloud-file cache reads to tell them apart.
@@ -692,35 +786,55 @@ internal object TorBoxClient {
                     Log.w(TAG, "mylist HTTP ${response.code}")
                     throw IllegalStateException("mylist HTTP ${response.code}")
                 }
-                val page = parseCloudTorrents(response.body?.string().orEmpty())
-                out += page
-                if (page.size < PAGE_LIMIT) return out
-                offset += PAGE_LIMIT
+                val body = response.body?.string().orEmpty()
+                val data = cloudDataArray(body, "mylist")
+                // Termination uses the RAW page size, not the parsed size: one
+                // dropped blank row in a full page must not end the walk.
+                val rawSize = data.size
+                parseCloudTorrentsFromArray(data).forEach { torrent ->
+                    if (seen.add(torrent.id)) out += torrent
+                }
+                if (rawSize < PAGE_LIMIT) return@use true
+                offset += rawSize
+                false
             }
+            if (done) break
+            if (pages == MAX_PAGES) truncated = true
         }
-        return out
+        return PageResult(out, truncated)
     }
 
-    private fun queryWebDownloads(apiKey: String): List<CloudWebDownload> {
+    private fun queryWebDownloads(apiKey: String): PageResult<CloudWebDownload> {
         val out = mutableListOf<CloudWebDownload>()
+        val seen = HashSet<Long>()
         var offset = 0
-        repeat(MAX_PAGES) {
+        var pages = 0
+        var truncated = false
+        while (pages < MAX_PAGES) {
+            pages++
             val request = Request.Builder()
                 .url("$WEBLIST_URL?bypass_cache=true&limit=$PAGE_LIMIT&offset=$offset&files=true")
                 .header("Authorization", "Bearer $apiKey")
                 .build()
-            client.newCall(request).execute().use { response ->
+            val done = client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     Log.w(TAG, "webdl mylist HTTP ${response.code}")
                     throw IllegalStateException("webdl mylist HTTP ${response.code}")
                 }
-                val page = parseCloudWebDownloads(response.body?.string().orEmpty())
-                out += page
-                if (page.size < PAGE_LIMIT) return out
-                offset += PAGE_LIMIT
+                val body = response.body?.string().orEmpty()
+                val data = cloudDataArray(body, "webdl mylist")
+                val rawSize = data.size
+                parseCloudWebDownloadsFromArray(data).forEach { download ->
+                    if (seen.add(download.id)) out += download
+                }
+                if (rawSize < PAGE_LIMIT) return@use true
+                offset += rawSize
+                false
             }
+            if (done) break
+            if (pages == MAX_PAGES) truncated = true
         }
-        return out
+        return PageResult(out, truncated)
     }
 
     /**
@@ -736,6 +850,10 @@ internal object TorBoxClient {
         val root = runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject
             ?: return emptyList()
         val data = root["data"] as? JsonArray ?: return emptyList()
+        return parseCloudTorrentsFromArray(data)
+    }
+
+    internal fun parseCloudTorrentsFromArray(data: JsonArray): List<CloudTorrent> {
         return data.mapNotNull { element ->
             val obj = element as? JsonObject ?: return@mapNotNull null
             val id = (obj["id"] as? JsonPrimitive)?.content?.toLongOrNull() ?: return@mapNotNull null
@@ -769,6 +887,10 @@ internal object TorBoxClient {
         val root = runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject
             ?: return emptyList()
         val data = root["data"] as? JsonArray ?: return emptyList()
+        return parseCloudWebDownloadsFromArray(data)
+    }
+
+    internal fun parseCloudWebDownloadsFromArray(data: JsonArray): List<CloudWebDownload> {
         return data.mapNotNull { element ->
             val obj = element as? JsonObject ?: return@mapNotNull null
             val id = ((obj["id"] as? JsonPrimitive)?.content
@@ -917,8 +1039,35 @@ internal object TorBoxClient {
             val apiKey = AppPreferences.getTorboxApiKey(context)
             if (apiKey.isBlank()) return@withContext TorBoxWriteResult.Refused("NO_KEY")
             val clean = link.trim()
+            if (TorBoxWebRules.isOverlong(clean)) {
+                return@withContext TorBoxWriteResult.Refused("LINK_TOO_LONG")
+            }
             if (!TorBoxWebRules.isValidUrl(clean)) {
                 return@withContext TorBoxWriteResult.Refused("INVALID_URL")
+            }
+            // G3: duplicate / quota prechecks before spending a slot.
+            val existingNames = cloudWebDownloadsPage(context)?.items?.map { it.name }.orEmpty()
+            val fileName = runCatching {
+                java.net.URI(clean).path?.substringAfterLast('/')
+            }.getOrNull().orEmpty()
+            if (fileName.isNotBlank() && existingNames.any {
+                    it.equals(fileName, ignoreCase = true) || it.contains(fileName, ignoreCase = true)
+                }
+            ) {
+                return@withContext TorBoxWriteResult.Refused("ALREADY_PRESENT")
+            }
+            val account = AppPreferences.getCachedTorboxAccountStatus(context)?.account
+            val slotsUsed = account?.slotsUsed
+            val slotsTotal = account?.slotsTotal
+            if (slotsUsed != null && slotsTotal != null && slotsUsed >= slotsTotal) {
+                return@withContext TorBoxWriteResult.Refused("SLOT_LIMIT")
+            }
+            val storageUsed = account?.storageUsed
+            val storageTotal = account?.storageTotal
+            if (storageUsed != null && storageTotal != null &&
+                storageTotal > 0L && storageUsed >= storageTotal
+            ) {
+                return@withContext TorBoxWriteResult.Refused("STORAGE_FULL")
             }
             val form = FormBody.Builder().add("link", clean).build()
             runCatching {
@@ -930,23 +1079,125 @@ internal object TorBoxClient {
                 client.newCall(request).execute().use { response ->
                     val text = response.body?.string().orEmpty()
                     if (!response.isSuccessful) {
-                        val code = TorBoxResolve.errorCodeOf(text)
-                            ?: "HTTP ${response.code}"
-                        Log.w(TAG, "createwebdownload HTTP ${response.code}")
-                        return@use TorBoxWriteResult.Refused(code)
+                        if (response.code >= 500) {
+                            // The server may have accepted before failing: the
+                            // outcome is Unknown; drop held lists so a refresh
+                            // can show the landed item instead of inviting a
+                            // second duplicate submit.
+                            TorBoxCloudCache.invalidate()
+                            TorBoxWriteResult.Unknown
+                        } else {
+                            val code = TorBoxResolve.errorCodeOf(text)
+                                ?: "HTTP ${response.code}"
+                            Log.w(TAG, "createwebdownload HTTP ${response.code}")
+                            TorBoxWriteResult.Refused(code)
+                        }
+                    } else if (!parseEnvelopeSuccess(text)) {
+                        TorBoxCloudCache.invalidate()
+                        TorBoxWriteResult.Unknown
+                    } else {
+                        TorBoxCloudCache.invalidate()
+                        TorBoxWriteResult.Ok
                     }
-                    if (!parseEnvelopeSuccess(text)) {
-                        val code = TorBoxResolve.errorCodeOf(text) ?: "HTTP ${response.code}"
-                        return@use TorBoxWriteResult.Refused(code)
-                    }
-                    TorBoxCloudCache.invalidate()
-                    TorBoxWriteResult.Ok
                 }
             }.getOrElse { error ->
                 Log.w(TAG, "createwebdownload failed: ${error.javaClass.simpleName}")
+                TorBoxCloudCache.invalidate()
                 TorBoxWriteResult.Unknown
             }
         }
+
+    /** G4: validates a magnet and adds it to the account with the same prechecks. */
+    suspend fun createTorrentFromMagnet(context: Context, magnet: String): TorBoxWriteResult {
+        val clean = magnet.trim()
+        if (clean.length > TorBoxWebRules.MAX_MAGNET_LENGTH) {
+            return TorBoxWriteResult.Refused("MAGNET_TOO_LONG")
+        }
+        val hash = TorBoxResolve.normalizedMagnetHash(clean)
+            ?: return TorBoxWriteResult.Refused("INVALID_HASH")
+        return createTorrent(context, hash) { builder ->
+            builder.addFormDataPart("magnet", clean)
+        }
+    }
+
+    /** G4: adds an uploaded .torrent file after validation/prechecks. */
+    suspend fun createTorrentFromFile(
+        context: Context,
+        fileName: String,
+        bytes: ByteArray
+    ): TorBoxWriteResult {
+        if (bytes.isEmpty() || bytes.size > 5 * 1024 * 1024) {
+            return TorBoxWriteResult.Refused("INVALID_TORRENT_FILE")
+        }
+        return createTorrent(context, expectedHash = null) { builder ->
+            builder.addFormDataPart(
+                "file",
+                fileName.take(120).ifBlank { "upload.torrent" },
+                bytes.toRequestBody("application/x-bittorrent".toMediaType())
+            )
+        }
+    }
+
+    private suspend fun createTorrent(
+        context: Context,
+        expectedHash: String?,
+        bodyPart: (MultipartBody.Builder) -> Unit
+    ): TorBoxWriteResult = withContext(Dispatchers.IO) {
+        val apiKey = AppPreferences.getTorboxApiKey(context)
+        if (apiKey.isBlank()) return@withContext TorBoxWriteResult.Refused("NO_KEY")
+        if (expectedHash != null) {
+            val existing = cloudTorrentsPage(context)?.items.orEmpty()
+            if (existing.any { torrent ->
+                    TorBoxResolve.normalizedHash(torrent.hash) == expectedHash
+                }
+            ) {
+                return@withContext TorBoxWriteResult.Refused("ALREADY_PRESENT")
+            }
+        }
+        val account = AppPreferences.getCachedTorboxAccountStatus(context)?.account
+        val slotsUsed = account?.slotsUsed
+        val slotsTotal = account?.slotsTotal
+        if (slotsUsed != null && slotsTotal != null && slotsUsed >= slotsTotal) {
+            return@withContext TorBoxWriteResult.Refused("SLOT_LIMIT")
+        }
+        val multipart = MultipartBody.Builder().setType(MultipartBody.FORM).apply {
+            bodyPart(this)
+            addFormDataPart("seed", "3")
+        }.build()
+        runCatching {
+            val request = Request.Builder()
+                .url(CREATE_TORRENT_URL)
+                .header("Authorization", "Bearer $apiKey")
+                .post(multipart)
+                .build()
+            client.newCall(request).execute().use { response ->
+                val text = response.body?.string().orEmpty()
+                when {
+                    !response.isSuccessful && response.code >= 500 -> {
+                        TorBoxCloudCache.invalidate()
+                        TorBoxWriteResult.Unknown
+                    }
+                    !response.isSuccessful -> {
+                        val code = TorBoxResolve.errorCodeOf(text) ?: "HTTP ${response.code}"
+                        if (code == "DUPLICATE_ITEM") TorBoxWriteResult.Refused("ALREADY_PRESENT")
+                        else TorBoxWriteResult.Refused(code)
+                    }
+                    !parseEnvelopeSuccess(text) -> {
+                        TorBoxCloudCache.invalidate()
+                        TorBoxWriteResult.Unknown
+                    }
+                    else -> {
+                        TorBoxCloudCache.invalidate()
+                        TorBoxWriteResult.Ok
+                    }
+                }
+            }
+        }.getOrElse { error ->
+            Log.w(TAG, "createtorrent failed: ${error.javaClass.simpleName}")
+            TorBoxCloudCache.invalidate()
+            TorBoxWriteResult.Unknown
+        }
+    }
 
     /** `download_state` words that mean the files are ready to stream. */
     private val COMPLETE_STATES = setOf("completed", "complete", "cached", "finished", "uploaded")

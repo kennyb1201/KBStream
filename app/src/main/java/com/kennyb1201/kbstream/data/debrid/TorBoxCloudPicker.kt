@@ -97,6 +97,11 @@ internal object TorBoxCloudPicker {
         val isWeb: Boolean = false
     )
 
+    /** E1: refs this app actually minted for rows it produced this process. */
+    private val issuedRefs = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    fun isIssuedRef(url: String?): Boolean = url?.trim()?.let { issuedRefs.contains(it) } == true
+
     /** The URL that carries [torrentId]/[fileId] on a cloud row. */
     fun refUrl(torrentId: Long, fileId: Int, isWeb: Boolean = false): String =
         "${if (isWeb) WEB_SCHEME else SCHEME}://$torrentId/$fileId"
@@ -135,7 +140,7 @@ internal object TorBoxCloudPicker {
         title = match.fileName,
         description = match.torrentName
             .takeIf { it.isNotBlank() && !it.equals(match.fileName, ignoreCase = true) },
-        url = refUrl(match.torrentId, match.fileId, match.isWeb),
+        url = refUrl(match.torrentId, match.fileId, match.isWeb).also { issuedRefs.add(it) },
         infoHash = match.torrentHash.takeIf { it.isNotBlank() },
         fileIdx = match.fileId,
         behaviorHints = StreamBehaviorHints(
@@ -459,10 +464,12 @@ internal object TorBoxCloudCache {
     private var webAtMs = 0L
 
     /**
-     * The key fingerprint [entries] was read with, so the list can never answer
-     * for a different account than the one asking (see [snapshotFor]).
+     * The key fingerprints each leg was read with. Torrents and web downloads
+     * carry SEPARATE fingerprints so a web refresh under a new key can never
+     * re-stamp the torrent list (Batch A1).
      */
     private var keyFingerprint: String? = null
+    private var webKeyFingerprint: String? = null
 
     /** True when the latest read failed, so the list can show an honest error row. */
     @Volatile
@@ -473,10 +480,28 @@ internal object TorBoxCloudCache {
     var lastWebReadFailed: Boolean = false
         private set
 
-    /** What is held and still fresh, with no network - for a synchronous merge. */
+    /** True when a page walk hit its cap and the list may be incomplete. */
+    @Volatile
+    var lastTorrentTruncated: Boolean = false
+        private set
+
+    @Volatile
+    var lastWebTruncated: Boolean = false
+        private set
+
+    private fun activeFingerprint(): String? {
+        val app = com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext ?: return null
+        val key = AppPreferences.getTorboxApiKey(app)
+        if (key.isBlank()) return null
+        return torboxKeyFingerprint(key)
+    }
+
+    /** What is held and still fresh for the active key - for a synchronous merge. */
     @Synchronized
     fun snapshot(now: Long = System.currentTimeMillis()): List<TorBoxClient.CloudTorrent>? {
+        val fp = activeFingerprint() ?: return null
         val held = entries ?: return null
+        if (keyFingerprint != fp) return null
         return if (now - atMs < TTL_MS) held else null
     }
 
@@ -485,7 +510,9 @@ internal object TorBoxCloudCache {
     fun snapshotWebDownloads(
         now: Long = System.currentTimeMillis()
     ): List<TorBoxClient.CloudWebDownload>? {
+        val fp = activeFingerprint() ?: return null
         val held = webEntries ?: return null
+        if (webKeyFingerprint != fp) return null
         return if (now - webAtMs < TTL_MS) held else null
     }
 
@@ -503,33 +530,57 @@ internal object TorBoxCloudCache {
         apiKey: String,
         now: Long = System.currentTimeMillis()
     ): List<TorBoxClient.CloudTorrent>? {
-        val held = snapshot(now) ?: return null
+        val held = entries ?: return null
+        if (now - atMs >= TTL_MS) return null
         if (keyFingerprint != torboxKeyFingerprint(apiKey)) return null
         return held
     }
 
+    /** The web-download half of [snapshotFor]. */
+    @Synchronized
+    fun snapshotWebDownloadsFor(
+        apiKey: String,
+        now: Long = System.currentTimeMillis()
+    ): List<TorBoxClient.CloudWebDownload>? {
+        val held = webEntries ?: return null
+        if (now - webAtMs >= TTL_MS) return null
+        if (webKeyFingerprint != torboxKeyFingerprint(apiKey)) return null
+        return held
+    }
+
     /**
-     * The account's torrents, from the cache when it is fresh or from one
-     * `mylist` call otherwise. [force] is for the cloud screen's own refresh,
-     * where the viewer asked to see the list as it stands.
+     * The account's torrents, from the cache when it is fresh for THIS key or
+     * from one `mylist` call otherwise. [force] is for the cloud screen's own
+     * refresh, where the viewer asked to see the list as it stands.
      *
-     * Answers the last held list (possibly empty) when the request fails, so a
-     * caller that had rows keeps them rather than blanking the picker.
+     * A held list from another key is dropped and never returned on failure: an
+     * offline open after a key change paints nothing, never the previous
+     * account's rows. The last list for the SAME key survives a failed refresh.
      */
     suspend fun fresh(
         context: Context,
         force: Boolean = false
     ): List<TorBoxClient.CloudTorrent> = lock.withLock {
         val now = System.currentTimeMillis()
+        val fp = torboxKeyFingerprint(AppPreferences.getTorboxApiKey(context))
+        if (keyFingerprint != fp) {
+            entries = null
+            atMs = 0L
+            keyFingerprint = null
+        }
         val held = entries
-        if (!force && held != null && now - atMs < TTL_MS) return@withLock held
-        val answer = TorBoxClient.cloudTorrentsOrNull(context)
-        lastTorrentReadFailed = answer == null
-        if (answer == null) return@withLock held.orEmpty()
-        entries = answer
+        if (!force && held != null && keyFingerprint == fp && now - atMs < TTL_MS) {
+            lastTorrentReadFailed = false
+            return@withLock held
+        }
+        val page = TorBoxClient.cloudTorrentsPage(context)
+        lastTorrentReadFailed = page == null
+        if (page == null) return@withLock held.orEmpty()
+        entries = page.items
         atMs = System.currentTimeMillis()
-        keyFingerprint = torboxKeyFingerprint(AppPreferences.getTorboxApiKey(context))
-        answer
+        keyFingerprint = fp
+        lastTorrentTruncated = page.truncated
+        page.items
     }
 
     /** The account's web downloads, cached separately from torrents. */
@@ -538,15 +589,25 @@ internal object TorBoxCloudCache {
         force: Boolean = false
     ): List<TorBoxClient.CloudWebDownload> = lock.withLock {
         val now = System.currentTimeMillis()
+        val fp = torboxKeyFingerprint(AppPreferences.getTorboxApiKey(context))
+        if (webKeyFingerprint != fp) {
+            webEntries = null
+            webAtMs = 0L
+            webKeyFingerprint = null
+        }
         val held = webEntries
-        if (!force && held != null && now - webAtMs < TTL_MS) return@withLock held
-        val answer = TorBoxClient.cloudWebDownloadsOrNull(context)
-        lastWebReadFailed = answer == null
-        if (answer == null) return@withLock held.orEmpty()
-        webEntries = answer
+        if (!force && held != null && webKeyFingerprint == fp && now - webAtMs < TTL_MS) {
+            lastWebReadFailed = false
+            return@withLock held
+        }
+        val page = TorBoxClient.cloudWebDownloadsPage(context)
+        lastWebReadFailed = page == null
+        if (page == null) return@withLock held.orEmpty()
+        webEntries = page.items
         webAtMs = System.currentTimeMillis()
-        keyFingerprint = torboxKeyFingerprint(AppPreferences.getTorboxApiKey(context))
-        answer
+        webKeyFingerprint = fp
+        lastWebTruncated = page.truncated
+        page.items
     }
 
     /**
@@ -571,10 +632,10 @@ internal object TorBoxCloudCache {
     ) {
         webEntries = downloads
         webAtMs = System.currentTimeMillis()
-        keyFingerprint = torboxKeyFingerprint(apiKey)
+        webKeyFingerprint = torboxKeyFingerprint(apiKey)
     }
 
-    /** Forgets the held lists, so the next open reads the account again. */
+    /** Forgets both held lists, so the next open reads the account again. */
     @Synchronized
     fun invalidate() {
         entries = null
@@ -582,5 +643,10 @@ internal object TorBoxCloudCache {
         webEntries = null
         webAtMs = 0L
         keyFingerprint = null
+        webKeyFingerprint = null
+        lastTorrentReadFailed = false
+        lastWebReadFailed = false
+        lastTorrentTruncated = false
+        lastWebTruncated = false
     }
 }

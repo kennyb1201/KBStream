@@ -14,7 +14,9 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.kennyb1201.kbstream.data.debrid.TorBoxCloudStore
 import com.kennyb1201.kbstream.data.debrid.TorBoxLibrarySync
+import com.kennyb1201.kbstream.data.debrid.TorBoxWriteIdentity
 import com.kennyb1201.kbstream.data.settings.AppPreferences
+import androidx.work.Data
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 
@@ -41,9 +43,25 @@ class TorBoxLibraryWorker(
             WorkPolicies.PlaybackDeferDecision.RUN -> Unit
         }
         return try {
-            TorBoxLibrarySync.sync(applicationContext)
+            val inputProfile = inputData.getString(KEY_PROFILE_ID)
+            val inputFingerprint = inputData.getString(KEY_KEY_FINGERPRINT)
+            val identity = if (inputProfile != null && inputFingerprint != null) {
+                TorBoxWriteIdentity(inputProfile, inputFingerprint)
+            } else {
+                null
+            }
+            val report = TorBoxLibrarySync.sync(applicationContext, identity)
+            // Round cap continuation: the next batch runs immediately, carrying
+            // the same pinned identity, so a large account finishes without a
+            // Resync and an interrupted round resumes where it stopped.
+            if (identity != null && report.remaining > 0 &&
+                report.failure == "round-cap" && report.outcome == TorBoxLibrarySync.Outcome.COMPLETED
+            ) {
+                enqueueOneShot(applicationContext, identity)
+            }
             Result.success()
         } catch (e: CancellationException) {
+            // The sync itself files the partial report before rethrowing.
             throw e
         } catch (e: Exception) {
             // A failed round is not worth a retry storm (the next periodic run
@@ -60,6 +78,24 @@ class TorBoxLibraryWorker(
         const val PERIODIC_WORK_NAME = "torbox_library_sync"
 
         private const val ONESHOT_WORK_NAME = "torbox_library_sync_now"
+        private const val KEY_PROFILE_ID = "torbox_sync_profile_id"
+        private const val KEY_KEY_FINGERPRINT = "torbox_sync_key_fingerprint"
+
+        private fun enqueueOneShot(context: Context, identity: TorBoxWriteIdentity) {
+            val data = Data.Builder()
+                .putString(KEY_PROFILE_ID, identity.profileId)
+                .putString(KEY_KEY_FINGERPRINT, identity.keyFingerprint)
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                ONESHOT_WORK_NAME,
+                ExistingWorkPolicy.REPLACE,
+                OneTimeWorkRequestBuilder<TorBoxLibraryWorker>()
+                    .setInputData(data)
+                    .setConstraints(constraints())
+                    .addTag(TAG)
+                    .build()
+            )
+        }
         private const val INTERVAL_HOURS = 12L
 
         private fun constraints() = Constraints.Builder()
@@ -154,10 +190,20 @@ class TorBoxLibraryWorker(
                 periodicRequest()
             )
             if (runImmediate) {
+                // Batch A2: the worker input carries the identity captured at
+                // enqueue time; a mismatch aborts cleanly in the round.
+                val identity = TorBoxWriteIdentity.captureLive(context)
+                val data = Data.Builder().apply {
+                    if (identity != null) {
+                        putString(KEY_PROFILE_ID, identity.profileId)
+                        putString(KEY_KEY_FINGERPRINT, identity.keyFingerprint)
+                    }
+                }.build()
                 workManager.enqueueUniqueWork(
                     ONESHOT_WORK_NAME,
                     ExistingWorkPolicy.REPLACE,
                     OneTimeWorkRequestBuilder<TorBoxLibraryWorker>()
+                        .setInputData(data)
                         .setConstraints(constraints())
                         .addTag(TAG)
                         .build()

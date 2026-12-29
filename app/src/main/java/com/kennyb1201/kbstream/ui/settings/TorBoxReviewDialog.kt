@@ -86,6 +86,18 @@ internal fun TorBoxReviewDialog(
     onKeep: () -> Unit,
     onRemove: (List<TorBoxReviewRow>) -> Unit
 ) {
+    TorBoxKidsDoorGate {
+        TorBoxReviewDialogContent(rows, filedCount, onKeep, onRemove)
+    }
+}
+
+@Composable
+private fun TorBoxReviewDialogContent(
+    rows: List<TorBoxReviewRow>,
+    filedCount: Int,
+    onKeep: () -> Unit,
+    onRemove: (List<TorBoxReviewRow>) -> Unit
+) {
     var selected by remember(rows) {
         mutableStateOf(rows.filter { it.preSelected }.map { it.key }.toSet())
     }

@@ -82,7 +82,8 @@ internal object TorBoxManageRules {
         val shownText = formatCount(shown)
         val countPart = if (shown != total) "$shownText of $totalText $word" else "$totalText $word"
         val bytes = items.sumOf { it.size }
-        return "$countPart · ${formatDownloadBytes(bytes)}"
+        // G1: this is the sum of LISTED rows, never the account's storage quota.
+        return "$countPart · listed ${formatDownloadBytes(bytes)}"
     }
 
     private fun formatCount(count: Int): String =
@@ -107,7 +108,12 @@ internal object TorBoxManageRules {
             "and can't be undone."
 
     fun deleteErrorLine(code: String): String =
-        "Couldn't delete — TorBox said ${sanitizeCode(code)}. Try again."
+        if (code == "UNKNOWN") {
+            // D3: a delete that may have landed never invites a second press.
+            "Couldn't confirm the delete — refresh to see what remains."
+        } else {
+            "Couldn't delete — TorBox said ${sanitizeCode(code)}. Try again."
+        }
 
     /** Documented delete body. `all` is never sent. */
     fun controlTorrentDeleteBody(torrentId: Long): String =

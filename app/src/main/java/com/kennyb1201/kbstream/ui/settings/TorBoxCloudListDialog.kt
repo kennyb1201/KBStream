@@ -83,6 +83,23 @@ import kotlinx.coroutines.launch
 @Composable
 fun TorBoxCloudListDialog(
     onDismiss: () -> Unit,
+    onOpen: (
+        type: String,
+        id: String,
+        title: String,
+        season: Int?,
+        episode: Int?,
+        file: CloudMatch
+    ) -> Unit
+) {
+    TorBoxKidsDoorGate {
+        TorBoxCloudListDialogContent(onDismiss = onDismiss, onOpen = onOpen)
+    }
+}
+
+@Composable
+private fun TorBoxCloudListDialogContent(
+    onDismiss: () -> Unit,
     /**
      * Plays the tapped file, or opens the title it belongs to. `id` is the app's
      * own route id ("tmdb:123"); `season`/`episode` are null when the file named
@@ -102,6 +119,9 @@ fun TorBoxCloudListDialog(
     val scope = rememberCoroutineScope()
     var loading by remember { mutableStateOf(true) }
     var readFailed by remember { mutableStateOf(false) }
+    // Batch A5: one leg failing or truncating paints a partial state even
+    // when the other leg has rows; counts cover only what actually loaded.
+    var partialLeg by remember { mutableStateOf(false) }
     var torrents by remember { mutableStateOf<List<TorBoxClient.CloudTorrent>>(emptyList()) }
     var webDownloads by remember {
         mutableStateOf<List<TorBoxClient.CloudWebDownload>>(emptyList())
@@ -131,6 +151,10 @@ fun TorBoxCloudListDialog(
         webDownloads = freshWeb
         readFailed = TorBoxCloudCache.lastTorrentReadFailed ||
             TorBoxCloudCache.lastWebReadFailed
+        partialLeg = TorBoxCloudCache.lastTorrentReadFailed ||
+            TorBoxCloudCache.lastWebReadFailed ||
+            TorBoxCloudCache.lastTorrentTruncated ||
+            TorBoxCloudCache.lastWebTruncated
         loading = false
         val items = TorBoxManageRules.items(freshTorrents, freshWeb)
         TorBoxDiagnostics.cloud(
@@ -183,7 +207,43 @@ fun TorBoxCloudListDialog(
         }
     }
 
-    val performDelete: (TorBoxItem) -> Unit = { item ->
+    // G5: download-to-device door at file level (phone only; manager gates TV,
+    // kids, space and enqueue identity, and resolves the cloud ref to a real URL).
+    val downloadFile: (CloudFileRow) -> Unit = { row ->
+        scope.launch {
+            val stream = TorBoxCloudPicker.rowStream(
+                CloudMatch(
+                    torrentId = row.torrentId,
+                    fileId = row.fileId,
+                    torrentName = row.torrentName,
+                    fileName = row.fileName,
+                    size = row.size,
+                    isWeb = row.isWeb
+                )
+            )
+            val target = com.kennyb1201.kbstream.data.download.DownloadTarget(
+                parentType = if (row.season != null) "series" else "movie",
+                parentId = row.title ?: row.torrentName,
+                title = row.title ?: row.torrentName,
+                episodeLabel = row.episodeText,
+                season = row.season,
+                episode = row.episode,
+                qualityLabel = row.fileName,
+                declaredSizeBytes = row.size.takeIf { it > 0L }
+            )
+            message = when (
+                val result = com.kennyb1201.kbstream.data.download.DownloadsManager
+                    .enqueue(context, stream, target)
+            ) {
+                is com.kennyb1201.kbstream.data.download.DownloadEnqueueResult.Started -> null
+                is com.kennyb1201.kbstream.data.download.DownloadEnqueueResult.Refused -> result.reason
+            }
+        }
+    }
+
+    val performDelete: (TorBoxItem) -> Unit = performDelete@{ item ->
+        // D6: a second press on a deleting row is a no-op with busy paint.
+        if (deletingKey != null) return@performDelete
         confirming = null
         deletingKey = item.key
         deleteErrors = deleteErrors - item.key
@@ -224,6 +284,9 @@ fun TorBoxCloudListDialog(
                         item.key to TorBoxManageRules.deleteErrorLine("UNKNOWN")
                     )
                     restoreRowKey = item.key
+                    // D3: drop held rows and re-read so a landed delete cannot
+                    // paint as present; the fresh read is authoritative.
+                    refreshTick++
                 }
             }
         }
@@ -258,6 +321,7 @@ fun TorBoxCloudListDialog(
                     busy = busy,
                     message = message,
                     onRowClick = open,
+                    onDownload = downloadFile,
                     onDismiss = onDismiss
                 )
             }
@@ -267,6 +331,7 @@ fun TorBoxCloudListDialog(
                 loading = loading,
                 rows = items,
                 readFailed = readFailed,
+                partialLeg = partialLeg,
                 deletingKey = deletingKey,
                 deleteErrors = deleteErrors,
                 restoreRowKey = restoreRowKey,
@@ -334,6 +399,7 @@ private fun TorBoxAccountBody(
     loading: Boolean,
     rows: List<TorBoxItem>,
     readFailed: Boolean,
+    partialLeg: Boolean,
     deletingKey: String?,
     deleteErrors: Map<String, String>,
     restoreRowKey: String?,
@@ -426,6 +492,13 @@ private fun TorBoxAccountBody(
                     )
                 }
             }
+        }
+        if (partialLeg && rows.isNotEmpty() && !loading) {
+            Text(
+                text = stringResource(R.string.settings_couldnt_read_your_torbox_cloud_check_your),
+                color = KBDangerHi,
+                style = MaterialTheme.typography.bodyMedium
+            )
         }
         when {
             loading -> Text(
@@ -710,6 +783,7 @@ internal fun CloudListBody(
     busy: Boolean,
     message: String?,
     onRowClick: (CloudFileRow) -> Unit,
+    onDownload: ((CloudFileRow) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     // Dialog-local, both of them: they reset when the dialog closes, and neither
@@ -809,6 +883,7 @@ internal fun CloudListBody(
                     CloudFileTile(
                         row = row,
                         touch = touch,
+                        onDownload = if (touch) onDownload?.let { { it(row) } } else null,
                         enabled = row.title != null && !busy,
                         onClick = { onRowClick(row) }
                     )
@@ -907,7 +982,10 @@ internal data class CloudFileRow(
     val subtitle: String
         get() {
             val name = title ?: return "Not recognised — no action"
-            return "$name · ${episodeText ?: "title only"} · Ready"
+            // F5: an episode play and a title-only open say different things,
+            // never the same bare "Ready".
+            val action = if (episodeText != null) "Play episode" else "Open title"
+            return "$name · ${episodeText ?: "title only"} · $action"
         }
 }
 
@@ -921,7 +999,8 @@ internal data class CloudFileRow(
  * client (spec F5), not a comparator.
  */
 internal enum class CloudFileSort(val label: String) {
-    NEWEST("Newest"),
+    // F6: the API order is not a date; name what it actually is.
+    NEWEST("TorBox order"),
     NAME("Name"),
     EPISODE("Episode"),
     LARGEST("Largest");
@@ -937,7 +1016,11 @@ internal enum class CloudFileSort(val label: String) {
 internal fun torBoxAccountRows(rows: List<TorBoxItem>, query: String): List<TorBoxItem> {
     val needle = query.trim().lowercase()
     if (needle.isEmpty()) return rows
-    return rows.filter { item -> item.name.lowercase().contains(needle) }
+    // F6: account search covers files INSIDE packs, not the item name only.
+    return rows.filter { item ->
+        item.name.lowercase().contains(needle) ||
+            item.files.any { file -> file.name.lowercase().contains(needle) }
+    }
 }
 
 /**
@@ -1058,6 +1141,7 @@ private fun CloudFileTile(
     row: CloudFileRow,
     touch: Boolean,
     enabled: Boolean,
+    onDownload: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     if (!enabled) {
@@ -1113,6 +1197,16 @@ private fun CloudFileTile(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 2.dp)
             )
+            onDownload?.let { action ->
+                Text(
+                    text = stringResource(R.string.download_action_download),
+                    color = KBAccent,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier
+                        .padding(top = 4.dp)
+                        .clickable(onClick = action)
+                )
+            }
         }
         return
     }

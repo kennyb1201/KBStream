@@ -1757,6 +1757,8 @@ private fun IntegrationsPaneMobile(
         ) {
             TorBoxReview.filedCount(context)
         }
+        // Batch A4: kids profiles never see a cloud browser/add/review door.
+        val torboxKidsHidden = kidsGate.profile?.let { it.kidsMaxAge != null && !it.guest } == true
         var torboxReviewOpen by remember(profileRowKey) { mutableStateOf(false) }
         var torboxReviewRemoved by remember { mutableIntStateOf(0) }
         // The row's gate is the WORKER's gate (switch on AND a key present), so
@@ -1782,7 +1784,7 @@ private fun IntegrationsPaneMobile(
         // can say whose they are, so the round keeps them and asks here. The
         // sync's own rows come ticked; confirming removes them through the same
         // tombstoning path as the cleanup, so no later round brings them back.
-        if (torboxReviewFiled > 0) {
+        if (torboxReviewFiled > 0 && !torboxKidsHidden) {
             KBButton(
                 label = pluralStringResource(
                     R.plurals.settings_torbox_review_filed_upper,
@@ -1796,7 +1798,7 @@ private fun IntegrationsPaneMobile(
                 stringResource(R.string.settings_in_your_torbox_cloud_and_in_my)
             )
         }
-        if (torboxReviewRemoved > 0) {
+        if (torboxReviewRemoved > 0 && !torboxKidsHidden) {
             SettingsCaptionMobile(
                 pluralStringResource(
                     R.plurals.settings_torbox_review_removed,
@@ -1805,7 +1807,7 @@ private fun IntegrationsPaneMobile(
                 )
             )
         }
-        if (torboxReviewOpen) {
+        if (torboxReviewOpen && !torboxKidsHidden) {
             // The touch twin, not the TV dialog: that one is built out of
             // focus surfaces a remote drives with Select, so on a phone the
             // whole queue - rows, KEEP and REMOVE - took no tap at all.
@@ -1848,6 +1850,7 @@ private fun IntegrationsPaneMobile(
             get = AppPreferences::getTorboxCloudRows,
             set = AppPreferences::setTorboxCloudRows
         )
+        if (!torboxKidsHidden) {
         var torboxCloudOpen by remember { mutableStateOf(false) }
         KBButton(
             label = stringResource(R.string.settings_torbox_cloud_files_2),
@@ -1890,6 +1893,21 @@ private fun IntegrationsPaneMobile(
                 onDismiss = { torboxWebOpen = false },
                 onAdded = { torboxWebOpen = false }
             )
+        }
+        var torboxMagnetOpen by remember { mutableStateOf(false) }
+        KBButton(
+            label = stringResource(R.string.torbox_web_add),
+            enabled = torboxKeyPresent,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { if (torboxKeyPresent) torboxMagnetOpen = true }
+        )
+        SettingsCaptionMobile(stringResource(R.string.torbox_web_link_placeholder))
+        if (torboxMagnetOpen) {
+            TorBoxAddMagnetDialog(
+                onDismiss = { torboxMagnetOpen = false },
+                onAdded = { torboxMagnetOpen = false }
+            )
+        }
         }
         SyncedToggleMobile(
             label = stringResource(R.string.settings_add_cached_torrents_to_torbox_on_play),

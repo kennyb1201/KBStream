@@ -37,7 +37,10 @@ import com.kennyb1201.kbstream.data.reporting.TorBoxFunnel
 import com.kennyb1201.kbstream.data.reporting.TorBoxTrace
 import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.data.sync.KidsGate
 import com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier
+import com.kennyb1201.kbstream.data.sync.ProfileManager
+import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.domain.streamengine.AutoPlayQuality
 import com.kennyb1201.kbstream.domain.streamengine.AutoplayDebridWait
 import com.kennyb1201.kbstream.domain.streamengine.BingeGroupResolver
@@ -2946,8 +2949,15 @@ class StreamsViewModel @Inject constructor(
                 episode = episode?.second
             )
             cloudMatches = matches
+            val app = getApplication<android.app.Application>()
+            val activeProfile = ProfileManager.profileFor(
+                app,
+                ProfileStorage.activeProfileId(app)
+            )
+            // Batch A4: kids profile never sees the picker's cloud offer door.
             _cloudOffer.value = matches.isNotEmpty() &&
-                !AppPreferences.getTorboxCloudRows(getApplication())
+                !AppPreferences.getTorboxCloudRows(app) &&
+                !KidsGate.isKids(activeProfile)
             publishEffective()
         }
     }

@@ -35,16 +35,29 @@ import com.kennyb1201.kbstream.data.settings.prefs.Prefs
  *    round could attribute to nobody (see [TorBoxLibrarySync]). Not a mark and
  *    not a verdict, just the rows the rules refuse to guess about.
  */
-internal class TorBoxCloudStore(context: Context) {
+internal class TorBoxCloudStore(
+    context: Context,
+    profileId: String? = null
+) {
 
-    private val prefs = Prefs.file(context.applicationContext, ProfileStorage.prefsName(context.applicationContext, PREFS_NAME))
+    private val prefs = Prefs.file(
+        context.applicationContext,
+        if (profileId != null) {
+            ProfileStorage.prefsName(profileId, PREFS_NAME)
+        } else {
+            ProfileStorage.prefsName(context.applicationContext, PREFS_NAME)
+        }
+    )
+
+    private inline fun <T> locked(crossinline block: () -> T): T = synchronized(STORE_LOCK) { block() }
 
     /** Torrent ids already dealt with by a previous round. */
     @Synchronized
-    fun processed(): Set<Long> =
+    fun processed(): Set<Long> = locked {
         prefs.getStringSet(KEY_PROCESSED, emptySet()).orEmpty()
             .mapNotNull { it.toLongOrNull() }
             .toSet()
+    }
 
     /**
      * Records [torrentId] as handled. Synchronized because the library sync can
@@ -53,26 +66,51 @@ internal class TorBoxCloudStore(context: Context) {
      * two overlap.
      */
     @Synchronized
-    fun markProcessed(torrentId: Long) {
+    fun markProcessed(torrentId: Long) = markProcessed(listOf(torrentId))
+
+    /**
+     * Records [torrentIds] in ONE persisted write (Batch C2). The sync marks in
+     * batches so a 7,477-item account does not rewrite the whole processed set
+     * once per item, and two store instances share [STORE_LOCK] so overlapping
+     * rounds serialize instead of dropping each other's marks.
+     */
+    @Synchronized
+    fun markProcessed(torrentIds: Collection<Long>) = locked {
+        if (torrentIds.isEmpty()) return@locked
         val updated = processed().toMutableSet()
-        if (!updated.add(torrentId)) return
-        // Cap the set so a very large library cannot grow the persisted set
-        // without bound. Ids are unordered in a StringSet, so the overflow is
-        // dropped arbitrarily: those torrents are simply re-checked once.
+        val freshIds = torrentIds.filter { updated.add(it) }
+        if (freshIds.isEmpty()) return@locked
+        // Cap the set above the field-scale account (~7,477 items) so a large
+        // account never evicts its own marks. Ids are unordered in a StringSet,
+        // and only a much larger account than the field scale drops anything.
         val capped =
             if (updated.size > MAX_PROCESSED) {
                 updated.toList().takeLast(MAX_PROCESSED).toMutableSet()
             } else {
                 updated
             }
-        prefs.edit()
+        // The torrents are dealt with, so their retry streaks are over: left
+        // behind they would be re-counted against torrents no longer looked up.
+        val empty = readCounts(KEY_EMPTY_ATTEMPTS).toMutableMap()
+        val noMatch = readCounts(KEY_NO_MATCH_ATTEMPTS).toMutableMap()
+        var streakChanged = false
+        freshIds.forEach { id ->
+            if (empty.remove(id) != null) streakChanged = true
+            if (noMatch.remove(id) != null) streakChanged = true
+        }
+        val edit = prefs.edit()
             .putStringSet(KEY_PROCESSED, capped.map { it.toString() }.toSet())
-            .apply()
-        // The torrent is dealt with, so its retry streaks are over: left behind
-        // they would be re-counted against a torrent that is no longer looked up
-        // at all.
-        clearEmptySearch(torrentId)
-        clearNoMatch(torrentId)
+        if (streakChanged) {
+            edit.putStringSet(
+                KEY_EMPTY_ATTEMPTS,
+                boundedCounts(empty, MAX_EMPTY_ATTEMPTS).map { (id, count) -> "$id:$count" }.toSet()
+            )
+            edit.putStringSet(
+                KEY_NO_MATCH_ATTEMPTS,
+                boundedCounts(noMatch, MAX_NO_MATCH_ATTEMPTS).map { (id, count) -> "$id:$count" }.toSet()
+            )
+        }
+        edit.apply()
     }
 
     /**
@@ -80,7 +118,7 @@ internal class TorBoxCloudStore(context: Context) {
      * so an id added again under the same account is looked at fresh.
      */
     @Synchronized
-    fun forgetProcessed(itemMarkId: Long) {
+    fun forgetProcessed(itemMarkId: Long) = locked {
         val updated = processed() - itemMarkId
         prefs.edit()
             .putStringSet(KEY_PROCESSED, updated.map { it.toString() }.toSet())
@@ -100,7 +138,7 @@ internal class TorBoxCloudStore(context: Context) {
      * the line should keep showing the truth about the previous one.
      */
     @Synchronized
-    fun clearAllMarks() {
+    fun clearAllMarks() = locked {
         prefs.edit()
             .remove(KEY_PROCESSED)
             .remove(KEY_EMPTY_ATTEMPTS)
@@ -123,13 +161,13 @@ internal class TorBoxCloudStore(context: Context) {
      * Returns true when this call did the clear, for the round's log.
      */
     @Synchronized
-    fun forgetPreCountingFixMarksOnce(): Boolean {
-        if (prefs.getInt(KEY_MARK_RESET_VERSION, 0) >= MARK_RESET_VERSION) return false
+    fun forgetPreCountingFixMarksOnce(): Boolean = locked {
+        if (prefs.getInt(KEY_MARK_RESET_VERSION, 0) >= MARK_RESET_VERSION) return@locked false
         clearAllMarks()
         prefs.edit()
             .putInt(KEY_MARK_RESET_VERSION, MARK_RESET_VERSION)
             .apply()
-        return true
+        true
     }
 
     /**
@@ -141,12 +179,13 @@ internal class TorBoxCloudStore(context: Context) {
      * attributed"), and a profile can need one without the other.
      */
     @Synchronized
-    fun ownershipRemediationPending(): Boolean =
+    fun ownershipRemediationPending(): Boolean = locked {
         prefs.getInt(KEY_OWNERSHIP_REMEDIATION_VERSION, 0) < OWNERSHIP_REMEDIATION_VERSION
+    }
 
     /** Records that this profile's library has been through the remediation. */
     @Synchronized
-    fun markOwnershipRemediated() {
+    fun markOwnershipRemediated() = locked {
         prefs.edit()
             .putInt(KEY_OWNERSHIP_REMEDIATION_VERSION, OWNERSHIP_REMEDIATION_VERSION)
             .apply()
@@ -164,12 +203,13 @@ internal class TorBoxCloudStore(context: Context) {
      * leaves the previous queue intact instead of blanking it.
      */
     @Synchronized
-    fun reviewCandidates(): Set<String> =
+    fun reviewCandidates(): Set<String> = locked {
         prefs.getStringSet(KEY_REVIEW_CANDIDATES, emptySet()).orEmpty().toSet()
+    }
 
     /** Replaces this profile's review queue with [keys] (empty clears it). */
     @Synchronized
-    fun recordReviewCandidates(keys: Set<String>) {
+    fun recordReviewCandidates(keys: Set<String>) = locked {
         prefs.edit()
             .apply {
                 if (keys.isEmpty()) remove(KEY_REVIEW_CANDIDATES)
@@ -184,7 +224,7 @@ internal class TorBoxCloudStore(context: Context) {
      * hiding it would be the same silence this queue was built to end.
      */
     @Synchronized
-    fun forgetReviewCandidates(keys: Set<String>) {
+    fun forgetReviewCandidates(keys: Set<String>) = locked {
         val remaining = reviewCandidates() - keys
         recordReviewCandidates(remaining)
     }
@@ -200,7 +240,7 @@ internal class TorBoxCloudStore(context: Context) {
      * are still there".
      */
     @Synchronized
-    fun clearOwnershipRemediation() {
+    fun clearOwnershipRemediation() = locked {
         prefs.edit().remove(KEY_OWNERSHIP_REMEDIATION_VERSION).apply()
     }
 
@@ -213,8 +253,9 @@ internal class TorBoxCloudStore(context: Context) {
      * [TorBoxCloudRules.EMPTY_SEARCH_ATTEMPTS].
      */
     @Synchronized
-    fun emptySearchAttempts(torrentId: Long): Int =
+    fun emptySearchAttempts(torrentId: Long): Int = locked {
         readCounts(KEY_EMPTY_ATTEMPTS)[torrentId] ?: 0
+    }
 
     /**
      * Records one more empty search for [torrentId] and returns the running
@@ -222,15 +263,16 @@ internal class TorBoxCloudStore(context: Context) {
      * stop looking" without a second read.
      */
     @Synchronized
-    fun noteEmptySearch(torrentId: Long): Int =
+    fun noteEmptySearch(torrentId: Long): Int = locked {
         bumpCount(KEY_EMPTY_ATTEMPTS, MAX_EMPTY_ATTEMPTS, torrentId)
+    }
 
     /**
      * Forgets [torrentId]'s empty-search record: a search that produced
      * candidates is evidence the name resolves, so any earlier streak is over.
      */
     @Synchronized
-    fun clearEmptySearch(torrentId: Long) {
+    fun clearEmptySearch(torrentId: Long) = locked {
         clearCount(KEY_EMPTY_ATTEMPTS, MAX_EMPTY_ATTEMPTS, torrentId)
     }
 
@@ -245,17 +287,19 @@ internal class TorBoxCloudStore(context: Context) {
      * search before the torrent is recorded as handled.
      */
     @Synchronized
-    fun noMatchAttempts(torrentId: Long): Int =
+    fun noMatchAttempts(torrentId: Long): Int = locked {
         readCounts(KEY_NO_MATCH_ATTEMPTS)[torrentId] ?: 0
+    }
 
     /** Records one more no-match round for [torrentId]; returns the total. */
     @Synchronized
-    fun noteNoMatch(torrentId: Long): Int =
+    fun noteNoMatch(torrentId: Long): Int = locked {
         bumpCount(KEY_NO_MATCH_ATTEMPTS, MAX_NO_MATCH_ATTEMPTS, torrentId)
+    }
 
     /** Forgets [torrentId]'s no-match streak: it matched a title this round. */
     @Synchronized
-    fun clearNoMatch(torrentId: Long) {
+    fun clearNoMatch(torrentId: Long) = locked {
         clearCount(KEY_NO_MATCH_ATTEMPTS, MAX_NO_MATCH_ATTEMPTS, torrentId)
     }
 
@@ -267,13 +311,13 @@ internal class TorBoxCloudStore(context: Context) {
      * itself usually runs at launch, in a worker, with no screen anywhere.
      */
     @Synchronized
-    fun lastRound(): LastRound? {
-        val outcome = prefs.getString(KEY_LAST_OUTCOME, null) ?: return null
+    fun lastRound(): LastRound? = locked {
+        val outcome = prefs.getString(KEY_LAST_OUTCOME, null) ?: return@locked null
         // An outcome this build does not know (a downgrade, or a half-written
         // file) is treated as "nothing recorded" rather than crashing a pane.
         val parsed = runCatching { TorBoxLibrarySync.Outcome.valueOf(outcome) }.getOrNull()
-            ?: return null
-        return LastRound(
+            ?: return@locked null
+        LastRound(
             outcome = parsed,
             scanned = prefs.getInt(KEY_LAST_SCANNED, 0),
             added = prefs.getInt(KEY_LAST_ADDED, 0),
@@ -281,13 +325,16 @@ internal class TorBoxCloudStore(context: Context) {
             removed = prefs.getInt(KEY_LAST_REMOVED, 0),
             candidates = prefs.getInt(KEY_LAST_CANDIDATES, 0),
             siblingEvidence = prefs.getBoolean(KEY_LAST_SIBLING, false),
+            ceilingSkips = prefs.getInt(KEY_LAST_CEILING, 0),
+            partial = prefs.getBoolean(KEY_LAST_PARTIAL, false),
+            failure = prefs.getString(KEY_LAST_FAILURE, null),
             atMillis = prefs.getLong(KEY_LAST_AT, 0L)
         )
     }
 
     /** Files [report] as this device's last round, stamped with the time it ended. */
     @Synchronized
-    fun recordRound(report: TorBoxLibrarySync.Report) {
+    fun recordRound(report: TorBoxLibrarySync.Report) = locked {
         prefs.edit()
             .putString(KEY_LAST_OUTCOME, report.outcome.name)
             .putInt(KEY_LAST_SCANNED, report.scanned)
@@ -295,7 +342,10 @@ internal class TorBoxCloudStore(context: Context) {
             .putInt(KEY_LAST_HANDLED, report.handledSkips)
             .putInt(KEY_LAST_REMOVED, report.removed)
             .putInt(KEY_LAST_CANDIDATES, report.candidates)
+            .putInt(KEY_LAST_CEILING, report.ceilingSkips)
             .putBoolean(KEY_LAST_SIBLING, report.siblingEvidence)
+            .putBoolean(KEY_LAST_PARTIAL, report.partial)
+            .putString(KEY_LAST_FAILURE, report.failure)
             .putLong(KEY_LAST_AT, System.currentTimeMillis())
             .apply()
         // A pane that is OPEN while the round finishes (the field's Resync, the
@@ -333,17 +383,19 @@ internal class TorBoxCloudStore(context: Context) {
         if (counts.remove(torrentId) != null) writeCounts(key, max, counts)
     }
 
+    private fun boundedCounts(counts: Map<Long, Int>, max: Int): Map<Long, Int> =
+        if (counts.size > max) {
+            counts.entries.toList().takeLast(max)
+                .associate { (id, count) -> id to count }
+        } else {
+            counts
+        }
+
     private fun writeCounts(key: String, max: Int, counts: Map<Long, Int>) {
         // Bounded with the same policy as the processed set: the oldest entries
         // are dropped first (the map is rebuilt in insertion order), and a
         // torrent dropped this way is simply re-checked once.
-        val bounded =
-            if (counts.size > max) {
-                counts.entries.toList().takeLast(max)
-                    .associate { (id, count) -> id to count }
-            } else {
-                counts
-            }
+        val bounded = boundedCounts(counts, max)
         prefs.edit()
             .putStringSet(key, bounded.map { (id, count) -> "$id:$count" }.toSet())
             .apply()
@@ -373,13 +425,21 @@ internal class TorBoxCloudStore(context: Context) {
          * from "nothing was leaking" and is named on the line.
          */
         val siblingEvidence: Boolean = false,
+        /** Titles skipped this round by the active profile's kids ceiling. */
+        val ceilingSkips: Int = 0,
+        /** True when one leg failed or a page cap truncated the answer. */
+        val partial: Boolean = false,
+        /** Named failed leg/reason, when the round was partial or failed. */
+        val failure: String? = null,
         val atMillis: Long
     )
 
     companion object {
         private const val PREFS_NAME = "kbstream_debrid"
+        /** Shared across store instances so two overlapping rounds serialize. */
+        private val STORE_LOCK = Any()
         private const val KEY_PROCESSED = "torbox_library_processed"
-        private const val MAX_PROCESSED = 5000
+        private const val MAX_PROCESSED = 20_000
         private const val KEY_EMPTY_ATTEMPTS = "torbox_library_empty_searches"
         private const val MAX_EMPTY_ATTEMPTS = 5000
         private const val KEY_NO_MATCH_ATTEMPTS = "torbox_library_no_matches"
@@ -411,6 +471,9 @@ internal class TorBoxCloudStore(context: Context) {
         private const val KEY_LAST_REMOVED = "torbox_library_last_removed"
         private const val KEY_LAST_CANDIDATES = "torbox_library_last_candidates"
         private const val KEY_LAST_SIBLING = "torbox_library_last_sibling"
+        private const val KEY_LAST_CEILING = "torbox_library_last_ceiling"
+        private const val KEY_LAST_PARTIAL = "torbox_library_last_partial"
+        private const val KEY_LAST_FAILURE = "torbox_library_last_failure"
         private const val KEY_REVIEW_CANDIDATES = "torbox_library_review_candidates"
         private const val KEY_LAST_AT = "torbox_library_last_at"
     }
@@ -471,6 +534,11 @@ internal fun torboxSyncStatusLine(
         TorBoxLibrarySync.Outcome.DEFERRED ->
             "Last sync $at — no profile active, adds deferred"
         TorBoxLibrarySync.Outcome.CLOUD_EMPTY -> "Last sync $at — cloud is empty"
+        TorBoxLibrarySync.Outcome.FAILED ->
+            "Last sync $at — failed" + (round.failure?.let { " ($it)" } ?: "")
+        TorBoxLibrarySync.Outcome.ABORTED ->
+            "Last sync $at — stopped before finishing" +
+                (round.failure?.let { " ($it)" } ?: "")
         TorBoxLibrarySync.Outcome.COMPLETED ->
             // Adds are the news whenever there are any - that is the round the
             // viewer was waiting for. With nothing added, the skips are what has

@@ -177,6 +177,7 @@ internal object TorBoxResolve {
         val url: String,
         val fileIdx: Int?,
         val profile: String?,
+        val keyFingerprint: String,
         val atMs: Long,
         /** Whether a collection pre-mint produced it (spec F1/F4). */
         val premint: Boolean = false,
@@ -196,6 +197,12 @@ internal object TorBoxResolve {
      * the resolve it always was.
      */
     private val links = ConcurrentHashMap<String, LinkAt>()
+
+    /** Drops every in-memory link/flight when the key changes or clears (A1). */
+    fun invalidateCache() {
+        links.clear()
+        flights.clear()
+    }
 
     /**
      * The hash resolves running right now, by profile + hash + file (spec F1).
@@ -299,6 +306,11 @@ internal object TorBoxResolve {
             // row is playable for the same reason a matched one is, with no
             // add-on and no cached check in between (spec F1b).
             TorBoxCloudPicker.refOf(stream.url)?.let { ref ->
+                // E1: an add-on-supplied cloud scheme URL is not an app row;
+                // it never mints, downloads, or deletes anything.
+                if (!TorBoxCloudPicker.isIssuedRef(stream.url)) {
+                    return@withContext PlayableResult(null, "not-app-row")
+                }
                 val played = playCloudFile(context, stream, ref)
                 if (played == null && !premint) TorBoxCachedBadges.notePressFailure(stream)
                 return@withContext PlayableResult(played, if (played != null) "played" else "cloud-failed")
@@ -510,6 +522,9 @@ internal object TorBoxResolve {
             return null
         }
         if (entry.profile != ProfileStorage.activeProfileId(context)) return null
+        val apiKey = AppPreferences.getTorboxApiKey(context)
+        val fp = if (apiKey.isBlank()) "" else torboxKeyFingerprint(apiKey)
+        if (entry.keyFingerprint != fp) return null
         if (fileIdx != null && entry.fileIdx != null && fileIdx != entry.fileIdx) return null
         return entry
     }
@@ -581,10 +596,12 @@ internal object TorBoxResolve {
             if (links.size >= MAX_LINKS) {
                 links.minByOrNull { it.value.atMs }?.key?.let { links.remove(it) }
             }
+            val apiKey = AppPreferences.getTorboxApiKey(context)
             links[linkKey(hash, request)] = LinkAt(
                 url = url,
                 fileIdx = fileIdx,
                 profile = ProfileStorage.activeProfileId(context),
+                keyFingerprint = if (apiKey.isBlank()) "" else torboxKeyFingerprint(apiKey),
                 atMs = now,
                 premint = premint,
                 pick = pick
@@ -707,12 +724,9 @@ internal object TorBoxResolve {
                     ResolveStory()
                 )
             }
+            // H2: trace carries no account/file ids.
             TorBoxTrace.note(
-                if (ref.isWeb) {
-                    "cloud · playing web file ${ref.fileId} of web download ${ref.torrentId}"
-                } else {
-                    "cloud · playing file ${ref.fileId} of torrent ${ref.torrentId}"
-                }
+                if (ref.isWeb) "cloud · playing a web file" else "cloud · playing a file"
             )
             playable(stream, url)
         }.onFailure {
@@ -978,24 +992,27 @@ internal object TorBoxResolve {
             return torrent
         }
 
-        // Spec 2026-12-11, F4: a fresh snapshot for this key that does NOT list
-        // the hash has already answered the question `mylist` would ask. The
-        // full account download was pure toll on the reported press - the paste
-        // read `account=create`, which hid the `mylist` stage that preceded it.
-        // Only a missing or stale snapshot pays it.
-        val snapshotAnswered = TorBoxCloudCache.snapshotFor(apiKey) != null
-        if (!snapshotAnswered) {
-            story.account = "mylist"
-            story.files = "memo"
-            findInAccount(apiKey, hash)?.let { torrent ->
-                rememberTorrent(context, apiKey, hash, torrent)
-                return torrent
+        // Batch B2: a snapshot miss is NOT authoritative - stale, truncated or
+        // empty-seeded snapshots included. Always confirm with the live,
+        // paginated account list before any create or not-in-account answer.
+        story.account = "mylist"
+        story.files = "memo"
+        when (val found = findInAccount(apiKey, hash)) {
+            is AccountLookup.Found -> {
+                rememberTorrent(context, apiKey, hash, found.torrent)
+                return found.torrent
             }
+            is AccountLookup.Failure -> {
+                // B3: HTTP failure, 429, auth refusal and a truncated walk are
+                // typed answers distinct from not-found; none triggers create.
+                throw Rejection(found.reason)
+            }
+            AccountLookup.NotFound -> Unit
         }
 
         if (!allowCreate) return null
 
-        story.account = if (snapshotAnswered) "snapshot-miss-create" else "create"
+        story.account = "create"
         val filesStartedAt = System.currentTimeMillis()
         val id = createTorrent(apiKey, hash)
         if (id == null) {
@@ -1062,28 +1079,73 @@ internal object TorBoxResolve {
      * match is on the hash rather than the name because a name is whatever the
      * uploader called it.
      */
-    private suspend fun findInAccount(apiKey: String, hash: String): Torrent? {
-        val request = Request.Builder()
-            .url(MYLIST_URL)
-            .header("Authorization", "Bearer $apiKey")
-            .build()
-        // awaitResponse, not execute(): a cancelled walk must abort the exchange
-        // rather than leave a write running behind the gone screen (spec S3).
-        client.newCall(request).awaitResponse().use { response ->
-            if (!response.isSuccessful) {
-                // Named, not swallowed (2026-12-03): a refused `mylist` used to
-                // leave the press with nothing to say, and the paste could not
-                // tell a rate limit from a missing torrent.
-                val named = failureName("mylist", response.code, response.body?.string())
-                Log.w(TAG, named)
-                TorBoxTrace.note("resolve · $named")
-                return null
-            }
-            return parseTorrentList(response.body?.string().orEmpty())
-                .firstOrNull { it.first.equals(hash, ignoreCase = true) }
-                ?.let { Torrent(it.second, it.third) }
-        }
+    private sealed interface AccountLookup {
+        data class Found(val torrent: Torrent) : AccountLookup
+        data object NotFound : AccountLookup
+        data class Failure(val reason: String) : AccountLookup
     }
+
+    /**
+     * Walks the account pages until [hash] is found or the list is genuinely
+     * exhausted (Batch B1/B4). Raw page size decides termination, duplicates
+     * from a mutating list are ignored, and a page-cap walk answers Failure
+     * rather than claiming absence.
+     */
+    private suspend fun findInAccount(apiKey: String, hash: String): AccountLookup {
+        val wanted = hash.trim().lowercase()
+        val seen = HashSet<Long>()
+        var offset = 0
+        var page = 0
+        while (page < LOOKUP_MAX_PAGES) {
+            page++
+            val request = Request.Builder()
+                .url("$MYLIST_URL?bypass_cache=true&limit=$LOOKUP_PAGE_LIMIT&offset=$offset&files=true")
+                .header("Authorization", "Bearer $apiKey")
+                .build()
+            // awaitResponse, not execute(): a cancelled walk must abort the exchange
+            // rather than leave a write running behind the gone screen (spec S3).
+            val outcome = client.newCall(request).awaitResponse().use { response ->
+                if (!response.isSuccessful) {
+                    // Named, not swallowed (2026-12-03): a refused `mylist` used to
+                    // leave the press with nothing to say, and the paste could not
+                    // tell a rate limit from a missing torrent.
+                    val named = failureName("mylist", response.code, response.body?.string())
+                    Log.w(TAG, named)
+                    TorBoxTrace.note("resolve · $named")
+                    return@use AccountLookup.Failure(named)
+                }
+                val body = response.body?.string().orEmpty()
+                val root = runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject
+                    ?: return@use AccountLookup.Failure("mylist malformed-envelope")
+                val success = (root["success"] as? JsonPrimitive)?.content
+                if (success != null && !success.trim().equals("true", ignoreCase = true)) {
+                    return@use AccountLookup.Failure("mylist envelope-failure")
+                }
+                val data = root["data"] as? JsonArray
+                    ?: return@use AccountLookup.Failure("mylist malformed-envelope")
+                val rawSize = data.size
+                val entries = parseTorrentList(body)
+                entries.forEach { entry ->
+                    if (seen.add(entry.second) &&
+                        entry.first.equals(wanted, ignoreCase = true)
+                    ) {
+                        return@use AccountLookup.Found(Torrent(entry.second, entry.third))
+                    }
+                }
+                if (rawSize < LOOKUP_PAGE_LIMIT) return@use AccountLookup.NotFound
+                offset += rawSize
+                null
+            }
+            if (outcome != null) return outcome
+            if (page == LOOKUP_MAX_PAGES) {
+                return AccountLookup.Failure("mylist truncated")
+            }
+        }
+        return AccountLookup.Failure("mylist truncated")
+    }
+
+    private const val LOOKUP_PAGE_LIMIT = 1000
+    private const val LOOKUP_MAX_PAGES = 50
 
     /** The account entry for one torrent id, for its file list. */
     private suspend fun fetchTorrent(apiKey: String, torrentId: Long): Torrent? {
@@ -1179,7 +1241,12 @@ internal object TorBoxResolve {
                 if (attempt > 0) delay(TorBoxBackoff.delayMs(attempt))
                 runCatching { requestDownloadOnce(apiKey, torrentId, fileId) }
                     .onSuccess { return it }
-                    .onFailure { lastFailure = it }
+                    .onFailure {
+                        lastFailure = it
+                        // H4: auth refusal and missing-file answers never retry.
+                        val message = it.message.orEmpty()
+                        if (message.contains("HTTP 401") || message.contains("HTTP 404")) throw it
+                    }
             }
             throw lastFailure ?: IllegalStateException("requestdl failed")
         } finally {
@@ -1216,7 +1283,11 @@ internal object TorBoxResolve {
                 if (attempt > 0) delay(TorBoxBackoff.delayMs(attempt))
                 runCatching { requestWebDownloadOnce(apiKey, webId, fileId) }
                     .onSuccess { return it }
-                    .onFailure { lastFailure = it }
+                    .onFailure {
+                        lastFailure = it
+                        val message = it.message.orEmpty()
+                        if (message.contains("HTTP 401") || message.contains("HTTP 404")) throw it
+                    }
             }
             throw lastFailure ?: IllegalStateException("webdl requestdl failed")
         } finally {
@@ -1292,8 +1363,50 @@ internal object TorBoxResolve {
         stream.url.isNullOrBlank() && !stream.infoHash.isNullOrBlank()
 
     /** The torrent infohash in the spelling the API expects, or null if absent. */
-    fun normalizedHash(infoHash: String?): String? =
-        infoHash?.trim()?.lowercase()?.takeIf { it.length >= MIN_HASH_LENGTH }
+    fun normalizedHash(infoHash: String?): String? {
+        var raw = infoHash?.trim()?.lowercase().orEmpty()
+        if (raw.startsWith("urn:btih:")) raw = raw.removePrefix("urn:btih:")
+        // E3: validate by SHAPE, never length alone. Query/magnet characters
+        // (`&`, `#`, `?`) cannot pass either shape check.
+        if (HEX_HASH.length == raw.length && HEX_HASH.matches(raw)) return raw
+        if (BASE32_HASH.length == raw.length && BASE32_HASH.matches(raw)) {
+            return base32ToHex(raw)
+        }
+        // v2 hashes (64 hex / urn:btmh) are never sent as urn:btih:.
+        return null
+    }
+
+    /** E3/G4: extracts and validates the v1 infohash from a magnet link. */
+    fun normalizedMagnetHash(magnet: String?): String? {
+        val raw = magnet?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+        if (raw.contains("urn:btmh:", ignoreCase = true)) return null
+        val match = MAGNET_BTIH.find(raw) ?: return null
+        return normalizedHash(match.groupValues[1])
+    }
+
+    private fun base32ToHex(text: String): String {
+        val alphabet = "abcdefghijklmnopqrstuvwxyz234567"
+        val out = StringBuilder()
+        var buffer = 0
+        var bits = 0
+        text.forEach { ch ->
+            val value = alphabet.indexOf(ch)
+            if (value < 0) return ""
+            buffer = (buffer shl 5) or value
+            bits += 5
+            while (bits >= 8) {
+                bits -= 8
+                out.append(String.format("%02x", (buffer shr bits) and 0xff))
+            }
+        }
+        val hex = out.toString().take(40)
+        return if (HEX_HASH.matches(hex)) hex else ""
+    }
+
+    private val HEX_HASH = Regex("^[0-9a-f]{40}$")
+    private val BASE32_HASH = Regex("^[a-z2-7]{32}$")
+    private val MAGNET_BTIH = Regex("xt=urn:btih:([^&\\s]+)", RegexOption.IGNORE_CASE)
 
     /**
      * The file a play should request (spec F1/F2/F3).

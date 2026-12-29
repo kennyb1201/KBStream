@@ -3194,6 +3194,10 @@ fun SettingsScreen(
                 ) {
                     TorBoxCloudStore(context).lastRound()
                 }
+                // Batch A4: kids profiles never see a cloud browser/add/review door.
+                val torboxKidsHidden = settingsKidsGate.profile?.let {
+                    it.kidsMaxAge != null && !it.guest
+                } == true
                 // The rows the rule refuses to guess about, resolved against the
                 // list as it stands now (see TorBoxReview).
                 val torboxReviewRows = remember(
@@ -3274,7 +3278,7 @@ fun SettingsScreen(
                 // only place a decision can be made about it. It mirrors the
                 // cleanup's own tombstoning path, so a confirmed removal does
                 // not come back on the next round or on a TV pull.
-                if (torboxReviewFiled > 0) {
+                if (torboxReviewFiled > 0 && !torboxKidsHidden) {
                     Spacer(modifier = Modifier.height(6.dp))
                     KBCard(
                         onClick = { torboxReviewOpen = true },
@@ -3304,7 +3308,7 @@ fun SettingsScreen(
                         }
                     }
                 }
-                if (torboxReviewRemoved > 0) {
+                if (torboxReviewRemoved > 0 && !torboxKidsHidden) {
                     Text(
                         text = pluralStringResource(
                             R.plurals.settings_torbox_review_removed,
@@ -3316,7 +3320,7 @@ fun SettingsScreen(
                         modifier = Modifier.padding(start = 4.dp, top = 4.dp)
                     )
                 }
-                if (torboxReviewOpen) {
+                if (torboxReviewOpen && !torboxKidsHidden) {
                     TorBoxReviewDialog(
                         rows = torboxReviewRows,
                         filedCount = torboxReviewFiled,
@@ -3397,6 +3401,7 @@ fun SettingsScreen(
                     }
                 )
                 Spacer(modifier = Modifier.height(12.dp))
+                if (!torboxKidsHidden) {
                 NavigationRow(
                     label = stringResource(R.string.settings_torbox_cloud_files),
                     description = if (torboxKeySaved) {
@@ -3407,7 +3412,7 @@ fun SettingsScreen(
                     enabled = torboxKeySaved,
                     onClick = { if (torboxKeySaved) torboxCloudOpen = true }
                 )
-                if (torboxCloudOpen) {
+                if (torboxCloudOpen && !torboxKidsHidden) {
                     TorBoxCloudListDialog(
                         onDismiss = { torboxCloudOpen = false },
                         onOpen = { type, id, title, season, episode, file ->
@@ -3416,7 +3421,9 @@ fun SettingsScreen(
                         }
                     )
                 }
+                }
                 Spacer(modifier = Modifier.height(12.dp))
+                if (!torboxKidsHidden) {
                 val torboxWebRowFocus = remember { FocusRequester() }
                 val torboxWebScope = rememberCoroutineScope()
                 var torboxWebOpen by remember { mutableStateOf(false) }
@@ -3431,7 +3438,7 @@ fun SettingsScreen(
                     focusRequester = torboxWebRowFocus,
                     onClick = { if (torboxKeySaved) torboxWebOpen = true }
                 )
-                if (torboxWebOpen) {
+                if (torboxWebOpen && !torboxKidsHidden) {
                     TorBoxAddWebDownloadDialog(
                         onDismiss = {
                             torboxWebOpen = false
@@ -3448,6 +3455,21 @@ fun SettingsScreen(
                             }
                         }
                     )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                var torboxMagnetOpen by remember { mutableStateOf(false) }
+                NavigationRow(
+                    label = stringResource(R.string.torbox_web_add),
+                    description = stringResource(R.string.torbox_web_link_placeholder),
+                    enabled = torboxKeySaved,
+                    onClick = { if (torboxKeySaved) torboxMagnetOpen = true }
+                )
+                if (torboxMagnetOpen && !torboxKidsHidden) {
+                    TorBoxAddMagnetDialog(
+                        onDismiss = { torboxMagnetOpen = false },
+                        onAdded = { torboxMagnetOpen = false }
+                    )
+                }
                 }
 
                             }

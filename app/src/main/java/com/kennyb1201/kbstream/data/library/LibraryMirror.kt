@@ -150,20 +150,36 @@ object LibraryMirror {
          * row can be named - and, at the viewer's request, taken back - by the
          * surfaces that own that sync (see LocalLibraryStore).
          */
-        origin: LibraryOrigin = LibraryOrigin.MANUAL
+        origin: LibraryOrigin = LibraryOrigin.MANUAL,
+        /** Pinned target profile (Batch A2); null keeps the active profile. */
+        profileId: String? = null
     ): Boolean {
         val r = ref(mediaType, imdbId, tmdbId, title, year, posterUrl) ?: return false
 
-        val added = LocalLibraryStore.addToMyList(
-            context,
-            mediaType = r.normalizedType,
-            imdbId = r.imdbId,
-            tmdbId = r.tmdbId,
-            title = r.title,
-            year = r.year,
-            posterUrl = r.posterUrl,
-            origin = origin
-        )
+        val added = if (profileId != null) {
+            LocalLibraryStore.addToMyListForProfile(
+                context,
+                profileId = profileId,
+                mediaType = r.normalizedType,
+                imdbId = r.imdbId,
+                tmdbId = r.tmdbId,
+                title = r.title,
+                year = r.year,
+                posterUrl = r.posterUrl,
+                origin = origin
+            )
+        } else {
+            LocalLibraryStore.addToMyList(
+                context,
+                mediaType = r.normalizedType,
+                imdbId = r.imdbId,
+                tmdbId = r.tmdbId,
+                title = r.title,
+                year = r.year,
+                posterUrl = r.posterUrl,
+                origin = origin
+            )
+        }
 
         // See this function's doc: the unattended cloud sync writes My List
         // only. The stamp is still applied by LocalLibraryStore above.

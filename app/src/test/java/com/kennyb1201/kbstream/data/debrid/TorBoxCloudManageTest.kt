@@ -65,8 +65,8 @@ class TorBoxCloudManageTest {
         )
         val items = TorBoxManageRules.items(listOf(torrent), listOf(web))
         assertEquals(listOf("web:2", "torrent:1"), items.map { it.key })
-        assertEquals("2 items · 3 KB", TorBoxManageRules.header(items))
-        assertEquals("1 of 2 items · 3 KB", TorBoxManageRules.header(items, shown = 1))
+        assertEquals("2 items · listed 3 KB", TorBoxManageRules.header(items))
+        assertEquals("1 of 2 items · listed 3 KB", TorBoxManageRules.header(items, shown = 1))
         assertEquals("Downloading 42%", TorBoxManageRules.stateLabel(items[0]))
         assertEquals("Ready", TorBoxManageRules.stateLabel(items[1]))
         assertEquals("Web", items[0].kind.chip)
@@ -88,10 +88,10 @@ class TorBoxCloudManageTest {
             )
         }
         val header = TorBoxManageRules.header(items)
-        assertTrue(header.startsWith("1,500 items · "))
-        assertTrue("filtered header names shown and total", TorBoxManageRules.header(items, 7).startsWith("7 of 1,500 items · "))
+        assertTrue(header.startsWith("1,500 items · listed "))
+        assertTrue("filtered header names shown and total", TorBoxManageRules.header(items, 7).startsWith("7 of 1,500 items · listed "))
         val one = items.take(1)
-        assertEquals("1 item · 1 MB", TorBoxManageRules.header(one))
+        assertEquals("1 item · listed 1 MB", TorBoxManageRules.header(one))
     }
 
     @Test

@@ -79,7 +79,7 @@ class TorBoxCachedCheckContractTest {
         )
         // The memo write is after the batches are joined, so a failed hash is
         // retried on the next fetch rather than remembered as uncached.
-        val cacheWrite = body.indexOf("cache[hash] = Entry(")
+        val cacheWrite = body.indexOf("cache[cacheKey(fp, hash)] = Entry(")
         assertTrue(
             "a failed batch left uncached for retry",
             body.indexOf("awaitAll()") < cacheWrite

@@ -22,7 +22,7 @@ class TorBoxAccountStatusTest {
             premiumExpiresAt = now + 20 * day
         )
         val line = TorBoxAccountRules.line(account, now, now, zone)
-        assertTrue(line.contains("TorBox: Premium · expires "))
+        assertTrue(line.contains("TorBox: Pro · expires "))
         assertTrue(line.endsWith(" · key OK"))
     }
 
@@ -34,7 +34,7 @@ class TorBoxAccountStatusTest {
             premiumExpiresAt = now + 3 * day
         )
         val line = TorBoxAccountRules.line(account, now, now, zone)
-        assertTrue(line.contains("TorBox: Premium expires "))
+        assertTrue(line.contains("TorBox: Essential expires "))
         assertTrue(line.contains("renew on torbox.app to keep Cached sources working."))
     }
 
@@ -75,7 +75,7 @@ class TorBoxAccountStatusTest {
         val account = TorBoxAccount(2, true, premiumExpiresAt = now + 30 * day)
         val cached = CachedTorBoxAccount(account, now)
         assertTrue(
-            TorBoxAccountRules.failureLine(cached, now, zone).contains("TorBox: Premium")
+            TorBoxAccountRules.failureLine(cached, now, zone).contains("TorBox: Pro")
         )
         assertEquals(
             "TorBox: couldn't check account status",

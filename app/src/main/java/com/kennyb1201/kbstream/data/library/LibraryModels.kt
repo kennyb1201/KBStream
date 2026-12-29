@@ -917,6 +917,101 @@ object LocalLibraryStore {
         return removed
     }
 
+    /**
+     * Adds one row to an EXPLICIT profile's My List (Batch A2). Used by the
+     * pinned sync when the active profile changed mid-round: the row still
+     * belongs to the captured profile, never the incoming one.
+     */
+    @Synchronized
+    fun addToMyListForProfile(
+        context: Context,
+        profileId: String,
+        mediaType: String,
+        imdbId: String?,
+        tmdbId: Int?,
+        title: String,
+        year: Int?,
+        posterUrl: String?,
+        origin: LibraryOrigin = LibraryOrigin.MANUAL
+    ): Boolean {
+        if (imdbId == null && tmdbId == null) return false
+        val prefs = libraryPrefs(context, profileId)
+        val raw = prefs.getString(KEY_MY_LIST, null)
+        val items = if (raw == null) {
+            mutableListOf<LibraryItem>()
+        } else {
+            runCatching {
+                val arr = JSONArray(raw)
+                (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::entryFromJson) }
+                    .toMutableList()
+            }.getOrNull() ?: return false
+        }
+        if (items.none { matches(it, mediaType, imdbId, tmdbId) }) {
+            items.add(
+                0,
+                LibraryItem(
+                    source = LibrarySource.LOCAL,
+                    mediaType = mediaType.lowercase(),
+                    title = title,
+                    year = year,
+                    posterUrl = posterUrl,
+                    imdbId = imdbId,
+                    tmdbId = tmdbId,
+                    origin = origin,
+                    addedAt = System.currentTimeMillis()
+                )
+            )
+            val arr = JSONArray()
+            items.forEach { arr.put(entryJson(it)) }
+            prefs.edit().putString(KEY_MY_LIST, arr.toString()).apply()
+            if (profileId == ProfileStorage.activeProfileId(context)) pushLibrarySync(context)
+        }
+        if (origin == LibraryOrigin.MANUAL && profileId == ProfileStorage.activeProfileId(context)) {
+            clearTombstonesFor(context, mediaType, imdbId, tmdbId)
+        }
+        return true
+    }
+
+    /** Removes rows from an EXPLICIT profile's My List and tombstones them there. */
+    @Synchronized
+    fun removeMyListEntriesForProfile(
+        context: Context,
+        profileId: String,
+        entries: List<LibraryItem>
+    ): Int {
+        if (entries.isEmpty()) return 0
+        val prefs = libraryPrefs(context, profileId)
+        val raw = prefs.getString(KEY_MY_LIST, null) ?: return 0
+        val items = runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let(::entryFromJson) }
+                .toMutableList()
+        }.getOrNull() ?: return 0
+        val doomed = entries.map { dedupeKey(it) }.toSet()
+        val leaving = items.filter { dedupeKey(it) in doomed }
+        val kept = items.filterNot { dedupeKey(it) in doomed }
+        val removed = items.size - kept.size
+        if (removed > 0) {
+            val active = profileId == ProfileStorage.activeProfileId(context)
+            if (active) {
+                markTombstoned(context, leaving)
+            } else {
+                val record = tombstones(context, profileId).toMutableMap()
+                val at = System.currentTimeMillis()
+                leaving.forEach { entry ->
+                    val key = dedupeKey(entry)
+                    record[key] = LibraryTombstone(key = key, at = at, removed = true)
+                }
+                writeTombstones(context, profileId, LibraryTombstones.cap(record), push = false)
+            }
+            val arr = JSONArray()
+            kept.forEach { arr.put(entryJson(it)) }
+            prefs.edit().putString(KEY_MY_LIST, arr.toString()).apply()
+            if (active) pushLibrarySync(context)
+        }
+        return removed
+    }
+
     // ------------------------------------------------------------------
     // My List tombstones — the removals that have to survive the sync.
     // ------------------------------------------------------------------
