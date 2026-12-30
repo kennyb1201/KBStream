@@ -515,11 +515,13 @@ internal fun foreignOnly(candidate: PickerCandidate, language: String?): Boolean
  *    kids ceiling or a Hide Unreleased pass has already removed those titles, so
  *    the pool cannot hold one.
  *
- * A watched title is not excluded here either: the pool is the same rows the
- * grid draws, and the grid's own rule ([sourcesAllow]) is what keeps finished
- * titles out unless Continue Watching is on. A shuffle that reached past that
- * rule would re-offer a finished film the grid refuses - the one thing the
- * picker must never do (it decides, it does not re-decide).
+ * The finished rule is the GRID's own rule, not a stricter copy: a finished
+ * title is out while Continue Watching is off, and is allowed once Continue
+ * Watching is one of the chips - exactly what [sourcesAllow] does for the grid.
+ * The pool still draws from every loaded source rather than from the lit
+ * source chips, which is the one deliberate difference; the pool is never
+ * stricter than the grid, so a title the grid offers cannot be missing from
+ * the shuffle.
  */
 internal fun pickerShufflePool(
     candidates: List<PickerCandidate>,
@@ -529,21 +531,72 @@ internal fun pickerShufflePool(
     language: String? = PICKER_ENGLISH_LANGUAGE,
     filters: PickerFilters? = null,
     globallyHidden: Set<String> = emptySet()
-): List<PickerCandidate> = pickerOrder(
-    mergePickerCandidates(candidates).filter { candidate ->
-        !candidate.completeWatched &&
-            !stillHidden(hiddenUntil[candidate.key], nowMs) &&
-            !pickerGloballyHidden(candidate, globallyHidden) &&
-            (allowForeign || !foreignOnly(candidate, language)) &&
-            (filters == null || (
-                runtimeAllows(filters.runtime, candidate.runtimeMinutes, candidate.runtimeVerified) &&
-                    (filters.mood == PickerMood.ANY ||
-                        candidate.moodVerified ||
-                        moodMatches(filters.mood, candidate.genres, candidate.keywords))
-                ))
-    },
-    filters?.mood ?: PickerMood.ANY
+): List<PickerCandidate> {
+    val continueWatchingOn = filters?.sources?.contains(PickerSource.CONTINUE) == true
+    return pickerOrder(
+        mergePickerCandidates(candidates).filter { candidate ->
+            !(candidate.completeWatched && !continueWatchingOn) &&
+                !stillHidden(hiddenUntil[candidate.key], nowMs) &&
+                !pickerGloballyHidden(candidate, globallyHidden) &&
+                (allowForeign || !foreignOnly(candidate, language)) &&
+                (filters == null || (
+                    runtimeAllows(
+                        filters.runtime,
+                        candidate.runtimeMinutes,
+                        candidate.runtimeVerified
+                    ) &&
+                        (filters.mood == PickerMood.ANY ||
+                            candidate.moodVerified ||
+                            moodMatches(filters.mood, candidate.genres, candidate.keywords))
+                    ))
+        },
+        filters?.mood ?: PickerMood.ANY
+    )
+}
+
+/** What one shuffle press saw, so an empty pool can be diagnosed from a paste. */
+internal data class PickerPoolDiagnostics(
+    val local: Int,
+    val continueWatching: Int,
+    val catalog: Int,
+    val pool: Int,
+    val filters: PickerFilters
 )
+
+internal fun pickerPoolDiagnostics(
+    local: List<PickerCandidate>,
+    continueWatching: List<PickerCandidate>,
+    catalog: List<PickerCandidate>,
+    pool: List<PickerCandidate>,
+    filters: PickerFilters
+): PickerPoolDiagnostics = PickerPoolDiagnostics(
+    local = local.size,
+    continueWatching = continueWatching.size,
+    catalog = catalog.size,
+    pool = pool.size,
+    filters = filters
+)
+
+/** The honesty state of the Everywhere catalog leg. */
+internal enum class PickerCatalogLeg { OFF, LOADING, LOADED, EMPTY, FAILED }
+
+/**
+ * Never reports a healthy catalog when Everywhere is on and zero rows landed:
+ * a zero-row successful response is [PickerCatalogLeg.EMPTY], and no successful
+ * page at all is [PickerCatalogLeg.FAILED].
+ */
+internal fun pickerCatalogLegState(
+    everywhereOn: Boolean,
+    loading: Boolean,
+    failed: Boolean,
+    catalogRows: Int
+): PickerCatalogLeg = when {
+    !everywhereOn -> PickerCatalogLeg.OFF
+    failed -> PickerCatalogLeg.FAILED
+    loading -> PickerCatalogLeg.LOADING
+    catalogRows > 0 -> PickerCatalogLeg.LOADED
+    else -> PickerCatalogLeg.EMPTY
+}
 
 /**
  * Which chip to loosen when nothing matches.
@@ -611,6 +664,21 @@ internal object PickerCatalogRules {
 
     /** A full TMDB discover page: twenty rows. */
     const val PAGE_SIZE = 20
+
+    /** The catalog's vote floor, so a one-vote title cannot lead. */
+    const val VOTE_COUNT_FLOOR = 50
+
+    /**
+     * Rating floor for the popularity-weighted catalog ranking, on TMDB's
+     * 0..10 `vote_average` scale. 5 is a whole point (5.0/10), the same floor
+     * the Catalog Builder's options use (0, 5, 6, 7, 8) - 55 was a 5.5/10 value
+     * sent on a scale whose API field tops out at 10, so nothing ever matched.
+     */
+    const val VOTE_AVERAGE_FLOOR = 5
+
+    /** True when a discover row's own rating clears the floor. */
+    fun ratingFloorAllows(rating: Double?): Boolean =
+        rating != null && rating >= VOTE_AVERAGE_FLOOR
 
     /** The hard stop, so a huge catalog cannot keep the picker reading forever. */
     const val MAX_PAGES = 5

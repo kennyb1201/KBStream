@@ -2840,7 +2840,15 @@
     <string name="picker_catalog_error">Impossible d\'accéder au catalogue</string>
     <string name="picker_catalog_error_hint">Vérifiez votre connexion et réessayez.</string>
     <string name="picker_retry">Réessayer</string>
-    <string name="picker_shuffle_empty">Rien dans le pool ne correspond à ces jetons – essayez un temps d\'exécution ou une ambiance plus souple</string>
+    <string name="picker_shuffle_empty">Le mélange n\'a rien trouvé</string>
+    <string name="picker_shuffle_empty_hint">Aucun titre du pool de mélange ne correspond à ces filtres. Essayez un temps d\'exécution ou une ambiance plus souple.</string>
+    <string name="picker_shuffle_diag">Pool : %1$d local · %2$d à suivre · %3$d catalogue → %4$d dans le pool · Filtres : %5$s</string>
+    <string name="picker_catalog_leg_loading">Partout : recherche…</string>
+    <string name="picker_catalog_leg_loaded">Partout : %1$d titres chargés</string>
+    <string name="picker_catalog_leg_empty">Partout : 0 titre renvoyé</string>
+    <string name="picker_catalog_leg_failed">Partout : impossible d\'accéder au catalogue — seuls les titres locaux sont affichés</string>
+    <string name="picker_catalog_empty_title">Partout n\'a rien renvoyé</string>
+    <string name="picker_catalog_empty_hint">Partout a renvoyé 0 titre pour ces filtres. Ajoutez une source locale ou élargissez les filtres.</string>
     <string name="picker_details">Détails</string>
     <string name="picker_empty_runtime_mood">Rien %1$s dans %2$s — essayez %3$s</string>
     <string name="picker_empty_runtime">Rien %1$s — essayez %2$s</string>

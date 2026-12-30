@@ -2636,7 +2636,15 @@
     <string name="picker_catalog_error">Der Katalog ist nicht erreichbar</string>
     <string name="picker_catalog_error_hint">Prüfen Sie die Verbindung und versuchen Sie es erneut.</string>
     <string name="picker_retry">Erneut versuchen</string>
-    <string name="picker_shuffle_empty">Nichts passt zu diesen Filtern – versuchen Sie eine lockerere Laufzeit oder Stimmung</string>
+    <string name="picker_shuffle_empty">Die Zufallsauswahl fand nichts</string>
+    <string name="picker_shuffle_empty_hint">Kein Titel im Zufallspool passt zu diesen Filtern. Versuchen Sie eine lockerere Laufzeit oder Stimmung.</string>
+    <string name="picker_shuffle_diag">Pool: %1$d lokal · %2$d weiterschauen · %3$d Katalog → %4$d im Pool · Filter: %5$s</string>
+    <string name="picker_catalog_leg_loading">Überall: wird gesucht…</string>
+    <string name="picker_catalog_leg_loaded">Überall: %1$d Titel geladen</string>
+    <string name="picker_catalog_leg_empty">Überall: 0 Titel zurückgegeben</string>
+    <string name="picker_catalog_leg_failed">Überall: Katalog nicht erreichbar – nur lokale Titel werden angezeigt</string>
+    <string name="picker_catalog_empty_title">Überall hat nichts zurückgegeben</string>
+    <string name="picker_catalog_empty_hint">Überall hat 0 Titel für diese Filter zurückgegeben. Fügen Sie eine lokale Quelle hinzu oder lockern Sie die Filter.</string>
     <string name="picker_details">Details</string>
     <string name="picker_empty_runtime_mood">Nichts %1$s in %2$s – versuchen Sie %3$s</string>
     <string name="picker_empty_runtime">Nichts %1$s – versuchen Sie %2$s</string>

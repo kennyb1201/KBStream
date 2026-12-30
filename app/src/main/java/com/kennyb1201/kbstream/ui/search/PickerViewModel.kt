@@ -100,6 +100,15 @@ class PickerViewModel @Inject constructor(
     private val _catalogFailed = MutableStateFlow(false)
     internal val catalogFailed: StateFlow<Boolean> = _catalogFailed.asStateFlow()
 
+    /** How many catalog rows the current Everywhere read has published. */
+    private val _catalogCount = MutableStateFlow(0)
+    internal val catalogCount: StateFlow<Int> = _catalogCount.asStateFlow()
+
+    /** The last shuffle press's pool counts, for the empty-pool diagnostics line. */
+    private val _shuffleDiagnostics = MutableStateFlow<PickerPoolDiagnostics?>(null)
+    internal val shuffleDiagnostics: StateFlow<PickerPoolDiagnostics?> =
+        _shuffleDiagnostics.asStateFlow()
+
     /** Re-reads the pool on picker entry without dropping the saved choices. */
     internal fun refreshOnOpen() {
         _hidden.value = PickerNotTonight.live(context)
@@ -494,7 +503,9 @@ class PickerViewModel @Inject constructor(
         // A catalog batch is only valid for the query that asked for it, so any
         // change drops it instead of re-verifying rows against new chips.
         _catalog.value = emptyList()
+        _catalogCount.value = 0
         _shuffleEmpty.value = false
+        _shuffleDiagnostics.value = null
         _filters.value = filters
         saveFilters(filters)
         decorateIfNeeded()
@@ -526,6 +537,13 @@ class PickerViewModel @Inject constructor(
             language = tmdb.browseLanguage(),
             filters = _filters.value,
             globallyHidden = _globalHidden.value
+        )
+        _shuffleDiagnostics.value = pickerPoolDiagnostics(
+            local = _local.value,
+            continueWatching = _continue.value,
+            catalog = _catalog.value,
+            pool = matches,
+            filters = _filters.value
         )
         if (matches.isEmpty()) {
             _picked.value = null
@@ -621,6 +639,7 @@ class PickerViewModel @Inject constructor(
             catalogGeneration++
             _catalogLoading.value = false
             _catalog.value = emptyList()
+            _catalogCount.value = 0
             return
         }
         val generation = ++catalogGeneration
@@ -666,6 +685,7 @@ class PickerViewModel @Inject constructor(
                 // The chips moved on: this batch is not theirs any more.
                 if (generation != catalogGeneration) return false
                 _catalog.value = loaded.toList()
+                _catalogCount.value = loaded.size
                 markWatched()
                 return true
             }
@@ -728,6 +748,8 @@ class PickerViewModel @Inject constructor(
                 // Keeps a one-vote outlier from leading the grid.
                 voteCountGte = VOTE_FLOOR,
                 // Quality floor: popularity decides order, rating qualifies.
+                // TMDB's vote_average is a 0..10 average, so this is 5.0/10
+                // (the same whole-point scale the Catalog Builder uses).
                 voteAverageGte = VOTE_AVERAGE_FLOOR,
                 // The English-only browse filter, at the wire. Null when the
                 // setting is off or this read is the relaxed one, and TMDB then
@@ -738,9 +760,10 @@ class PickerViewModel @Inject constructor(
         CatalogPage(
             raw = rows.size,
             kept = rows.filter { row ->
-                language == null ||
+                (language == null ||
                     row.originalLanguage == null ||
-                    row.originalLanguage.equals(language, ignoreCase = true)
+                    row.originalLanguage.equals(language, ignoreCase = true)) &&
+                    PickerCatalogRules.ratingFloorAllows(row.voteAverage)
             }
         )
     } catch (cancel: kotlinx.coroutines.CancellationException) {
@@ -901,9 +924,9 @@ class PickerViewModel @Inject constructor(
         const val DECORATE_LIMIT = 40
 
         /** The catalog's vote floor, so a one-vote title cannot lead. */
-        const val VOTE_FLOOR = 50
+        val VOTE_FLOOR = PickerCatalogRules.VOTE_COUNT_FLOOR
 
-        /** Rating floor for the popularity-weighted catalog ranking. */
-        const val VOTE_AVERAGE_FLOOR = 55
+        /** Rating floor for the popularity-weighted catalog ranking (TMDB 0..10 scale). */
+        val VOTE_AVERAGE_FLOOR = PickerCatalogRules.VOTE_AVERAGE_FLOOR
     }
 }

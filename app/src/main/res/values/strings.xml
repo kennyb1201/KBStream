@@ -2840,7 +2840,15 @@
     <string name="picker_catalog_error">Couldn\'t reach the catalog</string>
     <string name="picker_catalog_error_hint">Check your connection and try again.</string>
     <string name="picker_retry">Retry</string>
-    <string name="picker_shuffle_empty">Nothing in the pool matches those chips — try a looser runtime or mood</string>
+    <string name="picker_shuffle_empty">Shuffle found nothing</string>
+    <string name="picker_shuffle_empty_hint">No title in the shuffle pool matches these chips. Try Any runtime or mood.</string>
+    <string name="picker_shuffle_diag">Pool: %1$d local · %2$d continue · %3$d catalog → %4$d pooled · Chips: %5$s</string>
+    <string name="picker_catalog_leg_loading">Everywhere: looking…</string>
+    <string name="picker_catalog_leg_loaded">Everywhere: %1$d titles loaded</string>
+    <string name="picker_catalog_leg_empty">Everywhere: 0 titles returned</string>
+    <string name="picker_catalog_leg_failed">Everywhere: couldn\'t reach the catalog — showing local titles only</string>
+    <string name="picker_catalog_empty_title">Everywhere returned nothing</string>
+    <string name="picker_catalog_empty_hint">Everywhere returned 0 titles for these chips. Add a local source or loosen the chips.</string>
     <string name="picker_details">Details</string>
     <string name="picker_empty_runtime_mood">Nothing %1$s in %2$s — try %3$s</string>
     <string name="picker_empty_runtime">Nothing %1$s — try %2$s</string>

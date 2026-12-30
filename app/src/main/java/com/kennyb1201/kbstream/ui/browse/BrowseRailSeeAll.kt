@@ -1,7 +1,9 @@
 package com.kennyb1201.kbstream.ui.browse
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +22,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,9 +44,13 @@ import com.kennyb1201.kbstream.data.tmdb.StudioSection
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.ui.components.KBButton
 import com.kennyb1201.kbstream.ui.components.PosterCard
+import com.kennyb1201.kbstream.ui.components.PosterGridLandingSpec
 import com.kennyb1201.kbstream.ui.components.kbHeading
 import com.kennyb1201.kbstream.ui.components.posterCardLabel
 import com.kennyb1201.kbstream.ui.components.rememberPosterSize
+import com.kennyb1201.kbstream.ui.theme.KBFocusCard
+import com.kennyb1201.kbstream.ui.theme.KBFocusGlow
+import com.kennyb1201.kbstream.ui.theme.KBFocusRowInset
 import com.kennyb1201.kbstream.ui.theme.KBScreenEdge
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBVoid
@@ -55,6 +63,7 @@ import com.kennyb1201.kbstream.ui.theme.KBVoid
  * the normal Browse return record before opening Detail. Back closes the grid
  * and the caller restores focus to the card that opened it.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun BrowseRailSeeAllGrid(
     title: String,
@@ -73,6 +82,14 @@ fun BrowseRailSeeAllGrid(
     BackHandler(onBack = onBack)
     val posterSize = rememberPosterSize()
     val gridState = rememberLazyGridState()
+    val density = LocalDensity.current
+    val landingSpec = remember(density) {
+        PosterGridLandingSpec(
+            insetPx = with(density) { KBFocusRowInset.toPx() },
+            glowPx = with(density) { KBFocusGlow.toPx() },
+            focusedScale = KBFocusCard
+        )
+    }
     val firstRequester = remember { FocusRequester() }
     var focusedOnce by remember(section.title) { mutableStateOf(false) }
 
@@ -110,6 +127,7 @@ fun BrowseRailSeeAllGrid(
             KBButton(label = stringResource(R.string.action_close), onClick = onBack)
         }
 
+        CompositionLocalProvider(LocalBringIntoViewSpec provides landingSpec) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = posterSize.width + 20.dp),
             state = gridState,
@@ -187,6 +205,7 @@ fun BrowseRailSeeAllGrid(
                     }
                 }
             }
+        }
         }
     }
 }

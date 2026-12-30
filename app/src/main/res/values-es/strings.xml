@@ -2636,7 +2636,15 @@
     <string name="picker_catalog_error">No se pudo acceder al catálogo</string>
     <string name="picker_catalog_error_hint">Comprueba la conexión e inténtalo de nuevo.</string>
     <string name="picker_retry">Reintentar</string>
-    <string name="picker_shuffle_empty">Nada coincide con esos filtros: prueba un tiempo o estado más amplio</string>
+    <string name="picker_shuffle_empty">La mezcla no encontró nada</string>
+    <string name="picker_shuffle_empty_hint">Ningún título del grupo de mezcla coincide con estos filtros. Prueba un tiempo o estado más amplio.</string>
+    <string name="picker_shuffle_diag">Grupo: %1$d biblioteca · %2$d continuar · %3$d catálogo → %4$d en mezcla · Filtros: %5$s</string>
+    <string name="picker_catalog_leg_loading">En todas partes: buscando…</string>
+    <string name="picker_catalog_leg_loaded">En todas partes: %1$d títulos cargados</string>
+    <string name="picker_catalog_leg_empty">En todas partes: 0 títulos devueltos</string>
+    <string name="picker_catalog_leg_failed">En todas partes: no se pudo acceder al catálogo; solo se muestran títulos locales</string>
+    <string name="picker_catalog_empty_title">En todas partes no devolvió nada</string>
+    <string name="picker_catalog_empty_hint">En todas partes devolvió 0 títulos para estos filtros. Añade una fuente local o amplía los filtros.</string>
     <string name="picker_details">Detalles</string>
     <string name="picker_empty_runtime_mood">Nada %1$s en %2$s: prueba %3$s</string>
     <string name="picker_empty_runtime">Nada %1$s: prueba %2$s</string>

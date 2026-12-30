@@ -1,8 +1,11 @@
 package com.kennyb1201.kbstream.ui.search
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,10 +37,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,6 +59,7 @@ import com.kennyb1201.kbstream.ui.browse.rememberFocusHandBack
 import com.kennyb1201.kbstream.ui.components.GlobalPosterCard
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
 import com.kennyb1201.kbstream.ui.components.PosterCaptions
+import com.kennyb1201.kbstream.ui.components.PosterGridLandingSpec
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
 import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
 import com.kennyb1201.kbstream.ui.components.PosterContextMenu
@@ -63,7 +71,12 @@ import com.kennyb1201.kbstream.ui.components.rememberPosterTileWidth
 import com.kennyb1201.kbstream.ui.library.LibraryViewModel
 import com.kennyb1201.kbstream.ui.components.KBChoiceChip
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
+import com.kennyb1201.kbstream.ui.theme.KBDangerHi
+import com.kennyb1201.kbstream.ui.theme.KBFocusCard
+import com.kennyb1201.kbstream.ui.theme.KBFocusGlow
+import com.kennyb1201.kbstream.ui.theme.KBFocusRowInset
 import com.kennyb1201.kbstream.ui.theme.KBShapeDialog
+import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBScreenEdge
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
@@ -121,7 +134,15 @@ internal fun PickerScreen(
     val picked by picker.picked.collectAsStateWithLifecycle()
     val catalogLoading by picker.catalogLoading.collectAsStateWithLifecycle()
     val catalogFailed by picker.catalogFailed.collectAsStateWithLifecycle()
+    val catalogCount by picker.catalogCount.collectAsStateWithLifecycle()
     val shuffleEmpty by picker.shuffleEmpty.collectAsStateWithLifecycle()
+    val shuffleDiagnostics by picker.shuffleDiagnostics.collectAsStateWithLifecycle()
+    val catalogLeg = pickerCatalogLegState(
+        everywhereOn = PickerSource.EVERYWHERE in filters.sources,
+        loading = catalogLoading,
+        failed = catalogFailed,
+        catalogRows = catalogCount
+    )
     LaunchedEffect(Unit) { picker.refreshOnOpen() }
 
     // The long-press menu (spec 2026-12-09): the same PosterContextMenu every
@@ -255,24 +276,69 @@ internal fun PickerScreen(
                         }
                 )
                 Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                    text = if (offer.isEmpty()) {
-                        ""
-                    } else {
-                        stringResource(R.string.picker_count, offer.size)
-                    },
-                    color = KBTextLo,
-                    style = MaterialTheme.typography.bodyMedium
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (offer.isEmpty()) {
+                            ""
+                        } else {
+                            stringResource(R.string.picker_count, offer.size)
+                        },
+                        color = KBTextLo,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    if (catalogLeg != PickerCatalogLeg.OFF) {
+                        Text(
+                            text = catalogLegText(catalogLeg, catalogCount),
+                            color = if (catalogLeg == PickerCatalogLeg.FAILED) KBDangerHi else KBTextLo,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
 
             if (shuffleEmpty) {
-                Text(
-                    text = stringResource(R.string.picker_shuffle_empty),
-                    color = KBTextLo,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(horizontal = KBScreenEdge, vertical = 4.dp)
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = KBScreenEdge, vertical = 6.dp)
+                        .clip(KBShapePanel)
+                        .background(KBSurfaceRaised)
+                        .border(1.dp, KBDangerHi, KBShapePanel)
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.picker_shuffle_empty),
+                        color = KBTextHi,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = stringResource(R.string.picker_shuffle_empty_hint),
+                        color = KBTextLo,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    shuffleDiagnostics?.let { diag ->
+                        val chipSummary = listOf(
+                            runtimeLabel(diag.filters.runtime),
+                            moodLabel(diag.filters.mood),
+                            diag.filters.sources.joinToString(", ") { sourceLabel(it) }
+                        ).joinToString(" · ")
+                        Text(
+                            text = stringResource(
+                                R.string.picker_shuffle_diag,
+                                diag.local,
+                                diag.continueWatching,
+                                diag.catalog,
+                                diag.pool,
+                                chipSummary
+                            ),
+                            color = KBTextLo,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                }
             }
 
             when {
@@ -281,7 +347,7 @@ internal fun PickerScreen(
                 offer.isEmpty() && catalogFailed ->
                     PickerError(onRetry = picker::retryCatalog)
                 offer.isEmpty() ->
-                    PickerEmpty(hint = localizedPickerEmptyHint(filters))
+                    PickerEmpty(hint = localizedPickerEmptyHint(filters), catalogLeg = catalogLeg)
                 else ->
                     PickerGrid(
                         candidates = offer,
@@ -587,14 +653,27 @@ private fun PickerChip(
 }
 
 @Composable
-private fun PickerEmpty(hint: String) {
+private fun PickerEmpty(hint: String, catalogLeg: PickerCatalogLeg) {
     Box(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = KBScreenEdge, vertical = 48.dp),
         contentAlignment = Alignment.Center
     ) {
-        KBStatusMessage(title = stringResource(R.string.picker_nothing_matches), message = hint)
+        when (catalogLeg) {
+            PickerCatalogLeg.EMPTY -> KBStatusMessage(
+                title = stringResource(R.string.picker_catalog_empty_title),
+                message = stringResource(R.string.picker_catalog_empty_hint)
+            )
+            PickerCatalogLeg.FAILED -> KBStatusMessage(
+                title = stringResource(R.string.picker_catalog_error),
+                message = stringResource(R.string.picker_catalog_error_hint)
+            )
+            else -> KBStatusMessage(
+                title = stringResource(R.string.picker_nothing_matches),
+                message = hint
+            )
+        }
     }
 }
 
@@ -636,6 +715,7 @@ private fun PickerError(onRetry: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PickerGrid(
     candidates: List<PickerCandidate>,
@@ -653,6 +733,21 @@ private fun PickerGrid(
     val posterSize = rememberPosterSize()
     val tileWidth = rememberPosterTileWidth(posterSize.width)
     val gridState = rememberLazyGridState()
+
+    // The focused node is the poster card, so Compose's default reveal stops
+    // at the poster and shears the caption block below it under the grid clip.
+    // Measure that block's real height (font scale and the three caption
+    // toggles included) and hand it to the landing spec as trailing overhang.
+    var captionTrailingPx by remember { mutableStateOf(0) }
+    val density = LocalDensity.current
+    val landingSpec = remember(density, captionTrailingPx) {
+        PosterGridLandingSpec(
+            insetPx = with(density) { KBFocusRowInset.toPx() },
+            glowPx = with(density) { KBFocusGlow.toPx() },
+            focusedScale = KBFocusCard,
+            trailingExtraPx = captionTrailingPx.toFloat()
+        )
+    }
 
     // One requester per card, owned HERE rather than per item, so a filter
     // change can ask for the card that takes the focused one's place.
@@ -680,37 +775,42 @@ private fun PickerGrid(
         val columns = ((maxWidth + 12.dp) / (tileWidth + 12.dp))
             .toInt()
             .coerceAtLeast(1)
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = tileWidth),
-            state = gridState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = KBScreenEdge,
-                end = KBScreenEdge,
-                top = 12.dp,
-                bottom = KBScreenEdge
-            ),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            itemsIndexed(candidates, key = { _, candidate -> candidate.key }) { index, candidate ->
-                val tileFocus = remember(candidate.key) {
-                    requesters.getOrPut(candidate.key) { FocusRequester() }
+        CompositionLocalProvider(LocalBringIntoViewSpec provides landingSpec) {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = tileWidth),
+                state = gridState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = KBScreenEdge,
+                    end = KBScreenEdge,
+                    top = 12.dp,
+                    bottom = KBScreenEdge
+                ),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                itemsIndexed(candidates, key = { _, candidate -> candidate.key }) { index, candidate ->
+                    val tileFocus = remember(candidate.key) {
+                        requesters.getOrPut(candidate.key) { FocusRequester() }
+                    }
+                    PickerTile(
+                        candidate = candidate,
+                        filters = filters,
+                        posterSize = posterSize,
+                        onOpen = onOpen,
+                        focusRequester = tileFocus,
+                        shuffleFocus = shuffleFocus,
+                        isTopRow = index < columns,
+                        onFocus = { focusedCard = candidate.key to index },
+                        onBlur = {
+                            if (focusedCard?.first == candidate.key) focusedCard = null
+                        },
+                        onLongPress = { onLongPress(candidate, tileFocus) },
+                        onCaptionHeight = { height ->
+                            if (height > captionTrailingPx) captionTrailingPx = height
+                        }
+                    )
                 }
-                PickerTile(
-                    candidate = candidate,
-                    filters = filters,
-                    posterSize = posterSize,
-                    onOpen = onOpen,
-                    focusRequester = tileFocus,
-                    shuffleFocus = shuffleFocus,
-                    isTopRow = index < columns,
-                    onFocus = { focusedCard = candidate.key to index },
-                    onBlur = {
-                        if (focusedCard?.first == candidate.key) focusedCard = null
-                    },
-                    onLongPress = { onLongPress(candidate, tileFocus) }
-                )
             }
         }
     }
@@ -728,7 +828,9 @@ private fun PickerTile(
     /** The card reported the D-pad: the grid remembers where it is. */
     onFocus: () -> Unit,
     onBlur: () -> Unit,
-    onLongPress: () -> Unit
+    onLongPress: () -> Unit,
+    /** The measured height of the caption block below the poster. */
+    onCaptionHeight: (Int) -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
     Column(
@@ -782,23 +884,25 @@ private fun PickerTile(
                     if (isTopRow) up = shuffleFocus
                 }
         )
-        PosterCaptions(
-            title = candidate.name,
-            focused = focused,
-            year = candidate.year?.toString(),
-            rating = candidate.rating,
-            modifier = Modifier.padding(top = 5.dp)
-        )
-        val reason = localizedPickerReason(candidate, filters)
-        if (reason != null) {
-            Text(
-                text = reason,
-                color = KBTextLo,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp)
+        Column(modifier = Modifier.onSizeChanged { onCaptionHeight(it.height) }) {
+            PosterCaptions(
+                title = candidate.name,
+                focused = focused,
+                year = candidate.year?.toString(),
+                rating = candidate.rating,
+                modifier = Modifier.padding(top = 5.dp)
             )
+            val reason = localizedPickerReason(candidate, filters)
+            if (reason != null) {
+                Text(
+                    text = reason,
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
         }
     }
 }
@@ -1075,6 +1179,15 @@ private fun sourceLabel(source: PickerSource): String = stringResource(
         PickerSource.EVERYWHERE -> R.string.picker_source_everywhere
     }
 )
+
+@Composable
+private fun catalogLegText(leg: PickerCatalogLeg, rows: Int): String = when (leg) {
+    PickerCatalogLeg.LOADING -> stringResource(R.string.picker_catalog_leg_loading)
+    PickerCatalogLeg.LOADED -> stringResource(R.string.picker_catalog_leg_loaded, rows)
+    PickerCatalogLeg.EMPTY -> stringResource(R.string.picker_catalog_leg_empty)
+    PickerCatalogLeg.FAILED -> stringResource(R.string.picker_catalog_leg_failed)
+    PickerCatalogLeg.OFF -> ""
+}
 
 @Composable
 private fun localizedPickerReason(candidate: PickerCandidate, filters: PickerFilters): String? {

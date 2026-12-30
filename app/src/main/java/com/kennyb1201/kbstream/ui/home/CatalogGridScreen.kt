@@ -1,6 +1,8 @@
 package com.kennyb1201.kbstream.ui.home
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +20,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,9 +65,13 @@ import com.kennyb1201.kbstream.ui.components.KB_ART_FADE_MS
 import com.kennyb1201.kbstream.ui.components.KBPageTitle
 import com.kennyb1201.kbstream.ui.components.KBSkeletonGrid
 import com.kennyb1201.kbstream.ui.components.PosterCaptions
+import com.kennyb1201.kbstream.ui.components.PosterGridLandingSpec
 import com.kennyb1201.kbstream.ui.components.landscapeTileHeight
 import com.kennyb1201.kbstream.ui.components.landscapeTileWidth
 import com.kennyb1201.kbstream.ui.components.posterEdgeShape
+import com.kennyb1201.kbstream.ui.theme.KBFocusCard
+import com.kennyb1201.kbstream.ui.theme.KBFocusGlow
+import com.kennyb1201.kbstream.ui.theme.KBFocusRowInset
 import com.kennyb1201.kbstream.ui.components.rememberHomeLandscape
 import com.kennyb1201.kbstream.ui.components.rememberIdleLazyGridState
 import com.kennyb1201.kbstream.ui.components.rememberMotionMs
@@ -122,6 +130,7 @@ private const val CATALOG_GRID_RESTORE_STEPS = 20
  * the rail stopped — this screen only renders what the pager emits and reacts
  * to its LoadState.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CatalogGridScreen(
     title: String,
@@ -336,6 +345,10 @@ fun CatalogGridScreen(
     val gridState = key(title, addonName, catalogId, pinSource, pinId) {
         rememberIdleLazyGridState()
     }
+
+    // The caption block sits below the focusable poster card; its measured
+    // height is the trailing room the grid landing must keep clear of the clip.
+    var captionTrailingPx by remember { mutableStateOf(0) }
 
     // Leaving the grid: a trip to a title page keeps its pager and its place,
     // any other way out drops them.
@@ -610,6 +623,14 @@ fun CatalogGridScreen(
                 // Coil for the same bitmap. `peek` never triggers a page load:
                 // a placeholder has no url and warms nothing.
                 val densityNow = LocalDensity.current
+                val posterLanding = remember(densityNow, captionTrailingPx) {
+                    PosterGridLandingSpec(
+                        insetPx = with(densityNow) { KBFocusRowInset.toPx() },
+                        glowPx = with(densityNow) { KBFocusGlow.toPx() },
+                        focusedScale = KBFocusCard,
+                        trailingExtraPx = captionTrailingPx.toFloat()
+                    )
+                }
                 if (!landscape) {
                     WarmGridAhead(
                         state = gridState,
@@ -641,6 +662,7 @@ fun CatalogGridScreen(
                     )
                 }
 
+                CompositionLocalProvider(LocalBringIntoViewSpec provides posterLanding) {
                 LazyVerticalGrid(
                     state = gridState,
                     // Dig four's global finding: no pre-composition outside Home.
@@ -840,19 +862,27 @@ fun CatalogGridScreen(
                             // supplies both (see MetaPreview.yearOrNull and
                             // imdbRating); a catalog that ships neither simply
                             // shows what it has.
-                            PosterCaptions(
-                                title = meta.name,
-                                year = meta.yearOrNull?.toString(),
-                                // The add-on's IMDb score where there is one,
-                                // else the TMDB score the app's own rails carry
-                                // (see MetaPreview.tmdbRating): a built-in rail
-                                // has no add-on preview behind it, so this is
-                                // the only number its tiles have.
-                                rating = meta.imdbRating?.toDoubleOrNull()
-                                    ?: meta.tmdbRating,
-                                focused = focused,
-                                modifier = Modifier.padding(top = 5.dp)
-                            )
+                            Box(
+                                modifier = Modifier.onSizeChanged { size ->
+                                    if (size.height > captionTrailingPx) {
+                                        captionTrailingPx = size.height
+                                    }
+                                }
+                            ) {
+                                PosterCaptions(
+                                    title = meta.name,
+                                    year = meta.yearOrNull?.toString(),
+                                    // The add-on's IMDb score where there is one,
+                                    // else the TMDB score the app's own rails carry
+                                    // (see MetaPreview.tmdbRating): a built-in rail
+                                    // has no add-on preview behind it, so this is
+                                    // the only number its tiles have.
+                                    rating = meta.imdbRating?.toDoubleOrNull()
+                                        ?: meta.tmdbRating,
+                                    focused = focused,
+                                    modifier = Modifier.padding(top = 5.dp)
+                                )
+                            }
                         }
                     }
 
@@ -911,6 +941,7 @@ fun CatalogGridScreen(
                             }
                         }
                     }
+                }
                 }
                 // Tools reorder or filter the displayed set; keep paging when
                 // the viewer reaches the visible end, and walk on when a tool
