@@ -337,7 +337,7 @@ class UiUniformityBatchFContractTest {
             editor.contains(
                 "width = if (selected) 3.dp else 0.dp"
             ) &&
-                editor.contains("color = if (selected) KBAccent else Color.Transparent")
+                editor.contains("color = if (selected) KBAccentText else Color.Transparent")
         )
         assertTrue(
             "and its initial is Inter too",

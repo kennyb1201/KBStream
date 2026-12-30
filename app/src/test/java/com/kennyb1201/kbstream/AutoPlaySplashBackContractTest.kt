@@ -241,16 +241,16 @@ class AutoPlaySplashBackContractTest {
     @Test
     fun `a cancelled prepare is not mistaken for an unplayable source`() {
         val torbox = source("com/kennyb1201/kbstream/data/debrid/TorBoxResolve.kt")
-        // Six since 2026-12-15: the hash resolve, the cached prefetch, the
-        // cloud mint, the cloud-file mint, and the torrent and web requestdl
-        // retry loops.
+        // Seven since the created-torrent memo join: the hash resolve, the
+        // cached prefetch, the cloud mint, the cloud-file mint, both requestdl
+        // retry loops, and rememberCreatedTorrent's post-create fetch.
         assertEquals(
             "every fail-soft block on the prepare path must be cancellable: a " +
                 "plain runCatching turns the cancel into a failed source, and the " +
                 "walk then spends its budget on rows nobody will see (the hash " +
                 "resolve, the cached prefetch, the cloud mint, the cloud-file " +
-                "mint and both requestdl retry loops)",
-            6,
+                "mint, both requestdl retry loops and the created-torrent memo)",
+            7,
             Regex("runCatchingCancellable \\{").findAll(torbox).count()
         )
         assertTrue(

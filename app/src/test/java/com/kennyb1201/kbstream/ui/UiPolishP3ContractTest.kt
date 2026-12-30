@@ -242,7 +242,7 @@ class UiPolishP3ContractTest {
         )
         assertTrue(
             "both drawn as plain non-focusable plates instead",
-            stats.contains("shape = KBShapeCard,")
+            stats.contains("shape = KBShapePanel,")
         )
     }
 

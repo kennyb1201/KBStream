@@ -222,10 +222,9 @@ class MobileTouchTwinContractTest {
             !theme.contains("TvMaterialTheme(")
         )
         assertTrue(
-            "the type scale must be mapped from the TV theme, not restated, so the " +
-                "two form factors cannot drift",
-            theme.contains("import androidx.tv.material3.MaterialTheme as TvMaterialTheme") &&
-                theme.contains("TvMaterialTheme.typography")
+            "the phone maps its own unchanged arm's-length scale, while the TV scale " +
+                "is bumped separately (Batch I1)",
+            theme.contains("val tv = KBPhoneTypography")
         )
         assertTrue(
             "the palette must come from the shared KB color tokens",

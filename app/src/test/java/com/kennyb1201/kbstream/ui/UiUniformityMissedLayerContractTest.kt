@@ -50,7 +50,7 @@ class UiUniformityMissedLayerContractTest {
         assertTrue(picker.contains("KBAccent.copy(alpha = 0.18f)"))
         assertTrue(picker.contains("KBAccent.copy(alpha = 0.35f)"))
         val rating = src("com/kennyb1201/kbstream/ui/components/TitleRatingDialog.kt")
-        assertTrue(rating.contains("if (selected) KBVoid else KBTextHi"))
+        assertTrue(rating.contains("if (selected) KBOnAccent else KBTextHi"))
         assertFalse(rating.contains("Color.Black"))
     }
 

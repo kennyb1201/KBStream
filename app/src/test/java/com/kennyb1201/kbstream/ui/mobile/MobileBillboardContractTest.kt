@@ -295,7 +295,7 @@ class MobileBillboardContractTest {
         // anywhere in the action - its plate is the app's surface fill, which
         // on a backdrop is no plate at all (the pre-refresh screenshot's bare
         // Play/Details text).
-        assertTrue(action.contains("val contentColor = if (accent) KBVoid else KBTextHi"))
+        assertTrue(action.contains("val contentColor = if (accent) KBOnAccent else KBTextHi"))
         assertTrue(
             "the secondary pill fill comes from the shared pill surface",
             action.contains(

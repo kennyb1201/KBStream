@@ -895,7 +895,7 @@ fun SettingsScreen(
     // re-read only when a pushed blob arrived, so a profile switch with the pane
     // open left the previous profile's poster size and landscape answers on
     // screen - and the next press wrote them to the profile just entered.
-    var posterSizeIdx by remember(profileRowKey) {
+    var posterSizeIdx by remember(profileRowKey, syncedRevision) {
         LazySeed { AppPreferences.getPosterSize(context).toInt() }
     }
     var railHideUpcoming by remember(syncedRevision) {
@@ -907,10 +907,10 @@ fun SettingsScreen(
     var browseEnglishOnly by remember(syncedRevision) {
         LazySeed { AppPreferences.getBrowseEnglishOnly(context) }
     }
-    var landscapeCards by remember(profileRowKey) {
+    var landscapeCards by remember(profileRowKey, syncedRevision) {
         LazySeed { AppPreferences.getHomeLandscapeCards(context) }
     }
-    var landscapePosters by remember(profileRowKey) {
+    var landscapePosters by remember(profileRowKey, syncedRevision) {
         LazySeed { AppPreferences.getLandscapePosters(context) }
     }
     var partialWatchBadge by remember(syncedRevision) {

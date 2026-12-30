@@ -171,8 +171,8 @@ class SpotlightExpandAndLogoContractTest {
     @Test
     fun `the panel's logo has the hero's fixed box, left aligned`() {
         assertTrue(
-            "the box is the panel's width and the HERO's logo height (B1)",
-            preview.contains(".height(HeroLogoHeight)")
+            "the box is the panel's width and the HERO's logo height, scaled with fontScale (B1/I4)",
+            preview.contains(".height(HeroLogoHeight * titleScale)")
         )
         assertTrue(
             "the hero's height is shared rather than re-typed",

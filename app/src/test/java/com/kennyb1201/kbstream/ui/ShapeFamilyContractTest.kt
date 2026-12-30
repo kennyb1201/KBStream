@@ -93,6 +93,13 @@ class ShapeFamilyContractTest {
             "poster tile passes the viewer's Poster Edge shape to KBCard; artwork clipping is the wrapper's shape"
         ),
         PendingSite(
+            "detail/DetailScreen.kt",
+            "DetailScreen media tile poster edge",
+            "shape = posterEdgeShape()",
+            "fenced",
+            "Detail media tile passes the viewer's Poster Edge shape to KBCard; artwork clipping is the wrapper's shape"
+        ),
+        PendingSite(
             "mobile/HomeScreenMobile.kt",
             "Phone home shortcut tile poster edge",
             "shape = posterEdgeShape()",
@@ -991,7 +998,7 @@ class ShapeFamilyContractTest {
             ),
             "remote/RemoteScreen.kt" to listOf(
                 "KBAccent.copy(alpha = 0.22f) else KBSurfaceRaised,\n                KBShapeCard",
-                "KBAccent else KBTextLo.copy(alpha = 0.28f),\n                KBShapeCard"
+                "KBAccentText else KBTextLo.copy(alpha = 0.28f),\n                KBShapeCard"
             ),
             "library/LibraryCalendarPane.kt" to listOf(
                 ".shadow(12.dp, KBShapePanel, clip = false)"

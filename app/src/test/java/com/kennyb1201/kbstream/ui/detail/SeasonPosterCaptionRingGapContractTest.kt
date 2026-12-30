@@ -107,8 +107,10 @@ class SeasonPosterCaptionRingGapContractTest {
                 art.contains("focusOnRow = focusOnRow")
         )
         assertTrue(
-            "and the caption-only branch is the only place the text gets a ring",
-            (art.split("KBShapeSmall").size - 1) >= 3
+            "the poster follows Poster Edge while the caption-only branch keeps its own ring",
+            art.contains(".clip(seasonPosterShape)") &&
+                art.contains("val seasonPosterShape = posterEdgeShape()") &&
+                art.contains("KBShapeSmall")
         )
     }
 

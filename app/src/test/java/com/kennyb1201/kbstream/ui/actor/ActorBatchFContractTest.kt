@@ -120,7 +120,8 @@ class ActorBatchFContractTest {
         )
         assertTrue(
             "the TV skeleton takes landscape tile dimensions when that mode is on",
-            tv.contains("val skeletonTileWidth = rememberPosterTileWidth(posterSize.width)") &&
+            tv.contains("val skeletonLandscape = rememberGlobalLandscape()") &&
+                tv.contains("landscapeTileWidth(posterSize.width)") &&
                 tv.contains("landscapeTileHeight(posterSize.width)") &&
                 tv.contains("posterWidth = skeletonTileWidth") &&
                 tv.contains("posterHeight = skeletonTileHeight")

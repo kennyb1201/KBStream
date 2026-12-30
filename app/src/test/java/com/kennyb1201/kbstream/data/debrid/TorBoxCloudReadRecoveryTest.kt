@@ -23,15 +23,15 @@ class TorBoxCloudReadRecoveryTest {
 
     @Test
     fun `no guessed response byte ceiling remains in TorBox reads`() {
-        listOf(
-            "com/kennyb1201/kbstream/data/debrid/TorBoxClient.kt",
-            "com/kennyb1201/kbstream/data/debrid/TorBoxResolve.kt"
-        ).forEach { path ->
-            val text = source(path)
-            assertFalse("$path must not keep MAX_RESPONSE_BYTES", text.contains("MAX_RESPONSE_BYTES"))
-            assertFalse("$path must not fail on a guessed body cap", text.contains("body exceeded cap"))
-        }
         val client = source("com/kennyb1201/kbstream/data/debrid/TorBoxClient.kt")
+        assertFalse("TorBoxClient must not keep MAX_RESPONSE_BYTES", client.contains("MAX_RESPONSE_BYTES"))
+        assertFalse("TorBoxClient must not fail on a guessed body cap", client.contains("body exceeded cap"))
+        val resolve = source("com/kennyb1201/kbstream/data/debrid/TorBoxResolve.kt")
+        assertTrue(
+            "TorBoxResolve streams its small requestdl bodies through a live byte cap",
+            resolve.contains("private fun readBodyCapped(") &&
+                resolve.contains("MAX_RESPONSE_BYTES - total")
+        )
         assertTrue(
             "the list walks keep accumulated pages and mark truncation on a later-page failure",
             client.contains("if (out.isNotEmpty()) truncated = true") &&

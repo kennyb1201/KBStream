@@ -349,7 +349,10 @@ class MdbListNextUpLegContractTest {
         val paused = model
             .substringAfter("private suspend fun buildMdbListUpNextItem(")
             .substringBefore("    /**\n     * Trakt's paused sessions.")
-        assertTrue("its local-progress gate stays (this slice does not move it)", paused.contains("if (hasLocalProgress) {"))
+        assertTrue(
+            "its completed-movie gate stays",
+            paused.contains("if (localCompletedMovie || snapshotWatchedMovie || cachedWatchedMovie) {")
+        )
         assertTrue("and its stale-session cleanup stays", paused.contains("MdbListClient.scrobbleClear"))
         assertFalse(
             "the stale claim about the shared watched state is gone: the union now includes MDBList",

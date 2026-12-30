@@ -115,8 +115,8 @@ class SpotlightLogoContractTest {
         // is fixed, so a logo landing late moves nothing below it - and is now
         // carried by the explicit height instead of by the Text's own lines.
         assertTrue(
-            "the logo draws in a fixed-height box, so nothing below it moves",
-            box.contains(".height(HeroLogoHeight)")
+            "the logo draws in a fontScale-aware fixed-height box, so nothing below it moves",
+            box.contains(".height(HeroLogoHeight * titleScale)")
         )
         assertTrue(
             "and the box is the hero's logo box, left-aligned with the meta line",
@@ -184,7 +184,7 @@ class SpotlightLogoContractTest {
         assertTrue(
             "and the panel's box IS the drawer's default, so it needs no arguments",
             source(PREVIEW).contains(".width(HeroLogoWidth)") &&
-                source(PREVIEW).contains(".height(HeroLogoHeight)")
+                source(PREVIEW).contains(".height(HeroLogoHeight * titleScale)")
         )
     }
 

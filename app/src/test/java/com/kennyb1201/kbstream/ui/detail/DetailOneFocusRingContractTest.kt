@@ -41,8 +41,8 @@ class DetailOneFocusRingContractTest {
 
     /** The poster's border call: from the clip to its closing shape argument. */
     private val posterBorder: String by lazy {
-        row.substringAfter(".clip(KBShapeSmall) .border(")
-            .substringBefore("), KBShapeSmall )")
+        row.substringAfter(".clip(seasonPosterShape) .border(")
+            .substringBefore("), seasonPosterShape )")
     }
 
     /** The TV season row, from its function header to its first item. */

@@ -43,7 +43,7 @@ class BatchKFourthRoundContractTest {
         val external = read("com/kennyb1201/kbstream/ui/player/ExternalPlayerActivity.kt")
         assertTrue(!native.contains("android.widget.Toast\n            .makeText"))
         assertTrue(!external.contains("android.widget.Toast\n            .makeText"))
-        assertTrue(native.contains("showPillToast(this, getString(R.string.player_toast_sleep_stopped))"))
+        assertTrue(native.contains("showPlayerToast(this, getString(R.string.player_toast_sleep_stopped))"))
         assertTrue(external.contains("showPillToast(this, getString(R.string.player_toast_sleep_stopped))"))
         val theme = read("com/kennyb1201/kbstream/ui/theme/Theme.kt")
         assertTrue(theme.contains("val KBLogoPlate = Color(0xFF6B6B6B)"))

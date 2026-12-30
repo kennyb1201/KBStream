@@ -106,7 +106,7 @@ class BillboardLogoScaleContractTest {
         assertTrue(
             "and the Spotlight panel's own box is still the hero's, by its own fix",
             source("com/kennyb1201/kbstream/ui/home/SpotlightPreview.kt")
-                .contains(".height(HeroLogoHeight)")
+                .contains(".height(HeroLogoHeight * titleScale)")
         )
         assertFalse(
             "the chevrons keep their own band: no logo sizing leaked into them",

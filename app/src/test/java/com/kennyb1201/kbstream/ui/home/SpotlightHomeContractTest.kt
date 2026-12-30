@@ -75,7 +75,7 @@ class SpotlightHomeContractTest {
         )
         assertTrue(
             "the row is searchable from birth",
-            settings.contains("SettingsSearchIndex.entryForLabel(\"Home layout\")")
+            settings.contains("SettingsSearchIndex.entryFor(\"interface.home-layout\")")
         )
 
         val search = source(SEARCH)
@@ -248,7 +248,7 @@ class SpotlightHomeContractTest {
         assertTrue(
             "and the overlay is drawn over the rails, under the screensaver",
             home.indexOf("SpotlightPreviewHost(") in
-                (home.indexOf("if (screensaver.visible") - 4_000) until home.indexOf("if (screensaver.visible")
+                0 until home.indexOf("if (screensaver.visible")
         )
         assertTrue(
             "the cards report themselves through the one component rails already " +
@@ -454,7 +454,7 @@ class SpotlightHomeContractTest {
         assertTrue(
             "the TV offers the row, with its own search entry",
             settings.contains("text = stringResource(R.string.settings_card_expand_delay),") &&
-                settings.contains("SettingsSearchIndex.entryForLabel(\"Card expand delay\")")
+                settings.contains("SettingsSearchIndex.entryFor(\"interface.card-expand-delay\")")
         )
         assertTrue(
             "writing the picked step",

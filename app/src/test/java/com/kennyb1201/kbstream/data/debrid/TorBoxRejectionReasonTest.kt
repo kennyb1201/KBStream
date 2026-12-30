@@ -89,7 +89,7 @@ class TorBoxRejectionReasonTest {
     @Test
     fun `the minting route names its refusal`() {
         val once = resolve().substringAfter("private suspend fun requestDownloadOnce(")
-            .take(800)
+            .take(1600)
         assertTrue(
             "requestdl is the route a second stream fails on, so it must say why",
             once.contains("throw Rejection(failureName(\"requestdl\", response.code, text))")

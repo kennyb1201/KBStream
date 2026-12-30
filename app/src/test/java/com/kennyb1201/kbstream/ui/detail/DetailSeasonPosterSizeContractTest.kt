@@ -45,7 +45,12 @@ class DetailSeasonPosterSizeContractTest {
             art.contains("SEASON_POSTER_ASPECT = 2f / 3f") &&
                 art.contains(".aspectRatio(SEASON_POSTER_ASPECT)")
         )
-        assertTrue("the clip is unchanged", art.contains(".clip(KBShapeSmall)"))
+        assertTrue(
+            "the clip follows the viewer's Poster Edge shape",
+            art.contains("val seasonPosterShape = posterEdgeShape()") &&
+                art.contains(".clip(seasonPosterShape)") &&
+                art.contains("seasonPosterShape")
+        )
         assertTrue(
             "the width is the one the row passes in",
             art.contains(".width(posterWidth)")
