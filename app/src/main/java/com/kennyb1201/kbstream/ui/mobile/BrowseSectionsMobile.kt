@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -56,6 +57,8 @@ import com.kennyb1201.kbstream.ui.browse.BrowseReturnTarget
 import com.kennyb1201.kbstream.ui.browse.browseTitleIsWatched
 import com.kennyb1201.kbstream.ui.browse.revealBrowseReturnRail
 import com.kennyb1201.kbstream.ui.browse.withoutWatched
+import com.kennyb1201.kbstream.ui.components.InfiniteScrollEffect
+import com.kennyb1201.kbstream.ui.components.InfiniteScrollGridEffect
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
 import com.kennyb1201.kbstream.ui.components.localizedRailTitle
 import com.kennyb1201.kbstream.ui.components.kbHeading
@@ -113,9 +116,9 @@ import com.kennyb1201.kbstream.ui.theme.KBVoid
  * hidden-title filter, the context sheet and the return record are all the
  * shared ones.
  *
- * Paging is explicit on touch: a rail that has another page ends its band with a
- * LOAD MORE tile, so the way to the next page is where the rail itself ends.
- * The TV triggers it from a scroll delta on the rail's own row.
+ * Paging is scroll-driven on touch too: every rail's own row and the expanded
+ * grid carry the same infinite-scroll sentinel as TV, so the next page loads as
+ * the end comes into view. A failed page keeps an explicit retry tail.
  *
  * There is deliberately no focus plumbing: the TV's return record carried a
  * rail key and a card key so a D-pad could be put back on the exact poster. On
@@ -128,9 +131,10 @@ import com.kennyb1201.kbstream.ui.theme.KBVoid
 internal data class RailPaging(
     val hasMore: Boolean = false,
     val isLoadingMore: Boolean = false,
-    val loadFailed: Boolean = false
+    val loadFailed: Boolean = false,
+    val pagingKey: Int = 2
 ) {
-    val tailVisible: Boolean get() = hasMore || isLoadingMore || loadFailed
+    val tailVisible: Boolean get() = loadFailed
 }
 
 /** Everything a guided browse header needs, independent of which sheet it is. */
@@ -629,10 +633,10 @@ internal fun SectionsBrowseMobile(
                                 )
                             }
 
-                            // The next page lives where the rail ends, so it is
-                            // one swipe further, not below the band.
-                            if (pagingState.tailVisible) {
-                                item(key = "more:${section.title}") {
+                            // A failed page is the only tail: scroll drives the
+                            // next page, and a retry stays an explicit press.
+                            if (pagingState.loadFailed) {
+                                item(key = "retry:${section.title}") {
                                     Box(
                                         modifier = Modifier
                                             .width(tileWidth)
@@ -640,11 +644,7 @@ internal fun SectionsBrowseMobile(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         KBButton(
-                                            label = if (pagingState.isLoadingMore) {
-                                                stringResource(R.string.guide_loading)
-                                            } else {
-                                                stringResource(R.string.app_load_more)
-                                            },
+                                            label = stringResource(R.string.home_couldnt_load_more_tap_to_retry),
                                             enabled = !pagingState.isLoadingMore,
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
@@ -654,6 +654,14 @@ internal fun SectionsBrowseMobile(
                                 }
                             }
                         }
+                        InfiniteScrollEffect(
+                            listState = rowState,
+                            itemCount = section.items.size,
+                            hasMore = pagingState.hasMore && !pagingState.loadFailed,
+                            isLoadingMore = pagingState.isLoadingMore,
+                            pagingKey = pagingState.pagingKey,
+                            onLoadMore = { onLoadMore(section.title) }
+                        )
                     }
                 }
             }
@@ -664,6 +672,7 @@ internal fun SectionsBrowseMobile(
         sections.firstOrNull { it.title == expandedRailTitle }?.let { section ->
             val railIndex = sections.indexOf(section)
             val pagingState = paging(section.title)
+            val gridState = rememberLazyGridState()
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -694,6 +703,7 @@ internal fun SectionsBrowseMobile(
 
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = tileWidth + 8.dp),
+                    state = gridState,
                     contentPadding = PaddingValues(
                         start = 16.dp,
                         end = 16.dp,
@@ -755,15 +765,13 @@ internal fun SectionsBrowseMobile(
                         )
                     }
 
-                    if (pagingState.tailVisible) {
-                        item(key = "more:${section.title}") {
+                    if (pagingState.loadFailed) {
+                        item(
+                            key = "retry:${section.title}",
+                            span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }
+                        ) {
                             KBButton(
-                                label = when {
-                                    pagingState.isLoadingMore -> stringResource(R.string.guide_loading)
-                                    pagingState.loadFailed ->
-                                        stringResource(R.string.home_couldnt_load_more_tap_to_retry)
-                                    else -> stringResource(R.string.app_load_more)
-                                },
+                                label = stringResource(R.string.home_couldnt_load_more_tap_to_retry),
                                 enabled = !pagingState.isLoadingMore,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -772,6 +780,14 @@ internal fun SectionsBrowseMobile(
                         }
                     }
                 }
+                InfiniteScrollGridEffect(
+                    gridState = gridState,
+                    itemCount = section.items.size,
+                    hasMore = pagingState.hasMore && !pagingState.loadFailed,
+                    isLoadingMore = pagingState.isLoadingMore,
+                    pagingKey = pagingState.pagingKey,
+                    onLoadMore = { onLoadMore(section.title) }
+                )
             }
         }
 

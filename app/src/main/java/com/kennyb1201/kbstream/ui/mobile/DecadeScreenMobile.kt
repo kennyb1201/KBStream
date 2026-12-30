@@ -75,7 +75,8 @@ fun DecadeScreenMobile(
                 RailPaging(
                     hasMore = state?.hasMore == true,
                     isLoadingMore = state?.isLoadingMore == true,
-                    loadFailed = state?.loadFailed == true
+                    loadFailed = state?.loadFailed == true,
+                    pagingKey = state?.nextPage ?: 2
                 )
             },
             partialFailure = partialFailure,

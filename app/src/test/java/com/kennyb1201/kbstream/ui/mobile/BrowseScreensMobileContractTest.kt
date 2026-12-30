@@ -162,11 +162,14 @@ class BrowseScreensMobileContractTest {
                 shared.contains("!watched && (")
         )
         assertTrue(
-            "a rail with another page offers LOAD MORE at the end of its own row, " +
-                "and shows its in-flight state",
-            (shared.contains("\"LOAD MORE\"") || shared.contains("R.string.app_load_more")) &&
-                (shared.contains("\"LOADING…\"") || shared.contains("R.string.guide_loading")) &&
-                shared.contains("onLoadMore(section.title)")
+            "rails and the expanded grid paginate through the infinite sentinel, " +
+                "and a failed page keeps a retry tail (no LOAD MORE button)",
+            shared.contains("InfiniteScrollEffect(") &&
+                shared.contains("InfiniteScrollGridEffect(") &&
+                shared.contains("pagingState.hasMore && !pagingState.loadFailed") &&
+                shared.contains("home_couldnt_load_more_tap_to_retry") &&
+                shared.contains("onLoadMore(section.title)") &&
+                !shared.contains("R.string.app_load_more")
         )
         assertTrue(
             "the menu carries the shared library, hide and watched rows",

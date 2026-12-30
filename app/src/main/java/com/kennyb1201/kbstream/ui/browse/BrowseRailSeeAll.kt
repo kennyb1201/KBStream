@@ -42,6 +42,7 @@ import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.tmdb.StudioItem
 import com.kennyb1201.kbstream.data.tmdb.StudioSection
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
+import com.kennyb1201.kbstream.ui.components.InfiniteScrollGridEffect
 import com.kennyb1201.kbstream.ui.components.KBButton
 import com.kennyb1201.kbstream.ui.components.PosterCard
 import com.kennyb1201.kbstream.ui.components.PosterGridLandingSpec
@@ -75,6 +76,8 @@ fun BrowseRailSeeAllGrid(
     watchedKey: (String, String) -> String,
     hasMore: Boolean,
     isLoadingMore: Boolean,
+    loadFailed: Boolean = false,
+    pagingKey: Any? = null,
     onLoadMore: () -> Unit,
     onBack: () -> Unit,
     onOpen: (StudioItem, Int) -> Unit
@@ -92,6 +95,14 @@ fun BrowseRailSeeAllGrid(
     }
     val firstRequester = remember { FocusRequester() }
     var focusedOnce by remember(section.title) { mutableStateOf(false) }
+    InfiniteScrollGridEffect(
+        gridState = gridState,
+        itemCount = section.items.size,
+        hasMore = hasMore && !loadFailed,
+        isLoadingMore = isLoadingMore,
+        pagingKey = pagingKey,
+        onLoadMore = onLoadMore
+    )
 
     LaunchedEffect(section.items.size) {
         if (!focusedOnce && section.items.isNotEmpty()) {
@@ -186,8 +197,8 @@ fun BrowseRailSeeAllGrid(
                 )
             }
 
-            if (hasMore || isLoadingMore) {
-                item(key = "more") {
+            if (loadFailed) {
+                item(key = "failed", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -195,11 +206,7 @@ fun BrowseRailSeeAllGrid(
                         contentAlignment = Alignment.Center
                     ) {
                         KBButton(
-                            label = if (isLoadingMore) {
-                                stringResource(R.string.guide_loading)
-                            } else {
-                                stringResource(R.string.app_load_more)
-                            },
+                            label = stringResource(R.string.action_retry),
                             enabled = !isLoadingMore,
                             onClick = onLoadMore
                         )

@@ -64,9 +64,11 @@ fun InfiniteScrollEffect(
     itemCount: Int,
     hasMore: Boolean = true,
     isLoadingMore: Boolean = false,
+    /** Changes whenever the paging cursor advances, even when itemCount does not. */
+    pagingKey: Any? = null,
     onLoadMore: () -> Unit
 ) {
-    LaunchedEffect(listState, itemCount, hasMore, isLoadingMore) {
+    LaunchedEffect(listState, itemCount, hasMore, isLoadingMore, pagingKey) {
         snapshotFlow {
             val info = listState.layoutInfo
             val lastVisibleIndex = info.visibleItemsInfo.lastOrNull()?.index ?: -1
@@ -106,9 +108,11 @@ fun InfiniteScrollGridEffect(
     itemCount: Int,
     hasMore: Boolean = true,
     isLoadingMore: Boolean = false,
+    /** Changes whenever the paging cursor advances, even when itemCount does not. */
+    pagingKey: Any? = null,
     onLoadMore: () -> Unit
 ) {
-    LaunchedEffect(gridState, itemCount, hasMore, isLoadingMore) {
+    LaunchedEffect(gridState, itemCount, hasMore, isLoadingMore, pagingKey) {
         snapshotFlow {
             val info = gridState.layoutInfo
             val lastVisibleIndex = info.visibleItemsInfo.lastOrNull()?.index ?: -1

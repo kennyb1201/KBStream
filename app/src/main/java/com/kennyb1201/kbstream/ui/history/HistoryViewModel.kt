@@ -67,6 +67,7 @@ class HistoryViewModel @Inject constructor(
     data class UiState(
         val loading: Boolean = true,
         val loadingMore: Boolean = false,
+        val loadMoreFailed: Boolean = false,
         val error: Notice? = null,
         val entries: List<WatchHistoryEntity> = emptyList(),
         val hasMore: Boolean = true,
@@ -130,7 +131,7 @@ class HistoryViewModel @Inject constructor(
         val app = getApplication<Application>()
         val pid = profileId
         val myGeneration = generation
-        _state.value = current.copy(loadingMore = true)
+        _state.value = current.copy(loadingMore = true, loadMoreFailed = false)
         viewModelScope.launch {
             val next = withContext(Dispatchers.IO) {
                 runCatching { repository.getHistoryPage(PAGE_SIZE, current.rawOffset, pid) }
@@ -145,6 +146,7 @@ class HistoryViewModel @Inject constructor(
                     _state.update { state ->
                         state.copy(
                             loadingMore = false,
+                            loadMoreFailed = false,
                             entries = (state.entries + filtered).distinctBy { it.id },
                             rawOffset = state.rawOffset + rows.size,
                             hasMore = rows.size == PAGE_SIZE
@@ -154,11 +156,21 @@ class HistoryViewModel @Inject constructor(
                 onFailure = { failure ->
                     Log.w(TAG, "history next page read failed", failure)
                     _state.update {
-                        it.copy(loadingMore = false, actionNotice = Notice.READ_FAILED)
+                        it.copy(
+                            loadingMore = false,
+                            loadMoreFailed = true,
+                            actionNotice = Notice.READ_FAILED
+                        )
                     }
                 }
             )
         }
+    }
+
+    fun retryLoadMore() {
+        if (_state.value.loadingMore) return
+        _state.update { it.copy(loadMoreFailed = false) }
+        loadMore()
     }
 
     /** Reloads the rows currently loaded, preserving notice/undo feedback. */
@@ -175,6 +187,7 @@ class HistoryViewModel @Inject constructor(
                 _state.update { state ->
                     state.copy(
                         loading = false,
+                        loadMoreFailed = false,
                         error = null,
                         entries = filtered,
                         rawOffset = rows.size,

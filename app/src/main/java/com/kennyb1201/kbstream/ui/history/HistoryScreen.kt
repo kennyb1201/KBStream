@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -54,6 +55,7 @@ import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
 import com.kennyb1201.kbstream.data.sync.ProfileManager
+import com.kennyb1201.kbstream.ui.components.InfiniteScrollEffect
 import com.kennyb1201.kbstream.ui.components.KBButton
 import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.player.formatDurationMillis
@@ -105,8 +107,24 @@ fun HistoryScreen(
     var editingEntryId by remember { mutableStateOf<String?>(null) }
     val firstFocusRequester = remember { FocusRequester() }
     var screenHasFocus by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
 
     LaunchedEffect(activeProfileId) { viewModel.load() }
+    // A painted page can be empty while the raw source still has pages (kids
+    // ceiling): pull the next page until a row is visible, or the source ends.
+    LaunchedEffect(state.loading, state.entries.size, state.hasMore, state.loadingMore, state.loadMoreFailed) {
+        if (!state.loading && state.entries.isEmpty() && state.hasMore && !state.loadingMore && !state.loadMoreFailed) {
+            viewModel.loadMore()
+        }
+    }
+    InfiniteScrollEffect(
+        listState = listState,
+        itemCount = state.entries.size,
+        hasMore = state.hasMore && !state.loadMoreFailed,
+        isLoadingMore = state.loadingMore,
+        pagingKey = state.rawOffset,
+        onLoadMore = { viewModel.loadMore() }
+    )
 
     // TV entry landing, driven by observation: a one-shot request fired when the
     // rows arrive runs before the LazyColumn has composed its first row and is
@@ -188,6 +206,7 @@ fun HistoryScreen(
                 modifier = Modifier.padding(16.dp)
             )
             else -> LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -231,26 +250,22 @@ fun HistoryScreen(
                         }
                     )
                 }
-                if (state.hasMore) {
-                    item(key = "history-more") {
-                        val loadMoreLabel = if (state.loadingMore) {
-                            stringResource(R.string.stats_reading_history)
-                        } else {
-                            stringResource(R.string.history_load_more)
-                        }
+                if (state.loadMoreFailed) {
+                    item(key = "history-retry") {
+                        val retryLabel = stringResource(R.string.action_retry)
                         if (tv) {
                             KBButton(
-                                label = loadMoreLabel,
+                                label = retryLabel,
                                 enabled = !state.loadingMore,
-                                onClick = { viewModel.loadMore() }
+                                onClick = viewModel::retryLoadMore
                             )
                         } else {
                             Text(
-                                text = loadMoreLabel,
+                                text = retryLabel,
                                 color = KBTextHi,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable(enabled = !state.loadingMore) { viewModel.loadMore() }
+                                    .clickable(enabled = !state.loadingMore) { viewModel.retryLoadMore() }
                                     .padding(12.dp)
                             )
                         }

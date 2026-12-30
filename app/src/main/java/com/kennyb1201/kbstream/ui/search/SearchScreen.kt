@@ -171,6 +171,36 @@ fun SearchScreen(
     val studioHasMore by viewModel.studioHasMore.collectAsStateWithLifecycle()
     val collectionHasMore by viewModel.collectionHasMore.collectAsStateWithLifecycle()
     val keywordHasMore by viewModel.keywordHasMore.collectAsStateWithLifecycle()
+    val actorLoadingMore by viewModel.actorLoadingMore.collectAsStateWithLifecycle()
+    val actorLoadFailed by viewModel.actorLoadFailed.collectAsStateWithLifecycle()
+    val studioLoadingMore by viewModel.studioLoadingMore.collectAsStateWithLifecycle()
+    val studioLoadFailed by viewModel.studioLoadFailed.collectAsStateWithLifecycle()
+    val collectionLoadingMore by viewModel.collectionLoadingMore.collectAsStateWithLifecycle()
+    val collectionLoadFailed by viewModel.collectionLoadFailed.collectAsStateWithLifecycle()
+    val keywordLoadingMore by viewModel.keywordLoadingMore.collectAsStateWithLifecycle()
+    val keywordLoadFailed by viewModel.keywordLoadFailed.collectAsStateWithLifecycle()
+    // Empty visible rail with source pages left: pull the next page so a
+    // filtered-empty first page does not hide the page that has matches.
+    LaunchedEffect(collectionResults.size, collectionHasMore, collectionLoadingMore, collectionLoadFailed) {
+        if (collectionResults.isEmpty() && collectionHasMore && !collectionLoadingMore && !collectionLoadFailed) {
+            viewModel.loadMoreCollections()
+        }
+    }
+    LaunchedEffect(keywordResults.size, keywordHasMore, keywordLoadingMore, keywordLoadFailed) {
+        if (keywordResults.isEmpty() && keywordHasMore && !keywordLoadingMore && !keywordLoadFailed) {
+            viewModel.loadMoreKeywords()
+        }
+    }
+    LaunchedEffect(actorResults.size, actorHasMore, actorLoadingMore, actorLoadFailed) {
+        if (actorResults.isEmpty() && actorHasMore && !actorLoadingMore && !actorLoadFailed) {
+            viewModel.loadMoreActors()
+        }
+    }
+    LaunchedEffect(studioResults.size, studioHasMore, studioLoadingMore, studioLoadFailed) {
+        if (studioResults.isEmpty() && studioHasMore && !studioLoadingMore && !studioLoadFailed) {
+            viewModel.loadMoreStudios()
+        }
+    }
     val addonResultGroupsRaw by viewModel.addonResultGroups.collectAsStateWithLifecycle()
     // Add-ons that never answered (spec audit 2026-11-18, Browse L1): without
     // this, their rails were simply absent and read as "no matches".
@@ -1529,12 +1559,20 @@ fun SearchScreen(
                             )
                         }
                     }
+                    InfiniteScrollEffect(
+                        listState = collectionsRailState,
+                        itemCount = collectionResults.size,
+                        hasMore = collectionHasMore,
+                        isLoadingMore = collectionLoadingMore,
+                        pagingKey = collectionResults.lastOrNull()?.id ?: 0,
+                        onLoadMore = viewModel::loadMoreCollections
+                    )
                 }
             }
-            if (collectionHasMore) {
-                item(key = "collections_more") {
+            if (collectionLoadFailed) {
+                item(key = "collections_retry") {
                     SearchChip(
-                        label = stringResource(R.string.app_load_more),
+                        label = stringResource(R.string.action_retry),
                         onClick = viewModel::loadMoreCollections
                     )
                 }
@@ -1609,12 +1647,20 @@ fun SearchScreen(
                             )
                         }
                     }
+                    InfiniteScrollEffect(
+                        listState = keywordsRailState,
+                        itemCount = keywordResults.size,
+                        hasMore = keywordHasMore,
+                        isLoadingMore = keywordLoadingMore,
+                        pagingKey = keywordResults.lastOrNull()?.id ?: 0,
+                        onLoadMore = viewModel::loadMoreKeywords
+                    )
                 }
             }
-            if (keywordHasMore) {
-                item(key = "keywords_more") {
+            if (keywordLoadFailed) {
+                item(key = "keywords_retry") {
                     SearchChip(
-                        label = stringResource(R.string.app_load_more),
+                        label = stringResource(R.string.action_retry),
                         onClick = viewModel::loadMoreKeywords
                     )
                 }
@@ -1697,12 +1743,20 @@ fun SearchScreen(
                             )
                         }
                     }
+                    InfiniteScrollEffect(
+                        listState = actorsRailState,
+                        itemCount = actorResults.size,
+                        hasMore = actorHasMore,
+                        isLoadingMore = actorLoadingMore,
+                        pagingKey = actorResults.lastOrNull()?.id ?: 0,
+                        onLoadMore = viewModel::loadMoreActors
+                    )
                 }
             }
-            if (actorHasMore) {
-                item(key = "actors_more") {
+            if (actorLoadFailed) {
+                item(key = "actors_retry") {
                     SearchChip(
-                        label = stringResource(R.string.app_load_more),
+                        label = stringResource(R.string.action_retry),
                         onClick = viewModel::loadMoreActors
                     )
                 }
@@ -1780,12 +1834,20 @@ fun SearchScreen(
                             )
                         }
                     }
+                    InfiniteScrollEffect(
+                        listState = studiosRailState,
+                        itemCount = studioResults.size,
+                        hasMore = studioHasMore,
+                        isLoadingMore = studioLoadingMore,
+                        pagingKey = studioResults.lastOrNull()?.key ?: "",
+                        onLoadMore = viewModel::loadMoreStudios
+                    )
                 }
             }
-            if (studioHasMore) {
-                item(key = "studios_more") {
+            if (studioLoadFailed) {
+                item(key = "studios_retry") {
                     SearchChip(
-                        label = stringResource(R.string.app_load_more),
+                        label = stringResource(R.string.action_retry),
                         onClick = viewModel::loadMoreStudios
                     )
                 }

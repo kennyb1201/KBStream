@@ -751,6 +751,7 @@ fun TagScreen(
                         hasMore = pagingState.hasMore,
                         isLoadingMore = pagingState.isLoadingMore,
                         loadFailed = pagingState.loadFailed,
+                        pagingKey = pagingState.nextPage,
                         isFirstSection = section == sections.firstOrNull(),
                         firstItemFocusRequester = firstItemFocusRequester,
                         holdToGlide = holdToGlide,
@@ -1026,6 +1027,8 @@ fun TagScreen(
                 watchedKey = viewModel::watchedKey,
                 hasMore = pagingStates[section.title]?.hasMore ?: false,
                 isLoadingMore = pagingStates[section.title]?.isLoadingMore ?: false,
+                loadFailed = pagingStates[section.title]?.loadFailed ?: false,
+                pagingKey = pagingStates[section.title]?.nextPage ?: 2,
                 onLoadMore = { viewModel.loadMoreSection(section.title) },
                 onBack = {
                     seeAllSectionTitle = null
@@ -1250,6 +1253,7 @@ private fun TagRailRow(
     hasMore: Boolean,
     isLoadingMore: Boolean,
     loadFailed: Boolean,
+    pagingKey: Int,
     isFirstSection: Boolean,
     firstItemFocusRequester: FocusRequester,
     // Hold-to-glide, threaded from the page (see rememberHoldToGlide).
@@ -1303,6 +1307,7 @@ private fun TagRailRow(
         itemCount = section.items.size,
         hasMore = hasMore && !loadFailed,
         isLoadingMore = isLoadingMore,
+        pagingKey = pagingKey,
         onLoadMore = onLoadMore
     )
 
@@ -1588,6 +1593,7 @@ private fun InfiniteTagRailHandler(
     itemCount: Int,
     hasMore: Boolean,
     isLoadingMore: Boolean,
+    pagingKey: Int,
     onLoadMore: () -> Unit
 ) {
     InfiniteScrollEffect(
@@ -1595,6 +1601,7 @@ private fun InfiniteTagRailHandler(
         itemCount = itemCount,
         hasMore = hasMore,
         isLoadingMore = isLoadingMore,
+        pagingKey = pagingKey,
         onLoadMore = onLoadMore
     )
 }

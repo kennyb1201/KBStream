@@ -566,6 +566,22 @@ class SearchViewModel @Inject constructor(
     val collectionHasMore: StateFlow<Boolean> = _collectionHasMore.asStateFlow()
     private val _keywordHasMore = MutableStateFlow(false)
     val keywordHasMore: StateFlow<Boolean> = _keywordHasMore.asStateFlow()
+    private val _actorLoadingMore = MutableStateFlow(false)
+    val actorLoadingMore: StateFlow<Boolean> = _actorLoadingMore.asStateFlow()
+    private val _actorLoadFailed = MutableStateFlow(false)
+    val actorLoadFailed: StateFlow<Boolean> = _actorLoadFailed.asStateFlow()
+    private val _studioLoadingMore = MutableStateFlow(false)
+    val studioLoadingMore: StateFlow<Boolean> = _studioLoadingMore.asStateFlow()
+    private val _studioLoadFailed = MutableStateFlow(false)
+    val studioLoadFailed: StateFlow<Boolean> = _studioLoadFailed.asStateFlow()
+    private val _collectionLoadingMore = MutableStateFlow(false)
+    val collectionLoadingMore: StateFlow<Boolean> = _collectionLoadingMore.asStateFlow()
+    private val _collectionLoadFailed = MutableStateFlow(false)
+    val collectionLoadFailed: StateFlow<Boolean> = _collectionLoadFailed.asStateFlow()
+    private val _keywordLoadingMore = MutableStateFlow(false)
+    val keywordLoadingMore: StateFlow<Boolean> = _keywordLoadingMore.asStateFlow()
+    private val _keywordLoadFailed = MutableStateFlow(false)
+    val keywordLoadFailed: StateFlow<Boolean> = _keywordLoadFailed.asStateFlow()
 
     private var actorAll = emptyList<TmdbSearchPersonResult>()
     private var actorPage = 1
@@ -2178,6 +2194,14 @@ class SearchViewModel @Inject constructor(
         _studioHasMore.value = false
         _collectionHasMore.value = false
         _keywordHasMore.value = false
+        _actorLoadingMore.value = false
+        _studioLoadingMore.value = false
+        _collectionLoadingMore.value = false
+        _keywordLoadingMore.value = false
+        _actorLoadFailed.value = false
+        _studioLoadFailed.value = false
+        _collectionLoadFailed.value = false
+        _keywordLoadFailed.value = false
     }
 
     private fun publishActors() {
@@ -2227,81 +2251,133 @@ class SearchViewModel @Inject constructor(
 
     fun loadMoreActors() {
         val query = titlesQuery ?: return
-        if (!_actorHasMore.value) return
+        if (!_actorHasMore.value || _actorLoadingMore.value) return
+        _actorLoadingMore.value = true
+        _actorLoadFailed.value = false
         val generation = titlesGeneration
         viewModelScope.launch {
-            if (actorAll.size <= actorLimit && actorPage < actorTotalPages) {
-                val next = actorPage + 1
-                val response = withTimeoutOrNull(TMDB_WAVE_TIMEOUT_MS) {
-                    tmdbRepository.searchPersonPageOrNull(query, next)
-                } ?: return@launch
-                if (generation != titlesGeneration) return@launch
-                actorAll = (actorAll + response.results).distinctBy { it.id }
-                actorPage = next
-                actorTotalPages = response.totalPages
+            try {
+                if (actorAll.size <= actorLimit && actorPage < actorTotalPages) {
+                    val next = actorPage + 1
+                    val response = withTimeoutOrNull(TMDB_WAVE_TIMEOUT_MS) {
+                        tmdbRepository.searchPersonPageOrNull(query, next)
+                    }
+                    if (generation != titlesGeneration) return@launch
+                    if (response == null) {
+                        _actorLoadFailed.value = true
+                        return@launch
+                    }
+                    actorAll = (actorAll + response.results).distinctBy { it.id }
+                    actorPage = next
+                    actorTotalPages = response.totalPages
+                }
+                actorLimit += MAX_PERSON_RESULTS
+                if (generation == titlesGeneration) {
+                    _actorLoadFailed.value = false
+                    publishActors()
+                }
+            } finally {
+                if (generation == titlesGeneration) _actorLoadingMore.value = false
             }
-            actorLimit += MAX_PERSON_RESULTS
-            if (generation == titlesGeneration) publishActors()
         }
     }
 
     fun loadMoreStudios() {
         val query = titlesQuery ?: return
-        if (!_studioHasMore.value) return
+        if (!_studioHasMore.value || _studioLoadingMore.value) return
+        _studioLoadingMore.value = true
+        _studioLoadFailed.value = false
         val generation = titlesGeneration
         viewModelScope.launch {
-            if (studioCompanyAll.size <= studioLimit && studioPage < studioTotalPages) {
-                val next = studioPage + 1
-                val response = withTimeoutOrNull(TMDB_WAVE_TIMEOUT_MS) {
-                    tmdbRepository.searchCompanyPageOrNull(query, next)
-                } ?: return@launch
-                if (generation != titlesGeneration) return@launch
-                studioCompanyAll = (studioCompanyAll + response.results).distinctBy { it.id }
-                studioPage = next
-                studioTotalPages = response.totalPages
+            try {
+                if (studioCompanyAll.size <= studioLimit && studioPage < studioTotalPages) {
+                    val next = studioPage + 1
+                    val response = withTimeoutOrNull(TMDB_WAVE_TIMEOUT_MS) {
+                        tmdbRepository.searchCompanyPageOrNull(query, next)
+                    }
+                    if (generation != titlesGeneration) return@launch
+                    if (response == null) {
+                        _studioLoadFailed.value = true
+                        return@launch
+                    }
+                    studioCompanyAll = (studioCompanyAll + response.results).distinctBy { it.id }
+                    studioPage = next
+                    studioTotalPages = response.totalPages
+                }
+                studioLimit += MAX_STUDIO_RESULTS
+                if (generation == titlesGeneration) {
+                    _studioLoadFailed.value = false
+                    publishStudios()
+                }
+            } finally {
+                if (generation == titlesGeneration) _studioLoadingMore.value = false
             }
-            studioLimit += MAX_STUDIO_RESULTS
-            if (generation == titlesGeneration) publishStudios()
         }
     }
 
     fun loadMoreCollections() {
         val query = titlesQuery ?: return
-        if (!_collectionHasMore.value) return
+        if (!_collectionHasMore.value || _collectionLoadingMore.value) return
+        _collectionLoadingMore.value = true
+        _collectionLoadFailed.value = false
         val generation = titlesGeneration
         viewModelScope.launch {
-            if (collectionAll.size <= collectionLimit && collectionPage < collectionTotalPages) {
-                val next = collectionPage + 1
-                val response = withTimeoutOrNull(TMDB_WAVE_TIMEOUT_MS) {
-                    tmdbRepository.searchCollectionPageOrNull(query, next)
-                } ?: return@launch
-                if (generation != titlesGeneration) return@launch
-                collectionAll = (collectionAll + response.results).distinctBy { it.id }
-                collectionPage = next
-                collectionTotalPages = response.totalPages
+            try {
+                if (collectionAll.size <= collectionLimit && collectionPage < collectionTotalPages) {
+                    val next = collectionPage + 1
+                    val response = withTimeoutOrNull(TMDB_WAVE_TIMEOUT_MS) {
+                        tmdbRepository.searchCollectionPageOrNull(query, next)
+                    }
+                    if (generation != titlesGeneration) return@launch
+                    if (response == null) {
+                        _collectionLoadFailed.value = true
+                        return@launch
+                    }
+                    collectionAll = (collectionAll + response.results).distinctBy { it.id }
+                    collectionPage = next
+                    collectionTotalPages = response.totalPages
+                }
+                collectionLimit += MAX_COLLECTION_RESULTS
+                if (generation == titlesGeneration) {
+                    _collectionLoadFailed.value = false
+                    publishCollections()
+                }
+            } finally {
+                if (generation == titlesGeneration) _collectionLoadingMore.value = false
             }
-            collectionLimit += MAX_COLLECTION_RESULTS
-            if (generation == titlesGeneration) publishCollections()
         }
     }
 
     fun loadMoreKeywords() {
         val query = titlesQuery ?: return
-        if (!_keywordHasMore.value) return
+        if (!_keywordHasMore.value || _keywordLoadingMore.value) return
+        _keywordLoadingMore.value = true
+        _keywordLoadFailed.value = false
         val generation = titlesGeneration
         viewModelScope.launch {
-            if (keywordAll.size <= keywordLimit && keywordPage < keywordTotalPages) {
-                val next = keywordPage + 1
-                val response = withTimeoutOrNull(TMDB_WAVE_TIMEOUT_MS) {
-                    tmdbRepository.searchKeywordsPageOrNull(query, next)
-                } ?: return@launch
-                if (generation != titlesGeneration) return@launch
-                keywordAll = (keywordAll + response.results).distinctBy { it.id }
-                keywordPage = next
-                keywordTotalPages = response.totalPages
+            try {
+                if (keywordAll.size <= keywordLimit && keywordPage < keywordTotalPages) {
+                    val next = keywordPage + 1
+                    val response = withTimeoutOrNull(TMDB_WAVE_TIMEOUT_MS) {
+                        tmdbRepository.searchKeywordsPageOrNull(query, next)
+                    }
+                    if (generation != titlesGeneration) return@launch
+                    if (response == null) {
+                        _keywordLoadFailed.value = true
+                        return@launch
+                    }
+                    keywordAll = (keywordAll + response.results).distinctBy { it.id }
+                    keywordPage = next
+                    keywordTotalPages = response.totalPages
+                }
+                keywordLimit += MAX_KEYWORD_RESULTS
+                if (generation == titlesGeneration) {
+                    _keywordLoadFailed.value = false
+                    publishKeywords()
+                }
+            } finally {
+                if (generation == titlesGeneration) _keywordLoadingMore.value = false
             }
-            keywordLimit += MAX_KEYWORD_RESULTS
-            if (generation == titlesGeneration) publishKeywords()
         }
     }
 
@@ -2483,6 +2559,14 @@ class SearchViewModel @Inject constructor(
         _studioHasMore.value = false
         _collectionHasMore.value = false
         _keywordHasMore.value = false
+        _actorLoadingMore.value = false
+        _studioLoadingMore.value = false
+        _collectionLoadingMore.value = false
+        _keywordLoadingMore.value = false
+        _actorLoadFailed.value = false
+        _studioLoadFailed.value = false
+        _collectionLoadFailed.value = false
+        _keywordLoadFailed.value = false
         resultsQuery = query.lowercase()
         _isLoading.value = false
         // Badges and marks are profile state, not search results: resolve them
