@@ -841,7 +841,16 @@ suspend fun SimklRepository.getCaughtUpUnreleasedShowsImpl():
                     null,
 
                 episode =
-                    null
+                    null,
+
+                watchedEpisodes =
+                    item.watchedEpisodesCount,
+
+                totalEpisodes =
+                    item.totalEpisodesCount,
+
+                notAiredEpisodes =
+                    item.notAiredEpisodesCount
             )
         }
         .toList()
@@ -979,4 +988,25 @@ internal object SimklCacheKeys {
     ): Boolean =
         fetchedOwner == currentOwner &&
             fetchedEpoch == currentEpoch
+
+    private const val BLOB_PREFIX = "simkl-blob-1|"
+
+    /**
+     * B3: a profile-keyed Simkl blob carries the fingerprint of the token that
+     * fetched it. The profile key alone cannot tell two Simkl accounts apart, and
+     * a token rotation/reconnect must not serve the old account's payload.
+     */
+    fun encodeTokenBlob(accessToken: String, payloadJson: String): String =
+        BLOB_PREFIX + discriminator(accessToken) + "|" + payloadJson
+
+    /** Returns the payload only when the stored fingerprint matches [accessToken]. */
+    fun decodeTokenBlob(accessToken: String, stored: String): String? {
+        if (!stored.startsWith(BLOB_PREFIX)) return null
+        val rest = stored.removePrefix(BLOB_PREFIX)
+        val separator = rest.indexOf('|')
+        if (separator <= 0) return null
+        val storedFingerprint = rest.substring(0, separator)
+        if (storedFingerprint != discriminator(accessToken)) return null
+        return rest.substring(separator + 1)
+    }
 }

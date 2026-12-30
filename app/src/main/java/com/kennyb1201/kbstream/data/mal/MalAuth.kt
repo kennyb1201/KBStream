@@ -3,6 +3,9 @@ package com.kennyb1201.kbstream.data.mal
 import android.content.Context
 import android.util.Log
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
+import com.kennyb1201.kbstream.data.sync.OAuthFlowPin
+import com.kennyb1201.kbstream.data.sync.ProfileBinding
+import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -58,12 +61,22 @@ internal object MalAuth {
      * made from - holding it only in memory would lose the flow exactly when the
      * viewer did everything right.
      */
+    private const val FLOW_KEY = "mal"
+
+    private fun flowProfileId(context: Context): String? =
+        OAuthFlowPin.read(context, FLOW_KEY)?.profileId
+            ?: ProfileStorage.activeProfileId(context)
+
     fun beginConnect(context: Context): String? {
         if (!MalConfig.isConfigured) return null
 
         val verifier = malCodeVerifier()
         val state = malState()
-        MalTokenStore(context).savePendingFlow(verifier, state)
+        val profileId = ProfileStorage.activeProfileId(context)
+        OAuthFlowPin.save(context, FLOW_KEY, profileId)
+        ProfileBinding.runWithProfile(profileId) {
+            MalTokenStore(context).savePendingFlow(verifier, state)
+        }
 
         return malAuthorizeUrl(
             clientId = MalConfig.clientId,
@@ -82,46 +95,51 @@ internal object MalAuth {
     suspend fun completeConnect(context: Context, rawRedirect: String?): ConnectResult {
         if (!MalConfig.isConfigured) return ConnectResult.Failed("MAL is not configured in this build")
 
-        val store = MalTokenStore(context)
-        val outcome = malRedirectOutcome(rawRedirect, store.pendingState())
+        val profileId = flowProfileId(context)
+        return ProfileBinding.withProfile(profileId) {
+            val store = MalTokenStore(context)
+            val outcome = malRedirectOutcome(rawRedirect, store.pendingState())
 
-        when (outcome) {
-            is MalRedirect.Code -> Unit
-            is MalRedirect.Refused -> {
-                store.clearPendingFlow()
-                return ConnectResult.Failed("MAL authorization was refused (${outcome.error})")
+            when (outcome) {
+                is MalRedirect.Code -> Unit
+                is MalRedirect.Refused -> {
+                    store.clearPendingFlow()
+                    OAuthFlowPin.clear(context, FLOW_KEY)
+                    return@withProfile ConnectResult.Failed("MAL authorization was refused (${outcome.error})")
+                }
+                is MalRedirect.Ignored -> return@withProfile ConnectResult.Failed(outcome.reason)
             }
-            is MalRedirect.Ignored -> return ConnectResult.Failed(outcome.reason)
-        }
 
-        val code = (outcome as MalRedirect.Code).code
-        val verifier = store.pendingVerifier()
-            ?: return ConnectResult.Failed("no PKCE verifier for this connect")
+            val code = (outcome as MalRedirect.Code).code
+            val verifier = store.pendingVerifier()
+                ?: return@withProfile ConnectResult.Failed("no PKCE verifier for this connect")
 
-        val token = when (
-            val exchange = exchange(
-                malCodeExchangeForm(
-                    clientId = MalConfig.clientId,
-                    code = code,
-                    verifier = verifier
+            val token = when (
+                val exchange = exchange(
+                    malCodeExchangeForm(
+                        clientId = MalConfig.clientId,
+                        code = code,
+                        verifier = verifier
+                    )
                 )
-            )
-        ) {
-            is MalExchange.Token -> exchange.token
-            // The connect already reports its own failure; the marker is for a
-            // session that DIED, not for a connect that never landed.
-            MalExchange.Denied, MalExchange.Transient ->
-                return ConnectResult.Failed("MAL did not issue a token")
-        }
+            ) {
+                is MalExchange.Token -> exchange.token
+                // The connect already reports its own failure; the marker is for a
+                // session that DIED, not for a connect that never landed.
+                MalExchange.Denied, MalExchange.Transient ->
+                    return@withProfile ConnectResult.Failed("MAL did not issue a token")
+            }
 
-        store.save(token.copy(generation = store.nextGeneration()))
-        store.clearPendingFlow()
-        // The session travels now, not on the next bulk push: a sibling should
-        // adopt it without re-running the browser flow. Only after the save
-        // actually landed - an unwritable store publishes nothing.
-        if (store.read() != null) publishAuthToSync(context)
-        Log.i(TAG, "MAL connected for this profile")
-        return ConnectResult.Connected
+            store.save(token.copy(generation = store.nextGeneration()))
+            store.clearPendingFlow()
+            OAuthFlowPin.clear(context, FLOW_KEY)
+            // The session travels now, not on the next bulk push: a sibling should
+            // adopt it without re-running the browser flow. Only after the save
+            // actually landed - an unwritable store publishes nothing.
+            if (store.read() != null) publishAuthToSync(context)
+            Log.i(TAG, "MAL connected for this profile")
+            ConnectResult.Connected
+        }
     }
 
     /**

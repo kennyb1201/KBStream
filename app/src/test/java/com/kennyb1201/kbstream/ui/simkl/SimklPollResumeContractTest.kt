@@ -172,7 +172,7 @@ class SimklPollResumeContractTest {
             "the repository still saves the session and the view model still " +
                 "reads the token back",
             viewModel.contains("com.kennyb1201.kbstream.data.simkl.SimklAuthV2Rules.Poll.APPROVED ->") &&
-                viewModel.contains("onAuthorized()") &&
+                viewModel.contains("onAuthorized(flowProfileId)") &&
                 viewModel.contains("isConnected = repository.hasToken()")
         )
     }

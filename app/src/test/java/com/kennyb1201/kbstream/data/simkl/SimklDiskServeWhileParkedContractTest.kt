@@ -204,8 +204,11 @@ class SimklDiskServeWhileParkedContractTest {
             parked.contains("continueWatchingFromDisk(")
         )
         assertTrue(
-            "and answer an empty list, not a crash, when there is no blob",
-            parked.contains("?: return emptyList()")
+            "and answer an empty list to legacy callers, or throw for the CW leg " +
+                "that must preserve its slot",
+            parked.contains("return emptyList()") &&
+                parked.contains("throwWhenParkedWithoutAnswer") &&
+                parked.contains("throw IllegalStateException(")
         )
         assertTrue(
             "F2.3: a log line with the blob's age",

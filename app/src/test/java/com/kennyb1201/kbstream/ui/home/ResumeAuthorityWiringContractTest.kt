@@ -126,7 +126,7 @@ class ResumeAuthorityWiringContractTest {
             "Home reads the paused sessions for every configured account: the " +
                 "authority is a winner-picker, and gating the read on it left a " +
                 "Trakt-only show with no card at all under the default LOCAL",
-            home.contains("loadTraktUpNextItems()") &&
+            home.contains("loadTraktUpNextItems(passProfileId)") &&
                 home.contains("resumeSource = ResumeSource.TRAKT") &&
                 !home.contains("if (resumeAuthority == ResumeAuthority.TRAKT)")
         )

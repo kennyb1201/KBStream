@@ -1810,7 +1810,34 @@ object ProfileStorage {
      * why this does not just read the in-memory active profile.
      */
     fun activeProfileId(context: Context): String? =
-        ProfileManager.resolveActiveId(context)
+        if (ProfileBinding.isBound()) ProfileBinding.boundProfileId()
+        else ProfileManager.resolveActiveId(context)
+
+    /**
+     * Active profile for trackers/connect flows: the coroutine's [ProfileBinding]
+     * when present, otherwise the live active profile. With no context argument
+     * the bound value still wins, then the in-memory active profile.
+     */
+    fun effectiveProfileId(context: Context? = null): String? {
+        if (ProfileBinding.isBound()) return ProfileBinding.boundProfileId()
+        if (context != null) return activeProfileId(context)
+        return ProfileManager.activeProfile.value?.id
+    }
+
+    /** Active profile object, respecting a coroutine's [ProfileBinding]. */
+    fun effectiveProfile(context: Context? = null): ProfileManager.Profile? {
+        if (ProfileBinding.isBound()) {
+            val id = ProfileBinding.boundProfileId() ?: return null
+            return ProfileManager.profiles.value.firstOrNull { it.id == id }
+        }
+        context?.let { return effectiveProfileById(activeProfileId(it)) }
+        return ProfileManager.activeProfile.value
+    }
+
+    private fun effectiveProfileById(id: String?): ProfileManager.Profile? {
+        if (id == null) return null
+        return ProfileManager.profiles.value.firstOrNull { it.id == id }
+    }
 
     /** Returns the SharedPreferences name for a profile-scoped store. */
     fun prefsName(context: Context, baseName: String): String {

@@ -1009,8 +1009,8 @@ private fun simklCompletionEntry(
     title = title,
     season = season,
     episodes = episodes,
-    profileId = com.kennyb1201.kbstream.data.sync.ProfileManager
-        .activeProfile.value?.id
+    profileId = com.kennyb1201.kbstream.data.sync.ProfileStorage
+        .effectiveProfileId(com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext)
         ?: "",
     enqueuedAt = System.currentTimeMillis()
 )

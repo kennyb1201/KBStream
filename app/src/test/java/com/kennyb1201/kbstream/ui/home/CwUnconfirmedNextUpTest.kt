@@ -77,26 +77,19 @@ class CwUnconfirmedNextUpTest {
     }
 
     @Test
-    fun `the builder drops the card only on a proven end of show`() {
+    fun `the builder drops an omitted target instead of rerouting it`() {
         val omission = omission()
 
         assertTrue(
-            "the proven end of the show is the one answer that omits the card: " +
-                "$omission",
-            omission.contains("AfterRowWalk.NothingLeft -> return null")
+            "A4: omission is a verdict, recorded and dropped: $omission",
+            omission.contains("recordCwCardVeto(") &&
+                omission.contains("return null")
         )
-        assertTrue(
-            "and an unconfirmed next position prints as a plain advance card: " +
-                "$omission",
-            omission.contains(
-                "is AfterRowWalk.Unconfirmed -> ResolvedHomeSeriesTarget( season " +
-                    "= walk.season, episode = walk.episode )"
-            )
-        )
-                assertFalse(
-            "the walk's answer must not be elvis-dropped - that is the shape " +
-                "that lost the viewer's marked shows: $omission",
-            omission.contains("rowEpisode = floor.second ) ?: return null")
+        assertFalse(
+            "A4: the builder must not reroute an omitted target into the " +
+                "listing fallback: $omission",
+            omission.contains("resolveEpisodeAfterCompletedRow(") ||
+                omission.contains("AfterRowWalk.Unconfirmed ->")
         )
     }
 

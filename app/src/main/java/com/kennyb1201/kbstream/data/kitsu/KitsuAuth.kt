@@ -79,7 +79,18 @@ internal object KitsuAuth {
         if (user.isEmpty() || password.isEmpty()) {
             return ConnectResult.Failed("Enter your Kitsu email and password")
         }
-        // Capture the destination profile before the network round-trip.
+        // B1: pin the destination profile before the network round-trip.
+        val profileId = com.kennyb1201.kbstream.data.sync.ProfileStorage
+            .activeProfileId(context)
+        return com.kennyb1201.kbstream.data.sync.ProfileBinding
+            .withProfile(profileId) { connectPinned(context, user, password) }
+    }
+
+    private suspend fun connectPinned(
+        context: Context,
+        user: String,
+        password: String
+    ): ConnectResult {
         val store = KitsuTokenStore(context)
 
         val token = when (

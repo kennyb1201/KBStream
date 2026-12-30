@@ -2843,14 +2843,12 @@ internal fun selectUpcomingPerShow(
  * unreachable from the unit tests that pin this behavior down.
  */
 internal fun hasNothingLeftToWatch(
-    simklSeason: Int?,
-    simklEpisode: Int?,
+    @Suppress("UNUSED_PARAMETER") simklSeason: Int?,
+    @Suppress("UNUSED_PARAMETER") simklEpisode: Int?,
     watchedAiredEpisodes: Int,
     totalAiredEpisodes: Int?
 ): Boolean =
-    simklSeason == null &&
-        simklEpisode == null &&
-        totalAiredEpisodes != null &&
+    totalAiredEpisodes != null &&
         totalAiredEpisodes > 0 &&
         watchedAiredEpisodes >= totalAiredEpisodes
 

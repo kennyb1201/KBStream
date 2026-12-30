@@ -71,10 +71,11 @@ class CaughtUpContinueWatchingTest {
     }
 
     @Test
-    fun `a tracker's queued next episode outranks the aired count`() {
-        // Simkl can queue an episode TMDB has not aired or listed yet, and the
-        // feed deliberately keeps such a show on the rail.
-        assertFalse(
+    fun `a tracker hint no longer exempts a caught-up show`() {
+        // Spec 2026-12-29, A2: the hint was the fall-through that printed the
+        // last watched episode as Next Up. Every aired episode watched is
+        // caught up even when the caller passed a pair.
+        assertTrue(
             hasNothingLeftToWatch(
                 simklSeason = 3,
                 simklEpisode = 1,
@@ -82,9 +83,7 @@ class CaughtUpContinueWatchingTest {
                 totalAiredEpisodes = 26
             )
         )
-
-        // A half-hint is still a hint: the caller named where to start.
-        assertFalse(
+        assertTrue(
             hasNothingLeftToWatch(
                 simklSeason = 3,
                 simklEpisode = null,

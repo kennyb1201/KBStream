@@ -9,7 +9,9 @@ import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.library.TasteRatingSubmission
 import com.kennyb1201.kbstream.data.library.TasteRatingTracker
 import com.kennyb1201.kbstream.data.sync.KidsTimeGuard
+import com.kennyb1201.kbstream.data.sync.ProfileBinding
 import com.kennyb1201.kbstream.data.sync.ProfileManager
+import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.data.trakt.TraktConfig
 import com.kennyb1201.kbstream.data.trakt.TraktDeviceFlowRules
 import com.kennyb1201.kbstream.data.trakt.TraktDisconnectOutcome
@@ -324,8 +326,14 @@ class TraktViewModel @Inject constructor(
         )
     }
 
+    private var deviceFlowProfileId: String? = null
+
     private fun beginDeviceFlow() {
         stopPolling()
+        // B1: the flow belongs to the profile active when it starts. A switch
+        // while the code is pending must not retarget the grant or its publish.
+        val flowProfileId = ProfileStorage.activeProfileId(appContext)
+        deviceFlowProfileId = flowProfileId
         // This attempt owns the Diagnostics tail: an old run's polls must not be
         // read as evidence for the new one.
         TraktPollTrace.clear()
@@ -342,7 +350,9 @@ class TraktViewModel @Inject constructor(
                 errorMessage = null,
                 statusMessage = appContext.getString(R.string.trakt_status_requesting_code)
             )
-            val code = runCatchingCancellable { repository.requestDeviceCode() }.getOrElse { error ->
+            val code = runCatchingCancellable {
+                repository.requestDeviceCode(flowProfileId)
+            }.getOrElse { error ->
                 fail(error.message ?: appContext.getString(R.string.trakt_error_unreachable))
                 return@launch
             }
@@ -378,7 +388,8 @@ class TraktViewModel @Inject constructor(
                 deviceCode = code.deviceCode,
                 issuedAtMs = issuedAtMs,
                 expiresInSeconds = code.expiresInSeconds,
-                intervalSeconds = code.intervalSeconds
+                intervalSeconds = code.intervalSeconds,
+                profileId = flowProfileId
             )
         }
     }
@@ -387,7 +398,8 @@ class TraktViewModel @Inject constructor(
         deviceCode: String,
         issuedAtMs: Long,
         expiresInSeconds: Int,
-        intervalSeconds: Int
+        intervalSeconds: Int,
+        profileId: String? = deviceFlowProfileId
     ) {
         pollJob = viewModelScope.launch {
             var interval = intervalSeconds
@@ -403,7 +415,8 @@ class TraktViewModel @Inject constructor(
                     repository.pollOnce(
                         deviceCode = deviceCode,
                         elapsedSeconds = elapsed,
-                        expiresInSeconds = expiresInSeconds
+                        expiresInSeconds = expiresInSeconds,
+                        profileId = profileId
                     )
                 }.getOrElse { error ->
                     // Recorded, never swallowed: a throw between "Trakt answered
@@ -430,8 +443,12 @@ class TraktViewModel @Inject constructor(
                                 isPolling = false,
                                 isLoading = false,
                                 isLinking = false,
-                                isConnected = repository.hasToken(),
-                                needsReconnect = repository.needsReconnect(),
+                                isConnected = ProfileBinding.runWithProfile(profileId) {
+                                    repository.hasToken()
+                                },
+                                needsReconnect = ProfileBinding.runWithProfile(profileId) {
+                                    repository.needsReconnect()
+                                },
                                 userCode = null,
                                 verificationUrl = null,
                                 expiresInSeconds = null,
@@ -440,8 +457,9 @@ class TraktViewModel @Inject constructor(
                             )
                             return@launch
                         }
-                        val slug = runCatchingCancellable { repository.loadAccountSlug() }
-                            .getOrNull()
+                        val slug = ProfileBinding.withProfile(profileId) {
+                            runCatchingCancellable { repository.loadAccountSlug() }.getOrNull()
+                        }
                         _uiState.value = _uiState.value.copy(
                             isConnected = true,
                             isPolling = false,
@@ -459,10 +477,12 @@ class TraktViewModel @Inject constructor(
                         // queued taste signals (see TasteRatingSubmission): the
                         // new grant re-opens the leg and anything this profile
                         // left pending is due now.
-                        TasteRatingSubmission.onTrackerConnected(
-                            appContext,
-                            TasteRatingTracker.TRAKT
-                        )
+                        ProfileBinding.runWithProfile(profileId) {
+                            TasteRatingSubmission.onTrackerConnected(
+                                appContext,
+                                TasteRatingTracker.TRAKT
+                            )
+                        }
                         // No counts call here: the screen's entry effect sees
                         // isConnected flip and fetches the pair exactly once.
                         return@launch

@@ -77,6 +77,7 @@ import com.kennyb1201.kbstream.data.trakt.TraktPlaybackSession
 import com.kennyb1201.kbstream.data.trakt.TraktRepository
 import com.kennyb1201.kbstream.data.trakt.TraktShowWatch
 import com.kennyb1201.kbstream.data.trakt.TraktWatchedSnapshot
+import com.kennyb1201.kbstream.data.sync.ProfileBinding
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.kennyb1201.kbstream.data.tmdb.AvailabilityPassStats
 import com.kennyb1201.kbstream.data.tmdb.HeroArtwork
@@ -552,6 +553,13 @@ class HomeViewModel @Inject constructor(
     // (see SuppressionRevalidationAnswer.answered).
     private var suppressionBingeCatHistory: BingeCatHistoryRead? = null
 
+    /** A1: one shared caught-up evidence ledger for the current CW build. */
+    private val cwCaughtUpLedger = CwCaughtUpLedger()
+
+    /** A5: BingeCat's history snapshot, shared by every builder this cycle. */
+    @Volatile
+    private var cwCycleBingeCatHistory: BingeCatHistoryRead? = null
+
     private val watchedEpisodeKeysByShow =
         mutableMapOf<String, Set<String>>()
 
@@ -591,7 +599,11 @@ class HomeViewModel @Inject constructor(
     private val watchedStateColdTrackerLegs =
         mutableMapOf<String, Set<String>>()
 
+    @Volatile
     private var upNextRequestVersion = 0L
+
+    /** A4: in-flight tracker legs of the current pass, cancelled on profile switch. */
+    private var trackerLegsJob: Job? = null
 
     /**
      * Which profile built the tracker cards currently on the rail, or null when
@@ -644,12 +656,55 @@ class HomeViewModel @Inject constructor(
     private fun activeCwProfileId(): String? =
         com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value?.id
 
-    /** Write-through of the settled CW card list, per profile. */
-    private suspend fun persistCwCardSnapshot(profileId: String?, items: List<UpNextItem>) {
-        val pid = profileId ?: activeCwProfileId() ?: return
+    /** Captures the rail's profile and items together for an atomic snapshot write. */
+    private data class CwSnapshotCapture(
+        val profileId: String,
+        val items: List<UpNextItem>,
+        val railProfileId: String?
+    )
+
+    private fun captureCwSnapshot(profileId: String?): CwSnapshotCapture? {
+        // B2: read the live profile, the rail and its ownership sidecar in one
+        // main-thread turn so the capture cannot straddle a profile switch.
+        val active = activeCwProfileId() ?: return null
+        val pid = profileId ?: active
+        if (pid != active) return null
+        val items = _upNext.value
+        val railProfile = upNextTrackerProfileId
+        // The ownership sidecar must agree with the requested profile; a
+        // mismatched rail is refused instead of written under the wrong file.
+        if (railProfile != pid) return null
+        return CwSnapshotCapture(pid, items, railProfile)
+    }
+
+    private fun persistCwSnapshotCapture(capture: CwSnapshotCapture) {
         runCatchingCancellable {
             cwSnapshotWriteMutex.withLock {
                 withContext(Dispatchers.IO) {
+                    if (activeCwProfileId() != capture.profileId) return@withLock
+                    if (upNextTrackerProfileId != capture.profileId) return@withLock
+                    CwCardSnapshotStore.write(
+                        getApplication(),
+                        capture.profileId,
+                        capture.items
+                    )
+                }
+            }
+        }
+    }
+
+    /** Write-through of the settled CW card list, per profile. */
+    private suspend fun persistCwCardSnapshot(profileId: String?, items: List<UpNextItem>) {
+        val pid = profileId ?: activeCwProfileId() ?: return
+        if (activeCwProfileId() != pid) return
+        // A3: verify the rail contents still belong to the seed profile before
+        // persisting the settled pass.
+        if (upNextTrackerProfileId != pid) return
+        runCatchingCancellable {
+            cwSnapshotWriteMutex.withLock {
+                withContext(Dispatchers.IO) {
+                    if (activeCwProfileId() != pid) return@withLock
+                    if (upNextTrackerProfileId != pid) return@withLock
                     CwCardSnapshotStore.write(getApplication(), pid, items)
                 }
             }
@@ -657,16 +712,10 @@ class HomeViewModel @Inject constructor(
     }
 
     /** Own-write invalidation: mirror the rail to disk before a relaunch can see it. */
-    private fun persistCurrentCwCardSnapshot(profileId: String? = activeCwProfileId()) {
-        val pid = profileId ?: return
-        val items = _upNext.value
+    private fun persistCurrentCwCardSnapshot(profileId: String? = null) {
+        val capture = captureCwSnapshot(profileId) ?: return
         viewModelScope.launch(Dispatchers.IO) {
-            runCatchingCancellable {
-                cwSnapshotWriteMutex.withLock {
-                    if (activeCwProfileId() != pid) return@withLock
-                    CwCardSnapshotStore.write(getApplication(), pid, items)
-                }
-            }
+            persistCwSnapshotCapture(capture)
         }
     }
 
@@ -5446,6 +5495,10 @@ Log.d(
                     // profile being left over the emptied rail. Bumping here
                     // makes every gate reject it from the switch moment.
                     invalidateUpNextRequests()
+                    // A4: retire the outgoing profile's in-flight tracker legs so
+                    // they do not keep running (or publishing) after the switch.
+                    trackerLegsJob?.cancel()
+                    trackerLegsJob = null
 
                     // Drop the RETURN state too: it belongs to the profile being
                     // left. Home is activity-scoped, so this ViewModel survives
@@ -6821,6 +6874,67 @@ Log.d(
                         false
                     }
                 if (removePending) return@forEach
+
+                // A1/A2: the shared ledger verdict applies to the final
+                // publish/seed funnel too, not only inside individual legs.
+                val ledgerKeys = cwStrongKeys(idForms)
+                val ledgerDetail = cachedCwFrontierDetail(item)
+                val ledgerLastAired =
+                    ledgerDetail?.lastEpisodeToAir?.let { aired ->
+                        val airedSeason = namedEpisodeNumber(aired.seasonNumber)
+                        val airedEpisode = namedEpisodeNumber(aired.episodeNumber)
+                        if (airedSeason != null && airedEpisode != null) {
+                            airedSeason to airedEpisode
+                        } else {
+                            null
+                        }
+                    }
+                val ledgerTarget =
+                    item.season?.let { season ->
+                        item.episode?.let { episode -> season to episode }
+                    }
+                val ledgerVerdict =
+                    if (mediaType == "series") {
+                        cwCaughtUpLedger.verdict(
+                            identityKeys = ledgerKeys,
+                            target = ledgerTarget,
+                            lastAired = ledgerLastAired,
+                            totalAired = item.episodesTotal,
+                            watchedAired = item.episodesWatched
+                        )
+                    } else {
+                        null
+                    }
+                val zeroRemainingGhost =
+                    mediaType == "series" &&
+                        (isLocalAdvanceCard(item) || isTrackerSourcedCard(item)) &&
+                        item.episodesRemaining == 0
+                val ledgerIncomplete = ledgerVerdict?.incompleteLegs?.isNotEmpty() == true
+                if (
+                    zeroRemainingGhost ||
+                    ledgerVerdict?.caughtUp == true ||
+                    ledgerIncomplete
+                ) {
+                    recordCwCardVeto(
+                        leg = if (isLocalAdvanceCard(item)) "local" else "funnel",
+                        cardId = item.id,
+                        season = item.season,
+                        episode = item.episode,
+                        verdict = ledgerVerdict,
+                        watched = item.episodesWatched,
+                        total = item.episodesTotal,
+                        incompleteLegs = ledgerVerdict?.incompleteLegs.orEmpty(),
+                        reason = when {
+                            zeroRemainingGhost -> "episodes-remaining-zero"
+                            ledgerVerdict?.caughtUp == true ->
+                                "caught-up-${ledgerVerdict?.reason ?: "shared"}"
+                            else -> "evidence-incomplete"
+                        }
+                    )
+                    addAll(upNextStrongIdentityKeys(item))
+                    addAll(ledgerKeys)
+                    return@forEach
+                }
 
                 val caughtUp =
                     idForms.any { form ->
@@ -9844,108 +9958,20 @@ Log.d(
             )
 
         if (resolved == null) {
-            if (!localCaughtUp) {
-                // The resolver could not find the next episode because a leg or
-                // season listing was cold/partial, not because the show ended.
-                // Hold at the listing's next aired episode after the furthest
-                // local completion instead of dropping the card.
-                val floorPair =
-                    advanceFloorPair(
-                        rowSeason = row.season,
-                        rowEpisode = row.episode,
-                        furthestCompleted = furthestCompleted
-                    ) ?: return null
-
-                spans.resolveStartedMs = clockMs()
-                val heldTarget =
-                    when (
-                        val walk =
-                            resolveEpisodeAfterCompletedRow(
-                                parentId = parentId,
-                                tmdbId = tmdbId,
-                                rowSeason = floorPair.first,
-                                rowEpisode = floorPair.second,
-                                lastAiredSeason = showDetail.lastEpisodeToAir?.seasonNumber,
-                                lastAiredEpisode = showDetail.lastEpisodeToAir?.episodeNumber,
-                                lastAiredWatched = latestAiredWatched
-                            )
-                    ) {
-                        is AfterRowWalk.Aired -> {
-                            Log.d(
-                                "HOME_UPNEXT",
-                                stuckCwDiagnosticLine(
-                                    source = "local",
-                                    cardSeason = walk.target.season,
-                                    cardEpisode = walk.target.episode,
-                                    furthestCompleted = furthestCompleted,
-                                    lastAiredSeason = showDetail.lastEpisodeToAir?.seasonNumber,
-                                    lastAiredEpisode = showDetail.lastEpisodeToAir?.episodeNumber,
-                                    nextAirSeason = showDetail.nextEpisodeToAir?.seasonNumber,
-                                    nextAirEpisode = showDetail.nextEpisodeToAir?.episodeNumber,
-                                    episodesWatched = null,
-                                    episodesTotal = null,
-                                    reason = "kept-fallback-aired"
-                                )
-                            )
-                            walk.target
-                        }
-                        is AfterRowWalk.Unconfirmed -> {
-                            Log.d(
-                                "HOME_UPNEXT",
-                                stuckCwDiagnosticLine(
-                                    source = "local",
-                                    cardSeason = walk.season,
-                                    cardEpisode = walk.episode,
-                                    furthestCompleted = furthestCompleted,
-                                    lastAiredSeason = showDetail.lastEpisodeToAir?.seasonNumber,
-                                    lastAiredEpisode = showDetail.lastEpisodeToAir?.episodeNumber,
-                                    nextAirSeason = showDetail.nextEpisodeToAir?.seasonNumber,
-                                    nextAirEpisode = showDetail.nextEpisodeToAir?.episodeNumber,
-                                    episodesWatched = null,
-                                    episodesTotal = null,
-                                    reason = "kept-fallback-unconfirmed"
-                                )
-                            )
-                            ResolvedHomeSeriesTarget(
-                                season = walk.season,
-                                episode = walk.episode
-                            )
-                        }
-                        AfterRowWalk.NothingLeft -> {
-                            Log.d(
-                                "HOME_UPNEXT",
-                                stuckCwDiagnosticLine(
-                                    source = "local",
-                                    cardSeason = null,
-                                    cardEpisode = null,
-                                    furthestCompleted = furthestCompleted,
-                                    lastAiredSeason = showDetail.lastEpisodeToAir?.seasonNumber,
-                                    lastAiredEpisode = showDetail.lastEpisodeToAir?.episodeNumber,
-                                    nextAirSeason = showDetail.nextEpisodeToAir?.seasonNumber,
-                                    nextAirEpisode = showDetail.nextEpisodeToAir?.episodeNumber,
-                                    episodesWatched = null,
-                                    episodesTotal = null,
-                                    reason = "dropped-fallback-nothing-left"
-                                )
-                            )
-                            return null
-                        }
-                    }
-                spans.closeResolve(clockMs())
-
-                return localAdvanceItem(
-                    parentId = parentId,
-                    row = row,
-                    detail = showDetail,
-                    target = heldTarget,
-                    tmdbId = tmdbId
+            // A3/A4: resolver-null is a caught-up or incomplete verdict, never
+            // a licence to reroute to a listing fallback and re-offer the last
+            // watched episode. Record locally-finished proof when present so
+            // tracker twins leave too.
+            if (
+                (latestAiredWatched || localCaughtUp) &&
+                finishedVerdictIsStale(
+                    parentId,
+                    showDetail,
+                    reaskedAlready,
+                    freshRefetches,
+                    clockMs
                 )
-            }
-
-            // F3 (spec 2026-11-29): a "finished" verdict read from cached
-            // detail can be a month stale. Ask once before believing it, and
-            // rebuild the card against the fresh answer when it differs.
-            if (finishedVerdictIsStale(parentId, showDetail, reaskedAlready, freshRefetches, clockMs)) {
+            ) {
                 return buildLocalNextUpItem(
                     parentId = parentId,
                     row = row,
@@ -9958,36 +9984,34 @@ Log.d(
                     completedEpisodes = completedEpisodes
                 )
             }
-
-            // The show resolved, but there is nothing left to watch: the
-            // profile finished it locally. Record it so its tracker twin -
-            // which the tracker keeps listing until its own feed catches up -
-            // is dropped from the rail immediately (see
-            // trackerCardLocallyFinished), together with the furthest episode
-            // the merged state proves watched, so a card pointing PAST it
-            // survives.
-            Log.d(
-                "HOME_UPNEXT",
-                stuckCwDiagnosticLine(
-                    source = "local",
-                    cardSeason = null,
-                    cardEpisode = null,
-                    furthestCompleted = furthestCompleted,
-                    lastAiredSeason = showDetail.lastEpisodeToAir?.seasonNumber,
-                    lastAiredEpisode = showDetail.lastEpisodeToAir?.episodeNumber,
-                    nextAirSeason = showDetail.nextEpisodeToAir?.seasonNumber,
-                    nextAirEpisode = showDetail.nextEpisodeToAir?.episodeNumber,
-                    episodesWatched = null,
-                    episodesTotal = null,
-                    reason = "dropped-local-caught-up"
+            if (latestAiredWatched || localCaughtUp) {
+                recordLocallyFinishedShow(
+                    caughtUpShows = caughtUpShows,
+                    parentId = parentId,
+                    tmdbId = tmdbId,
+                    provedWatched = if (latestAiredWatched) {
+                        showDetail.lastEpisodeToAir?.let { lastAired ->
+                            val season = namedEpisodeNumber(lastAired.seasonNumber)
+                            val episode = namedEpisodeNumber(lastAired.episodeNumber)
+                            if (season != null && episode != null) season to episode else null
+                        }
+                    } else {
+                        null
+                    }
                 )
+            }
+            recordCwCardVeto(
+                leg = "local",
+                cardId = "nextup:$parentId",
+                season = row.season,
+                episode = row.episode,
+                reason =
+                    if (latestAiredWatched || localCaughtUp) {
+                        "resolver-null-caught-up"
+                    } else {
+                        "resolver-null-incomplete"
+                    }
             )
-            recordLocallyFinishedShow(
-                caughtUpShows = caughtUpShows,
-                parentId = parentId,
-                tmdbId = tmdbId
-            )
-
             return null
         }
 
@@ -10009,14 +10033,8 @@ Log.d(
         // Recording it is what drops a tracker twin
         // (see trackerCardLocallyFinished), so the local pass and the tracker
         // feed agree about a show that is over.
-        // Hold-don't-drop: a fallthrough target from an unreadable/empty
-        // listing has null totals and is not proof the show is finished.
-        val listingProvesCaughtUp =
-            localCaughtUp &&
-                resolved.episodesWatched != null &&
-                resolved.episodesTotal != null
-
-        if (latestAiredWatched && listingProvesCaughtUp) {
+        // A4: latest aired watched is a positive caught-up verdict on its own.
+        if (latestAiredWatched) {
             // F3 (spec 2026-11-29): the same stale-verdict re-ask. A cached
             // detail whose last aired episode is the one the viewer watched
             // reads as finished until the next fetch - which is exactly the
@@ -10050,6 +10068,57 @@ Log.d(
                 }
             )
 
+            return null
+        }
+
+        // A1/A3/A4: the shared caught-up verdict (episode sets, tally, finale
+        // evidence, totals) decides here too. Unknown/incomplete evidence drops
+        // the card instead of manufacturing a known-pair Next Up.
+        val localLastAired =
+            showDetail.lastEpisodeToAir?.let { aired ->
+                val airedSeason = namedEpisodeNumber(aired.seasonNumber)
+                val airedEpisode = namedEpisodeNumber(aired.episodeNumber)
+                if (airedSeason != null && airedEpisode != null) {
+                    airedSeason to airedEpisode
+                } else {
+                    null
+                }
+            }
+        val localVerdict =
+            cwCaughtUpLedger.verdict(
+                identityKeys = cwStrongKeys(parentId, tmdbId ?: 0),
+                target =
+                    resolved.season?.let { season ->
+                        resolved.episode?.let { episode -> season to episode }
+                    },
+                lastAired = localLastAired,
+                totalAired = resolved.episodesTotal,
+                watchedAired = resolved.episodesWatched
+            )
+        if (
+            resolved.countsUnknown ||
+            resolved.episodesRemaining == 0 ||
+            resolved.isCaughtUpByTotals() ||
+            localVerdict.caughtUp ||
+            localVerdict.unknown
+        ) {
+            val reason = when {
+                resolved.countsUnknown -> "incomplete-state"
+                resolved.episodesRemaining == 0 -> "episodes-remaining-zero"
+                localVerdict.caughtUp -> "caught-up-${localVerdict.reason}"
+                localVerdict.unknown -> localVerdict.label
+                else -> "caught-up-totals"
+            }
+            recordCwCardVeto(
+                leg = "local",
+                cardId = "nextup:$parentId",
+                season = resolved.season,
+                episode = resolved.episode,
+                verdict = localVerdict,
+                watched = resolved.episodesWatched,
+                total = resolved.episodesTotal,
+                reason = reason
+            )
             return null
         }
 
@@ -10092,11 +10161,11 @@ Log.d(
                 furthestCompleted = furthestCompleted
             )
 
+        // A4: omission is a verdict, not a reroute into the listing fallback.
         val target =
             if (
                 resolved.season == null ||
                 resolved.episode == null ||
-                (latestAiredWatched && !listingProvesCaughtUp) ||
                 shouldOmitLocalAdvanceCard(
                     targetSeason = resolved.season,
                     targetEpisode = resolved.episode,
@@ -10105,61 +10174,16 @@ Log.d(
                     evidenceIncomplete = evidenceIncomplete
                 ) || targetBehindCompleted
             ) {
-                val floorPair =
-                    advanceFloorPair(
-                        rowSeason = row.season,
-                        rowEpisode = row.episode,
-                        furthestCompleted = furthestCompleted
-                    ) ?: return null
-
-                // Floor on the FURTHEST point the evidence proves, not on the
-                // candidate row: the row is the newest completed one under ONE
-                // id flavor, while the furthest completion (and the resolver's
-                // pair) can be later still.
-                val floor =
-                    fallbackEpisodeFloor(
-                        rowSeason = floorPair.first,
-                        rowEpisode = floorPair.second,
-                        resolvedSeason = resolved.season,
-                        resolvedEpisode = resolved.episode
-                    )
-
-                // A walk that cannot CONFIRM the next episode is not a walk
-                // that proves the show is over (field 2026-12-07: marking a few
-                // episodes left "all those shows missing from cw", with
-                // episodes still unwatched and nothing on Upcoming). The answers
-                // are read apart here: only NothingLeft - TMDB answering that
-                // the season after the row does not exist - may drop the show.
-                // An unreadable season or an episode whose air date is unknown
-                // keeps the show on the number the cards prove, which is the
-                // only position that is still strictly after everything the
-                // device has completed (so it can never be the ghost row).
-                // The listing fallback is network too, and its cost belongs in
-                // this candidate's resolver span rather than in the walk's
-                // untimed tail (see the S6 close at the end of this function).
-                spans.resolveStartedMs = clockMs()
-                when (
-                    val walk =
-                        resolveEpisodeAfterCompletedRow(
-                            parentId = parentId,
-                            tmdbId = tmdbId,
-                            rowSeason = floor.first,
-                            rowEpisode = floor.second,
-                            lastAiredSeason = showDetail.lastEpisodeToAir?.seasonNumber,
-                            lastAiredEpisode = showDetail.lastEpisodeToAir?.episodeNumber,
-                            lastAiredWatched = latestAiredWatched
-                        )
-                ) {
-                    is AfterRowWalk.Aired -> walk.target
-
-                    is AfterRowWalk.Unconfirmed ->
-                        ResolvedHomeSeriesTarget(
-                            season = walk.season,
-                            episode = walk.episode
-                        )
-
-                    AfterRowWalk.NothingLeft -> return null
-                }
+                recordCwCardVeto(
+                    leg = "local",
+                    cardId = "nextup:$parentId",
+                    season = resolved.season,
+                    episode = resolved.episode,
+                    watched = resolved.episodesWatched,
+                    total = resolved.episodesTotal,
+                    reason = if (evidenceIncomplete) "evidence-incomplete" else "omitted"
+                )
+                return null
             } else {
                 resolved
             }
@@ -10192,6 +10216,18 @@ Log.d(
                     reason = "kept-advance"
                 )
             )
+            com.kennyb1201.kbstream.data.reporting.CwHistoryDiagnostics.recordCard(
+                leg = "local-advance",
+                cardId = "nextup:$parentId",
+                season = target.season,
+                episode = target.episode,
+                pairSource = "kept-advance",
+                frontier = "ok",
+                watched = resolved.episodesWatched,
+                total = resolved.episodesTotal,
+                cwVerdict = "kept-advance:${localVerdict.label}",
+                incompleteLegs = localVerdict.incompleteLegs
+            )
         }
         return item
     }
@@ -10206,7 +10242,12 @@ Log.d(
         season: Int?,
         episode: Int?,
         pairSource: String,
-        frontier: CwPairFrontier
+        frontier: CwPairFrontier,
+        watched: Int? = null,
+        total: Int? = null,
+        cwVerdict: String = "kept",
+        incompleteLegs: Set<String> = emptySet(),
+        veto: String? = null
     ): Boolean {
         val verdict = validateCwPair(season, episode, frontier)
         com.kennyb1201.kbstream.data.reporting.CwHistoryDiagnostics.recordCard(
@@ -10215,9 +10256,43 @@ Log.d(
             season = season,
             episode = episode,
             pairSource = pairSource,
-            frontier = verdict.label
+            frontier = verdict.label,
+            watched = watched,
+            total = total,
+            cwVerdict = cwVerdict,
+            incompleteLegs = incompleteLegs,
+            veto = veto
         )
         return verdict.allowed
+    }
+
+    /** Batch B1: names the leg, pair, counts, verdict source and incomplete legs
+     * when a ghost card is vetoed, so one paste convicts the responsible leg. */
+    private fun recordCwCardVeto(
+        leg: String,
+        cardId: String,
+        season: Int? = null,
+        episode: Int? = null,
+        verdict: CaughtUpVerdict? = null,
+        watched: Int? = null,
+        total: Int? = null,
+        incompleteLegs: Set<String> = emptySet(),
+        reason: String
+    ) {
+        com.kennyb1201.kbstream.data.reporting.CwHistoryDiagnostics.recordCard(
+            leg = leg,
+            cardId = cardId,
+            season = season,
+            episode = episode,
+            pairSource = "veto",
+            frontier = "vetoed:$reason",
+            watched = verdict?.watched ?: watched,
+            total = verdict?.total ?: total,
+            cwVerdict = verdict?.label ?: "vetoed:$reason",
+            incompleteLegs =
+                verdict?.incompleteLegs?.takeIf { it.isNotEmpty() } ?: incompleteLegs,
+            veto = reason
+        )
     }
 
     /** Memory-cached detail for synchronous snapshot seed validation only. */
@@ -10635,6 +10710,14 @@ Log.d(
         lastAiredWatched: Boolean = false
     ): AfterRowWalk {
 
+        // A4: the fallback walk skips the watched set, so it cannot re-offer a
+        // watched finale as the next episode.
+        val (mergedWatchedKeys, trackerWatchedEpisodes) =
+            watchedStateMutex.withLock {
+                watchedEpisodeKeysByShow[parentId].orEmpty() to
+                    trackerWatchedEpisodesByShow[parentId].orEmpty()
+            }
+
         var season = rowSeason
         // From the row's own season the floor is its episode; every later
         // season starts from its first episode.
@@ -10720,7 +10803,20 @@ Log.d(
             // walk stops there instead of inventing an order around the gap.
             val firstUnwatched =
                 episodes.firstOrNull { episode ->
-                    episode.episodeNumber > floorEpisode
+                    episode.episodeNumber > floorEpisode &&
+                        run {
+                            val pair = season to episode.episodeNumber
+                            if (pair in trackerWatchedEpisodes) {
+                                false
+                            } else {
+                                !mergedWatchedKeys.any { key ->
+                                    parseEpisodeKey(key)
+                                        ?.let { (_, watchedSeason, watchedEpisode) ->
+                                            watchedSeason to watchedEpisode
+                                        } == pair
+                                }
+                            }
+                        }
                 }
 
             // An episode right after the row with no known past air date ends
@@ -12211,6 +12307,8 @@ Log.d(
                 // and never inherits a timer from the profile being left.
                 lastSuppressionRevalidationAtMs = 0L
                 suppressionBingeCatHistory = null
+                cwCaughtUpLedger.clear()
+                cwCycleBingeCatHistory = null
             }
 
             resumeSuppressionTrackerMarks =
@@ -13015,6 +13113,25 @@ Log.d(
                 // already in memory. Unknown listing fails open and the fresh
                 // pass replaces the card with its own verdict.
                 val cards = snapshot.items.mapNotNull { card ->
+                    // A2/A5: a persisted Next Up card with nothing remaining is
+                    // the old Trakt hint fall-through; never repaint it.
+                    if (
+                        card.parentType != "movie" &&
+                        (isLocalAdvanceCard(card) || isTrackerSourcedCard(card)) &&
+                        card.season != null &&
+                        card.episodesRemaining == 0
+                    ) {
+                        recordCwCardVeto(
+                            leg = "snapshot",
+                            cardId = card.id,
+                            season = card.season,
+                            episode = card.episode,
+                            watched = card.episodesWatched,
+                            total = card.episodesTotal,
+                            reason = "episodes-remaining-zero"
+                        )
+                        return@mapNotNull null
+                    }
                     val frontier = cwPairFrontierOf(cachedCwFrontierDetail(card))
                     if (
                         !validateAndRecordCwCard(
@@ -13139,6 +13256,7 @@ Log.d(
                 completedRowsSnapshot = completedRowsSnapshot
             )
             _upNext.value = seeded
+            upNextTrackerProfileId = activeCwProfileId()
             noteCwPublished(seeded, source = source)
         } else if (
             source == "seed" && cwExitDeltaAllowed && !PlaybackPresence.isActive
@@ -13172,6 +13290,7 @@ Log.d(
                     completedRowsSnapshot = completedRowsSnapshot
                 )
                 _upNext.value = merged
+                upNextTrackerProfileId = activeCwProfileId()
                 noteCwPublished(merged, source = "exit-delta")
             }
         }
@@ -13204,6 +13323,8 @@ Log.d(
         // different cards, so neither can be inherited.
         cwProvisionalHolds = null
         cwHeldProvisionalAdvance.clear()
+        cwCaughtUpLedger.clear()
+        cwCycleBingeCatHistory = null
         com.kennyb1201.kbstream.data.reporting.CwHistoryDiagnostics.clearCards()
     }
 
@@ -13990,16 +14111,28 @@ Log.d(
                                 )
                             },
                             saveFeed = { feed, cards ->
-                                TrackerUpNextSeed.save(
-                                    getApplication(),
-                                    seedProfile,
-                                    feed,
-                                    cards
-                                )
+                                // A3: recheck the active profile and that the rail
+                                // contents still belong to the seed profile at
+                                // write time. A stale pass writes nothing.
+                                if (
+                                    activeCwProfileId() == passProfileId &&
+                                    upNextTrackerProfileId == passProfileId &&
+                                    isLatestUpNextRequest(requestVersion)
+                                ) {
+                                    TrackerUpNextSeed.save(
+                                        getApplication(),
+                                        seedProfile,
+                                        feed,
+                                        cards
+                                    )
+                                }
                             },
                             nowMs = {
                                 android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs
-                            }
+                            },
+                            passProfileId = passProfileId,
+                            currentPassProfileId = { activeCwProfileId() },
+                            isPassCurrent = { requestVersion == upNextRequestVersion }
                         )
 
                     // F3 (spec 2026-11-29): what this pass was handed and
@@ -14014,9 +14147,18 @@ Log.d(
                     // instead of after the walk. Their arrivals are held by the
                     // suppression gate until the sets are loaded.
                     trackerLegsStarted = true
-                    val trackerLegsJob =
+                    trackerLegsJob?.cancel()
+                    trackerLegsJob =
                         CoroutineScope(coroutineContext).launch {
-                            runTrackerUpNextLegs(arrivals)
+                            runTrackerUpNextLegs(arrivals, passProfileId, requestVersion)
+                            if (arrivals.rejectedArrivals() > 0) {
+                                CwComposeTrace.note(
+                                    cwBuildId,
+                                    android.os.SystemClock.elapsedRealtime() -
+                                        cwBuildStartedAtMs,
+                                    arrivals.rejectedArrivalsLine()
+                                )
+                            }
                         }
 
                     // F5 (spec 2026-11-26): the local slice starts as the seed
@@ -14691,7 +14833,10 @@ Log.d(
                 season = cardSeason,
                 episode = cardEpisode,
                 pairSource = pairSource,
-                frontier = cwPairFrontierOf(rowDetail)
+                frontier = cwPairFrontierOf(rowDetail),
+                watched = resolvedSeriesTarget?.episodesWatched,
+                total = resolvedSeriesTarget?.episodesTotal,
+                cwVerdict = "kept"
             )
         ) {
             return@row null
@@ -15204,6 +15349,7 @@ Log.d(
 
                                 when (
                                     val simklResult = loadSimklUpNextItems(
+                                        passProfileId = passProfileId,
                                         onPartial = { partial ->
                                             arrivals.arrivePartial(
                                                 TrackerFeed.SIMKL,
@@ -15252,7 +15398,7 @@ Log.d(
                             launch {
 
                                 val paused =
-                                    when (val answer = loadTraktUpNextItems()) {
+                                    when (val answer = loadTraktUpNextItems(passProfileId)) {
                                         is TraktPausedUpNextResult.Failed -> {
                                             Log.w(
                                                 "HOME_UPNEXT",
@@ -15284,6 +15430,7 @@ Log.d(
 
                                 when (
                                     val next = loadTraktNextEpisodeUpNextItems(
+                                        passProfileId = passProfileId,
                                         onPartial = { partial ->
                                             arrivals.arrivePartial(
                                                 TrackerFeed.TRAKT,
@@ -15332,6 +15479,7 @@ Log.d(
 
                                 when (
                                     val result = loadBingeCatUpNextItems(
+                                        passProfileId = passProfileId,
                                         onPartial = { partial ->
                                             arrivals.arrivePartial(
                                                 TrackerFeed.BINGECAT,
@@ -15375,6 +15523,7 @@ Log.d(
                             launch {
                                 val result =
                                     loadAnimeUpNextItems(
+                                        passProfileId = passProfileId,
                                         read = {
                                             AnimeTrackerLegs.readAniList(
                                                 AnimeAccountResolver.ensureAniListUsername(getApplication()),
@@ -15417,6 +15566,7 @@ Log.d(
                                 // a card. The filter now bounds the walk.
                                 val result =
                                     loadKitsuNextUpItems(
+                                        passProfileId,
                                         kitsuUsername,
                                         KitsuSliceRules.FAST_MAX_PAGES
                                     )
@@ -15458,6 +15608,7 @@ Log.d(
                                 ) {
                                     val completed =
                                         loadKitsuNextUpItems(
+                                            passProfileId,
                                             kitsuUsername,
                                             KitsuSliceRules.COMPLETE_MAX_PAGES
                                         )
@@ -15496,6 +15647,7 @@ Log.d(
                             launch {
                                 val result =
                                     loadAnimeUpNextItems(
+                                        passProfileId = passProfileId,
                                         read = {
                                             com.kennyb1201.kbstream.data.mal.MalLegs.readMyList(getApplication())
                                         },
@@ -15534,7 +15686,7 @@ Log.d(
                             launch {
 
                                 val paused =
-                                    when (val answer = loadMdbListUpNextItems()) {
+                                    when (val answer = loadMdbListUpNextItems(passProfileId)) {
                                         is MdbListPausedUpNextResult.Failed -> {
                                             Log.w(
                                                 "HOME_UPNEXT",
@@ -15562,6 +15714,7 @@ Log.d(
 
                                 when (
                                     val next = loadMdbListNextEpisodeUpNextItems(
+                                        passProfileId = passProfileId,
                                         onPartial = { partial ->
                                             arrivals.arrivePartial(
                                                 TrackerFeed.MDBLIST,
@@ -15835,151 +15988,191 @@ Log.d(
      * C1: all tracker legs, launched beside the local walk instead of after it.
      * Publish order is held by ContinueWatchingArrivals' suppression gate.
      */
-    private suspend fun runTrackerUpNextLegs(arrivals: ContinueWatchingArrivals) {
+    private suspend fun runTrackerUpNextLegs(
+        arrivals: ContinueWatchingArrivals,
+        passProfileId: String?,
+        requestVersion: Long
+    ) {
+        // A1/A4: every leg runs under the pass profile binding, and the two-part
+        // legs recheck that this pass is still current against that profile
+        // before starting their second half.
+        fun passStillCurrent(): Boolean =
+            requestVersion == upNextRequestVersion && activeCwProfileId() == passProfileId
+
         coroutineScope {
             launch {
-                when (val result = loadSimklUpNextItems(
-                    onPartial = { partial ->
-                        arrivals.arrivePartial(TrackerFeed.SIMKL, partial)
-                    }
-                )) {
-                    is SimklUpNextResult.Success ->
-                        arrivals.arrive(TrackerFeed.SIMKL, result.items)
-                    SimklUpNextResult.NotConfigured ->
-                        arrivals.arrive(TrackerFeed.SIMKL, emptyList())
-                    is SimklUpNextResult.Failed -> {
-                        Log.w("HOME_UPNEXT", "SIMKL failed; preserving existing Up Next data", result.error)
-                        arrivals.noteNotAnswered(TrackerFeed.SIMKL, result.error)
-                    }
-                }
-            }
-            launch {
-                val paused = when (val answer = loadTraktUpNextItems()) {
-                    is TraktPausedUpNextResult.Failed -> {
-                        Log.w("HOME_UPNEXT", "TRAKT paused next-up failed; preserving existing Up Next data", answer.error)
-                        arrivals.noteNotAnswered(TrackerFeed.TRAKT, answer.error)
-                        null
-                    }
-                    TraktPausedUpNextResult.NotConfigured -> emptyList()
-                    is TraktPausedUpNextResult.Success -> answer.items
-                }
-                if (paused == null) return@launch
-                when (val next = loadTraktNextEpisodeUpNextItems(
-                    onPartial = { partial ->
-                        arrivals.arrivePartial(TrackerFeed.TRAKT, paused + partial)
-                    }
-                )) {
-                    is TraktNextUpResult.Success ->
-                        arrivals.arrive(TrackerFeed.TRAKT, paused + next.items)
-                    TraktNextUpResult.NotConfigured ->
-                        arrivals.arrive(TrackerFeed.TRAKT, paused)
-                    is TraktNextUpResult.Failed -> {
-                        Log.w("HOME_UPNEXT", "TRAKT next-up failed; preserving existing Up Next data", next.error)
-                        arrivals.noteNotAnswered(TrackerFeed.TRAKT, next.error)
-                    }
-                }
-            }
-            launch {
-                when (val result = loadBingeCatUpNextItems(
-                    onPartial = { partial ->
-                        arrivals.arrivePartial(TrackerFeed.BINGECAT, partial)
-                    }
-                )) {
-                    is BingeCatNextUpResult.Success ->
-                        arrivals.arrive(TrackerFeed.BINGECAT, result.items)
-                    BingeCatNextUpResult.NotConfigured ->
-                        arrivals.arrive(TrackerFeed.BINGECAT, emptyList())
-                    is BingeCatNextUpResult.Failed -> {
-                        Log.w("HOME_UPNEXT", "BINGECAT next-up failed; preserving existing Up Next data", result.error)
-                        arrivals.noteNotAnswered(TrackerFeed.BINGECAT, result.error)
-                    }
-                }
-            }
-            launch {
-                val result = loadAnimeUpNextItems(
-                    read = {
-                        AnimeTrackerLegs.readAniList(
-                            AnimeAccountResolver.ensureAniListUsername(getApplication()),
-                            getApplication()
-                        )
-                    },
-                    idPrefix = "anilist:next:",
-                    resumeSource = ResumeSource.ANILIST,
-                    diagSource = "anilist"
-                )
-                when (result) {
-                    is AnimeNextUpResult.Success -> arrivals.arrive(TrackerFeed.ANILIST, result.items)
-                    AnimeNextUpResult.NotConfigured -> arrivals.arrive(TrackerFeed.ANILIST, emptyList())
-                    is AnimeNextUpResult.Failed -> {
-                        Log.w("HOME_UPNEXT", "ANILIST next-up failed; preserving existing Up Next data", result.error)
-                        arrivals.noteNotAnswered(TrackerFeed.ANILIST, result.error)
-                    }
-                }
-            }
-            launch {
-                val kitsuUsername = AnimeAccountResolver.ensureKitsuUsername(getApplication())
-                val result = loadKitsuNextUpItems(kitsuUsername, KitsuSliceRules.FAST_MAX_PAGES)
-                when (result) {
-                    is AnimeNextUpResult.Success -> arrivals.arrive(TrackerFeed.KITSU, result.items)
-                    AnimeNextUpResult.NotConfigured -> arrivals.arrive(TrackerFeed.KITSU, emptyList())
-                    is AnimeNextUpResult.Failed -> {
-                        Log.w("HOME_UPNEXT", "KITSU next-up failed; preserving existing Up Next data", result.error)
-                        arrivals.noteNotAnswered(TrackerFeed.KITSU, result.error)
-                    }
-                }
-                if (result is AnimeNextUpResult.Success && !result.complete &&
-                    AnimeTrackerLegs.claimKitsuCompletion(kitsuUsername, KitsuSlice.CURRENT)
-                ) {
-                    val completed = loadKitsuNextUpItems(kitsuUsername, KitsuSliceRules.COMPLETE_MAX_PAGES)
-                    when (completed) {
-                        is AnimeNextUpResult.Success -> arrivals.arrive(TrackerFeed.KITSU, completed.items)
-                        AnimeNextUpResult.NotConfigured -> Unit
-                        is AnimeNextUpResult.Failed -> {
-                            Log.w("HOME_UPNEXT", "KITSU next-up completion failed; preserving the fast-path cards", completed.error)
-                            arrivals.noteNotAnswered(TrackerFeed.KITSU, completed.error)
+                ProfileBinding.withProfile(passProfileId) {
+                    if (!passStillCurrent()) return@withProfile
+                    when (val result = loadSimklUpNextItems(
+                        passProfileId = passProfileId,
+                        onPartial = { partial ->
+                            arrivals.arrivePartial(TrackerFeed.SIMKL, partial, passProfileId)
+                        }
+                    )) {
+                        is SimklUpNextResult.Success ->
+                            arrivals.arrive(TrackerFeed.SIMKL, result.items, passProfileId)
+                        SimklUpNextResult.NotConfigured ->
+                            arrivals.arrive(TrackerFeed.SIMKL, emptyList(), passProfileId)
+                        is SimklUpNextResult.Failed -> {
+                            Log.w("HOME_UPNEXT", "SIMKL failed; preserving existing Up Next data", result.error)
+                            arrivals.noteNotAnswered(TrackerFeed.SIMKL, result.error)
                         }
                     }
                 }
             }
             launch {
-                val result = loadAnimeUpNextItems(
-                    read = { com.kennyb1201.kbstream.data.mal.MalLegs.readMyList(getApplication()) },
-                    idPrefix = "mal:next:",
-                    resumeSource = ResumeSource.MAL,
-                    diagSource = "mal"
-                )
-                when (result) {
-                    is AnimeNextUpResult.Success -> arrivals.arrive(TrackerFeed.MAL, result.items)
-                    AnimeNextUpResult.NotConfigured -> arrivals.arrive(TrackerFeed.MAL, emptyList())
-                    is AnimeNextUpResult.Failed -> {
-                        Log.w("HOME_UPNEXT", "MAL next-up failed; preserving existing Up Next data", result.error)
-                        arrivals.noteNotAnswered(TrackerFeed.MAL, result.error)
+                ProfileBinding.withProfile(passProfileId) {
+                    if (!passStillCurrent()) return@withProfile
+                    val paused = when (val answer = loadTraktUpNextItems(passProfileId)) {
+                        is TraktPausedUpNextResult.Failed -> {
+                            Log.w("HOME_UPNEXT", "TRAKT paused next-up failed; preserving existing Up Next data", answer.error)
+                            arrivals.noteNotAnswered(TrackerFeed.TRAKT, answer.error)
+                            null
+                        }
+                        TraktPausedUpNextResult.NotConfigured -> emptyList()
+                        is TraktPausedUpNextResult.Success -> answer.items
+                    }
+                    if (paused == null) return@withProfile
+                    if (!passStillCurrent()) return@withProfile
+                    when (val next = loadTraktNextEpisodeUpNextItems(
+                        passProfileId = passProfileId,
+                        onPartial = { partial ->
+                            arrivals.arrivePartial(TrackerFeed.TRAKT, paused + partial, passProfileId)
+                        }
+                    )) {
+                        is TraktNextUpResult.Success ->
+                            arrivals.arrive(TrackerFeed.TRAKT, paused + next.items, passProfileId)
+                        TraktNextUpResult.NotConfigured ->
+                            arrivals.arrive(TrackerFeed.TRAKT, paused, passProfileId)
+                        is TraktNextUpResult.Failed -> {
+                            Log.w("HOME_UPNEXT", "TRAKT next-up failed; preserving existing Up Next data", next.error)
+                            arrivals.noteNotAnswered(TrackerFeed.TRAKT, next.error)
+                        }
                     }
                 }
             }
             launch {
-                val paused = when (val answer = loadMdbListUpNextItems()) {
-                    is MdbListPausedUpNextResult.Failed -> {
-                        Log.w("HOME_UPNEXT", "MDBLIST paused next-up failed; preserving existing Up Next data", answer.error)
-                        arrivals.noteNotAnswered(TrackerFeed.MDBLIST, answer.error)
-                        null
+                ProfileBinding.withProfile(passProfileId) {
+                    if (!passStillCurrent()) return@withProfile
+                    when (val result = loadBingeCatUpNextItems(
+                        passProfileId = passProfileId,
+                        onPartial = { partial ->
+                            arrivals.arrivePartial(TrackerFeed.BINGECAT, partial, passProfileId)
+                        }
+                    )) {
+                        is BingeCatNextUpResult.Success ->
+                            arrivals.arrive(TrackerFeed.BINGECAT, result.items, passProfileId)
+                        BingeCatNextUpResult.NotConfigured ->
+                            arrivals.arrive(TrackerFeed.BINGECAT, emptyList(), passProfileId)
+                        is BingeCatNextUpResult.Failed -> {
+                            Log.w("HOME_UPNEXT", "BINGECAT next-up failed; preserving existing Up Next data", result.error)
+                            arrivals.noteNotAnswered(TrackerFeed.BINGECAT, result.error)
+                        }
                     }
-                    MdbListPausedUpNextResult.NotConfigured -> emptyList()
-                    is MdbListPausedUpNextResult.Success -> answer.items
                 }
-                if (paused == null) return@launch
-                when (val next = loadMdbListNextEpisodeUpNextItems(
-                    onPartial = { partial ->
-                        arrivals.arrivePartial(TrackerFeed.MDBLIST, paused + partial)
+            }
+            launch {
+                ProfileBinding.withProfile(passProfileId) {
+                    if (!passStillCurrent()) return@withProfile
+                    val result = loadAnimeUpNextItems(
+                        passProfileId = passProfileId,
+                        read = {
+                            AnimeTrackerLegs.readAniList(
+                                AnimeAccountResolver.ensureAniListUsername(getApplication()),
+                                getApplication()
+                            )
+                        },
+                        idPrefix = "anilist:next:",
+                        resumeSource = ResumeSource.ANILIST,
+                        diagSource = "anilist"
+                    )
+                    when (result) {
+                        is AnimeNextUpResult.Success -> arrivals.arrive(TrackerFeed.ANILIST, result.items, passProfileId)
+                        AnimeNextUpResult.NotConfigured -> arrivals.arrive(TrackerFeed.ANILIST, emptyList(), passProfileId)
+                        is AnimeNextUpResult.Failed -> {
+                            Log.w("HOME_UPNEXT", "ANILIST next-up failed; preserving existing Up Next data", result.error)
+                            arrivals.noteNotAnswered(TrackerFeed.ANILIST, result.error)
+                        }
                     }
-                )) {
-                    is MdbListNextUpResult.Success ->
-                        arrivals.arrive(TrackerFeed.MDBLIST, paused + next.items)
-                    MdbListNextUpResult.NotConfigured ->
-                        arrivals.arrive(TrackerFeed.MDBLIST, paused)
-                    is MdbListNextUpResult.Failed -> {
-                        Log.w("HOME_UPNEXT", "MDBLIST next-up failed; preserving existing Up Next data", next.error)
-                        arrivals.noteNotAnswered(TrackerFeed.MDBLIST, next.error)
+                }
+            }
+            launch {
+                ProfileBinding.withProfile(passProfileId) {
+                    if (!passStillCurrent()) return@withProfile
+                    val kitsuUsername = AnimeAccountResolver.ensureKitsuUsername(getApplication())
+                    val result = loadKitsuNextUpItems(passProfileId, kitsuUsername, KitsuSliceRules.FAST_MAX_PAGES)
+                    when (result) {
+                        is AnimeNextUpResult.Success -> arrivals.arrive(TrackerFeed.KITSU, result.items, passProfileId)
+                        AnimeNextUpResult.NotConfigured -> arrivals.arrive(TrackerFeed.KITSU, emptyList(), passProfileId)
+                        is AnimeNextUpResult.Failed -> {
+                            Log.w("HOME_UPNEXT", "KITSU next-up failed; preserving existing Up Next data", result.error)
+                            arrivals.noteNotAnswered(TrackerFeed.KITSU, result.error)
+                        }
+                    }
+                    if (result is AnimeNextUpResult.Success && !result.complete &&
+                        passStillCurrent() &&
+                        AnimeTrackerLegs.claimKitsuCompletion(kitsuUsername, KitsuSlice.CURRENT)
+                    ) {
+                        val completed = loadKitsuNextUpItems(passProfileId, kitsuUsername, KitsuSliceRules.COMPLETE_MAX_PAGES)
+                        when (completed) {
+                            is AnimeNextUpResult.Success -> arrivals.arrive(TrackerFeed.KITSU, completed.items, passProfileId)
+                            AnimeNextUpResult.NotConfigured -> Unit
+                            is AnimeNextUpResult.Failed -> {
+                                Log.w("HOME_UPNEXT", "KITSU next-up completion failed; preserving the fast-path cards", completed.error)
+                                arrivals.noteNotAnswered(TrackerFeed.KITSU, completed.error)
+                            }
+                        }
+                    }
+                }
+            }
+            launch {
+                ProfileBinding.withProfile(passProfileId) {
+                    if (!passStillCurrent()) return@withProfile
+                    val result = loadAnimeUpNextItems(
+                        passProfileId = passProfileId,
+                        read = { com.kennyb1201.kbstream.data.mal.MalLegs.readMyList(getApplication()) },
+                        idPrefix = "mal:next:",
+                        resumeSource = ResumeSource.MAL,
+                        diagSource = "mal"
+                    )
+                    when (result) {
+                        is AnimeNextUpResult.Success -> arrivals.arrive(TrackerFeed.MAL, result.items, passProfileId)
+                        AnimeNextUpResult.NotConfigured -> arrivals.arrive(TrackerFeed.MAL, emptyList(), passProfileId)
+                        is AnimeNextUpResult.Failed -> {
+                            Log.w("HOME_UPNEXT", "MAL next-up failed; preserving existing Up Next data", result.error)
+                            arrivals.noteNotAnswered(TrackerFeed.MAL, result.error)
+                        }
+                    }
+                }
+            }
+            launch {
+                ProfileBinding.withProfile(passProfileId) {
+                    if (!passStillCurrent()) return@withProfile
+                    val paused = when (val answer = loadMdbListUpNextItems(passProfileId)) {
+                        is MdbListPausedUpNextResult.Failed -> {
+                            Log.w("HOME_UPNEXT", "MDBLIST paused next-up failed; preserving existing Up Next data", answer.error)
+                            arrivals.noteNotAnswered(TrackerFeed.MDBLIST, answer.error)
+                            null
+                        }
+                        MdbListPausedUpNextResult.NotConfigured -> emptyList()
+                        is MdbListPausedUpNextResult.Success -> answer.items
+                    }
+                    if (paused == null) return@withProfile
+                    if (!passStillCurrent()) return@withProfile
+                    when (val next = loadMdbListNextEpisodeUpNextItems(
+                        passProfileId = passProfileId,
+                        onPartial = { partial ->
+                            arrivals.arrivePartial(TrackerFeed.MDBLIST, paused + partial, passProfileId)
+                        }
+                    )) {
+                        is MdbListNextUpResult.Success ->
+                            arrivals.arrive(TrackerFeed.MDBLIST, paused + next.items, passProfileId)
+                        MdbListNextUpResult.NotConfigured ->
+                            arrivals.arrive(TrackerFeed.MDBLIST, paused, passProfileId)
+                        is MdbListNextUpResult.Failed -> {
+                            Log.w("HOME_UPNEXT", "MDBLIST next-up failed; preserving existing Up Next data", next.error)
+                            arrivals.noteNotAnswered(TrackerFeed.MDBLIST, next.error)
+                        }
                     }
                 }
             }
@@ -15987,21 +16180,22 @@ Log.d(
     }
 
     private suspend fun loadSimklUpNextItems(
+        passProfileId: String?,
         onPartial: suspend (List<UpNextItem>) -> Unit = {}
     ):
-        SimklUpNextResult {
+        SimklUpNextResult = ProfileBinding.withProfile(passProfileId) {
 
         if (
             !simklRepository.isConfigured() ||
             !simklRepository.hasToken()
         ) {
 
-            return SimklUpNextResult.NotConfigured
+            return@withProfile SimklUpNextResult.NotConfigured
         }
 
-        return try {                val raw =
+        try {                val raw =
                 simklRepository
-                    .getContinueWatching()
+                    .getContinueWatching(throwWhenParkedWithoutAnswer = true)
 
             val items =
                 buildInRecencyBatches(
@@ -16063,14 +16257,16 @@ Log.d(
      * the leg's live read, and a failure used to come back as an empty list that
      * the fan-out arrived over the paused cards it was meant to preserve.
      */
-    private suspend fun loadMdbListUpNextItems(): MdbListPausedUpNextResult {
+    private suspend fun loadMdbListUpNextItems(
+        passProfileId: String?
+    ): MdbListPausedUpNextResult = ProfileBinding.withProfile(passProfileId) {
         val appContext = getApplication<Application>()
 
         if (!MdbListClient.isConfigured(appContext)) {
-            return MdbListPausedUpNextResult.NotConfigured
+            return@withProfile MdbListPausedUpNextResult.NotConfigured
         }
 
-        return try {
+        try {
             // Throw-through since spec 2026-11-29 (G6): the outer catch below
             // turns a failed fetch into Failed, which preserves the slot, rather
             // than into an empty paused half the fan-out arrives over the cards
@@ -16150,18 +16346,22 @@ Log.d(
      * endpoint.
      */
     private suspend fun loadMdbListNextEpisodeUpNextItems(
+        passProfileId: String?,
         onPartial: suspend (List<UpNextItem>) -> Unit = {}
-    ): MdbListNextUpResult {
+    ): MdbListNextUpResult = ProfileBinding.withProfile(passProfileId) {
         val appContext = getApplication<Application>()
 
         if (!MdbListClient.isConfigured(appContext)) {
-            return MdbListNextUpResult.NotConfigured
+            return@withProfile MdbListNextUpResult.NotConfigured
         }
 
-        return try {
+        try {
+            // A5: a parked/failed snapshot is a did-not-answer (Failed),
+            // never an empty success that wipes the MDBList slot.
             val snapshot =
-                runCatchingCancellable { MdbListClient.getWatchedSnapshot(appContext) }
+                runCatchingCancellable { MdbListClient.watchedSnapshotOrNull(appContext) }
                     .getOrThrow()
+                    ?: throw IllegalStateException("MDBList watched snapshot did not answer")
 
             // ONE index for the whole cycle. A per-show prefix scan of the flat
             // key set is fine once and pathological per poster (see
@@ -16195,6 +16395,31 @@ Log.d(
 
             val showKeys = byShow.keys.toList()
 
+            // A1: MDBList's episode evidence goes into the shared ledger under
+            // both strong id forms of each show.
+            val aliases = snapshot.showIdAliases
+            showKeys.forEach { showKey ->
+                val canonical =
+                    aliases[showKey]?.trim()?.takeIf { it.isNotBlank() } ?: showKey
+                val twinKeys = buildSet {
+                    cwStrongKey(showKey)?.let(::add)
+                    cwStrongKey(canonical)?.let(::add)
+                    aliases.forEach { (tmdbKey, imdbKey) ->
+                        if (tmdbKey == showKey || imdbKey == canonical) {
+                            cwStrongKey(tmdbKey)?.let(::add)
+                            cwStrongKey(imdbKey)?.let(::add)
+                        }
+                    }
+                }
+                cwCaughtUpLedger.record(
+                    CaughtUpEvidence(
+                        source = "mdblist-episodes",
+                        idKeys = twinKeys,
+                        watchedEpisodes = byShow.getValue(showKey)
+                    )
+                )
+            }
+
             val built =
                 buildInRecencyBatches(
                     items = showKeys,
@@ -16207,7 +16432,8 @@ Log.d(
                             watchedEpisodes = byShow.getValue(showKey),
                             idPrefix = "mdblist:next:",
                             resumeSource = ResumeSource.MDBLIST,
-                            diagSource = "mdblist"
+                            diagSource = "mdblist",
+                            bingeCatHistory = cwCycleBingeCatHistory
                         )
                     },
                     onPartial = onPartial
@@ -16633,9 +16859,11 @@ Log.d(
      * is Failed; a session that cannot be resolved into a card still drops on its
      * own.
      */
-    private suspend fun loadTraktUpNextItems(): TraktPausedUpNextResult {
+    private suspend fun loadTraktUpNextItems(
+        passProfileId: String?
+    ): TraktPausedUpNextResult = ProfileBinding.withProfile(passProfileId) {
         if (!traktRepository.isConfigured() || !traktRepository.hasToken()) {
-            return TraktPausedUpNextResult.NotConfigured
+            return@withProfile TraktPausedUpNextResult.NotConfigured
         }
 
         // The FETCH decides the arm (spec 2026-11-29, G6). It used to degrade to
@@ -16650,11 +16878,11 @@ Log.d(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                return TraktPausedUpNextResult.Failed(e)
+                return@withProfile TraktPausedUpNextResult.Failed(e)
             }
 
         // A configured account with nothing paused is an ANSWER, not a failure.
-        if (sessions.isEmpty()) return TraktPausedUpNextResult.Success(emptyList())
+        if (sessions.isEmpty()) return@withProfile TraktPausedUpNextResult.Success(emptyList())
 
         val semaphore = Semaphore(TRAKT_UP_NEXT_CONCURRENCY)
         val items =
@@ -16673,7 +16901,7 @@ Log.d(
                     .filterNotNull()
             }
 
-        return TraktPausedUpNextResult.Success(items)
+        TraktPausedUpNextResult.Success(items)
     }
 
     /**
@@ -16863,14 +17091,41 @@ Log.d(
      * other leg; resolution runs under the paused leg's concurrency bound.
      */
     private suspend fun loadTraktNextEpisodeUpNextItems(
+        passProfileId: String?,
         onPartial: suspend (List<UpNextItem>) -> Unit = {}
-    ): TraktNextUpResult {
+    ): TraktNextUpResult = ProfileBinding.withProfile(passProfileId) {
         if (!traktRepository.isConfigured() || !traktRepository.hasToken()) {
-            return TraktNextUpResult.NotConfigured
+            return@withProfile TraktNextUpResult.NotConfigured
         }
 
-        return try {
+        try {
             val snapshot = traktRepository.watchedSnapshot()
+
+            // A1/A2: Trakt's completed verdict and episode evidence enter the
+            // shared ledger, and completed rows are filtered out before the
+            // next-episode leg admits them.
+            snapshot.shows.forEach { row ->
+                val rowKeys = cwStrongKeys(row.idKeys)
+                if (row.episodes.isNotEmpty()) {
+                    cwCaughtUpLedger.record(
+                        CaughtUpEvidence(
+                            source = "trakt-episodes",
+                            idKeys = rowKeys,
+                            watchedEpisodes = row.episodes
+                        )
+                    )
+                }
+                if (row.completed) {
+                    cwCaughtUpLedger.record(
+                        CaughtUpEvidence(
+                            source = "trakt-completed",
+                            idKeys = rowKeys,
+                            watchedEpisodes = row.episodes,
+                            traktCompleted = true
+                        )
+                    )
+                }
+            }
 
             // Started shows with an id we can name: the "started" gate (a show
             // with no watched episode proves nothing) and the identity chain,
@@ -16878,7 +17133,7 @@ Log.d(
             val rows =
                 snapshot.shows
                     .asSequence()
-                    .filter { row -> row.episodes.isNotEmpty() }
+                    .filter { row -> row.episodes.isNotEmpty() && !row.completed }
                     .mapNotNull { row ->
                         traktNextEpisodeParentId(row)?.let { parentId ->
                             parentId to row
@@ -16899,6 +17154,7 @@ Log.d(
                             idPrefix = "trakt:next:",
                             resumeSource = ResumeSource.TRAKT,
                             diagSource = "trakt",
+                            bingeCatHistory = cwCycleBingeCatHistory,
                             trackerRecencyMs = row.lastWatchedAtMs
                         )
                     },
@@ -16966,10 +17222,12 @@ Log.d(
      * and never need a second pass.
      */
     private suspend fun loadKitsuNextUpItems(
+        passProfileId: String?,
         username: String?,
         maxPages: Int
     ): AnimeNextUpResult =
         loadAnimeUpNextItems(
+            passProfileId = passProfileId,
             read = {
                 AnimeTrackerLegs.readKitsu(
                     username,
@@ -16984,11 +17242,12 @@ Log.d(
         )
 
     private suspend fun loadAnimeUpNextItems(
+        passProfileId: String?,
         read: suspend () -> AnimeTrackerRead,
         idPrefix: String,
         resumeSource: ResumeSource,
         diagSource: String
-    ): AnimeNextUpResult {
+    ): AnimeNextUpResult = ProfileBinding.withProfile(passProfileId) {
         val answered =
             try {
                 read()
@@ -16996,10 +17255,10 @@ Log.d(
                 throw e
             } catch (e: Exception) {
                 Log.e("HOME_UPNEXT", "$diagSource next-up read failed: ${e.message}", e)
-                return AnimeNextUpResult.Failed(e)
+                return@withProfile AnimeNextUpResult.Failed(e)
             }
 
-        return when (answered) {
+        when (answered) {
             AnimeTrackerRead.NotConfigured -> AnimeNextUpResult.NotConfigured
 
             is AnimeTrackerRead.Unreadable -> {
@@ -17256,14 +17515,22 @@ Log.d(
      * show (see [preloadWatchedEpisodeStateForShow]).
      */
     private suspend fun loadBingeCatUpNextItems(
+        passProfileId: String?,
         onPartial: suspend (List<UpNextItem>) -> Unit = {}
-    ): BingeCatNextUpResult {
+    ): BingeCatNextUpResult = ProfileBinding.withProfile(passProfileId) {
         val repository = bingecatRepository
 
-        if (!repository.isReady()) return BingeCatNextUpResult.NotConfigured
+        if (!repository.isReady()) return@withProfile BingeCatNextUpResult.NotConfigured
 
         if (!BingeCatWriteRules.hasHistoryReadScope(repository.accountScope())) {
-            return BingeCatNextUpResult.NotConfigured
+            // A5: a configured BingeCat that refuses history:read is a Failed
+            // answer (preserve its slot), not NotConfigured (which arrives an
+            // empty list and replaces it).
+            cwCycleBingeCatHistory = BingeCatHistoryRead.Failed
+            suppressionBingeCatHistory = BingeCatHistoryRead.Failed
+            return@withProfile BingeCatNextUpResult.Failed(
+                IllegalStateException("BingeCat history:read scope refused")
+            )
         }
 
         var readFailure: Throwable? = null
@@ -17284,17 +17551,31 @@ Log.d(
             // (spec 2026-11-29, G5) must not reuse an older snapshot as if it
             // were today's: a failed BingeCat read is a no-answer.
             suppressionBingeCatHistory = BingeCatHistoryRead.Failed
+            cwCycleBingeCatHistory = BingeCatHistoryRead.Failed
             Log.e(
                 "HOME_UPNEXT",
                 "BINGECAT next-up load failed: ${error.message}",
                 error
             )
-            return BingeCatNextUpResult.Failed(error)
+            return@withProfile BingeCatNextUpResult.Failed(error)
         }
 
         // The leg just paid for this read; the suppression revalidation reuses it
         // rather than paging the feed again (spec 2026-11-29, G5).
-        suppressionBingeCatHistory = BingeCatHistoryRead.Read(snapshot)
+        val history = BingeCatHistoryRead.Read(snapshot)
+        suppressionBingeCatHistory = history
+        cwCycleBingeCatHistory = history
+        snapshot.shows.forEach { show ->
+            if (show.episodes.isNotEmpty()) {
+                cwCaughtUpLedger.record(
+                    CaughtUpEvidence(
+                        source = "bingecat-episodes",
+                        idKeys = cwStrongKeys(listOf(show.parentId)),
+                        watchedEpisodes = show.episodes
+                    )
+                )
+            }
+        }
 
         val items =
             buildInRecencyBatches(
@@ -17310,7 +17591,7 @@ Log.d(
                         idPrefix = "bingecat:next:",
                         resumeSource = ResumeSource.BINGECAT,
                         diagSource = "bingecat",
-                        bingeCatHistory = BingeCatHistoryRead.Read(snapshot),
+                        bingeCatHistory = history,
                         trackerRecencyMs = show.lastWatchedAtMs
                     )
                 },
@@ -17324,7 +17605,7 @@ Log.d(
                 "resolved=${items.size}"
         )
 
-        return BingeCatNextUpResult.Success(items)
+        BingeCatNextUpResult.Success(items)
     }
 
     /**
@@ -17423,13 +17704,46 @@ Log.d(
 
         val numericTmdbId = detail?.id ?: 0
 
+        // A1/A5: BingeCat's cycle snapshot is unioned into every builder, not
+        // only its own leg.
+        val effectiveBingeCatHistory = bingeCatHistory ?: cwCycleBingeCatHistory
+        val strongShowKeys = cwStrongKeys(parentId, numericTmdbId)
+        val lastAiredPair =
+            detail?.lastEpisodeToAir?.let { aired ->
+                val airedSeason = namedEpisodeNumber(aired.seasonNumber)
+                val airedEpisode = namedEpisodeNumber(aired.episodeNumber)
+                if (airedSeason != null && airedEpisode != null) {
+                    airedSeason to airedEpisode
+                } else {
+                    null
+                }
+            }
+
+        val preVerdict =
+            cwCaughtUpLedger.verdict(
+                identityKeys = strongShowKeys,
+                lastAired = lastAiredPair
+            )
+        if (preVerdict.caughtUp) {
+            recordCwCardVeto(
+                leg = diagSource,
+                cardId = "$idPrefix$parentId",
+                season = furthestWatched.first,
+                episode = furthestWatched.second,
+                verdict = preVerdict,
+                reason = "caught-up-${preVerdict.reason}"
+            )
+            return null
+        }
+
         // The tracker's plays go into the same per-show union the local and
         // Simkl legs resolve against - without this the walk would answer S1E1
         // for a show the viewer is part-way through.
         preloadWatchedEpisodeStateForShow(
             parentId = parentId,
             tmdbShowId = numericTmdbId,
-            bingeCatHistory = bingeCatHistory
+            bingeCatHistory = effectiveBingeCatHistory,
+            rowWatchedEpisodes = watchedEpisodes
         )
 
         val resolvedTarget =
@@ -17442,12 +17756,78 @@ Log.d(
                 declaredSeasons = declaredSeasonsOf(detail),
                 lastAiredSeason = detail?.lastEpisodeToAir?.seasonNumber,
                 lastAiredEpisode = detail?.lastEpisodeToAir?.episodeNumber
-            ) ?: return null
+            ) ?: run {
+                recordCwCardVeto(
+                    leg = diagSource,
+                    cardId = "$idPrefix$parentId",
+                    season = furthestWatched.first,
+                    episode = furthestWatched.second,
+                    incompleteLegs = cwCaughtUpLedger.incompleteLegs(strongShowKeys),
+                    reason = "resolver-null"
+                )
+                return null
+            }
 
-        // The walk answered, but with nothing left to watch: a show whose
-        // queued next episode runs ahead of TMDB's aired set keeps the pair it
-        // knows, and the totals are what say it is caught up (X1b).
-        if (resolvedTarget.isCaughtUpByTotals()) return null
+        val postVerdict =
+            cwCaughtUpLedger.verdict(
+                identityKeys = strongShowKeys,
+                target =
+                    resolvedTarget.season?.let { season ->
+                        resolvedTarget.episode?.let { episode -> season to episode }
+                    },
+                lastAired = lastAiredPair,
+                totalAired = resolvedTarget.episodesTotal,
+                watchedAired = resolvedTarget.episodesWatched
+            )
+
+        // A2/A3: no Next Up card may print the hint fall-through or a
+        // zero-remaining card, and an incomplete/unknown state is a drop, not
+        // a known pair.
+        if (
+            resolvedTarget.countsUnknown ||
+            resolvedTarget.episodesRemaining == 0 ||
+            postVerdict.caughtUp ||
+            postVerdict.unknown ||
+            resolvedTarget.isCaughtUpByTotals()
+        ) {
+            val reason = when {
+                resolvedTarget.countsUnknown -> "incomplete-state"
+                resolvedTarget.episodesRemaining == 0 -> "episodes-remaining-zero"
+                postVerdict.caughtUp -> "caught-up-${postVerdict.reason}"
+                postVerdict.unknown -> postVerdict.label
+                else -> "caught-up-totals"
+            }
+            recordCwCardVeto(
+                leg = diagSource,
+                cardId = "$idPrefix$parentId",
+                season = resolvedTarget.season,
+                episode = resolvedTarget.episode,
+                verdict = postVerdict,
+                watched = resolvedTarget.episodesWatched,
+                total = resolvedTarget.episodesTotal,
+                reason = reason
+            )
+            return null
+        }
+
+        // Batch A2/B1: the tracker-next leg obeys the same positive listing
+        // frontier as local/Simkl and records its cw-card line.
+        if (
+            !validateAndRecordCwCard(
+                leg = diagSource,
+                cardId = "$idPrefix$parentId",
+                season = resolvedTarget.season,
+                episode = resolvedTarget.episode,
+                pairSource = "resolver",
+                frontier = cwPairFrontierOf(detail),
+                watched = resolvedTarget.episodesWatched,
+                total = resolvedTarget.episodesTotal,
+                cwVerdict = postVerdict.label,
+                incompleteLegs = postVerdict.incompleteLegs
+            )
+        ) {
+            return null
+        }
 
         val badge =
             upNextArrivalBadge(
@@ -17824,12 +18204,70 @@ var episodesTotal: Int? = null
                 val numericTmdbId =
                     detail?.id ?: 0
 
+                val simklStrongKeys =
+                    cwStrongKeysForShow(item.imdbId, item.tmdbId)
+                if (
+                    item.watchedEpisodes != null ||
+                    item.totalEpisodes != null
+                ) {
+                    cwCaughtUpLedger.record(
+                        CaughtUpEvidence(
+                            source = "simkl-tally",
+                            idKeys = simklStrongKeys,
+                            watchedCount = item.watchedEpisodes,
+                            totalCount = item.totalEpisodes,
+                            notAiredCount = item.notAiredEpisodes
+                        )
+                    )
+                }
+                val simklLastAired =
+                    detail?.lastEpisodeToAir?.let { aired ->
+                        val airedSeason = namedEpisodeNumber(aired.seasonNumber)
+                        val airedEpisode = namedEpisodeNumber(aired.episodeNumber)
+                        if (airedSeason != null && airedEpisode != null) {
+                            airedSeason to airedEpisode
+                        } else {
+                            null
+                        }
+                    }
+                if (dropWhenCaughtUp) {
+                    val preVerdict =
+                        cwCaughtUpLedger.verdict(
+                            identityKeys = simklStrongKeys,
+                            lastAired = simklLastAired
+                        )
+                    if (preVerdict.caughtUp) {
+                        recordCwCardVeto(
+                            leg = "simkl",
+                            cardId = "simkl:${item.id}",
+                            season = item.season,
+                            episode = item.episode,
+                            verdict = preVerdict,
+                            reason = "caught-up-${preVerdict.reason}"
+                        )
+                        return null
+                    }
+                }
+
                 preloadWatchedEpisodeStateForShow(
                     parentId =
                         showLookupKey,
 
                     tmdbShowId =
-                        numericTmdbId
+                        numericTmdbId,
+
+                    bingeCatHistory = cwCycleBingeCatHistory,
+
+                    rowWatchedEpisodes =
+                        if (
+                            item.season != null &&
+                            item.episode != null &&
+                            namedEpisodeNumber(item.episode) != null
+                        ) {
+                            setOf(item.season to item.episode!!)
+                        } else {
+                            emptySet()
+                        }
                 )
 
                 val resolvedTarget =
@@ -17895,6 +18333,47 @@ var episodesTotal: Int? = null
                     // it the card advertised the episode just watched. Null
                     // totals keep the card: an unreadable state cannot prove a
                     // backlog is finished.
+                    if (dropWhenCaughtUp) {
+                        val postVerdict =
+                            cwCaughtUpLedger.verdict(
+                                identityKeys = simklStrongKeys,
+                                target =
+                                    resolvedTarget.season?.let { season ->
+                                        resolvedTarget.episode?.let { episode ->
+                                            season to episode
+                                        }
+                                    },
+                                lastAired = simklLastAired,
+                                totalAired = resolvedTarget.episodesTotal,
+                                watchedAired = resolvedTarget.episodesWatched
+                            )
+                        if (
+                            resolvedTarget.countsUnknown ||
+                            resolvedTarget.episodesRemaining == 0 ||
+                            postVerdict.caughtUp ||
+                            postVerdict.unknown
+                        ) {
+                            val reason = when {
+                                resolvedTarget.countsUnknown -> "incomplete-state"
+                                resolvedTarget.episodesRemaining == 0 ->
+                                    "episodes-remaining-zero"
+                                postVerdict.caughtUp ->
+                                    "caught-up-${postVerdict.reason}"
+                                else -> postVerdict.label
+                            }
+                            recordCwCardVeto(
+                                leg = "simkl",
+                                cardId = "simkl:${item.id}",
+                                season = resolvedTarget.season,
+                                episode = resolvedTarget.episode,
+                                verdict = postVerdict,
+                                watched = resolvedTarget.episodesWatched,
+                                total = resolvedTarget.episodesTotal,
+                                reason = reason
+                            )
+                            return null
+                        }
+                    }
                     if (dropWhenCaughtUp && resolvedTarget.isCaughtUpByTotals()) {
                         if (UP_NEXT_DIAGNOSTICS) {
                             Log.d(
@@ -18050,7 +18529,10 @@ episodesTotal =
                 season = resolvedSeason,
                 episode = resolvedEpisode,
                 pairSource = simklPairSource,
-                frontier = cwPairFrontierOf(upcomingDetail)
+                frontier = cwPairFrontierOf(upcomingDetail),
+                watched = episodesWatched,
+                total = episodesTotal,
+                cwVerdict = if (dropWhenCaughtUp) "kept" else "upcoming"
             )
         ) {
             return null
@@ -18338,6 +18820,9 @@ episodesTotal =
         // caller - so a profile that merely HAS BingeCat connected is never
         // marked incomplete by a read nobody made.
         bingeCatHistory: BingeCatHistoryRead? = null,
+        // A5: the tracker row's own episodes go into the union, not only a
+        // re-derivation from id forms.
+        rowWatchedEpisodes: Set<Pair<Int, Int>> = emptySet(),
         // F5g (spec 2026-11-27): read the tracker sources from what is already
         // in memory, and treat a cold cache as NO ANSWER instead of loading it.
         // On a cold TV the ordinary reads fall through to a full Simkl library
@@ -18436,6 +18921,7 @@ episodesTotal =
             // treats a show with a pending cold leg as not loaded, and a leg
             // that answers on the next pass simply stops being in this set.
             val coldTrackerLegs = mutableSetOf<String>()
+            val failedTrackerLegs = mutableSetOf<String>()
 
             val localCompletedEntries =
                 try {
@@ -18475,7 +18961,7 @@ episodesTotal =
                                     Triple(read, false, null)
                                 }
                             } catch (_: Exception) {
-                                Triple(emptySet<Pair<Int, Int>>(), true, null)
+                                Triple(emptySet<Pair<Int, Int>>(), true, "simkl")
                             }
                         } else {
                             Triple(emptySet<Pair<Int, Int>>(), false, null)
@@ -18501,7 +18987,7 @@ episodesTotal =
                                     Triple(read, false, null)
                                 }
                             } catch (_: Exception) {
-                                Triple(emptySet<Pair<Int, Int>>(), true, null)
+                                Triple(emptySet<Pair<Int, Int>>(), true, "mdblist")
                             }
                         } else {
                             Triple(emptySet<Pair<Int, Int>>(), false, null)
@@ -18525,7 +19011,7 @@ episodesTotal =
                                     Triple(read, false, null)
                                 }
                             } catch (_: Exception) {
-                                Triple(emptySet<Pair<Int, Int>>(), true, null)
+                                Triple(emptySet<Pair<Int, Int>>(), true, "trakt")
                             }
                         } else {
                             Triple(emptySet<Pair<Int, Int>>(), false, null)
@@ -18535,6 +19021,9 @@ episodesTotal =
                     val m = mdb.await()
                     val t = trakt.await()
                     trackerReadFailed = s.second || m.second || t.second
+                    if (s.second) s.third?.let { failedTrackerLegs += it }
+                    if (m.second) m.third?.let { failedTrackerLegs += it }
+                    if (t.second) t.third?.let { failedTrackerLegs += it }
                     if (cacheOnlyTrackers) {
                         s.third?.let { coldTrackerLegs += it }
                         m.third?.let { coldTrackerLegs += it }
@@ -18552,14 +19041,19 @@ episodesTotal =
              * show. A read that did not answer is NO EVIDENCE, marked exactly
              * like a failed Simkl/MDBList/Trakt read.
              */
+            // A5: every preload reads the same cycle snapshot, passed by its
+            // own leg or shared from BingeCat's leg.
+            val effectiveBingeCatHistory =
+                bingeCatHistory ?: cwCycleBingeCatHistory
             val bingeCatCompletedEpisodes =
-                when (bingeCatHistory) {
+                when (effectiveBingeCatHistory) {
 
                     is BingeCatHistoryRead.Read ->
-                        bingeCatHistory.snapshot.watchedEpisodesFor(showParentIds)
+                        effectiveBingeCatHistory.snapshot.watchedEpisodesFor(showParentIds)
 
                     BingeCatHistoryRead.Failed -> {
                         trackerReadFailed = true
+                        failedTrackerLegs += "bingecat"
                         emptySet()
                     }
 
@@ -18574,7 +19068,8 @@ episodesTotal =
                 simklCompletedEpisodes +
                     mdbListCompletedEpisodes +
                     traktCompletedEpisodes +
-                    bingeCatCompletedEpisodes
+                    bingeCatCompletedEpisodes +
+                    rowWatchedEpisodes
 
             val mergedWatchedKeys =
                 WatchedEpisodeState
@@ -18633,6 +19128,61 @@ episodesTotal =
                 } else {
                     mergedWatchedKeys
                 }
+
+            // A1/A3: record this show's evidence under strong twin keys so every
+            // leg reads the same verdict and incomplete legs are named.
+            val strongShowKeys =
+                cwStrongKeys(
+                    showParentIds + listOfNotNull(
+                        tmdbShowId.takeIf { it > 0 }?.let { "tmdb:$it" }
+                    )
+                )
+            val localEpisodes =
+                localCompletedEntries.mapNotNull { entry ->
+                    val season = namedEpisodeNumber(entry.season)
+                    val episode = namedEpisodeNumber(entry.episode)
+                    if (season != null && episode != null) season to episode else null
+                }.toSet()
+            fun recordEpisodeEvidence(
+                source: String,
+                episodes: Set<Pair<Int, Int>>
+            ) {
+                if (episodes.isNotEmpty()) {
+                    cwCaughtUpLedger.record(
+                        CaughtUpEvidence(
+                            source = source,
+                            idKeys = strongShowKeys,
+                            watchedEpisodes = episodes
+                        )
+                    )
+                }
+            }
+            recordEpisodeEvidence("local-episodes", localEpisodes)
+            if (!explicitlyUnmarked) {
+                recordEpisodeEvidence("row-episodes", rowWatchedEpisodes)
+                recordEpisodeEvidence("simkl-episodes", simklCompletedEpisodes)
+                recordEpisodeEvidence("mdblist-episodes", mdbListCompletedEpisodes)
+                recordEpisodeEvidence("trakt-episodes", traktCompletedEpisodes)
+                recordEpisodeEvidence("bingecat-episodes", bingeCatCompletedEpisodes)
+            }
+            val preloadIncompleteLegs = buildSet {
+                addAll(failedTrackerLegs)
+                addAll(coldTrackerLegs)
+                if (localReadFailed) add("local")
+                if (trackerReadFailed && isEmpty()) add("tracker")
+                if (imdbTwinUnknown) add("twin")
+            }
+            if (preloadIncompleteLegs.isEmpty()) {
+                cwCaughtUpLedger.removeSource(strongShowKeys, "incomplete")
+            } else {
+                cwCaughtUpLedger.record(
+                    CaughtUpEvidence(
+                        source = "incomplete",
+                        idKeys = strongShowKeys,
+                        incompleteLegs = preloadIncompleteLegs
+                    )
+                )
+            }
 
             // F5g, rewritten by F2 (spec 2026-12-01, CW counts): a cold tracker
             // leg is not a watched state, but the LOCAL rows just read are real
@@ -20151,30 +20701,44 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
         return null
     }
 
-    if (nearPositionOnly) {
-        // F5f: the near window held no unwatched aired episode, and this call
-        // has no totals to prove the show finished - so it cannot say "there is
-        // something here" either. Null is the caught-up answer the counted walk
-        // gives a finished show, and the deferred totals pass publishes its
-        // counts if the full walk disagrees. A window with a hole in it is not
-        // evidence, so a failed season keeps the known pair below.
-        if (!seasonWalkFailed) return null
-        // C3: hold-don't-drop - the walk had a hole, so the show stays.
-        PerfTrace.recordCount("home.cwShowHeld", 1)
-    } else if (
-        !seasonReadFailed &&
-        hasNothingLeftToWatch(
-            simklSeason = simklSeason,
-            simklEpisode = simklEpisode,
-            watchedAiredEpisodes = watchedAiredEpisodes,
-            totalAiredEpisodes = totalAiredEpisodes
+    // A1: the shared caught-up verdict is consumed here too. A Simkl tally,
+    // Trakt completed flag, finale evidence or all-aired history is caught up
+    // even when the hint pair differs or the walk had a gap.
+    val resolverKeys = cwStrongKeys(parentId, tmdbId)
+    val lastAiredPair =
+        lastAiredSeason?.let { season ->
+            lastAiredEpisode?.let { episode -> season to episode }
+        }
+    val counted = countingFromWalk && !seasonReadFailed
+    val sharedVerdict =
+        cwCaughtUpLedger.verdict(
+            identityKeys = resolverKeys,
+            lastAired = lastAiredPair,
+            totalAired = totalAiredEpisodes.takeIf { counted },
+            watchedAired = watchedAiredEpisodes.takeIf { counted },
+            nextEpisodeIsUnaired = hintEpisodeNotAired
         )
-    ) {
-        // F5 (2026-12-13): this is the gate that answers "caught up" for a show
-        // with no card, and it wrote nothing at all - the 887 paste could not
-        // name it or rule it out. One line, the same shape every other skip
-        // line has, so the next paste says whether the walk or a later gate is
-        // holding the show.
+    if (sharedVerdict.caughtUp) {
+        CwLoadTrace.noteSkip(
+            "show=$parentId watched=$watchedAiredEpisodes " +
+                "aired=$totalAiredEpisodes " +
+                "reason=caught-up-shared-${sharedVerdict.source}"
+        )
+        return null
+    }
+
+    if (nearPositionOnly) {
+        // F5f: the near window held no unwatched aired episode. A hole is not
+        // evidence either - fail closed (null) instead of returning the known
+        // pair, which used to print the last watched episode as Next Up.
+        if (!seasonWalkFailed) return null
+        PerfTrace.recordCount("home.cwShowHeld", 1)
+        return null
+    }
+
+    if (!seasonReadFailed && !seasonWalkFailed) {
+        // The counted walk found nothing unwatched at/after the hint. This is
+        // the caught-up answer regardless of whether the hint was supplied.
         CwLoadTrace.noteSkip(
             "show=$parentId watched=$watchedAiredEpisodes " +
                 "aired=$totalAiredEpisodes reason=caught-up-walk"
@@ -20182,28 +20746,13 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
         return null
     }
 
-    // Nothing was resolved to continue AT, so the pair comes from what is
-    // actually known - the tracker's own episode or the furthest one watched
-    // - and stays null when nothing is. This is the fall-through that made a
-    // show whose season walk came back empty read "season 1 episode 1": the
-    // invented floor was returned as if it were a finding.
-    return ResolvedHomeSeriesTarget(
-
-        season =
-            knownSeason,
-
-        episode =
-            knownEpisode,
-
-        episodesWatched =
-            episodesWatched,
-
-        episodesTotal =
-            episodesTotal,
-
-        episodesRemaining =
-            if (countingFromWalk) 0 else null
+    // A2/A3: never fall through to the hint/furthest pair. An incomplete walk
+    // is no card (the builder/drop path holds seeds, never a known-pair ghost).
+    CwLoadTrace.noteSkip(
+        "show=$parentId watched=$watchedAiredEpisodes " +
+            "aired=$totalAiredEpisodes reason=incomplete-walk"
     )
+    return null
 }
 
 

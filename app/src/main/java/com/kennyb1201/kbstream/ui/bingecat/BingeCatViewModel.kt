@@ -10,7 +10,9 @@ import com.kennyb1201.kbstream.data.bingecat.BingeCatDeviceCode
 import com.kennyb1201.kbstream.data.bingecat.BingeCatDeviceFlowRules
 import com.kennyb1201.kbstream.data.bingecat.BingeCatProfile
 import com.kennyb1201.kbstream.data.bingecat.BingeCatRepository
+import com.kennyb1201.kbstream.data.sync.ProfileBinding
 import com.kennyb1201.kbstream.data.sync.ProfileManager
+import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -244,10 +246,15 @@ class BingeCatViewModel @Inject constructor(
         }
     }
 
+    /** B1: profile active when the current device-code flow started. */
+    private var deviceFlowProfileId: String? = null
+
     /** Asks for a code and starts polling it. */
     fun requestCode() {
         if (_uiState.value.isRequestingCode || _uiState.value.isPolling) return
         codeJob?.cancel()
+        val flowProfileId = ProfileStorage.activeProfileId(appContext)
+        deviceFlowProfileId = flowProfileId
         _uiState.value = _uiState.value.copy(
             isRequestingCode = true,
             errorMessage = null,
@@ -264,7 +271,7 @@ class BingeCatViewModel @Inject constructor(
                             verificationUrl = code.verificationUrl,
                             secondsLeft = code.expiresInSeconds
                         )
-                        startPolling(code)
+                        startPolling(code, flowProfileId)
                     }
 
                     is BingeCatCodeResult.Failed -> {
@@ -303,7 +310,10 @@ class BingeCatViewModel @Inject constructor(
         )
     }
 
-    private fun startPolling(code: BingeCatDeviceCode) {
+    private fun startPolling(
+        code: BingeCatDeviceCode,
+        profileId: String? = deviceFlowProfileId
+    ) {
         pollJob?.cancel()
         val startedAt = SystemClock.elapsedRealtime()
         pollJob = viewModelScope.launch {
@@ -320,7 +330,8 @@ class BingeCatViewModel @Inject constructor(
                     deviceCode = code.deviceCode,
                     elapsedSeconds = elapsed,
                     expiresInSeconds = code.expiresInSeconds,
-                    intervalSeconds = interval
+                    intervalSeconds = interval,
+                    profileId = profileId
                 )
                 when (result.state) {
                     BingeCatDeviceFlowRules.Poll.APPROVED -> {
@@ -337,7 +348,9 @@ class BingeCatViewModel @Inject constructor(
                         // straight back to being a tracker. Only a profile
                         // with no mapping needs the picker.
                         val stillMapped = if (result.saveError == null) {
-                            repository.mappedProfileId()
+                            ProfileBinding.runWithProfile(profileId) {
+                                repository.mappedProfileId()
+                            }
                         } else {
                             null
                         }
@@ -353,10 +366,14 @@ class BingeCatViewModel @Inject constructor(
                             // state, and only a KEPT one is: a save that failed
                             // leaves the prompt exactly where it was.
                             needsReconnect =
-                                result.saveError != null && repository.needsReconnect(),
+                                result.saveError != null && ProfileBinding.runWithProfile(profileId) {
+                                    repository.needsReconnect()
+                                },
                             mappedProfileId = stillMapped,
                             mappedProfileName = if (stillMapped != null) {
-                                repository.mappedProfileName()
+                                ProfileBinding.runWithProfile(profileId) {
+                                    repository.mappedProfileName()
+                                }
                             } else {
                                 null
                             },

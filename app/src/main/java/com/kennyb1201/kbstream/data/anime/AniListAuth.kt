@@ -3,6 +3,9 @@ package com.kennyb1201.kbstream.data.anime
 import android.content.Context
 import android.util.Log
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
+import com.kennyb1201.kbstream.data.sync.OAuthFlowPin
+import com.kennyb1201.kbstream.data.sync.ProfileBinding
+import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -97,9 +100,19 @@ internal object AniListAuth {
     fun beginConnect(context: Context): String? {
         if (!AniListConfig.canConnect) return null
         val state = AniListConnectRules.state()
-        AniListTokenStore(context).savePendingState(state)
+        val profileId = ProfileStorage.activeProfileId(context)
+        OAuthFlowPin.save(context, FLOW_KEY, profileId)
+        ProfileBinding.runWithProfile(profileId) {
+            AniListTokenStore(context).savePendingState(state)
+        }
         return AniListConfig.authorizeUrl(state)
     }
+
+    private const val FLOW_KEY = "anilist"
+
+    private fun flowProfileId(context: Context): String? =
+        OAuthFlowPin.read(context, FLOW_KEY)?.profileId
+            ?: ProfileStorage.activeProfileId(context)
 
     /**
      * Finishes a connect from the redirect this app received.
@@ -111,19 +124,23 @@ internal object AniListAuth {
     suspend fun completeConnect(context: Context, rawRedirect: String?): ConnectResult {
         if (!AniListConfig.canConnect) return ConnectResult.Failed(NOT_CONFIGURED_MESSAGE)
 
-        val store = AniListTokenStore(context)
-        return when (val outcome = AniListConnectRules.redirectOutcome(rawRedirect, store.pendingState())) {
-            is AniListRedirect.Code -> finishConnect(context, outcome.code)
-            is AniListRedirect.Refused -> {
-                // The viewer said no (or the app registration is wrong): no code
-                // is coming, so the pending flow is over.
-                store.clearPendingState()
-                ConnectResult.Failed("AniList authorization was refused (${outcome.error}).")
+        val profileId = flowProfileId(context)
+        return ProfileBinding.withProfile(profileId) {
+            val store = AniListTokenStore(context)
+            when (val outcome = AniListConnectRules.redirectOutcome(rawRedirect, store.pendingState())) {
+                is AniListRedirect.Code -> finishConnect(context, outcome.code)
+                is AniListRedirect.Refused -> {
+                    // The viewer said no (or the app registration is wrong): no code
+                    // is coming, so the pending flow is over.
+                    store.clearPendingState()
+                    OAuthFlowPin.clear(context, FLOW_KEY)
+                    ConnectResult.Failed("AniList authorization was refused (${outcome.error}).")
+                }
+                is AniListRedirect.Ignored -> ConnectResult.Failed(
+                    "AniList sent back a link this app cannot use (${outcome.reason}). " +
+                        "Open the link again and approve KBStream."
+                )
             }
-            is AniListRedirect.Ignored -> ConnectResult.Failed(
-                "AniList sent back a link this app cannot use (${outcome.reason}). " +
-                    "Open the link again and approve KBStream."
-            )
         }
     }
 
@@ -137,13 +154,16 @@ internal object AniListAuth {
      */
     suspend fun connect(context: Context, pasted: String): ConnectResult {
         if (!AniListConfig.canConnect) return ConnectResult.Failed(NOT_CONFIGURED_MESSAGE)
-        return when (val value = AniListConnectRules.pastedValue(pasted)) {
-            is AniListPastedValue.Code -> finishConnect(context, value.code)
-            is AniListPastedValue.Redirect -> completeConnect(context, value.url)
-            AniListPastedValue.Token ->
-                ConnectResult.Failed(AniListConnectRules.TOKEN_PASTED_MESSAGE)
-            AniListPastedValue.Missing ->
-                ConnectResult.Failed(AniListConnectRules.MISSING_CODE_MESSAGE)
+        val profileId = flowProfileId(context)
+        return ProfileBinding.withProfile(profileId) {
+            when (val value = AniListConnectRules.pastedValue(pasted)) {
+                is AniListPastedValue.Code -> finishConnect(context, value.code)
+                is AniListPastedValue.Redirect -> completeConnect(context, value.url)
+                AniListPastedValue.Token ->
+                    ConnectResult.Failed(AniListConnectRules.TOKEN_PASTED_MESSAGE)
+                AniListPastedValue.Missing ->
+                    ConnectResult.Failed(AniListConnectRules.MISSING_CODE_MESSAGE)
+            }
         }
     }
 
@@ -189,6 +209,7 @@ internal object AniListAuth {
             )
         )
         store.clearPendingState()
+        OAuthFlowPin.clear(context, FLOW_KEY)
         AnimeAccountResolver.saveAniListOnConnect(
             context,
             viewer.optString("name").takeIf { it.isNotBlank() }

@@ -1066,9 +1066,11 @@ class CwLocalIncrementalPublishContractTest {
             viewModel.contains("!seasonWalkFailed && !nearPositionOnly")
         )
         assertTrue(
-            "the remaining count is left to the deferred pass",
+            "the remaining count is left to the deferred pass, and A2 removed " +
+                "the zero-remaining known-pair fall-through",
             viewModel.contains("if (!countingFromWalk) {") &&
-                viewModel.contains("if (countingFromWalk) 0 else null")
+                !viewModel.contains("if (countingFromWalk) 0 else null") &&
+                viewModel.contains("reason=incomplete-walk")
         )
     }
 

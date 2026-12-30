@@ -96,12 +96,13 @@ class AdvancePastCompletedTest {
             builder.contains(") || targetBehindCompleted")
         )
         assertTrue(
-            "the fallback walk must start past the whole show's furthest completion: $builder",
-            builder.contains("advanceFloorPair(")
+            "A4: an omitted target is recorded and dropped, never rerouted: $builder",
+            builder.contains("recordCwCardVeto(") &&
+                builder.contains("reason = if (evidenceIncomplete) \"evidence-incomplete\" else \"omitted\"")
         )
-        assertTrue(
-            "the row's own pair is the fallback when it is the later one: $builder",
-            builder.contains("rowSeason = floorPair.first,")
+        assertFalse(
+            "A4: the fallback reroute is gone from the builder: $builder",
+            builder.contains("fallbackEpisodeFloor(")
         )
     }
 

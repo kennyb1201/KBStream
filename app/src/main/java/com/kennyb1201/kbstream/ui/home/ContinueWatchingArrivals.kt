@@ -93,7 +93,13 @@ internal class ContinueWatchingArrivals(
     private val coalesceMs: Long = CW_FEED_COALESCE_MS,
     /** C1: holds tracker publishes until local suppression sets are loaded. */
     private val awaitSuppressionReady: suspend () -> Unit = {},
-    private val nowMs: () -> Long = { System.currentTimeMillis() }
+    private val nowMs: () -> Long = { System.currentTimeMillis() },
+    /** The profile this pass was resolved for. */
+    private val passProfileId: String? = null,
+    /** Active pass profile at arrival time; a switched value rejects late legs. */
+    private val currentPassProfileId: () -> String? = { passProfileId },
+    /** True while this pass is still the newest request for its profile. */
+    private val isPassCurrent: () -> Boolean = { true }
 ) {
 
     /**
@@ -202,6 +208,42 @@ internal class ContinueWatchingArrivals(
     /** What the last publish drew, for every arrival line's `changed=` counts. */
     private var lastPublished: List<UpNextItem> = emptyList()
 
+    /** A2 diagnostics: arrivals rejected because their leg or pass profile did not match. */
+    private var rejectedArrivalCount: Int = 0
+
+    private val rejectedByFeed = LinkedHashMap<TrackerFeed, Int>()
+
+    fun rejectedArrivals(): Int = rejectedArrivalCount
+
+    fun rejectedArrivalsLine(): String =
+        "cwArrivalsRejected count=$rejectedArrivalCount " +
+            "legs=" + rejectedByFeed.entries.joinToString(",") { (feed, count) ->
+                "${feed.name}:$count"
+            } + " pass=${passProfileId ?: "legacy"} active=${currentPassProfileId() ?: "legacy"}"
+
+    private fun rejectionReason(legProfileId: String?): String? {
+        if (legProfileId != passProfileId) return "leg-profile-mismatch"
+        if (!isPassCurrent()) return "stale-pass"
+        if (currentPassProfileId() != passProfileId) return "pass-profile-inactive"
+        return null
+    }
+
+    private fun recordRejected(
+        feed: TrackerFeed,
+        legProfileId: String?,
+        reason: String
+    ) {
+        rejectedArrivalCount += 1
+        rejectedByFeed[feed] = (rejectedByFeed[feed] ?: 0) + 1
+        trace(
+            "cwFeedRejected feed=${feed.name} " +
+                "leg=${legProfileId ?: "legacy"} " +
+                "pass=${passProfileId ?: "legacy"} " +
+                "active=${currentPassProfileId() ?: "legacy"} " +
+                "reason=$reason rejected=$rejectedArrivalCount"
+        )
+    }
+
     /** Publishes the local cards plus whatever trackers already answered. */
     suspend fun publishLocal() {
         arrivals.withLock { publishNow("local") }
@@ -298,9 +340,18 @@ internal class ContinueWatchingArrivals(
      */
     suspend fun arrivePartial(
         feed: TrackerFeed,
-        items: List<UpNextItem>
+        items: List<UpNextItem>,
+        legProfileId: String? = passProfileId
     ) {
+        rejectionReason(legProfileId)?.let { reason ->
+            recordRejected(feed, legProfileId, reason)
+            return
+        }
         arrivals.withLock {
+            rejectionReason(legProfileId)?.let { reason ->
+                recordRejected(feed, legProfileId, reason)
+                return
+            }
             val previous = feeds[feed].orEmpty()
             val freshById = LinkedHashMap<String, UpNextItem>(items.size)
             items.forEach { card -> freshById[card.id] = card }
@@ -322,7 +373,13 @@ internal class ContinueWatchingArrivals(
         // C1: a tracker card never paints before the local suppression
         // state that could hide it has been loaded.
         awaitSuppressionReady()
-        arrivals.withLock { publishNow("feed:${feed.name}") }
+        arrivals.withLock {
+            rejectionReason(legProfileId)?.let { reason ->
+                recordRejected(feed, legProfileId, reason)
+                return
+            }
+            publishNow("feed:${feed.name}")
+        }
     }
 
     /**
@@ -333,17 +390,35 @@ internal class ContinueWatchingArrivals(
      */
     suspend fun arrive(
         feed: TrackerFeed,
-        items: List<UpNextItem>
+        items: List<UpNextItem>,
+        legProfileId: String? = passProfileId
     ) {
+        // A2: a leg built for another profile (or a pass superseded by a
+        // profile switch) must never merge, paint or seed. Count it and name
+        // the leg and both profiles in the paste.
+        rejectionReason(legProfileId)?.let { reason ->
+            recordRejected(feed, legProfileId, reason)
+            return
+        }
         // The slot is taken immediately; only the publish waits (spec
         // 2026-12-11, F3). Two or three feeds answering in the same frame then
         // publish once, with the combined contents - an arrival is never
         // dropped, only folded into the publish that carries it.
         val seq = arrivalSeq.incrementAndGet()
-        arrivals.withLock { feeds[feed] = items }
+        arrivals.withLock {
+            rejectionReason(legProfileId)?.let { reason ->
+                recordRejected(feed, legProfileId, reason)
+                return
+            }
+            feeds[feed] = items
+        }
         awaitSuppressionReady()
         if (coalesceMs > 0L) kotlinx.coroutines.delay(coalesceMs)
         arrivals.withLock {
+            rejectionReason(legProfileId)?.let { reason ->
+                recordRejected(feed, legProfileId, reason)
+                return
+            }
             // A newer arrival inside the window owns the publish that follows.
             // Not an early return: the seed write below must happen for EVERY
             // answer, including one whose publish a sibling arrival folded in.
@@ -360,6 +435,12 @@ internal class ContinueWatchingArrivals(
                     change = CwCardFingerprint.change(previous, result)
                 )
             )
+        }
+        // A3: a switch during the coalesce window writes nothing. Verify again
+        // right before the seed write, after the publish.
+        rejectionReason(legProfileId)?.let { reason ->
+            recordRejected(feed, legProfileId, reason)
+            return
         }
         // After the publish, never before it: the paint does not wait for a
         // disk write, and a failed write only costs the next cold start its

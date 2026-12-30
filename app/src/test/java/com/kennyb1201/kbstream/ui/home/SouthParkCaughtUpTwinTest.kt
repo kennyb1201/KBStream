@@ -301,13 +301,12 @@ class SouthParkCaughtUpTwinTest {
     }
 
     @Test
-    fun `the fallback is called with the floored pair`() {
+    fun `the builder no longer reroutes an omitted target through the floor`() {
         val viewModel = source("com/kennyb1201/kbstream/ui/home/HomeViewModel.kt")
-        assertTrue(viewModel.contains("fallbackEpisodeFloor("))
+        assertFalse(viewModel.contains("fallbackEpisodeFloor("))
         assertTrue(
-            "the floored pair must be what the listing walk starts from",
-            viewModel.contains("rowSeason = floor.first,") &&
-                viewModel.contains("rowEpisode = floor.second")
+            "A4: omission drops with a veto line instead",
+            viewModel.contains("recordCwCardVeto(")
         )
     }
 

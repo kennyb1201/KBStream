@@ -49,7 +49,12 @@ object CwHistoryDiagnostics {
         season: Int?,
         episode: Int?,
         pairSource: String,
-        frontier: String
+        frontier: String,
+        watched: Int? = null,
+        total: Int? = null,
+        cwVerdict: String = "kept",
+        incompleteLegs: Set<String> = emptySet(),
+        veto: String? = null
     ) {
         val pair = when {
             season != null && episode != null -> "S${season}E$episode"
@@ -58,8 +63,11 @@ object CwHistoryDiagnostics {
             else -> "none"
         }
         val safeId = cardId.replace(Regex("\\s+"), "_").take(80)
+        val incomplete =
+            if (incompleteLegs.isEmpty()) "none" else incompleteLegs.sorted().joinToString("+")
         val line = "cw-card: leg=$leg id=$safeId pair=$pair source=$pairSource " +
-            "frontier=$frontier"
+            "frontier=$frontier watched=${watched ?: "?"} total=${total ?: "?"} " +
+            "verdict=$cwVerdict incomplete=$incomplete veto=${veto ?: "none"}"
         synchronized(cardLines) {
             if (cardLines.size >= MAX_CARD_LINES) cardLines.removeFirst()
             cardLines.addLast(line)

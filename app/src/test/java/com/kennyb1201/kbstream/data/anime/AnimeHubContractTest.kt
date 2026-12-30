@@ -227,8 +227,8 @@ class AnimeHubContractTest {
             home.contains("AnimeTrackerLegs.readAniList(") &&
                 home.contains("AnimeTrackerLegs.readKitsu(") &&
                 home.contains("AnimeNextUpResult.NotConfigured ->") &&
-                home.contains("arrivals.arrive(TrackerFeed.ANILIST, result.items)") &&
-                home.contains("arrivals.arrive(TrackerFeed.KITSU, result.items)")
+                home.contains("arrivals.arrive(TrackerFeed.ANILIST, result.items, passProfileId)") &&
+                home.contains("arrivals.arrive(TrackerFeed.KITSU, result.items, passProfileId)")
         )
         assertTrue(
             "the caught-up half joins the same union, failing soft",

@@ -88,7 +88,8 @@ internal suspend fun SimklRepository.sendSimklStatusImpl(
             mediaType = mediaType,
             simklId = simklId,
             year = year,
-            profileId = ProfileManager.activeProfile.value?.id ?: "",
+            profileId = com.kennyb1201.kbstream.data.sync.ProfileStorage
+                .effectiveProfileId(app) ?: "",
             enqueuedAt = System.currentTimeMillis()
         )
         val queued = SimklCompletionQueue.enqueue(app, entry)
@@ -714,7 +715,8 @@ internal suspend fun SimklRepository.mutateCustomListImpl(
             simklId = simklId,
             listId = listId,
             year = year,
-            profileId = ProfileManager.activeProfile.value?.id ?: "",
+            profileId = com.kennyb1201.kbstream.data.sync.ProfileStorage
+                .effectiveProfileId(app) ?: "",
             enqueuedAt = System.currentTimeMillis()
         )
         val queued = SimklCompletionQueue.enqueue(app, entry)

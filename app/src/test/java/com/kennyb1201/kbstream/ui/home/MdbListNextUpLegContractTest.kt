@@ -62,7 +62,7 @@ class MdbListNextUpLegContractTest {
     fun `no key answers NotConfigured before any read`() {
         val leg = loader()
         val gate = leg.indexOf("if (!MdbListClient.isConfigured(appContext)) {")
-        val read = leg.indexOf("getWatchedSnapshot")
+        val read = leg.indexOf("watchedSnapshotOrNull")
         assertTrue("the paused loader's own guard", gate >= 0)
         assertTrue(
             "a keyless device must not even ask, and must not read the snapshot",
@@ -74,8 +74,10 @@ class MdbListNextUpLegContractTest {
     fun `the snapshot is the cached read, and one index is built per cycle`() {
         val leg = loader()
         assertTrue(
-            "the app's cached snapshot, not a new endpoint (1 h memory / 6 h disk)",
-            leg.contains("runCatchingCancellable { MdbListClient.getWatchedSnapshot(appContext) }")
+            "A5: the cached answer-or-null snapshot, not a new endpoint, and a " +
+                "parked null is Failed",
+            leg.contains("runCatchingCancellable { MdbListClient.watchedSnapshotOrNull(appContext) }") &&
+                leg.contains("MDBList watched snapshot did not answer")
         )
         assertEquals(
             "ONE index per cycle, built for this leg: a per-show prefix scan is " +
@@ -215,7 +217,7 @@ class MdbListNextUpLegContractTest {
 
         assertTrue(
             "both halves are read in the one launch, paused first as the slot's own answer",
-            block.contains("val paused =") && block.contains("loadMdbListUpNextItems()")
+            block.contains("val paused =") && block.contains("loadMdbListUpNextItems(passProfileId)")
         )
         assertTrue(
             "Success arrives them together",
@@ -290,7 +292,7 @@ class MdbListNextUpLegContractTest {
         val model = source(VIEW_MODEL)
         val paused =
             model
-                .substringAfter("private suspend fun loadMdbListUpNextItems()")
+                .substringAfter("private suspend fun loadMdbListUpNextItems(")
                 .substringBefore("    /**")
 
         assertTrue(

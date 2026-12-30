@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.kennyb1201.kbstream.data.BackgroundWork
 import com.kennyb1201.kbstream.data.sync.ProfileManager
+import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import java.util.concurrent.atomic.AtomicBoolean
@@ -265,7 +266,10 @@ object SimklCompletionSubmission {
         }
     }
 
-    private fun activeProfileId(): String = ProfileManager.activeProfile.value?.id ?: ""
+    private fun activeProfileId(): String =
+        ProfileStorage.effectiveProfileId(
+            com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext
+        ) ?: ""
 
     /**
      * The COPY DIAGNOSTICS line (F3).

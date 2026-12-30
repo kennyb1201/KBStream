@@ -78,7 +78,9 @@ internal class TraktPendingScrobbles(private val context: Context?) {
     fun record(entry: PendingScrobble) {
         val owned = if (entry.accountKey.isNotBlank()) entry else entry.copy(
             profileId = entry.profileId.ifBlank {
-                com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value?.id.orEmpty()
+                com.kennyb1201.kbstream.data.sync.ProfileStorage
+                    .effectiveProfileId(com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext)
+                    .orEmpty()
             },
             accountKey = com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext
                 ?.let { TraktTokenStore(it).accountSlug() }.orEmpty()

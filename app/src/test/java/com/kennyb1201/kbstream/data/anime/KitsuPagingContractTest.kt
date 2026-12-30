@@ -153,8 +153,8 @@ class KitsuPagingContractTest {
             // noteNotAnswered, so a paste can tell "still waiting" from "did
             // not answer" (the 19:55 paste had no line either way).
             occurrences(home, "TrackerFeed.KITSU") == 10 &&
-                home.contains("arrivals.arrive(TrackerFeed.KITSU, result.items)") &&
-                home.contains("arrivals.arrive(TrackerFeed.KITSU, emptyList())") &&
+                home.contains("arrivals.arrive(TrackerFeed.KITSU, result.items, passProfileId)") &&
+                home.contains("arrivals.arrive(TrackerFeed.KITSU, emptyList(), passProfileId)") &&
                 // the completion's own publish, which wraps onto its own lines
                 home.contains("completed.items") &&
                 occurrences(home, "arrivals.noteNotAnswered(") >= 2
@@ -165,7 +165,7 @@ class KitsuPagingContractTest {
         )
         assertTrue(
             "the fast pages still paint: the arrival is not gated on the completion",
-            home.indexOf("arrivals.arrive(TrackerFeed.KITSU, result.items)") <
+            home.indexOf("arrivals.arrive(TrackerFeed.KITSU, result.items, passProfileId)") <
                 home.indexOf("claimKitsuCompletion(")
         )
     }

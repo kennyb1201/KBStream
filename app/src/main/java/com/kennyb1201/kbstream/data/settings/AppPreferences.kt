@@ -3225,7 +3225,9 @@ object AppPreferences {
     /** The built-in key is a shared fallback: never on kids, never after disconnect. */
     fun isMdbListBuiltInActive(context: Context): Boolean {
         if (isMdbListOff(context)) return false
-        if (com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value?.kidsMaxAge != null) return false
+        if (com.kennyb1201.kbstream.data.sync.ProfileStorage
+                .effectiveProfile(context)?.kidsMaxAge != null
+        ) return false
         return BuildConfig.MDBLIST_API_KEY.trim().isNotBlank()
     }
 

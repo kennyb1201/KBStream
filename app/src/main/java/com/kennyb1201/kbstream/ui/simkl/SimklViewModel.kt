@@ -10,7 +10,9 @@ import com.kennyb1201.kbstream.data.library.TasteRatingTracker
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.simkl.SimklRepository
 import com.kennyb1201.kbstream.data.sync.KidsTimeGuard
+import com.kennyb1201.kbstream.data.sync.ProfileBinding
 import com.kennyb1201.kbstream.data.sync.ProfileManager
+import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.data.watched.WatchedStatusRepository
 import com.kennyb1201.kbstream.ui.profiles.ParentPinSubmit
 import com.kennyb1201.kbstream.ui.profiles.parentPinPromptSpec
@@ -62,6 +64,9 @@ class SimklViewModel @Inject constructor(
      * expired code keep polling for another fifteen minutes.
      */
     private var codeIssuedAtMs: Long = 0L
+
+    /** B1: profile active when the current device-code flow started. */
+    private var deviceFlowProfileId: String? = null
 
     /**
      * The PIN request, so a re-entry cancels the previous one.
@@ -129,18 +134,22 @@ class SimklViewModel @Inject constructor(
      * simply stays hidden. This is the ground truth the user checks to
      * confirm each profile carries its OWN account.
      */
-    private fun loadAccountInfo() {
+    private fun loadAccountInfo(
+        profileId: String? = ProfileStorage.activeProfileId(appContext)
+    ) {
         viewModelScope.launch {
-            val user = runCatchingCancellable { repository.getAccountInfo() }.getOrNull()
-            // The link state's only content is this name, and this read is where
-            // it becomes known on a device that just linked (F1). Saving it is
-            // also what publishes the row: a V2 session saved a moment ago said
-            // nothing, because it could not name the account yet.
-            repository.saveAccountName(user?.name)
-            _uiState.value = _uiState.value.copy(
-                accountName = user?.name,
-                linkedElsewhereName = repository.linkOfferName()
-            )
+            ProfileBinding.withProfile(profileId) {
+                val user = runCatchingCancellable { repository.getAccountInfo() }.getOrNull()
+                // The link state's only content is this name, and this read is where
+                // it becomes known on a device that just linked (F1). Saving it is
+                // also what publishes the row: a V2 session saved a moment ago said
+                // nothing, because it could not name the account yet.
+                repository.saveAccountName(user?.name)
+                _uiState.value = _uiState.value.copy(
+                    accountName = user?.name,
+                    linkedElsewhereName = repository.linkOfferName()
+                )
+            }
         }
     }
 
@@ -152,13 +161,18 @@ class SimklViewModel @Inject constructor(
      * connect success all take the cached path, so a visit no longer re-fires the
      * two heaviest Simkl reads. [force] is the explicit Refresh tap's request.
      */
-    private fun loadWatchedCounts(force: Boolean = false) {
+    private fun loadWatchedCounts(
+        force: Boolean = false,
+        profileId: String? = ProfileStorage.activeProfileId(appContext)
+    ) {
         viewModelScope.launch {
-            val counts = runCatchingCancellable {
-                repository.getWatchedCounts(forceRefresh = force)
-            }.getOrNull()
-            counts?.let {
-                _uiState.value = _uiState.value.copy(watchedCounts = it)
+            ProfileBinding.withProfile(profileId) {
+                val counts = runCatchingCancellable {
+                    repository.getWatchedCounts(forceRefresh = force)
+                }.getOrNull()
+                counts?.let {
+                    _uiState.value = _uiState.value.copy(watchedCounts = it)
+                }
             }
         }
     }
@@ -374,6 +388,8 @@ class SimklViewModel @Inject constructor(
     private fun beginCodeRequest() {
         pollJob?.cancel()
         countdownJob?.cancel()
+        val flowProfileId = ProfileStorage.activeProfileId(appContext)
+        deviceFlowProfileId = flowProfileId
         codeJob = viewModelScope.launch {
             _uiState.value = _uiState.value.copy(
                 isLoading = true,
@@ -389,12 +405,16 @@ class SimklViewModel @Inject constructor(
                 statusMessage = appContext.getString(R.string.simkl_status_requesting_code)
             )
 
-            runCatchingCancellable { repository.startDeviceAuthorization() }
+            runCatchingCancellable {
+                repository.startDeviceAuthorization(profileId = flowProfileId)
+            }
                 .onSuccess { authorization ->
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
                         isConnected = false,
-                        isLegacySession = repository.isLegacySession(),
+                        isLegacySession = ProfileBinding.runWithProfile(flowProfileId) {
+                            repository.isLegacySession()
+                        },
                         userCode = authorization.userCode,
                         deviceCode = authorization.deviceCode,
                         verificationUrl = authorization.verificationUriComplete,
@@ -472,6 +492,7 @@ class SimklViewModel @Inject constructor(
      */
     private fun startPolling() {
         val deviceCode = _uiState.value.deviceCode ?: return
+        val flowProfileId = deviceFlowProfileId
         var interval = _uiState.value.intervalSeconds.coerceAtLeast(1)
         val expiresInSeconds = _uiState.value.expiresIn ?: 0
 
@@ -497,7 +518,8 @@ class SimklViewModel @Inject constructor(
                         deviceCode = deviceCode,
                         elapsedSeconds = elapsed,
                         expiresInSeconds = expiresInSeconds,
-                        intervalSeconds = interval
+                        intervalSeconds = interval,
+                        profileId = flowProfileId
                     )
                 }.getOrNull()
 
@@ -519,7 +541,7 @@ class SimklViewModel @Inject constructor(
                 consecutiveFailures = 0
                 when (outcome.state) {
                     com.kennyb1201.kbstream.data.simkl.SimklAuthV2Rules.Poll.APPROVED -> {
-                        onAuthorized()
+                        onAuthorized(flowProfileId)
                         return@launch
                     }
 
@@ -575,33 +597,35 @@ class SimklViewModel @Inject constructor(
     }
 
     /** One shape for an approved poll: the session is already saved by the repository. */
-    private fun onAuthorized() {
-        repository.forceClearWatchedActivitySync()
-        watchedStatusRepository.clearRemoteSyncCheckpoint()
-        countdownJob?.cancel()
+    private fun onAuthorized(profileId: String? = deviceFlowProfileId) {
+        ProfileBinding.runWithProfile(profileId) {
+            repository.forceClearWatchedActivitySync()
+            watchedStatusRepository.clearRemoteSyncCheckpoint()
+            countdownJob?.cancel()
 
-        _uiState.value = _uiState.value.copy(
-            isLoading = false,
-            isConnected = repository.hasToken(),
-            isLegacySession = repository.isLegacySession(),
-            linkedElsewhereName = repository.linkOfferName(),
-            userCode = null,
-            deviceCode = null,
-            verificationUrl = null,
-            secondsRemaining = null,
-            statusMessage = appContext.getString(R.string.simkl_status_connected),
-            errorMessage = null
-        )
-        loadAccountInfo()
-        loadContinueWatching()
-        loadWatchedCounts()
-        // A connect is one of the three drain triggers for the queued taste
-        // signals (see TasteRatingSubmission): the fresh grant re-opens the leg
-        // and this profile's pending ratings are due.
-        TasteRatingSubmission.onTrackerConnected(
-            appContext,
-            TasteRatingTracker.SIMKL
-        )
+            _uiState.value = _uiState.value.copy(
+                isLoading = false,
+                isConnected = repository.hasToken(),
+                isLegacySession = repository.isLegacySession(),
+                linkedElsewhereName = repository.linkOfferName(),
+                userCode = null,
+                deviceCode = null,
+                verificationUrl = null,
+                secondsRemaining = null,
+                statusMessage = appContext.getString(R.string.simkl_status_connected),
+                errorMessage = null
+            )
+            loadAccountInfo(profileId)
+            loadContinueWatching(profileId)
+            loadWatchedCounts(profileId = profileId)
+            // A connect is one of the three drain triggers for the queued taste
+            // signals (see TasteRatingSubmission): the fresh grant re-opens the leg
+            // and this profile's pending ratings are due.
+            TasteRatingSubmission.onTrackerConnected(
+                appContext,
+                TasteRatingTracker.SIMKL
+            )
+        }
     }
 
     /**
@@ -683,37 +707,40 @@ class SimklViewModel @Inject constructor(
         )
     }
 
-    fun loadContinueWatching() {
-        if (!repository.hasToken()) return
-
+    fun loadContinueWatching(
+        profileId: String? = ProfileStorage.activeProfileId(appContext)
+    ) {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(
-                isLoadingWatching = true,
-                errorMessage = null
-            )
+            ProfileBinding.withProfile(profileId) {
+                if (!repository.hasToken()) return@withProfile
+                _uiState.value = _uiState.value.copy(
+                    isLoadingWatching = true,
+                    errorMessage = null
+                )
 
-            runCatchingCancellable { repository.getContinueWatching() }
-                .onSuccess { items ->
-                    _uiState.value = _uiState.value.copy(
-                        isConnected = true,
-                        isLoadingWatching = false,
-                        continueWatching = items,
-                        statusMessage = if (items.isEmpty()) {
-                            appContext.getString(R.string.simkl_status_cw_none)
-                        } else {
-                            appContext.getString(R.string.simkl_status_cw_loaded, items.size)
-                        },
-                        errorMessage = null
-                    )
-                }
-                .onFailure { error ->
-                    _uiState.value = _uiState.value.copy(
-                        isLoadingWatching = false,
-                        continueWatching = emptyList(),
-                        errorMessage = error.message
-                            ?: appContext.getString(R.string.simkl_error_load_cw)
-                    )
-                }
+                runCatchingCancellable { repository.getContinueWatching() }
+                    .onSuccess { items ->
+                        _uiState.value = _uiState.value.copy(
+                            isConnected = true,
+                            isLoadingWatching = false,
+                            continueWatching = items,
+                            statusMessage = if (items.isEmpty()) {
+                                appContext.getString(R.string.simkl_status_cw_none)
+                            } else {
+                                appContext.getString(R.string.simkl_status_cw_loaded, items.size)
+                            },
+                            errorMessage = null
+                        )
+                    }
+                    .onFailure { error ->
+                        _uiState.value = _uiState.value.copy(
+                            isLoadingWatching = false,
+                            continueWatching = emptyList(),
+                            errorMessage = error.message
+                                ?: appContext.getString(R.string.simkl_error_load_cw)
+                        )
+                    }
+            }
         }
     }
 

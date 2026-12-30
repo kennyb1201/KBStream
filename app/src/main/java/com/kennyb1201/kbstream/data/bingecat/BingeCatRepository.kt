@@ -6,6 +6,7 @@ import com.kennyb1201.kbstream.data.BackgroundWork
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder
+import com.kennyb1201.kbstream.data.sync.ProfileBinding
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.data.library.LibraryListRename
 import com.kennyb1201.kbstream.data.sync.SupabaseSync
@@ -318,6 +319,12 @@ class BingeCatRepository private constructor(private val context: Context?) {
     }
 
     internal val store: BingeCatTokenStore get() = BingeCatTokenStore(context)
+
+    /** Profile active when a connect flow starts; the flow pins this value. */
+    private fun flowProfileId(): String? =
+        context?.let { ProfileStorage.activeProfileId(it) }
+            ?: com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext
+                ?.let { ProfileStorage.activeProfileId(it) }
 
     internal val mapping = BingeCatProfileMap(context)
 
@@ -918,8 +925,9 @@ class BingeCatRepository private constructor(private val context: Context?) {
         deviceCode: String,
         elapsedSeconds: Long,
         expiresInSeconds: Int,
-        intervalSeconds: Int
-    ): BingeCatPollResult {
+        intervalSeconds: Int,
+        profileId: String? = flowProfileId()
+    ): BingeCatPollResult = ProfileBinding.withProfile(profileId) {
         val response = runCatchingCancellable {
             service.pollDeviceToken(
                 BingeCatDeviceTokenRequest(
@@ -927,7 +935,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
                     clientId = BingeCatConfig.clientId
                 )
             )
-        }.getOrNull() ?: return BingeCatPollResult(
+        }.getOrNull() ?: return@withProfile BingeCatPollResult(
             BingeCatDeviceFlowRules.Poll.FAILED,
             message = "Could not reach BingeCat."
         )
@@ -945,7 +953,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
             if (state == BingeCatDeviceFlowRules.Poll.SCOPE_REJECTED) {
                 BingeCatTrace.recordError("invalid-scope")
             }
-            return BingeCatPollResult(
+            return@withProfile BingeCatPollResult(
                 state = state,
                 message = when (state) {
                     BingeCatDeviceFlowRules.Poll.SCOPE_REJECTED ->
@@ -966,7 +974,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
                     }
             )
         }
-        val granted = body ?: return BingeCatPollResult(
+        val granted = body ?: return@withProfile BingeCatPollResult(
             BingeCatDeviceFlowRules.Poll.FAILED,
             message = "BingeCat approved the code but sent no token."
         )
@@ -985,7 +993,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
             // the reconnect it is being handed.
             generation = store.nextGeneration()
         )
-        return try {
+        try {
             store.save(token)
             // A new grant is a new read: the snapshot held by the lost (or
             // refused) session must not keep the Library empty for a TTL after
@@ -2020,8 +2028,11 @@ class BingeCatRepository private constructor(private val context: Context?) {
     fun schedulePendingFavoritesFlush() {
         if (context == null) return
         if (BingeCatFavoritesQueue.depth(context) == 0) return
+        val profileId = flowProfileId()
         BackgroundWork.launch {
-            runCatchingCancellable { flushPendingFavorites() }
+            ProfileBinding.withProfile(profileId) {
+                runCatchingCancellable { flushPendingFavorites() }
+            }
         }
     }
 

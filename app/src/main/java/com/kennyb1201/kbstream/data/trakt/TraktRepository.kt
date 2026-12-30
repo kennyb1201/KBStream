@@ -13,6 +13,7 @@ import com.kennyb1201.kbstream.data.publiclists.PublicListVendor
 import com.kennyb1201.kbstream.data.publiclists.PublicListsAnswer
 import com.kennyb1201.kbstream.data.reporting.NetworkTraceInterceptor
 import com.kennyb1201.kbstream.data.runCatchingCancellable
+import com.kennyb1201.kbstream.data.sync.ProfileBinding
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.data.trackers.TrackerRemoveOutcome
@@ -266,6 +267,12 @@ class TraktRepository private constructor(private val context: Context?) {
 
     internal val store: TraktTokenStore get() = TraktTokenStore(context)
 
+    /** Profile active when a connect flow starts; the flow pins this value. */
+    private fun flowProfileId(): String? =
+        context?.let { ProfileStorage.activeProfileId(it) }
+            ?: com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext
+                ?.let { ProfileStorage.activeProfileId(it) }
+
     internal val guard = TraktRateGuard(
         accountKey = {
             runCatching { store.accountSlug() }.getOrNull()
@@ -398,7 +405,9 @@ class TraktRepository private constructor(private val context: Context?) {
     fun savedExpiresAtEpochMillis(): Long = store.expiresAtEpochMillis()
 
     /** Step 1: ask for a code to show the viewer. */
-    suspend fun requestDeviceCode(): TraktDeviceCodeResponse {
+    suspend fun requestDeviceCode(
+        profileId: String? = flowProfileId()
+    ): TraktDeviceCodeResponse = ProfileBinding.withProfile(profileId) {
         require(TraktConfig.isConfigured) { "TRAKT_CLIENT_ID is missing" }
         check(guard.tryAcquire()) { "Trakt request budget exhausted" }
         // A3: learn the account copy's generation before the new grant is
@@ -410,7 +419,7 @@ class TraktRepository private constructor(private val context: Context?) {
                 }
             }
         }
-        return api.requestDeviceCode(TraktDeviceCodeRequest(TraktConfig.clientId))
+        api.requestDeviceCode(TraktDeviceCodeRequest(TraktConfig.clientId))
     }
 
     /**
@@ -427,11 +436,12 @@ class TraktRepository private constructor(private val context: Context?) {
     suspend fun pollOnce(
         deviceCode: String,
         elapsedSeconds: Long,
-        expiresInSeconds: Int
-    ): TraktPollResult {
-        if (!TraktConfig.isConfigured) return TraktPollResult(TraktDeviceFlowRules.Poll.FAILED)
+        expiresInSeconds: Int,
+        profileId: String? = flowProfileId()
+    ): TraktPollResult = ProfileBinding.withProfile(profileId) {
+        if (!TraktConfig.isConfigured) return@withProfile TraktPollResult(TraktDeviceFlowRules.Poll.FAILED)
         if (!guard.tryAcquire()) {
-            return TraktPollResult(
+            return@withProfile TraktPollResult(
                 TraktDeviceFlowRules.Poll.FAILED,
                 retryAfterSeconds = guard.blockedForMs() / 1_000L
             )
@@ -452,7 +462,7 @@ class TraktRepository private constructor(private val context: Context?) {
         if (result.state == TraktDeviceFlowRules.Poll.APPROVED && result.saveError == null) {
             publishAuthToSync()
         }
-        return result
+        result
     }
 
     /** The single HTTP request behind one poll, flattened for the exchange. */
@@ -2969,7 +2979,7 @@ class TraktRepository private constructor(private val context: Context?) {
                     tmdbId = ids.tmdb,
                     season = season,
                     episodes = episodes,
-                    profileId = ProfileManager.activeProfile.value?.id.orEmpty(),
+                    profileId = ProfileStorage.effectiveProfileId(context).orEmpty(),
                     enqueuedAt = System.currentTimeMillis()
                 )
             )

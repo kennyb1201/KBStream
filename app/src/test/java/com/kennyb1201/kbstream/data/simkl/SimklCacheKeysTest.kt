@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.data.simkl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -149,5 +150,26 @@ class SimklCacheKeysTest {
                 currentEpoch = 9L
             )
         )
+    }
+
+    @Test
+    fun `a stored blob carries the token fingerprint and only decodes for that token`() {
+        val payload = "{\"items\":[1,2]}"
+        val encoded = SimklCacheKeys.encodeTokenBlob(tokenA, payload)
+
+        assertTrue(encoded.startsWith("simkl-blob-1|"))
+        assertFalse("the token itself is never stored", encoded.contains(tokenA))
+        assertEquals(payload, SimklCacheKeys.decodeTokenBlob(tokenA, encoded))
+        assertNull(
+            "a rotated or different account token must not read the old blob",
+            SimklCacheKeys.decodeTokenBlob(tokenB, encoded)
+        )
+    }
+
+    @Test
+    fun `a legacy raw blob is discarded instead of being served`() {
+        assertNull(SimklCacheKeys.decodeTokenBlob(tokenA, "{\"items\":[]}"))
+        assertNull(SimklCacheKeys.decodeTokenBlob(tokenA, "simkl-blob-1|"))
+        assertNull(SimklCacheKeys.decodeTokenBlob(tokenA, "simkl-blob-1||payload"))
     }
 }

@@ -11,6 +11,7 @@ import com.kennyb1201.kbstream.data.history.WatchHistoryDatabase
 import com.kennyb1201.kbstream.data.library.LibraryItem
 import com.kennyb1201.kbstream.data.library.LibrarySource
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
+import com.kennyb1201.kbstream.data.sync.ProfileBinding
 import com.kennyb1201.kbstream.data.sync.SimklAuthRules
 import com.kennyb1201.kbstream.data.watched.WatchedWriteStamp
 import com.squareup.moshi.JsonAdapter
@@ -49,8 +50,8 @@ private var cachedContinueWatchingOwner: String = ""
 
 /** Active profile id; "" is the legacy pre-profiles scope. */
 private fun activeOwner(): String =
-    com.kennyb1201.kbstream.data.sync.ProfileManager
-        .activeProfile.value?.id
+    com.kennyb1201.kbstream.data.sync.ProfileStorage
+        .effectiveProfileId(com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext)
         ?: ""
 
 /**
@@ -1178,7 +1179,16 @@ class SimklRepository(
      * on a token that never had permission to make it - and the only fix would be
      * another authorisation by the viewer.
      */
-    internal suspend fun startDeviceAuthorization(): SimklDeviceAuthorization {
+    private fun flowProfileId(): String? =
+        context?.let {
+            com.kennyb1201.kbstream.data.sync.ProfileStorage.activeProfileId(it)
+        } ?: com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext?.let {
+            com.kennyb1201.kbstream.data.sync.ProfileStorage.activeProfileId(it)
+        }
+
+    internal suspend fun startDeviceAuthorization(
+        profileId: String? = flowProfileId()
+    ): SimklDeviceAuthorization = ProfileBinding.withProfile(profileId) {
         require(canStartDeviceAuthorization()) { "SIMKL_CLIENT_ID is missing" }
 
         val id = SimklAuthV2Rules.clientIdFor(
@@ -1200,7 +1210,7 @@ class SimklRepository(
 
         val verification = body.verificationUri?.takeIf { it.isNotBlank() }
             ?: SimklAuthV2Rules.VERIFICATION_URL
-        return SimklDeviceAuthorization(
+        SimklDeviceAuthorization(
             deviceCode = deviceCode,
             // Shown as XXXX-YYYY whatever the server sent: the viewer reads it
             // off a 10-foot screen and types it on a phone.
@@ -1229,8 +1239,9 @@ class SimklRepository(
         deviceCode: String,
         elapsedSeconds: Long,
         expiresInSeconds: Int,
-        intervalSeconds: Int
-    ): SimklPollOutcome {
+        intervalSeconds: Int,
+        profileId: String? = flowProfileId()
+    ): SimklPollOutcome = ProfileBinding.withProfile(profileId) {
         val id = SimklAuthV2Rules.clientIdFor(
             path = "oauth2/token",
             legacyId = clientId,
@@ -1241,7 +1252,7 @@ class SimklRepository(
             api.pollDeviceToken(
                 SimklDeviceTokenRequest(deviceCode = deviceCode, clientId = id)
             )
-        }.getOrNull() ?: return SimklPollOutcome(
+        }.getOrNull() ?: return@withProfile SimklPollOutcome(
             state = SimklAuthV2Rules.Poll.FAILED,
             message = "Could not reach Simkl."
         )
@@ -1256,7 +1267,7 @@ class SimklRepository(
             error = error
         )
         if (state != SimklAuthV2Rules.Poll.APPROVED) {
-            return SimklPollOutcome(
+            return@withProfile SimklPollOutcome(
                 state = state,
                 message = pollMessage(state),
                 intervalSeconds = if (state == SimklAuthV2Rules.Poll.SLOW_DOWN) {
@@ -1269,7 +1280,7 @@ class SimklRepository(
 
         val granted = body
         val access = granted?.accessToken?.takeIf { it.isNotBlank() }
-            ?: return SimklPollOutcome(
+            ?: return@withProfile SimklPollOutcome(
                 state = SimklAuthV2Rules.Poll.FAILED,
                 message = "Simkl approved the code but sent no token."
             )
@@ -1277,7 +1288,7 @@ class SimklRepository(
         // app makes sends `Bearer`, so a scheme it cannot use is named rather
         // than stored and silently rejected later.
         if (granted.tokenType != null && !SimklAuthV2Rules.isBearerTokenType(granted.tokenType)) {
-            return SimklPollOutcome(
+            return@withProfile SimklPollOutcome(
                 state = SimklAuthV2Rules.Poll.MISCONFIGURED,
                 message = "Simkl granted a token type this app cannot use."
             )
@@ -1294,7 +1305,7 @@ class SimklRepository(
                 scope = granted.scope
             )
         )
-        return SimklPollOutcome(state = SimklAuthV2Rules.Poll.APPROVED)
+        SimklPollOutcome(state = SimklAuthV2Rules.Poll.APPROVED)
     }
 
     private fun pollMessage(state: SimklAuthV2Rules.Poll): String? = when (state) {
@@ -2386,10 +2397,12 @@ class SimklRepository(
          * leak). The caller's own post-switch preload re-fetches cleanly.
          */
         val profileAtStart =
-            com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value?.id
+            com.kennyb1201.kbstream.data.sync.ProfileStorage
+                .effectiveProfileId(com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext)
 
         fun profileChanged(): Boolean =
-            com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value?.id !=
+            com.kennyb1201.kbstream.data.sync.ProfileStorage
+                .effectiveProfileId(com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext) !=
                 profileAtStart
 
         return allShowItemsMutex.withLock {
@@ -2559,7 +2572,7 @@ class SimklRepository(
                         "SIMKL_REPO",
                         "all-show response dropped: profile switched mid-fetch " +
                             "(from=${profileAtStart ?: "null"} " +
-                            "to=${com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value?.id ?: "null"})"
+                            "to=${com.kennyb1201.kbstream.data.sync.ProfileStorage.effectiveProfileId(com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext) ?: "null"})"
                     )
                     return@withLock cached
                 }
@@ -2650,6 +2663,52 @@ class SimklRepository(
      * accounts, and the account half alone cannot separate two profiles -
      * these blobs need both.
      */
+    /**
+     * B3: owner check and DAO upsert under one lock, with a fingerprint of the
+     * fetching token in the stored blob. A switch/invalidation that crosses the
+     * write deletes the just-written blob instead of leaving it to answer later.
+     */
+    private suspend fun persistProfileBlobIfCurrent(
+        key: String,
+        payloadJson: String,
+        accessToken: String,
+        ownerAtStart: String,
+        fetchedEpoch: Long
+    ) {
+        runCatchingCancellable {
+            continueWatchingBlobMutex.withLock {
+                if (
+                    !SimklCacheKeys.mayPublishContinueWatchingFetch(
+                        fetchedOwner = ownerAtStart,
+                        currentOwner = activeOwner(),
+                        fetchedEpoch = fetchedEpoch,
+                        currentEpoch = continueWatchingEpoch
+                    )
+                ) {
+                    return@withLock
+                }
+                val encoded = SimklCacheKeys.encodeTokenBlob(accessToken, payloadJson)
+                tmdbJsonCacheDao?.upsert(
+                    TmdbJsonCacheEntity(
+                        key = key,
+                        json = encoded,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+                if (
+                    !SimklCacheKeys.mayPublishContinueWatchingFetch(
+                        fetchedOwner = ownerAtStart,
+                        currentOwner = activeOwner(),
+                        fetchedEpoch = fetchedEpoch,
+                        currentEpoch = continueWatchingEpoch
+                    )
+                ) {
+                    tmdbJsonCacheDao?.deleteByKeys(listOf(key))
+                }
+            }
+        }
+    }
+
     private fun tokenScopedDiskKey(base: String, accessToken: String): String =
         SimklCacheKeys.scoped(
             diskKey(base),
@@ -2835,12 +2894,14 @@ class SimklRepository(
             return null
         }
 
+        val payload =
+            SimklCacheKeys.decodeTokenBlob(accessToken, diskCached.json)
+                ?: return null
+
         val parsed =
             runCatching {
                 continueWatchingJsonAdapter
-                    .fromJson(
-                        diskCached.json
-                    )
+                    .fromJson(payload)
             }
                 .getOrNull()
                 ?: return null
@@ -3468,10 +3529,12 @@ class SimklRepository(
          * become the NEW profile's badge set for up to 12 hours.
          */
         val profileAtStart =
-            com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value?.id
+            com.kennyb1201.kbstream.data.sync.ProfileStorage
+                .effectiveProfileId(com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext)
 
         fun profileChanged(): Boolean =
-            com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value?.id !=
+            com.kennyb1201.kbstream.data.sync.ProfileStorage
+                .effectiveProfileId(com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext) !=
                 profileAtStart
 
         return completedMovieKeysMutex.withLock {
@@ -4179,6 +4242,11 @@ class SimklRepository(
             requireAccessToken(),
 
         forceRefresh: Boolean =
+            false,
+
+        /** A5: Continue Watching must treat a parked read with no answer as
+         * Failed (preserve its slot), not as an empty success. */
+        throwWhenParkedWithoutAnswer: Boolean =
             false
     ): List<SimklContinueWatchingItem> {
 
@@ -4229,7 +4297,14 @@ class SimklRepository(
                     epochAtStart = epochAtStart,
                     nowMs = System.currentTimeMillis()
                 )
-                    ?: return emptyList()
+                    ?: run {
+                        if (throwWhenParkedWithoutAnswer) {
+                            throw IllegalStateException(
+                                "Simkl continue watching parked without cached answer"
+                            )
+                        }
+                        return emptyList()
+                    }
 
             // F2.3: logcat proof, and no CW_FETCH tick - a disk serve is not a
             // fetch.
@@ -4252,6 +4327,15 @@ class SimklRepository(
             // (see [cachedContinueWatchingToken]), so this refusal - the one
             // path that answers the cache without having just checked the
             // account - must not hand this account's rows to another.
+            val cached =
+                cachedContinueWatching?.takeIf {
+                    cachedContinueWatchingToken == accessToken
+                }
+            if (cached == null && throwWhenParkedWithoutAnswer) {
+                throw IllegalStateException(
+                    "Simkl continue watching budget-parked without cached answer"
+                )
+            }
             return cachedContinueWatching?.takeIf {
                 cachedContinueWatchingToken == accessToken
             }.orEmpty()
@@ -4790,23 +4874,13 @@ class SimklRepository(
             cachedContinueWatchingToken =
                 accessToken
 
-            runCatchingCancellable {
-                tmdbJsonCacheDao?.upsert(
-                    TmdbJsonCacheEntity(
-                        key =
-                            diskKey(CONTINUE_WATCHING_DISK_KEY_BASE),
-
-                        json =
-                            continueWatchingJsonAdapter
-                                .toJson(
-                                    result
-                                ),
-
-                        updatedAt =
-                            System.currentTimeMillis()
-                    )
-                )
-            }
+            persistProfileBlobIfCurrent(
+                key = diskKey(CONTINUE_WATCHING_DISK_KEY_BASE),
+                payloadJson = continueWatchingJsonAdapter.toJson(result),
+                accessToken = accessToken,
+                ownerAtStart = ownerAtStart,
+                fetchedEpoch = epochAtStart
+            )
 
             return result
 
@@ -4907,14 +4981,14 @@ class SimklRepository(
                     ttlMs = COMPLETED_TALLIES_DISK_TTL_MS
                 )
             ) {
+                val payload =
+                    SimklCacheKeys.decodeTokenBlob(accessToken, diskCached.json)
                 val parsed =
-                    runCatching {
-                        completedTalliesJsonAdapter
-                            .fromJson(
-                                diskCached.json
-                            )
+                    payload?.let { raw ->
+                        runCatching {
+                            completedTalliesJsonAdapter.fromJson(raw)
+                        }.getOrNull()
                     }
-                        .getOrNull()
 
                 if (
                     parsed != null &&
@@ -5029,23 +5103,13 @@ class SimklRepository(
         cachedCompletedShowTalliesToken =
             accessToken
 
-        runCatchingCancellable {
-            tmdbJsonCacheDao?.upsert(
-                TmdbJsonCacheEntity(
-                    key =
-                        diskKey(COMPLETED_TALLIES_DISK_KEY_BASE),
-
-                    json =
-                        completedTalliesJsonAdapter
-                            .toJson(
-                                walked
-                            ),
-
-                    updatedAt =
-                        System.currentTimeMillis()
-                )
-            )
-        }
+        persistProfileBlobIfCurrent(
+            key = diskKey(COMPLETED_TALLIES_DISK_KEY_BASE),
+            payloadJson = completedTalliesJsonAdapter.toJson(walked),
+            accessToken = accessToken,
+            ownerAtStart = ownerAtStart,
+            fetchedEpoch = fetchedEpoch
+        )
 
         return walked
     }
@@ -5528,7 +5592,16 @@ class SimklRepository(
                 nextSeason,
 
             episode =
-                nextEpisode
+                nextEpisode,
+
+            watchedEpisodes =
+                item.watchedEpisodesCount,
+
+            totalEpisodes =
+                item.totalEpisodesCount,
+
+            notAiredEpisodes =
+                item.notAiredEpisodesCount
         )
     }
 
@@ -6216,8 +6289,9 @@ class SimklRepository(
          * bare key, matching the pre-profiles layout.
          */
         private fun diskKey(base: String): String {
-            val pid = com.kennyb1201.kbstream.data.sync.ProfileManager
-                .activeProfile.value?.id ?: return base
+            val pid = com.kennyb1201.kbstream.data.sync.ProfileStorage
+                .effectiveProfileId(com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext)
+                ?: return base
             return "$pid/$base"
         }
 
@@ -6320,6 +6394,8 @@ class SimklRepository(
             0L
 
         /** Invalidate the feed's memory copy, disk blob and in-flight fetches. */
+        private val continueWatchingBlobMutex = Mutex()
+
         private fun bumpContinueWatchingEpoch() {
             continueWatchingEpoch += 1
         }

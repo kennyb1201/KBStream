@@ -147,7 +147,7 @@ class BatchCFourthRoundContractTest {
     fun `tracker legs launch beside the local walk and publishes are gated`() {
         val vm = source("com/kennyb1201/kbstream/ui/home/HomeViewModel.kt")
         val arrivals = source("com/kennyb1201/kbstream/ui/home/ContinueWatchingArrivals.kt")
-        assertTrue(vm.contains("runTrackerUpNextLegs(arrivals)"))
+        assertTrue(vm.contains("runTrackerUpNextLegs(arrivals, passProfileId, requestVersion)"))
         assertTrue(vm.contains("awaitSuppressionReady = { localSuppressionReady.await() }"))
         assertTrue(vm.contains("localSuppressionReady.complete(Unit)"))
         assertTrue(arrivals.contains("awaitSuppressionReady()"))

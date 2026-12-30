@@ -1910,7 +1910,7 @@ object MdbListClient {
                     tmdbId = tmdbId,
                     season = season,
                     episodes = episodes,
-                    profileId = ProfileManager.activeProfile.value?.id.orEmpty(),
+                    profileId = ProfileStorage.effectiveProfileId(AppContextHolder.appContext).orEmpty(),
                     enqueuedAt = System.currentTimeMillis()
                 )
             )
@@ -2428,11 +2428,13 @@ object MdbListClient {
                     out
                 }
             }.getOrNull()
-            // A failed read serves an empty list but caches NOTHING: caching it
-            // would report "no paused sessions" for the whole TTL after one
-            // transient error, which is the stale side of this same defect.
-            // Only a successful answer - empty or not - is published.
-            if (fetched == null) return@withContext emptyList()
+            // A5: a parked/failed read is a did-not-answer, not "no paused
+            // sessions". Throwing lets the caller mark the leg Failed and
+            // preserve its previous slot instead of arriving an empty answer
+            // that wipes it. Nothing is cached on failure.
+            if (fetched == null) {
+                throw IllegalStateException("MDBList playback did not answer")
+            }
             cachedPlayback = fetched
             cachedPlaybackAt = System.currentTimeMillis()
             cachedPlaybackKey = apiKey

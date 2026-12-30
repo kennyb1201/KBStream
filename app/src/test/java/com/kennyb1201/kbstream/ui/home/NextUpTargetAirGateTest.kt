@@ -229,13 +229,12 @@ class NextUpTargetAirGateTest {
         )
 
         val guardAt = vm.indexOf("if (hintEpisodeNotAired)")
-        // The final fall-through is the second `season = knownSeason,` in the
-        // file; the first is the incomplete-watched-state early return, which
-        // is the deliberate "cannot judge" path and stays as it was.
-        val fallThroughAt = vm.lastIndexOf("season = knownSeason,")
+        val afterGuard = vm.substring(guardAt)
         assertTrue(
-            "the guard runs before the known-pair fall-through",
-            guardAt in 0 until fallThroughAt
+            "A2: the final known-pair fall-through is gone; nothing after the " +
+                "gate returns the hint/furthest pair",
+            !afterGuard.contains("season = knownSeason,") &&
+                afterGuard.contains("reason=incomplete-walk")
         )
     }
 

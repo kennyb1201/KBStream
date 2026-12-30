@@ -210,7 +210,7 @@ class LocalAdvanceCardOmissionTest {
      * episode left gone even after a restart.
      */
     @Test
-    fun `an unprovable answer falls back to the next listed episode`() {
+    fun `an omitted answer is a verdict, not a reroute into the fallback`() {
         val viewModel = normalized(stripComments(viewModelSource()))
         val builder = viewModel.substringAfter("private suspend fun buildLocalNextUpItem(")
             .substringBefore("private suspend fun kidsFilterUpNext(")
@@ -219,23 +219,15 @@ class LocalAdvanceCardOmissionTest {
             .substringBefore("val poster =")
 
         assertTrue(
-            "the untrustworthy answer must be replaced by the listing's next " +
-                "episode, not dropped: $omission",
-            omission.contains("resolveEpisodeAfterCompletedRow(")
+            "A4: the omission is recorded with its reason and dropped: $omission",
+            omission.contains("recordCwCardVeto(") &&
+                omission.contains("return null")
         )
-        assertTrue(
-            "and the show may only be omitted when the listing has nothing " +
-                "aired left: $omission",
-            omission.contains("AfterRowWalk.NothingLeft -> return null")
-        )
-        assertTrue(
-            "every other answer keeps the card on the next unconfirmed " +
-                "position (field 2026-12-07: a mark must not delete the show): " +
-                ": $omission",
-            omission.contains(
-                "is AfterRowWalk.Unconfirmed -> ResolvedHomeSeriesTarget( " +
-                    "season = walk.season, episode = walk.episode )"
-            )
+        assertFalse(
+            "A4: an omitted target no longer reroutes through the listing walk: " +
+                "$omission",
+            omission.contains("resolveEpisodeAfterCompletedRow(") ||
+                omission.contains("AfterRowWalk.Unconfirmed ->")
         )
     }
 
@@ -253,6 +245,11 @@ class LocalAdvanceCardOmissionTest {
         assertTrue(
             "strictly after the completed row is what keeps the ghost out: $walk",
             walk.contains("episode.episodeNumber > floorEpisode")
+        )
+        assertTrue(
+            "A4: the fallback walk skips the watched set: $walk",
+            walk.contains("trackerWatchedEpisodes") &&
+                walk.contains("parseEpisodeKey(")
         )
         assertTrue(
             "the candidate is that first episode, with no aired filter in the " +

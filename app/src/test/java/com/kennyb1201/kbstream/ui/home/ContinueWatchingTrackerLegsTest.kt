@@ -197,7 +197,7 @@ class ContinueWatchingTrackerLegsTest {
     /** Trakt's PAUSED leg - the half that used to swallow its own failure. */
     private fun traktPausedLoader() = slice(
         viewModel(),
-        "private suspend fun loadTraktUpNextItems()",
+        "private suspend fun loadTraktUpNextItems(",
         "\n    /**"
     )
 
@@ -269,7 +269,7 @@ class ContinueWatchingTrackerLegsTest {
         assertTrue(
             "the paused half is read into the slot's own tri-state (spec " +
                 "2026-11-29, G6)",
-            launch.contains("loadTraktUpNextItems()") &&
+            launch.contains("loadTraktUpNextItems(passProfileId)") &&
                 launch.contains("is TraktPausedUpNextResult.Success ->")
         )
         assertTrue(
@@ -348,7 +348,11 @@ class ContinueWatchingTrackerLegsTest {
         )
         assertTrue(
             "a row with no watched episode proves nothing",
-            loader.contains("filter { row -> row.episodes.isNotEmpty() }")
+            loader.contains("filter { row -> row.episodes.isNotEmpty()")
+        )
+        assertTrue(
+            "A2: Trakt-completed rows are filtered before next-up admission",
+            loader.contains("!row.completed")
         )
         val identity = slice(
             viewModel(),
@@ -494,11 +498,11 @@ class ContinueWatchingTrackerLegsTest {
         )
         assertTrue(
             "a caught-up show is dropped here too",
-            builder.contains("if (resolvedTarget.isCaughtUpByTotals()) return null")
+            builder.contains("resolvedTarget.isCaughtUpByTotals()")
         )
         assertTrue(
             "and an unresolved show is no card at all",
-            builder.contains(") ?: return null")
+            builder.contains("?: return null")
         )
     }
 
@@ -516,7 +520,7 @@ class ContinueWatchingTrackerLegsTest {
         )
         assertTrue(
             "this show's episodes come out of that snapshot",
-            preload.contains("bingeCatHistory.snapshot.watchedEpisodesFor(showParentIds)")
+            preload.contains("effectiveBingeCatHistory.snapshot.watchedEpisodesFor(showParentIds)")
         )
         assertTrue(
             "a failed read is no evidence, marked like a failed tracker read",
@@ -534,7 +538,8 @@ class ContinueWatchingTrackerLegsTest {
         )
         assertTrue(
             "the leg hands its snapshot to each card's preload",
-            vm.contains("bingeCatHistory = BingeCatHistoryRead.Read(snapshot)")
+            vm.contains("val history = BingeCatHistoryRead.Read(snapshot)") &&
+                vm.contains("bingeCatHistory = history")
         )
     }
 

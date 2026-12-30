@@ -873,6 +873,125 @@ class ContinueWatchingArrivalsTest {
         recencyTimestamp = 3_000L
     )
 
+    @Test
+    fun `a late kids leg arrival after a switch to profile 1 lands nothing and is counted`() =
+        runBlocking {
+            var activeProfile = "kids"
+            var passCurrent = true
+            val published = mutableListOf<List<UpNextItem>>()
+            val saved = mutableListOf<TrackerFeed>()
+            val traces = mutableListOf<String>()
+            val arrivals = ContinueWatchingArrivals(
+                localCards = listOf(local),
+                resumeAuthority = ResumeAuthority.DEFAULT,
+                previousTrackerCards = emptyList(),
+                locallyFinished = { items -> items },
+                dismiss = { items -> items },
+                publish = { items, _ -> published += items },
+                saveFeed = { feed, _ -> saved += feed },
+                trace = { line -> traces += line },
+                coalesceMs = 0L,
+                passProfileId = "kids",
+                currentPassProfileId = { activeProfile },
+                isPassCurrent = { passCurrent }
+            )
+            arrivals.publishLocal()
+            val publishedBefore = published.size
+
+            activeProfile = "profile-1"
+            arrivals.arrive(TrackerFeed.SIMKL, listOf(simklCard), legProfileId = "kids")
+
+            assertEquals("the stale kids cards are never painted", publishedBefore, published.size)
+            assertTrue("the stale kids cards are never seeded", saved.isEmpty())
+            assertEquals(1, arrivals.rejectedArrivals())
+            val line = arrivals.rejectedArrivalsLine()
+            assertTrue(line.contains("count=1"))
+            assertTrue(line.contains("SIMKL:1"))
+            assertTrue(line.contains("pass=kids"))
+            assertTrue(line.contains("active=profile-1"))
+            assertTrue(
+                traces.any {
+                    it.contains("cwFeedRejected") &&
+                        it.contains("leg=kids") &&
+                        it.contains("pass=kids") &&
+                        it.contains("active=profile-1") &&
+                        it.contains("rejected=1")
+                }
+            )
+        }
+
+    @Test
+    fun `the reverse switch rejects a profile 1 leg arriving while kids is active`() =
+        runBlocking {
+            var activeProfile = "profile-1"
+            val published = mutableListOf<List<UpNextItem>>()
+            val saved = mutableListOf<TrackerFeed>()
+            val traces = mutableListOf<String>()
+            val arrivals = ContinueWatchingArrivals(
+                localCards = listOf(local),
+                resumeAuthority = ResumeAuthority.DEFAULT,
+                previousTrackerCards = emptyList(),
+                locallyFinished = { items -> items },
+                dismiss = { items -> items },
+                publish = { items, _ -> published += items },
+                saveFeed = { feed, _ -> saved += feed },
+                trace = { line -> traces += line },
+                coalesceMs = 0L,
+                passProfileId = "profile-1",
+                currentPassProfileId = { activeProfile },
+                isPassCurrent = { true }
+            )
+            arrivals.publishLocal()
+            val publishedBefore = published.size
+
+            activeProfile = "kids"
+            arrivals.arrive(TrackerFeed.TRAKT, listOf(traktCard), legProfileId = "profile-1")
+
+            assertEquals(publishedBefore, published.size)
+            assertTrue(saved.isEmpty())
+            assertEquals(1, arrivals.rejectedArrivals())
+            assertTrue(arrivals.rejectedArrivalsLine().contains("pass=profile-1"))
+            assertTrue(arrivals.rejectedArrivalsLine().contains("active=kids"))
+            assertTrue(
+                traces.any {
+                    it.contains("cwFeedRejected") &&
+                        it.contains("leg=profile-1") &&
+                        it.contains("reason=pass-profile-inactive")
+                }
+            )
+        }
+
+    @Test
+    fun `a mismatched leg or stale pass is rejected even while the pass profile is active`() =
+        runBlocking {
+            var passCurrent = true
+            val published = mutableListOf<List<UpNextItem>>()
+            val saved = mutableListOf<TrackerFeed>()
+            val arrivals = ContinueWatchingArrivals(
+                localCards = listOf(local),
+                resumeAuthority = ResumeAuthority.DEFAULT,
+                previousTrackerCards = emptyList(),
+                locallyFinished = { items -> items },
+                dismiss = { items -> items },
+                publish = { items, _ -> published += items },
+                saveFeed = { feed, _ -> saved += feed },
+                coalesceMs = 0L,
+                passProfileId = "profile-1",
+                currentPassProfileId = { "profile-1" },
+                isPassCurrent = { passCurrent }
+            )
+            arrivals.publishLocal()
+            val publishedBefore = published.size
+
+            arrivals.arrive(TrackerFeed.MDBLIST, listOf(simklCard), legProfileId = "kids")
+            passCurrent = false
+            arrivals.arrive(TrackerFeed.MDBLIST, listOf(simklCard), legProfileId = "profile-1")
+
+            assertEquals(publishedBefore, published.size)
+            assertTrue(saved.isEmpty())
+            assertEquals(2, arrivals.rejectedArrivals())
+        }
+
     private fun trackerCard(
         source: ResumeSource,
         parentId: String,

@@ -315,7 +315,10 @@ object MdbListCompletionQueue {
         }
     }
 
-    private fun activeProfileId(): String = ProfileManager.activeProfile.value?.id ?: ""
+    private fun activeProfileId(): String =
+        ProfileStorage.effectiveProfileId(
+            com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext
+        ) ?: ""
 
     /**
      * The COPY DIAGNOSTICS line (F4): the 429 park and the depth on one line, so

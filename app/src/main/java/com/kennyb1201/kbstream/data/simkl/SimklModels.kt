@@ -361,7 +361,11 @@ data class SimklContinueWatchingItem(
     val season: Int? = null,
     val episode: Int? = null,
     val watchedPositionSeconds: Long? = null,
-    val runtimeMinutes: Int? = null
+    val runtimeMinutes: Int? = null,
+    /** A1: the blob's own episode tally, when this row came with one. */
+    val watchedEpisodes: Int? = null,
+    val totalEpisodes: Int? = null,
+    val notAiredEpisodes: Int? = null
 )
 
 @JsonClass(generateAdapter = true)

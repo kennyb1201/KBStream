@@ -213,8 +213,8 @@ class MalWiringContractTest {
                 "(spec 2026-11-29, G4): without it a MAL-only viewer has no CW card",
             home.contains("idPrefix = \"mal:next:\",") &&
                 home.contains("resumeSource = ResumeSource.MAL,") &&
-                home.contains("arrivals.arrive(TrackerFeed.MAL, result.items)") &&
-                home.contains("arrivals.arrive(TrackerFeed.MAL, emptyList())")
+                home.contains("arrivals.arrive(TrackerFeed.MAL, result.items, passProfileId)") &&
+                home.contains("arrivals.arrive(TrackerFeed.MAL, emptyList(), passProfileId)")
         )
         assertTrue(
             "the read is @me only: MAL has no public username list",
