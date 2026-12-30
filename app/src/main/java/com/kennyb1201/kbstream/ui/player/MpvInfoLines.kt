@@ -215,7 +215,15 @@ internal object MpvInfoLines {
         val rebufferTotalMs: Long = 0L,
         val freeRamBytes: Long? = null,
         val heapUsedBytes: Long? = null,
-        val thermalStatus: Int? = null
+        val thermalStatus: Int? = null,
+        val audioOutputMode: Int = PlayerAudioTuning.AUDIO_OUTPUT_AUTO,
+        val audioSpdifSpec: String = "",
+        val audioNightMode: Boolean = false,
+        val audioDecodeToPcm: Boolean = false,
+        val audioBitstreamCapable: Boolean = false,
+        val audioDownmixTarget: Int = PlayerAudioTuning.DOWNMIX_AUTO,
+        val audioDialogueBoost: Int = 0,
+        val audioVolumeBoostDb: Int = 0
     )
 
     /**
@@ -314,6 +322,32 @@ internal object MpvInfoLines {
         sampleRateLine(report.audioSampleRate),
         report.audioBitrate?.takeIf { it > 0 }?.let { "Bitrate: ${it / 1_000} kbps" }
     ).joinToString("\n")
+
+    /**
+     * Batch B5: the session's audio path, the spdif list mpv opened with, and
+     * whether the tuning is engaged or bypassed - and why. AAC/PCM never reads
+     * as passthrough because [AudioOutputRules.path] checks the track codec.
+     */
+    fun audioSessionBlock(session: PlaybackSession): String {
+        val path = AudioOutputRules.path(
+            outputMode = session.audioOutputMode,
+            decodedToPcm = session.audioDecodeToPcm,
+            bitstreamCapable = session.audioBitstreamCapable
+        )
+        val spdif = session.audioSpdifSpec.trim().ifEmpty { "off" }
+        val tuning = AudioOutputRules.tuningLine(
+            outputMode = session.audioOutputMode,
+            nightMode = session.audioNightMode,
+            path = path,
+            downmixTarget = session.audioDownmixTarget,
+            dialogueBoost = session.audioDialogueBoost,
+            volumeBoostDb = session.audioVolumeBoostDb
+        )
+        return "Audio output: ${AudioOutputRules.outputModeLabel(session.audioOutputMode)} · " +
+            "${AudioOutputRules.pathText(path)}\n" +
+            "SPDIF: $spdif\n" +
+            tuning
+    }
 
     // ── SUBTITLE ──────────────────────────────────────────────────────────
 

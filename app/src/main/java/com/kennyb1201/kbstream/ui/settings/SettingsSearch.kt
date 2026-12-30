@@ -413,6 +413,20 @@ internal object SettingsSearchIndex {
         // the row's own spelling, arrow written as an escape, so it stays
         // verbatim with the row it points at.
         SettingSearchEntry(
+            "playback.mpv-video-output",
+            SettingsPane.PLAYBACK,
+            "MPV video output",
+            "mpv video output vo gpu mediacodec vulkan black screen renderer"
+        ),
+        // Batch C5: the Dolby Vision mode row was drawn but never indexed. The
+        // TV label is "Dolby Vision"; the phone overrides by this key.
+        SettingSearchEntry(
+            "playback.dv-compat",
+            SettingsPane.PLAYBACK,
+            "Dolby Vision",
+            "dolby vision dv compatibility mode auto none strip all hdr10 p7 p5"
+        ),
+        SettingSearchEntry(
             "playback.p5-hdr10",
             SettingsPane.PLAYBACK,
             "P5 \u2192 HDR10",
@@ -567,6 +581,14 @@ internal object SettingsSearchIndex {
             SettingsPane.VIDEO,
             "Audio Downmix",
             "audio downmix stereo surround 5.1 7.1 fold channels matrix"
+        ),
+        // Batch C5: the dialogue boost stepper is a custom row; its TV label is
+        // "Dialogue Boost" and the phone overrides by this stable key.
+        SettingSearchEntry(
+            "video.dialogue-boost",
+            SettingsPane.VIDEO,
+            "Dialogue Boost",
+            "dialogue boost speech voices center channel clarity lift"
         ),
         SettingSearchEntry(
             "video.volume-boost",
@@ -895,6 +917,13 @@ internal object SettingsSearchIndex {
             SettingsPane.PLAYBACK,
             "Cellular data saver",
             "cellular data saver metered mobile network data plan"
+        ),
+        // Batch F2/F6: the quality cap also bounds adaptive HLS/DASH renditions.
+        SettingSearchEntry(
+            "playback.max-auto-play-quality",
+            SettingsPane.PLAYBACK,
+            "Max Auto-play Quality",
+            "quality cap rendition adaptive hls dash bitrate 720p 1080p 4k ceiling"
         ),
         SettingSearchEntry(
             "interface.hide-watched-home",

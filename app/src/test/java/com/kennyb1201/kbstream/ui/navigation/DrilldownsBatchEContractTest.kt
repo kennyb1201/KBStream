@@ -268,9 +268,9 @@ class DrilldownsBatchEContractTest {
                 )
             }
         }
-        assertFalse(
-            "French must not have been added before its batch",
-            File(resRoot(), "values-fr").exists()
+        assertTrue(
+            "French lands with Batch F",
+            File(resRoot(), "values-fr/strings.xml").isFile
         )
     }
 

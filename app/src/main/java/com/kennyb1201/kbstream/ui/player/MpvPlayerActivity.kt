@@ -61,6 +61,7 @@ import com.kennyb1201.kbstream.data.cache.DiskSweep
 import com.kennyb1201.kbstream.data.namedEpisodeNumber
 import com.kennyb1201.kbstream.data.reporting.PlaybackDeathMarker
 import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
+import com.kennyb1201.kbstream.data.player.AspectRatioRules
 import com.kennyb1201.kbstream.data.player.EpisodeScheme
 import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
 import com.kennyb1201.kbstream.data.player.PlayerPanelData
@@ -117,6 +118,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
@@ -249,7 +251,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             showToast(blocked, 4_000L)
             return
         }
-        switchToExoPlayer()
+        switchToExoPlayer(manual = true)
     }
 
     /**
@@ -265,6 +267,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * rebuild the player.
      */
     internal fun stepDialogueBoost(delta: Int) {
+        if (rejectIfAudioTuningBypassed()) return
         val next = PlayerAudioTuning.stepDialogueLevel(
             current = dialogueBoostOverride(),
             globalLevel = AppPreferences.getAudioDialogueBoost(this),
@@ -275,6 +278,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     private var surface: MpvPlayerView? = null
+
+    // Batch B1/B3/B6: whether the file currently open was restated onto decode.
+    private var sessionAudioDecodeRequired = false
+    private var observedSyncedNightMode: Boolean? = null
 
     // --- Touch layer (phones only; the TV path never reaches any of it) ------
     private var mpvTouchGestures: PlayerTouchGestures? = null
@@ -1717,16 +1724,34 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
         val view = findViewById<MpvPlayerView>(R.id.mpv_surface)
         surface = view
+        observeSyncedAudioNightMode()
         if (!com.kennyb1201.kbstream.FormFactor.isTv) {
             attachPhoneTouchGestures(view)
             view.post { applyPlayerPortraitStage() }
         }
         view.onEngineFailed = { message ->
             Log.e(TAG, "MPV engine unavailable: $message")
-            showError(
-                message,
-                getString(R.string.player_external_hint_switch_back)
-            )
+            // Batch E4 / default ruling 7: broken libmpv auto-crosses to
+            // ExoPlayer once with an honest notice. crossEngineAllowed() + the
+            // intent's already-tried marker keep this to one crossing; a
+            // surface-attach failure is not a native load failure and keeps the
+            // card instead of marking the engine dead.
+            if (!com.kennyb1201.kbstream.data.player.MpvAvailability.isAvailable(this) &&
+                crossEngineAllowed()
+            ) {
+                switchToExoPlayer(
+                    toastMessage = getString(R.string.player_toast_mpv_unavailable_exo)
+                )
+            } else {
+                showError(
+                    if (!com.kennyb1201.kbstream.data.player.MpvAvailability.isAvailable(this)) {
+                        getString(R.string.settings_mpv_engine_unavailable)
+                    } else {
+                        message
+                    },
+                    getString(R.string.player_external_hint_switch_back)
+                )
+            }
         }
         view.onFileLoaded = { title ->
             // rememberWorked waits for the audio verdict in applyRememberedTracks:
@@ -1754,11 +1779,16 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             firstFrameRendered = true
             handler.removeCallbacks(noVideoCheck)
             noVideoSourcesTried = 0
-            com.kennyb1201.kbstream.data.player.HostFailureMemory.noteSuccess(
-                com.kennyb1201.kbstream.data.addon.hostOfUrl(currentUrl),
-                "mpv",
-                android.os.SystemClock.elapsedRealtime()
-            )
+            // Worked-engine memory is for real streamed playback only: live,
+            // download and trailer sessions must not teach the host-family
+            // routing a verdict about a different kind of session.
+            if (!isLiveContent && !isTrailerSession && downloadId == null) {
+                com.kennyb1201.kbstream.data.player.HostFailureMemory.noteSuccess(
+                    com.kennyb1201.kbstream.data.addon.hostOfUrl(currentUrl),
+                    "mpv",
+                    android.os.SystemClock.elapsedRealtime()
+                )
+            }
             applyHdrDim()
             // First checkpoint for the death marker: a picture exists, so a
             // death from here is a running session (see PlaybackDeathMarker).
@@ -2036,6 +2066,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 AppPreferences.getSubtitleMode(this)
             }
         )
+        // Batch E5: stored hardware/software decode choice is open-time too, so
+        // it is set BEFORE initialize() and applied by applyOptions().
+        view.setHardwareDecoding(AppPreferences.getMpvHardwareDecoding(this))
         // Output layout and decode-vs-passthrough: both are open-time options on
         // this engine (mpv fixes its conversion chain and its decoders when the
         // file opens), so like the languages above they are handed over before
@@ -2073,6 +2106,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // Global, not per-title (v1): the pref the Settings row and both panels
         // write. The `af` chain picks it up now, and re-issues on a toggle.
         view.setNightMode(AppPreferences.getAudioNightMode(this))
+        sessionAudioDecodeRequired = MpvAudioChains.requiresDecode(
+            AppPreferences.getAudioOutput(this),
+            effectiveAudioTuningNeutral(),
+            AppPreferences.getAudioNightMode(this)
+        )
 
         fun loadStream() {
             startFrameRateProbe()
@@ -2442,14 +2480,20 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             intent.getStringExtra(CrossEngineRetry.EXTRA_ENGINE_ALREADY_TRIED)
         )
         // Whether a Dolby Vision label is worth anything on this box, read the
-        // same way the resolver reads it (see StreamsViewModel): the device has
-        // to advertise a DV decoder AND the viewer must not have said their
-        // display has none. Otherwise the ranker must not put a DV copy ahead of
-        // its HDR10 fallback over here either, or this re-rank would undo the
-        // one the picker was built from.
+        // same way the resolver reads it (see StreamsViewModel, Batch D4): the
+        // device has to advertise a DV decoder, the display has to report DV
+        // support, Strip All must be off, and a learned DV passthrough failure
+        // must not still be inside its TTL. Otherwise the ranker must not put a
+        // DV copy ahead of its HDR10 fallback over here either, or this
+        // re-rank would undo the one the picker was built from.
         val dolbyVisionUseful =
             com.kennyb1201.kbstream.data.player.DolbyVisionCapability.supportsNativeDolbyVision &&
-                AppPreferences.getDvCompatMode(this) != AppPreferences.DV_COMPAT_ALL
+                DolbyVisionCompat.displaySupportsDolbyVision(this) &&
+                AppPreferences.getDvCompatMode(this) != AppPreferences.DV_COMPAT_ALL &&
+                !dvPassthroughSuppressed(
+                    failedAtMillis = AppPreferences.getDvPassthroughFailedAt(this),
+                    nowMillis = System.currentTimeMillis()
+                )
         // Which add-on each parsed row came from, by the same identity the
         // parallel array is resolved with below (addonsFor). The ranker's
         // debrid-backed tier and the add-on memory reorder both read it.
@@ -4116,7 +4160,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 pickerTitle?.text = getString(R.string.search_speed)
                 SPEED_OPTIONS.map { speed ->
                     PickerItem(
-                        label = getString(R.string.search_1_value, speed.toString()),
+                        label = PlaybackSpeedRules.optionLabel(this, speed, isLiveContent),
                         isSelected = speed == playbackSpeed,
                         onClick = {
                             chooseSpeed(speed)
@@ -6043,9 +6087,14 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             this,
             report?.let { MpvInfoLines.playbackBlock(it, session) } ?: WAITING_FOR_FILE
         )
+        val audioCodecBlock = report?.let { MpvInfoLines.audioBlock(it) } ?: WAITING_FOR_FILE
         infoAudio?.text = PlayerInfoUi.localizeBlock(
             this,
-            report?.let { MpvInfoLines.audioBlock(it) } ?: WAITING_FOR_FILE
+            if (report != null) {
+                audioCodecBlock + "\n" + MpvInfoLines.audioSessionBlock(session)
+            } else {
+                audioCodecBlock
+            }
         )
         infoSubtitle?.text = PlayerInfoUi.localizeBlock(
             this,
@@ -6096,6 +6145,12 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             else -> PlayerInfoStats.AFR_NOT_ENGAGED
         }
         val (freeRam, heapUsed, thermal) = deviceReads()
+        val report = surface?.fileReport()
+        val audioOutputMode = AppPreferences.getAudioOutput(this)
+        val audioNightMode = AppPreferences.getAudioNightMode(this)
+        val audioNeutral = effectiveAudioTuningNeutral()
+        val audioSpdif = surface?.audioSpdifSpecForInfo()
+            ?: MpvAudioChains.audioSpdifSpec(audioOutputMode, audioNeutral, audioNightMode)
         return MpvInfoLines.PlaybackSession(
             sourceUrl = currentUrl,
             displayWidth = mode?.physicalWidth ?: 0,
@@ -6110,7 +6165,19 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             rebufferTotalMs = sessionRebufferTotalMs,
             freeRamBytes = freeRam,
             heapUsedBytes = heapUsed,
-            thermalStatus = thermal
+            thermalStatus = thermal,
+            audioOutputMode = audioOutputMode,
+            audioSpdifSpec = audioSpdif,
+            audioNightMode = audioNightMode,
+            audioDecodeToPcm = MpvAudioChains.requiresDecode(
+                audioOutputMode,
+                audioNeutral,
+                audioNightMode
+            ),
+            audioBitstreamCapable = AudioOutputRules.isBitstreamCapable(report?.audioCodec),
+            audioDownmixTarget = effectiveAudioDownmix(),
+            audioDialogueBoost = effectiveAudioDialogueBoost(),
+            audioVolumeBoostDb = effectiveAudioVolumeBoost()
         )
     }
 
@@ -6232,8 +6299,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             ?: AppPreferences.getPlaybackSpeed(this)
         // Aspect is per-title now: this show's own override wins, and every
         // title without one keeps following Settings' default.
-        resizeModeIndex = remembered?.aspectRatio?.takeIf { it >= 0 }
-            ?: AppPreferences.getDefaultAspectRatio(this)
+        resizeModeIndex = AspectRatioRules.clamp(
+            remembered?.aspectRatio?.takeIf { it >= 0 }
+                ?: AppPreferences.getDefaultAspectRatio(this)
+        )
         subtitleSize = AppPreferences.getDefaultSubtitleSize(this)
         subtitleBackground = AppPreferences.getDefaultSubtitleBackground(this)
         subtitlePosition = AppPreferences.getDefaultSubtitlePosition(this)
@@ -6570,6 +6639,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     internal fun subtitleOffsetMs(): Int = subtitleOffsetMs
     internal fun audioTrackSignature(): String = audioTrackSignature
     internal fun playbackSpeed(): Float = playbackSpeed
+
+    internal fun isLiveSession(): Boolean = isLiveContent
     internal fun aspectModeIndex(): Int = resizeModeIndex
     internal fun subtitleSize(): Int = subtitleSize
     internal fun subtitleBackground(): Int = subtitleBackground
@@ -6648,6 +6719,26 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     internal fun effectiveAudioVolumeBoost(): Int =
         audioVolumeBoostDb.takeIf { it >= 0 } ?: AppPreferences.getAudioVolumeBoostDb(this)
 
+    internal fun effectiveAudioTuningNeutral(): Boolean =
+        effectiveAudioDownmix() == PlayerAudioTuning.DOWNMIX_AUTO &&
+            effectiveAudioDialogueBoost() == 0 &&
+            effectiveAudioVolumeBoost() == 0 &&
+            !AppPreferences.getAudioNightMode(this)
+
+    internal fun audioOutput(): Int = AppPreferences.getAudioOutput(this)
+
+    internal fun audioTuningBypassed(): Boolean =
+        PlayerAudioTuning.isPassthroughBypassed(
+            AppPreferences.getAudioOutput(this),
+            AppPreferences.getAudioNightMode(this)
+        )
+
+    private fun rejectIfAudioTuningBypassed(): Boolean {
+        if (!audioTuningBypassed()) return false
+        showToast(getString(R.string.settings_send_the_original_format_dolby_dts_to), 4_000L)
+        return true
+    }
+
     internal fun bufferMode(): Int = AppPreferences.getDefaultBufferMode(this)
 
     /** The loaded sidecar's name, or null; the panel shows it under SUBTITLES. */
@@ -6657,6 +6748,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         surface?.diagnostics().orEmpty().ifBlank { "Waiting for the file to open" }
 
     internal fun languageMemoryNote(): String = PlayerTrackBridge.languageSummary(
+        context = this,
         audioLanguage = audioLanguage,
         subtitleLanguage = subtitleLanguage,
         globalAudioLanguage = AppPreferences.getPreferredAudioLanguage(this),
@@ -6847,24 +6939,41 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     /** [target] -1 = follow the global downmix setting, exactly as ExoPlayer does. */
     internal fun chooseAudioDownmix(target: Int) {
+        if (rejectIfAudioTuningBypassed()) return
         audioDownmix = target
         persistTitlePreferences()
         surface?.setDownmix(effectiveAudioDownmix())
+        restateAudioChainForAudioChange()
         refreshSettings()
     }
 
     internal fun chooseDialogueBoost(level: Int) {
+        if (rejectIfAudioTuningBypassed()) return
         audioDialogueBoost = level
         persistTitlePreferences()
         surface?.setDialogueBoost(effectiveAudioDialogueBoost())
+        restateAudioChainForAudioChange()
         refreshSettings()
     }
 
     internal fun chooseVolumeBoost(db: Int) {
+        if (rejectIfAudioTuningBypassed()) return
         audioVolumeBoostDb = db
         persistTitlePreferences()
         surface?.setVolumeBoostDb(effectiveAudioVolumeBoost())
+        restateAudioChainForAudioChange()
         refreshSettings()
+    }
+
+    private val playerKidsGate = PlayerKidsGateState()
+
+    internal fun chooseAudioOutput(mode: Int) {
+        playerKidsGate.gate(this, PlayerKidsGateRules.KEY_AUDIO_OUTPUT) {
+            AppPreferences.setAudioOutput(this@MpvPlayerActivity, mode)
+            surface?.setAudioOutput(mode, effectiveAudioTuningNeutral())
+            restateAudioChainForAudioChange()
+            refreshSettings()
+        }
     }
 
     /**
@@ -6873,16 +6982,99 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * change is heard within the buffer, no rebuild, no rebuffer.
      */
     internal fun chooseNightMode(enabled: Boolean) {
-        AppPreferences.setAudioNightMode(this, enabled)
-        surface?.setNightMode(enabled)
-        showToast(
-            getString(
-                R.string.player_toast_night_mode,
-                getString(if (enabled) R.string.player_on else R.string.player_off)
-            ),
-            2_500L
+        playerKidsGate.gate(this, PlayerKidsGateRules.KEY_NIGHT_MODE) {
+            // Our own toggle is not a sync arrival; keep the observer from echoing it.
+            observedSyncedNightMode = enabled
+            AppPreferences.setAudioNightMode(this@MpvPlayerActivity, enabled)
+            surface?.setNightMode(enabled)
+            showToast(
+                getString(
+                    R.string.player_toast_night_mode,
+                    getString(if (enabled) R.string.player_on else R.string.player_off)
+                ),
+                2_500L
+            )
+            restateAudioChainForAudioChange()
+            refreshSettings()
+        }
+    }
+
+    /**
+     * Batch B1/B6: Night arriving from sync mid-session goes through the same
+     * neutral-edge restate as a manual toggle; it is never silently ignored.
+     */
+    private fun observeSyncedAudioNightMode() {
+        observedSyncedNightMode = AppPreferences.getAudioNightMode(this)
+        lifecycleScope.launch {
+            AppPreferences.observeAudioNightMode(this@MpvPlayerActivity).collect { enabled ->
+                val previous = observedSyncedNightMode
+                observedSyncedNightMode = enabled
+                if (previous == null || previous == enabled) return@collect
+                val view = surface ?: return@collect
+                if (view.isNightModeEnabled() == enabled) return@collect
+                view.setNightMode(enabled)
+                showToast(
+                    getString(
+                        R.string.player_toast_night_mode,
+                        getString(if (enabled) R.string.player_on else R.string.player_off)
+                    ),
+                    2_500L
+                )
+                restateAudioChainForAudioChange()
+                refreshSettings()
+            }
+        }
+    }
+
+    /**
+     * Batch B1/B2/B3: the one shared neutral-edge restate for MPV. A decode
+     * edge re-opens the same source at the playhead with the new audio-spdif
+     * state, so Auto knobs really decode and explicit Passthrough never does.
+     */
+    private fun restateAudioChainForAudioChange() {
+        val outputMode = AppPreferences.getAudioOutput(this)
+        val neutral = effectiveAudioTuningNeutral()
+        val night = AppPreferences.getAudioNightMode(this)
+        surface?.setAudioOutput(outputMode, neutral)
+        val nowDecoding = MpvAudioChains.requiresDecode(outputMode, neutral, night)
+        if (nowDecoding == sessionAudioDecodeRequired) return
+        val codec = runCatching { surface?.fileReport()?.audioCodec }.getOrNull()
+        val bitstreamCapable = codec == null || AudioOutputRules.isBitstreamCapable(codec)
+        val shouldReload = AudioOutputRules.shouldRestateAudioChain(
+            decoding = nowDecoding,
+            tunneled = false,
+            bitstreamCapable = bitstreamCapable,
+            tunnelEligible = false
         )
-        refreshSettings()
+        sessionAudioDecodeRequired = nowDecoding
+        if (!shouldReload) return
+        reloadCurrentSourceForAudioRestate()
+    }
+
+    private fun reloadCurrentSourceForAudioRestate() {
+        val url = currentUrl
+        val view = surface ?: return
+        if (url.isBlank() || !fileLoaded) return
+        val resumeAt = runCatching { view.positionMs() }
+            .getOrDefault(positionMs)
+            .coerceAtLeast(0L)
+        val wasPaused = view.isPaused()
+        hideEndPanels()
+        positionMs = 0L
+        startPositionMs = resumeAt
+        endedHandled = false
+        endDeclared = false
+        hideMpvBuffering()
+        if (wasPaused) view.setPaused(true)
+        armOpenBudget()
+        view.load(
+            MpvPlayerView.LoadRequest(
+                url = url,
+                headers = streamHeaders,
+                audioUrl = currentAudioUrl,
+                startPositionMs = resumeAt
+            )
+        )
     }
 
     /**
@@ -6892,9 +7084,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * [MpvPlayerView.setBufferMode]), so the note under the row says so.
      */
     internal fun chooseBufferMode(mode: Int) {
-        AppPreferences.setDefaultBufferMode(this, mode)
-        surface?.setBufferMode(mode)
-        refreshSettings()
+        playerKidsGate.gate(this, PlayerKidsGateRules.KEY_BUFFER) {
+            AppPreferences.setDefaultBufferMode(this@MpvPlayerActivity, mode)
+            surface?.setBufferMode(mode)
+            refreshSettings()
+        }
     }
 
     internal fun chooseSubtitlePosition(position: Int) {
@@ -6905,8 +7099,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     internal fun chooseAspect(index: Int) {
-        resizeModeIndex = index
-        surface?.setAspectMode(index)
+        resizeModeIndex = AspectRatioRules.clamp(index)
+        com.kennyb1201.kbstream.data.player.PlaybackDecisionDiagnostics.recordAspect(resizeModeIndex)
+        surface?.setAspectMode(resizeModeIndex)
         // Per title, like the languages: Settings' aspect row stays the global
         // default for shows without an override.
         PlayerTitlePrefs.remember(
@@ -6929,6 +7124,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     internal fun chooseHardwareDecoding(enabled: Boolean) {
+        AppPreferences.setMpvHardwareDecoding(this, enabled)
         surface?.setHardwareDecoding(enabled)
         refreshSettings()
     }
@@ -6957,6 +7153,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         surface?.setDownmix(effectiveAudioDownmix())
         surface?.setDialogueBoost(effectiveAudioDialogueBoost())
         surface?.setVolumeBoostDb(effectiveAudioVolumeBoost())
+        restateAudioChainForAudioChange()
         surface?.setLanguagePreferences(
             AppPreferences.getPreferredAudioLanguage(this),
             AppPreferences.getPreferredSubtitleLanguage(this)
@@ -8977,7 +9174,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         return (if (own > 0L) own else startPositionMs).coerceAtLeast(0L)
     }
 
-    private fun switchToExoPlayer() {
+    private fun switchToExoPlayer(manual: Boolean = false, toastMessage: String? = null) {
         if (playerSwitchStarted) return
         if (isFinishing || isDestroyed) return
         if (currentUrl.isBlank() && downloadId == null) return
@@ -9042,7 +9239,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // needed to allocate (and briefly playing over it). See
         // [MpvPlayerView.stopPlayback].
         surface?.stopPlayback()
-        showToast(getString(R.string.player_toast_switching_to_exo))
+        showToast(toastMessage ?: getString(R.string.player_toast_switching_to_exo))
+        if (manual) PlayerEngine.rememberManualEngineSwitch(toMpv = false)
         exoSwitchLauncher.launch(exoSwitchIntent(launch))
     }
 
@@ -10101,7 +10299,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         val hostFails = MpvHostTally.noteFailure(mpvHostFails, failedHost)
         // F5 (spec 2026-12-14): the family is remembered past this session, so
         // the next press can probe its rows first and lead with the other engine.
-        HostFailureMemory.noteFailure(failedHost, "mpv", android.os.SystemClock.elapsedRealtime())
+        if (!isLiveContent && !isTrailerSession && downloadId == null) {
+            HostFailureMemory.noteFailure(failedHost, "mpv", android.os.SystemClock.elapsedRealtime())
+        }
         // F1: the same link, in the other engine, before this one is written off.
         // An MPV open refusal on a tb-cdn edge is the field's own case: Exo
         // played that kind of row fine. Both engines carry the whole ranked list
@@ -11685,6 +11885,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             removeAutoHide()
             setControlsVisible(View.GONE)
         }
+        // Batch F4: Zoom/Fill/forced aspect survives the PiP round trip.
+        surface?.setAspectMode(resizeModeIndex)
     }
 
     private fun enterPipIfEnabled() {
@@ -11723,7 +11925,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             videoHeight = surface?.videoHeight() ?: 0,
             playing = playing,
             actions = actions,
-            title = itemTitle()
+            title = itemTitle(),
+            aspectIndex = resizeModeIndex,
+            defaultAspectIndex = AppPreferences.getDefaultAspectRatio(this)
         )
     }
 

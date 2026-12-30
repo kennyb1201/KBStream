@@ -48,6 +48,7 @@ import com.kennyb1201.kbstream.ui.components.touch.KBButton as TouchKBButton
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel as TouchKBDialogPanel
 import com.kennyb1201.kbstream.ui.components.touch.KBPasteChip as TouchKBPasteChip
 import com.kennyb1201.kbstream.ui.components.touch.KBTextField as TouchKBTextField
+import com.kennyb1201.kbstream.ui.components.touch.TouchDialogHost
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDangerHi
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -165,7 +166,7 @@ private fun TorBoxAddWebDownloadDialogContent(
         }
     }
 
-    Dialog(onDismissRequest = { if (!adding) onDismiss() }) {
+    TorBoxAddWebDialogHost(onDismissRequest = { if (!adding) onDismiss() }) {
         SettingsModalHold()
         val content: @Composable () -> Unit = {
             Column {
@@ -334,6 +335,18 @@ private fun TorBoxAddWebDownloadDialogContent(
         } else {
             TouchKBDialogPanel(title = TorBoxWebRules.ROW_LABEL) { content() }
         }
+    }
+}
+
+@Composable
+private fun TorBoxAddWebDialogHost(
+    onDismissRequest: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    if (FormFactor.isTv) {
+        Dialog(onDismissRequest = onDismissRequest) { content() }
+    } else {
+        TouchDialogHost(onDismissRequest = onDismissRequest) { content() }
     }
 }
 

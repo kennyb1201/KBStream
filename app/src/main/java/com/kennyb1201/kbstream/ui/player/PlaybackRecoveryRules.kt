@@ -69,6 +69,67 @@ internal object PlaybackRecoveryRules {
             // requires a DV codec AND a DV mode other than None.
             errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
 
+    /** Which track kind a decoder failure belongs to (Batch E1). */
+    enum class DecoderTrackKind { VIDEO, AUDIO, UNKNOWN }
+
+    /**
+     * Track-aware decoder classification (Batch E1).
+     *
+     * A PlaybackException's code does not say whether the video or audio
+     * decoder failed. The cause chain does: Media3's
+     * DecoderInitializationException carries the MIME type it asked the
+     * platform for, and renderer class/message names identify the failing
+     * renderer when the cause is wrapped or minified. An audio-codec failure
+     * must never be read as a Dolby Vision video refusal — that used to enter
+     * the DV-strip branch and persist a 14-day suppression for the whole
+     * device. Unknown stays UNKNOWN so callers fail closed rather than guess.
+     */
+    fun decoderTrackKind(
+        error: Throwable?,
+        audioMimeHint: String? = null,
+        videoMimeHint: String? = null
+    ): DecoderTrackKind {
+        var cause: Throwable? = error
+        while (cause != null) {
+            if (cause is MediaCodecRenderer.DecoderInitializationException) {
+                kindFromMime(cause.mimeType, audioMimeHint, videoMimeHint)
+                    ?.let { return it }
+            }
+            val className = cause.javaClass.name
+            val message = cause.message.orEmpty()
+            if (className.contains("AudioRenderer", ignoreCase = true) ||
+                message.contains("MediaCodecAudioRenderer", ignoreCase = true) ||
+                message.contains("audio/", ignoreCase = true)
+            ) return DecoderTrackKind.AUDIO
+            if (className.contains("VideoRenderer", ignoreCase = true) ||
+                message.contains("MediaCodecVideoRenderer", ignoreCase = true)
+            ) return DecoderTrackKind.VIDEO
+            cause = cause.cause
+        }
+        val message = error?.message.orEmpty()
+        if (message.contains("MediaCodecAudioRenderer", ignoreCase = true) ||
+            message.contains("audio/", ignoreCase = true)
+        ) return DecoderTrackKind.AUDIO
+        if (message.contains("MediaCodecVideoRenderer", ignoreCase = true) ||
+            message.contains("video/", ignoreCase = true)
+        ) return DecoderTrackKind.VIDEO
+        return DecoderTrackKind.UNKNOWN
+    }
+
+    private fun kindFromMime(
+        mime: String?,
+        audioMimeHint: String?,
+        videoMimeHint: String?
+    ): DecoderTrackKind? {
+        val value = mime?.trim()?.lowercase().orEmpty()
+        if (value.isEmpty()) return null
+        if (value.startsWith("audio/")) return DecoderTrackKind.AUDIO
+        if (value.startsWith("video/") || value.startsWith("dv")) return DecoderTrackKind.VIDEO
+        if (value == audioMimeHint?.trim()?.lowercase()) return DecoderTrackKind.AUDIO
+        if (value == videoMimeHint?.trim()?.lowercase()) return DecoderTrackKind.VIDEO
+        return null
+    }
+
     /**
      * True when this box has NO decoder for the codec that just failed.
      *

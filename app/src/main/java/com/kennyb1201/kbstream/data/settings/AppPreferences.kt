@@ -127,6 +127,8 @@ object AppPreferences {
     private const val KEY_MPV_FOR_ANIME = "mpv_for_anime" // see getMpvForAnime / AnimeDetect
     private const val KEY_MPV_FOR_24FPS_1080 = "mpv_for_24fps_1080" // see getMpvFor24Fps1080 / PlayerEngine
     private const val KEY_MPV_VO = "mpv_vo" // see getMpvVoMode / MpvVideoOutput
+    private const val KEY_MPV_HWDEC_ENABLED = "mpv_hwdec_enabled" // per-profile-device until Batch F device store
+    private const val KEY_MPV_UNAVAILABLE_VERSION = "mpv_unavailable_version" // device store, Batch E4
     // Which installed app plays a title when the engine above is EXTERNAL, and
     // whether to ask each time instead of going straight to it. Both are
     // device-local for the same reason the engine itself is: which video
@@ -419,6 +421,83 @@ object AppPreferences {
         Prefs.file(context, DEVICE_PREFS_NAME)
 
     /**
+     * Batch F1: the device-store family. One answer per box, every profile,
+     * migrated lazily from the active profile's old per-profile value. These
+     * keys never sync and never ride a per-profile backup.
+     */
+    internal val DEVICE_PREF_KEYS: Set<String> = setOf(
+        KEY_DEFAULT_BUFFER_MODE,
+        KEY_AUDIO_DECODER,
+        KEY_AUDIO_DOWNMIX,
+        KEY_AUDIO_DIALOGUE_BOOST,
+        KEY_AUDIO_VOLUME_BOOST_DB,
+        KEY_AUDIO_OUTPUT,
+        KEY_ENABLE_TUNNELING,
+        KEY_MATCH_FRAME_RATE,
+        KEY_PREFER_WHOLE_FRAME_RATE,
+        KEY_ENABLE_PIP,
+        KEY_MPV_VO,
+        KEY_MPV_HWDEC_ENABLED,
+        KEY_MPV_UNAVAILABLE_VERSION,
+        KEY_DV_COMPAT_MODE,
+        KEY_STRIP_HDR10_PLUS,
+        KEY_CONVERT_P7_TO_81,
+        KEY_CONVERT_P5_TO_81,
+        KEY_DV_PASSTHROUGH_FAILED_AT,
+        KEY_DEFAULT_ASPECT_RATIO,
+        KEY_MAX_AUTO_PLAY_QUALITY,
+        KEY_CELLULAR_DATA_SAVER
+    )
+
+    /**
+     * Reads a device-store value, seeding it once from the active profile when
+     * the device store has no answer yet. A fresh install with neither value
+     * writes nothing; once seeded, a profile switch never changes the answer.
+     */
+    private fun seedDevicePref(context: Context, key: String): Any? {
+        val device = devicePrefs(context)
+        device.all[key]?.let { return it }
+        val inherited = runCatching { prefs(context).all[key] }.getOrNull() ?: return null
+        val editor = device.edit()
+        when (inherited) {
+            is Boolean -> editor.putBoolean(key, inherited)
+            is Int -> editor.putInt(key, inherited)
+            is Long -> editor.putLong(key, inherited)
+            is Float -> editor.putFloat(key, inherited)
+            is String -> editor.putString(key, inherited)
+            else -> return null
+        }
+        editor.apply()
+        return inherited
+    }
+
+    private fun deviceInt(context: Context, key: String, fallback: Int): Int =
+        (seedDevicePref(context, key) as? Int) ?: fallback
+
+    private fun deviceLong(context: Context, key: String, fallback: Long): Long =
+        (seedDevicePref(context, key) as? Long) ?: fallback
+
+    private fun deviceBoolean(context: Context, key: String, fallback: Boolean): Boolean =
+        (seedDevicePref(context, key) as? Boolean) ?: fallback
+
+    private fun deviceString(context: Context, key: String, fallback: String): String =
+        (seedDevicePref(context, key) as? String) ?: fallback
+
+    /** Writes one device-store value only; the profile prefs are never touched. */
+    private fun writeDevicePref(context: Context, key: String, value: Any) {
+        val editor = devicePrefs(context).edit()
+        when (value) {
+            is Boolean -> editor.putBoolean(key, value)
+            is Int -> editor.putInt(key, value)
+            is Long -> editor.putLong(key, value)
+            is Float -> editor.putFloat(key, value)
+            is String -> editor.putString(key, value)
+            else -> return
+        }
+        editor.apply()
+    }
+
+    /**
      * A Home-arrangement value: THIS PROFILE's own, seeded once from the device
      * store the pre-move build wrote (spec 2026-11-15, F2).
      *
@@ -482,10 +561,10 @@ object AppPreferences {
 
     // ── Buffer mode ──────────────────────────────────────────────────
     fun getDefaultBufferMode(context: Context): Int =
-        prefs(context).getInt(KEY_DEFAULT_BUFFER_MODE, 0)
+        deviceInt(context, KEY_DEFAULT_BUFFER_MODE, 0)
 
     fun setDefaultBufferMode(context: Context, mode: Int) {
-        prefs(context).edit().putInt(KEY_DEFAULT_BUFFER_MODE, mode).apply()
+        writeDevicePref(context, KEY_DEFAULT_BUFFER_MODE, mode)
     }
 
     fun getPlaybackSpeed(context: Context): Float =
@@ -1039,10 +1118,10 @@ object AppPreferences {
     // says nothing about the phone in the same profile - so this stops at the
     // local revision like Poster Size and never rides the display-prefs blob.
     fun getMaxAutoPlayQuality(context: Context): Int =
-        readIntPref(context, KEY_MAX_AUTO_PLAY_QUALITY, AutoPlayQuality.CAP_AUTO)
+        deviceInt(context, KEY_MAX_AUTO_PLAY_QUALITY, AutoPlayQuality.CAP_AUTO)
 
     fun setMaxAutoPlayQuality(context: Context, cap: Int) {
-        prefs(context).edit().putInt(KEY_MAX_AUTO_PLAY_QUALITY, cap).apply()
+        writeDevicePref(context, KEY_MAX_AUTO_PLAY_QUALITY, cap)
         notifyDisplayPrefChanged()
     }
 
@@ -1126,10 +1205,10 @@ object AppPreferences {
     // a manual press on a 4K row still plays it. Turning it off restores the
     // viewer's own ceiling everywhere.
     fun getCellularDataSaver(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_CELLULAR_DATA_SAVER, true)
+        deviceBoolean(context, KEY_CELLULAR_DATA_SAVER, true)
 
     fun setCellularDataSaver(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(KEY_CELLULAR_DATA_SAVER, enabled).apply()
+        writeDevicePref(context, KEY_CELLULAR_DATA_SAVER, enabled)
         notifyDisplayPrefChanged()
     }
 
@@ -1372,20 +1451,20 @@ object AppPreferences {
 
     // ── Tunneled playback ────────────────────────────────────────────
     fun getEnableTunneling(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_ENABLE_TUNNELING, false)
+        deviceBoolean(context, KEY_ENABLE_TUNNELING, false)
 
     fun setEnableTunneling(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(KEY_ENABLE_TUNNELING, enabled).apply()
+        writeDevicePref(context, KEY_ENABLE_TUNNELING, enabled)
     }
 
     // ── Match Content Frame Rate ────────────────────────────────────
     // Off by default: it changes what the whole panel does, so it is opted into
     // (see FrameRateMatcher).
     fun getMatchFrameRate(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_MATCH_FRAME_RATE, false)
+        deviceBoolean(context, KEY_MATCH_FRAME_RATE, false)
 
     fun setMatchFrameRate(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(KEY_MATCH_FRAME_RATE, enabled).apply()
+        writeDevicePref(context, KEY_MATCH_FRAME_RATE, enabled)
     }
 
     /**
@@ -1408,21 +1487,21 @@ object AppPreferences {
      * the same reason the toggle beside it is not.
      */
     fun getPreferWholeFrameRate(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_PREFER_WHOLE_FRAME_RATE, false)
+        deviceBoolean(context, KEY_PREFER_WHOLE_FRAME_RATE, false)
 
     fun setPreferWholeFrameRate(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(KEY_PREFER_WHOLE_FRAME_RATE, enabled).apply()
+        writeDevicePref(context, KEY_PREFER_WHOLE_FRAME_RATE, enabled)
     }
 
     // ── Picture-in-Picture ──────────────────────────────────────────
     fun getEnablePip(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_ENABLE_PIP, false)
+        deviceBoolean(context, KEY_ENABLE_PIP, false)
 
     fun setEnablePip(context: Context, enabled: Boolean) {
         // No display-prefs push: `enable_pip` is EXCLUDED (a box that cannot do
         // PIP must not be switched on by another one's answer), so the push
         // published nothing (settings reorg U4).
-        prefs(context).edit().putBoolean(KEY_ENABLE_PIP, enabled).apply()
+        writeDevicePref(context, KEY_ENABLE_PIP, enabled)
     }
 
     // ── Playback engine ───────────────────────────────────────────────
@@ -1514,14 +1593,45 @@ object AppPreferences {
      * configuration onto a box that black-screens with it.
      */
     fun getMpvVoMode(context: Context): String =
-        prefs(context).getString(KEY_MPV_VO, MPV_VO_AUTO)
-            ?.takeIf { it in MPV_VO_MODES }
+        deviceString(context, KEY_MPV_VO, MPV_VO_AUTO)
+            .takeIf { it in MPV_VO_MODES }
             ?: MPV_VO_AUTO
 
     fun setMpvVoMode(context: Context, mode: String) {
-        prefs(context).edit()
-            .putString(KEY_MPV_VO, mode.takeIf { it in MPV_VO_MODES } ?: MPV_VO_AUTO)
+        writeDevicePref(
+            context,
+            KEY_MPV_VO,
+            mode.takeIf { it in MPV_VO_MODES } ?: MPV_VO_AUTO
+        )
+    }
+
+    /**
+     * MPV hardware/software decode choice (Batch E5). Per-profile-device until
+     * Batch F moves it to the true device store: the choice describes what this
+     * box's decoders can do, so it persists across sessions here but never
+     * syncs. Default true (hardware), with Software surviving new sessions on
+     * boxes whose decoder pool is wedged.
+     */
+    fun getMpvHardwareDecoding(context: Context): Boolean =
+        deviceBoolean(context, KEY_MPV_HWDEC_ENABLED, true)
+
+    fun setMpvHardwareDecoding(context: Context, enabled: Boolean) {
+        writeDevicePref(context, KEY_MPV_HWDEC_ENABLED, enabled)
+    }
+
+    /** The app version code that last failed to load libmpv on this device, or null. */
+    fun getMpvUnavailableVersion(context: Context): Int? =
+        devicePrefs(context).getInt(KEY_MPV_UNAVAILABLE_VERSION, -1)
+            .takeIf { it > 0 }
+
+    fun setMpvUnavailableVersion(context: Context, versionCode: Int) {
+        devicePrefs(context).edit()
+            .putInt(KEY_MPV_UNAVAILABLE_VERSION, versionCode)
             .apply()
+    }
+
+    fun clearMpvUnavailableVersion(context: Context) {
+        devicePrefs(context).edit().remove(KEY_MPV_UNAVAILABLE_VERSION).apply()
     }
 
     /**
@@ -1677,23 +1787,11 @@ object AppPreferences {
     const val AUDIO_DECODER_PREFER_APP = 2
 
     private fun migrateDecoderPrefs(context: Context) {
+        val device = devicePrefs(context)
+        if (device.contains(KEY_AUDIO_DECODER)) return
         val sp = prefs(context)
-        if (sp.contains(KEY_AUDIO_DECODER)) {
-            // The video decoder preference is no longer used (the bundled
-            // FFmpeg build ships audio decoders only); drop the stale key.
-            if (sp.contains(KEY_VIDEO_DECODER)) {
-                sp.edit().remove(KEY_VIDEO_DECODER).apply()
-            }
-            return
-        }
-        // Combined builds stored one "decoder_priority" (0=device only,
-        // 1=prefer device, 2=prefer app); earlier builds stored the legacy
-        // "decoder_mode" toggle (0=Auto, 1=FFmpeg only). Derive the audio
-        // preference from whichever exists, then drop the old keys. The
-        // old "FFmpeg" choices now collapse to "prefer device" for audio
-        // — the video half of those modes never worked (no video decoders
-        // in the bundled FFmpeg) and the software-retry paths are gone.
         val audio = when {
+            sp.contains(KEY_AUDIO_DECODER) -> sp.getInt(KEY_AUDIO_DECODER, AUDIO_DECODER_PREFER_DEVICE)
             sp.contains(KEY_DECODER_PRIORITY) -> when (sp.getInt(KEY_DECODER_PRIORITY, 1)) {
                 0 -> AUDIO_DECODER_DEVICE_ONLY
                 2 -> AUDIO_DECODER_PREFER_APP
@@ -1703,23 +1801,27 @@ object AppPreferences {
                 1 -> AUDIO_DECODER_PREFER_APP
                 else -> AUDIO_DECODER_PREFER_DEVICE
             }
-            else -> AUDIO_DECODER_PREFER_DEVICE
+            else -> return
         }
-        sp.edit()
-            .putInt(KEY_AUDIO_DECODER, audio)
-            .remove(KEY_VIDEO_DECODER)
-            .remove(KEY_DECODER_PRIORITY)
-            .remove(KEY_DECODER_MODE)
-            .apply()
+        device.edit().putInt(KEY_AUDIO_DECODER, audio.coerceIn(0, 2)).apply()
+        if (sp.contains(KEY_VIDEO_DECODER) || sp.contains(KEY_DECODER_PRIORITY) ||
+            sp.contains(KEY_DECODER_MODE)
+        ) {
+            sp.edit()
+                .remove(KEY_VIDEO_DECODER)
+                .remove(KEY_DECODER_PRIORITY)
+                .remove(KEY_DECODER_MODE)
+                .apply()
+        }
     }
 
     fun getAudioDecoder(context: Context): Int {
         migrateDecoderPrefs(context)
-        return prefs(context).getInt(KEY_AUDIO_DECODER, AUDIO_DECODER_PREFER_DEVICE)
+        return devicePrefs(context).getInt(KEY_AUDIO_DECODER, AUDIO_DECODER_PREFER_DEVICE)
     }
 
     fun setAudioDecoder(context: Context, priority: Int) {
-        prefs(context).edit().putInt(KEY_AUDIO_DECODER, priority.coerceIn(0, 2)).apply()
+        writeDevicePref(context, KEY_AUDIO_DECODER, priority.coerceIn(0, 2))
     }
 
     // ── Audio downmix / dialogue / volume ────────────────────────────────
@@ -1734,19 +1836,18 @@ object AppPreferences {
     //             own ± steppers (levels 1 and 2 are the old "Low" and "High")
     //   volume: overall gain in dB, 0-15, applied with the limiter
     fun getAudioDownmix(context: Context): Int =
-        prefs(context).getInt(KEY_AUDIO_DOWNMIX, AudioDefaults.DOWNMIX_AUTO)
+        deviceInt(context, KEY_AUDIO_DOWNMIX, AudioDefaults.DOWNMIX_AUTO)
 
     fun setAudioDownmix(context: Context, target: Int) {
-        prefs(context).edit()
-            .putInt(
-                KEY_AUDIO_DOWNMIX,
-                when (target) {
-                    AudioDefaults.DOWNMIX_STEREO -> AudioDefaults.DOWNMIX_STEREO
-                    AudioDefaults.DOWNMIX_SURROUND -> AudioDefaults.DOWNMIX_SURROUND
-                    else -> AudioDefaults.DOWNMIX_AUTO
-                }
-            )
-            .apply()
+        writeDevicePref(
+            context,
+            KEY_AUDIO_DOWNMIX,
+            when (target) {
+                AudioDefaults.DOWNMIX_STEREO -> AudioDefaults.DOWNMIX_STEREO
+                AudioDefaults.DOWNMIX_SURROUND -> AudioDefaults.DOWNMIX_SURROUND
+                else -> AudioDefaults.DOWNMIX_AUTO
+            }
+        )
     }
 
     /**
@@ -1756,23 +1857,22 @@ object AppPreferences {
      * newer build is clamped by the same ceiling the UI steps to.
      */
     fun getAudioDialogueBoost(context: Context): Int =
-        prefs(context).getInt(KEY_AUDIO_DIALOGUE_BOOST, 0)
+        deviceInt(context, KEY_AUDIO_DIALOGUE_BOOST, 0)
             .coerceIn(0, AudioDefaults.DIALOGUE_MAX)
 
     fun setAudioDialogueBoost(context: Context, level: Int) {
-        prefs(context).edit()
-            .putInt(
-                KEY_AUDIO_DIALOGUE_BOOST,
-                level.coerceIn(0, AudioDefaults.DIALOGUE_MAX)
-            )
-            .apply()
+        writeDevicePref(
+            context,
+            KEY_AUDIO_DIALOGUE_BOOST,
+            level.coerceIn(0, AudioDefaults.DIALOGUE_MAX)
+        )
     }
 
     fun getAudioVolumeBoostDb(context: Context): Int =
-        prefs(context).getInt(KEY_AUDIO_VOLUME_BOOST_DB, 0).coerceIn(0, 15)
+        deviceInt(context, KEY_AUDIO_VOLUME_BOOST_DB, 0).coerceIn(0, 15)
 
     fun setAudioVolumeBoostDb(context: Context, db: Int) {
-        prefs(context).edit().putInt(KEY_AUDIO_VOLUME_BOOST_DB, db.coerceIn(0, 15)).apply()
+        writeDevicePref(context, KEY_AUDIO_VOLUME_BOOST_DB, db.coerceIn(0, 15))
     }
 
     /**
@@ -1797,6 +1897,24 @@ object AppPreferences {
     }
 
     /**
+     * Watches the synced Night Mode value so a change pulled from another
+     * device is applied to a live player session instead of waiting for the
+     * next title. The same callbackFlow shape as the screensaver settings.
+     */
+    fun observeAudioNightMode(context: Context): Flow<Boolean> = callbackFlow {
+        val store = prefs(context)
+        fun current(): Boolean = store.getBoolean(KEY_AUDIO_NIGHT_MODE, false)
+        trySend(current())
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key == KEY_AUDIO_NIGHT_MODE) {
+                trySend(current())
+            }
+        }
+        store.registerOnSharedPreferenceChangeListener(listener)
+        awaitClose { store.unregisterOnSharedPreferenceChangeListener(listener) }
+    }.distinctUntilChanged()
+
+    /**
      * Decode-vs-passthrough (see [com.kennyb1201.kbstream.ui.player.PlayerAudioTuning.requiresDecode]).
      * Auto by default, so an untouched install behaves exactly as it did:
      * bitstream to a capable receiver unless the app's own audio tuning is
@@ -1804,22 +1922,21 @@ object AppPreferences {
      * audible.
      */
     fun getAudioOutput(context: Context): Int =
-        prefs(context).getInt(KEY_AUDIO_OUTPUT, AudioDefaults.AUDIO_OUTPUT_AUTO)
+        deviceInt(context, KEY_AUDIO_OUTPUT, AudioDefaults.AUDIO_OUTPUT_AUTO)
             .coerceIn(
                 AudioDefaults.AUDIO_OUTPUT_AUTO,
                 AudioDefaults.AUDIO_OUTPUT_DECODE
             )
 
     fun setAudioOutput(context: Context, mode: Int) {
-        prefs(context).edit()
-            .putInt(
-                KEY_AUDIO_OUTPUT,
-                mode.coerceIn(
-                    AudioDefaults.AUDIO_OUTPUT_AUTO,
-                    AudioDefaults.AUDIO_OUTPUT_DECODE
-                )
+        writeDevicePref(
+            context,
+            KEY_AUDIO_OUTPUT,
+            mode.coerceIn(
+                AudioDefaults.AUDIO_OUTPUT_AUTO,
+                AudioDefaults.AUDIO_OUTPUT_DECODE
             )
-            .apply()
+        )
     }
 
     // ── Dolby Vision compatibility ─────────────────────────────────────
@@ -1915,23 +2032,25 @@ object AppPreferences {
     const val DV_COMPAT_TO_81 = 4
 
     fun getDvCompatMode(context: Context): Int {
-        val p = prefs(context)
-        val mode = p.getInt(KEY_DV_COMPAT_MODE, DV_COMPAT_OFF)
+        // Batch F1: the DV mode is device-store state. A fresh install has
+        // neither store populated and reads Auto without writing anything.
+        val mode = deviceInt(context, KEY_DV_COMPAT_MODE, DV_COMPAT_AUTO)
         if (mode == DV_COMPAT_AUTO_HDR10_PLUS_LEGACY) {
-            // The old Auto+ mode was split into Auto + the HDR10+ strip toggle;
-            // preserve the user's intent by migrating the stored value.
-            p.edit()
+            writeDevicePref(context, KEY_DV_COMPAT_MODE, DV_COMPAT_AUTO)
+            writeDevicePref(context, KEY_STRIP_HDR10_PLUS, true)
+            // Mirror the migration into the active profile for pre-F tests and
+            // any stale reader that still looks at the legacy per-profile key.
+            prefs(context).edit()
                 .putInt(KEY_DV_COMPAT_MODE, DV_COMPAT_AUTO)
                 .putBoolean(KEY_STRIP_HDR10_PLUS, true)
                 .apply()
             return DV_COMPAT_AUTO
         }
         if (mode == DV_COMPAT_TO_81) {
-            // The old combined "8.1" mode converted P5 AND P7. It was replaced
-            // by the "P7 → 8.1" mode (P7 conversion is implied by the mode
-            // itself) plus the P5 → 8.1 toggle — P4/P8 pass through untouched,
-            // exactly like 8.1 mode did.
-            p.edit()
+            writeDevicePref(context, KEY_DV_COMPAT_MODE, DV_COMPAT_AUTO)
+            writeDevicePref(context, KEY_CONVERT_P7_TO_81, true)
+            writeDevicePref(context, KEY_CONVERT_P5_TO_81, true)
+            prefs(context).edit()
                 .putInt(KEY_DV_COMPAT_MODE, DV_COMPAT_AUTO)
                 .putBoolean(KEY_CONVERT_P7_TO_81, true)
                 .putBoolean(KEY_CONVERT_P5_TO_81, true)
@@ -1942,13 +2061,11 @@ object AppPreferences {
     }
 
     fun setDvCompatMode(context: Context, mode: Int) {
-        prefs(context).edit()
-            .putInt(KEY_DV_COMPAT_MODE, mode)
-            // Touching the DV mode is the user's "try again" — drop the learned
-            // device capability so the next DV title probes passthrough afresh
-            // (see getDvPassthroughFailedAt).
-            .remove(KEY_DV_PASSTHROUGH_FAILED_AT)
-            .apply()
+        writeDevicePref(context, KEY_DV_COMPAT_MODE, mode)
+        // Touching the DV mode is the user's "try again" — drop the learned
+        // device capability so the next DV title probes passthrough afresh
+        // (see getDvPassthroughFailedAt).
+        devicePrefs(context).edit().remove(KEY_DV_PASSTHROUGH_FAILED_AT).apply()
     }
 
     // ── Learned Dolby Vision capability of THIS box ───────────────────────
@@ -1962,15 +2079,15 @@ object AppPreferences {
     // .DV_PASSTHROUGH_FAILURE_TTL_MS decides when to probe again, and changing
     // the DV mode clears it outright.
     fun getDvPassthroughFailedAt(context: Context): Long =
-        prefs(context).getLong(KEY_DV_PASSTHROUGH_FAILED_AT, 0L)
+        deviceLong(context, KEY_DV_PASSTHROUGH_FAILED_AT, 0L)
 
     fun setDvPassthroughFailedAt(context: Context, atMillis: Long) {
-        prefs(context).edit().putLong(KEY_DV_PASSTHROUGH_FAILED_AT, atMillis).apply()
+        writeDevicePref(context, KEY_DV_PASSTHROUGH_FAILED_AT, atMillis)
     }
 
     fun clearDvPassthroughFailure(context: Context) {
         if (getDvPassthroughFailedAt(context) == 0L) return
-        prefs(context).edit().remove(KEY_DV_PASSTHROUGH_FAILED_AT).apply()
+        devicePrefs(context).edit().remove(KEY_DV_PASSTHROUGH_FAILED_AT).apply()
     }
 
     // ── Per-profile 8.1 conversion toggles ───────────────────────────────
@@ -2003,7 +2120,7 @@ object AppPreferences {
      * anyway.)
      */
     fun getConvertP5To81(context: Context): Boolean {
-        if (prefs(context).getBoolean(KEY_CONVERT_P5_TO_81, false)) return true
+        if (deviceBoolean(context, KEY_CONVERT_P5_TO_81, false)) return true
         return isP5ConversionRequired(context)
     }
 
@@ -2019,7 +2136,7 @@ object AppPreferences {
             !com.kennyb1201.kbstream.data.player.DolbyVisionCapability.supportsNativeDolbyVision
 
     fun setConvertP5To81(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(KEY_CONVERT_P5_TO_81, enabled).apply()
+        writeDevicePref(context, KEY_CONVERT_P5_TO_81, enabled)
     }
 
     /**
@@ -2050,10 +2167,10 @@ object AppPreferences {
     // that black-screen on HDR10+ content. Works alongside the P7 → 8.1 and
     // Strip All modes; in None mode it strips HDR10+ only and never touches DV.
     fun getStripHdr10Plus(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_STRIP_HDR10_PLUS, false)
+        deviceBoolean(context, KEY_STRIP_HDR10_PLUS, false)
 
     fun setStripHdr10Plus(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(KEY_STRIP_HDR10_PLUS, enabled).apply()
+        writeDevicePref(context, KEY_STRIP_HDR10_PLUS, enabled)
     }
 
     // ── Dimming the player chrome on HDR ─────────────────────────────
@@ -2077,13 +2194,15 @@ object AppPreferences {
 
     // ── Default aspect ratio ─────────────────────────────────────────
     fun getDefaultAspectRatio(context: Context): Int =
-        prefs(context).getInt(KEY_DEFAULT_ASPECT_RATIO, 0)
+        com.kennyb1201.kbstream.data.player.AspectRatioRules.clamp(
+            deviceInt(context, KEY_DEFAULT_ASPECT_RATIO, 0)
+        )
 
     fun setDefaultAspectRatio(context: Context, ratio: Int) {
         // No display-prefs push: `default_aspect_ratio` is EXCLUDED (it is a
         // letterboxing choice made against this screen), so the push published
         // nothing (settings reorg U4).
-        prefs(context).edit().putInt(KEY_DEFAULT_ASPECT_RATIO, ratio).apply()
+        writeDevicePref(context, KEY_DEFAULT_ASPECT_RATIO, ratio)
     }
 
     // ── Preferred audio language ──────────────────────────────────────

@@ -302,8 +302,9 @@ class BingeCatAuthRulesTest {
                 nowMs = now
             )
         )
-        assertTrue(
-            "a live remote wins over a live local one - that is a reconnect",
+        assertFalse(
+            "equal generation + different pair keeps the live local pair - a " +
+                "stale echo must not overwrite it, the same rule Trakt uses",
             BingeCatAuthRules.shouldAdopt(
                 incomingAccess = "other",
                 incomingExpiresAt = now + hour,
@@ -333,7 +334,7 @@ class BingeCatAuthRulesTest {
     fun `an older generation is refused and a newer one adopted`() {
         // F3: the explicit ordering. Expiry cannot order two pairs - a consumed
         // pair and a live one can both be expired - so the counter decides, and
-        // the expiry only breaks a tie.
+        // an equal generation with a different pair keeps the local session.
         assertFalse(
             "an older generation is a stale echo, however new its expiresAt looks",
             BingeCatAuthRules.shouldAdopt(
@@ -353,6 +354,32 @@ class BingeCatAuthRulesTest {
                 incomingExpiresAt = now - hour,
                 incomingGeneration = 6L,
                 localAccess = "older",
+                localGeneration = 5L,
+                nowMs = now
+            )
+        )
+    }
+
+    @Test
+    fun `a stale equal-generation echo is refused and the live pair stays`() {
+        assertFalse(
+            "same generation, different pair, even when the echo still looks live",
+            BingeCatAuthRules.shouldAdopt(
+                incomingAccess = "echo",
+                incomingExpiresAt = now + 30 * hour,
+                incomingGeneration = 5L,
+                localAccess = "live",
+                localGeneration = 5L,
+                nowMs = now
+            )
+        )
+        assertTrue(
+            "an identical pair is still a no-op adoption",
+            BingeCatAuthRules.shouldAdopt(
+                incomingAccess = "live",
+                incomingExpiresAt = now + 30 * hour,
+                incomingGeneration = 5L,
+                localAccess = "live",
                 localGeneration = 5L,
                 nowMs = now
             )

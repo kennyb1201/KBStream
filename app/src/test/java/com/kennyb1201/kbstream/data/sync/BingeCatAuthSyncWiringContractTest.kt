@@ -166,11 +166,12 @@ class BingeCatAuthSyncWiringContractTest {
         )
         val connect = functionBody(repository, "suspend fun pollOnce(")
         assertTrue("connect publishes the new session: $connect", connect.contains("publishAuthToSync()"))
+        val refresh = functionBody(repository, "private suspend fun ensureFreshToken(")
         assertTrue(
-            "a refresh rotates the pair, so it publishes too",
-            squash(repository).contains(
-                "publishAuthToSync() token.accessToken"
-            )
+            "a refresh rotates the pair, so it publishes too and returns the access token",
+            refresh.contains("val publish = if (saved)") &&
+                refresh.contains("publishAuthToSync()") &&
+                refresh.contains("token.accessToken")
         )
         val disconnect = functionBody(repository, "suspend fun disconnect()")
         // Disconnect addresses the profile's OWN pinned store now (a sibling

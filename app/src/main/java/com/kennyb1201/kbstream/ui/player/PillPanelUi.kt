@@ -48,6 +48,8 @@ internal class PillPanelUi(private val context: Context) {
 
     fun pill(text: String): TextView = TextView(context).apply {
         setText(text)
+        // Batch F6: every panel pill is a named TalkBack target in both engines.
+        contentDescription = text
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
         runCatching { typeface = ResourcesCompat.getFont(context, R.font.inter_medium) }
         setPadding(dp(12), dp(6), dp(12), dp(6))
@@ -127,7 +129,8 @@ internal class PillPanelUi(private val context: Context) {
         column: LinearLayout,
         topMarginDp: Int,
         onMinus: () -> Unit,
-        onPlus: () -> Unit
+        onPlus: () -> Unit,
+        pads: MutableList<TextView>? = null
     ): TextView {
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -162,6 +165,8 @@ internal class PillPanelUi(private val context: Context) {
         }
         val minusPad = pad("-", context.getString(R.string.player_stepper_decrease), onMinus)
         val plusPad = pad("+", context.getString(R.string.player_stepper_increase), onPlus)
+        pads?.add(minusPad)
+        pads?.add(plusPad)
         // LEFT/RIGHT is pinned between the two pads by id instead of being left
         // to the geometric focus search. They are the row's only focusables (the
         // level between them is a readout, so it is deliberately not one), and

@@ -66,6 +66,18 @@ class P5VideoGlesView(
         firstFrameReported = false
     }
 
+    /** Applies the current UI aspect mode to the P5 quad and redraws it. */
+    fun setAspectMode(index: Int) {
+        P5ColorShader.setAspectMode(index)
+        requestRender()
+    }
+
+    /** Applies the stream's pixel aspect ratio and redraws the P5 quad. */
+    fun setPixelAspect(ratio: Float) {
+        P5ColorShader.setPixelAspect(ratio)
+        requestRender()
+    }
+
     /** Latest buffer handed over by the renderer — playback thread writer. */
     private val pendingBuffer = AtomicReference<VideoDecoderOutputBuffer?>()
 

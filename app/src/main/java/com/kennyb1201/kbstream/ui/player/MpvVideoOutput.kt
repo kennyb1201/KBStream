@@ -165,3 +165,27 @@ internal object MpvVideoOutput {
         else -> OPENGL
     }
 }
+
+/**
+ * Batch E5: the MPV hwdec chain, decided once from the stored hardware choice
+ * and the resolved video output.
+ *
+ * `mediacodec_embed` renders IMGFMT_MEDIACODEC frames straight to the Surface
+ * and accepts them only from the zero-copy `mediacodec` path. A Software choice
+ * there would leave audio over a black screen, so that output pins the chain to
+ * the displayable path regardless of the stored preference.
+ */
+internal object MpvHwdecRules {
+
+    const val HW = "mediacodec,mediacodec-copy,no"
+    const val SW = "no"
+    const val EMBED = "mediacodec"
+
+    fun resolve(hardwarePreference: Boolean, vo: String): String = when {
+        vo == AppPreferences.MPV_VO_MEDIACODEC_EMBED -> EMBED
+        hardwarePreference -> HW
+        else -> SW
+    }
+
+    fun isHardware(chain: String): Boolean = chain.trim() != SW
+}

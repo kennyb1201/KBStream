@@ -226,8 +226,8 @@ class DownloadsBatchAContractTest {
                 native.contains("private fun changeSourceAvailable(): Boolean")
         )
         assertTrue(
-            "Native disables automatic MPV fallback for downloads but keeps manual SWITCH",
-            native.contains("if (downloadId != null && !manual) return false")
+            "Native refuses every MPV handoff for a downloaded session, manual SWITCH included",
+            native.contains("if (downloadId != null) return false")
         )
         assertTrue(
             "MPV and External read the download id and refuse before loading",

@@ -222,6 +222,7 @@ object BackupManager {
             put("excluded", JSONArray().apply {
                 put("tracker sessions")
                 put("the Supabase account")
+                put(BackupDocument.DEVICE_PREFS_SCOPE_NOTE)
             })
             put("sections", JSONArray().apply {
                 sections.forEach { (key, payload) ->
@@ -504,7 +505,8 @@ object BackupManager {
             else -> " Your API keys and profiles came with it; tracker logins and the " +
                 "Supabase account did not."
         }
-        return sentence + notCarried + iptvRestoreNote(parsed)
+        return sentence + notCarried + " " + BackupDocument.DEVICE_PREFS_SCOPE_NOTE +
+            iptvRestoreNote(parsed)
     }
 
     /**

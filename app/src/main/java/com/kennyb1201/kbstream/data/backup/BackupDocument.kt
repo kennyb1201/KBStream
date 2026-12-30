@@ -27,6 +27,16 @@ internal object BackupDocument {
     const val SCOPE_HOUSEHOLD = "household"
 
     /**
+     * Batch F1: the named backup boundary for the device store. Display and
+     * audio settings are one answer per box, shared by every profile, so a
+     * per-profile backup never carries them.
+     */
+    const val DEVICE_PREFS_SCOPE_NOTE =
+        "Device display and audio settings (Dolby Vision, HDR10+, AFR, aspect, " +
+            "quality cap, tunneling, MPV output, decoder and audio tuning) stay on " +
+            "this box, shared by every profile, and are not carried by a backup."
+
+    /**
      * Sections a backup must NEVER carry, and an imported file must never
      * contain: the tracker grants are account credentials that arrive by an
      * OAuth round trip on the device that will use them. A file with one of

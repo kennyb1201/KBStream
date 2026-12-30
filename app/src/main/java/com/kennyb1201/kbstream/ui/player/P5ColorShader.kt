@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.ui.player
 import android.opengl.GLES20
 import android.opengl.GLES30
 import android.util.Log
+import com.kennyb1201.kbstream.data.player.AspectRatioRules
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -139,9 +140,20 @@ internal object P5ColorShader {
     private var locQuadScale = -1
 
     // Viewport the quad is drawn into (set by P5VideoGlesView on surface
-    // changes); used with the frame size to letterbox the quad.
+    // changes); used with the frame size to scale the quad.
     private var viewportWidth = 0
     private var viewportHeight = 0
+
+    // The same aspect-mode index the chrome labels and ExoPlayer/MPV apply.
+    // Kept across reset() so a GL context recreation mid-session does not drop
+    // the viewer's chosen mode.
+    @Volatile
+    private var aspectIndex = AspectRatioRules.MODE_FIT
+
+    // Pixel aspect ratio of the current video (1 = square). Needed so an
+    // anamorphic source returns to its true shape instead of its coded shape.
+    @Volatile
+    private var pixelAspect = 1f
 
     // Dimensions of the currently uploaded textures, to avoid redundant
     // re-uploads only when the frame changes anyway (uploads happen per frame).
@@ -236,6 +248,16 @@ internal object P5ColorShader {
         viewportHeight = height
     }
 
+    /** Applies the UI aspect-mode index (Fit/Zoom/Fill/16:9/4:3) to the quad. */
+    fun setAspectMode(index: Int) {
+        aspectIndex = AspectRatioRules.clamp(index)
+    }
+
+    /** Applies the current stream's pixel aspect ratio for unpinned modes. */
+    fun setPixelAspect(ratio: Float) {
+        pixelAspect = if (ratio.isFinite() && ratio > 0f) ratio else 1f
+    }
+
     /**
      * Returns whether the GLES 3.0 API surface is available. The 10-bit
      * upload path (GL_R16) requires GLES 3.0; the conversion shader itself
@@ -282,7 +304,7 @@ internal object P5ColorShader {
         if (program != 0) {
             val ySamples = if (tenBit) strides[0] / 2 else strides[0]
             val uvSamples = if (tenBit) strides[1] / 2 else strides[1]
-            applyQuadScale(width, height)
+            applyQuadScale(width, height, aspectIndex)
             if (locYScale >= 0) {
                 GLES20.glUniform2f(locYScale, width.toFloat() / ySamples.toFloat(), 1f)
             }
@@ -314,28 +336,25 @@ internal object P5ColorShader {
     }
 
     /**
-     * Scales the fullscreen quad to letterbox the video inside the viewport
-     * (aspect-fit, matching PlayerView's RESIZE_MODE_FIT behavior). The area
-     * outside the quad is cleared black by the view before rendering.
+     * Scales the fullscreen quad for the selected aspect mode, using the same
+     * rule ExoPlayer and libmpv follow (Fit/Zoom/Fill/forced 16:9/4:3). The
+     * area outside the quad is cleared black by the view before rendering.
      */
-    private fun applyQuadScale(width: Int, height: Int) {
+    private fun applyQuadScale(width: Int, height: Int, aspectIndex: Int) {
         if (locQuadScale < 0 || viewportWidth <= 0 || viewportHeight <= 0 ||
             width <= 0 || height <= 0
         ) {
             return
         }
-        val videoAspect = width.toFloat() / height.toFloat()
-        val viewAspect = viewportWidth.toFloat() / viewportHeight.toFloat()
-        val scaleX: Float
-        val scaleY: Float
-        if (videoAspect > viewAspect) {
-            scaleX = 1f
-            scaleY = viewAspect / videoAspect
-        } else {
-            scaleX = videoAspect / viewAspect
-            scaleY = 1f
-        }
-        GLES20.glUniform2f(locQuadScale, scaleX, scaleY)
+        val scale = AspectRatioRules.quadScale(
+            videoWidth = width,
+            videoHeight = height,
+            pixelWidthHeightRatio = pixelAspect,
+            viewWidth = viewportWidth,
+            viewHeight = viewportHeight,
+            aspectIndex = aspectIndex
+        )
+        GLES20.glUniform2f(locQuadScale, scale.scaleX, scale.scaleY)
     }
 
     /**

@@ -121,13 +121,14 @@ fun KBDialogPanel(
     subtitle: String? = null,
     width: Dp = 560.dp,
     fillHeight: Boolean = false,
+    maxHeight: Dp? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val enter = rememberEntranceProgress()
     val configuration = LocalConfiguration.current
     val screenHeightDp = configuration.screenHeightDp
     val screenWidthDp = configuration.screenWidthDp
-    val maxHeight = if (screenHeightDp <= 0) {
+    val panelMaxHeight = maxHeight ?: if (screenHeightDp <= 0) {
         500.dp
     } else {
         minOf(500.dp, (screenHeightDp * 0.92f).dp)
@@ -142,7 +143,7 @@ fun KBDialogPanel(
             .fillMaxWidth()
             .widthIn(max = panelWidth)
             .testTag(DIALOG_PANEL_TEST_TAG)
-            .then(if (fillHeight) Modifier.fillMaxHeight() else Modifier.heightIn(max = maxHeight))
+            .then(if (fillHeight) Modifier.fillMaxHeight() else Modifier.heightIn(max = panelMaxHeight))
             .graphicsLayer {
                 alpha = enter.value
                 val scale = 0.96f + 0.04f * enter.value

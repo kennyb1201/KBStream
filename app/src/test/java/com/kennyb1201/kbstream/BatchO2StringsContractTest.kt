@@ -1133,7 +1133,7 @@ class BatchO2StringsContractTest {
         // with its dedicated translation/RTL batch.
         assertFalse(locales.contains("android:name=\"ar\""))
         assertTrue(locales.contains("android:name=\"ja\""))
-        listOf("values-es", "values-de", "values-ar", "values-ja").forEach { dir ->
+        listOf("values-es", "values-de", "values-fr", "values-ar", "values-ja").forEach { dir ->
             assertTrue("missing locale folder $dir", File(res, dir).isDirectory)
         }
         val manifest = findManifest().readText()
@@ -1141,7 +1141,7 @@ class BatchO2StringsContractTest {
         assertTrue(manifest.contains("android:supportsRtl=\"true\""))
         assertEquals(
             "Shipped UI translations plus the two base folders",
-            listOf("values", "values-de", "values-es", "values-ja", "values-v31"),
+            listOf("values", "values-de", "values-es", "values-fr", "values-ja", "values-v31"),
             res.listFiles { file ->
                 file.isDirectory && file.name.startsWith("values") &&
                     file.listFiles()?.any { it.name.endsWith(".xml") } == true

@@ -35,15 +35,20 @@ class TorBoxCloudDialogFixContractTest {
             dialog.contains("No items match “") ||
                 dialog.contains("R.string.settings_torbox_no_items_match")
         )
-        assertTrue(dialog.contains("clickable(enabled = !inert, onClick = onSelect)"))
-        assertTrue(dialog.contains("danger = true,"))
+        assertTrue(
+            dialog.contains("combinedClickable(\n                        enabled = !inert,") &&
+                dialog.contains("onClick = onSelect,") &&
+                dialog.contains("onLongClick = { expanded = !expanded }")
+        )
+        assertTrue(dialog.contains("isDestructive = true,") || dialog.contains("danger = true,"))
         assertTrue(
             Regex("""maxLines = 2,\s*overflow = TextOverflow\.Ellipsis""").containsMatchIn(dialog)
         )
         assertFalse(dialog.contains("label = item.name"))
         assertFalse(dialog.contains("label = row.fileName"))
         assertTrue(dialog.contains(".then(if (touch) Modifier else Modifier.heightIn(max = 400.dp))"))
-        assertTrue(dialog.contains("Modifier.heightIn(max = (screenHeight * 0.85f).dp)"))
+        assertTrue(dialog.contains("CLOUD_PANEL_HEIGHT_FRACTION = 0.92f"))
+        assertTrue(dialog.contains("maxHeight = panelCap"))
     }
 
     @Test

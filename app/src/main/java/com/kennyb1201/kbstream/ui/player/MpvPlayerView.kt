@@ -7,6 +7,8 @@ import android.util.Log
 import android.util.TypedValue
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import com.kennyb1201.kbstream.R
+import com.kennyb1201.kbstream.data.player.AspectRatioRules
 import com.kennyb1201.kbstream.data.player.AudioLanguageGuard
 import com.kennyb1201.kbstream.data.player.HearingPreferenceRules
 import com.kennyb1201.kbstream.data.player.LanguageMatch
@@ -501,8 +503,11 @@ class MpvPlayerView @JvmOverloads constructor(
     @Volatile
     private var lastDurationMs = 0L
 
-    /** `mediacodec,mediacodec-copy` while hardware decoding is on, else `no`. */
-    private var hwdecValue = HWDEC_HW
+    /** The hwdec chain applied at init (see [MpvHwdecRules]). */
+    private var hwdecValue = MpvHwdecRules.HW
+
+    /** Stored per-profile-device hardware decode choice (Batch E5). */
+    private var hardwareDecodingEnabled = true
 
     // --- Audio tuning, mirroring the main player's AUDIO panel section ------
     //
@@ -599,7 +604,8 @@ class MpvPlayerView @JvmOverloads constructor(
             MpvBackend.create(context.applicationContext)
         } catch (t: Throwable) {
             Log.e(TAG, "libmpv could not be loaded", t)
-            onEngineFailed?.invoke("The MPV engine could not start on this device.")
+            com.kennyb1201.kbstream.data.player.MpvAvailability.recordUnavailable(context)
+            onEngineFailed?.invoke(context.getString(R.string.player_mpv_engine_start_failed))
             return false
         }
 
@@ -623,7 +629,8 @@ class MpvPlayerView @JvmOverloads constructor(
         } catch (t: Throwable) {
             Log.e(TAG, "libmpv could not initialize", t)
             runCatching { MpvBackend.destroy() }
-            onEngineFailed?.invoke("The MPV engine could not start on this device.")
+            com.kennyb1201.kbstream.data.player.MpvAvailability.recordUnavailable(context)
+            onEngineFailed?.invoke(context.getString(R.string.player_mpv_engine_start_failed))
             return false
         }
 
@@ -659,6 +666,7 @@ class MpvPlayerView @JvmOverloads constructor(
         // libplacebo with `-Ddovi`, so a capture has to show that the resolved
         // output is the one it was built for.
         val startupVo = videoOutput()
+        com.kennyb1201.kbstream.data.player.MpvAvailability.recordAvailable(context)
         Log.i(
             TAG,
             "MPV engine up · library=$MPV_LIBRARY vo=${startupVo.vo} " +
@@ -819,13 +827,17 @@ class MpvPlayerView @JvmOverloads constructor(
      * MediaCodec for one.
      */
     fun setHardwareDecoding(enabled: Boolean) {
+        hardwareDecodingEnabled = enabled
+        hwdecValue = MpvHwdecRules.resolve(enabled, videoOutput().vo)
+        // Batch E5: the Activity calls this BEFORE initialize(), so the choice
+        // is stored and applyOptions() installs it as an option; a wedged box's
+        // Software selection survives into the next session.
         if (!initialized) return
-        hwdecValue = if (enabled) HWDEC_HW else HWDEC_SW
         runCatching { MpvBackend.setPropertyString("hwdec", hwdecValue) }
-        Log.i(TAG, "hwdec set to $hwdecValue (hardware=$enabled)")
+        Log.i(TAG, "hwdec set to $hwdecValue (hardware=$enabled preference=$hardwareDecodingEnabled)")
     }
 
-    fun isHardwareDecoding(): Boolean = hwdecValue != HWDEC_SW
+    fun isHardwareDecoding(): Boolean = MpvHwdecRules.isHardware(hwdecValue)
 
     /**
      * Output layout: Auto / Stereo / 5.1, the main player's own three options.
@@ -837,6 +849,8 @@ class MpvPlayerView @JvmOverloads constructor(
     fun setDownmix(target: Int) {
         downmixTarget = target
         audioChannelsOption = MpvAudioChains.downmixLayout(target, resolveDeviceMaxChannels(context))
+        updateAudioTuningNeutral()
+        refreshAudioSpdif()
         if (!initialized) return
         runCatching { MpvBackend.setPropertyString("audio-channels", audioChannelsOption) }
             .onFailure { Log.w(TAG, "audio-channels=$audioChannelsOption rejected", it) }
@@ -861,6 +875,7 @@ class MpvPlayerView @JvmOverloads constructor(
     fun setAudioOutput(outputMode: Int, tuningNeutral: Boolean) {
         audioOutputMode = outputMode
         audioTuningNeutral = tuningNeutral
+        refreshAudioSpdif()
     }
 
     /**
@@ -870,6 +885,35 @@ class MpvPlayerView @JvmOverloads constructor(
      */
     private fun audioSpdifSpec(): String =
         MpvAudioChains.audioSpdifSpec(audioOutputMode, audioTuningNeutral, nightMode)
+
+    /**
+     * Batch B5: the INFO panel reads the same spdif answer the session uses,
+     * rather than reconstructing it from prefs.
+     */
+    fun audioSpdifSpecForInfo(): String = audioSpdifSpec()
+
+    fun isNightModeEnabled(): Boolean = nightMode
+
+    private fun updateAudioTuningNeutral() {
+        audioTuningNeutral = downmixTarget == PlayerAudioTuning.DOWNMIX_AUTO &&
+            dialogueBoost == 0 &&
+            volumeBoostDb == 0 &&
+            !nightMode
+    }
+
+    /**
+     * Batch B1/B3: after init an option change is written as a property so the
+     * next open (a restate reload) picks up the new spdif list.
+     */
+    private fun refreshAudioSpdif() {
+        if (!initialized) return
+        val spec = audioSpdifSpec()
+        runCatching { MpvBackend.setPropertyString("audio-spdif", spec) }
+            .onFailure { first ->
+                runCatching { MpvBackend.setPropertyString("options/audio-spdif", spec) }
+                    .onFailure { Log.w(TAG, "audio-spdif=$spec rejected", first) }
+            }
+    }
 
     /**
      * Dialogue lift, matching what the main player's chain does: a center
@@ -884,6 +928,8 @@ class MpvPlayerView @JvmOverloads constructor(
      */
     fun setDialogueBoost(level: Int) {
         dialogueBoost = level.coerceIn(0, PlayerAudioTuning.DIALOGUE_MAX)
+        updateAudioTuningNeutral()
+        refreshAudioSpdif()
         if (initialized) applyAudioFilters()
     }
 
@@ -897,6 +943,8 @@ class MpvPlayerView @JvmOverloads constructor(
      */
     fun setVolumeBoostDb(db: Int) {
         volumeBoostDb = db.coerceIn(0, 15)
+        updateAudioTuningNeutral()
+        refreshAudioSpdif()
         if (initialized) applyAudioFilters()
     }
 
@@ -910,6 +958,8 @@ class MpvPlayerView @JvmOverloads constructor(
      */
     fun setNightMode(enabled: Boolean) {
         nightMode = enabled
+        updateAudioTuningNeutral()
+        refreshAudioSpdif()
         if (initialized) applyAudioFilters()
     }
 
@@ -1332,36 +1382,12 @@ class MpvPlayerView @JvmOverloads constructor(
      */
     fun setAspectMode(index: Int) {
         if (!initialized) return
+        val settings = AspectRatioRules.mpvSettings(index)
         runCatching {
-            when (index) {
-                // Zoom: keep the ratio, fill the frame, crop the overflow.
-                1 -> {
-                    MpvBackend.setPropertyString("video-aspect-override", "no")
-                    MpvBackend.setPropertyBoolean("keepaspect", true)
-                    MpvBackend.setPropertyDouble("panscan", 1.0)
-                }
-                // Fill: stretch to the screen, ratio be damned.
-                2 -> {
-                    MpvBackend.setPropertyString("video-aspect-override", "no")
-                    MpvBackend.setPropertyBoolean("keepaspect", false)
-                    MpvBackend.setPropertyDouble("panscan", 0.0)
-                }
-                // Forced ratios, for streams whose flagged size is wrong.
-                3 -> forceAspect("16:9")
-                4 -> forceAspect("4:3")
-                else -> {
-                    MpvBackend.setPropertyString("video-aspect-override", "no")
-                    MpvBackend.setPropertyBoolean("keepaspect", true)
-                    MpvBackend.setPropertyDouble("panscan", 0.0)
-                }
-            }
+            MpvBackend.setPropertyString("video-aspect-override", settings.videoAspectOverride)
+            MpvBackend.setPropertyBoolean("keepaspect", settings.keepAspect)
+            MpvBackend.setPropertyDouble("panscan", settings.panscan)
         }
-    }
-
-    private fun forceAspect(ratio: String) {
-        MpvBackend.setPropertyBoolean("keepaspect", true)
-        MpvBackend.setPropertyDouble("panscan", 0.0)
-        MpvBackend.setPropertyString("video-aspect-override", ratio)
     }
 
     /**
@@ -1825,10 +1851,11 @@ class MpvPlayerView @JvmOverloads constructor(
                 "vo=${vo.vo} gpuApi=${vo.gpuApi ?: "none"} openglEs=${vo.openglEs}"
         )
 
-        // Decoding: try MediaCodec zero-copy, then copy-back, then software.
-        // The trailing `no` is the whole point of this engine — a file the
-        // box's decoders cannot give us still plays.
-        MpvBackend.setOptionString("hwdec", HWDEC_HW)
+        // Decoding: the stored hardware choice, resolved against this session's
+        // output. mediacodec_embed pins zero-copy mediacodec so software can
+        // never leave audio over a black screen (Batch E5).
+        hwdecValue = MpvHwdecRules.resolve(hardwareDecodingEnabled, vo.vo)
+        MpvBackend.setOptionString("hwdec", hwdecValue)
         // `all`, not an allowlist. An allowlist only ever narrows the ATTEMPT
         // set: a codec the box's MediaCodec exposes but the list omits (VP9
         // Profile 2 10-bit, AV1 film grain, VC-1, extra DV profiles, codecs
@@ -2274,7 +2301,7 @@ class MpvPlayerView @JvmOverloads constructor(
                 TAG,
                 "surface created but the MPV surface could not be attached; not loading the file"
             )
-            onEngineFailed?.invoke("The video layer could not be attached on this device.")
+            onEngineFailed?.invoke(context.getString(R.string.player_mpv_surface_attach_failed))
             return
         }
         // The two halves of the reference player's branch. Which one runs is
@@ -3139,9 +3166,6 @@ class MpvPlayerView @JvmOverloads constructor(
          * decides the FALLBACK order, and the codec allowlist constant this
          * used to sit beside has been retired so the two cannot drift.
          */
-        const val HWDEC_HW = "mediacodec,mediacodec-copy,no"
-        const val HWDEC_SW = "no"
-
         const val CACHE_MB = 64
 
         /** Read-ahead cap in Low Latency mode: enough to bridge a hiccup. */

@@ -605,6 +605,16 @@
                     android:focusable="true" />
             </LinearLayout>
 
+            <!-- Batch B4: deferral disclosure under the buffer pills -->
+            <TextView
+                android:id="@+id/settings_buffer_note"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFamily="@font/inter_medium"
+                android:textColor="@color/kb_text_lo"
+                android:textSize="11sp" />
+
             <!-- Tunneled playback toggle -->
             <LinearLayout
                 android:layout_width="match_parent"

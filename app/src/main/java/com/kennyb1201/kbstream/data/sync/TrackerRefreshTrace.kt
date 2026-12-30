@@ -43,7 +43,9 @@ internal object TrackerRefreshTrace {
         outcome: String,
         generationBefore: Long? = null,
         recovery: String? = null,
-        publishDeclined: String? = null
+        publishDeclined: String? = null,
+        publish: String? = null,
+        publishGeneration: Long? = null
     ) {
         val appContext = context ?: return
         val editor = prefs(appContext).edit()
@@ -56,7 +58,9 @@ internal object TrackerRefreshTrace {
                     outcome = outcome,
                     generationBefore = generationBefore,
                     recovery = recovery,
-                    publishDeclined = publishDeclined
+                    publishDeclined = publishDeclined,
+                    publish = publish,
+                    publishGeneration = publishGeneration
                 )
             )
         if (publishDeclined == null) editor.remove("$tracker.publish")

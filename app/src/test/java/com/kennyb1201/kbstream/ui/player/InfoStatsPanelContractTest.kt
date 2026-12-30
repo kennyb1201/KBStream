@@ -82,14 +82,24 @@ class InfoStatsPanelContractTest {
         ).forEach { read ->
             assertTrue("the main player's block never reads $read", build.contains(read))
         }
-        // The decoder row is a real selector answer, not a guess from a name.
+        // Batch E2: the decoder row comes from the live renderers and the real
+        // platform selector, never from the stored decoder preference.
         assertTrue(
-            "the panel does not ask the platform for the decoder",
-            build.contains("videoDecoderInfo(selectedVideoFormat)")
+            "the panel does not read the live renderer facts",
+            build.contains("rendererFacts(selectedVideoFormat)")
         )
         assertTrue(
             "the selector lookup is gone",
-            main.contains("MediaCodecSelector.DEFAULT")
+            main.contains("videoDecoderInfo(selectedVideoFormat)") &&
+                main.contains("MediaCodecSelector.DEFAULT")
+        )
+        assertTrue(
+            "the decoder row uses the actual renderer",
+            main.contains("RendererTruth.decoderLine(")
+        )
+        assertFalse(
+            "the engine line is not hardcoded from the audio decoder pref",
+            main.contains("appendAudioEngineLabel")
         )
         // The Exo rebuffer tally is fed at the stall boundary the PLAYER_PERF
         // trace uses, not read from a summary that only settles at session end.

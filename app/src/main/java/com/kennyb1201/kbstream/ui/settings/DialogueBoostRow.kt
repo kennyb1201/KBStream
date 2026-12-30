@@ -49,11 +49,22 @@ internal fun DialogueBoostRow(
     onLevelChange: (Int) -> Unit,
     chip: @Composable (label: String, selected: Boolean) -> Unit
 ) {
+    val kidsGate = LocalSettingsKidsGate.current
+    val searchEntry = SettingsSearchIndex.entryForLabel("Dialogue Boost")
+    val changeLevel: (Int) -> Unit = { next ->
+        if (kidsGate != null) {
+            kidsGate.gate(searchEntry?.key) { onLevelChange(next) }
+        } else {
+            onLevelChange(next)
+        }
+    }
     Text(
         text = stringResource(R.string.dialogue_boost_label),
         color = KBTextHi,
         style = MaterialTheme.typography.bodySmall,
-        modifier = Modifier.padding(bottom = 4.dp)
+        modifier = Modifier
+            .searchAnchor(searchEntry)
+            .padding(bottom = 4.dp)
     )
     val atMin = stringResource(R.string.settings_stepper_at_minimum)
     val atMax = stringResource(R.string.settings_stepper_at_maximum)
@@ -63,7 +74,7 @@ internal fun DialogueBoostRow(
     ) {
         if (level > 0) {
             SettingsPillCard(
-                onClick = { onLevelChange((level - 1).coerceAtLeast(0)) }
+                onClick = { changeLevel((level - 1).coerceAtLeast(0)) }
             ) {
                 chip(stringResource(R.string.symbol_minus), false)
             }
@@ -96,7 +107,7 @@ internal fun DialogueBoostRow(
         if (level < PlayerAudioTuning.DIALOGUE_MAX) {
             SettingsPillCard(
                 onClick = {
-                    onLevelChange((level + 1).coerceAtMost(PlayerAudioTuning.DIALOGUE_MAX))
+                    changeLevel((level + 1).coerceAtMost(PlayerAudioTuning.DIALOGUE_MAX))
                 }
             ) {
                 chip(stringResource(R.string.symbol_plus), false)

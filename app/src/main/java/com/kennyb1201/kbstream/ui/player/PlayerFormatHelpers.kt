@@ -214,8 +214,10 @@ internal fun dvPassthroughDecoderRefused(
     isDecoderFailure: Boolean,
     dvPassthroughActive: Boolean,
     declaredDvCodec: String?,
-    alreadyStripped: Boolean
+    alreadyStripped: Boolean,
+    isVideoTrack: Boolean = true
 ): Boolean = isDecoderFailure &&
+    isVideoTrack &&
     dvPassthroughActive &&
     !alreadyStripped &&
     dvLabelFromCodec(declaredDvCodec) != null

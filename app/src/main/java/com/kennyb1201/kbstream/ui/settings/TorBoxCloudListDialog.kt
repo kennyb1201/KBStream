@@ -3,18 +3,26 @@ package com.kennyb1201.kbstream.ui.settings
 import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -68,7 +76,11 @@ import com.kennyb1201.kbstream.ui.components.maskCredentialText
 import com.kennyb1201.kbstream.ui.components.KBTextField as TvKBTextField
 import com.kennyb1201.kbstream.ui.components.touch.KBButton as TouchKBButton
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel as TouchKBDialogPanel
+import com.kennyb1201.kbstream.ui.components.touch.KBModalSheet
+import com.kennyb1201.kbstream.ui.components.touch.KBSheetContent
+import com.kennyb1201.kbstream.ui.components.touch.KBSheetRow
 import com.kennyb1201.kbstream.ui.components.touch.KBTextField as TouchKBTextField
+import com.kennyb1201.kbstream.ui.components.touch.TouchDialogHost
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDangerHi
 import com.kennyb1201.kbstream.ui.theme.KBShapeRow
@@ -208,7 +220,7 @@ private fun TorBoxCloudListDialogContent(
             items = items.size,
             torrents = freshTorrents.size,
             webdlCount = freshWeb.size,
-            bytes = items.sumOf { it.size },
+            bytes = TorBoxManageRules.listedBytes(items),
             delete = deleteDiag,
             torrentRead = TorBoxCloudCache.torrentReadOutcome(),
             webRead = TorBoxCloudCache.webReadOutcome()
@@ -392,7 +404,7 @@ private fun TorBoxCloudListDialogContent(
         }
     }
 
-    val body: @Composable () -> Unit = {
+    val body: @Composable ColumnScope.() -> Unit = {
         if (selectedItem != null) {
             val allFiles = remember(selectedItem) { cloudFileRowsForItem(selectedItem) }
             val visibleFiles = remember(selectedItem, hiddenFileKeys) {
@@ -402,7 +414,9 @@ private fun TorBoxCloudListDialogContent(
             }
             val fileBackFocus = remember(selectedItem.key) { FocusRequester() }
             var fileRestoreKey by remember(selectedItem.key) { mutableStateOf<String?>(null) }
-            Column {
+            Column(
+                modifier = if (FormFactor.isTv) Modifier else Modifier.weight(1f, fill = false)
+            ) {
                 if (FormFactor.isTv) {
                     KBCard(
                         onClick = {
@@ -508,14 +522,15 @@ private fun TorBoxCloudListDialogContent(
         }
     }
 
-    Dialog(onDismissRequest = {
+    val dismissRequest: () -> Unit = {
         if (selectedItem != null) {
             restoreRowKey = selectedItem.key
             selectedKey = null
         } else {
             onDismiss()
         }
-    }) {
+    }
+    val dialogContent: @Composable () -> Unit = {
         SettingsModalHold()
         if (FormFactor.isTv) {
             TvKBDialogPanel(
@@ -527,15 +542,22 @@ private fun TorBoxCloudListDialogContent(
             ) { body() }
         } else {
             val screenHeight = LocalConfiguration.current.screenHeightDp
+            val panelCap = (screenHeight * CLOUD_PANEL_HEIGHT_FRACTION).dp
             TouchKBDialogPanel(
                 title = stringResource(R.string.settings_torbox_cloud),
                 subtitle = TorBoxCopy.text(
                     R.string.torbox_cloud_panel_subtitle,
                     PANEL_SUBTITLE
                 ),
-                modifier = Modifier.heightIn(max = (screenHeight * 0.85f).dp)
+                modifier = Modifier.heightIn(max = panelCap),
+                maxHeight = panelCap
             ) { body() }
         }
+    }
+    if (FormFactor.isTv) {
+        Dialog(onDismissRequest = dismissRequest) { dialogContent() }
+    } else {
+        TouchDialogHost(onDismissRequest = dismissRequest) { dialogContent() }
     }
 
     confirming?.let { item ->
@@ -552,6 +574,15 @@ private fun TorBoxCloudListDialogContent(
 }
 
 private const val PANEL_SUBTITLE = "Tap a finished file to play it"
+
+/**
+ * Phone list dialogs can use nearly the whole safe viewport: the shared touch
+ * panel's 500dp ceiling leaves more than half of a 917dp phone as blank screen
+ * behind a long cloud list. Keep the same 92% fraction the panel already treats
+ * as its safe cap, while TouchDialogHost keeps the 12dp gutter, safe areas and
+ * IME padding around it (about 844dp on a 917dp phone).
+ */
+private const val CLOUD_PANEL_HEIGHT_FRACTION = 0.92f
 
 private suspend fun requestFocusWhenReady(requester: FocusRequester) {
     // F1: the review dialog's proven discipline. Window focus is handed over by
@@ -576,7 +607,7 @@ private const val FOCUS_TAG = "TORBOX_CLOUD"
 private const val FOCUS_LANDING_MAX_ATTEMPTS = 600
 
 @Composable
-private fun TorBoxAccountBody(
+private fun ColumnScope.TorBoxAccountBody(
     touch: Boolean,
     loading: Boolean,
     rows: List<TorBoxItem>,
@@ -641,7 +672,9 @@ private fun TorBoxAccountBody(
         }
         if (restoreRowKey != null || restoreFallbackKey != null) onRestored()
     }
-    Column {
+    Column(
+        modifier = if (touch) Modifier.weight(1f, fill = false) else Modifier
+    ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -676,22 +709,38 @@ private fun TorBoxAccountBody(
                 )
             }
         }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
-        ) {
-            Text(
-                text = TorBoxManageRules.header(rows, shown.size),
-                color = KBTextHi,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            if (touch) {
-                TouchKBButton(label = stringResource(R.string.addons_refresh), onClick = onRefresh)
-            } else {
+        if (touch) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+            ) {
+                Text(
+                    text = TorBoxManageRules.header(rows, shown.size),
+                    color = KBTextHi,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                TouchKBButton(
+                    label = stringResource(R.string.addons_refresh),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onRefresh
+                )
+            }
+        } else {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+            ) {
+                Text(
+                    text = TorBoxManageRules.header(rows, shown.size),
+                    color = KBTextHi,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
                 KBCard(
                     onClick = onRefresh,
                     modifier = Modifier
@@ -789,7 +838,7 @@ private fun TorBoxAccountBody(
                     .fillMaxWidth()
                     .weight(1f, fill = false)
                     .then(if (touch) Modifier else Modifier.heightIn(max = 400.dp)),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(if (touch) 4.dp else 6.dp)
             ) {
                 items(shown, key = { item -> item.key }) { item ->
                     val focuser = remember(item.key) { focusers.getOrPut(item.key) { FocusRequester() } }
@@ -862,6 +911,7 @@ private fun TorBoxItemRow(
     onDelete: () -> Unit
 ) {
     var expanded by remember(item.key) { mutableStateOf(false) }
+    var actionsOpen by remember(item.key) { mutableStateOf(false) }
     val shownName = if (expanded) item.name else maskCredentialText(item.name)
     val rawState = TorBoxManageRules.stateLabel(item)
     val state = if (!item.complete && item.progress > 0.0 && !rawState.contains("%")) {
@@ -881,37 +931,40 @@ private fun TorBoxItemRow(
     val deleteLabel = stringResource(R.string.settings_delete)
     val deletingLabel = stringResource(R.string.settings_deleting)
     val downloadLabel = stringResource(R.string.download_action_download)
-    val downloadDescription = "$downloadLabel ${item.name}"
     val deleteDescription = "$deleteLabel ${item.name}"
+    val actionsDescription = "$downloadLabel / $deleteLabel ${item.name}"
     val rowDescription = "${item.name} · ${item.kind.chip} · $state · $meta"
     Column {
         if (touch) {
             val inert = !item.complete || deleting
-            Row(
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(KBShapeRow)
+                    .background(
+                        if (inert) KBSurfaceRaised.copy(alpha = 0.5f) else KBSurfaceRaised,
+                        KBShapeRow
+                    )
+                    .border(
+                        1.dp,
+                        if (inert) KBTextLo.copy(alpha = 0.16f) else KBTextLo.copy(alpha = 0.22f),
+                        KBShapeRow
+                    )
+                    .combinedClickable(
+                        enabled = !inert,
+                        onClick = onSelect,
+                        onLongClick = { expanded = !expanded }
+                    )
+                    .semantics {
+                        if (inert) disabled()
+                        contentDescription = rowDescription
+                    }
             ) {
                 Column(
                     modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .clip(KBShapeRow)
-                        .background(
-                            if (inert) KBSurfaceRaised.copy(alpha = 0.5f) else KBSurfaceRaised,
-                            KBShapeRow
-                        )
-                        .border(
-                            1.dp,
-                            if (inert) KBTextLo.copy(alpha = 0.16f) else KBTextLo.copy(alpha = 0.22f),
-                            KBShapeRow
-                        )
-                        .clickable(enabled = !inert, onClick = onSelect)
-                        .semantics {
-                            if (inert) disabled()
-                            contentDescription = rowDescription
-                        }
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 56.dp, top = 8.dp, bottom = 8.dp)
                 ) {
                     Text(
                         text = shownName,
@@ -934,25 +987,46 @@ private fun TorBoxItemRow(
                         modifier = Modifier.padding(top = 2.dp)
                     )
                 }
-                onDownload?.let { action ->
-                    TouchKBButton(
-                        label = downloadLabel,
-                        enabled = item.complete && !deleting,
-                        modifier = Modifier.semantics {
-                            contentDescription = downloadDescription
-                        },
-                        onClick = action
+                IconButton(
+                    onClick = { actionsOpen = true },
+                    enabled = !deleting,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.MoreVert,
+                        contentDescription = actionsDescription,
+                        tint = if (deleting) KBTextLo else KBTextHi
                     )
                 }
-                TouchKBButton(
-                    label = if (deleting) deletingLabel else deleteLabel,
-                    danger = true,
-                    enabled = !deleting,
-                    modifier = Modifier.semantics {
-                        contentDescription = deleteDescription
-                    },
-                    onClick = onDelete
-                )
+            }
+            if (actionsOpen) {
+                KBModalSheet(onDismissRequest = { actionsOpen = false }) {
+                    KBSheetContent {
+                        onDownload?.let { action ->
+                            KBSheetRow(
+                                label = downloadLabel,
+                                icon = Icons.Filled.Download,
+                                isEnabled = item.complete && !deleting,
+                                onClick = {
+                                    actionsOpen = false
+                                    action()
+                                }
+                            )
+                        }
+                        KBSheetRow(
+                            label = if (deleting) deletingLabel else deleteLabel,
+                            icon = Icons.Filled.Delete,
+                            isDestructive = true,
+                            isEnabled = !deleting,
+                            onClick = {
+                                actionsOpen = false
+                                onDelete()
+                            }
+                        )
+                    }
+                }
             }
         } else {
             Row(
@@ -1143,7 +1217,7 @@ private fun TorBoxDeleteConfirmDialog(
 
 /** The list itself, shared by both form factors. */
 @Composable
-internal fun CloudListBody(
+internal fun ColumnScope.CloudListBody(
     touch: Boolean,
     loading: Boolean,
     rows: List<CloudFileRow>,
@@ -1201,7 +1275,9 @@ internal fun CloudListBody(
         if (restoreRowKey != null) onRestored?.invoke()
     }
 
-    Column {
+    Column(
+        modifier = if (touch) Modifier.weight(1f, fill = false) else Modifier
+    ) {
         // F1: ONE compact controls row above the list, in the shared body so
         // both form factors get it. Unweighted, and above the list the weight
         // fix makes flexible: the panel's 560dp still goes to rows, not chrome.
@@ -1293,7 +1369,7 @@ internal fun CloudListBody(
                     .fillMaxWidth()
                     .weight(1f, fill = false)
                     .then(if (touch) Modifier else Modifier.heightIn(max = 400.dp)),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(if (touch) 4.dp else 6.dp)
             ) {
                 items(shown, key = { row -> cloudRowKey(row) }) { row ->
                     val rowKey = cloudRowKey(row)
@@ -1652,10 +1728,13 @@ private fun CloudFileTile(
     onFocusChange: ((Boolean) -> Unit)? = null
 ) {
     var expanded by remember(row.fileName) { mutableStateOf(false) }
+    var actionsOpen by remember(row.fileName) { mutableStateOf(false) }
     val shownName = if (expanded) row.fileName else maskCredentialText(row.fileName)
     val deleteText = stringResource(R.string.settings_delete)
+    val downloadText = stringResource(R.string.download_action_download)
     val rowDescription = "${row.fileName} · ${row.subtitle}"
     val deleteDescription = "$deleteText ${row.fileName}"
+    val actionsDescription = "$downloadText / $deleteText ${row.fileName}"
     if (!enabled) {
         Column(
             modifier = Modifier
@@ -1691,7 +1770,8 @@ private fun CloudFileTile(
         return
     }
     if (touch) {
-        Column(
+        val hasActions = onDownload != null || onDelete != null
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
@@ -1705,43 +1785,73 @@ private fun CloudFileTile(
                 .semantics {
                     contentDescription = rowDescription
                 }
-                .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
-            Text(
-                text = shownName,
-                color = KBTextHi,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = if (expanded) Int.MAX_VALUE else 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = row.subtitle,
-                color = KBAccent,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp)
-            )
-            onDownload?.let { action ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = 14.dp,
+                        end = if (hasActions) 56.dp else 14.dp,
+                        top = 10.dp,
+                        bottom = 10.dp
+                    )
+            ) {
                 Text(
-                    text = stringResource(R.string.download_action_download),
+                    text = shownName,
+                    color = KBTextHi,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = if (expanded) Int.MAX_VALUE else 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = row.subtitle,
                     color = KBAccent,
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier
-                        .padding(top = 4.dp)
-                        .clickable(onClick = action)
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp)
                 )
             }
-            onDelete?.let { action ->
-                Text(
-                    text = deleteText,
-                    color = KBDangerHi,
-                    style = MaterialTheme.typography.labelMedium,
+            if (hasActions) {
+                IconButton(
+                    onClick = { actionsOpen = true },
                     modifier = Modifier
-                        .padding(top = 4.dp)
-                        .clickable(onClick = action)
-                        .semantics { contentDescription = deleteDescription }
-                )
+                        .align(Alignment.BottomEnd)
+                        .size(48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.MoreVert,
+                        contentDescription = actionsDescription,
+                        tint = KBTextHi
+                    )
+                }
+            }
+        }
+        if (actionsOpen) {
+            KBModalSheet(onDismissRequest = { actionsOpen = false }) {
+                KBSheetContent {
+                    onDownload?.let { action ->
+                        KBSheetRow(
+                            label = downloadText,
+                            icon = Icons.Filled.Download,
+                            onClick = {
+                                actionsOpen = false
+                                action()
+                            }
+                        )
+                    }
+                    onDelete?.let { action ->
+                        KBSheetRow(
+                            label = deleteText,
+                            icon = Icons.Filled.Delete,
+                            isDestructive = true,
+                            onClick = {
+                                actionsOpen = false
+                                action()
+                            }
+                        )
+                    }
+                }
             }
         }
         return

@@ -53,7 +53,7 @@ internal object TorBoxManageRules {
         torrents: List<TorBoxClient.CloudTorrent>,
         webDownloads: List<TorBoxClient.CloudWebDownload>
     ): List<TorBoxItem> {
-        val all = torrents.map { torrent ->
+        val all = torrents.distinctBy { it.id }.map { torrent ->
             TorBoxItem(
                 kind = TorBoxItemKind.TORRENT,
                 id = torrent.id,
@@ -66,7 +66,7 @@ internal object TorBoxManageRules {
                 hash = torrent.hash,
                 createdAtMs = torrent.createdAtMs
             )
-        } + webDownloads.map { download ->
+        } + webDownloads.distinctBy { it.id }.map { download ->
             TorBoxItem(
                 kind = TorBoxItemKind.WEB,
                 id = download.id,
@@ -112,7 +112,7 @@ internal object TorBoxManageRules {
                 word
             )
         }
-        val bytes = items.sumOf { it.size }
+        val bytes = listedBytes(items)
         // G1: this is the sum of LISTED rows, never the account's storage quota.
         // F5: a zero byte total means TorBox sent no sizes, not real 0 bytes.
         val sizePart = if (bytes > 0L) {
@@ -134,6 +134,16 @@ internal object TorBoxManageRules {
             countPart,
             sizePart
         )
+    }
+
+    /**
+     * Bytes across the listed rows only. Negative/unknown sizes contribute
+     * nothing and saturation keeps a very large account from wrapping the
+     * signed Long into a negative total. This is not account storage usage.
+     */
+    fun listedBytes(items: List<TorBoxItem>): Long = items.fold(0L) { sum, item ->
+        val size = item.size.coerceAtLeast(0L)
+        if (size == 0L) sum else if (sum > Long.MAX_VALUE - size) Long.MAX_VALUE else sum + size
     }
 
     private fun formatCount(count: Int): String =

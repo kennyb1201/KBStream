@@ -95,6 +95,49 @@ class TrackerRefreshRulesTest {
     }
 
     @Test
+    fun `recovery and publish outcomes name the wait and the push`() {
+        val recovered = TrackerRefreshRules.line(
+            tracker = "bingecat",
+            generation = 7L,
+            adopted = true,
+            outcome = TrackerRefreshRules.ADOPTED,
+            generationBefore = 5L,
+            recovery = TrackerRefreshRules.RECOVERY_WAITED_ADOPTED,
+            publish = TrackerRefreshRules.PUBLISHED,
+            publishGeneration = 7L
+        )
+        assertTrue(recovered.contains("genBefore=5 genAfter=7"))
+        assertTrue(recovered.contains("recovery=waited-adopted"))
+        assertTrue(recovered.contains("publish=published"))
+        assertTrue(recovered.contains("publishGen=7"))
+
+        val failed = TrackerRefreshRules.line(
+            tracker = "bingecat",
+            generation = 6L,
+            adopted = false,
+            outcome = TrackerRefreshRules.REFRESHED,
+            publish = TrackerRefreshRules.PUBLISH_FAILED,
+            publishGeneration = 6L
+        )
+        assertTrue(failed.contains("gen=6"))
+        assertTrue(failed.contains("publish=publish-failed"))
+        assertTrue(failed.contains("publishGen=6"))
+
+        val refused = TrackerRefreshRules.line(
+            tracker = "bingecat",
+            generation = 5L,
+            adopted = false,
+            outcome = TrackerRefreshRules.REFUSED,
+            generationBefore = 5L,
+            recovery = TrackerRefreshRules.RECOVERY_WAITED_REFUSED,
+            publish = TrackerRefreshRules.GATED,
+            publishGeneration = 5L
+        )
+        assertTrue(refused.contains("recovery=waited-refused"))
+        assertTrue(refused.contains("publish=gated"))
+    }
+
+    @Test
     fun `all three trackers carry a generation into the account blob`() {
         val source = readSource("app/src/main/java/com/kennyb1201/kbstream/data/sync/SyncPrefsPayload.kt")
         listOf(

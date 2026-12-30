@@ -81,7 +81,13 @@ class SettingsSearchContractTest {
         val byKey = Regex("""<string name="([^"]+)">(.*?)</string>""")
             .findAll(strings)
             .associate { it.groupValues[1] to it.groupValues[2] }
-        return resolveEscapes(screen()).replace(
+        // Batch C5: the TV dialogue-boost row is a separate composable file
+        // (DialogueBoostRow.kt), so its drawn label belongs in the same haystack
+        // as the rows written inline in SettingsScreen.kt.
+        val customRows = source(
+            "com/kennyb1201/kbstream/ui/settings/DialogueBoostRow.kt"
+        )
+        return resolveEscapes(screen() + "\n" + customRows).replace(
             Regex("""stringResource\(\s*R\.string\.(\w+)[^)]*\)""")
         ) { match ->
             val value = byKey[match.groupValues[1]]

@@ -160,6 +160,10 @@ internal object MpvAudioChains {
         else -> ""
     }
 
+    /** Mirror of [PlayerAudioTuning.requiresDecode] for MPV's open-time path. */
+    fun requiresDecode(outputMode: Int, tuningNeutral: Boolean, nightMode: Boolean): Boolean =
+        AudioOutputRules.requiresDecode(outputMode, tuningNeutral, nightMode)
+
     /** [count] channels of the [layout], all passed through bar the center. */
     private fun passThroughWithCenterLift(layout: String, count: Int, gain: String): String =
         buildString {

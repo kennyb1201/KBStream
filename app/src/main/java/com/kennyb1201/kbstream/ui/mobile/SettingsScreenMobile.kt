@@ -1146,6 +1146,7 @@ private fun <T> SettingsChoiceMobile(
     val searchEntry = searchEntryFor(label, searchKey)
     val flash = LocalFlashingSetting.current
     val isFlashing = searchEntry != null && flash === searchEntry
+    val kidsGate = LocalSettingsKidsGate.current
     Text(
         text = label,
         color = KBTextHi,
@@ -1172,7 +1173,15 @@ private fun <T> SettingsChoiceMobile(
             SettingsPillMobile(
                 label = optionLabel,
                 selected = selected == value,
-                onClick = { onSelect(value) }
+                onClick = {
+                    // Batch C2: Audio Output / Downmix / Volume / Buffer /
+                    // Aspect / MPV-VO / DV are global writes behind the B1 PIN.
+                    if (kidsGate != null) {
+                        kidsGate.gate(searchEntry?.key) { onSelect(value) }
+                    } else {
+                        onSelect(value)
+                    }
+                }
             )
         }
     }
@@ -1196,11 +1205,14 @@ private fun <T> SettingsChoiceMobile(
  * ("TVs" reads "displays" on a phone), so the two screens cannot drift apart
  * again without a test failing.
  */
-internal fun dvCompatChipLabel(mode: Int): String =
+internal fun dvCompatChipLabel(mode: Int, context: android.content.Context? = null): String =
     when (mode) {
-        AppPreferences.DV_COMPAT_AUTO -> "Auto"
-        AppPreferences.DV_COMPAT_OFF -> "None"
-        AppPreferences.DV_COMPAT_ALL -> "Strip All"
+        AppPreferences.DV_COMPAT_AUTO ->
+            context?.getString(R.string.settings_dv_mode_auto) ?: "Auto"
+        AppPreferences.DV_COMPAT_OFF ->
+            context?.getString(R.string.settings_dv_mode_none) ?: "None"
+        AppPreferences.DV_COMPAT_ALL ->
+            context?.getString(R.string.settings_dv_mode_strip_all) ?: "Strip All"
         else -> ""
     }
 
@@ -1209,16 +1221,19 @@ internal fun dvCompatDescription(mode: Int, context: android.content.Context? = 
     when (mode) {
         AppPreferences.DV_COMPAT_AUTO ->
             context?.getString(R.string.settings_chooses_by_your_display_dolby_vision_passthrough)
-                ?: ("Chooses by your display: Dolby Vision passthrough on DV displays " +
+                ?: ("Chooses by your display: ExoPlayer only. Dolby Vision passthrough on DV displays " +
                     "(P7 → 8.1 for compatibility); HDR10 with HDR10+ removed on non-DV " +
-                    "displays. P5 follows its toggle below")
+                    "displays. P5 follows its toggle below. MPV does not use these settings; " +
+                    "it renders Dolby Vision and HDR10+ through libplacebo")
         AppPreferences.DV_COMPAT_OFF ->
             context?.getString(R.string.settings_play_files_exactly_as_provided_device_must)
-                ?: "Play files exactly as provided (device must handle DV)"
+                ?: ("ExoPlayer only: play files exactly as provided (device must handle DV). " +
+                    "MPV renders Dolby Vision through libplacebo")
         AppPreferences.DV_COMPAT_ALL ->
             context?.getString(R.string.settings_dv_compat_all_description)
-                ?: ("Strips every DV profile (P4/P5/P7/P8) → HDR10/HEVC for non-DV " +
-                    "displays. P5 colors are corrected on the GPU automatically")
+                ?: ("ExoPlayer only: strips every DV profile (P4/P5/P7/P8) → HDR10/HEVC for non-DV " +
+                    "displays. P5 colors are corrected on the GPU automatically. " +
+                    "MPV does not honor Strip All; it renders Dolby Vision through libplacebo")
         else -> ""
     }
 
@@ -2474,10 +2489,10 @@ private fun PlaybackPaneMobile() {
             label = stringResource(R.string.settings_engine),
             searchKey = "playback.engine",
             options = listOf(
-                "ExoPlayer" to AppPreferences.PLAYER_ENGINE_EXO,
-                "ExoPlayer only" to AppPreferences.PLAYER_ENGINE_EXO_ONLY,
-                "MPV" to AppPreferences.PLAYER_ENGINE_MPV,
-                "External player" to AppPreferences.PLAYER_ENGINE_EXTERNAL
+                stringResource(R.string.settings_engine_exoplayer) to AppPreferences.PLAYER_ENGINE_EXO,
+                stringResource(R.string.settings_engine_exoplayer_only) to AppPreferences.PLAYER_ENGINE_EXO_ONLY,
+                stringResource(R.string.settings_engine_mpv) to AppPreferences.PLAYER_ENGINE_MPV,
+                stringResource(R.string.settings_engine_external) to AppPreferences.PLAYER_ENGINE_EXTERNAL
             ).filterNot { (_, value) ->
                 kidsProfile && value == AppPreferences.PLAYER_ENGINE_EXTERNAL
             },
@@ -2506,7 +2521,7 @@ private fun PlaybackPaneMobile() {
         }
 
         // G4: phone MPV rows gate on libmpv presence like TV.
-        if (PlayerEngine.isMpvAvailable()) {
+        if (PlayerEngine.isMpvAvailable(context)) {
             SettingsToggleMobile(
                 label = stringResource(R.string.settings_open_anime_in_mpv),
                 description = stringResource(R.string.settings_use_mpv_for_anime_even_when_the),
@@ -2532,16 +2547,17 @@ private fun PlaybackPaneMobile() {
         }
         // Only meaningful where libmpv exists; on an older device the TV page's
         // own gate keeps the row off, and the preference is left untouched.
-        if (PlayerEngine.isMpvAvailable()) {
+        if (PlayerEngine.isMpvAvailable(context)) {
             SettingsChoiceMobile(
                 label = stringResource(R.string.settings_mpv_video_output),
                 options = listOf(
-                    "Auto" to AppPreferences.MPV_VO_AUTO,
-                    "GPU" to AppPreferences.MPV_VO_GPU,
-                    "MediaCodec" to AppPreferences.MPV_VO_MEDIACODEC_EMBED,
-                    "Vulkan" to AppPreferences.MPV_VO_GPU_VULKAN
+                    stringResource(R.string.settings_mpv_vo_auto) to AppPreferences.MPV_VO_AUTO,
+                    stringResource(R.string.settings_mpv_vo_gpu) to AppPreferences.MPV_VO_GPU,
+                    stringResource(R.string.settings_mpv_vo_mediacodec) to AppPreferences.MPV_VO_MEDIACODEC_EMBED,
+                    stringResource(R.string.settings_mpv_vo_vulkan) to AppPreferences.MPV_VO_GPU_VULKAN
                 ),
                 selected = mpvVoMode,
+                searchKey = "playback.mpv-video-output",
                 onSelect = { value ->
                     mpvVoMode = value
                     AppPreferences.setMpvVoMode(context, value)
@@ -2662,8 +2678,9 @@ private fun PlaybackPaneMobile() {
                 AppPreferences.DV_COMPAT_AUTO,
                 AppPreferences.DV_COMPAT_OFF,
                 AppPreferences.DV_COMPAT_ALL
-            ).map { mode -> dvCompatChipLabel(mode) to mode },
+            ).map { mode -> dvCompatChipLabel(mode, context) to mode },
             selected = dvMode,
+            searchKey = "playback.dv-compat",
             onSelect = { value ->
                 dvMode = value
                 AppPreferences.setDvCompatMode(context, value)
@@ -2860,10 +2877,10 @@ private fun PlaybackPaneMobile() {
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_maximum_auto_play_quality),
             options = listOf(
-                "Auto" to AutoPlayQuality.CAP_AUTO,
-                "4K" to AutoPlayQuality.CAP_2160,
-                "1080p" to AutoPlayQuality.CAP_1080,
-                "720p" to AutoPlayQuality.CAP_720
+                stringResource(R.string.settings_quality_cap_auto) to AutoPlayQuality.CAP_AUTO,
+                stringResource(R.string.settings_quality_cap_4k) to AutoPlayQuality.CAP_2160,
+                stringResource(R.string.settings_quality_cap_1080p) to AutoPlayQuality.CAP_1080,
+                stringResource(R.string.settings_quality_cap_720p) to AutoPlayQuality.CAP_720
             ),
             selected = qualityCap,
             onSelect = { value ->
@@ -2873,7 +2890,9 @@ private fun PlaybackPaneMobile() {
             // Device-local, and the description says so: a ceiling picked here
             // does not follow the profile onto a TV (see
             // PrefsPayloadBuilder.EXCLUDED_PREF_KEYS).
-            description = stringResource(R.string.settings_a_ceiling_on_what_auto_play_may)
+            description = stringResource(R.string.settings_a_ceiling_on_what_auto_play_may) +
+                " " + stringResource(R.string.settings_rendition_cap_note),
+            searchKey = "playback.max-auto-play-quality"
         )
         SettingsToggleMobile(
             label = stringResource(R.string.settings_cellular_data_saver),
@@ -3339,23 +3358,31 @@ private fun VideoPaneMobile() {
             // index entry, found here by key (settings reorg §15.2.5).
             searchKey = "video.audio-decoder",
             options = listOf(
-                "Device only" to AppPreferences.AUDIO_DECODER_DEVICE_ONLY,
-                "Prefer device" to AppPreferences.AUDIO_DECODER_PREFER_DEVICE,
-                "Prefer app" to AppPreferences.AUDIO_DECODER_PREFER_APP
+                stringResource(R.string.settings_audio_decoder_device_only) to AppPreferences.AUDIO_DECODER_DEVICE_ONLY,
+                stringResource(R.string.settings_audio_decoder_prefer_device) to AppPreferences.AUDIO_DECODER_PREFER_DEVICE,
+                stringResource(R.string.settings_audio_decoder_prefer_app) to AppPreferences.AUDIO_DECODER_PREFER_APP
             ),
             selected = audioDecoder,
             onSelect = { value ->
                 audioDecoder = value
                 AppPreferences.setAudioDecoder(context, value)
             },
-            description = stringResource(R.string.settings_prefer_app_decoding_for_formats_the_device)
+            description = when (audioDecoder) {
+                AppPreferences.AUDIO_DECODER_DEVICE_ONLY ->
+                    stringResource(R.string.settings_only_built_in_hardware_decoders_most_compatible)
+                AppPreferences.AUDIO_DECODER_PREFER_DEVICE ->
+                    stringResource(R.string.settings_hardware_when_available_falls_back_to_ffmpeg)
+                AppPreferences.AUDIO_DECODER_PREFER_APP ->
+                    stringResource(R.string.settings_prefer_app_decoding_for_formats_the_device)
+                else -> ""
+            }
         )
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_output),
             searchKey = "video.audio-output",
             // The shared option lists, not a second copy of the values: this is
             // the same list the TV row and the in-player panel draw.
-            options = PlayerAudioTuning.AUDIO_OUTPUT_OPTIONS,
+            options = PlayerAudioTuning.audioOutputOptions(context),
             selected = audioOutput,
             onSelect = { value ->
                 audioOutput = value
@@ -3366,7 +3393,7 @@ private fun VideoPaneMobile() {
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_downmix),
             searchKey = "video.audio-downmix",
-            options = PlayerAudioTuning.DOWNMIX_OPTIONS,
+            options = PlayerAudioTuning.downmixOptions(context),
             selected = audioDownmix,
             onSelect = { value ->
                 audioDownmix = value
@@ -3395,7 +3422,7 @@ private fun VideoPaneMobile() {
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_volume_boost_2),
             searchKey = "video.volume-boost",
-            options = PlayerAudioTuning.VOLUME_OPTIONS,
+            options = PlayerAudioTuning.volumeOptions(context),
             selected = audioVolumeBoost,
             onSelect = { value ->
                 audioVolumeBoost = value
@@ -3411,7 +3438,11 @@ private fun VideoPaneMobile() {
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_network_buffer_2),
             searchKey = "video.network-buffer",
-            options = listOf("Auto" to 2, "Balanced (4K-ready)" to 0, "Low latency" to 1),
+            options = listOf(
+                stringResource(R.string.settings_buffer_auto) to 2,
+                stringResource(R.string.settings_buffer_balanced_short) to 0,
+                stringResource(R.string.settings_buffer_low_short) to 1
+            ),
             selected = bufferMode,
             onSelect = {
                 bufferMode = it
@@ -3442,11 +3473,11 @@ private fun VideoPaneMobile() {
             label = stringResource(R.string.settings_default_aspect_ratio_2),
             searchKey = "video.aspect-ratio",
             options = listOf(
-                "Fit" to 0,
-                "Zoom" to 1,
-                "Fill" to 2,
-                "16:9" to 3,
-                "4:3" to 4
+                stringResource(R.string.settings_aspect_fit) to 0,
+                stringResource(R.string.settings_aspect_zoom) to 1,
+                stringResource(R.string.settings_aspect_fill) to 2,
+                stringResource(R.string.settings_aspect_16_9) to 3,
+                stringResource(R.string.settings_aspect_4_3) to 4
             ),
             selected = aspectRatio,
             onSelect = {
@@ -3516,7 +3547,7 @@ private fun LanguagePaneMobile() {
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_preferred_audio_language_2),
             searchKey = "language.audio",
-            options = PlayerTrackBridge.LANGUAGE_OPTIONS,
+            options = PlayerTrackBridge.localizedLanguageOptions(context),
             selected = PlayerTrackBridge.canonicalLanguageCode(audioLang),
             onSelect = { code ->
                 audioLang = code
@@ -3782,7 +3813,7 @@ private fun SubtitlesPaneMobile() {
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_preferred_subtitle_language_2),
             searchKey = "subtitles.language",
-            options = PlayerTrackBridge.LANGUAGE_OPTIONS,
+            options = PlayerTrackBridge.localizedLanguageOptions(context),
             selected = PlayerTrackBridge.canonicalLanguageCode(subtitleLang),
             onSelect = { code ->
                 subtitleLang = code
@@ -4385,7 +4416,11 @@ private fun InterfacePaneMobile() {
         )
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_poster_size_2),
-            options = listOf("Small" to 0, "Medium" to 1, "Large" to 2),
+            options = listOf(
+                stringResource(R.string.settings_poster_size_small) to 0,
+                stringResource(R.string.settings_poster_size_medium) to 1,
+                stringResource(R.string.settings_poster_size_large) to 2
+            ),
             selected = posterSize,
             onSelect = { value ->
                 posterSize = value
@@ -4395,10 +4430,10 @@ private fun InterfacePaneMobile() {
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_poster_border_2),
             options = listOf(
-                "Off" to 0,
-                "Subtle" to 1,
-                "Medium" to 2,
-                "Strong" to 3
+                stringResource(R.string.settings_style_border_off) to 0,
+                stringResource(R.string.settings_style_border_subtle) to 1,
+                stringResource(R.string.settings_style_border_medium) to 2,
+                stringResource(R.string.settings_style_border_strong) to 3
             ),
             selected = posterBorder,
             onSelect = { value ->
@@ -4408,7 +4443,11 @@ private fun InterfacePaneMobile() {
         )
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_poster_edge),
-            options = listOf("Straight" to 0, "Rounded" to 1, "Pill" to 2),
+            options = listOf(
+                stringResource(R.string.settings_poster_edge_straight) to 0,
+                stringResource(R.string.settings_poster_edge_rounded) to 1,
+                stringResource(R.string.settings_poster_edge_pill) to 2
+            ),
             selected = posterEdge,
             onSelect = { value ->
                 posterEdge = value
@@ -4470,7 +4509,10 @@ private fun InterfacePaneMobile() {
         // so the TV pane does not carry a dead row (settings reorg §8.7, D3).
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_episode_layout),
-            options = listOf("List" to 0, "Rail" to 1),
+            options = listOf(
+                stringResource(R.string.settings_episode_layout_list) to 0,
+                stringResource(R.string.settings_episode_layout_rail) to 1
+            ),
             selected = if (episodeRail) 1 else 0,
             onSelect = { value ->
                 val rail = value == 1
@@ -5206,11 +5248,34 @@ private val AccentSliderThumbRadius = 10.dp
  */
 @Composable
 private fun DialogueBoostMobile(level: Int, onLevelChange: (Int) -> Unit) {
+    val searchEntry = SettingsSearchIndex.entryFor("video.dialogue-boost")
+    val flash = LocalFlashingSetting.current
+    val isFlashing = searchEntry != null && flash === searchEntry
+    val kidsGate = LocalSettingsKidsGate.current
+    val changeLevel: (Int) -> Unit = { next ->
+        if (kidsGate != null) {
+            kidsGate.gate(searchEntry?.key) { onLevelChange(next) }
+        } else {
+            onLevelChange(next)
+        }
+    }
     Text(
         text = stringResource(R.string.settings_dialogue_boost),
         color = KBTextHi,
         style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
+        modifier = Modifier
+            .then(
+                if (searchEntry != null) {
+                    Modifier.bringIntoViewRequester(searchEntry.anchor)
+                } else {
+                    Modifier
+                }
+            )
+            .background(
+                if (isFlashing) KBAccent.copy(alpha = 0.16f) else Color.Transparent,
+                KBShapeCard
+            )
+            .padding(top = 4.dp, bottom = 4.dp)
     )
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -5219,7 +5284,7 @@ private fun DialogueBoostMobile(level: Int, onLevelChange: (Int) -> Unit) {
         SettingsPillMobile(
             label = "-",
             selected = false,
-            onClick = { onLevelChange((level - 1).coerceAtLeast(0)) }
+            onClick = { changeLevel((level - 1).coerceAtLeast(0)) }
         )
         Text(
             text = PlayerAudioTuning.dialogueLevelText(level),
@@ -5232,7 +5297,7 @@ private fun DialogueBoostMobile(level: Int, onLevelChange: (Int) -> Unit) {
             label = "+",
             selected = false,
             onClick = {
-                onLevelChange((level + 1).coerceAtMost(PlayerAudioTuning.DIALOGUE_MAX))
+                changeLevel((level + 1).coerceAtMost(PlayerAudioTuning.DIALOGUE_MAX))
             }
         )
     }

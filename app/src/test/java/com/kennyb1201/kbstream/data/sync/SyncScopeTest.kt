@@ -47,6 +47,7 @@ class SyncScopeTest {
     @Before
     fun clearStore() {
         store.edit().clear().commit()
+        Prefs.file(context, "kbstream_device_prefs").edit().clear().commit()
     }
 
     @Test
@@ -378,6 +379,30 @@ class SyncScopeTest {
             "cleared on one device must mean cleared on both",
             AppPreferences.getAniListUsername(context)
         )
+    }
+
+    @Test
+    fun `Batch C3 and F device family never syncs`() {
+        // Batch F1: these rows live in the true device store (one answer per
+        // box, all profiles). Every key in AppPreferences.DEVICE_PREF_KEYS and
+        // the post-F family must be pinned out of sync.
+        val excluded = PrefsPayloadBuilder.EXCLUDED_PREF_KEYS
+        val synced = PrefsPayloadBuilder.SYNCED_PREF_KEYS
+        val deviceFamily = AppPreferences.DEVICE_PREF_KEYS + listOf(
+            "dv_convert_p7_to_81",
+            "dv_convert_p5_to_81",
+            "dv_passthrough_failed_at",
+            "prefer_whole_frame_rate",
+            "cellular_data_saver",
+            "max_auto_play_quality"
+        )
+        deviceFamily.forEach { key ->
+            assertTrue("$key must be in EXCLUDED_PREF_KEYS", key in excluded)
+            assertFalse("$key must not be syncable", key in synced)
+        }
+        // Night Mode is deliberately the one synced audio-tuning key (B6).
+        assertTrue("audio_night_mode must stay synced", "audio_night_mode" in synced)
+        assertFalse("audio_night_mode must not be excluded", "audio_night_mode" in excluded)
     }
 
     /** The blob's string for [key], or null when it carries nothing for it. */

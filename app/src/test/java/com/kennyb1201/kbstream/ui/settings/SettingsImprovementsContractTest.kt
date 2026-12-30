@@ -106,7 +106,7 @@ class SettingsImprovementsContractTest {
         assertTrue(mobile.contains("AppPreferences.setYouTubePoTokenEnabled"))
         assertTrue(
             "phone MPV rows are behind the libmpv check",
-            mobile.substringAfter("if (PlayerEngine.isMpvAvailable()) {\n            SettingsToggleMobile(")
+            mobile.substringAfter("if (PlayerEngine.isMpvAvailable(context)) {\n            SettingsToggleMobile(")
                 .substringBefore("// Only meaningful where libmpv exists")
                 .contains("searchKey = \"playback.24fps-mpv\"")
         )

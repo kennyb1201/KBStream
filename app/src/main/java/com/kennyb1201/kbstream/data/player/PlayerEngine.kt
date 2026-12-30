@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
+import com.kennyb1201.kbstream.data.player.PlaybackDecisionDiagnostics.RoutingReason
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.sync.ProfileManager
@@ -57,8 +58,40 @@ object PlayerEngine {
      */
     const val MIN_SDK = Build.VERSION_CODES.O
 
-    /** Whether this device can run the MPV engine at all. */
-    fun isMpvAvailable(): Boolean = Build.VERSION.SDK_INT >= MIN_SDK
+    /** Process-life values for the manual engine-switch carry. */
+    const val ENGINE_MPV = "mpv"
+    const val ENGINE_EXO = "exo"
+
+    /**
+     * The engine the viewer switched to by hand in this process, waiting for
+     * the next episode of the same session to inherit it. Cleared once the next
+     * launch is decided (and on a fresh launch), so it can never outlive the
+     * binge that made it.
+     */
+    @Volatile
+    private var pendingManualEngine: String? = null
+
+    /** Records a manual SWITCH so the next episode opens in that engine. */
+    fun rememberManualEngineSwitch(toMpv: Boolean) {
+        pendingManualEngine = if (toMpv) ENGINE_MPV else ENGINE_EXO
+    }
+
+    /** The carried manual engine, or null when no switch is waiting. */
+    fun peekManualEngineSwitch(): String? = pendingManualEngine
+
+    /** Consumes the carry after a launch decision has read it. */
+    fun clearManualEngineSwitch() {
+        pendingManualEngine = null
+    }
+
+    /**
+     * Whether this device can run the MPV engine at all.
+     *
+     * Batch E4: a context also consults the remembered libmpv-unavailable
+     * stamp (process + app-version stamp, cleared/re-probed on app update).
+     */
+    fun isMpvAvailable(context: Context? = null): Boolean =
+        MpvAvailability.isAvailable(context)
 
     /**
      * The stored choice, coerced to something this device can actually run.
@@ -71,7 +104,7 @@ object PlayerEngine {
     fun selected(context: Context): Int {
         val chosen = AppPreferences.getPlayerEngine(context)
         return when {
-            chosen == AppPreferences.PLAYER_ENGINE_MPV && !isMpvAvailable() ->
+            chosen == AppPreferences.PLAYER_ENGINE_MPV && !isMpvAvailable(context) ->
                 AppPreferences.PLAYER_ENGINE_EXO
 
             // Same reasoning for the External engine: a box with no video app
@@ -148,15 +181,62 @@ object PlayerEngine {
         mpvFor24Fps1080: Boolean = false,
         fps: Double? = null,
         height: Int? = null,
-        isDolbyVision: Boolean = false
-    ): Boolean =
-        mpvAvailable &&
-            chosenEngine != AppPreferences.PLAYER_ENGINE_EXTERNAL &&
-            (
-                chosenEngine == AppPreferences.PLAYER_ENGINE_MPV ||
-                    (mpvForAnime && isAnime) ||
-                    (mpvFor24Fps1080 && routesFilmCadenceToMpv(fps, height, isDolbyVision))
-                )
+        isDolbyVision: Boolean = false,
+        rememberedEngine: String? = null,
+        carriedEngine: String? = null
+    ): Boolean {
+        val reason = launchRoutingReason(
+            chosenEngine = chosenEngine,
+            mpvAvailable = mpvAvailable,
+            mpvForAnime = mpvForAnime,
+            isAnime = isAnime,
+            mpvFor24Fps1080 = mpvFor24Fps1080,
+            fps = fps,
+            height = height,
+            isDolbyVision = isDolbyVision,
+            rememberedEngine = rememberedEngine,
+            carriedEngine = carriedEngine
+        )
+        PlaybackDecisionDiagnostics.recordRouting(reason)
+        return when (reason) {
+            RoutingReason.TOGGLE, RoutingReason.MEMORY -> true
+            RoutingReason.MANUAL_CARRY -> carriedEngine == ENGINE_MPV
+            else -> false
+        }
+    }
+
+    /**
+     * Pure reason classification behind [launchPrefersMpv]; Batch F5 counts
+     * these categories in diagnostics without titles or URLs.
+     */
+    fun launchRoutingReason(
+        chosenEngine: Int,
+        mpvAvailable: Boolean,
+        mpvForAnime: Boolean,
+        isAnime: Boolean,
+        mpvFor24Fps1080: Boolean = false,
+        fps: Double? = null,
+        height: Int? = null,
+        isDolbyVision: Boolean = false,
+        rememberedEngine: String? = null,
+        carriedEngine: String? = null
+    ): RoutingReason {
+        if (!mpvAvailable) return RoutingReason.LIBMPV_UNAVAILABLE
+        if (carriedEngine == ENGINE_EXO) return RoutingReason.MANUAL_CARRY
+        if (carriedEngine == ENGINE_MPV) return RoutingReason.MANUAL_CARRY
+        if (chosenEngine == AppPreferences.PLAYER_ENGINE_EXTERNAL) return RoutingReason.DEFAULT
+        if (chosenEngine == AppPreferences.PLAYER_ENGINE_MPV) return RoutingReason.TOGGLE
+        if (mpvForAnime && isAnime) return RoutingReason.TOGGLE
+        if (mpvFor24Fps1080 && routesFilmCadenceToMpv(fps, height, isDolbyVision)) {
+            return RoutingReason.TOGGLE
+        }
+        if (rememberedEngine == ENGINE_MPV &&
+            chosenEngine != AppPreferences.PLAYER_ENGINE_EXO_ONLY
+        ) {
+            return RoutingReason.MEMORY
+        }
+        return RoutingReason.DEFAULT
+    }
 
     /**
      * The tallest picture the 24 fps rule may hand to MPV. 1080p is the whole
@@ -254,46 +334,125 @@ object PlayerEngine {
         parentId: String?,
         parentType: String?,
         streamUrl: String? = null,
-        streamHeaders: Map<String, String> = emptyMap()
+        streamHeaders: Map<String, String> = emptyMap(),
+        carriedEngine: String? = null
     ): Boolean {
+        // A manual SWITCH from the previous episode carries one launch forward.
+        if (carriedEngine == ENGINE_EXO) {
+            PlaybackDecisionDiagnostics.recordRouting(RoutingReason.MANUAL_CARRY)
+            return false
+        }
+        // Batch E4: a dead libmpv stops carrying, anime, 24fps, engine=MPV and
+        // ordinary fallback routing before any verdict/lookup is paid for.
+        if (!isMpvAvailable(context)) {
+            PlaybackDecisionDiagnostics.recordRouting(RoutingReason.LIBMPV_UNAVAILABLE)
+            return false
+        }
+        if (carriedEngine == ENGINE_MPV) {
+            PlaybackDecisionDiagnostics.recordRouting(RoutingReason.MANUAL_CARRY)
+            return true
+        }
         // Already MPV by the stored choice: no verdict needed and nothing to
         // wait for.
         if (prefersMpv(context, isAnime = false)) {
             return true
         }
-        // F3 (2026-12-16): lead with the engine that last WORKED for this host
-        // family. An explicit MPV/Exo-only choice always wins (MPV returned
-        // above; EXO_ONLY refuses MPV below).
         val chosen = AppPreferences.getPlayerEngine(context)
-        val remembered = streamUrl?.let { HostFailureMemory.workedEngineForUrl(it) }
-        if (remembered == "mpv" && chosen != AppPreferences.PLAYER_ENGINE_EXO_ONLY && isMpvAvailable()) {
-            return true
-        }
-        if (remembered == "exo" && chosen == AppPreferences.PLAYER_ENGINE_EXO) {
-            return false
-        }
+        if (chosen == AppPreferences.PLAYER_ENGINE_EXTERNAL) return false
         val animeEnabled = mpvForAnimeEnabled(context)
         val filmCadenceEnabled = mpvFor24Fps1080Enabled(context)
         if (!animeEnabled && !filmCadenceEnabled) {
-            return false
-        }
-
-        // The title's own arm comes first, because it is the one that is usually
-        // already answered from this session's cache.
-        if (animeEnabled) {
-            val titleId = launchTitleIdOf(parentId, parentType)
-            if (titleId != null) {
-                val isAnime = cachedLaunchAnime(titleId)
-                    ?: resolveLaunchAnime(context, titleId, parentType.orEmpty().trim())
-                if (prefersMpv(context, isAnime = isAnime)) {
-                    return true
-                }
+            // Neither explicit toggle applies: fall through to host memory.
+        } else {
+            // Explicit toggles outrank host worked-engine memory (default
+            // ruling 4). Both arms share ONE launch budget (Batch D3): a slow
+            // anime lookup cannot leave the head probe a second full 2.5s wait.
+            if (
+                routeWithLaunchBudget(
+                    context = context,
+                    parentId = parentId,
+                    parentType = parentType,
+                    streamUrl = streamUrl,
+                    streamHeaders = streamHeaders,
+                    animeEnabled = animeEnabled,
+                    filmCadenceEnabled = filmCadenceEnabled
+                )
+            ) {
+                return true
             }
         }
-        if (!filmCadenceEnabled) {
+        // Explicit toggles have had their turn; host worked-engine memory only
+        // decides when neither routed this title.
+        val remembered = streamUrl?.let { HostFailureMemory.workedEngineForUrl(it) }
+        return launchPrefersMpv(
+            chosenEngine = chosen,
+            mpvAvailable = isMpvAvailable(context),
+            mpvForAnime = false,
+            isAnime = false,
+            rememberedEngine = remembered
+        )
+    }
+
+    /**
+     * Batch D3: one bounded wait for the two launch-time routing arms.
+     *
+     * The anime verdict and the 24 fps head probe are both network work. They
+     * used to carry a separate 2.5 s timeout each, so a launch could wait
+     * 2.5 s + 2.5 s sequentially. This wrapper owns the single
+     * [LAUNCH_BUDGET_MS] deadline; the head probe receives only the time left
+     * after the anime verdict, and a timeout returns false (today's default
+     * routing, including worked-engine memory) with an honest log line.
+     */
+    private suspend fun routeWithLaunchBudget(
+        context: Context,
+        parentId: String?,
+        parentType: String?,
+        streamUrl: String?,
+        streamHeaders: Map<String, String>,
+        animeEnabled: Boolean,
+        filmCadenceEnabled: Boolean
+    ): Boolean {
+        if (!isMpvAvailable(context)) return false
+        val deadlineAt = SystemClock.elapsedRealtime() + LAUNCH_BUDGET_MS
+        val routed = withTimeoutOrNull(LAUNCH_BUDGET_MS) {
+            var mpv = false
+            // The title's own arm comes first, because it is the one that is
+            // usually already answered from this session's cache.
+            if (animeEnabled) {
+                val titleId = launchTitleIdOf(parentId, parentType)
+                if (titleId != null) {
+                    val isAnime = cachedLaunchAnime(titleId)
+                        ?: resolveLaunchAnime(context, titleId, parentType.orEmpty().trim())
+                    if (prefersMpv(context, isAnime = isAnime)) {
+                        mpv = true
+                    }
+                }
+            }
+            if (!mpv && filmCadenceEnabled) {
+                val remaining = (deadlineAt - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+                if (
+                    prefersMpvForFilmCadence(
+                        context = context,
+                        parentType = parentType,
+                        streamUrl = streamUrl,
+                        streamHeaders = streamHeaders,
+                        budgetMs = remaining
+                    )
+                ) {
+                    mpv = true
+                }
+            }
+            mpv
+        }
+        if (routed == null) {
+            Log.w(
+                TAG,
+                "launch routing verdict did not arrive within ${LAUNCH_BUDGET_MS}ms; " +
+                    "launching on the default routing"
+            )
             return false
         }
-        return prefersMpvForFilmCadence(context, parentType, streamUrl, streamHeaders)
+        return routed
     }
 
     /**
@@ -306,11 +465,11 @@ object PlayerEngine {
      * player's later AFR probe for the same URL logs a cache hit instead of
      * fetching the head again.
      *
-     * Bounded by [LAUNCH_ANIME_BUDGET_MS] for the same reason the anime verdict
-     * is: this wait sits between the tap and the first frame. The probe's own
-     * 6 s default is deliberately not used here. A timeout, an unreadable head,
-     * or a manifest this probe refuses all fail closed to the stored engine, and
-     * the decision line says which.
+     * Bounded by the caller's remaining [LAUNCH_BUDGET_MS] budget for the same
+     * reason the anime verdict is: this wait sits between the tap and the first
+     * frame. The probe's own 6 s default is deliberately not used here. A
+     * timeout, an unreadable head, or a manifest this probe refuses all fail
+     * closed to the stored engine, and the decision line says which.
      *
      * Two exclusions are the caller's: a DRM stream never reaches this function
      * (MainActivity guards the whole MPV branch), and an External engine is
@@ -324,7 +483,8 @@ object PlayerEngine {
         context: Context,
         parentType: String?,
         streamUrl: String?,
-        streamHeaders: Map<String, String>
+        streamHeaders: Map<String, String>,
+        budgetMs: Long = LAUNCH_BUDGET_MS
     ): Boolean {
         // An external choice is never redirected (the same rule the anime arm
         // obeys through [launchPrefersMpv]) - and there is no point paying for a
@@ -344,13 +504,17 @@ object PlayerEngine {
             Log.i(TAG, "24fps rule: fps=? h=? dv=false -> Exo (probe: no reading)")
             return false
         }
+        if (budgetMs <= 0L) {
+            Log.i(TAG, "24fps rule: fps=? h=? dv=false -> Exo (probe: launch budget spent)")
+            return false
+        }
         val reading = FrameRateProbe.read(
             url = url,
             headers = streamHeaders,
             // The head is written to a temp file, and the app's cache directory
             // is the one this process is guaranteed to be able to write.
             cacheDir = context.cacheDir,
-            budgetMs = LAUNCH_ANIME_BUDGET_MS
+            budgetMs = budgetMs
         )
         val fps = reading?.fps
         val height = reading?.height
@@ -372,7 +536,7 @@ object PlayerEngine {
     fun prefersMpv(context: Context, isAnime: Boolean): Boolean =
         launchPrefersMpv(
             chosenEngine = AppPreferences.getPlayerEngine(context),
-            mpvAvailable = isMpvAvailable(),
+            mpvAvailable = isMpvAvailable(context),
             mpvForAnime = AppPreferences.getMpvForAnime(context),
             isAnime = isAnime
         )
@@ -479,7 +643,7 @@ object PlayerEngine {
      * on a launch that was never going to MPV.
      */
     fun mpvForAnimeEnabled(context: Context): Boolean =
-        isMpvAvailable() && AppPreferences.getMpvForAnime(context)
+        isMpvAvailable(context) && AppPreferences.getMpvForAnime(context)
 
     /**
      * Whether the "Play 24 fps titles in MPV" setting can have any effect here -
@@ -487,7 +651,7 @@ object PlayerEngine {
      * fetch on an engine this box cannot run.
      */
     fun mpvFor24Fps1080Enabled(context: Context): Boolean =
-        isMpvAvailable() && AppPreferences.getMpvFor24Fps1080(context)
+        isMpvAvailable(context) && AppPreferences.getMpvFor24Fps1080(context)
 
     private const val TAG = "PlayerEngine"
 
@@ -507,14 +671,16 @@ object PlayerEngine {
     private const val LAUNCH_ANIME_MAX_TITLES = 8
 
     /**
-     * How long a launch may wait for a verdict it does not already hold.
+     * The single launch budget shared by the anime verdict and the 24 fps head
+     * probe (Batch D3).
      *
      * Short on purpose: this wait sits between the tap and the first frame. A
      * verdict that does not arrive in this window is not worth stalling the
      * player for - the launch proceeds on the stored engine, and the stream's
-     * own failure fallback can still hand an unplayable one to MPV.
+     * own failure fallback can still hand an unplayable one to MPV. The
+     * bounded picker warm-up uses this same window.
      */
-    private const val LAUNCH_ANIME_BUDGET_MS = 2_500L
+    internal const val LAUNCH_BUDGET_MS = 2_500L
 
     /** One resolved verdict, and when it was resolved. */
     private data class LaunchAnime(
@@ -564,13 +730,25 @@ object PlayerEngine {
 
         val titleId = AnimeDetect.titleIdOf(streamId)
         if (titleId.isBlank()) return
+        // Batch D2/D3: the warm-up is bounded too and the picker starts it
+        // concurrently with stream collection, never as a serial await.
+        val verdict = withTimeoutOrNull(LAUNCH_BUDGET_MS) {
+            AnimeDetect.isAnimeForLaunch(
+                repository = TmdbRepository.getInstance(context),
+                parentId = titleId,
+                parentType = contentType
+            )
+        }
+        if (verdict == null) {
+            Log.w(
+                TAG,
+                "anime warm-up for $titleId did not arrive within ${LAUNCH_BUDGET_MS}ms; " +
+                    "launch will resolve it on demand"
+            )
+            return
+        }
         launchAnime[titleId] = LaunchAnime(
-            isAnime =
-                AnimeDetect.isAnimeForLaunch(
-                    repository = TmdbRepository.getInstance(context),
-                    parentId = titleId,
-                    parentType = contentType
-                ),
+            isAnime = verdict,
             at = SystemClock.elapsedRealtime()
         )
         pruneLaunchAnime()
@@ -618,32 +796,23 @@ object PlayerEngine {
      * Asks the metadata for a verdict this session does not hold, and files the
      * answer for the rest of the session.
      *
-     * Bounded by [LAUNCH_ANIME_BUDGET_MS]: [AnimeDetect.isAnimeForLaunch] reads
-     * the cached TMDB detail, so the common case is an in-memory hit and free -
-     * but a title nothing has opened yet is a network round-trip, and a launch
-     * must not wait on one indefinitely. On timeout the launch goes ahead on the
-     * stored engine and says so in the log.
+     * Bounded by the caller's single [LAUNCH_BUDGET_MS] wait (Batch D3):
+     * [AnimeDetect.isAnimeForLaunch] reads the cached TMDB detail, so the
+     * common case is an in-memory hit and free - but a title nothing has opened
+     * yet is a network round-trip, and a launch must not wait on one
+     * indefinitely. On timeout the launch goes ahead on the default routing and
+     * says so in the log.
      */
     private suspend fun resolveLaunchAnime(
         context: Context,
         titleId: String,
         parentType: String
     ): Boolean {
-        val verdict = withTimeoutOrNull(LAUNCH_ANIME_BUDGET_MS) {
-            AnimeDetect.isAnimeForLaunch(
-                repository = TmdbRepository.getInstance(context),
-                parentId = titleId,
-                parentType = parentType
-            )
-        }
-        if (verdict == null) {
-            Log.w(
-                TAG,
-                "anime verdict for $titleId did not arrive within " +
-                    "${LAUNCH_ANIME_BUDGET_MS}ms; launching on the stored engine"
-            )
-            return false
-        }
+        val verdict = AnimeDetect.isAnimeForLaunch(
+            repository = TmdbRepository.getInstance(context),
+            parentId = titleId,
+            parentType = parentType
+        )
         launchAnime[titleId] = LaunchAnime(verdict, SystemClock.elapsedRealtime())
         pruneLaunchAnime()
         return verdict
@@ -684,7 +853,11 @@ object PlayerEngine {
      * one choice that disables it (ExoPlayer only) exists because a mid-title
      * engine change is a visible thing to have happen without asking.
      */
-    fun mpvFallbackEnabled(context: Context): Boolean =
-        isMpvAvailable() && selected(context) != AppPreferences.PLAYER_ENGINE_EXO_ONLY
+    fun mpvFallbackEnabled(context: Context): Boolean {
+        val enabled = isMpvAvailable(context) &&
+            selected(context) != AppPreferences.PLAYER_ENGINE_EXO_ONLY
+        if (enabled) PlaybackDecisionDiagnostics.recordRouting(RoutingReason.FALLBACK)
+        return enabled
+    }
 
 }

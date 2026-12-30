@@ -54,6 +54,21 @@ internal object TrackerRefreshRules {
     /** Recovery failed and the refusal stands. */
     const val RECOVERY_REFUSED = "refused"
 
+    /** A bounded wait adopted a sibling's newer pair before latching. */
+    const val RECOVERY_WAITED_ADOPTED = "waited-adopted"
+
+    /** A bounded wait expired and the refusal stands. */
+    const val RECOVERY_WAITED_REFUSED = "waited-refused"
+
+    /** The minted pair reached the account row. */
+    const val PUBLISHED = "published"
+
+    /** The publish was attempted and failed. */
+    const val PUBLISH_FAILED = "publish-failed"
+
+    /** The publish was not attempted because the publish gate refused it. */
+    const val GATED = "gated"
+
     /**
      * The generation the next mint takes: one past everything this device has
      * seen. Minting on top of the account's generation is what makes the value
@@ -100,7 +115,8 @@ internal object TrackerRefreshRules {
      *
      * The extra fields are optional so older callers keep the exact base line.
      * [generationBefore] names the pair this attempt started from, [recovery]
-     * the bounded recovery verdict, and [publishDeclined] why a push was refused.
+     * the bounded recovery verdict, [publish] names the publish outcome and its
+     * generation, and [publishDeclined] why a push was refused.
      */
     fun line(
         tracker: String,
@@ -109,13 +125,19 @@ internal object TrackerRefreshRules {
         outcome: String,
         generationBefore: Long? = null,
         recovery: String? = null,
-        publishDeclined: String? = null
+        publishDeclined: String? = null,
+        publish: String? = null,
+        publishGeneration: Long? = null
     ): String = buildString {
         append("tracker.refresh $tracker gen=$generation adopted=$adopted outcome=$outcome")
         if (generationBefore != null) {
             append(" genBefore=$generationBefore genAfter=$generation")
         }
         if (recovery != null) append(" recovery=$recovery")
+        if (publish != null) {
+            append(" publish=$publish")
+            if (publishGeneration != null) append(" publishGen=$publishGeneration")
+        }
         if (publishDeclined != null) append(" publish=declined:$publishDeclined")
     }
 }

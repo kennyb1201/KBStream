@@ -431,27 +431,23 @@ internal object BingeCatAuthRules {
     /**
      * Whether a pulled session may replace the local one.
      *
-     * Same access token: yes - a refresh on the other device rotated the pair
-     * and pushed the new expiry, and this device needs it.
+     * Generation ([BingeCatToken.generation]) is the explicit ordering: a
+     * strictly newer pair is the sibling's rotation; a strictly older one is
+     * an echo of a pair this device has already replaced (or a loser's consumed
+     * one) and is refused whatever its timestamps say, even when the access
+     * token is the same.
      *
-     * Otherwise a pair is adopted only when it is genuinely NEWER than this
-     * device's, and there are two tests for that, in order:
+     * Same generation and same access token: yes - a refresh on the other
+     * device rotated the pair and pushed the new expiry, and this device needs
+     * it.
      *
-     *  - **Generation** ([BingeCatToken.generation]), which is the explicit one:
-     *    a strictly newer pair is the sibling's rotation; a strictly older one is
-     *    an echo of a pair this device has already replaced (or a loser's
-     *    consumed one) and is refused whatever its timestamps say.
-     *  - **Liveness**, for rows written before the counter existed (both sides
-     *    generation 0) and for a tie. Same generation and the incoming pair
-     *    LIVE is a reconnect or a first row, so it wins; an EXPIRED incoming pair
-     *    is refused outright.
+     * Equal generation with a different pair keeps the local pair, the same
+     * rule Trakt uses (spec 2026-12-29, A1). A live incoming echo must not
+     * overwrite a live local pair, and expiry is not an ordering. New grants
+     * mint one past the account's generation, so a real reconnect still wins.
      *
-     * That last clause used to read `incomingLive || !localLive`, which adopted
-     * an expired incoming pair whenever the local one had also expired - the
-     * exact window the cascade used. "Local expired too" is not a reason to take
-     * someone else's dead pair: the local refresh token is either still valid
-     * (refresh it) or dead (the incoming one is no better, and adopting it only
-     * destroys the local copy).
+     * With nothing local, liveness still decides: an already-expired pair is
+     * refused, while an unreadable expiry (0 = absent) is adopted.
      */
     fun shouldAdopt(
         incomingAccess: String?,
@@ -473,10 +469,12 @@ internal object BingeCatAuthRules {
             // would drop the login the row exists to share.
             return incomingExpiresAt <= 0L || incomingExpiresAt > nowMs
         }
+        if (incomingGeneration < localGeneration) return false
         if (localAccess == incomingAccess) return true
         if (incomingGeneration > localGeneration) return true
-        if (incomingGeneration < localGeneration) return false
-        return incomingExpiresAt > nowMs
+        // Equal generation + different pair: keep the local pair. Expiry is
+        // not an ordering and must not mask a same-generation stale echo.
+        return false
     }
 
     /**

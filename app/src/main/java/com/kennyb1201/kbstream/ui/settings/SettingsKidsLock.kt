@@ -51,6 +51,33 @@ import kotlinx.coroutines.withContext
  * profile switch. Guest and adult profiles pass through untouched.
  */
 internal object SettingsKidsLock {
+    /**
+     * Batch C2: audio/display rows whose custom row widgets do not go through
+     * the shared ToggleRow/NavigationRow primitives. They are named here so the
+     * B1 denominator is explicit and a batch-C contract test can walk them.
+     *
+     * Batch C4 scope truth (pre-F): these rows are per-profile on device, not
+     * device-level. Current row copy avoids a device-level claim; remaining copy
+     * debt is carried to Batch E: `sync_scope_note` ("Decoder settings stay
+     * per-device") and `settings_applies_to_the_apps_pcm_audio_path` ("Night
+     * Mode is global").
+     */
+    internal val AUDIO_DISPLAY_ROW_KEYS: Set<String> = setOf(
+        "video.audio-decoder",
+        "video.audio-output",
+        "video.audio-downmix",
+        "video.dialogue-boost",
+        "video.night-mode",
+        "video.volume-boost",
+        "video.network-buffer",
+        "video.tunneling",
+        "video.pip",
+        "video.aspect-ratio",
+        "playback.autoplay-next",
+        "playback.mpv-video-output",
+        "playback.dv-compat"
+    )
+
     fun isLockedProfile(profile: ProfileManager.Profile?): Boolean =
         profile != null && !profile.guest && KidsGate.isKids(profile)
 

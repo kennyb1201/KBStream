@@ -627,6 +627,7 @@ object StreamRanker {
      * film is the old 1.5 GB; 0.7 Mbps over a 45-minute episode is the old
      * 0.25 GB), so nothing an honest release carries reaches them.
      */
+    private const val MIN_PLAUSIBLE_8K_MBPS = 3.2
     private const val MIN_PLAUSIBLE_4K_MBPS = 1.6
     private const val MIN_PLAUSIBLE_1440P_MBPS = 1.0
     private const val MIN_PLAUSIBLE_1080P_MBPS = 0.7
@@ -638,6 +639,7 @@ object StreamRanker {
      * the old [MIN_PLAUSIBLE_4K_GB] and [MIN_PLAUSIBLE_1080P_GB] (1.5 GB and
      * 0.25 GB, the two tiers checked before this) plus the tiers below them.
      */
+    private const val MIN_PLAUSIBLE_8K_GB = 3.0
     private const val MIN_PLAUSIBLE_4K_GB = 1.5
     private const val MIN_PLAUSIBLE_1440P_GB = 0.75
     private const val MIN_PLAUSIBLE_1080P_GB = 0.25
@@ -1112,21 +1114,24 @@ object StreamRanker {
      * A bare `"2160p" in text` list was blind to how releases actually name
      * 4K: `UHD` is the commonest tag of all (and "UHD BluRay" names no pixel
      * count), `2160i` exists, and a release that writes `3840x2160` names the
-     * resolution twice without ever writing the word. Every alias the ranker
-     * cannot read is a 4K copy it scores as unlabeled - which is both a ranking
-     * miss and, worse, a source the auto-play quality ceiling lets past as
-     * "claims nothing" (see [AutoPlayQuality]). Read here only, so the two
-     * cannot drift apart.
+     * resolution twice without ever writing the word. Batch D5 extends the
+     * same reading to 4320p/8K and to dimension-labeled rows (WIDTHxHEIGHT) so
+     * an 8K copy cannot fall through as unlabeled and pass a 4K/1080p ceiling.
+     * Read here only, so the two cannot drift apart.
      */
+    private val RES_4320 = Regex("""\b(4320p|4320i|8k)\b|7680\s?[x×]\s?4320""")
     private val RES_2160 = Regex("""\b(2160p|2160i|4k|uhd)\b|3840\s?[x×]\s?2160""")
     private val RES_1440 = Regex("""\b1440p\b""")
     private val RES_1080 = Regex("""\b(1080p|1080i|fhd)\b""")
     private val RES_720 = Regex("""\b720p\b""")
     private val RES_480 = Regex("""\b480p\b""")
+    private val RES_DIMENSIONS = Regex("""\b(\d{3,4})\s*[x×]\s*(\d{3,4})(?![0-9])""")
 
     /**
-     * The resolution tier a stream's own text claims: 5 = 2160p/4K, 4 = 1440p,
-     * 3 = 1080p, 2 = 720p, 1 = 480p, and 0 when it claims no resolution at all.
+     * The resolution tier a stream's own text claims: 6 = 4320p/8K, 5 =
+     * 2160p/4K, 4 = 1440p, 3 = 1080p, 2 = 720p, 1 = 480p, and 0 when it claims
+     * no resolution at all. Unlabeled text returns 0 and never counts as
+     * cap-passing under a ceiling (Batch D5).
      *
      * Read from the same text every scoring rule reads ([searchableText]), and
      * using the same tokens [score] awards the resolution bonus on, so the
@@ -1164,30 +1169,71 @@ object StreamRanker {
     private fun resolutionRankInProse(text: String): Int {
         val lower = text.lowercase()
         val patterns = listOf(
+            RES_4320 to 6,
             RES_2160 to 5,
             RES_1440 to 4,
             RES_1080 to 3,
             RES_720 to 2,
             RES_480 to 1
         )
+        var best = 0
         for ((pattern, rank) in patterns) {
             val unqualified = pattern.findAll(lower).any { match ->
-                val before = lower.substring(0, match.range.first).takeLast(32)
-                !NON_PRIMARY_RESOLUTION_BEFORE.containsMatchIn(before)
+                isUnqualifiedResolutionMatch(lower, match)
             }
-            if (unqualified) return rank
+            if (unqualified && rank > best) best = rank
         }
-        return 0
+        for (match in RES_DIMENSIONS.findAll(lower)) {
+            if (!isUnqualifiedResolutionMatch(lower, match)) continue
+            val rank = dimensionMatchRank(match) ?: continue
+            if (rank > best) best = rank
+        }
+        return best
+    }
+
+    private fun isUnqualifiedResolutionMatch(lower: String, match: MatchResult): Boolean {
+        val before = lower.substring(0, match.range.first).takeLast(32)
+        return !NON_PRIMARY_RESOLUTION_BEFORE.containsMatchIn(before)
+    }
+
+    /** Maps a WIDTHxHEIGHT match by its short side, so portrait labels work too. */
+    private fun dimensionMatchRank(match: MatchResult): Int? {
+        val width = match.groupValues.getOrNull(1)?.toIntOrNull() ?: return null
+        val height = match.groupValues.getOrNull(2)?.toIntOrNull() ?: return null
+        val shortSide = minOf(width, height)
+        return when {
+            shortSide >= 4320 -> 6
+            shortSide >= 2160 -> 5
+            shortSide >= 1440 -> 4
+            shortSide >= 1080 -> 3
+            shortSide >= 720 -> 2
+            shortSide >= 480 -> 1
+            else -> null
+        }
+    }
+
+    private fun dimensionRankOf(text: String): Int {
+        var best = 0
+        for (match in RES_DIMENSIONS.findAll(text)) {
+            val rank = dimensionMatchRank(match) ?: continue
+            if (rank > best) best = rank
+        }
+        return best
     }
 
     /** [resolutionRank] for text a caller has already read (see [searchableText]). */
-    internal fun resolutionRankOf(text: String): Int = when {
-        RES_2160.containsMatchIn(text) -> 5
-        RES_1440.containsMatchIn(text) -> 4
-        RES_1080.containsMatchIn(text) -> 3
-        RES_720.containsMatchIn(text) -> 2
-        RES_480.containsMatchIn(text) -> 1
-        else -> 0
+    internal fun resolutionRankOf(text: String): Int {
+        val lower = text.lowercase()
+        val named = when {
+            RES_4320.containsMatchIn(lower) -> 6
+            RES_2160.containsMatchIn(lower) -> 5
+            RES_1440.containsMatchIn(lower) -> 4
+            RES_1080.containsMatchIn(lower) -> 3
+            RES_720.containsMatchIn(lower) -> 2
+            RES_480.containsMatchIn(lower) -> 1
+            else -> 0
+        }
+        return maxOf(named, dimensionRankOf(lower))
     }
 
     /**
@@ -1391,6 +1437,7 @@ object StreamRanker {
         // "2160p"/"4k" scored a `UHD` remux as unlabeled while the ceiling
         // below let it through for the same reason.
         when (resolutionRank(stream)) {
+            6 -> score += 225
             5 -> score += 200
             4 -> score += 175
             3 -> score += 150
@@ -1618,6 +1665,7 @@ object StreamRanker {
         val sizeGb = sizeInGb(stream) ?: return 0
         val rank = resolutionRank(stream)
         val floorMbps = when (rank) {
+            6 -> MIN_PLAUSIBLE_8K_MBPS
             5 -> MIN_PLAUSIBLE_4K_MBPS
             4 -> MIN_PLAUSIBLE_1440P_MBPS
             3 -> MIN_PLAUSIBLE_1080P_MBPS
@@ -1626,6 +1674,7 @@ object StreamRanker {
             else -> return 0
         }
         val floorGb = when (rank) {
+            6 -> MIN_PLAUSIBLE_8K_GB
             5 -> MIN_PLAUSIBLE_4K_GB
             4 -> MIN_PLAUSIBLE_1440P_GB
             3 -> MIN_PLAUSIBLE_1080P_GB
@@ -1642,6 +1691,7 @@ object StreamRanker {
         }
         if (plausible) return 0
         return when (rank) {
+            6 -> 350
             5 -> 300
             4 -> 250
             3 -> 200

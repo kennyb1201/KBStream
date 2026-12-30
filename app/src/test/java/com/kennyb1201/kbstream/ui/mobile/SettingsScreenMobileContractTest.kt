@@ -270,7 +270,7 @@ class SettingsScreenMobileContractTest {
             "AppPreferences.setAudioVolumeBoostDb",
             "PlayerAudioTuning.dialogueLevelText",
             "PlayerAudioTuning.DIALOGUE_MAX",
-            "PlayerAudioTuning.VOLUME_OPTIONS"
+            "PlayerAudioTuning.volumeOptions"
         ).forEach { read ->
             assertTrue("the audio rows must use $read", mobile.contains(read))
         }
@@ -334,7 +334,7 @@ class SettingsScreenMobileContractTest {
         }
         assertTrue(
             "the MPV video-output row is only offered where libmpv exists",
-            mobile.contains("if (PlayerEngine.isMpvAvailable()) {")
+            mobile.contains("if (PlayerEngine.isMpvAvailable(context)) {")
         )
         assertTrue(
             "the badge pack import is a coroutine and reports the imported count",
@@ -520,8 +520,8 @@ class SettingsScreenMobileContractTest {
         }
         assertTrue(
             "the audio option lists are the shared ones, not a second copy",
-            mobile.contains("PlayerAudioTuning.AUDIO_OUTPUT_OPTIONS") &&
-                mobile.contains("PlayerAudioTuning.DOWNMIX_OPTIONS")
+            mobile.contains("PlayerAudioTuning.audioOutputOptions") &&
+                mobile.contains("PlayerAudioTuning.downmixOptions")
         )
     }
 

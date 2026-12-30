@@ -35,8 +35,8 @@ internal object AutoPlayQuality {
 
     /**
      * The resolution tier a cap admits. Mirrors [StreamRanker.resolutionRank],
-     * so "1080p" admits a 1080p stream and nothing taller; [CAP_AUTO] admits
-     * everything.
+     * so "1080p" admits a 1080p stream and nothing taller; 4320p/8K (rank 6)
+     * is taller than every explicit cap. [CAP_AUTO] admits everything.
      */
     fun capRank(cap: Int): Int = when (cap) {
         CAP_2160 -> 5
@@ -49,9 +49,10 @@ internal object AutoPlayQuality {
      * Whether [stream] may be started under [cap] at all.
      *
      * The same test [cappedPick] applies to its own pick: no ceiling, or a
-     * resolution that declares itself at or under it. A stream that declares
-     * nothing passes - an unlabeled file is not evidence of a big one, which is
-     * the rule [cappedPick] already follows for its own unlabeled head.
+     * resolution that declares itself at or under it. Batch D5: unlabeled text
+     * (rank 0) never passes a ceiling by default - it is not evidence of a
+     * small file, and letting it through was how an unlabeled 4K/8K copy
+     * bypassed the setting. [CAP_AUTO] still admits everything.
      *
      * This exists for the remembered manual pick (spec 2026-11-15): the viewer's
      * own press is honoured ahead of the ranking, but not past their own
@@ -61,7 +62,7 @@ internal object AutoPlayQuality {
     fun atOrUnderCap(stream: Stream, cap: Int): Boolean {
         if (cap == CAP_AUTO) return true
         val rank = StreamRanker.resolutionRank(stream)
-        return rank == 0 || rank <= capRank(cap)
+        return rank in 1..capRank(cap)
     }
 
     /**
@@ -91,20 +92,19 @@ internal object AutoPlayQuality {
      * is built around. The ceiling still holds: the fallback resolves that hash
      * row only because its own text declares a resolution at or under the cap.
      *
-     * An unlabeled copy is only the fallback behind those declared ones. Both
-     * are allowed — an unlabeled file is not evidence of a big one — but only
-     * the declared copy is *evidence of a small one*, and the unlabeled head is
-     * exactly where a 4K remux hides behind a fill-only size hint. Preferring
-     * the unlabeled head is what made a declared 1080p ceiling start 4K: the
-     * head said nothing, so the ceiling saw nothing to apply. A title whose
-     * sources carry no resolution labels at all still behaves as it always did.
+     * Batch D5: an unlabeled copy is not a cap-passing fallback. It is not
+     * evidence of a small file, and the unlabeled head is exactly where a 4K/8K
+     * remux hides behind a fill-only size hint. Only a copy that declares a
+     * resolution at or under the ceiling qualifies; when none does (including
+     * a list that declares no resolutions at all), this returns null and the
+     * picker opens with the whole list so the viewer can choose.
      *
-     * When every copy plainly claims MORE than the ceiling, this returns null
-     * and auto-play starts nothing: the picker opens with the whole list, one
-     * tap from playing. That is what the setting says it does ("never starts
-     * above 1080p", "never starts above 720p"), and a ceiling that quietly
-     * started the 4K anyway is the report this rule exists to answer. It is
-     * still not a veto on playing the title — only on picking for the viewer.
+     * When every copy plainly claims MORE than the ceiling, this also returns
+     * null and auto-play starts nothing: that is what the setting says it does
+     * ("never starts above 1080p", "never starts above 720p"), and a ceiling
+     * that quietly started the 4K anyway is the report this rule exists to
+     * answer. It is still not a veto on playing the title — only on picking for
+     * the viewer.
      */
     fun cappedPick(
         pick: Stream?,
@@ -156,12 +156,8 @@ internal object AutoPlayQuality {
         // 1. a copy that SAYS it fits ...
         pool.firstOrNull { StreamRanker.resolutionRank(it) in 1..limit }
             ?.let { return it }
-        // 2. ... then one that says nothing, the pick itself first because that
-        //    is where the ranker and the episode rules already landed ...
-        if (pickRank == 0) return pick
-        pool.firstOrNull { StreamRanker.resolutionRank(it) == 0 }?.let { return it }
-        // 3. ... and otherwise nothing, so the picker opens instead of a copy
-        //    the viewer's own ceiling excludes.
+        // 2. ... and otherwise nothing: unlabeled is not cap-passing by default
+        //    (Batch D5), so the picker opens instead of starting an unknown copy.
         return null
     }
 
@@ -568,12 +564,10 @@ internal object AutoPlayQuality {
      * explanation. The same shape as the picker's wrong-episode notice, and for
      * the same reason.
      *
-     * Only when EVERY candidate for this episode plainly declares more than the
-     * ceiling: an unlabeled source would have been taken by [cappedPick], and a
-     * list with no candidates at all is the wrong-episode case's business, not
-     * this one's. The candidate set is [cappedPick]'s own — hash rows included —
-     * or the notice could claim "every source is above your ceiling" while an
-     * under-cap hash row sat in the same list uncounted.
+     * Only when EVERY candidate is blocked by the ceiling — either it plainly
+     * declares more than the limit, or its size is unknown so it never ranks as
+     * cap-passing (Batch D5). The candidate set is [cappedPick]'s own — hash
+     * rows included — so an under-cap hash row keeps the notice quiet.
      */
     fun ceilingNotice(
         streams: List<Stream>,
@@ -594,10 +588,10 @@ internal object AutoPlayQuality {
                 qualifiesForEpisode(stream, season, episode, runtimeMinutes, effectiveContext)
         }
         if (candidates.isEmpty()) return null
-        val everyCandidateTaller = candidates.all { stream ->
-            StreamRanker.resolutionRank(stream).let { rank -> rank != 0 && rank > limit }
+        val everyCandidateBlocked = candidates.all { stream ->
+            StreamRanker.resolutionRank(stream).let { rank -> rank == 0 || rank > limit }
         }
-        if (!everyCandidateTaller) return null
+        if (!everyCandidateBlocked) return null
         val isTitle = season == null || episode == null
         val localized = uiContext?.let {
             com.kennyb1201.kbstream.data.settings.AppLanguage.localizedContext(it)
@@ -614,8 +608,9 @@ internal object AutoPlayQuality {
             )
         }
         val subject = if (isTitle) "title" else "episode"
-        return "Every source for this $subject is above your ${name(cap)} auto-play " +
-            "ceiling, so none was started. Pick one below, or raise Maximum " +
+        return "No source for this $subject fits your ${name(cap)} auto-play " +
+            "ceiling, so none was started. Sources above the limit, or with " +
+            "unknown size, are skipped. Pick one below, or raise Maximum " +
             "auto-play quality in Settings."
     }
 

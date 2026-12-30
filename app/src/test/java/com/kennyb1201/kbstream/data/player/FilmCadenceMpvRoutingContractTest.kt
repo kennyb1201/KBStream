@@ -97,7 +97,9 @@ class FilmCadenceMpvRoutingContractTest {
         val text = engine
         assertTrue(
             "the probe's 6 s default must not sit between the tap and the first frame",
-            text.contains("budgetMs = LAUNCH_ANIME_BUDGET_MS")
+            text.contains("budgetMs = budgetMs") &&
+                text.contains("withTimeoutOrNull(LAUNCH_BUDGET_MS)") &&
+                text.contains("remaining = (deadlineAt - SystemClock.elapsedRealtime()).coerceAtLeast(0L)")
         )
         assertTrue(
             "and the reading comes from the probe's full reading, height and DV included",

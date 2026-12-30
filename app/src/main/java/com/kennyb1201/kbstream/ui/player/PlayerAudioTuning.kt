@@ -100,6 +100,10 @@ internal object PlayerAudioTuning {
         else -> !isNeutral
     }
 
+    /** Explicit Passthrough with Night off is a disclosed bypass of ordinary tuning. */
+    fun isPassthroughBypassed(outputMode: Int, nightMode: Boolean = this.nightMode): Boolean =
+        outputMode == AUDIO_OUTPUT_PASSTHROUGH && !nightMode
+
     /**
      * The top of the dialogue-boost scale. Every step is the same gain the
      * three-step scale always used ([centerGain], [midGain]), so a level a
@@ -129,6 +133,14 @@ internal object PlayerAudioTuning {
         level == 0 -> context.getString(R.string.player_toggle_off)
         else -> context.getString(R.string.player_dialogue_level_of, level, DIALOGUE_MAX)
     }
+
+    /** Localized audio-output pills for the player panels and Settings. */
+    fun audioOutputOptions(context: Context): List<Pair<String, Int>> =
+        listOf(
+            context.getString(R.string.player_audio_output_auto) to AUDIO_OUTPUT_AUTO,
+            context.getString(R.string.player_audio_output_passthrough) to AUDIO_OUTPUT_PASSTHROUGH,
+            context.getString(R.string.player_audio_output_decode) to AUDIO_OUTPUT_DECODE
+        )
 
     /** Localized downmix pills for the player panels. */
     fun downmixOptions(context: Context): List<Pair<String, Int>> =

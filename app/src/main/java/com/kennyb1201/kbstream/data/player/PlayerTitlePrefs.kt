@@ -266,7 +266,15 @@ internal object PlayerTitlePrefs {
 
     fun get(context: Context, key: String?): Prefs? {
         if (key.isNullOrBlank()) return null
-        return runCatching { read(context).entries[key]?.prefs }.getOrNull()
+        return runCatching {
+            read(context).entries[key]?.prefs?.let { prefs ->
+                // Clamp at read so a stale or hand-edited blob can never apply an
+                // out-of-range mode; the -1 follow-global sentinel is preserved.
+                prefs.copy(
+                    aspectRatio = AspectRatioRules.clampStoredOverride(prefs.aspectRatio)
+                )
+            }
+        }.getOrNull()
     }
 
     fun forget(context: Context, key: String?) {

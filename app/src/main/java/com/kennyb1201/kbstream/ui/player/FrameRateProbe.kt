@@ -546,11 +546,15 @@ internal object FrameRateProbe {
                         ?.let { audioLanguages += it }
                     continue
                 }
-                if (mime.startsWith("video/") && videoIndex < 0) {
-                    videoIndex = i
-                    videoMime = mime
-                    videoHeight = readHeight(format)
-                    videoDv = mime.equals(DOLBY_VISION_MIME, ignoreCase = true)
+                if (mime.startsWith("video/")) {
+                    // Batch D1: DV can be declared by any video track, by mime
+                    // or by a DV codec string on a video/hevc track.
+                    if (isDolbyVisionTrack(mime, readCodecs(format))) videoDv = true
+                    if (videoIndex < 0) {
+                        videoIndex = i
+                        videoMime = mime
+                        videoHeight = readHeight(format)
+                    }
                 }
             }
             val parseState = when {
@@ -594,6 +598,23 @@ internal object FrameRateProbe {
         return runCatching { format.getInteger(MediaFormat.KEY_HEIGHT) }
             .getOrNull()
             ?.takeIf { it > 0 }
+    }
+
+    private fun readCodecs(format: MediaFormat): String? =
+        runCatching { format.getString(MediaFormat.KEY_CODECS_STRING) }.getOrNull()
+
+    /**
+     * Batch D1: true when a video track declares Dolby Vision by mime or by
+     * codec string (dvhe/dvh1/dvav/dva1), so a DV-as-video/hevc track is read
+     * too. Detection only; the 24 fps no-DV rule stays unchanged.
+     */
+    internal fun isDolbyVisionTrack(mime: String?, codecs: String?): Boolean {
+        if (mime != null && mime.equals(DOLBY_VISION_MIME, ignoreCase = true)) return true
+        val c = codecs?.trim().orEmpty()
+        if (c.isEmpty()) return false
+        return DV_CODEC_PREFIX.containsMatchIn(c) ||
+            c.contains("dolby-vision", ignoreCase = true) ||
+            c.contains("dolby vision", ignoreCase = true)
     }
 
     /**
@@ -644,6 +665,7 @@ internal object FrameRateProbe {
      * never routed anywhere by picture size alone.
      */
     private const val DOLBY_VISION_MIME = "video/dolby-vision"
+    private val DV_CODEC_PREFIX = Regex("(?i)(^|[,\\s])(dvhe|dvh1|dvav|dva1)(\\.|$)")
 
     /**
      * `KEY_FRAME_RATE` is documented as an integer, but some extractors hand it

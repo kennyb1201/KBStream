@@ -628,6 +628,11 @@ sealed class Screen {
          * playback returns to the picker so the user can try another source.
          */
         val pickedFromStreams: Boolean = false,
+        /**
+         * Manual engine switch carried from the previous episode in the same
+         * session. Null for a fresh launch, where stored prefs and toggles rule.
+         */
+        val carriedEngine: String? = null,
         val returnTo: Screen = Home,
         val sources: List<Stream> = emptyList(),
         /**
@@ -907,6 +912,11 @@ private data class PendingPlay(
             startPositionMs = target.resumePositionMs,
             startFromBeginning = target.startFromBeginning,
             randomEpisodes = target.randomEpisodes,
+            carriedEngine = if (isNextEpisodeAdvance) {
+                PlayerEngine.peekManualEngineSwitch()
+            } else {
+                null
+            },
             returnTo = returnTo,
             sources = allSources,
             sourceAddons = sourceAddons,
@@ -6345,6 +6355,16 @@ fun AppRoot(
                             // auto-select rule below claims the back and drops
                             // the user on the screen behind the picker.
                             pickedFromStreams = true,
+                            // A picker reached from a next-episode handoff keeps
+                            // the session's manual engine carry.
+                            carriedEngine = if (
+                                !current.target.bingeGroup.isNullOrBlank() ||
+                                !current.target.bingeAddonName.isNullOrBlank()
+                            ) {
+                                PlayerEngine.peekManualEngineSwitch()
+                            } else {
+                                null
+                            },
                             returnTo = stableBackDestination(current.returnTo),
                             sources = allSources,
                             sourceAddons = sourceAddons,
@@ -7036,13 +7056,15 @@ fun AppRoot(
                 // preferences stay untouched and apply to VOD only.
                 val liveSession = com.kennyb1201.kbstream.ui.player.PlaybackContentKind
                     .isLive(current.parentType, current.catchUp)
+                val carriedEngine = current.carriedEngine
                 val mpvPreferredForLaunch = current.drmLicenseUrl == null &&
                     PlayerEngine.prefersMpvForLaunch(
                         context = context,
                         parentId = current.parentId,
                         parentType = current.parentType,
                         streamUrl = current.url,
-                        streamHeaders = current.streamHeaders
+                        streamHeaders = current.streamHeaders,
+                        carriedEngine = carriedEngine
                     )
                 // B2: one non-blocking notice when live TV overrides the
                 // stored/remembered non-Exo engine.
@@ -7050,6 +7072,7 @@ fun AppRoot(
                     (PlayerEngine.prefersExternal(context) || mpvPreferredForLaunch)
                 val playerActivity = when {
                     !liveSession &&
+                        carriedEngine == null &&
                         PlayerEngine.prefersExternal(context) &&
                         current.drmLicenseUrl == null ->
                         ExternalPlayerActivity::class.java
@@ -7072,6 +7095,8 @@ fun AppRoot(
 
                     else -> NativePlayerActivity::class.java
                 }
+                // The launch decision has consumed any pending manual carry.
+                PlayerEngine.clearManualEngineSwitch()
                 // The three payloads that grow with the add-ons' answer set - the
                 // source list, the add-on beside each row, and the cast band - are
                 // collected here rather than put on the intent one at a time, so

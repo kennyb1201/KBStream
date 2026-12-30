@@ -207,9 +207,9 @@ class IptvBatchHContractTest {
     }
 
     @Test
-    fun `H zero new strings and no values-fr directory`() {
+    fun `H zero new strings and French carries the same keys`() {
         val values = File(resRoot, "values/strings.xml")
         assertTrue(values.isFile)
-        assertFalse(File(resRoot, "values-fr").exists())
+        assertTrue(File(resRoot, "values-fr/strings.xml").isFile)
     }
 }

@@ -52,6 +52,8 @@ import com.kennyb1201.kbstream.domain.streamengine.StreamDedup
 import com.kennyb1201.kbstream.domain.streamengine.StreamKey
 import com.kennyb1201.kbstream.domain.streamengine.StreamKeyOrdinals
 import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
+import com.kennyb1201.kbstream.ui.player.DolbyVisionCompat
+import com.kennyb1201.kbstream.ui.player.dvPassthroughSuppressed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -229,18 +231,23 @@ class StreamsViewModel @Inject constructor(
 
     /**
      * Whether a Dolby Vision label is worth anything on this box, resolved once
-     * and reused by every rank call below.
+     * and reused by every rank call below (Batch D4).
      *
-     * Two things have to be true for it to be: the device must advertise a DV
-     * decoder to MediaCodec, and the viewer must not have told Settings that
-     * their display has none (DV compat "Strip All" = "my display has no DV",
-     * per DolbyVisionCapability's own note). Otherwise a DV copy is not the
-     * better of two releases - it is the one the player has to strip, or a
-     * pink/green screen - so the ranker must not promote it on the label.
+     * Four things have to be true for it to be: the device must advertise a DV
+     * decoder to MediaCodec, the attached display must actually report DV
+     * support, the viewer must not have chosen Strip All, and a learned DV
+     * passthrough failure must not still be inside its TTL. Otherwise a DV copy
+     * is not the better of two releases - it is one the player will strip or
+     * fail on - so the ranker must not promote it on the label.
      */
     private val dolbyVisionUseful: Boolean
         get() = DolbyVisionCapability.supportsNativeDolbyVision &&
-            AppPreferences.getDvCompatMode(getApplication<Application>()) != AppPreferences.DV_COMPAT_ALL
+            DolbyVisionCompat.displaySupportsDolbyVision(getApplication<Application>()) &&
+            AppPreferences.getDvCompatMode(getApplication<Application>()) != AppPreferences.DV_COMPAT_ALL &&
+            !dvPassthroughSuppressed(
+                failedAtMillis = AppPreferences.getDvPassthroughFailedAt(getApplication()),
+                nowMillis = System.currentTimeMillis()
+            )
 
     /**
      * SourcePicker Batch C1: the stamp of every input that changes what the
@@ -279,7 +286,9 @@ class StreamsViewModel @Inject constructor(
             preferDescriptiveAudio = AppPreferences.getPreferDescriptiveAudio(context),
             enabledAddons = enabledAddons,
             badgePack = StreamBadgeEngine.packIdentity(context),
-            torboxKeyPresent = AppPreferences.getTorboxApiKey(context).isNotBlank()
+            torboxKeyPresent = AppPreferences.getTorboxApiKey(context).isNotBlank(),
+            dvDisplaySupports = DolbyVisionCompat.displaySupportsDolbyVision(context),
+            dvPassthroughFailedAt = AppPreferences.getDvPassthroughFailedAt(context)
         )
     }
 
@@ -1163,17 +1172,26 @@ class StreamsViewModel @Inject constructor(
         }
 
         // The engine this request will play on is chosen later, by the player
-        // screen the caller opens: publish the anime verdict for that decision
-        // here, while the request's id and media type are both in hand, so the
-        // launch does not have to resolve it itself (see
-        // PlayerEngine.publishLaunchAnime - a warm-up, not the launch's only
-        // source). Live channels took the branch above - there is no title to
-        // ask about.
-        PlayerEngine.publishLaunchAnime(
-            context = getApplication(),
-            streamId = streamId,
-            contentType = contentType
-        )
+        // screen the caller opens: warm the anime verdict concurrently with
+        // stream collection (Batch D2), while the request's id and media type
+        // are both in hand. It is fire-and-forget and bounded inside
+        // PlayerEngine.publishLaunchAnime, so the picker never awaits a serial
+        // network round-trip before it paints. Live channels took the branch
+        // above - there is no title to ask about.
+        val app = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                PlayerEngine.publishLaunchAnime(
+                    context = app,
+                    streamId = streamId,
+                    contentType = contentType
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Log.w(TAG, "anime warm-up failed: ${e.javaClass.simpleName}")
+            }
+        }
 
         val allStreams = mutableListOf<Stream>()
         val addons = addonManager.getEnabledAddons()

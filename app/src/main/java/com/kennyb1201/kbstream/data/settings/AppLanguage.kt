@@ -60,7 +60,7 @@ object AppLanguage {
         Option(AUTO, "Auto", "Auto", UiCoverage.FULL),
         Option("en", "English", "English", UiCoverage.FULL),
         Option("es", "Español", "Spanish", UiCoverage.FULL),
-        Option("fr", "Français", "French", UiCoverage.ENGLISH_FALLBACK),
+        Option("fr", "Français", "French", UiCoverage.FULL),
         Option("de", "Deutsch", "German", UiCoverage.FULL),
         Option("ja", "日本語", "Japanese", UiCoverage.FULL),
         Option("ko", "한국어", "Korean", UiCoverage.ENGLISH_FALLBACK),

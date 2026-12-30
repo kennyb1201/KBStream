@@ -74,6 +74,79 @@ class TorBoxCloudManageTest {
     }
 
     @Test
+    fun `pack-heavy account bytes match the per-item sizes without double counting`() {
+        val torrents = (1..400).map { index ->
+            TorBoxClient.CloudTorrent(
+                id = index.toLong(),
+                name = "Pack $index",
+                complete = true,
+                size = 25_000_000_000L + index * 1_000_000L,
+                files = listOf(
+                    TorBoxClient.CloudFile(0, "ep1.mkv", 12_000_000_000L),
+                    TorBoxClient.CloudFile(1, "ep2.mkv", 13_000_000_000L)
+                ),
+                createdAtMs = index.toLong()
+            )
+        }
+        val web = (1..3).map { index ->
+            TorBoxClient.CloudWebDownload(
+                id = index.toLong(),
+                name = "Web $index",
+                complete = true,
+                size = 4_000_000_000L,
+                createdAtMs = 1_000L + index
+            )
+        }
+        val items = TorBoxManageRules.items(torrents, web)
+        val expected = torrents.sumOf { it.size } + web.sumOf { it.size }
+        assertEquals(expected, TorBoxManageRules.listedBytes(items))
+        assertEquals(
+            expected,
+            TorBoxManageRules.items(torrents + torrents.take(5), web + web).let {
+                TorBoxManageRules.listedBytes(it)
+            }
+        )
+        assertTrue(TorBoxManageRules.header(items).contains("listed "))
+    }
+
+    @Test
+    fun `listed bytes saturate instead of wrapping negative`() {
+        val items = listOf(
+            TorBoxItem(
+                kind = TorBoxItemKind.TORRENT,
+                id = 1,
+                name = "Huge",
+                complete = true,
+                progress = 1.0,
+                state = "completed",
+                size = Long.MAX_VALUE - 1L,
+                files = emptyList()
+            ),
+            TorBoxItem(
+                kind = TorBoxItemKind.TORRENT,
+                id = 2,
+                name = "More",
+                complete = true,
+                progress = 1.0,
+                state = "completed",
+                size = 10L,
+                files = emptyList()
+            ),
+            TorBoxItem(
+                kind = TorBoxItemKind.TORRENT,
+                id = 3,
+                name = "Unknown",
+                complete = true,
+                progress = 1.0,
+                state = "completed",
+                size = -5L,
+                files = emptyList()
+            )
+        )
+        assertEquals(Long.MAX_VALUE, TorBoxManageRules.listedBytes(items))
+    }
+
+    @Test
     fun `header groups thousands and keeps singular with a filter`() {
         val items = (1..1_500).map { index ->
             TorBoxItem(

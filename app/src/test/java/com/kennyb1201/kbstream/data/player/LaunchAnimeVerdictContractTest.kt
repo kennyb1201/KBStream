@@ -90,8 +90,13 @@ class LaunchAnimeVerdictContractTest {
             text.contains("?: resolveLaunchAnime(")
         )
         assertTrue(
-            "and the resolution is bounded: it sits between the tap and the first frame",
-            text.contains("withTimeoutOrNull(LAUNCH_ANIME_BUDGET_MS)")
+            "and the resolution is bounded under the one shared launch budget: it sits " +
+                "between the tap and the first frame (Batch D3)",
+            text.contains("withTimeoutOrNull(LAUNCH_BUDGET_MS)")
+        )
+        assertFalse(
+            "the old anime-only budget must not survive beside the shared one",
+            text.contains("LAUNCH_ANIME_BUDGET_MS")
         )
     }
 

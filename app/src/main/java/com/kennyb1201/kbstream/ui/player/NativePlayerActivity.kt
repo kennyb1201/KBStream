@@ -118,6 +118,7 @@ import com.kennyb1201.kbstream.ui.iptv.GuideScreen
 import com.kennyb1201.kbstream.ui.iptv.IptvViewModel
 import com.kennyb1201.kbstream.ui.player.PickerAdapter.Companion.bindBadgeRow
 import com.kennyb1201.kbstream.data.history.PlaybackHistoryWriter
+import com.kennyb1201.kbstream.data.player.AspectRatioRules
 import com.kennyb1201.kbstream.data.player.EpisodeScheme
 import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
 import com.kennyb1201.kbstream.data.player.PlayerPanelData
@@ -179,6 +180,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -409,15 +411,13 @@ private const val DECODER_FULL_WINDOW_MS = 15_000L
 private const val BLACK_VIDEO_PROGRESS_QUANTUM_MS = 500L
 
 // Shared with the MPV player's panel: same speeds, same labels, one list.
-internal val SPEED_OPTIONS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+internal val SPEED_OPTIONS = PlaybackSpeedRules.OPTIONS
 
-// Aspect ratio modes. 0-2 map to the Media3 resize modes (see
-// applyResizeMode); 3-4 pin the video frame to a fixed 16:9 / 4:3 ratio
-// for misflagged streams where the embedded size doesn't match the
-// actual picture (squeezed/pillarboxed).
+// Aspect ratio modes. 0-2 are the UI's Fit/Zoom/Fill; 3-4 pin the video
+// frame to a fixed 16:9 / 4:3 ratio for misflagged streams where the embedded
+// size doesn't match the actual picture (squeezed/pillarboxed). Map through
+// AspectRatioRules.resizeBase - never compare an index to a Media3 constant.
 val ASPECT_MODES = listOf("Fit", "Zoom", "Fill", "16:9", "4:3")
-private const val ASPECT_MODE_FORCE_16_9 = 3
-private const val ASPECT_MODE_FORCE_4_3 = 4
 // Shared with the MPV player, which raises the same card with the same timing.
 internal const val NEXT_UP_COUNTDOWN_SECONDS = 5
 
@@ -790,7 +790,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * do anything?" is not a question a step should leave behind.
      */
     internal fun stepDialogueBoost(delta: Int) {
-        val wasNeutral = PlayerAudioTuning.isNeutral
+        if (rejectIfAudioTuningBypassed()) return
         val next = PlayerAudioTuning.stepDialogueLevel(
             current = PlayerTrackBridge.audioDialogueBoost,
             globalLevel = AppPreferences.getAudioDialogueBoost(this),
@@ -798,7 +798,89 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         )
         PlayerTrackBridge.chooseAudioDialogueBoost(this, next)
         showPillToast(this, getString(R.string.player_toast_dialogue_boost, PlayerAudioTuning.dialogueLevelText(next)))
-        restateAudioChainIfTunneling(wasNeutral)
+        restateAudioChainIfTunneling()
+    }
+
+    internal fun chooseAudioDownmix(target: Int) {
+        if (rejectIfAudioTuningBypassed()) return
+        PlayerTrackBridge.chooseAudioDownmix(this, target)
+        restateAudioChainForAudioChange()
+    }
+
+    internal fun chooseAudioVolumeBoost(db: Int) {
+        if (rejectIfAudioTuningBypassed()) return
+        PlayerTrackBridge.chooseAudioVolumeBoost(this, db)
+        restateAudioChainForAudioChange()
+    }
+
+    private val playerKidsGate = PlayerKidsGateState()
+
+    internal fun chooseAudioOutput(mode: Int) {
+        playerKidsGate.gate(this, PlayerKidsGateRules.KEY_AUDIO_OUTPUT) {
+            AppPreferences.setAudioOutput(this@NativePlayerActivity, mode)
+            restateAudioChainForAudioChange()
+            refreshSettingsPanelIfVisible()
+            updateSettingsPanelState()
+        }
+    }
+
+    internal fun isLivePlayback(): Boolean = isLiveChannel
+
+    internal fun panelPlaybackSpeed(): Float = playbackSpeed
+
+    internal fun chooseSpeedFromPanel(speed: Float) {
+        playbackSpeed = speed
+        exoPlayer?.setPlaybackSpeed(speed)
+        AppPreferences.setPlaybackSpeed(this@NativePlayerActivity, speed)
+        updateSettingsPanelState()
+        refreshSettingsPanelIfVisible()
+    }
+
+    internal fun chooseBufferMode(mode: Int) {
+        playerKidsGate.gate(this, PlayerKidsGateRules.KEY_BUFFER) {
+            bufferMode = mode
+            AppPreferences.setDefaultBufferMode(this@NativePlayerActivity, mode)
+            updateSettingsPanelState()
+        }
+    }
+
+    internal fun chooseTunneling(enabled: Boolean) {
+        playerKidsGate.gate(this, PlayerKidsGateRules.KEY_TUNNELING) {
+            enableTunneling = enabled
+            AppPreferences.setEnableTunneling(this@NativePlayerActivity, enabled)
+            updateSettingsPanelState()
+            recreatePlayer(settleMs = DECODER_RELEASE_SETTLE_MS)
+        }
+    }
+
+    internal fun chooseAutoplayNext(enabled: Boolean) {
+        playerKidsGate.gate(this, PlayerKidsGateRules.KEY_AUTOPLAY_NEXT) {
+            autoPlayNext = enabled
+            AppPreferences.setAutoPlayNext(this@NativePlayerActivity, enabled)
+            updateSettingsPanelState()
+        }
+    }
+
+    internal fun onTitleAudioTuningCleared() {
+        restateAudioChainForAudioChange()
+    }
+
+    internal fun audioOutputMode(): Int = AppPreferences.getAudioOutput(this)
+
+    internal fun audioTuningBypassed(): Boolean =
+        PlayerAudioTuning.isPassthroughBypassed(
+            AppPreferences.getAudioOutput(this),
+            PlayerAudioTuning.nightMode
+        )
+
+    private fun rejectIfAudioTuningBypassed(): Boolean {
+        if (!audioTuningBypassed()) return false
+        showPillToast(
+            this,
+            getString(R.string.settings_send_the_original_format_dolby_dts_to),
+            long = true
+        )
+        return true
     }
 
     /**
@@ -814,18 +896,53 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * VOD session comes back on the PCM path with the playhead carried.
      */
     internal fun setNightMode(enabled: Boolean) {
-        val wasDecoding = audioDecodeToPcmActive
-        AppPreferences.setAudioNightMode(this, enabled)
-        PlayerTrackBridge.publishAudioTuning(this)
-        showPillToast(
-            this,
-            getString(
-                R.string.player_toast_night_mode,
-                getString(if (enabled) R.string.player_on else R.string.player_off)
+        playerKidsGate.gate(this, PlayerKidsGateRules.KEY_NIGHT_MODE) {
+            // Our own toggle is not a sync arrival; keep the observer from echoing it.
+            observedSyncedNightMode = enabled
+            AppPreferences.setAudioNightMode(this@NativePlayerActivity, enabled)
+            PlayerTrackBridge.publishAudioTuning(this@NativePlayerActivity)
+            showPillToast(
+                this@NativePlayerActivity,
+                getString(
+                    R.string.player_toast_night_mode,
+                    getString(if (enabled) R.string.player_on else R.string.player_off)
+                )
             )
-        )
-        restateAudioChainForNightMode(enabled, wasDecoding)
+            restateAudioChainForNightMode()
+            refreshSettingsPanelIfVisible()
+            updateSettingsPanelState()
+        }
     }
+
+    /**
+     * Batch B1/B6: Night arriving from sync mid-session follows the same
+     * neutral-edge restate as a manual toggle; it is never silently ignored.
+     * A live channel cannot be rebuilt, so it names next-channel deferral.
+     */
+    private fun observeSyncedAudioNightMode() {
+        observedSyncedNightMode = AppPreferences.getAudioNightMode(this)
+        lifecycleScope.launch {
+            AppPreferences.observeAudioNightMode(this@NativePlayerActivity).collect { enabled ->
+                val previous = observedSyncedNightMode
+                observedSyncedNightMode = enabled
+                if (previous == null || previous == enabled) return@collect
+                if (PlayerAudioTuning.nightMode == enabled) return@collect
+                PlayerTrackBridge.publishAudioTuning(this@NativePlayerActivity)
+                showPillToast(
+                    this@NativePlayerActivity,
+                    getString(
+                        R.string.player_toast_night_mode,
+                        getString(if (enabled) R.string.player_on else R.string.player_off)
+                    )
+                )
+                restateAudioChainForAudioChange(liveDeferralToast = true)
+                refreshSettingsPanelIfVisible()
+                updateSettingsPanelState()
+            }
+        }
+    }
+
+    private var observedSyncedNightMode: Boolean? = null
 
     /**
      * Rebuilds the player when a Night Mode toggle changes whether this session
@@ -843,28 +960,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * the picture away. It still applies to every live stream that is decoded
      * (AAC/MP2 are), which is the ordinary IPTV channel.
      */
-    private fun restateAudioChainForNightMode(enabled: Boolean, wasDecoding: Boolean) {
-        val decoding = PlayerAudioTuning.requiresDecode(AppPreferences.getAudioOutput(this))
-        if (decoding == wasDecoding) return
-        val rebuildNow =
-            if (enabled) {
-                !wasDecoding && audioFormatIsBitstream()
-            } else {
-                wasDecoding && !decoding
-            }
-        if (!rebuildNow) return
-        if (isLiveChannel) {
-            if (enabled) {
-                showPillToast(this, getString(R.string.player_toast_night_mode_next_channel))
-            }
-            return
-        }
-        // Frame-gated like the other carry writes: before the first frame the
-        // player clock still sits on the launch position.
-        if (firstFrameRendered) {
-            carryPositionMs = exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: carryPositionMs
-        }
-        recreatePlayer(settleMs = DECODER_RELEASE_SETTLE_MS)
+    private fun restateAudioChainForNightMode() {
+        restateAudioChainForAudioChange(liveDeferralToast = true)
     }
 
     /**
@@ -917,27 +1014,57 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * this returns before touching the player, and `enableTunneling` is off by
      * default.
      */
-    private fun restateAudioChainIfTunneling(wasNeutral: Boolean) {
-        if (!enableTunneling || isLiveChannel) return
-        // Tunneling is skipped outright when the FFmpeg audio decoder is
-        // preferred (see createPlayer), so that session's sink IS in the chain
-        // and its step is already audible.
-        if (AppPreferences.getAudioDecoder(this) == AppPreferences.AUDIO_DECODER_PREFER_APP) {
+    private fun restateAudioChainIfTunneling() {
+        restateAudioChainForAudioChange()
+    }
+
+    /**
+     * Batch B1/B2/B3: the one shared neutral-edge restate path. Every ordinary
+     * knob, Night, Audio Output and synced Night arrives here; it compares this
+     * SESSION's decode state with what the output mode and tuning now require.
+     * Explicit Passthrough with Night off never reaches a decode edge because
+     * the knobs refuse their write in [rejectIfAudioTuningBypassed].
+     */
+    private fun restateAudioChainForAudioChange(liveDeferralToast: Boolean = false) {
+        val outputMode = AppPreferences.getAudioOutput(this)
+        val decoding = PlayerAudioTuning.requiresDecode(outputMode)
+        if (decoding == audioDecodeToPcmActive) return
+        val player = exoPlayer ?: return
+        val bitstreamCapable = player.audioFormat?.sampleMimeType == null ||
+            audioFormatIsBitstream()
+        val tunnelEligible = tunnelingEligibleNow()
+        val needsRebuild = AudioOutputRules.shouldRestateAudioChain(
+            decoding = decoding,
+            tunneled = audioTunneledActive,
+            bitstreamCapable = bitstreamCapable,
+            tunnelEligible = tunnelEligible
+        )
+        if (!needsRebuild) {
+            audioDecodeToPcmActive = decoding
             return
         }
-        // Same when the decode output mode is in force: createPlayer already
-        // keeps the PCM chain in the renderer path, so no rebuild is owed.
-        if (PlayerAudioTuning.requiresDecode(AppPreferences.getAudioOutput(this))) {
+        if (isLiveChannel) {
+            if (liveDeferralToast) {
+                showPillToast(this, getString(R.string.player_toast_night_mode_next_channel))
+            }
             return
         }
-        if (PlayerAudioTuning.isNeutral == wasNeutral) return
         // Frame-gated like the other carry writes: before the first frame the
-        // player clock is still on the launch position, so restating it here
-        // would overwrite a real carry with the frozen start.
+        // player clock still sits on the launch position.
         if (firstFrameRendered) {
             carryPositionMs = exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: carryPositionMs
         }
         recreatePlayer(settleMs = DECODER_RELEASE_SETTLE_MS)
+    }
+
+    private fun tunnelingEligibleNow(): Boolean {
+        if (!enableTunneling || isLiveChannel) return false
+        if (AppPreferences.getAudioDecoder(this) == AppPreferences.AUDIO_DECODER_PREFER_APP) {
+            return false
+        }
+        val frameRateMatchActive =
+            AppPreferences.getMatchFrameRate(this) && com.kennyb1201.kbstream.FormFactor.isTv
+        return !frameRateMatchActive
     }
 
     /**
@@ -963,12 +1090,14 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private fun switchBlockedReason(): String = when {
         mpvHandoffStarted -> getString(R.string.player_switch_mpv_pending)
 
+        downloadId != null -> getString(R.string.player_switch_cant_now)
+
         isLiveChannel -> getString(R.string.player_switch_live_stays)
 
         drmLicenseUrl != null ->
             getString(R.string.player_switch_drm_only_native)
 
-        !PlayerEngine.isMpvAvailable() -> getString(R.string.player_switch_no_mpv)
+        !PlayerEngine.isMpvAvailable(this) -> getString(R.string.player_switch_no_mpv)
 
         currentUrl.isBlank() -> getString(R.string.player_switch_nothing_playing)
 
@@ -1111,6 +1240,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     // internal: PlayerPanelSection appends the track / A-V rows to this panel.
     internal lateinit var settingsContainer: ScrollView
     private lateinit var scrim: View
+    private lateinit var settingsBufferLabel: TextView
+    private lateinit var settingsBufferNote: TextView
     private lateinit var settingsBufferAuto: TextView
     private lateinit var settingsBufferBalanced: TextView
     private lateinit var settingsBufferLow: TextView
@@ -1996,6 +2127,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     // cleared at the start of every createPlayer() so a rebuild cannot inherit
     // the previous player's tunnel state.
     private var audioTunneledActive = false
+    // Batch E2: why THIS build skipped tunneling (null when off or engaged),
+    // so INFO reports the session's real tunnel state instead of the pref.
+    private var audioTunnelSkipReason: RendererTruth.TunnelSkipReason? = null
     // One-shot latch: P5 is only known after onTracksChanged delivers the
     // declared (pre-rewrite) codec, which is after the player was built. When
     // that happens before the first frame, rebuild once so the GLES/FFmpeg
@@ -5175,6 +5309,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         streamHeaders = parseHeaders(intent.getStringExtra(EXTRA_HEADERS).orEmpty())
         drmLicenseUrl = intent.getStringExtra(EXTRA_DRM_LICENSE_URL)
         drmHeaders = parseHeaders(intent.getStringExtra(EXTRA_DRM_HEADERS).orEmpty())
+        // Now that live/DRM/download are known, paint the switch/External gates.
+        refreshEngineSwitchVisibility()
         val legacyTitleKey = if (isLiveChannel) {
             null
         } else {
@@ -5191,9 +5327,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             ?: AppPreferences.getPlaybackSpeed(this)
         // Aspect is per-title like the languages: this show's own override
         // wins, and every title without one keeps following Settings' default.
-        resizeModeIndex = PlayerTitlePrefs.get(this, titleKey)?.aspectRatio
-            ?.takeIf { it >= 0 }
-            ?: AppPreferences.getDefaultAspectRatio(this)
+        resizeModeIndex = AspectRatioRules.clamp(
+            PlayerTitlePrefs.get(this, titleKey)?.aspectRatio
+                ?.takeIf { it >= 0 }
+                ?: AppPreferences.getDefaultAspectRatio(this)
+        )
         // Applied in createPlayer(); no-op until the content frame exists.
         enableTunneling = AppPreferences.getEnableTunneling(this)
         bufferMode = AppPreferences.getDefaultBufferMode(this)
@@ -5255,6 +5393,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // player through these appliers (weak refs: a finished activity must
         // never be kept alive by the bridge singleton).
         val bridgeSelf = java.lang.ref.WeakReference(this)
+        observeSyncedAudioNightMode()
         PlayerTrackBridge.register(
             applyAudioLanguage = { code ->
                 bridgeSelf.get()?.applyChosenAudioLanguage(code)
@@ -6018,6 +6157,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         }
 
         scrim = findViewById(R.id.scrim)
+        settingsBufferLabel = findViewById(R.id.settings_buffer_label)
+        settingsBufferNote = findViewById(R.id.settings_buffer_note)
         settingsBufferAuto = findViewById(R.id.btn_buffer_auto)
         settingsBufferBalanced = findViewById(R.id.btn_buffer_balanced)
         settingsBufferLow = findViewById(R.id.btn_buffer_low)
@@ -6144,25 +6285,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // Static UI
         liveBadge.visibility = if (isLiveChannel) View.VISIBLE else View.GONE
         btnSource.visibility = View.VISIBLE
-        // SWITCH is offered only where a press can actually land: this device
-        // has libmpv at all, and the backup takes this kind of session (it
-        // refuses live TV and DRM outright). Shown anywhere else it would be a
-        // button whose only outcome is "nothing happened".
-        btnPlayerSwitch.visibility =
-            if (PlayerEngine.isMpvAvailable() && !isLiveChannel && drmLicenseUrl == null) {
-                View.VISIBLE
-            } else {
-                View.GONE
-            }
-        // The external engine's own gate: an app on this box to hand the
-        // stream TO, and a stream it can take - it refuses live TV and a DRM
-        // session exactly as the MPV backup does (see handOffToExternal).
-        btnPlayerExternal.visibility =
-            if (PlayerEngine.externalAvailable(this) && !isLiveChannel && drmLicenseUrl == null) {
-                View.VISIBLE
-            } else {
-                View.GONE
-            }
+        // SWITCH / External are offered only where a press can actually land.
+        // The session facts (live, DRM, download) are read after bindViews, so
+        // this is re-evaluated once the intent has been read too.
+        refreshEngineSwitchVisibility()
         renderSourceBadges()
 
         // Populate header info. This is the setup paint of both title slots - one
@@ -6414,32 +6540,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         }
 
         // Settings toggles
-        settingsBufferAuto.setOnClickListener {
-            bufferMode = 2
-            AppPreferences.setDefaultBufferMode(this, 2)
-            updateSettingsPanelState()
-        }
-        settingsBufferBalanced.setOnClickListener {
-            bufferMode = 0
-            AppPreferences.setDefaultBufferMode(this, 0)
-            updateSettingsPanelState()
-        }
-        settingsBufferLow.setOnClickListener {
-            bufferMode = 1
-            AppPreferences.setDefaultBufferMode(this, 1)
-            updateSettingsPanelState()
-        }
-        btnTunneling.setOnClickListener {
-            enableTunneling = !enableTunneling
-            AppPreferences.setEnableTunneling(this, enableTunneling)
-            updateSettingsPanelState()
-            recreatePlayer(settleMs = DECODER_RELEASE_SETTLE_MS)
-        }
-        btnAutoplay.setOnClickListener {
-            autoPlayNext = !autoPlayNext
-            AppPreferences.setAutoPlayNext(this, autoPlayNext)
-            updateSettingsPanelState()
-        }
+        settingsBufferAuto.setOnClickListener { chooseBufferMode(2) }
+        settingsBufferBalanced.setOnClickListener { chooseBufferMode(0) }
+        settingsBufferLow.setOnClickListener { chooseBufferMode(1) }
+        btnTunneling.setOnClickListener { chooseTunneling(!enableTunneling) }
+        btnAutoplay.setOnClickListener { chooseAutoplayNext(!autoPlayNext) }
         // The binge-group and still-there switches used to live here too. They
         // belong to Settings → Playback and only there: the in-player panel has
         // no business carrying a second copy of a setting that is not about the
@@ -6452,8 +6557,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             resizeModeIndex = when (v.id) {
                 R.id.btn_aspect_zoom -> 1
                 R.id.btn_aspect_fill -> 2
-                R.id.btn_aspect_169 -> ASPECT_MODE_FORCE_16_9
-                R.id.btn_aspect_43 -> ASPECT_MODE_FORCE_4_3
+                R.id.btn_aspect_169 -> AspectRatioRules.MODE_FORCE_16_9
+                R.id.btn_aspect_43 -> AspectRatioRules.MODE_FORCE_4_3
                 else -> 0
             }
             applyAspectMode(resizeModeIndex)
@@ -7941,6 +8046,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // Remembered for the info panel (see buildInfoPanel).
         audioDecodeToPcmActive = decodeToPcm
         audioTunneledActive = false
+        audioTunnelSkipReason = null
         val audioExtMode = if (decodeToPcm) {
             DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
         } else when (audioDecoderPriority) {
@@ -8251,6 +8357,17 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                         .build()
                 }
+                // Batch F2: keep adaptive HLS/DASH renditions under the device
+                // quality ceiling (narrowed by the cellular data saver).
+                val capLimits = com.kennyb1201.kbstream.domain.streamengine.RenditionCapRules
+                    .limits(AppPreferences.getEffectiveAutoPlayQuality(this@NativePlayerActivity))
+                if (capLimits.bounded) {
+                    trackSelectionParameters = trackSelectionParameters
+                        .buildUpon()
+                        .setMaxVideoSize(capLimits.maxWidth, capLimits.maxHeight)
+                        .setMaxVideoBitrate(capLimits.maxBitrate)
+                        .build()
+                }
                 val audioAttrs = AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
                 // Audio focus is OURS, not ExoPlayer's (spec audit 2026-11-18,
@@ -8381,30 +8498,51 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 val frameRateMatchActive =
                     AppPreferences.getMatchFrameRate(this@NativePlayerActivity) &&
                         com.kennyb1201.kbstream.FormFactor.isTv
+                val ffmpegAudioPreferred =
+                    audioExtMode == DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+                val tunnelSkipReason = RendererTruth.tunnelSkipReason(
+                    enabled = enableTunneling,
+                    live = isLiveChannel,
+                    tuningActive = audioTuningActive,
+                    frameRateMatchActive = frameRateMatchActive,
+                    ffmpegAudioPreferred = ffmpegAudioPreferred
+                )
                 if (enableTunneling && !isLiveChannel && !audioTuningActive &&
-                    !frameRateMatchActive &&
-                    audioExtMode != DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+                    !frameRateMatchActive && !ffmpegAudioPreferred
                 ) {
                     trackSelectionParameters = androidx.media3.exoplayer.trackselection.DefaultTrackSelector
                         .Parameters.Builder(this@NativePlayerActivity)
                         .setTunnelingEnabled(true).build()
                     audioTunneledActive = true
+                    audioTunnelSkipReason = null
                     Log.i("PLAYER_TUNNEL", "Tunneled via TrackSelector")
-                } else if (enableTunneling && frameRateMatchActive && !isLiveChannel) {
-                    Log.i(
-                        "PLAYER_TUNNEL",
-                        "Tunneling skipped: frame-rate matching is on, and a tunneled " +
-                            "session is paced by the platform instead of the rate this " +
-                            "app asked the panel for"
-                    )
-                } else if (enableTunneling && audioTuningActive) {
-                    Log.i(
-                        "PLAYER_TUNNEL",
-                        "Tunneling skipped: audio tuning active (downmix=" +
-                            PlayerAudioTuning.downmixTarget +
-                            " dialogue=" + PlayerAudioTuning.dialogueBoost +
-                            " volume=+" + PlayerAudioTuning.volumeBoostDb + "dB)"
-                    )
+                } else if (enableTunneling) {
+                    audioTunnelSkipReason = tunnelSkipReason
+                    when (tunnelSkipReason) {
+                        RendererTruth.TunnelSkipReason.AFR -> Log.i(
+                            "PLAYER_TUNNEL",
+                            "Tunneling skipped: frame-rate matching is on, and a tunneled " +
+                                "session is paced by the platform instead of the rate this " +
+                                "app asked the panel for"
+                        )
+                        RendererTruth.TunnelSkipReason.TUNING -> Log.i(
+                            "PLAYER_TUNNEL",
+                            "Tunneling skipped: audio tuning active (downmix=" +
+                                PlayerAudioTuning.downmixTarget +
+                                " dialogue=" + PlayerAudioTuning.dialogueBoost +
+                                " volume=+" + PlayerAudioTuning.volumeBoostDb + "dB)"
+                        )
+                        RendererTruth.TunnelSkipReason.FFMPEG -> Log.i(
+                            "PLAYER_TUNNEL",
+                            "Tunneling skipped: FFmpeg audio is preferred (software PCM " +
+                                "needs a MediaCodec decoder inside the hardware tunnel)"
+                        )
+                        RendererTruth.TunnelSkipReason.LIVE -> Log.i(
+                            "PLAYER_TUNNEL",
+                            "Tunneling skipped: live channel"
+                        )
+                        null -> Unit
+                    }
                 }
                 playWhenReady = restorePlayWhenReady
             }
@@ -8558,6 +8696,13 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 // the shader does the ICtCp conversion. No decoder Surface,
                 // hence no automatic dataspace conversion in the way.
                 player.setVideoSurfaceView(p5VideoGlesView)
+                // Bind the chrome's current aspect mode (and the stream's PAR)
+                // to the GL quad before the first frame is prepared.
+                applyAspectMode(resizeModeIndex)
+                player.videoSize.let { size ->
+                    P5ColorShader.setPixelAspect(size.pixelWidthHeightRatio)
+                    p5VideoGlesView.setPixelAspect(size.pixelWidthHeightRatio)
+                }
                 playerView.post { player.prepare() }
             } else {
                 // Apply the surface type BEFORE attaching the player: the
@@ -9107,7 +9252,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
             // The user's forced 16:9 / 4:3 choice must survive the stream
-            // announcing its own (possibly misflagged) ratio.
+            // announcing its own (possibly misflagged) ratio, and anamorphic
+            // sources need their PAR carried to both the unpin math and P5.
+            P5ColorShader.setPixelAspect(videoSize.pixelWidthHeightRatio)
+            if (::p5VideoGlesView.isInitialized && p5GlesActive) {
+                p5VideoGlesView.setPixelAspect(videoSize.pixelWidthHeightRatio)
+            }
             applyForcedAspect()
         }
 
@@ -9369,6 +9519,17 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             }
             val decoderFailure = PlaybackRecoveryRules.isDecoderError(error.errorCode)
             val declaredDvCodec = streamDeclaredDvCodec ?: streamCodec
+            // Batch E1: classify the failing track before any DV decision. An
+            // audio-codec init failure on a DV file is not a video DV refusal;
+            // letting it into the strip branch persisted a 14-day suppression
+            // for the whole device. Unknown fails closed (no DV strip).
+            val failingTrackKind = PlaybackRecoveryRules.decoderTrackKind(
+                error = error,
+                audioMimeHint = exoPlayer?.audioFormat?.sampleMimeType,
+                videoMimeHint = streamMimeType
+            )
+            val videoDecoderFailure =
+                failingTrackKind == PlaybackRecoveryRules.DecoderTrackKind.VIDEO
             // A DV passthrough session whose DV decoder refuses the first frame
             // reports the platform's own out-of-resources code (see
             // [dvPassthroughDecoderRefused]) — tell that apart from the box
@@ -9379,7 +9540,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 isDecoderFailure = decoderFailure,
                 dvPassthroughActive = dvPassthroughActive,
                 declaredDvCodec = declaredDvCodec,
-                alreadyStripped = forceDvStripForSession
+                alreadyStripped = forceDvStripForSession,
+                isVideoTrack = videoDecoderFailure
             )
             // A container the extractor cannot open is a DEMUX failure, and a
             // different animal from everything below: WMV/ASF, RealMedia and
@@ -9418,11 +9580,31 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 return
             }
             if (decoderFailure) {
-                val codec = streamCodec
-                if (!codec.isNullOrBlank()) {
-                    val dims = if (streamWidth > 0) " ${streamWidth}x$streamHeight" else ""
-                    msg += "\nThis file's video ($codec$dims) can't be decoded on this TV."
+                val audioCodec = exoPlayer?.audioFormat?.let { format ->
+                    normalizeCodec(format.codecs?.ifBlank { null } ?: format.sampleMimeType)
+                        .takeIf { it != "—" }
                 }
+                val codec = when (failingTrackKind) {
+                    PlaybackRecoveryRules.DecoderTrackKind.AUDIO ->
+                        audioCodec ?: exoPlayer?.audioFormat?.sampleMimeType
+                    else -> streamCodec
+                }
+                val dims = if (failingTrackKind == PlaybackRecoveryRules.DecoderTrackKind.VIDEO &&
+                    streamWidth > 0
+                ) " ${streamWidth}x$streamHeight" else ""
+                val kindRes = when (failingTrackKind) {
+                    PlaybackRecoveryRules.DecoderTrackKind.AUDIO ->
+                        R.string.player_error_track_kind_audio
+                    PlaybackRecoveryRules.DecoderTrackKind.VIDEO ->
+                        R.string.player_error_track_kind_video
+                    else -> R.string.player_error_track_kind_unknown
+                }
+                val detail = if (!codec.isNullOrBlank()) "$codec$dims" else "—"
+                msg += "\n" + getString(
+                    R.string.player_error_track_cannot_decode,
+                    getString(kindRes),
+                    detail
+                )
             }
             // Dolby Vision decoder hard failure. Some DV-capable boxes (TCL /
             // Realtek: OMX.realtek.video.dvhe.st.decoder) advertise
@@ -9454,6 +9636,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             if (!forceDvStripForSession &&
                 !resourceExhausted &&
                 decoderFailure &&
+                videoDecoderFailure &&
                 dvLabelFromCodec(declaredDvCodec) != null &&
                 AppPreferences.getDvCompatMode(this@NativePlayerActivity) !=
                 AppPreferences.DV_COMPAT_OFF
@@ -9485,6 +9668,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 // colour path engaged because the same verdict forbids passthrough.
                 // It is defense in depth, not the fix: F2's prime is what the
                 // no-error case relies on.
+                com.kennyb1201.kbstream.data.player.PlaybackDecisionDiagnostics
+                    .recordDvSuppression(failingTrackKind.name)
                 AppPreferences.setDvPassthroughFailedAt(
                     this@NativePlayerActivity,
                     System.currentTimeMillis()
@@ -10220,10 +10405,37 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * would be one whose only outcome is "nothing happened", so the card hides it
      * rather than leaving it dead.
      */
+    /**
+     * SWITCH is offered only where a press can actually land: this device has
+     * libmpv, and the backup takes this session (not live TV, DRM or a
+     * download). External has the same session gates. Called from bindViews
+     * and again after the launch intent has been read, so a downloaded session
+     * never shows either button.
+     */
+    private fun refreshEngineSwitchVisibility() {
+        btnPlayerSwitch.visibility =
+            if (PlayerEngine.isMpvAvailable(this) && !isLiveChannel && drmLicenseUrl == null &&
+                downloadId == null
+            ) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
+        btnPlayerExternal.visibility =
+            if (PlayerEngine.externalAvailable(this) && !isLiveChannel && drmLicenseUrl == null &&
+                downloadId == null
+            ) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
+    }
+
     private fun canHandOffToMpv(): Boolean =
-        PlayerEngine.isMpvAvailable() &&
+        PlayerEngine.isMpvAvailable(this) &&
             !isLiveChannel &&
             drmLicenseUrl == null &&
+            downloadId == null &&
             currentUrl.isNotBlank() &&
             !mpvHandoffStarted
 
@@ -10274,11 +10486,16 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private fun markFirstFrameRendered() {
         if (firstFrameRendered) return
         firstFrameRendered = true
-        HostFailureMemory.noteSuccess(
-            hostOf(currentUrl),
-            "exo",
-            android.os.SystemClock.elapsedRealtime()
-        )
+        // Worked-engine memory is for real streamed playback only: live,
+        // download and trailer sessions must not teach the host-family
+        // routing a verdict about a different kind of session.
+        if (!isLiveChannel && !isTrailerSession && downloadId == null) {
+            HostFailureMemory.noteSuccess(
+                hostOf(currentUrl),
+                "exo",
+                android.os.SystemClock.elapsedRealtime()
+            )
+        }
         firstFrameRenderedAtMs = System.currentTimeMillis()
         // The first checkpoint: from here a death is a session that had a
         // picture, not one still loading (see PlaybackDeathMarker).
@@ -11299,13 +11516,56 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         currentAddonLogoUrl = addon?.logo
     }
 
-    /** Human label for the playback engine currently in use. */
-    private fun engineLabel(): String {
-        val parts = mutableListOf("Hardware video decoder")
-        parts.appendAudioEngineLabel()
-        if (p5GlesActive) parts.add("GLES raw-plane color corrector (P5 DV)")
-        if (enableTunneling) parts.add("Tunneled")
-        if (forceTextureViewFallback) parts.add("TextureView surface")
+    /**
+     * Human label for the playback components ACTUALLY in use (Batch E2).
+     *
+     * Built from the live ExoPlayer renderer list and the session's tunnel
+     * state, never from decoder/tunnel preferences: an FFmpeg audio renderer,
+     * a P5 raw-plane renderer and a tunnel skipped for AFR each say so.
+     */
+    private fun engineLabel(facts: RendererTruth.RendererFacts): String {
+        val parts = mutableListOf<String>()
+        when (RendererTruth.videoKind(facts)) {
+            RendererTruth.VideoKind.P5_PLANE ->
+                parts.add(getString(R.string.player_engine_video_p5))
+            RendererTruth.VideoKind.MEDIACODEC_HARDWARE ->
+                parts.add(getString(R.string.player_engine_video_hardware))
+            RendererTruth.VideoKind.MEDIACODEC_SOFTWARE ->
+                parts.add(getString(R.string.player_engine_video_software))
+            RendererTruth.VideoKind.FFMPEG_SOFTWARE ->
+                parts.add(getString(R.string.player_engine_video_ffmpeg))
+            RendererTruth.VideoKind.UNKNOWN -> Unit
+        }
+        when (RendererTruth.audioKind(facts)) {
+            RendererTruth.AudioKind.MEDIACODEC_HARDWARE ->
+                parts.add(getString(R.string.player_engine_audio_hardware))
+            RendererTruth.AudioKind.FFMPEG_SOFTWARE ->
+                parts.add(getString(R.string.player_engine_audio_ffmpeg))
+            RendererTruth.AudioKind.UNKNOWN -> Unit
+        }
+        if (p5GlesActive) parts.add(getString(R.string.player_engine_p5_color))
+        if (enableTunneling) {
+            if (audioTunneledActive) {
+                parts.add(getString(R.string.player_engine_tunneled))
+            } else {
+                audioTunnelSkipReason?.let { reason ->
+                    val why = when (reason) {
+                        RendererTruth.TunnelSkipReason.AFR ->
+                            getString(R.string.player_engine_tunnel_skip_afr)
+                        RendererTruth.TunnelSkipReason.FFMPEG ->
+                            getString(R.string.player_engine_tunnel_skip_ffmpeg)
+                        RendererTruth.TunnelSkipReason.LIVE ->
+                            getString(R.string.player_engine_tunnel_skip_live)
+                        RendererTruth.TunnelSkipReason.TUNING ->
+                            getString(R.string.player_engine_tunnel_skip_tuning)
+                    }
+                    parts.add(getString(R.string.player_engine_tunnel_skipped, why))
+                }
+            }
+        }
+        if (forceTextureViewFallback) {
+            parts.add(getString(R.string.player_engine_texture_surface))
+        }
         return parts.joinToString(" • ")
     }
 
@@ -11334,14 +11594,6 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             C.COLOR_TRANSFER_HLG -> "HLG"
             C.COLOR_TRANSFER_SDR -> "SDR"
             else -> null
-        }
-    }
-
-    private fun MutableList<String>.appendAudioEngineLabel() {
-        when (AppPreferences.getAudioDecoder(applicationContext)) {
-            AppPreferences.AUDIO_DECODER_DEVICE_ONLY -> add("Hardware audio")
-            AppPreferences.AUDIO_DECODER_PREFER_APP -> add("FFmpeg audio preferred")
-            else -> add("FFmpeg audio fallback")
         }
     }
 
@@ -11457,7 +11709,21 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             infoAddonIcon.setImageDrawable(null)
             infoLogoShown = null
         }
-        infoEngine.text = getString(R.string.player_engine_1_value, engineLabel())
+        // The selected video track, once: the ENGINE/VIDEO rows, the HDR row
+        // and the PLAYBACK block's frame rate all describe it.
+        val selectedVideoFormat: Format? = exoPlayer?.currentTracks?.groups
+            ?.firstOrNull { it.type == C.TRACK_TYPE_VIDEO }
+            ?.let { group ->
+                (0 until group.length)
+                    .firstOrNull { group.isTrackSelected(it) }
+                    ?.let { group.getTrackFormat(it) }
+            }
+        // Batch E2: actual renderers + session tunnel state, read live.
+        val rendererFacts = rendererFacts(selectedVideoFormat)
+        infoEngine.text = getString(
+            R.string.player_engine_1_value,
+            engineLabel(rendererFacts)
+        )
 
         // File row: filename for http(s) sources, torrent name otherwise
         val fileLabel = currentUrl?.let { url ->
@@ -11466,16 +11732,6 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         }?.takeIf { it.isNotBlank() && it.contains('.') }
             ?: currentSourceLabel
         infoFile.text = getString(R.string.player_file_1_value, fileLabel)
-
-        // The selected video track, once: the VIDEO block's HDR row and the
-        // PLAYBACK block's frame rate both describe it.
-        val selectedVideoFormat: Format? = exoPlayer?.currentTracks?.groups
-            ?.firstOrNull { it.type == C.TRACK_TYPE_VIDEO }
-            ?.let { group ->
-                (0 until group.length)
-                    .firstOrNull { group.isTrackSelected(it) }
-                    ?.let { group.getTrackFormat(it) }
-            }
 
         // VIDEO block
         infoVideo.text = PlayerInfoUi.localizeBlock(this, buildString {
@@ -11502,12 +11758,13 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     exoPlayer?.currentPosition ?: 0L
                 )
             )?.let { appendLine(it) }
-            // Which decoder the platform will hand this track to, and whether
-            // that is the hardware or software path (spec 2026-12-08). Same row
-            // and same position as the MPV panel's Decoder line, so the two
-            // readouts can be compared without translating.
-            val (decoderName, decoderHardware) = videoDecoderInfo(selectedVideoFormat)
-            PlayerInfoStats.decoderLine(decoderName, decoderHardware)?.let { appendLine(it) }
+            // The ACTUAL video renderer handling this track (Batch E2): P5
+            // raw-plane, MediaCodec hardware/software, or FFmpeg software.
+            // Same row and position as the MPV panel's Decoder line.
+            RendererTruth.decoderLine(
+                RendererTruth.videoKind(rendererFacts),
+                rendererFacts.platformVideoDecoderName
+            )?.let { appendLine(it) }
             exoPlayer?.videoSize?.pixelWidthHeightRatio?.takeIf { it != 1f }?.let {
                 appendLine("Pixel ratio: $it")
             }
@@ -11610,38 +11867,37 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 }
             }
         }
-        // Decode vs passthrough, resolved for this session: the one thing a
-        // viewer tuning "Audio Output" needs to confirm which side is doing the
-        // decoding, and why their downmix / dialogue / volume settings do or do
-        // not apply. Prepended so it reads first.
-        val outputModeLabel =
-            when (AppPreferences.getAudioOutput(applicationContext)) {
-                PlayerAudioTuning.AUDIO_OUTPUT_PASSTHROUGH -> "Passthrough"
-                PlayerAudioTuning.AUDIO_OUTPUT_DECODE -> "Decode (PCM)"
-                else -> "Auto"
-            }
+        // Batch B5: audio path from THIS session's facts, never from the stored
+        // pref alone. AAC/PCM always read decode engaged; explicit Passthrough
+        // bypasses the ordinary knobs unless Night has forced PCM.
+        val audioOutputMode = AppPreferences.getAudioOutput(applicationContext)
+        val audioBitstreamCapable = audioFormatIsBitstream()
+        val audioPath = AudioOutputRules.path(
+            outputMode = audioOutputMode,
+            decodedToPcm = audioDecodeToPcmActive,
+            bitstreamCapable = audioBitstreamCapable,
+            tunneled = audioTunneledActive
+        )
+        val liveDecodeDeferred = isLiveChannel &&
+            AudioOutputRules.requiresDecode(
+                audioOutputMode,
+                PlayerAudioTuning.isNeutral,
+                PlayerAudioTuning.nightMode
+            ) &&
+            !audioDecodeToPcmActive
         val outputLine =
-            "Output: $outputModeLabel · " +
-                (if (audioDecodeToPcmActive) "app decodes to PCM" else "passthrough allowed") +
+            "Output: ${AudioOutputRules.outputModeLabel(audioOutputMode)} · " +
+                AudioOutputRules.pathText(audioPath, liveDecodeDeferred) +
                 " · output up to ${PlayerAudioTuning.deviceMaxChannels} ch"
-        val tuningLine = buildString {
-            append("Tuning: downmix=")
-            append(
-                when (PlayerAudioTuning.downmixTarget) {
-                    PlayerAudioTuning.DOWNMIX_STEREO -> "stereo"
-                    PlayerAudioTuning.DOWNMIX_SURROUND -> "5.1"
-                    else -> "auto"
-                }
-            )
-            append(" · dialogue=")
-            append(
-                if (PlayerAudioTuning.dialogueBoost == 0) "off"
-                else PlayerAudioTuning.dialogueBoost.toString()
-            )
-            if (PlayerAudioTuning.volumeBoostDb > 0) {
-                append(" · volume=+${PlayerAudioTuning.volumeBoostDb}dB")
-            }
-        }
+        val tuningLine = AudioOutputRules.tuningLine(
+            outputMode = audioOutputMode,
+            nightMode = PlayerAudioTuning.nightMode,
+            path = audioPath,
+            downmixTarget = PlayerAudioTuning.downmixTarget,
+            dialogueBoost = PlayerAudioTuning.dialogueBoost,
+            volumeBoostDb = PlayerAudioTuning.volumeBoostDb,
+            liveDeferred = liveDecodeDeferred
+        )
         infoAudio.text = PlayerInfoUi.localizeBlock(
             this,
             (listOf(outputLine, tuningLine) + audioLines).joinToString("\n")
@@ -11740,6 +11996,48 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         }.getOrNull().orEmpty()
         val chosen = infos.firstOrNull() ?: return null to null
         return chosen.name to chosen.hardwareAccelerated
+    }
+
+    /**
+     * Reads the live ExoPlayer renderer list and the selected tracks' platform
+     * decoder facts. Batch E2: the INFO panel derives its decoder/audio/tunnel
+     * lines from these, never from stored decoder preferences.
+     */
+    private fun rendererFacts(selectedVideoFormat: Format?): RendererTruth.RendererFacts {
+        val renderers = runCatching {
+            val player = exoPlayer ?: return@runCatching emptyList()
+            (0 until player.rendererCount).map { index -> player.getRenderer(index) }
+        }.getOrDefault(emptyList())
+        val names = renderers.map { renderer ->
+            val liveName = runCatching { renderer.name }.getOrDefault("")
+            "${renderer.javaClass.name} $liveName".lowercase()
+        }
+        val p5PlanePresent = names.any { it.contains("p5planevideorenderer") }
+        val ffmpegVideoPresent = names.any { it.contains("ffmpegvideorenderer") }
+        val ffmpegAudioPresent = names.any {
+            it.contains("devicefirstffmpegaudiorenderer") ||
+                it.contains("ffmpegaudiorenderer")
+        }
+        val selectedMime = selectedVideoFormat?.sampleMimeType
+        val (decoderName, decoderHardware) = videoDecoderInfo(selectedVideoFormat)
+        val platformVideoPresent = if (selectedMime.isNullOrBlank()) null else decoderName != null
+        val audioMime = exoPlayer?.audioFormat?.sampleMimeType
+        val platformAudioPresent = audioMime?.takeIf { it.isNotBlank() }?.let { mime ->
+            runCatching {
+                androidx.media3.exoplayer.mediacodec.MediaCodecSelector.DEFAULT
+                    .getDecoderInfos(mime, false, false).isNotEmpty()
+            }.getOrDefault(false)
+        }
+        return RendererTruth.RendererFacts(
+            p5PlanePresent = p5PlanePresent,
+            ffmpegVideoPresent = ffmpegVideoPresent,
+            ffmpegAudioPresent = ffmpegAudioPresent,
+            platformVideoDecoderPresent = platformVideoPresent,
+            platformVideoDecoderHardware = decoderHardware,
+            platformVideoDecoderName = decoderName,
+            audioMime = audioMime,
+            platformAudioDecoderPresent = platformAudioPresent
+        )
     }
 
     /**
@@ -13119,21 +13417,29 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     /**
      * Single source of truth for turning an ASPECT_MODES index into the
-     * base Media3 resize mode and applying it. Forced-ratio modes (16:9,
-     * 4:3) use RESIZE_MODE_FIT as the base; applyResizeMode pins the
-     * content frame's ratio on top.
+     * base Media3 resize mode and applying it. The UI index is never compared
+     * with Media3's resize constants: [AspectRatioRules.resizeBase] makes the
+     * bridge. Forced-ratio modes pin the content frame's ratio on top of FIT;
+     * the same index also drives the P5 GLES quad so chrome label, picture and
+     * both engines agree.
      */
     private fun applyAspectMode(index: Int) {
-        applyResizeMode(
-            when (index) {
-                1 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                2 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
-                else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
-            }
-        )
+        val aspectIndex = AspectRatioRules.clamp(index)
+        com.kennyb1201.kbstream.data.player.PlaybackDecisionDiagnostics.recordAspect(aspectIndex)
+        P5ColorShader.setAspectMode(aspectIndex)
+        if (::p5VideoGlesView.isInitialized) {
+            p5VideoGlesView.setAspectMode(aspectIndex)
+        }
+        applyResizeMode(AspectRatioRules.resizeBase(aspectIndex), aspectIndex)
     }
 
-    private fun applyResizeMode(mode: Int) {
+    private fun applyResizeMode(base: AspectRatioRules.ResizeBase, aspectIndex: Int) {
+        val mode = when (base) {
+            AspectRatioRules.ResizeBase.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            AspectRatioRules.ResizeBase.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+            AspectRatioRules.ResizeBase.FIT,
+            AspectRatioRules.ResizeBase.FORCED -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+        }
         try {
             // 1) Set via PlayerView public API
             playerView.resizeMode = mode
@@ -13163,11 +13469,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             val contentFrame = findPlayerViewContentFrame()
             if (contentFrame is AspectRatioFrameLayout) {
                 forceAspectOnFrame = contentFrame
-                forceAspectValue = when (mode) {
-                    ASPECT_MODE_FORCE_16_9 -> 16f / 9f
-                    ASPECT_MODE_FORCE_4_3 -> 4f / 3f
-                    else -> 0f
-                }
+                forceAspectValue = AspectRatioRules.forcedAspect(aspectIndex) ?: 0f
                 if (forceAspectValue <= 0f) {
                     // Unpinning: restore the frame to the stream's real
                     // ratio NOW — the field would otherwise keep the last
@@ -13181,9 +13483,15 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                         f.isAccessible = true
                         f.setFloat(
                             contentFrame,
-                            if (vs != null && vs.width > 0 && vs.height > 0)
-                                vs.width.toFloat() / vs.height.toFloat()
-                            else 0f
+                            if (vs != null) {
+                                AspectRatioRules.unpinnedAspect(
+                                    vs.width,
+                                    vs.height,
+                                    vs.pixelWidthHeightRatio
+                                )
+                            } else {
+                                0f
+                            }
                         )
                     } catch (e: Exception) {
                         // Reflective unpin of the frame's private ratio field.
@@ -13277,11 +13585,34 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         }
     }
 
+    /**
+     * Batch F2: applies the device quality ceiling to ExoPlayer's adaptive
+     * track selector. Media3 re-evaluates at the next rendition switch, so a
+     * mid-session cap change never interrupts the current segment and never
+     * climbs above the new ceiling.
+     */
+    private fun applyRenditionCap() {
+        val player = exoPlayer ?: return
+        val cap = AppPreferences.getEffectiveAutoPlayQuality(this)
+        val limits = com.kennyb1201.kbstream.domain.streamengine.RenditionCapRules.limits(cap)
+        if (!limits.bounded) return
+        player.trackSelectionParameters = player.trackSelectionParameters
+            .buildUpon()
+            .setMaxVideoSize(limits.maxWidth, limits.maxHeight)
+            .setMaxVideoBitrate(limits.maxBitrate)
+            .build()
+    }
+
     private fun updateSettingsPanelState() {
+        // Batch F2: a cap changed while the panel is open lands at the next
+        // adaptive rendition switch.
+        applyRenditionCap()
         // The sleep-timer rows take part in the panel's own refresh, so opening
         // the panel always shows the state the timer is really in.
         sleepTimerSection?.refresh()
 
+        settingsBufferLabel.text = getString(R.string.settings_network_buffer_2)
+        settingsBufferNote.text = getString(R.string.player_buffer_deferral_note)
         applyPillState(settingsBufferAuto, bufferMode == 2)
         applyPillState(settingsBufferBalanced, bufferMode == 0)
         applyPillState(settingsBufferLow, bufferMode == 1)
@@ -13295,8 +13626,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         applyPillState(btnAspectFit, resizeModeIndex == 0)
         applyPillState(btnAspectZoom, resizeModeIndex == 1)
         applyPillState(btnAspectFill, resizeModeIndex == 2)
-        applyPillState(btnAspect169, resizeModeIndex == ASPECT_MODE_FORCE_16_9)
-        applyPillState(btnAspect43, resizeModeIndex == ASPECT_MODE_FORCE_4_3)
+        applyPillState(btnAspect169, resizeModeIndex == AspectRatioRules.MODE_FORCE_16_9)
+        applyPillState(btnAspect43, resizeModeIndex == AspectRatioRules.MODE_FORCE_4_3)
 
         settingsSpeedAspect.text = getString(
             R.string.player_speed_aspect,
@@ -15928,7 +16259,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 pickerTitle.text = getString(R.string.search_speed)
                 SPEED_OPTIONS.map { speed ->
                     PickerItem(
-                        label = getString(R.string.search_1_value, speed.toString()),
+                        label = PlaybackSpeedRules.optionLabel(this, speed, isLiveChannel),
                         isSelected = speed == playbackSpeed,
                         onClick = {
                             playbackSpeed = speed
@@ -16999,7 +17330,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             // F5 (spec 2026-12-14): the family that refused this link is
             // remembered past this session, so the next press can probe its rows
             // first. Hosts only; the store is per process and expires.
-            HostFailureMemory.noteFailure(hostOf(currentUrl), "exo", android.os.SystemClock.elapsedRealtime())
+            if (!isLiveChannel && !isTrailerSession && downloadId == null) {
+                HostFailureMemory.noteFailure(hostOf(currentUrl), "exo", android.os.SystemClock.elapsedRealtime())
+            }
         }
         val attemptLimit = if (unopenable) MAX_UNOPENABLE_RETRY_ATTEMPTS else MAX_RETRY_ATTEMPTS
         if (retryAttempt >= attemptLimit) {
@@ -19251,6 +19584,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private fun crossEngineHandOff(): Boolean {
         if (isLiveChannel || drmLicenseUrl != null) return false
+        if (downloadId != null) return false
         if (mpvHandoffStarted || isFinishing || isDestroyed) return false
         if (!CrossEngineRetry.mayCross(PlaybackEngineKind.EXO, crossEngineTried)) return false
         if (currentUrl.isBlank()) return false
@@ -19282,12 +19616,24 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         errorCode: Int? = null
     ): Boolean {
         if (mpvHandoffStarted) return false
+        // Batch E4: a remembered libmpv-unavailable state stops every route
+        // into the dead engine, manual or automatic, until an app update
+        // re-probes it.
+        if (!PlayerEngine.isMpvAvailable(this)) return false
         if (isLiveChannel || drmLicenseUrl != null) return false
-        // A downloaded session never falls back to MPV on its own: MPV cannot
-        // read the download cache, and the automatic path must not open a
-        // second engine against a source URL. A manual SWITCH is still allowed
-        // so MPV can refuse honestly and offer Exo-from-download.
-        if (downloadId != null && !manual) return false
+        // A downloaded session never leaves Exo - not by SWITCH, error-card,
+        // decoder/container fallback or automatic open-failure: MPV cannot
+        // read the download cache, and a second engine must never open the
+        // source URL as a network stream (default ruling 5). MPV local bytes
+        // are not built.
+        if (downloadId != null) return false
+        // Every automatic handoff (open failure, decoder, container, subtitle)
+        // consumes the same one-shot cross-engine marker as the open-failure
+        // path. A manual SWITCH is the viewer asking, so it is allowed through;
+        // it still carries EXO as tried, so the successor never bounces back.
+        if (!manual && !CrossEngineRetry.mayCross(PlaybackEngineKind.EXO, crossEngineTried)) {
+            return false
+        }
         // Engines changing mid-episode is invisible in every other line: the
         // session ring is what connects the two halves of one playback (spec
         // I15), and it is read first when a report says "it played twice".
@@ -19434,6 +19780,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         runCatching { exoPlayer?.release() }
         exoPlayer = null
         playerReleasedAtMs = System.currentTimeMillis()
+        if (manual) PlayerEngine.rememberManualEngineSwitch(toMpv = true)
         mpvFallbackLauncher.launch(mpvHandoffIntent(launch))
         return true
     }
@@ -19501,6 +19848,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private fun handOffToExternal(): Boolean {
         if (externalHandoffStarted) return false
+        // External is refused always for a downloaded session: the bytes live
+        // in ExoPlayer's download cache, and another app must never receive a
+        // URL that would turn a download into network traffic.
+        if (downloadId != null) return false
         // In the session trace, like the MPV handoff above (spec I15): a session
         // that changes engines mid-episode reads as two sessions otherwise, and
         // the ring is the only place that connects them.
@@ -20261,7 +20612,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             videoHeight = size?.height ?: 0,
             playing = playing,
             actions = actions,
-            title = itemPipTitle()
+            title = itemPipTitle(),
+            aspectIndex = resizeModeIndex,
+            defaultAspectIndex = AppPreferences.getDefaultAspectRatio(this)
         )
     }
 
@@ -20366,6 +20719,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         isInPiPMode = isInPictureInPictureMode
         if (isInPictureInPictureMode) hideControls()
+        // Batch F4: re-pin the current aspect mode across the PiP round trip so
+        // Zoom/Fill/forced survive fullscreen → PiP → fullscreen.
+        applyAspectMode(resizeModeIndex)
     }
 
     // --- Lifecycle ---

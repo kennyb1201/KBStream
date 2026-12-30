@@ -74,13 +74,18 @@ class AutoplayAddonsTvFocusContractTest {
 
     @Test
     fun `the landing request runs inside the dialog and retries until it lands`() {
-        val open = dialog.indexOf("Dialog(onDismissRequest = onDismiss) {")
+        val content = dialog.indexOf("val dialogContent: @Composable () -> Unit = {")
         val landing = dialog.indexOf("LaunchedEffect(masterFocus)")
-        assertTrue("the dialog is still a dialog", open >= 0)
+        assertTrue("the dialog content is composed by a host", content >= 0)
         assertTrue(
-            "the effect that lands focus runs in the DIALOG's composition: window " +
+            "the effect that lands focus runs in the DIALOG's own composition: window " +
                 "focus is handed over by the window manager, so where it runs is the fix",
-            landing > open
+            landing > content
+        )
+        assertTrue(
+            "the TV host is still a Dialog and the phone host composes the same content",
+            dialog.contains("Dialog(onDismissRequest = onDismiss) { dialogContent() }") &&
+                dialog.contains("TouchDialogHost(onDismissRequest = onDismiss) { dialogContent() }")
         )
         assertTrue(
             "it asks the master row, frame by frame, until the request succeeds",

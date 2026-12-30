@@ -33,6 +33,7 @@ import com.kennyb1201.kbstream.ui.components.KBQrCode
 import com.kennyb1201.kbstream.ui.components.KBReadoutPill
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel as TouchKBDialogPanel
 import com.kennyb1201.kbstream.ui.components.touch.KBButton as TouchKBButton
+import com.kennyb1201.kbstream.ui.components.touch.TouchDialogHost
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -74,7 +75,7 @@ fun SetupFromDeviceDialog(
     }
     val phone = !FormFactor.isTv
 
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+    SetupDialogHost(phone = phone, onDismiss = onDismiss) {
         SettingsModalHold()
         SetupPanel(phone = phone, title = stringResource(R.string.setup_dialog_title)) {
             val current = session
@@ -277,7 +278,7 @@ fun SetupApprovalDialog(onDismiss: () -> Unit) {
     LaunchedEffect(fingerprint) { affirmed = false }
     val phone = !FormFactor.isTv
 
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+    SetupDialogHost(phone = phone, onDismiss = onDismiss) {
         SettingsModalHold()
         SetupPanel(phone = phone, title = stringResource(R.string.setup_approval_title)) {
             val current = approval
@@ -401,6 +402,19 @@ fun SetupApprovalDialog(onDismiss: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SetupDialogHost(
+    phone: Boolean,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    if (phone) {
+        TouchDialogHost(onDismissRequest = onDismiss) { content() }
+    } else {
+        androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) { content() }
     }
 }
 

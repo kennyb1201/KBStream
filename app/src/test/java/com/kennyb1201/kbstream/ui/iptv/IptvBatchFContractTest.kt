@@ -294,7 +294,7 @@ class IptvBatchFContractTest {
                 Regex("<plurals name=\"").findAll(text).count()
         }
         assertEquals("locales must keep identical string/plural counts", 1, counts.values.toSet().size)
-        assertFalse("French stays absent (no values-fr)", File(resRoot, "values-fr").exists())
+        assertTrue("French lands with Batch F (values-fr)", File(resRoot, "values-fr/strings.xml").isFile)
 
         val fCopy = listOf(
             "guide_favorites_manager", "guide_favorites_manager_blurb",

@@ -43,20 +43,26 @@ internal class PlayerPanelSection(
 
     private val audioPills = mutableListOf<Pair<TextView, String>>()
     private val subtitlePills = mutableListOf<Pair<TextView, String>>()
-    private val audioLanguageEntries = PlayerTrackBridge.playerLanguageOptions(
+    private val audioLanguageEntries = PlayerTrackBridge.localizedLanguageOptions(
+        context,
         AppPreferences.getPreferredAudioLanguage(context)
     )
-    private val subtitleLanguageEntries = PlayerTrackBridge.playerLanguageOptions(
+    private val subtitleLanguageEntries = PlayerTrackBridge.localizedLanguageOptions(
+        context,
         AppPreferences.getPreferredSubtitleLanguage(context)
     )
     private val trackPills = mutableListOf<Pair<TextView, String>>()
     private val audioDelayPills = mutableListOf<Pair<TextView, Int>>()
     private val positionPills = mutableListOf<Pair<TextView, Int>>()
+    private val audioOutputPills = mutableListOf<Pair<TextView, Int>>()
     private val downmixPills = mutableListOf<Pair<TextView, Int>>()
     private val volumePills = mutableListOf<Pair<TextView, Int>>()
     private val nightModePills = mutableListOf<Pair<TextView, Boolean>>()
+    private val dialoguePads = mutableListOf<TextView>()
+    private val speedPills = mutableListOf<Pair<TextView, Float>>()
     private var audioDelayZeroPill: TextView? = null
     private var dialogueValue: TextView? = null
+    private var speedLiveNote: TextView? = null
 
     /** Guards against re-entering [refresh] from a layout pass it caused. */
     private var refreshing = false
@@ -117,6 +123,26 @@ internal class PlayerPanelSection(
             )
         }
 
+        // ── SPEED (Batch F3) ────────────────────────────────────────────
+        // Same pill grid and option list as the MPV panel. Live playback is
+        // labeled with its live-edge consequence.
+        column.addView(label(context.getString(R.string.player_info_label_speed), topMarginDp = 12))
+        addPillGrid(
+            column,
+            4,
+            PlaybackSpeedRules.OPTIONS.map { speed ->
+                PlaybackSpeedRules.optionLabel(context, speed, activity.isLivePlayback()) to speed
+            },
+            speedPills
+        ) { speed ->
+            activity.chooseSpeedFromPanel(speed)
+            refresh()
+        }
+        if (activity.isLivePlayback()) {
+            speedLiveNote = label(PlaybackSpeedRules.liveNote(context), topMarginDp = 4)
+                .also { column.addView(it) }
+        }
+
         // ── A/V SYNC ───────────────────────────────────────────────────
         // ── AUDIO ───────────────────────────────────────────────────────
         // The app's own PCM knobs - the same three the MPV panel offers, over
@@ -135,6 +161,17 @@ internal class PlayerPanelSection(
             )
         )
 
+        column.addView(label(context.getString(R.string.settings_audio_output), topMarginDp = 8))
+        addPillGrid(
+            column,
+            4,
+            PlayerAudioTuning.audioOutputOptions(context),
+            audioOutputPills
+        ) { mode ->
+            activity.chooseAudioOutput(mode)
+            refresh()
+        }
+
         column.addView(label(context.getString(R.string.settings_downmix), topMarginDp = 8))
         addPillGrid(
             column,
@@ -143,7 +180,7 @@ internal class PlayerPanelSection(
                 PlayerAudioTuning.downmixOptions(context),
             downmixPills
         ) { target ->
-            PlayerTrackBridge.chooseAudioDownmix(context, target)
+            activity.chooseAudioDownmix(target)
             refresh()
         }
         column.addView(
@@ -161,7 +198,8 @@ internal class PlayerPanelSection(
             column,
             4,
             onMinus = { stepDialogue(-1) },
-            onPlus = { stepDialogue(1) }
+            onPlus = { stepDialogue(1) },
+            pads = dialoguePads
         )
         column.addView(
             label(
@@ -201,7 +239,7 @@ internal class PlayerPanelSection(
                 PlayerAudioTuning.volumeOptions(context),
             volumePills
         ) { db ->
-            PlayerTrackBridge.chooseAudioVolumeBoost(context, db)
+            activity.chooseAudioVolumeBoost(db)
             refresh()
         }
         column.addView(
@@ -217,7 +255,13 @@ internal class PlayerPanelSection(
         column.addView(label(context.getString(R.string.player_audio_delay), topMarginDp = 6))
         // Nudge pills rather than a slider: one remote press per step, and it
         // matches the pill rows the panel already uses.
-        val audioSteps = listOf("-5s" to -5_000, "-0.5s" to -500, "0" to 0, "+0.5s" to 500, "+5s" to 5_000)
+        val audioSteps = listOf(
+            context.getString(R.string.player_offset_minus_5s) to -5_000,
+            context.getString(R.string.player_offset_minus_500ms) to -500,
+            context.getString(R.string.player_offset_zero_plain) to 0,
+            context.getString(R.string.player_offset_plus_500ms) to 500,
+            context.getString(R.string.player_offset_plus_5s) to 5_000
+        )
         addPillRow(column, 4, audioSteps, audioDelayPills) { step ->
             if (activity.audioDelayAvailable()) {
                 if (step == 0) {
@@ -256,6 +300,7 @@ internal class PlayerPanelSection(
             column.addView(label("", topMarginDp = 0))
             addPillRow(column, 4, listOf(context.getString(R.string.player_reset_show) to 1), null) {
                 PlayerTrackBridge.forgetTitle(context)
+                activity.onTitleAudioTuningCleared()
                 refresh()
             }
         }
@@ -268,7 +313,7 @@ internal class PlayerPanelSection(
         try {
             PlayerTrackBridge.refreshAudioTracks()
 
-            memory?.text = PlayerTrackBridge.inheritedLanguageSummary()
+            memory?.text = PlayerTrackBridge.inheritedLanguageSummary(context)
             // Pills paint what is PLAYING, not the stored signature: an
             // auto-picked audio track reads selected without any hand pick.
             val playingAudio = PlayerTrackBridge.audioTracks.firstOrNull { it.selected }
@@ -320,6 +365,15 @@ internal class PlayerPanelSection(
                 view.alpha = if (audioDelayAvailable) 1f else 0.35f
             }
             audioDelayZeroPill?.let { stylePill(it, PlayerTrackBridge.audioDelayMs == 0) }
+            audioOutputPills.forEach { (view, mode) ->
+                stylePill(view, activity.audioOutputMode() == mode)
+                view.contentDescription = view.text
+            }
+            speedPills.forEach { (view, speed) ->
+                stylePill(view, activity.panelPlaybackSpeed() == speed)
+                view.contentDescription = view.text
+            }
+            speedLiveNote?.visibility = if (activity.isLivePlayback()) View.VISIBLE else View.GONE
             downmixPills.forEach { (view, value) ->
                 stylePill(view, PlayerTrackBridge.audioDownmix == value)
             }
@@ -333,6 +387,15 @@ internal class PlayerPanelSection(
                 context,
                 PlayerTrackBridge.audioDialogueBoost
             )
+            // Batch B2: explicit Passthrough with Night off paints the ordinary
+            // tuning knobs bypassed; pressing one explains instead of pretending.
+            val bypassedAlpha = if (activity.audioTuningBypassed()) 0.35f else 1f
+            (downmixPills.map { it.first } +
+                volumePills.map { it.first } +
+                dialoguePads +
+                listOfNotNull(dialogueValue)).forEach { view ->
+                view.alpha = bypassedAlpha
+            }
 
             val position = AppPreferences.getDefaultSubtitlePosition(context)
             positionPills.forEach { (view, index) -> stylePill(view, position == index) }

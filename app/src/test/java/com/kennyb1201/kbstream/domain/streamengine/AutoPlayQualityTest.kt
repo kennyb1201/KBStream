@@ -47,8 +47,8 @@ class AutoPlayQualityTest {
 
     @Test
     fun `every spelling of 4K counts as 4K, not as unlabeled`() {
-        // The ceiling treats an unlabeled source as allowed, so a 4K copy the
-        // reader cannot see is a 4K copy the ceiling cannot stop - which is the
+        // The ceiling treats an unlabeled source as not cap-passing, so a 4K
+        // copy the reader cannot see would still be a problem - which is the
         // "set to 1080p and it still started 4K" report. These are the tags
         // releases use when they never write "2160p".
         listOf(
@@ -139,12 +139,17 @@ class AutoPlayQualityTest {
     }
 
     @Test
-    fun `an unlabeled copy is still the fallback when nothing declares a resolution`() {
+    fun `an unlabeled copy is not a cap-passing fallback when nothing declares a resolution`() {
         val unlabeled = s("Movie WEB-DL")
         val candidates = listOf(s("Movie 2160p"), unlabeled, s("Movie UHD"))
-        assertEquals(
-            unlabeled,
+        assertNull(
+            "Batch D5: unlabeled never ranks as cap-passing by default",
             AutoPlayQuality.cappedPick(candidates[0], candidates, null, null, null, AutoPlayQuality.CAP_1080)
+        )
+        assertFalse(AutoPlayQuality.atOrUnderCap(unlabeled, AutoPlayQuality.CAP_1080))
+        assertTrue(
+            "with no ceiling the picker/auto-play rules are untouched",
+            AutoPlayQuality.atOrUnderCap(unlabeled, AutoPlayQuality.CAP_AUTO)
         )
     }
 
@@ -273,10 +278,25 @@ class AutoPlayQualityTest {
     fun `the picker explains a ceiling that blocked every source`() {
         val allUhd = listOf(s("Movie 2160p A"), s("Movie UHD B"))
         assertEquals(
-            "Every source for this title is above your 1080p auto-play ceiling, so " +
-                "none was started. Pick one below, or raise Maximum auto-play " +
+            "No source for this title fits your 1080p auto-play ceiling, so " +
+                "none was started. Sources above the limit, or with unknown size, " +
+                "are skipped. Pick one below, or raise Maximum auto-play " +
                 "quality in Settings.",
             AutoPlayQuality.ceilingNotice(allUhd, null, null, null, AutoPlayQuality.CAP_1080)
+        )
+        assertEquals(
+            "all-unlabeled candidates are blocked and disclosed, not silent",
+            "No source for this title fits your 1080p auto-play ceiling, so " +
+                "none was started. Sources above the limit, or with unknown size, " +
+                "are skipped. Pick one below, or raise Maximum auto-play " +
+                "quality in Settings.",
+            AutoPlayQuality.ceilingNotice(
+                listOf(s("Movie"), s("Movie backup")),
+                null,
+                null,
+                null,
+                AutoPlayQuality.CAP_1080
+            )
         )
         // Not when the viewer asked for Auto (nothing was blocked) ...
         assertNull(AutoPlayQuality.ceilingNotice(allUhd, null, null, null, AutoPlayQuality.CAP_AUTO))

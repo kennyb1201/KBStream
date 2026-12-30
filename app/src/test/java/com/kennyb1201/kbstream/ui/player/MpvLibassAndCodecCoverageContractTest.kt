@@ -75,13 +75,15 @@ class MpvLibassAndCodecCoverageContractTest {
 
     @Test
     fun `the hwdec fallback chain is unchanged, so widening only adds attempts`() {
+        val output = read(MPV_OUTPUT)
         assertTrue(
             "the chain is what decides the failure mode; `all` above it must not have changed it",
-            view.contains("const val HWDEC_HW = \"mediacodec,mediacodec-copy,no\"")
+            output.contains("const val HW = \"mediacodec,mediacodec-copy,no\"")
         )
         assertTrue(
-            "and applyOptions still installs that chain as the hwdec value",
-            view.contains("MpvBackend.setOptionString(\"hwdec\", HWDEC_HW)")
+            "and applyOptions still installs the resolved chain as the hwdec value",
+            view.contains("hwdecValue = MpvHwdecRules.resolve(hardwareDecodingEnabled, vo.vo)") &&
+                view.contains("MpvBackend.setOptionString(\"hwdec\", hwdecValue)")
         )
     }
 
@@ -135,5 +137,6 @@ class MpvLibassAndCodecCoverageContractTest {
 
     private companion object {
         const val MPV_VIEW = "com/kennyb1201/kbstream/ui/player/MpvPlayerView.kt"
+        const val MPV_OUTPUT = "com/kennyb1201/kbstream/ui/player/MpvVideoOutput.kt"
     }
 }

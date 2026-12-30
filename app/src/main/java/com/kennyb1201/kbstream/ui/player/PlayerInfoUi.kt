@@ -61,6 +61,7 @@ internal object PlayerInfoUi {
         "Device" to R.string.player_info_label_device,
         "File" to R.string.player_info_label_file,
         "Output" to R.string.player_info_label_output,
+        "Audio output" to R.string.player_info_label_output,
         "Pixel format" to R.string.player_info_label_pixel_format,
         "Matrix" to R.string.player_info_label_matrix,
         "Subtitle" to R.string.player_info_label_subtitle,

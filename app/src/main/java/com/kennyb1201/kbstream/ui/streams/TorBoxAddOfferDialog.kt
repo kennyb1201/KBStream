@@ -33,6 +33,7 @@ import com.kennyb1201.kbstream.ui.components.maskCredentialText
 import com.kennyb1201.kbstream.ui.components.KBDialogPanel as TvKBDialogPanel
 import com.kennyb1201.kbstream.ui.components.touch.KBButton as TouchKBButton
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel as TouchKBDialogPanel
+import com.kennyb1201.kbstream.ui.components.touch.TouchDialogHost
 import com.kennyb1201.kbstream.ui.theme.KBDangerHi
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -66,7 +67,7 @@ internal fun TorBoxAddOfferDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    Dialog(onDismissRequest = { if (!confirming) onDismiss() }) {
+    TorBoxAddDialogHost(onDismissRequest = { if (!confirming) onDismiss() }) {
         val body: @Composable () -> Unit = {
             Column {
                 Column(
@@ -155,6 +156,18 @@ internal fun TorBoxAddOfferDialog(
     }
 }
 
+@Composable
+private fun TorBoxAddDialogHost(
+    onDismissRequest: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    if (FormFactor.isTv) {
+        Dialog(onDismissRequest = onDismissRequest) { content() }
+    } else {
+        TouchDialogHost(onDismissRequest = onDismissRequest) { content() }
+    }
+}
+
 /**
  * E6: confirm a title-only / low-confidence cloud match with the matched
  * filename before playing. Exact identity matches skip this dialog. Copy reuses
@@ -166,7 +179,7 @@ internal fun TorBoxCloudConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    TorBoxAddDialogHost(onDismissRequest = onDismiss) {
         var expandedName by remember(fileName) { mutableStateOf(false) }
         val shownName = if (expandedName) fileName else maskCredentialText(fileName)
         val body: @Composable () -> Unit = {

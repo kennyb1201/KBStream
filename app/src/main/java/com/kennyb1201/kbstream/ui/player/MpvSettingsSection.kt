@@ -40,6 +40,7 @@ internal class MpvSettingsSection(
 
     private val aspectPills = mutableListOf<Pair<TextView, Int>>()
     private val speedPills = mutableListOf<Pair<TextView, Float>>()
+    private var speedLiveNote: TextView? = null
     private val decodePills = mutableListOf<Pair<TextView, Boolean>>()
     private val sizePills = mutableListOf<Pair<TextView, Int>>()
     private val backgroundPills = mutableListOf<Pair<TextView, Int>>()
@@ -49,20 +50,25 @@ internal class MpvSettingsSection(
     private val audioDelayPills = mutableListOf<Pair<TextView, Int>>()
     private val subtitleOffsetPills = mutableListOf<Pair<TextView, Int>>()
     private val positionPills = mutableListOf<Pair<TextView, Int>>()
+    private val audioOutputPills = mutableListOf<Pair<TextView, Int>>()
     private val downmixPills = mutableListOf<Pair<TextView, Int>>()
     private val volumePills = mutableListOf<Pair<TextView, Int>>()
     private val nightModePills = mutableListOf<Pair<TextView, Boolean>>()
+    private val dialoguePads = mutableListOf<TextView>()
     private var dialogueValue: TextView? = null
     private val bufferPills = mutableListOf<Pair<TextView, Int>>()
+    private var bufferNote: TextView? = null
     private var externalSubtitleLabel: TextView? = null
     private var audioDelayZeroPill: TextView? = null
     private var subtitleOffsetZeroPill: TextView? = null
 
     /** The same "Auto · English" pills the main player's panel shows. */
-    private val audioLanguageEntries = PlayerTrackBridge.playerLanguageOptions(
+    private val audioLanguageEntries = PlayerTrackBridge.localizedLanguageOptions(
+        activity,
         AppPreferences.getPreferredAudioLanguage(activity)
     )
-    private val subtitleLanguageEntries = PlayerTrackBridge.playerLanguageOptions(
+    private val subtitleLanguageEntries = PlayerTrackBridge.localizedLanguageOptions(
+        activity,
         AppPreferences.getPreferredSubtitleLanguage(activity)
     )
 
@@ -103,11 +109,17 @@ internal class MpvSettingsSection(
         ui.addPillGrid(
             column,
             4,
-            SPEED_OPTIONS.map { speed -> "${speed}x" to speed },
+            SPEED_OPTIONS.map { speed ->
+                PlaybackSpeedRules.optionLabel(activity, speed, activity.isLiveSession()) to speed
+            },
             speedPills
         ) { speed ->
             activity.chooseSpeed(speed)
             refresh()
+        }
+        if (activity.isLiveSession()) {
+            speedLiveNote = ui.label(PlaybackSpeedRules.liveNote(activity), topMarginDp = 4)
+                .also { column.addView(it) }
         }
 
         // Engine-specific, so it lives here rather than in the control bar: the
@@ -178,18 +190,7 @@ internal class MpvSettingsSection(
             activity.chooseBufferMode(mode)
             refresh()
         }
-        column.addView(
-            ui.label(
-                activity.getString(
-                    when (activity.bufferMode()) {
-                        1 -> R.string.player_buffer_note_live
-                        2 -> R.string.player_buffer_note_auto_mpv
-                        else -> R.string.player_buffer_note_best
-                    }
-                ),
-                topMarginDp = 4
-            )
-        )
+        bufferNote = ui.label(bufferNoteText(), topMarginDp = 4).also { column.addView(it) }
 
         // ── SUBTITLES ──────────────────────────────────────────────────
         column.addView(ui.header(activity.getString(R.string.player_info_subtitles), topMarginDp = 16))
@@ -294,6 +295,17 @@ internal class MpvSettingsSection(
             )
         )
 
+        column.addView(ui.label(activity.getString(R.string.settings_audio_output), topMarginDp = 8))
+        ui.addPillGrid(
+            column,
+            4,
+            PlayerAudioTuning.audioOutputOptions(activity),
+            audioOutputPills
+        ) { mode ->
+            activity.chooseAudioOutput(mode)
+            refresh()
+        }
+
         column.addView(ui.label(activity.getString(R.string.settings_downmix), topMarginDp = 8))
         ui.addPillGrid(
             column,
@@ -320,7 +332,8 @@ internal class MpvSettingsSection(
             column,
             4,
             onMinus = { stepDialogue(-1) },
-            onPlus = { stepDialogue(1) }
+            onPlus = { stepDialogue(1) },
+            pads = dialoguePads
         )
         column.addView(
             ui.label(
@@ -377,7 +390,13 @@ internal class MpvSettingsSection(
         column.addView(ui.label(activity.getString(R.string.player_audio_delay), topMarginDp = 6))
         // Nudge pills rather than a slider: one remote press per step, and it
         // matches the pill rows the panel already uses.
-        val audioSteps = listOf("-5s" to -5_000, "-0.5s" to -500, "0" to 0, "+0.5s" to 500, "+5s" to 5_000)
+        val audioSteps = listOf(
+            activity.getString(R.string.player_offset_minus_5s) to -5_000,
+            activity.getString(R.string.player_offset_minus_500ms) to -500,
+            activity.getString(R.string.player_offset_zero_plain) to 0,
+            activity.getString(R.string.player_offset_plus_500ms) to 500,
+            activity.getString(R.string.player_offset_plus_5s) to 5_000
+        )
         ui.addPillRow(column, 4, audioSteps, audioDelayPills) { step ->
             val current = activity.audioDelayMs()
             activity.chooseAudioDelay(if (step == 0) 0 else current + step)
@@ -441,6 +460,17 @@ internal class MpvSettingsSection(
         refresh()
     }
 
+    private fun bufferNoteText(): String {
+        val note = activity.getString(
+            when (activity.bufferMode()) {
+                1 -> R.string.player_buffer_note_live
+                2 -> R.string.player_buffer_note_auto_mpv
+                else -> R.string.player_buffer_note_best
+            }
+        )
+        return "$note · ${activity.getString(R.string.player_buffer_deferral_note)}"
+    }
+
     /** Re-renders every pill and label from the player's current state. */
     fun refresh() {
         if (refreshing) return
@@ -450,7 +480,11 @@ internal class MpvSettingsSection(
             memory?.text = activity.languageMemoryNote()
 
             aspectPills.forEach { (view, index) -> ui.stylePill(view, activity.aspectModeIndex() == index) }
-            speedPills.forEach { (view, speed) -> ui.stylePill(view, activity.playbackSpeed() == speed) }
+            speedPills.forEach { (view, speed) ->
+                ui.stylePill(view, activity.playbackSpeed() == speed)
+                view.contentDescription = view.text
+            }
+            speedLiveNote?.visibility = if (activity.isLiveSession()) View.VISIBLE else View.GONE
             decodePills.forEach { (view, hardware) ->
                 ui.stylePill(view, activity.hardwareDecoding() == hardware)
             }
@@ -506,6 +540,10 @@ internal class MpvSettingsSection(
             // The tuning pills mark the OVERRIDE, not the resolved value: -1 is
             // the "Global" pill, which is why the row reads the same here as it
             // does in the main player's panel.
+            audioOutputPills.forEach { (view, mode) ->
+                ui.stylePill(view, activity.audioOutput() == mode)
+                view.contentDescription = view.text
+            }
             downmixPills.forEach { (view, value) ->
                 ui.stylePill(view, activity.audioDownmixOverride() == value)
             }
@@ -516,9 +554,19 @@ internal class MpvSettingsSection(
             volumePills.forEach { (view, value) ->
                 ui.stylePill(view, activity.volumeBoostOverride() == value)
             }
+            // Batch B2: explicit Passthrough with Night off paints the ordinary
+            // tuning knobs bypassed; pressing one explains instead of pretending.
+            val bypassedAlpha = if (activity.audioTuningBypassed()) 0.35f else 1f
+            (downmixPills.map { it.first } +
+                volumePills.map { it.first } +
+                dialoguePads +
+                listOfNotNull(dialogueValue)).forEach { view ->
+                view.alpha = bypassedAlpha
+            }
             bufferPills.forEach { (view, mode) ->
                 ui.stylePill(view, activity.bufferMode() == mode)
             }
+            bufferNote?.text = bufferNoteText()
             externalSubtitleLabel?.text = when {
                 externalSubtitleActive -> activity.getString(
                     R.string.player_sub_loaded,

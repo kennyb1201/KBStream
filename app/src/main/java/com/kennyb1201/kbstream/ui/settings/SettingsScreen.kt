@@ -809,7 +809,8 @@ fun SettingsScreen(
     var audioNightMode by remember(syncedRevision) {
         LazySeed { AppPreferences.getAudioNightMode(context) }
     }
-    // Decode vs passthrough (device-level, like the audio decoder above).
+    // Decode vs passthrough: per-profile on device until Batch F's device
+    // store (excluded from sync, Batch C3), like the audio decoder above.
     var audioOutput by remember(profileRowKey) {
         LazySeed { AppPreferences.getAudioOutput(context) }
     }
@@ -3725,10 +3726,10 @@ fun SettingsScreen(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
-                        AppPreferences.PLAYER_ENGINE_EXO to "ExoPlayer",
-                        AppPreferences.PLAYER_ENGINE_EXO_ONLY to "ExoPlayer only",
-                        AppPreferences.PLAYER_ENGINE_MPV to "MPV",
-                        AppPreferences.PLAYER_ENGINE_EXTERNAL to "External player"
+                        AppPreferences.PLAYER_ENGINE_EXO to stringResource(R.string.settings_engine_exoplayer),
+                        AppPreferences.PLAYER_ENGINE_EXO_ONLY to stringResource(R.string.settings_engine_exoplayer_only),
+                        AppPreferences.PLAYER_ENGINE_MPV to stringResource(R.string.settings_engine_mpv),
+                        AppPreferences.PLAYER_ENGINE_EXTERNAL to stringResource(R.string.settings_engine_external)
                     )
                         .filterNot { (value, _) ->
                             kidsProfile && value == AppPreferences.PLAYER_ENGINE_EXTERNAL
@@ -3791,13 +3792,17 @@ fun SettingsScreen(
                     )
                 }
 
-                if (!PlayerEngine.isMpvAvailable()) {
+                if (!PlayerEngine.isMpvAvailable(context)) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = stringResource(
-                            R.string.settings_device_android_mpv_engine,
-                            Build.VERSION.RELEASE
-                        ),
+                        text = if (Build.VERSION.SDK_INT < PlayerEngine.MIN_SDK) {
+                            stringResource(
+                                R.string.settings_device_android_mpv_engine,
+                                Build.VERSION.RELEASE
+                            )
+                        } else {
+                            stringResource(R.string.settings_mpv_engine_unavailable)
+                        },
                         color = KBDanger,
                         style = MaterialTheme.typography.labelSmall
                     )
@@ -3805,7 +3810,7 @@ fun SettingsScreen(
 
                 // Only meaningful where libmpv exists: on an older box the
                 // warning above already says why MPV is not an option.
-                if (PlayerEngine.isMpvAvailable()) {
+                if (PlayerEngine.isMpvAvailable(context)) {
                     Spacer(modifier = Modifier.height(8.dp))
                     ToggleRow(
                         label = stringResource(R.string.settings_play_anime_in_mpv),
@@ -3845,7 +3850,11 @@ fun SettingsScreen(
                         text = stringResource(R.string.settings_mpv_video_output),
                         color = KBTextHi,
                         style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(bottom = 4.dp)
+                        modifier = Modifier
+                            .searchAnchor(
+                                SettingsSearchIndex.entryForLabel("MPV video output")
+                            )
+                            .padding(bottom = 4.dp)
                     )
                     Text(
                         text = stringResource(R.string.settings_which_video_output_mpv_opens_with_auto),
@@ -3855,14 +3864,16 @@ fun SettingsScreen(
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(
-                            AppPreferences.MPV_VO_AUTO to "Auto",
-                            AppPreferences.MPV_VO_GPU to "GPU",
-                            AppPreferences.MPV_VO_MEDIACODEC_EMBED to "MediaCodec",
-                            AppPreferences.MPV_VO_GPU_VULKAN to "Vulkan"
+                            AppPreferences.MPV_VO_AUTO to stringResource(R.string.settings_mpv_vo_auto),
+                            AppPreferences.MPV_VO_GPU to stringResource(R.string.settings_mpv_vo_gpu),
+                            AppPreferences.MPV_VO_MEDIACODEC_EMBED to stringResource(R.string.settings_mpv_vo_mediacodec),
+                            AppPreferences.MPV_VO_GPU_VULKAN to stringResource(R.string.settings_mpv_vo_vulkan)
                         ).forEach { (value, label) ->
                             SettingsPillCard(onClick = {
-                                mpvVoMode = value
-                                AppPreferences.setMpvVoMode(context, value)
+                                settingsKidsGate.gate("playback.mpv-video-output") {
+                                    mpvVoMode = value
+                                    AppPreferences.setMpvVoMode(context, value)
+                                }
                             }) {
                                 PillChip(label, mpvVoMode == value)
                             }
@@ -4037,7 +4048,9 @@ fun SettingsScreen(
                     text = stringResource(R.string.settings_dolby_vision),
                     color = KBTextHi,
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(bottom = 4.dp)
+                    modifier = Modifier
+                        .searchAnchor(SettingsSearchIndex.entryForLabel("Dolby Vision"))
+                        .padding(bottom = 4.dp)
                 )
                 Text(
                     text = stringResource(R.string.settings_handling_for_dolby_vision_files_on_tvs),
@@ -4047,13 +4060,15 @@ fun SettingsScreen(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
-                        AppPreferences.DV_COMPAT_AUTO to "Auto",
-                        AppPreferences.DV_COMPAT_OFF to "None",
-                        AppPreferences.DV_COMPAT_ALL to "Strip All"
+                        AppPreferences.DV_COMPAT_AUTO to stringResource(R.string.settings_dv_mode_auto),
+                        AppPreferences.DV_COMPAT_OFF to stringResource(R.string.settings_dv_mode_none),
+                        AppPreferences.DV_COMPAT_ALL to stringResource(R.string.settings_dv_mode_strip_all)
                     ).forEach { (value, label) ->
                         SettingsPillCard(onClick = {
-                            dvCompatMode = value
-                            AppPreferences.setDvCompatMode(context, value)
+                            settingsKidsGate.gate("playback.dv-compat") {
+                                dvCompatMode = value
+                                AppPreferences.setDvCompatMode(context, value)
+                            }
                         }) {
                             PillChip(label, dvCompatMode == value)
                         }
@@ -4358,7 +4373,11 @@ fun SettingsScreen(
                     text = stringResource(R.string.settings_max_auto_play_quality),
                     color = KBTextHi,
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(bottom = 4.dp)
+                    modifier = Modifier
+                        .searchAnchor(
+                            SettingsSearchIndex.entryFor("playback.max-auto-play-quality")
+                        )
+                        .padding(bottom = 4.dp)
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     // The stored value is the cap constant itself, not the
@@ -4367,10 +4386,10 @@ fun SettingsScreen(
                     // when the viewer pressed "1080p". The phone picker passes
                     // the constant the same way.
                     listOf(
-                        "Auto" to AutoPlayQuality.CAP_AUTO,
-                        "4K" to AutoPlayQuality.CAP_2160,
-                        "1080p" to AutoPlayQuality.CAP_1080,
-                        "720p" to AutoPlayQuality.CAP_720
+                        stringResource(R.string.settings_quality_cap_auto) to AutoPlayQuality.CAP_AUTO,
+                        stringResource(R.string.settings_quality_cap_4k) to AutoPlayQuality.CAP_2160,
+                        stringResource(R.string.settings_quality_cap_1080p) to AutoPlayQuality.CAP_1080,
+                        stringResource(R.string.settings_quality_cap_720p) to AutoPlayQuality.CAP_720
                     ).forEach { (label, cap) ->
                         SettingsPillCard(onClick = {
                             maxAutoPlayQuality = cap
@@ -4392,6 +4411,12 @@ fun SettingsScreen(
                         else ->
                             stringResource(R.string.settings_auto_play_takes_whatever_the_ranker_puts_first)
                     },
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.labelSmall
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = stringResource(R.string.settings_rendition_cap_note),
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall
                 )
@@ -5545,8 +5570,10 @@ fun SettingsScreen(
                         stringResource(R.string.settings_audio_decoder_prefer_app)
                     ).forEachIndexed { index, label ->
                         SettingsPillCard(onClick = {
-                            audioDecoder = index
-                            AppPreferences.setAudioDecoder(context, index)
+                            settingsKidsGate.gate("video.audio-decoder") {
+                                audioDecoder = index
+                                AppPreferences.setAudioDecoder(context, index)
+                            }
                         }) {
                             PillChip(label, audioDecoder == index)
                         }
@@ -5579,7 +5606,7 @@ fun SettingsScreen(
                         else ->
                             stringResource(R.string.settings_audio_output_auto_desc)
                     },
-                    options = PlayerAudioTuning.AUDIO_OUTPUT_OPTIONS,
+                    options = PlayerAudioTuning.audioOutputOptions(context),
                     selected = audioOutput,
                     onSelect = {
                         audioOutput = it
@@ -5599,7 +5626,7 @@ fun SettingsScreen(
                         else ->
                             stringResource(R.string.settings_audio_downmix_auto_desc)
                     },
-                    options = PlayerAudioTuning.DOWNMIX_OPTIONS,
+                    options = PlayerAudioTuning.downmixOptions(context),
                     selected = audioDownmix,
                     onSelect = {
                         audioDownmix = it
@@ -5644,7 +5671,7 @@ fun SettingsScreen(
                 AudioTuningRow(
                     label = stringResource(R.string.settings_volume_boost),
                     description = stringResource(R.string.settings_raise_the_volume_of_quiet_mixes_without),
-                    options = PlayerAudioTuning.VOLUME_OPTIONS,
+                    options = PlayerAudioTuning.volumeOptions(context),
                     selected = audioVolumeBoostDb,
                     onSelect = {
                         audioVolumeBoostDb = it
@@ -5684,8 +5711,10 @@ fun SettingsScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Auto", "Balanced (4K-ready)", "Low Latency").forEachIndexed { index, label ->
                         SettingsPillCard(onClick = {
-                            bufferMode = bufferIndexToPref[index]
-                            AppPreferences.setDefaultBufferMode(context, bufferMode)
+                            settingsKidsGate.gate("video.network-buffer") {
+                                bufferMode = bufferIndexToPref[index]
+                                AppPreferences.setDefaultBufferMode(context, bufferMode)
+                            }
                         }) {
                             PillChip(label, selectedBufferIndex == index)
                         }
@@ -5706,8 +5735,10 @@ fun SettingsScreen(
 
                 KBCard(
                     onClick = {
-                        enableTunneling = !enableTunneling
-                        AppPreferences.setEnableTunneling(context, enableTunneling)
+                        settingsKidsGate.gate("video.tunneling") {
+                            enableTunneling = !enableTunneling
+                            AppPreferences.setEnableTunneling(context, enableTunneling)
+                        }
                     },
                     shape = KBShapeRow,
                     modifier = Modifier.fillMaxWidth()
@@ -5762,8 +5793,10 @@ fun SettingsScreen(
                 if (!isFireTv) {
                     KBCard(
                         onClick = {
-                            enablePip = !enablePip
-                            AppPreferences.setEnablePip(context, enablePip)
+                            settingsKidsGate.gate("video.pip") {
+                                enablePip = !enablePip
+                                AppPreferences.setEnablePip(context, enablePip)
+                            }
                         },
                         shape = KBShapeRow,
                         modifier = Modifier.fillMaxWidth()
@@ -5816,10 +5849,18 @@ fun SettingsScreen(
                         .padding(bottom = 4.dp)
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Fit", "Zoom", "Fill", "16:9", "4:3").forEachIndexed { index, label ->
+                    listOf(
+                        stringResource(R.string.settings_aspect_fit),
+                        stringResource(R.string.settings_aspect_zoom),
+                        stringResource(R.string.settings_aspect_fill),
+                        stringResource(R.string.settings_aspect_16_9),
+                        stringResource(R.string.settings_aspect_4_3)
+                    ).forEachIndexed { index, label ->
                         SettingsPillCard(onClick = {
-                            aspectRatio = index
-                            AppPreferences.setDefaultAspectRatio(context, index)
+                            settingsKidsGate.gate("video.aspect-ratio") {
+                                aspectRatio = index
+                                AppPreferences.setDefaultAspectRatio(context, index)
+                            }
                         }) {
                             PillChip(label, aspectRatio == index)
                         }
@@ -8424,6 +8465,8 @@ private fun AudioTuningRow(
     selected: Int,
     onSelect: (Int) -> Unit
 ) {
+    val kidsGate = LocalSettingsKidsGate.current
+    val searchKey = SettingsSearchIndex.entryForLabel(label)?.key
     Text(
         text = label,
         color = KBTextHi,
@@ -8438,7 +8481,15 @@ private fun AudioTuningRow(
     options.chunked(4).forEach { row ->
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             row.forEach { (name, value) ->
-                SettingsPillCard(onClick = { onSelect(value) }) {
+                SettingsPillCard(onClick = {
+                    // Batch C2: Audio Output / Downmix / Volume are global audio
+                    // writes on a kids profile, so they take the B1 parent PIN.
+                    if (kidsGate != null) {
+                        kidsGate.gate(searchKey) { onSelect(value) }
+                    } else {
+                        onSelect(value)
+                    }
+                }) {
                     PillChip(name, selected == value)
                 }
             }
@@ -9100,8 +9151,9 @@ private fun LanguageChipGrid(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         PlayerTrackBridge.LANGUAGE_OPTIONS.forEach { (label, code) ->
+            val shown = if (code.isBlank()) stringResource(R.string.player_language_auto) else label
             SettingsPillCard(onClick = { onSelect(code) }) {
-                PillChip(label, PlayerTrackBridge.languagePillSelected(selected, code))
+                PillChip(shown, PlayerTrackBridge.languagePillSelected(selected, code))
             }
         }
     }

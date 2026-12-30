@@ -287,6 +287,19 @@ class DolbyVisionCompatTest {
     }
 
     @Test
+    fun `an audio-track decoder failure is never the DV refusal`() {
+        assertFalse(
+            dvPassthroughDecoderRefused(
+                isDecoderFailure = true,
+                dvPassthroughActive = true,
+                declaredDvCodec = "dvhe.08.06",
+                alreadyStripped = false,
+                isVideoTrack = false
+            )
+        )
+    }
+
+    @Test
     fun `a non-decoder failure is never the DV refusal`() {
         assertFalse(
             dvPassthroughDecoderRefused(

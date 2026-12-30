@@ -13,6 +13,7 @@ import android.os.Build
 import android.util.Log
 import android.util.Rational
 import androidx.core.content.ContextCompat
+import com.kennyb1201.kbstream.data.player.AspectRatioRules
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 
 /**
@@ -65,7 +66,11 @@ internal fun enterPipMode(
     /** Transport actions shown on the PiP window. */
     actions: List<RemoteAction> = emptyList(),
     /** The playing title shown on the PiP window. */
-    title: String? = null
+    title: String? = null,
+    /** Current aspect mode index (Batch A); PiP honors forced ratios. */
+    aspectIndex: Int = AspectRatioRules.MODE_FOLLOW_GLOBAL,
+    /** Device-store default aspect, used when [aspectIndex] follows global. */
+    defaultAspectIndex: Int = AspectRatioRules.MODE_FIT
 ): Boolean {
     if (activity.isFinishing || activity.isDestroyed) return false
     if (!playing) return false
@@ -77,7 +82,14 @@ internal fun enterPipMode(
     if (!AppPreferences.getEnablePip(activity)) return false
     return runCatching {
         val builder = PictureInPictureParams.Builder()
-            .setAspectRatio(pipAspectRatio(videoWidth, videoHeight))
+            .setAspectRatio(
+                pipAspectRatio(
+                    videoWidth,
+                    videoHeight,
+                    aspectIndex,
+                    defaultAspectIndex
+                )
+            )
         if (actions.isNotEmpty()) builder.setActions(actions)
         if (!title.isNullOrBlank() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             builder.setTitle(title)
@@ -218,7 +230,24 @@ private const val PIP_MIN_RATIO = 1.0 / PIP_MAX_RATIO
  * anyway. Zeros - an engine with no reported size, or audio-only - keep 16:9,
  * exactly the behavior every call had before.
  */
-internal fun pipAspectRatio(videoWidth: Int, videoHeight: Int): Rational {
+internal fun pipAspectRatio(
+    videoWidth: Int,
+    videoHeight: Int,
+    aspectIndex: Int = AspectRatioRules.MODE_FOLLOW_GLOBAL,
+    defaultAspectIndex: Int = AspectRatioRules.MODE_FIT
+): Rational {
+    val resolved = if (aspectIndex == AspectRatioRules.MODE_FOLLOW_GLOBAL) {
+        defaultAspectIndex
+    } else {
+        aspectIndex
+    }
+    val forced = AspectRatioRules.forcedAspect(resolved)
+    if (forced != null) {
+        return when (resolved) {
+            AspectRatioRules.MODE_FORCE_16_9 -> Rational(16, 9)
+            else -> Rational(4, 3)
+        }
+    }
     if (videoWidth <= 0 || videoHeight <= 0) return Rational(16, 9)
     val ratio = videoWidth.toDouble() / videoHeight.toDouble()
     return when {

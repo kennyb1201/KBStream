@@ -26,6 +26,7 @@ import com.kennyb1201.kbstream.ui.components.KBButton as TvKBButton
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel as TouchKBDialogPanel
 import com.kennyb1201.kbstream.ui.components.touch.KBButton as TouchKBButton
 import com.kennyb1201.kbstream.ui.components.touch.KBTextField as TouchKBTextField
+import com.kennyb1201.kbstream.ui.components.touch.TouchDialogHost
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -320,10 +321,12 @@ private fun BackupDialogPlate(
 ) {
     // A6: an open backup dialog holds the screensaver gate.
     SettingsModalHold()
-    Dialog(onDismissRequest = onDismiss) {
-        if (phone) {
+    if (phone) {
+        TouchDialogHost(onDismissRequest = onDismiss) {
             TouchKBDialogPanel(title = title, content = content)
-        } else {
+        }
+    } else {
+        Dialog(onDismissRequest = onDismiss) {
             KBDialogPanel(title = title, width = width, content = content)
         }
     }

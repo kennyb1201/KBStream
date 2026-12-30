@@ -74,7 +74,7 @@ class DvCompatCopyMobileContractTest {
             row.contains(
                 "options = listOf( AppPreferences.DV_COMPAT_AUTO, " +
                     "AppPreferences.DV_COMPAT_OFF, AppPreferences.DV_COMPAT_ALL )" +
-                    ".map { mode -> dvCompatChipLabel(mode) to mode }"
+                    ".map { mode -> dvCompatChipLabel(mode, context) to mode }"
             )
         )
     }
@@ -84,20 +84,29 @@ class DvCompatCopyMobileContractTest {
     @Test
     fun `each mode explains itself with the tv page's wording`() {
         assertEquals(
-            "Chooses by your display: Dolby Vision passthrough on DV displays " +
+            "Chooses by your display: ExoPlayer only. Dolby Vision passthrough on DV displays " +
                 "(P7 → 8.1 for compatibility); HDR10 with HDR10+ removed on non-DV " +
-                "displays. P5 follows its toggle below",
+                "displays. P5 follows its toggle below. MPV does not use these settings; " +
+                "it renders Dolby Vision and HDR10+ through libplacebo",
             dvCompatDescription(AppPreferences.DV_COMPAT_AUTO)
         )
         assertEquals(
-            "Play files exactly as provided (device must handle DV)",
+            "ExoPlayer only: play files exactly as provided (device must handle DV). " +
+                "MPV renders Dolby Vision through libplacebo",
             dvCompatDescription(AppPreferences.DV_COMPAT_OFF)
         )
         assertEquals(
-            "Strips every DV profile (P4/P5/P7/P8) → HDR10/HEVC for non-DV " +
-                "displays. P5 colors are corrected on the GPU automatically",
+            "ExoPlayer only: strips every DV profile (P4/P5/P7/P8) → HDR10/HEVC for non-DV " +
+                "displays. P5 colors are corrected on the GPU automatically. " +
+                "MPV does not honor Strip All; it renders Dolby Vision through libplacebo",
             dvCompatDescription(AppPreferences.DV_COMPAT_ALL)
         )
+        listOf(AppPreferences.DV_COMPAT_AUTO, AppPreferences.DV_COMPAT_OFF, AppPreferences.DV_COMPAT_ALL)
+            .forEach { mode ->
+                val copy = dvCompatDescription(mode)
+                assertTrue("DV copy must fence $mode to ExoPlayer", copy.contains("ExoPlayer only"))
+                assertTrue("DV copy must name libplacebo for $mode", copy.contains("libplacebo"))
+            }
     }
 
     @Test
@@ -226,11 +235,10 @@ class DvCompatCopyMobileContractTest {
         val tv = tvSettings()
         assertTrue(
             "the TV page is the reference and keeps its own nouns",
-            tv.contains("AppPreferences.DV_COMPAT_AUTO to \"Auto\"") &&
-                tv.contains("AppPreferences.DV_COMPAT_OFF to \"None\"") &&
-                tv.contains("AppPreferences.DV_COMPAT_ALL to \"Strip All\"") &&
-                (tv.contains("Dolby Vision passthrough on DV TVs") ||
-                    tv.contains("R.string.settings_chooses_by_your_display_dolby_vision_passthrough"))
+            tv.contains("AppPreferences.DV_COMPAT_AUTO to stringResource(R.string.settings_dv_mode_auto)") &&
+                tv.contains("AppPreferences.DV_COMPAT_OFF to stringResource(R.string.settings_dv_mode_none)") &&
+                tv.contains("AppPreferences.DV_COMPAT_ALL to stringResource(R.string.settings_dv_mode_strip_all)") &&
+                tv.contains("R.string.settings_chooses_by_your_display_dolby_vision_passthrough")
         )
     }
 }

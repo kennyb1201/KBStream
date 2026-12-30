@@ -11,6 +11,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.player.AudioLanguageGuard
 import com.kennyb1201.kbstream.data.player.HearingPreferenceRules
 import com.kennyb1201.kbstream.data.player.LanguageMatch
@@ -75,6 +76,20 @@ internal object PlayerTrackBridge {
      * inheritance in the pill so Auto is not mistaken for ignoring the global
      * English (or other language) preference.
      */
+    /** UI-facing language list: the Auto entry is localized, codes stay stable. */
+    fun localizedLanguageOptions(
+        context: Context,
+        globalLanguage: String = ""
+    ): List<Pair<String, String>> =
+        playerLanguageOptions(globalLanguage).map { (label, code) ->
+            val shown = if (code.isBlank() && label.startsWith("Auto")) {
+                context.getString(R.string.player_language_auto) + label.removePrefix("Auto")
+            } else {
+                label
+            }
+            shown to code
+        }
+
     fun playerLanguageOptions(globalLanguage: String): List<Pair<String, String>> {
         if (globalLanguage.isBlank()) return LANGUAGE_OPTIONS
         val globalName = languageName(globalLanguage)
@@ -99,6 +114,53 @@ internal object PlayerTrackBridge {
             globalAudioLanguage = globalAudioLanguage,
             globalSubtitleLanguage = globalSubtitleLanguage
         )
+
+    /** Localized form of [inheritedLanguageSummary] for the player panel. */
+    fun inheritedLanguageSummary(context: Context): String =
+        languageSummary(
+            context = context,
+            audioLanguage = audioLanguage,
+            subtitleLanguage = subtitleLanguage,
+            globalAudioLanguage = globalAudioLanguage,
+            globalSubtitleLanguage = globalSubtitleLanguage
+        )
+
+    /** Localized panel wording; the pure [languageSummary] stays for callers/tests. */
+    fun languageSummary(
+        context: Context,
+        audioLanguage: String,
+        subtitleLanguage: String,
+        globalAudioLanguage: String,
+        globalSubtitleLanguage: String
+    ): String {
+        val inherited = buildList {
+            if (audioLanguage.isBlank()) {
+                add(
+                    context.getString(
+                        R.string.player_language_memory_audio,
+                        languageName(globalAudioLanguage)
+                    )
+                )
+            }
+            if (subtitleLanguage.isBlank()) {
+                add(
+                    context.getString(
+                        R.string.player_language_memory_subtitles,
+                        languageName(globalSubtitleLanguage)
+                    )
+                )
+            }
+        }
+        return when {
+            inherited.isEmpty() -> context.getString(R.string.player_language_memory_remembered)
+            globalAudioLanguage.isBlank() && globalSubtitleLanguage.isBlank() ->
+                context.getString(R.string.player_language_memory_auto_default)
+            else -> context.getString(
+                R.string.player_language_memory_follows,
+                inherited.joinToString(" · ")
+            )
+        }
+    }
 
     /**
      * The same wording, for a caller that holds these values itself: the MPV

@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
@@ -301,6 +302,11 @@ class BingeCatRepository private constructor(private val context: Context?) {
 
         /** How long to wait before re-attempting the save of a minted pair. */
         private const val MINTED_PAIR_RETRY_MS = 150L
+
+        /** Bounded recovery after a refused refresh: pull + re-read window. */
+        internal const val BINGECAT_REFRESH_RECOVERY_PULL_TIMEOUT_MS = 2_500L
+        internal const val BINGECAT_REFRESH_RECOVERY_WAIT_MS = 600L
+        internal const val BINGECAT_REFRESH_RECOVERY_ATTEMPTS = 5
 
         @Volatile
         private var instance: BingeCatRepository? = null
@@ -1213,8 +1219,8 @@ class BingeCatRepository private constructor(private val context: Context?) {
      * without waiting for a full sync, and disconnect needs it because the
      * tombstone has no token to trigger the ordinary gate.
      */
-    private fun publishAuthToSync() {
-        val appContext = context ?: return
+    private fun publishAuthToSync(): String {
+        val appContext = context ?: return com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.GATED
         // F1 (2026-11-27): a pair this device cannot vouch for is never
         // published. The row is account-wide and last-write-wins, so writing a
         // REFUSED pair here overwrote the winner's live one with a fresh
@@ -1224,20 +1230,46 @@ class BingeCatRepository private constructor(private val context: Context?) {
         // the first device to use BingeCat will refresh and publish a live one.
         // The tombstone path is untouched: it has no token and its marker is the
         // whole message ([BingeCatAuthRules.shouldPublish]).
-        if (!PrefsPayloadBuilder.hasBingeCatAuthToPublish(appContext)) return
-        runCatching {
+        if (!PrefsPayloadBuilder.hasBingeCatAuthToPublish(appContext)) return declinedBingeCatPublish(appContext)
+        return runCatching {
             SupabaseSync.enqueuePrefs(
                 appContext,
                 PrefsPayloadBuilder.KEY_BINGECAT_AUTH,
                 PrefsPayloadBuilder.buildBingeCatAuth(appContext)
             )
-        }.onFailure { error ->
+            com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace
+                .clearPublishDeclined(
+                    appContext,
+                    com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.BINGECAT
+                )
+            com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.PUBLISHED
+        }.getOrElse { error ->
             // F4: a lost publish used to be swallowed with no trace at all,
             // which widened the window for a stale pair to win the row and left
             // the next paste unable to see that it had happened.
             BingeCatTrace.recordError("publish-failed")
             Log.w(TAG, "bingecat session not published: ${error.javaClass.simpleName}")
+            com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.PUBLISH_FAILED
         }
+    }
+
+    /** Records why the publish gate refused this session and names the gated outcome. */
+    private fun declinedBingeCatPublish(appContext: Context): String {
+        val session = store.read()
+        val reason = when {
+            store.needsReconnect() -> "refused"
+            session == null && !store.isSignedOut() -> "empty"
+            session != null &&
+                session.expiresAtEpochMillis in 1L..System.currentTimeMillis() -> "expired"
+            else -> "gate"
+        }
+        com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.recordPublishDeclined(
+            context = appContext,
+            tracker = com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.BINGECAT,
+            generation = session?.generation ?: 0L,
+            reason = reason
+        )
+        return com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.GATED
     }
 
     /**
@@ -4199,7 +4231,9 @@ class BingeCatRepository private constructor(private val context: Context?) {
                 recordRefreshOutcome(
                     generation = latest.generation,
                     adopted = false,
-                    outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.TRANSIENT
+                    outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.TRANSIENT,
+                    publish = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.GATED,
+                    publishGeneration = latest.generation
                 )
                 return@withLock null
             }
@@ -4222,7 +4256,9 @@ class BingeCatRepository private constructor(private val context: Context?) {
                     recordRefreshOutcome(
                         generation = latest.generation,
                         adopted = false,
-                        outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.TRANSIENT
+                        outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.TRANSIENT,
+                        publish = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.GATED,
+                        publishGeneration = latest.generation
                     )
                     return@withLock null
                 }
@@ -4243,11 +4279,8 @@ class BingeCatRepository private constructor(private val context: Context?) {
                     // grant really is gone, so it is flagged for the connect flow
                     // rather than retried on every read.
                     AdoptRetry.Refused -> {
-                        recordRefreshOutcome(
-                            generation = latest.generation,
-                            adopted = false,
-                            outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.REFUSED
-                        )
+                        // The recovery helper records the waited-refused line,
+                        // including the gated publish outcome and generation.
                         refuseSession()
                     }
                 }
@@ -4262,7 +4295,9 @@ class BingeCatRepository private constructor(private val context: Context?) {
                     nowMs = System.currentTimeMillis()
                 ),
                 scope = granted.scope ?: latest.scope,
-                generation = latest.generation + 1L
+                // A3 (spec 2026-12-29): account-aware, so a local copy ahead
+                // of the account row cannot mint a colliding generation.
+                generation = store.nextGeneration()
             )
             // Persisted BEFORE the token is returned: a refresh that rotated
             // the pair and never saved it leaves the next call holding a
@@ -4275,17 +4310,27 @@ class BingeCatRepository private constructor(private val context: Context?) {
             // works. It is kept in memory and retried on the next call, and the
             // access token is used right now.
             val saved = saveMintedPair(token)
-            recordRefreshOutcome(
-                generation = token.generation,
-                adopted = false,
-                outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.REFRESHED
-            )
             // A refresh ROTATES the pair (and may invalidate the old refresh
             // token), so the account copy is now stale: push the new one or a
             // sibling is signed out as soon as its own copy expires. Only when
             // it was actually stored - the blob is built FROM the store, so a
             // failed save has nothing truthful to publish.
-            if (saved) publishAuthToSync()
+            val publish = if (saved) {
+                publishAuthToSync()
+            } else {
+                com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.PUBLISH_FAILED
+            }
+            recordRefreshOutcome(
+                generation = token.generation,
+                adopted = false,
+                outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.REFRESHED,
+                generationBefore = latest.generation,
+                publish = publish,
+                publishGeneration = token.generation
+            )
+            if (retryRefused) {
+                com.kennyb1201.kbstream.data.library.PinnedRailFeed.bump()
+            }
             token.accessToken
         }
     }
@@ -4363,6 +4408,7 @@ class BingeCatRepository private constructor(private val context: Context?) {
         // refused token, and writes the pair to this profile AND the account.
         if (runCatching { store.save(pair) }.isFailure) return null
         refusedRetryAtMs.set(0L)
+        com.kennyb1201.kbstream.data.library.PinnedRailFeed.bump()
         return pair
     }
 
@@ -4402,24 +4448,14 @@ class BingeCatRepository private constructor(private val context: Context?) {
      * answers, because only the first ends the session (see [AdoptRetry]).
      */
     private suspend fun retryWithAdoptedAccountPair(refused: BingeCatToken): AdoptRetry {
-        val account = BingeCatRefreshRecovery.adoptable(
-            signedOut = store.isSignedOut(),
-            // The pair that was ACTUALLY sent, not a fresh read: `store.read()`
-            // answers account-first, so reading again would compare the account
-            // copy with itself and never see the sibling's rotation.
-            held = refused,
-            // Re-read at the moment of the refusal: the sibling's publish can
-            // have landed during the call that just failed.
-            account = store.readAccount(),
-            refusedAccessToken = store.refusedAccessToken()
-        ) ?: return AdoptRetry.Refused
+        val account = awaitAdoptableAccountPair(refused) ?: return refuseRecovery(refused)
         val adoptedRefresh = account.refreshToken?.takeIf { it.isNotBlank() }
-            ?: return AdoptRetry.Refused
+            ?: return refuseRecovery(refused)
         // The pair that was just refused is not an answer.
-        if (adoptedRefresh == refused.refreshToken) return AdoptRetry.Refused
+        if (adoptedRefresh == refused.refreshToken) return refuseRecovery(refused)
         // Adopted before the retry, so the marker is retired and a failure here
         // is recorded against the pair that actually failed.
-        if (runCatching { store.save(account) }.isFailure) return AdoptRetry.Refused
+        if (runCatching { store.save(account) }.isFailure) return refuseRecovery(refused)
         val response = runCatchingCancellable {
             service.refreshToken(
                 BingeCatRefreshTokenRequest(
@@ -4431,7 +4467,11 @@ class BingeCatRepository private constructor(private val context: Context?) {
             recordRefreshOutcome(
                 generation = account.generation,
                 adopted = true,
-                outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.TRANSIENT
+                outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.TRANSIENT,
+                generationBefore = refused.generation,
+                recovery = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.RECOVERY_WAITED_ADOPTED,
+                publish = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.GATED,
+                publishGeneration = account.generation
             )
             return AdoptRetry.Unavailable
         }
@@ -4445,12 +4485,16 @@ class BingeCatRepository private constructor(private val context: Context?) {
             val verdict = BingeCatRefreshRecovery.verdict(response.code(), oauthError(response))
             BingeCatTrace.recordError(verdict)
             return if (BingeCatRefreshRecovery.isGrantRefusal(verdict)) {
-                AdoptRetry.Refused
+                refuseRecovery(refused)
             } else {
                 recordRefreshOutcome(
                     generation = account.generation,
                     adopted = true,
-                    outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.TRANSIENT
+                    outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.TRANSIENT,
+                    generationBefore = refused.generation,
+                    recovery = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.RECOVERY_WAITED_ADOPTED,
+                    publish = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.GATED,
+                    publishGeneration = account.generation
                 )
                 AdoptRetry.Unavailable
             }
@@ -4464,31 +4508,109 @@ class BingeCatRepository private constructor(private val context: Context?) {
                 nowMs = System.currentTimeMillis()
             ),
             scope = granted.scope ?: account.scope,
-            generation = account.generation + 1L
+            // A3 (spec 2026-12-29): one past everything this device can see,
+            // including the account copy the adopted pair just landed in.
+            generation = store.nextGeneration()
         )
         // F4 applies here too: this pair was minted, and the adopted one is
         // already spent.
-        if (!saveMintedPair(token)) return AdoptRetry.Recovered(token)
+        val saved = saveMintedPair(token)
         // This refresh rotated the pair as well: the siblings are now one
         // generation behind, and the account copy has to carry the newest one.
-        publishAuthToSync()
+        val publish = if (saved) {
+            publishAuthToSync()
+        } else {
+            com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.PUBLISH_FAILED
+        }
         BingeCatTrace.recordError(BingeCatRefreshRecovery.RECOVERED)
         recordRefreshOutcome(
             generation = token.generation,
             adopted = true,
-            outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.ADOPTED
+            outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.ADOPTED,
+            generationBefore = refused.generation,
+            recovery = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.RECOVERY_WAITED_ADOPTED,
+            publish = publish,
+            publishGeneration = token.generation
         )
+        // The healed pair is a pinned rail's evidence changing: bump so Home
+        // unholds any rail that was waiting on the refused session.
+        com.kennyb1201.kbstream.data.library.PinnedRailFeed.bump()
         return AdoptRetry.Recovered(token)
     }
 
+    /**
+     * A1: bounded recovery after a refused refresh, the same shape and bound as
+     * Trakt Batch B. Pull the account copy once (bounded) and re-read it up to
+     * [BINGECAT_REFRESH_RECOVERY_ATTEMPTS] times, sleeping at most
+     * [BINGECAT_REFRESH_RECOVERY_WAIT_MS] between reads. A recovered pair is
+     * returned; null means the refusal stands.
+     */
+    private suspend fun awaitAdoptableAccountPair(refused: BingeCatToken): BingeCatToken? {
+        context?.applicationContext?.let { app ->
+            withTimeoutOrNull(BINGECAT_REFRESH_RECOVERY_PULL_TIMEOUT_MS) {
+                runCatching {
+                    com.kennyb1201.kbstream.data.sync.SupabaseSync.pullPrefsNow(app)
+                }
+            }
+        }
+        var attempt = 0
+        while (attempt < BINGECAT_REFRESH_RECOVERY_ATTEMPTS) {
+            val account = BingeCatRefreshRecovery.adoptable(
+                signedOut = store.isSignedOut(),
+                // The pair that was ACTUALLY sent, not a fresh read:
+                // `store.read()` answers account-first, so reading again would
+                // compare the account copy with itself and never see the
+                // sibling's rotation.
+                held = refused,
+                // Re-read on every pass: the sibling's publish and pull can
+                // land during the bounded wait, not only during the failed call.
+                account = store.readAccount(),
+                refusedAccessToken = store.refusedAccessToken()
+            )
+            if (account != null) return account
+            if (attempt < BINGECAT_REFRESH_RECOVERY_ATTEMPTS - 1) {
+                delay(BINGECAT_REFRESH_RECOVERY_WAIT_MS)
+            }
+            attempt++
+        }
+        return null
+    }
+
+    /** Records a failed bounded wait and answers the latch path. */
+    private fun refuseRecovery(refused: BingeCatToken): AdoptRetry {
+        val latest = store.read() ?: refused
+        recordRefreshOutcome(
+            generation = latest.generation,
+            adopted = false,
+            outcome = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.REFUSED,
+            generationBefore = refused.generation,
+            recovery = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.RECOVERY_WAITED_REFUSED,
+            publish = com.kennyb1201.kbstream.data.sync.TrackerRefreshRules.GATED,
+            publishGeneration = latest.generation
+        )
+        return AdoptRetry.Refused
+    }
+
     /** The one `sync auth:` diagnostics line per tracker (spec F6). */
-    private fun recordRefreshOutcome(generation: Long, adopted: Boolean, outcome: String) {
+    private fun recordRefreshOutcome(
+        generation: Long,
+        adopted: Boolean,
+        outcome: String,
+        generationBefore: Long? = null,
+        recovery: String? = null,
+        publish: String? = null,
+        publishGeneration: Long? = null
+    ) {
         com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.record(
-            context,
-            com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.BINGECAT,
-            generation,
-            adopted,
-            outcome
+            context = context,
+            tracker = com.kennyb1201.kbstream.data.sync.TrackerRefreshTrace.BINGECAT,
+            generation = generation,
+            adopted = adopted,
+            outcome = outcome,
+            generationBefore = generationBefore,
+            recovery = recovery,
+            publish = publish,
+            publishGeneration = publishGeneration
         )
     }
 

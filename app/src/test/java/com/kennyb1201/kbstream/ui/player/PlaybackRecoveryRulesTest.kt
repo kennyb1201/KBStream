@@ -4,6 +4,7 @@ import androidx.media3.common.Format
 import androidx.media3.common.PlaybackException
 import androidx.media3.exoplayer.mediacodec.MediaCodecRenderer
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -63,6 +64,73 @@ class PlaybackRecoveryRulesTest {
         assertFalse(
             PlaybackRecoveryRules.isContainerParseFailure(
                 playbackError(PlaybackException.ERROR_CODE_DECODING_FAILED)
+            )
+        )
+    }
+
+    // --- Batch E1: track-aware decoder classification ---
+
+    @Test
+    fun `an audio decoder init failure is classified as audio`() {
+        val error = MediaCodecRenderer.DecoderInitializationException(
+            Format.Builder().setSampleMimeType("audio/true-hd").build(),
+            null,
+            false,
+            0
+        )
+        assertEquals(
+            PlaybackRecoveryRules.DecoderTrackKind.AUDIO,
+            PlaybackRecoveryRules.decoderTrackKind(error)
+        )
+    }
+
+    @Test
+    fun `a video decoder init failure is classified as video`() {
+        val error = MediaCodecRenderer.DecoderInitializationException(
+            Format.Builder().setSampleMimeType("video/dolby-vision").build(),
+            null,
+            false,
+            0
+        )
+        assertEquals(
+            PlaybackRecoveryRules.DecoderTrackKind.VIDEO,
+            PlaybackRecoveryRules.decoderTrackKind(error)
+        )
+    }
+
+    @Test
+    fun `mime hints identify an audio failure when the cause does not carry a mime`() {
+        val error = RuntimeException("decoder init failed")
+        assertEquals(
+            PlaybackRecoveryRules.DecoderTrackKind.AUDIO,
+            PlaybackRecoveryRules.decoderTrackKind(
+                error,
+                audioMimeHint = "audio/ac-3",
+                videoMimeHint = "video/hevc"
+            )
+        )
+        assertEquals(
+            PlaybackRecoveryRules.DecoderTrackKind.AUDIO,
+            PlaybackRecoveryRules.decoderTrackKind(
+                RuntimeException("MediaCodecAudioRenderer error")
+            )
+        )
+    }
+
+    @Test
+    fun `an unknown failure stays unknown so DV suppression fails closed`() {
+        assertEquals(
+            PlaybackRecoveryRules.DecoderTrackKind.UNKNOWN,
+            PlaybackRecoveryRules.decoderTrackKind(RuntimeException("boom"))
+        )
+        assertFalse(
+            "an audio failure must never be read as a video DV refusal",
+            dvPassthroughDecoderRefused(
+                isDecoderFailure = true,
+                dvPassthroughActive = true,
+                declaredDvCodec = "dvhe.08.06",
+                alreadyStripped = false,
+                isVideoTrack = false
             )
         )
     }

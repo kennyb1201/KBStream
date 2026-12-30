@@ -49,6 +49,7 @@ import com.kennyb1201.kbstream.ui.components.showPillToast
 import com.kennyb1201.kbstream.ui.components.touch.KBButton as TouchKBButton
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel as TouchKBDialogPanel
 import com.kennyb1201.kbstream.ui.components.touch.KBTextField as TouchKBTextField
+import com.kennyb1201.kbstream.ui.components.touch.TouchDialogHost
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDangerHi
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -235,7 +236,7 @@ private fun TorBoxAddMagnetDialogContent(
         }
     }
 
-    Dialog(onDismissRequest = { if (!adding) onDismiss() }) {
+    TorBoxAddMagnetDialogHost(onDismissRequest = { if (!adding) onDismiss() }) {
         SettingsModalHold()
         if (FormFactor.isTv) {
             LaunchedEffect(cancelFocus) {
@@ -378,6 +379,18 @@ private fun TorBoxAddMagnetDialogContent(
         } else {
             TouchKBDialogPanel(title = stringResource(R.string.torbox_web_add)) { panelBody() }
         }
+    }
+}
+
+@Composable
+private fun TorBoxAddMagnetDialogHost(
+    onDismissRequest: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    if (FormFactor.isTv) {
+        Dialog(onDismissRequest = onDismissRequest) { content() }
+    } else {
+        TouchDialogHost(onDismissRequest = onDismissRequest) { content() }
     }
 }
 

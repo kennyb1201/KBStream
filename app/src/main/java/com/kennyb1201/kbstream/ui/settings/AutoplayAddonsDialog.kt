@@ -47,6 +47,7 @@ import com.kennyb1201.kbstream.ui.components.KBDialogPanel as TvKBDialogPanel
 import com.kennyb1201.kbstream.ui.components.touch.KBButton as TouchKBButton
 import com.kennyb1201.kbstream.ui.components.touch.KBCard as TouchKBCard
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel as TouchKBDialogPanel
+import com.kennyb1201.kbstream.ui.components.touch.TouchDialogHost
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
@@ -90,7 +91,7 @@ internal fun AutoplayAddonsDialog(onDismiss: () -> Unit) {
     if (addonsHidden ||
         com.kennyb1201.kbstream.data.addon.AddonsGuard.viewOnly(activeProfile)
     ) {
-        Dialog(onDismissRequest = onDismiss) {
+        val hiddenContent: @Composable () -> Unit = {
             Column(
                 modifier = Modifier
                     .width(420.dp)
@@ -126,6 +127,11 @@ internal fun AutoplayAddonsDialog(onDismiss: () -> Unit) {
                 }
             }
         }
+        if (tv) {
+            Dialog(onDismissRequest = onDismiss) { hiddenContent() }
+        } else {
+            TouchDialogHost(onDismissRequest = onDismiss) { hiddenContent() }
+        }
         return
     }
     val manager = remember { AddonManager.getInstance(context) }
@@ -156,7 +162,7 @@ internal fun AutoplayAddonsDialog(onDismiss: () -> Unit) {
     // control that governs every row below it (F1).
     val masterFocus = remember { FocusRequester() }
 
-    Dialog(onDismissRequest = onDismiss) {
+    val dialogContent: @Composable () -> Unit = {
         // The landing effect runs INSIDE the dialog's own composition, and it
         // retries until the request LANDS rather than counting a few frames
         // (the TorBox review dialog's pattern, 2026-12-13). Window focus is
@@ -210,6 +216,11 @@ internal fun AutoplayAddonsDialog(onDismiss: () -> Unit) {
                 )
             }
         }
+    }
+    if (tv) {
+        Dialog(onDismissRequest = onDismiss) { dialogContent() }
+    } else {
+        TouchDialogHost(onDismissRequest = onDismiss) { dialogContent() }
     }
 }
 

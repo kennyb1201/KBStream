@@ -39,13 +39,13 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.debrid.TorBoxCopy
 import com.kennyb1201.kbstream.data.debrid.TorBoxReviewRow
 import com.kennyb1201.kbstream.ui.components.touch.KBButton
 import com.kennyb1201.kbstream.ui.components.touch.KBCard
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel
+import com.kennyb1201.kbstream.ui.components.touch.TouchDialogHost
 import com.kennyb1201.kbstream.ui.components.maskCredentialText
 import com.kennyb1201.kbstream.ui.settings.UNOWNED_REVIEW_BODY
 import com.kennyb1201.kbstream.ui.settings.UNOWNED_REVIEW_REMOVAL
@@ -108,7 +108,7 @@ private fun TorBoxReviewDialogMobileContent(
         mutableStateOf(rows.filter { it.preSelected }.map { it.key }.toSet())
     }
 
-    Dialog(onDismissRequest = onKeep) {
+    TouchDialogHost(onDismissRequest = onKeep) {
         KBDialogPanel(title = stringResource(R.string.app_unowned_cloud_titles)) {
             Column(
                 modifier = Modifier

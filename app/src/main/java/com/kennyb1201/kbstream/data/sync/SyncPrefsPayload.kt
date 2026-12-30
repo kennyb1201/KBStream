@@ -396,9 +396,9 @@ object PrefsPayloadBuilder {
         // that syncs: whether a mix needs its quiet passages lifted and its
         // peaks tamed is a fact about the content a viewer is watching, not
         // about this room's speakers or this box's decoders - so the living-room
-        // TV and the bedroom phone should agree. Downmix, dialogue boost and
-        // volume boost stay device-local (they answer the speakers and the
-        // room), which is why they are not here.
+        // TV and the bedroom phone should agree. Downmix, dialogue boost,
+        // volume boost and Audio Output stay device-local (they answer the
+        // speakers, room and decoders), so they are EXCLUDED (Batch C3).
         "audio_night_mode",
         // Dimming the player chrome on HDR (spec 2026-12-08, F7 follow-up): a
         // statement about the picture and the panel, not about this box's
@@ -465,6 +465,13 @@ object PrefsPayloadBuilder {
      */
     internal val EXCLUDED_PREF_KEYS = setOf(
         "default_buffer_mode",
+        // Batch C3: the device/room audio-tuning family is per-profile on device
+        // until Batch F's device store lands. None of these may leave the box or
+        // land from another one; Night Mode stays in SYNCED_PREF_KEYS above.
+        "audio_output_mode",
+        "audio_downmix_target",
+        "audio_dialogue_boost",
+        "audio_volume_boost_db",
         "auto_select_stream",
         // The auto-play ceiling can only be honoured by the box that decodes
         // the source: a stick capped at 1080p must not cap the phone on the
@@ -527,6 +534,12 @@ object PrefsPayloadBuilder {
         // configuration must never be armed on another, which is exactly what a
         // synced value would do.
         "mpv_vo",
+        // Batch E5: MPV hardware/software decode choice describes what THIS
+        // box's decoders can do (per-profile-device until Batch F); never sync.
+        "mpv_hwdec_enabled",
+        // Batch E4/F1: the remembered libmpv-unavailable app-version stamp is
+        // device state, never syncable.
+        "mpv_unavailable_version",
         "match_frame_rate",                // which refresh rates this panel can do
         // Which of two equally exact rates this panel presents properly: the
         // question the match above only asks arithmetically (audit AFR S1). A
@@ -534,6 +547,9 @@ object PrefsPayloadBuilder {
         // tried on, which is worse than no answer - so it stays on the box it was
         // learned on.
         "prefer_whole_frame_rate",
+        // Batch F1: learned device DV capability lives in the device store with
+        // the DV mode family; never sync it to another box.
+        "dv_passthrough_failed_at",
         // Whether the trailer pipeline can mint YouTube PO tokens at all is a
         // property of this box (some Fire OS images ship no usable WebView), so
         // a TV's answer must never switch the phone's minter off.
@@ -4106,11 +4122,10 @@ object PrefsPayloadApplier {
             localGeneration = local?.generation ?: 0L
         )
         val nextScope = scope.takeIf { it.isNotBlank() } ?: local?.scope
-        // Adopting a pair adopts its PLACE in the rotation: the next mint on
-        // this device has to be strictly past the one it just took, or the
-        // pair it mints would look older than the row it came from and be
-        // refused on the way back.
-        val nextGeneration = maxOf(generation, local?.generation ?: 0L)
+        // A1 (spec 2026-12-29): the adopted pair keeps the SENDER's generation,
+        // never a max() floor. Flooring masked a stale same-generation echo and
+        // made this copy look newer than the pair it actually holds.
+        val nextGeneration = generation
         val unchanged = local?.accessToken == access &&
             local.refreshToken == nextRefresh &&
             local.expiresAtEpochMillis == expiresAt &&

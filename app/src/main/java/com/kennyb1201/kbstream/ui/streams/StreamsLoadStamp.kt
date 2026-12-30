@@ -36,13 +36,19 @@ internal object StreamsLoadStamp {
         preferDescriptiveAudio: Boolean,
         enabledAddons: String,
         badgePack: String,
-        torboxKeyPresent: Boolean
+        torboxKeyPresent: Boolean,
+        // Batch D4: the ranker's DV verdict also reads these two display facts;
+        // a learned passthrough failure must invalidate a retained picker list.
+        dvDisplaySupports: Boolean = true,
+        dvPassthroughFailedAt: Long = 0L
     ): String = listOf(
         "profile=$profileId",
         "language=$appLanguage",
         "contentLanguage=$contentLanguage",
         "ranker=$useRanker",
         "dvCompat=$dvCompatMode",
+        "dvDisplay=$dvDisplaySupports",
+        "dvFailedAt=$dvPassthroughFailedAt",
         "cachedOnly=$cachedOnly",
         "cloudRows=$cloudRows",
         "autoPlayQuality=$autoPlayQuality",
