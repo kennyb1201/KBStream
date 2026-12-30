@@ -677,12 +677,12 @@ class HomeViewModel @Inject constructor(
         return CwSnapshotCapture(pid, items, railProfile)
     }
 
-    private fun persistCwSnapshotCapture(capture: CwSnapshotCapture) {
+    private suspend fun persistCwSnapshotCapture(capture: CwSnapshotCapture) {
         runCatchingCancellable {
             cwSnapshotWriteMutex.withLock {
+                if (activeCwProfileId() != capture.profileId) return@withLock
+                if (upNextTrackerProfileId != capture.profileId) return@withLock
                 withContext(Dispatchers.IO) {
-                    if (activeCwProfileId() != capture.profileId) return@withLock
-                    if (upNextTrackerProfileId != capture.profileId) return@withLock
                     CwCardSnapshotStore.write(
                         getApplication(),
                         capture.profileId,
@@ -702,9 +702,9 @@ class HomeViewModel @Inject constructor(
         if (upNextTrackerProfileId != pid) return
         runCatchingCancellable {
             cwSnapshotWriteMutex.withLock {
+                if (activeCwProfileId() != pid) return@withLock
+                if (upNextTrackerProfileId != pid) return@withLock
                 withContext(Dispatchers.IO) {
-                    if (activeCwProfileId() != pid) return@withLock
-                    if (upNextTrackerProfileId != pid) return@withLock
                     CwCardSnapshotStore.write(getApplication(), pid, items)
                 }
             }
@@ -15342,7 +15342,7 @@ Log.d(
                         // default LOCAL setting - which is the fallback the
                         // authority rule promises, not a reason to skip the
                         // read.
-                        trackerLegsJob.join()
+                        trackerLegsJob?.join()
                         if (!trackerLegsStarted) coroutineScope {
 
                             launch {

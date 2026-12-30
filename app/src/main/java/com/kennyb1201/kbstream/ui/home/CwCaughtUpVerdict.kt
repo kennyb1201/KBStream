@@ -206,7 +206,7 @@ internal fun sharedCaughtUpVerdict(
 
     fun bump(pair: Pair<Int, Int>, source: String) {
         watchedPairs += pair
-        if (furthest == null || pair > furthest!!) {
+        if (furthest == null || pairAfter(pair, furthest!!)) {
             furthest = pair
             furthestSource = source
         }
@@ -216,7 +216,9 @@ internal fun sharedCaughtUpVerdict(
         incomplete += record.incompleteLegs
         record.watchedEpisodes.forEach { pair -> bump(pair, record.source) }
         record.lastAired?.let { aired ->
-            if (lastAiredPair == null || aired > lastAiredPair!!) lastAiredPair = aired
+            if (lastAiredPair == null || pairAfter(aired, lastAiredPair!!)) {
+                lastAiredPair = aired
+            }
         }
         if (record.source.startsWith("simkl") && record.totalCount != null) {
             tallyWatched = record.watchedCount ?: tallyWatched
@@ -274,7 +276,7 @@ internal fun sharedCaughtUpVerdict(
 
     if (proofSource == null && target != null && furthest != null) {
         val watchedHint = furthest!!
-        if (target <= watchedHint) {
+        if (!pairAfter(target, watchedHint)) {
             proofSource = furthestSource ?: "furthest-pair"
             proofReason = "target<=furthest-watched"
         }
@@ -283,7 +285,7 @@ internal fun sharedCaughtUpVerdict(
     if (proofSource == null && effectiveTotal != null && effectiveTotal > 0) {
         val watchedCount =
             totalledWatched ?: tallyWatched ?: watchedPairs.count { pair ->
-                lastAiredPair == null || pair <= lastAiredPair!!
+                lastAiredPair == null || !pairAfter(pair, lastAiredPair!!)
             }
         if (watchedCount != null && watchedCount >= effectiveTotal) {
             proofSource = "totals"
@@ -333,6 +335,9 @@ internal fun sharedCaughtUpVerdict(
         reason = "unwatched-aired"
     )
 }
+
+private fun pairAfter(a: Pair<Int, Int>, b: Pair<Int, Int>): Boolean =
+    a.first > b.first || (a.first == b.first && a.second > b.second)
 
 private fun namedPair(pair: Pair<Int, Int>): Pair<Int, Int>? {
     val season = com.kennyb1201.kbstream.data.namedEpisodeNumber(pair.first) ?: return null

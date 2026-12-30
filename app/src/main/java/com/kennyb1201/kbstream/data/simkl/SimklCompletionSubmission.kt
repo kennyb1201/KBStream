@@ -3,7 +3,6 @@ package com.kennyb1201.kbstream.data.simkl
 import android.content.Context
 import android.util.Log
 import com.kennyb1201.kbstream.data.BackgroundWork
-import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex

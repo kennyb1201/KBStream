@@ -4,7 +4,6 @@ import android.content.Context
 import android.util.Log
 import com.kennyb1201.kbstream.data.BackgroundWork
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
-import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.delay
