@@ -319,11 +319,17 @@ internal fun PickerScreen(
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    shuffleDiagnostics?.let { diag ->
+                    val diag = shuffleDiagnostics
+                    if (diag != null) {
+                        val sourcesText = StringBuilder()
+                        for (source in diag.filters.sources) {
+                            if (sourcesText.isNotEmpty()) sourcesText.append(", ")
+                            sourcesText.append(sourceLabel(source))
+                        }
                         val chipSummary = listOf(
                             runtimeLabel(diag.filters.runtime),
                             moodLabel(diag.filters.mood),
-                            diag.filters.sources.joinToString(", ") { sourceLabel(it) }
+                            sourcesText.toString()
                         ).joinToString(" · ")
                         Text(
                             text = stringResource(
