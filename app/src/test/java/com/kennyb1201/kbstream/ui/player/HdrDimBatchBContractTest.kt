@@ -168,11 +168,11 @@ class HdrDimBatchBContractTest {
         assertTrue(mpv.contains("alpha = hdrDimAlpha"))
 
         // Subtitles dim too, Native via the view alpha and MPV via sub-opacity.
-        val nativeApply = functionBody(native, "private fun applyHdrDim(")
-        assertTrue(nativeApply.contains("subtitleText.alpha = alpha"))
-        assertTrue(nativeApply.contains("subtitleAssImage.alpha = alpha"))
-        val mpvApply = functionBody(mpv, "private fun applyHdrDim(")
-        assertTrue(mpvApply.contains("surface?.setSubtitleHdrDim(dimmed, level)"))
+        val nativeSubtitleApply = functionBody(native, "private fun applyHdrDim(")
+        assertTrue(nativeSubtitleApply.contains("subtitleText.alpha = alpha"))
+        assertTrue(nativeSubtitleApply.contains("subtitleAssImage.alpha = alpha"))
+        val mpvSubtitleApply = functionBody(mpv, "private fun applyHdrDim(")
+        assertTrue(mpvSubtitleApply.contains("surface?.setSubtitleHdrDim(dimmed, level)"))
     }
 
     // ── B3: engaged = current mode/type match ─────────────────────────────

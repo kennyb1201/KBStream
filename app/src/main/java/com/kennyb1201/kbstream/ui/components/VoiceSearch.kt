@@ -41,7 +41,6 @@ import com.kennyb1201.kbstream.ui.theme.KBShapeChip
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBIconSize
-import com.kennyb1201.kbstream.ui.theme.KBVoid
 
 /**
  * Builds the voice-search intent targeted at the device's DEFAULT speech
