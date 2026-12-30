@@ -28,7 +28,6 @@ import com.kennyb1201.kbstream.ui.components.KBButton as TvKBButton
 import com.kennyb1201.kbstream.ui.components.touch.KBButton as TouchKBButton
 import com.kennyb1201.kbstream.ui.settings.AnimeDialogField
 import com.kennyb1201.kbstream.ui.settings.AnimeDialogPanel
-import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 

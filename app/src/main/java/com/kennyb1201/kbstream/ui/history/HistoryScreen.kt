@@ -60,7 +60,6 @@ import com.kennyb1201.kbstream.ui.player.formatDurationMillis
 import com.kennyb1201.kbstream.ui.player.formatMillis
 import com.kennyb1201.kbstream.ui.settings.SettingsKidsGateHost
 import com.kennyb1201.kbstream.ui.settings.rememberSettingsKidsGate
-import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBHairline

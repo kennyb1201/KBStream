@@ -197,7 +197,6 @@ import com.kennyb1201.kbstream.ui.profiles.HistoryParentPinDialog
 import com.kennyb1201.kbstream.ui.components.KBSkeletonRail
 import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
 import com.kennyb1201.kbstream.ui.components.touch.rememberTouchPosterSize
-import com.kennyb1201.kbstream.ui.components.touch.rememberTouchTileWidth
 import com.kennyb1201.kbstream.ui.components.touch.rememberTouchLandscape
 import com.kennyb1201.kbstream.ui.components.watchedMenuDescription
 import com.kennyb1201.kbstream.ui.components.watchedMenuLabel

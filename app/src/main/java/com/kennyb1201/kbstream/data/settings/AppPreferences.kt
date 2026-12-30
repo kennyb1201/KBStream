@@ -2002,16 +2002,14 @@ object AppPreferences {
         awaitClose { store.unregisterOnSharedPreferenceChangeListener(listener) }
     }.distinctUntilChanged()
 
-    companion object {
-        const val AUDIO_NIGHT_STRENGTH_GENTLE = "gentle"
-        const val AUDIO_NIGHT_STRENGTH_STANDARD = "standard"
-        const val AUDIO_NIGHT_STRENGTH_STRONG = "strong"
-        private val AUDIO_NIGHT_STRENGTH_VALUES = setOf(
-            AUDIO_NIGHT_STRENGTH_GENTLE,
-            AUDIO_NIGHT_STRENGTH_STANDARD,
-            AUDIO_NIGHT_STRENGTH_STRONG
-        )
-    }
+    const val AUDIO_NIGHT_STRENGTH_GENTLE = "gentle"
+    const val AUDIO_NIGHT_STRENGTH_STANDARD = "standard"
+    const val AUDIO_NIGHT_STRENGTH_STRONG = "strong"
+    private val AUDIO_NIGHT_STRENGTH_VALUES = setOf(
+        AUDIO_NIGHT_STRENGTH_GENTLE,
+        AUDIO_NIGHT_STRENGTH_STANDARD,
+        AUDIO_NIGHT_STRENGTH_STRONG
+    )
 
     /**
      * Watches the synced Night Mode value so a change pulled from another

@@ -20,7 +20,6 @@ import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.mdblist.MdbListRatings
 import com.kennyb1201.kbstream.ui.components.MdbListRatingChips
 import com.kennyb1201.kbstream.ui.components.mdbListRatingSources
-import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBPillSurface

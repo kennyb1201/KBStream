@@ -36,7 +36,7 @@ import com.kennyb1201.kbstream.R
  * [com.kennyb1201.kbstream.data.settings.AppPreferences.getHdrChromeDim] and
  * [com.kennyb1201.kbstream.data.settings.AppPreferences.getHdrChromeDimLevel].
  */
-internal object PlayerHdrDim {
+object PlayerHdrDim {
 
     /**
      * Media3's transfer values, duplicated as plain ints so this file stays

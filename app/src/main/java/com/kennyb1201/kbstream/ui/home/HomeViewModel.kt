@@ -14498,6 +14498,9 @@ Log.d(
             // A1: a held frontier verdict suppresses the instant fallback exactly
             // like a zombie row, so the same impossible pair cannot be reprinted.
             var heldFrontierRow = false
+            // Kept outside the permit/timeout so the fallback validation below can
+            // still see the detail when enrichment did not complete inside the budget.
+            var rowDetail: TmdbDetail? = null
             val enriched =
             lookupSemaphore.withPermit {
                 // F5b (spec 2026-11-26): the permit is what the row waits
@@ -14613,10 +14616,6 @@ Log.d(
         // The episode the show resolves to continue at; used to complete the
         // pair a card prints when the row itself names no episode.
         var resolvedSeriesTarget: ResolvedHomeSeriesTarget? = null
-
-        // A2: the detail whose declared counts / last-aired frontier validate
-        // the pair before it can print. Null when the lookup did not answer.
-        var rowDetail: TmdbDetail? = null
 
         // What TMDB said about the row's own id. A 404 is a DEFINITIVE miss and
         // the only kind that may drop the card (see [dropsZombieCard]); every

@@ -103,7 +103,6 @@ import com.kennyb1201.kbstream.ui.browse.revealBrowseReturnRail
 import com.kennyb1201.kbstream.ui.browse.studioBrowseScreenKey
 import com.kennyb1201.kbstream.ui.browse.withoutWatched
 import com.kennyb1201.kbstream.ui.library.LibraryFilterChip
-import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBFocusRowInset
 import com.kennyb1201.kbstream.ui.theme.KBScreenEdge

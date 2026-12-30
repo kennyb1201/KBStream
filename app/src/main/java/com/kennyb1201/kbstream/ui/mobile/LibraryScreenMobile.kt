@@ -109,7 +109,6 @@ import com.kennyb1201.kbstream.ui.library.libraryListsWithCounts
 import com.kennyb1201.kbstream.ui.library.libraryTypeEmptyTextLocalized
 import com.kennyb1201.kbstream.ui.library.libraryTypeFilterLabelLocalized
 import com.kennyb1201.kbstream.ui.search.TitleTypeFilter
-import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBPillSurface

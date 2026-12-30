@@ -42,7 +42,6 @@ import com.kennyb1201.kbstream.ui.publiclists.PublicListSavePhase
 import com.kennyb1201.kbstream.ui.publiclists.PublicListTitlesState
 import com.kennyb1201.kbstream.ui.publiclists.PublicListsUiState
 import com.kennyb1201.kbstream.ui.publiclists.PublicListsViewModel
-import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBTextHi

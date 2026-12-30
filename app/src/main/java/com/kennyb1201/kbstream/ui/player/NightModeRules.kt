@@ -12,7 +12,7 @@ import com.kennyb1201.kbstream.R
  * the audio toggle. Keeping these rules Android-free lets the JVM contracts pin
  * the strength curves, the honest proof strings and the schedule/bypass rules.
  */
-internal enum class NightStrength(
+enum class NightStrength(
     val stored: String,
     val labelRes: Int,
     val proofLabel: String,

@@ -154,7 +154,6 @@ import com.kennyb1201.kbstream.ui.components.posterEdgeShape
 import com.kennyb1201.kbstream.ui.components.landscapeTileHeight
 import com.kennyb1201.kbstream.ui.components.landscapeTileWidth
 import com.kennyb1201.kbstream.ui.components.touch.rememberTouchLandscape
-import com.kennyb1201.kbstream.ui.components.touch.rememberTouchTileWidth
 import com.kennyb1201.kbstream.ui.components.touch.EpisodeScorePlate
 import com.kennyb1201.kbstream.ui.components.touch.KBCard
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel

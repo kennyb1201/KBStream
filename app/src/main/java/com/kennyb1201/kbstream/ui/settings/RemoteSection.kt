@@ -26,7 +26,6 @@ import com.kennyb1201.kbstream.data.remote.RemoteControlRuntime
 import com.kennyb1201.kbstream.data.remote.RemotePairings
 import com.kennyb1201.kbstream.data.remote.RemoteRules
 import com.kennyb1201.kbstream.ui.components.KBReadoutPill
-import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised

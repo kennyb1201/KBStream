@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline as ComposeOutline
 import androidx.compose.ui.graphics.RectangleShape
@@ -144,9 +145,11 @@ internal class ProportionalPosterEdgeShape(
             tileShortSideDp = shortSideDp,
             cardShortSideDp = cardShortSideDp
         ) * density.density
-        return ComposeOutline.RoundRect(
-            rect = Rect(Offset.Zero, size),
-            cornerRadius = CornerRadius(radiusPx, radiusPx)
+        return ComposeOutline.Rounded(
+            RoundRect(
+                rect = Rect(Offset.Zero, size),
+                cornerRadius = CornerRadius(radiusPx, radiusPx)
+            )
         )
     }
 

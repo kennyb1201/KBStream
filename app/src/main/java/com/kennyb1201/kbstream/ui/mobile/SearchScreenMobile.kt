@@ -121,7 +121,6 @@ import com.kennyb1201.kbstream.ui.search.partialWatchedTile
 import com.kennyb1201.kbstream.ui.search.SearchAddonNotice
 import com.kennyb1201.kbstream.ui.search.searchRailTitle
 import com.kennyb1201.kbstream.ui.search.watchedTile
-import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
