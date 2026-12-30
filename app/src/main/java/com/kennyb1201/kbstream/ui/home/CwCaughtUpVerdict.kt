@@ -336,6 +336,26 @@ internal fun sharedCaughtUpVerdict(
     )
 }
 
+/**
+ * A4: whether a card from [sourceLeg] must run with counts-unknown.
+ *
+ * The incomplete-state guard degrades ONLY the failing leg's evidence, never
+ * the whole fleet: a Trakt-answered card keeps Trakt counts while Simkl and
+ * MDBList are parked. A local card is also affected by an unresolved id twin,
+ * because that is the local read being incomplete. An unnamed source keeps the
+ * old fail-closed behavior for any incomplete show.
+ */
+internal fun cwCountsUnknownForLeg(
+    sourceLeg: String?,
+    incompleteLegs: Set<String>
+): Boolean {
+    if (incompleteLegs.isEmpty()) return true
+    val leg = sourceLeg?.trim()?.lowercase().orEmpty()
+    if (leg.isEmpty()) return true
+    if (leg in incompleteLegs) return true
+    return leg == "local" && "twin" in incompleteLegs
+}
+
 private fun pairAfter(a: Pair<Int, Int>, b: Pair<Int, Int>): Boolean =
     a.first > b.first || (a.first == b.first && a.second > b.second)
 

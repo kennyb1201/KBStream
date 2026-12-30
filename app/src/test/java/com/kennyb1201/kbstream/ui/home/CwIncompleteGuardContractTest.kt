@@ -153,10 +153,13 @@ class CwIncompleteGuardContractTest {
                 pass.contains("tmdbEpisodeTotals == null")
         )
         assertEquals(
-            "all THREE fallbacks are gated - watched, total and remaining - because each " +
-                "one alone is a wrong number (a whole-show count against one season's total)",
-            3,
+            "the watched and remaining fallbacks are gated on the resolver's verdict",
+            2,
             pass.split("if (countsWithheld)").size - 1
+        )
+        assertTrue(
+            "A3: a per-season stored total never masquerades as the show total",
+            !pass.contains("entry.totalEpisodesInSeason")
         )
         assertTrue(
             "so the watched count becomes nullable rather than a fabricated set size",

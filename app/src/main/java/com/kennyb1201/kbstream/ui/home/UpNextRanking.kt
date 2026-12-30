@@ -15,7 +15,13 @@ import com.kennyb1201.kbstream.data.settings.ResumeAuthority
 
 internal fun dedupeAndSortUpNext(
     items: List<UpNextItem>,
-    authority: ResumeAuthority = ResumeAuthority.DEFAULT
+    authority: ResumeAuthority = ResumeAuthority.DEFAULT,
+    /**
+     * Cards from the previous rail or a persisted snapshot. They never add a
+     * card to the output; they are donors only, so an enriched card replaced
+     * by a bare twin keeps the fields the viewer already had (A2).
+     */
+    carriedCards: List<UpNextItem> = emptyList()
 ): List<UpNextItem> {
 
     // The counts index is built from the WHOLE input, before the redundancy
@@ -24,13 +30,12 @@ internal fun dedupeAndSortUpNext(
     // so the survivor can be left holding no counts while the card it replaced
     // had the show's own answer. Indexed by the identity keys the cluster itself
     // is built from, so a namesake can never donate counts.
-    val countsByShowKey =
-        upNextCountsByShowKey(items)
+    val donorPool = items + carriedCards
 
     // Display metadata follows the same rule: read from the whole input so a
     // twin dropped by the redundancy collapse can still dress the survivor.
     val twinsByShowKey =
-        upNextTwinsByShowKey(items)
+        upNextTwinsByShowKey(donorPool)
 
     return mergeTitleTwinClusters(
         clusterByIdentityKeys(
@@ -71,7 +76,8 @@ internal fun dedupeAndSortUpNext(
                     candidates = candidates,
                     otherTwins =
                         upNextGroupingKeys(winner)
-                            .mapNotNull { key -> countsByShowKey[key] }
+                            .flatMap { key -> twinsByShowKey[key].orEmpty() }
+                            .filter { twin -> twin.id != winner.id }
                 )
 
             val displayed =
@@ -104,6 +110,24 @@ private val freshestEpisodeCounts =
         .thenBy { it.episodesTotal ?: 0 }
 
 /**
+ * A complete watched/total pair (A1): both halves proven and a positive total.
+ * A total alone is not an answer and must not block a twin that has both.
+ */
+internal fun hasCompleteEpisodeCounts(item: UpNextItem): Boolean =
+    item.episodesWatched != null && (item.episodesTotal ?: 0) > 0
+
+/**
+ * The remaining count derived from a proven show-scoped pair (A1/A3). Never
+ * derived from a single season's total and never from a missing half.
+ */
+internal fun provenEpisodeRemaining(watched: Int?, total: Int?): Int? =
+    if (watched != null && total != null && total > 0) {
+        (total - watched).coerceAtLeast(0)
+    } else {
+        null
+    }
+
+/**
  * The freshest complete count a show has on the rail, keyed by the identity
  * keys [upNextGroupingKeys] clusters on.
  *
@@ -125,28 +149,6 @@ private fun upNextTwinsByShowKey(
     }
 
     return twins
-}
-
-private fun upNextCountsByShowKey(
-    items: List<UpNextItem>
-): Map<String, UpNextItem> {
-    val answers = HashMap<String, UpNextItem>()
-
-    items.forEach { item ->
-        if (item.episodesWatched == null || (item.episodesTotal ?: 0) <= 0) {
-            return@forEach
-        }
-
-        upNextGroupingKeys(item).forEach { key ->
-            val held = answers[key]
-
-            if (held == null || freshestEpisodeCounts.compare(item, held) > 0) {
-                answers[key] = item
-            }
-        }
-    }
-
-    return answers
 }
 
 /**
@@ -186,25 +188,42 @@ internal fun carryClusterEpisodeCounts(
     otherTwins: List<UpNextItem> = emptyList()
 ): UpNextItem {
 
-    // The winner's own answer stands, including a known total with no watched
-    // episode: that is a started show, not a missing count.
-    if (winner.episodesTotal != null) return winner
+    val pool = candidates + otherTwins
+    val winnerHasCounts = hasCompleteEpisodeCounts(winner)
 
+    // A1: only a COMPLETE pair answers; a winner holding a total-only half no
+    // longer blocks a twin that has both halves.
     val answered =
-        (candidates + otherTwins)
-            .filter { item ->
-                item.episodesWatched != null &&
-                    (item.episodesTotal ?: 0) > 0
-            }
-            .maxWithOrNull(freshestEpisodeCounts)
-            ?: return winner
+        if (winnerHasCounts) {
+            null
+        } else {
+            pool.filter(::hasCompleteEpisodeCounts)
+                .maxWithOrNull(freshestEpisodeCounts)
+        }
+
+    val watched = answered?.episodesWatched ?: winner.episodesWatched
+    val total = answered?.episodesTotal ?: winner.episodesTotal
+
+    // A1: remaining is backfilled independently of the pair. A genuine zero
+    // stays zero (non-null); an unproven remaining stays null.
+    val remaining =
+        winner.episodesRemaining
+            ?: answered?.episodesRemaining
+            ?: provenEpisodeRemaining(watched, total)
+            ?: pool.firstNotNullOfOrNull { item -> item.episodesRemaining }
+
+    if (
+        watched == winner.episodesWatched &&
+        total == winner.episodesTotal &&
+        remaining == winner.episodesRemaining
+    ) {
+        return winner
+    }
 
     return winner.copy(
-        episodesWatched = answered.episodesWatched,
-        episodesTotal = answered.episodesTotal,
-        // The chip comes from the same twin as the counts it was derived from,
-        // so "N ep. left" and "X of Y" can never disagree.
-        episodesRemaining = answered.episodesRemaining ?: winner.episodesRemaining
+        episodesWatched = watched,
+        episodesTotal = total,
+        episodesRemaining = remaining
     )
 }
 
@@ -264,18 +283,30 @@ internal fun carryUpNextDisplayFields(
             }
         }
 
-    // Counts are a pair: a donor holding only watched or only total is not an
-    // answer (the same rule as carryClusterEpisodeCounts). A winner with its
-    // own complete pair keeps it.
-    val winnerHasCounts =
-        (winner.episodesWatched ?: 0) > 0 && (winner.episodesTotal ?: 0) > 0
+    // Counts describe the SHOW, not one episode (A2): a donor on another
+    // episode still answers the title's watched/total pair. A donor holding
+    // only one half is not an answer; a winner with its own complete pair
+    // keeps it.
+    val winnerHasCounts = hasCompleteEpisodeCounts(winner)
     val countDonor = if (winnerHasCounts) {
         null
     } else {
-        episodeDonors.firstOrNull { donor ->
-            (donor.episodesWatched ?: 0) > 0 && (donor.episodesTotal ?: 0) > 0
-        }
+        donors.filter(::hasCompleteEpisodeCounts)
+            .maxWithOrNull(freshestEpisodeCounts)
     }
+    val carriedWatched =
+        if (winnerHasCounts) winner.episodesWatched else countDonor?.episodesWatched ?: winner.episodesWatched
+    val carriedTotal =
+        if (winnerHasCounts) winner.episodesTotal else countDonor?.episodesTotal ?: winner.episodesTotal
+    val carriedRemaining =
+        winner.episodesRemaining
+            ?: if (winnerHasCounts) {
+                provenEpisodeRemaining(carriedWatched, carriedTotal)
+            } else {
+                countDonor?.episodesRemaining
+                    ?: provenEpisodeRemaining(carriedWatched, carriedTotal)
+                    ?: donors.firstNotNullOfOrNull { donor -> donor.episodesRemaining }
+            }
 
     val title =
         if (
@@ -304,6 +335,11 @@ internal fun carryUpNextDisplayFields(
                 winner.runtimeMinutes,
                 episodeDonors + donors
             ) { it.runtimeMinutes },
+        remainingMinutes =
+            positiveInt(
+                winner.remainingMinutes,
+                episodeDonors + donors
+            ) { it.remainingMinutes },
         episodeTitle =
             firstText(winner.episodeTitle, episodeDonors) { it.episodeTitle },
         episodeDescription =
@@ -316,10 +352,9 @@ internal fun carryUpNextDisplayFields(
             },
         imdbRating =
             positiveDouble(winner.imdbRating, episodeDonors) { it.imdbRating },
-        episodesWatched = countDonor?.episodesWatched ?: winner.episodesWatched,
-        episodesTotal = countDonor?.episodesTotal ?: winner.episodesTotal,
-        episodesRemaining =
-            countDonor?.episodesRemaining ?: winner.episodesRemaining,
+        episodesWatched = carriedWatched,
+        episodesTotal = carriedTotal,
+        episodesRemaining = carriedRemaining,
         tmdbId = positiveInt(winner.tmdbId, donors) { it.tmdbId },
         nextEpisodeAir =
             winner.nextEpisodeAir

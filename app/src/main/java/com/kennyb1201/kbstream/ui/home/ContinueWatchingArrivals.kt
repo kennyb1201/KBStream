@@ -83,6 +83,11 @@ internal class ContinueWatchingArrivals(
      * itself has nothing for - a warm pass's own cards win.
      */
     feedSeeds: Map<TrackerFeed, List<UpNextItem>> = emptyMap(),
+    /**
+     * Cards from the previous rail (A2 donors). They never enter a slot; they
+     * only donate fields when a bare fresh card replaces an enriched one.
+     */
+    previousRailCards: List<UpNextItem> = previousTrackerCards,
     /** When each feed's read was launched this pass, for the `cwFeed:` line. */
     private val launchedAtMs: Map<TrackerFeed, Long> = emptyMap(),
     /** One line per feed arrival, built here because only this class knows it. */
@@ -208,6 +213,10 @@ internal class ContinueWatchingArrivals(
     /** What the last publish drew, for every arrival line's `changed=` counts. */
     private var lastPublished: List<UpNextItem> = emptyList()
 
+    /** Previous-rail and persisted-snapshot donors (A2), never slot contents. */
+    private val railDonors: List<UpNextItem> =
+        previousRailCards + feedSeeds.values.flatten()
+
     /** A2 diagnostics: arrivals rejected because their leg or pass profile did not match. */
     private var rejectedArrivalCount: Int = 0
 
@@ -275,7 +284,14 @@ internal class ContinueWatchingArrivals(
         // The trailing edge always fires: if a feed arrival supersedes this
         // sequence, that publish already carries these local cards.
         val seq = arrivalSeq.incrementAndGet()
-        arrivals.withLock { localCards = cards }
+        arrivals.withLock {
+            // A2: a bare local row replacing an enriched one keeps its fields.
+            val previousLocal =
+                localCards +
+                    lastPublished.filter { card -> card.historyRowId != null } +
+                    railDonors.filter { card -> card.historyRowId != null }
+            localCards = cards.map { card -> withCarriedFields(card, previousLocal) }
+        }
         if (coalesceMs > 0L) kotlinx.coroutines.delay(coalesceMs)
         arrivals.withLock {
             if (seq != arrivalSeq.get()) return@withLock
@@ -306,7 +322,13 @@ internal class ContinueWatchingArrivals(
             // The walk's own cards are NOT provisional (F1): they are the fresh
             // answer the gate was waiting for, so the mark is cleared here even
             // if a carried card somehow reaches this call already wearing it.
-            val fresh = items.map { card -> card.copy(advanceProvisional = false) }
+            val fresh =
+                items.map { card ->
+                    withCarriedFields(
+                        card.copy(advanceProvisional = false),
+                        localAdvance
+                    )
+                }
             if (settled) {
                 localAdvance = fresh
             } else {
@@ -317,7 +339,7 @@ internal class ContinueWatchingArrivals(
                 localAdvance.forEach { existing ->
                     val replacement = freshById.remove(existing.id)
                     if (replacement != null) {
-                        merged += replacement
+                        merged += withCarriedFields(replacement, listOf(existing))
                     } else {
                         merged += existing
                         heldIds += existing.id
@@ -360,7 +382,7 @@ internal class ContinueWatchingArrivals(
             previous.forEach { existing ->
                 val replacement = freshById.remove(existing.id)
                 if (replacement != null) {
-                    merged += replacement
+                    merged += withCarriedFields(replacement, listOf(existing))
                 } else {
                     merged += existing
                     held += 1
@@ -405,12 +427,20 @@ internal class ContinueWatchingArrivals(
         // publish once, with the combined contents - an arrival is never
         // dropped, only folded into the publish that carries it.
         val seq = arrivalSeq.incrementAndGet()
+        var slotForSeed: List<UpNextItem> = items
         arrivals.withLock {
             rejectionReason(legProfileId)?.let { reason ->
                 recordRejected(feed, legProfileId, reason)
                 return
             }
-            feeds[feed] = items
+            // A2: the slot is replaced wholesale (cards the answer no longer
+            // carries are gone), but a bare replacement keeps the fields of the
+            // enriched card it replaces - richer fields never replaced bare.
+            val previousSlot = feeds[feed].orEmpty()
+            val mergedSlot =
+                items.map { fresh -> withCarriedFields(fresh, previousSlot) }
+            feeds[feed] = mergedSlot
+            slotForSeed = mergedSlot
         }
         awaitSuppressionReady()
         if (coalesceMs > 0L) kotlinx.coroutines.delay(coalesceMs)
@@ -444,8 +474,9 @@ internal class ContinueWatchingArrivals(
         }
         // After the publish, never before it: the paint does not wait for a
         // disk write, and a failed write only costs the next cold start its
-        // seed.
-        saveFeed(feed, items)
+        // seed. A2: persist the field-unioned slot so the carried fields
+        // survive a cold start.
+        saveFeed(feed, slotForSeed)
     }
 
     /**
@@ -489,10 +520,12 @@ internal class ContinueWatchingArrivals(
         // in the final publish, so the dedupe keeps the same card it always kept
         // (a `nextup:` card still beats its `simkl:` twin) and the merged publish's
         // contents are unchanged for the same inputs. Only the timing moved.
+        val carriedDonors = railDonors + lastPublished
         val merged =
             dedupeAndSortUpNext(
                 localCards + advanceCards + trackerCards,
-                resumeAuthority
+                resumeAuthority,
+                carriedCards = carriedDonors
             )
 
         // The merged publish's own fallback: a rail of local cards is worth
@@ -501,11 +534,35 @@ internal class ContinueWatchingArrivals(
             when {
                 merged.isNotEmpty() -> merged
                 localCards.isNotEmpty() || advanceCards.isNotEmpty() ->
-                    dedupeAndSortUpNext(localCards + advanceCards, resumeAuthority)
+                    dedupeAndSortUpNext(
+                        localCards + advanceCards,
+                        resumeAuthority,
+                        carriedCards = carriedDonors
+                    )
                 else -> emptyList()
             }
 
         return dismiss(result)
+    }
+
+    /**
+     * A2: fills a fresh card from same-show cards already held. Playback facts
+     * stay on the fresh card; display fields, counts and remainingMinutes are
+     * unioned so a bare twin never replaces an enriched one.
+     */
+    private fun withCarriedFields(
+        fresh: UpNextItem,
+        previous: List<UpNextItem>
+    ): UpNextItem {
+        if (previous.isEmpty()) return fresh
+        val freshKeys = upNextGroupingKeys(fresh)
+        val donors =
+            previous.filter { card ->
+                card.id == fresh.id ||
+                    upNextGroupingKeys(card).any { key -> key in freshKeys }
+            }
+        if (donors.isEmpty()) return fresh
+        return carryUpNextDisplayFields(fresh, donors)
     }
 
     private companion object {

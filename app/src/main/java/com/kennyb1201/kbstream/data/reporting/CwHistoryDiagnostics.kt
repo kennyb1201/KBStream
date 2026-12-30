@@ -17,7 +17,20 @@ import java.util.concurrent.ConcurrentHashMap
 object CwHistoryDiagnostics {
 
     private const val MAX_CARD_LINES = 24
+
+    /** B1: how many cards in one leg actually carry each count/display field. */
+    data class CountPresence(
+        val cards: Int = 0,
+        val remaining: Int = 0,
+        val watched: Int = 0,
+        val total: Int = 0,
+        val title: Int = 0,
+        val remainingZero: Int = 0,
+        val guardNulled: Int = 0
+    )
+
     private val legCounts = ConcurrentHashMap<String, Int>()
+    private val countPresence = ConcurrentHashMap<String, CountPresence>()
     private val cardLines = ArrayDeque<String>()
     @Volatile private var seedLine: String = "cwseed: served=0 painted=0 dropped=0"
     @Volatile private var clearLine: String = "history-clear: scope=none status=none"
@@ -27,6 +40,16 @@ object CwHistoryDiagnostics {
     fun recordLegCounts(counts: Map<String, Int>) {
         legCounts.clear()
         counts.forEach { (key, value) -> legCounts[key] = value }
+    }
+
+    /**
+     * B1: one aggregate per leg naming how many cards carry remaining, watched,
+     * total and title, plus the remaining-0 and guard-nulled counts. One paste
+     * then tells remaining-0 from all-null from donor-excluded.
+     */
+    fun recordCountPresence(counts: Map<String, CountPresence>) {
+        countPresence.clear()
+        counts.forEach { (key, value) -> countPresence[key] = value }
     }
 
     fun recordSeedGate(served: Int, painted: Int, dropped: Int) {
@@ -105,6 +128,14 @@ object CwHistoryDiagnostics {
         val total = legCounts["total"] ?: (local + simkl + mdblist + trakt + bingecat + anime)
         out += "cwlegs: total=$total local=$local simkl=$simkl mdblist=$mdblist " +
             "trakt=$trakt bingecat=$bingecat anime=$anime"
+        listOf("total", "local", "simkl", "mdblist", "trakt", "bingecat", "anime")
+            .forEach { leg ->
+                val p = countPresence[leg] ?: CountPresence()
+                out += "cwcounts: leg=$leg cards=${p.cards} " +
+                    "remaining=${p.remaining} watched=${p.watched} total=${p.total} " +
+                    "title=${p.title} remainingZero=${p.remainingZero} " +
+                    "guardNulled=${p.guardNulled}"
+            }
         out += seedLine
         synchronized(cardLines) { out += cardLines.toList() }
         out += editLine

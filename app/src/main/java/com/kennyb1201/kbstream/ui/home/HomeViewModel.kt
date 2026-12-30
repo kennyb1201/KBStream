@@ -599,6 +599,12 @@ class HomeViewModel @Inject constructor(
     private val watchedStateColdTrackerLegs =
         mutableMapOf<String, Set<String>>()
 
+    // A4: the legs that did not answer for a show on its latest preload. The
+    // guard degrades only these legs' evidence; a Trakt-answered card keeps
+    // Trakt counts while Simkl/MDBList are parked. Cleared with the maps.
+    private val watchedStateIncompleteLegsByShow =
+        mutableMapOf<String, Set<String>>()
+
     @Volatile
     private var upNextRequestVersion = 0L
 
@@ -9907,7 +9913,8 @@ Log.d(
                     lastAiredSeason = detail?.lastEpisodeToAir?.seasonNumber,
                     lastAiredEpisode = detail?.lastEpisodeToAir?.episodeNumber,
                     nearPositionOnly = true,
-                    cacheOnlyTrackers = true
+                    cacheOnlyTrackers = true,
+                    sourceLeg = "local"
                 )
             } else {
                 null
@@ -9922,7 +9929,8 @@ Log.d(
                 lastAiredSeason = detail?.lastEpisodeToAir?.seasonNumber,
                 lastAiredEpisode = detail?.lastEpisodeToAir?.episodeNumber,
                 nearPositionOnly = false,
-                cacheOnlyTrackers = true
+                cacheOnlyTrackers = true,
+                sourceLeg = "local"
             )
 
         // Closed here as well as at the end: the re-ask below rebuilds the card
@@ -10454,7 +10462,10 @@ Log.d(
      */
     private fun cwCardNeedsEnrichment(card: UpNextItem): Boolean {
         if (card.parentType == "movie") return false
-        return card.episodesTotal == null ||
+        // A1: a complete PAIR (both halves) is the gate, and remaining is
+        // backfilled independently; a total-only card still needs enrichment.
+        return !hasCompleteEpisodeCounts(card) ||
+            card.episodesRemaining == null ||
             card.episodeTitle.isNullOrBlank() ||
             card.episodeThumbnail.isNullOrBlank() ||
             card.imdbRating == null
@@ -10505,7 +10516,7 @@ Log.d(
             // Keep the card; the next pass can retry.
         }
         val resolved =
-            if (card.episodesTotal == null) {
+            if (!hasCompleteEpisodeCounts(card) || card.episodesRemaining == null) {
                 try {
                     resolveSeriesTargetFromSharedWatchedState(
                         parentId = parentId,
@@ -10524,7 +10535,8 @@ Log.d(
                                 detail?.status == "Canceled",
                         lastAiredSeason = detail?.lastEpisodeToAir?.seasonNumber,
                         lastAiredEpisode = detail?.lastEpisodeToAir?.episodeNumber,
-                        nearPositionOnly = false
+                        nearPositionOnly = false,
+                        sourceLeg = card.resumeSource.name.lowercase()
                     )
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
@@ -10540,6 +10552,12 @@ Log.d(
             resolved != null &&
                 resolved.season == card.season &&
                 resolved.episode == card.episode
+        val countWatched = card.episodesWatched ?: resolved?.episodesWatched
+        val countTotal = card.episodesTotal ?: resolved?.episodesTotal
+        val carriedRemaining =
+            card.episodesRemaining
+                ?: resolved?.episodesRemaining
+                ?: provenEpisodeRemaining(countWatched, countTotal)
         var enriched =
             card.copy(
                 showTitle =
@@ -10568,7 +10586,7 @@ Log.d(
                 episodesTotal =
                     card.episodesTotal ?: resolved?.episodesTotal,
                 episodesRemaining =
-                    card.episodesRemaining ?: resolved?.episodesRemaining,
+                    carriedRemaining,
                 nextEpisodeAir =
                     card.nextEpisodeAir ?: detail?.nextEpisodeToAir,
                 tmdbId = card.tmdbId ?: tmdbId,
@@ -12343,6 +12361,8 @@ Log.d(
 
             watchedStateColdTrackerLegs.clear()
 
+            watchedStateIncompleteLegsByShow.clear()
+
             showEpisodeTotalsCache.clear()
             // showSeasonEpisodesCache is deliberately NOT cleared here: it is
             // TMDB season listings, independent of watched state, and keeping
@@ -13362,34 +13382,54 @@ Log.d(
         )
     }
 
-    /** Batch I6: counts-only per-leg snapshot for the diagnostics paste. */
+    /** Batch I6/B1: counts-only per-leg snapshot for the diagnostics paste. */
     private fun recordCwLegCounts(items: List<UpNextItem>) {
-        var localCount = 0
-        var simklCount = 0
-        var mdbCount = 0
-        var traktCount = 0
-        var bingecatCount = 0
-        var animeCount = 0
+        val byLeg = LinkedHashMap<String, MutableList<UpNextItem>>()
+        listOf("local", "simkl", "mdblist", "trakt", "bingecat", "anime").forEach { leg ->
+            byLeg[leg] = ArrayList()
+        }
         items.forEach { card ->
-            when (card.resumeSource) {
-                ResumeSource.LOCAL -> localCount += 1
-                ResumeSource.SIMKL -> simklCount += 1
-                ResumeSource.MDBLIST -> mdbCount += 1
-                ResumeSource.TRAKT -> traktCount += 1
-                ResumeSource.BINGECAT -> bingecatCount += 1
-                ResumeSource.ANILIST, ResumeSource.KITSU, ResumeSource.MAL -> animeCount += 1
+            val leg = when (card.resumeSource) {
+                ResumeSource.LOCAL -> "local"
+                ResumeSource.SIMKL -> "simkl"
+                ResumeSource.MDBLIST -> "mdblist"
+                ResumeSource.TRAKT -> "trakt"
+                ResumeSource.BINGECAT -> "bingecat"
+                ResumeSource.ANILIST, ResumeSource.KITSU, ResumeSource.MAL -> "anime"
             }
+            byLeg.getValue(leg) += card
         }
         com.kennyb1201.kbstream.data.reporting.CwHistoryDiagnostics.recordLegCounts(
             mapOf(
                 "total" to items.size,
-                "local" to localCount,
-                "simkl" to simklCount,
-                "mdblist" to mdbCount,
-                "trakt" to traktCount,
-                "bingecat" to bingecatCount,
-                "anime" to animeCount
+                "local" to byLeg.getValue("local").size,
+                "simkl" to byLeg.getValue("simkl").size,
+                "mdblist" to byLeg.getValue("mdblist").size,
+                "trakt" to byLeg.getValue("trakt").size,
+                "bingecat" to byLeg.getValue("bingecat").size,
+                "anime" to byLeg.getValue("anime").size
             )
+        )
+        fun presence(cards: List<UpNextItem>) =
+            com.kennyb1201.kbstream.data.reporting.CwHistoryDiagnostics.CountPresence(
+                cards = cards.size,
+                remaining = cards.count { card -> card.episodesRemaining != null },
+                watched = cards.count { card -> card.episodesWatched != null },
+                total = cards.count { card -> card.episodesTotal != null },
+                title = cards.count { card -> !card.episodeTitle.isNullOrBlank() },
+                remainingZero = cards.count { card -> card.episodesRemaining == 0 },
+                guardNulled = cards.count { card ->
+                    card.parentType != "movie" &&
+                        card.episodesWatched == null &&
+                        card.episodesTotal == null &&
+                        card.episodesRemaining == null
+                }
+            )
+        com.kennyb1201.kbstream.data.reporting.CwHistoryDiagnostics.recordCountPresence(
+            buildMap {
+                put("total", presence(items))
+                byLeg.forEach { (leg, cards) -> put(leg, presence(cards)) }
+            }
         )
     }
 
@@ -14085,6 +14125,14 @@ Log.d(
                             localCards = emptyList(),
                             resumeAuthority = resumeAuthority,
                             previousTrackerCards = seedCards + snapshotAdvance,
+                            // A2: same-profile rail cards (local snapshot seeds
+                            // included) are donors only, never slot contents.
+                            previousRailCards =
+                                if (upNextTrackerProfileId == passProfileId) {
+                                    _upNext.value
+                                } else {
+                                    emptyList()
+                                },
                             locallyFinished = ::withoutLocallyFinishedTrackerCards,
                             dismiss = { items ->
                                 applyContinueWatchingDismissals(
@@ -14640,7 +14688,8 @@ Log.d(
                                 // counts walk used to hold this card for ~1.9s
                                 // (`slowCall=resolve`); it runs below, after
                                 // the card has landed.
-                                nearPositionOnly = true
+                                nearPositionOnly = true,
+                                sourceLeg = "local"
                             )
                         } else {
                             null
@@ -14761,15 +14810,12 @@ Log.d(
         // F1b (spec 2026-12-01, CW counts): a target whose counts are UNKNOWN
         // must never be backfilled from this row's own numbers.
         //
-        // `localCompletedForParent` is a whole-SHOW completion set read
-        // straight from the history DAO, while `entry.totalEpisodesInSeason` is
-        // ONE season's stored total: paired, they print a clamped lie ("22 of
-        // 22" - hundreds watched against the resume season's count) in place of
-        // the confident wrong zero. Before the guard moved ahead of the resume
-        // branch these fallbacks could not fire for a resolved row, because the
-        // resolver always answered totals; now they would fire for every cold
-        // one. Withheld, the card carries no counts and records itself for the
-        // deferred pass, exactly like a row that resolved none.
+        // A3 (2026-12-29): `localCompletedForParent` is a whole-SHOW completion
+        // set, while the row's stored season count is ONE season's total:
+        // paired, they printed a clamped "22 of 22" and derived a remaining-0
+        // trap for every multi-season show. The local total is now strictly
+        // show-scoped (from the shared TMDB count) or null; a per-season total
+        // never masquerades as the show's total and never derives remaining.
         //
         // Cached totals stay trusted (see [ResolvedHomeSeriesTarget.countsUnknown]):
         // the cache is complete-derived by construction, so it is a real answer
@@ -14786,24 +14832,16 @@ Log.d(
                     localCompletedForParent.size
                 }
 
-        // Whole-show total from the shared SIMKL-style TMDB count; fall back to the
-        // stored per-season total only when that isn't resolvable.
+        // A3: show-scoped total only; never the row's single-season count.
         val localEpisodesTotal: Int? =
-            tmdbEpisodeTotals?.total
-                ?: if (countsWithheld) {
-                    null
-                } else {
-                    entry.totalEpisodesInSeason
-                }
+            tmdbEpisodeTotals?.total?.takeIf { it > 0 }
 
         val localEpisodesRemaining: Int? =
             tmdbEpisodesRemaining
                 ?: if (countsWithheld) {
                     null
                 } else {
-                    localEpisodesTotal?.let { total ->
-                        (total - (localWatchedCount ?: 0)).coerceAtLeast(0)
-                    }
+                    provenEpisodeRemaining(localWatchedCount, localEpisodesTotal)
                 }
 
         // The pair the card prints: the row's own season/episode, with the
@@ -15269,7 +15307,8 @@ Log.d(
                                                 declaredEpisodeCounts = pending.declaredEpisodeCounts,
                                                 declaredShowEnded = pending.declaredShowEnded,
                                                 lastAiredSeason = pending.lastAiredSeason,
-                                                lastAiredEpisode = pending.lastAiredEpisode
+                                                lastAiredEpisode = pending.lastAiredEpisode,
+                                                sourceLeg = "local"
                                             )
                                         } catch (_: Exception) {
                                             null
@@ -15306,6 +15345,10 @@ Log.d(
                                             episodesTotal = resolved.episodesTotal,
                                             episodesRemaining =
                                                 resolved.episodesRemaining
+                                                    ?: provenEpisodeRemaining(
+                                                        resolved.episodesWatched,
+                                                        resolved.episodesTotal
+                                                    )
                                                     ?: card.episodesRemaining,
                                             // F2.2: the full walk also settles the
                                             // finale verdicts the near-only card held.
@@ -16658,7 +16701,8 @@ Log.d(
                     // already declares so the walk does not probe past the end.
                     declaredSeasons = declaredSeasonsOf(detail),
                     lastAiredSeason = detail?.lastEpisodeToAir?.seasonNumber,
-                    lastAiredEpisode = detail?.lastEpisodeToAir?.episodeNumber
+                    lastAiredEpisode = detail?.lastEpisodeToAir?.episodeNumber,
+                    sourceLeg = "mdblist"
                 )
             } else {
                 null
@@ -17755,7 +17799,8 @@ Log.d(
                 // F2.1: the detail in hand names the seasons that exist.
                 declaredSeasons = declaredSeasonsOf(detail),
                 lastAiredSeason = detail?.lastEpisodeToAir?.seasonNumber,
-                lastAiredEpisode = detail?.lastEpisodeToAir?.episodeNumber
+                lastAiredEpisode = detail?.lastEpisodeToAir?.episodeNumber,
+                sourceLeg = diagSource
             ) ?: run {
                 recordCwCardVeto(
                     leg = diagSource,
@@ -17858,43 +17903,47 @@ Log.d(
                 )
             }
 
-        return UpNextItem(
-            id = "$idPrefix$parentId",
-            title = displayTitle,
-            poster = posterUrl,
-            badge = badge,
-            resumeSource = resumeSource,
-            // Gated, like every other builder's show line (spec 2026-11-16).
-            showTitle = upNextDisplayTitleOrNull(detail?.name, !posterUrl.isNullOrBlank())
-                ?: displayTitle,
-            episodeTitle = resolvedTarget.episodeTitle,
-            episodeDescription = resolvedTarget.episodeDescription,
-            tmdbRating = detail?.voteAverage?.takeIf { it > 0.0 },
-            imdbRating = resolvedTarget.episodeRating,
-            runtimeMinutes =
-                resolvedTarget.runtimeMinutes ?: detail?.displayRuntimeMinutes(),
-            episodesRemaining = resolvedTarget.episodesRemaining,
-            episodesWatched = resolvedTarget.episodesWatched,
-            episodesTotal = resolvedTarget.episodesTotal,
-            episodeThumbnail = resolvedTarget.episodeThumbnail,
-            backdrop = backdropUrl,
-            subtitle = subtitle,
-            parentId = parentId,
-            parentType = "series",
-            season = resolvedTarget.season,
-            episode = resolvedTarget.episode,
-            episodeStreamId = resolvedTarget.streamId,
-            startPositionMs = resolvedTarget.startPositionMs,
-            isSeasonFinale = resolvedTarget.isSeasonFinale,
-            isSeriesFinale = resolvedTarget.isSeriesFinale,
-            nextEpisodeAir = nextAir,
-            tmdbId = detail?.id,
-            // Batch C4: tracker-watched-elsewhere recency is non-zero when
-            // the snapshot carries it; a newly aired target episode also
-            // revives a dismissed card.
-            recencyTimestamp = maxOf(
-                trackerRecencyMs,
-                parseTmdbAirDate(resolvedTarget.airDate) ?: 0L
+        // A4: tracker-next legs get the same enrichment wrap as the paused
+        // and settled-local legs (parity with e5ff4cb96).
+        return enrichCwCard(
+            UpNextItem(
+                id = "$idPrefix$parentId",
+                title = displayTitle,
+                poster = posterUrl,
+                badge = badge,
+                resumeSource = resumeSource,
+                // Gated, like every other builder's show line (spec 2026-11-16).
+                showTitle = upNextDisplayTitleOrNull(detail?.name, !posterUrl.isNullOrBlank())
+                    ?: displayTitle,
+                episodeTitle = resolvedTarget.episodeTitle,
+                episodeDescription = resolvedTarget.episodeDescription,
+                tmdbRating = detail?.voteAverage?.takeIf { it > 0.0 },
+                imdbRating = resolvedTarget.episodeRating,
+                runtimeMinutes =
+                    resolvedTarget.runtimeMinutes ?: detail?.displayRuntimeMinutes(),
+                episodesRemaining = resolvedTarget.episodesRemaining,
+                episodesWatched = resolvedTarget.episodesWatched,
+                episodesTotal = resolvedTarget.episodesTotal,
+                episodeThumbnail = resolvedTarget.episodeThumbnail,
+                backdrop = backdropUrl,
+                subtitle = subtitle,
+                parentId = parentId,
+                parentType = "series",
+                season = resolvedTarget.season,
+                episode = resolvedTarget.episode,
+                episodeStreamId = resolvedTarget.streamId,
+                startPositionMs = resolvedTarget.startPositionMs,
+                isSeasonFinale = resolvedTarget.isSeasonFinale,
+                isSeriesFinale = resolvedTarget.isSeriesFinale,
+                nextEpisodeAir = nextAir,
+                tmdbId = detail?.id,
+                // Batch C4: tracker-watched-elsewhere recency is non-zero when
+                // the snapshot carries it; a newly aired target episode also
+                // revives a dismissed card.
+                recencyTimestamp = maxOf(
+                    trackerRecencyMs,
+                    parseTmdbAirDate(resolvedTarget.airDate) ?: 0L
+                )
             )
         )
     }
@@ -18289,7 +18338,8 @@ var episodesTotal: Int? = null
                         lastAiredSeason =
                             detail?.lastEpisodeToAir?.seasonNumber,
                         lastAiredEpisode =
-                            detail?.lastEpisodeToAir?.episodeNumber
+                            detail?.lastEpisodeToAir?.episodeNumber,
+                        sourceLeg = "simkl"
                     )
 
                 if (
@@ -18538,7 +18588,10 @@ episodesTotal =
             return null
         }
 
-        return UpNextItem(
+        // A4: Simkl cards receive the same enrichment wrap as the other legs
+        // (parity with e5ff4cb96).
+        return enrichCwCard(
+            UpNextItem(
 
             id =
                 "simkl:${item.id}",
@@ -18693,6 +18746,7 @@ episodesTotal =
 
             playbackId =
                 item.playbackId
+            )
         )
     }
 
@@ -19226,6 +19280,9 @@ episodesTotal =
 
                     watchedStateIncompleteShows.add(parentId)
 
+                    watchedStateIncompleteLegsByShow[parentId] =
+                        preloadIncompleteLegs
+
                     watchedStateColdTrackerLegs[parentId] =
                         coldTrackerLegs.toSet()
                 }
@@ -19259,9 +19316,16 @@ episodesTotal =
                         parentId
                     )
 
+                    watchedStateIncompleteLegsByShow[parentId] =
+                        preloadIncompleteLegs
+
                 } else {
 
                     watchedStateIncompleteShows.remove(
+                        parentId
+                    )
+
+                    watchedStateIncompleteLegsByShow.remove(
                         parentId
                     )
                 }
@@ -19333,7 +19397,11 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
     // preload. Without it a cache-only caller re-enters here and the full
     // snapshot load lands anyway, on that candidate's clock. Defaults false so
     // every other caller is untouched.
-    cacheOnlyTrackers: Boolean = false
+    cacheOnlyTrackers: Boolean = false,
+    // A4: the leg that produced the card being resolved. The counts guard
+    // degrades only that leg's missing evidence, never the whole fleet: a
+    // Trakt-answered card keeps Trakt counts while Simkl/MDBList are parked.
+    sourceLeg: String? = null
 ): ResolvedHomeSeriesTarget? {
 
     // Reading this show's watched state is only meaningful once the preload has
@@ -20024,14 +20092,20 @@ private suspend fun resolveSeriesTargetFromSharedWatchedState(
     // [ResolvedHomeSeriesTarget.countsUnknown] tells the row build to withhold
     // its own local fallbacks too.
     if (watchedStateIsIncomplete) {
-        return ResolvedHomeSeriesTarget(
-            season = knownSeason,
-            episode = knownEpisode,
-            episodesWatched = null,
-            episodesTotal = null,
-            episodesRemaining = null,
-            countsUnknown = true
-        )
+        val incompleteLegs =
+            watchedStateMutex.withLock {
+                watchedStateIncompleteLegsByShow[parentId].orEmpty()
+            }
+        if (cwCountsUnknownForLeg(sourceLeg, incompleteLegs)) {
+            return ResolvedHomeSeriesTarget(
+                season = knownSeason,
+                episode = knownEpisode,
+                episodesWatched = null,
+                episodesTotal = null,
+                episodesRemaining = null,
+                countsUnknown = true
+            )
+        }
     }
 
     /*
