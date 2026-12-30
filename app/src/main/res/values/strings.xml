@@ -4161,7 +4161,7 @@
     <string name="settings_night_strength_standard">Standard</string>
     <string name="settings_night_strength_strong">Strong</string>
     <string name="settings_visual_night">Visual Night</string>
-    <string name="settings_visual_night_desc">Separately dims and warms the picture on a schedule. Audio Night Mode is independent; external players and Cast bypass both controls.</string>
+    <string name="settings_visual_night_desc">Separately dims and warms the picture; audio Night Mode stays independent.</string>
     <string name="settings_visual_night_dim">Visual Night Dim</string>
     <string name="settings_visual_night_dim_desc">How much the separate visual night setting dims the picture.</string>
     <string name="settings_visual_night_warmth">Visual Night Warmth</string>

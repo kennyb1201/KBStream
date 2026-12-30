@@ -191,6 +191,7 @@ class StudioViewModel @Inject constructor(
     private var currentId: Int? = null
     private var currentScopeKey: String? = null
     private var currentIsNetwork: Boolean = false
+    private val appendedItemsByTitle = ConcurrentHashMap<String, MutableList<StudioItem>>()
 
     init {
         BrowseRailCache.observeScopeChanges(viewModelScope) { profileChanged ->
@@ -221,6 +222,7 @@ class StudioViewModel @Inject constructor(
         _sections.value = emptyList()
         _resolvedIds.value = emptyMap()
         _pagingStates.value = emptyMap()
+        appendedItemsByTitle.clear()
         _logoUrls.value = emptyList()
         _companyInfo.value = null
         _isLoading.value = true
@@ -379,6 +381,16 @@ class StudioViewModel @Inject constructor(
             !BrowseRailCache.isPartial(routeKeyForCache)
 
         if (isSameRoute && !refresh) return
+        val samePage =
+            currentId == id &&
+                currentIsNetwork == isNetwork &&
+                currentProviderId == providerId &&
+                currentNetworkOrCompanyId == networkOrCompanyId &&
+                currentOriginalsCompanyId == originalsCompanyId &&
+                currentName == name &&
+                currentGenreId == canonicalGenre &&
+                currentScopeKey == scopeKey
+        if (!samePage) appendedItemsByTitle.clear()
 
         // The header art belongs to the ROUTE: a genre chip or another brand
         // re-enters the same ViewModel, and the cache-hit path below does not
@@ -444,14 +456,16 @@ class StudioViewModel @Inject constructor(
 
         val onSection: suspend (Int, StudioSection) -> Unit = { index, section ->
             if (generation == loadGeneration) {
-                slots[index] = section
+                val mergedSection = withAppendedItems(section)
+                slots[index] = mergedSection
                 _sections.value = sectionsInRailOrder(slots)
+                publishPagingForPublishedSection(mergedSection)
                 // The skeleton goes as soon as there is a rail to look at: the
                 // rest of the page keeps filling in behind the viewer instead
                 // of holding the whole screen back for its slowest rail.
                 _isLoading.value = false
                 viewModelScope.launch {
-                    resolveAndPreloadWatched(listOf(section), railQueries = slots.size)
+                    resolveAndPreloadWatched(listOf(mergedSection), railQueries = slots.size)
                 }
             }
         }
@@ -466,7 +480,7 @@ class StudioViewModel @Inject constructor(
 
         if (cached != null) {
             slots.putAll(cached)
-            val cachedSections = sectionsInRailOrder(slots)
+            val cachedSections = sectionsInRailOrder(slots).map(::withAppendedItems)
             _error.value = null
             _isLoading.value = false
             _sections.value = cachedSections
@@ -476,14 +490,21 @@ class StudioViewModel @Inject constructor(
 
         loadJob = viewModelScope.launch {
             if (cached == null) {
-                _isLoading.value = true
-                _error.value = null
-                _partialFailure.value = false
-                _sections.value = emptyList()
-                _resolvedIds.value = emptyMap()
-                _pagingStates.value = emptyMap()
-                _logoUrls.value = emptyList()
-                _companyInfo.value = null
+                if (samePage && _sections.value.isNotEmpty()) {
+                    _error.value = null
+                    _partialFailure.value = false
+                    _isLoading.value = false
+                    _sections.value.forEachIndexed { index, existing -> slots[index] = existing }
+                } else {
+                    _isLoading.value = true
+                    _error.value = null
+                    _partialFailure.value = false
+                    _sections.value = emptyList()
+                    _resolvedIds.value = emptyMap()
+                    _pagingStates.value = emptyMap()
+                    _logoUrls.value = emptyList()
+                    _companyInfo.value = null
+                }
             } else {
                 // Rows come from the cache; badges never do (see [load]'s rule
                 // in the tag page: the watched resolution runs on every hit).
@@ -571,7 +592,7 @@ class StudioViewModel @Inject constructor(
                 // rails the newer one has already published.
                 if (generation != loadGeneration) return@launch
 
-                _sections.value = result
+                _sections.value = result.map(::withAppendedItems)
                 _pagingStates.value = pagingStatesFor(result)
                 BrowseRailCache.store(cacheKey, refreshedSlots(slots, result))
                 if (failedRails > 0) {
@@ -623,17 +644,62 @@ class StudioViewModel @Inject constructor(
         }
     }
 
-    /** The page's paging state, in the shape [load] derives today. */
-    private fun pagingStatesFor(
-        sections: List<StudioSection>
-    ): Map<String, StudioRailPagingState> =
-        sections.associate { section ->
-            section.title to StudioRailPagingState(
+    private fun withAppendedItems(section: StudioSection): StudioSection {
+        val appended = appendedItemsByTitle[section.title].orEmpty()
+        if (appended.isEmpty()) return section
+        val merged = (section.items + appended).distinctBy { item ->
+            "${item.mediaType.lowercase()}:${item.item.id}"
+        }
+        return if (merged.size == section.items.size) section else section.copy(items = merged)
+    }
+
+    private fun rememberAppendedItems(title: String, items: List<StudioItem>) {
+        if (items.isEmpty()) return
+        val list = appendedItemsByTitle.getOrPut(title) { mutableListOf() }
+        synchronized(list) {
+            list += items
+        }
+    }
+
+    private fun publishPagingForPublishedSection(section: StudioSection) {
+        val current = _pagingStates.value
+        val existing = current[section.title]
+        val updated = when {
+            existing == null -> StudioRailPagingState(
+                nextPage = section.nextPage,
+                hasMore = section.hasMore
+            )
+            existing.nextPage > section.nextPage -> existing
+            else -> existing.copy(
                 nextPage = section.nextPage,
                 hasMore = section.hasMore,
-                isLoadingMore = false
+                loadFailed = existing.loadFailed && section.hasMore
             )
         }
+        if (updated != existing) {
+            _pagingStates.value = current + (section.title to updated)
+        }
+    }
+
+    /** The page's paging state, preserving any appended pages already reached. */
+    private fun pagingStatesFor(
+        sections: List<StudioSection>
+    ): Map<String, StudioRailPagingState> {
+        val previous = _pagingStates.value
+        return sections.associate { section ->
+            val existing = previous[section.title]
+            section.title to if (existing != null && existing.nextPage > section.nextPage) {
+                existing
+            } else {
+                StudioRailPagingState(
+                    nextPage = section.nextPage,
+                    hasMore = section.hasMore,
+                    isLoadingMore = false,
+                    loadFailed = existing?.loadFailed == true && section.hasMore
+                )
+            }
+        }
+    }
 
     fun loadMoreSection(title: String) {
         val screenId = currentId ?: return
@@ -643,16 +709,15 @@ class StudioViewModel @Inject constructor(
         // another page merges into an identically titled rail there and
         // overwrites its paging state (the same defect Tag's view model had).
         val generation = loadGeneration
-        var pageToLoad: Int? = null
-
-        _pagingStates.value = _pagingStates.value.toMutableMap().apply {
-            val current = this[title] ?: return
-            if (current.isLoadingMore || !current.hasMore) return
-            pageToLoad = current.nextPage
-            this[title] = current.copy(isLoadingMore = true, loadFailed = false)
+        val existingSection = _sections.value.firstOrNull { it.title == title }
+        val existingState = _pagingStates.value[title] ?: existingSection?.let {
+            StudioRailPagingState(nextPage = it.nextPage, hasMore = it.hasMore)
         }
-
-        val pageNumber = pageToLoad ?: return
+        if (existingState == null || existingState.isLoadingMore || !existingState.hasMore) return
+        val pageNumber = existingState.nextPage
+        _pagingStates.value = _pagingStates.value + (
+            title to existingState.copy(isLoadingMore = true, loadFailed = false)
+        )
 
         viewModelScope.launch {
             try {
@@ -694,9 +759,10 @@ class StudioViewModel @Inject constructor(
                 // A failed page is NOT the end of the rail: throw so the catch
                 // keeps hasMore/nextPage and paints the retry tail (F2).
                 if (page.failed) throw IllegalStateException("rail page failed")
-                val existingSection = _sections.value.firstOrNull { it.title == title }
-                if (existingSection != null) {
-                    val mergedItems = (existingSection.items + page.items)
+                val existingSectionNow = _sections.value.firstOrNull { it.title == title }
+                if (existingSectionNow != null && page.items.isNotEmpty()) {
+                    rememberAppendedItems(title, page.items)
+                    val mergedItems = (existingSectionNow.items + page.items)
                         .distinctBy { item ->
                             "${item.mediaType.lowercase()}:${item.item.id}"
                         }
@@ -710,30 +776,36 @@ class StudioViewModel @Inject constructor(
                     }
 
                     _sections.value = updatedSections
-
-                    if (page.items.isNotEmpty()) {
-                        // Only the page that just arrived needs resolving; every
-                        // earlier page was resolved when it landed.
-                        resolveAndPreloadWatched(updatedSections, onlyItems = page.items)
-                    }
+                    // Only the page that just arrived needs resolving; every
+                    // earlier page was resolved when it landed.
+                    resolveAndPreloadWatched(updatedSections, onlyItems = page.items)
                 }
 
                 _pagingStates.value = _pagingStates.value.toMutableMap().apply {
-                    this[title] = StudioRailPagingState(
-                        // Resumes after whatever page deepening already merged
-                        // for this rail (see TagRailPage.nextPage).
-                        nextPage = page.nextPage,
-                        hasMore = page.hasMore,
-                        isLoadingMore = false,
-                        loadFailed = false
-                    )
+                    val current = this[title]
+                    if (current != null && current.nextPage > pageNumber) {
+                        this[title] = current.copy(isLoadingMore = false, loadFailed = false)
+                    } else {
+                        this[title] = StudioRailPagingState(
+                            // Resumes after whatever page deepening already merged
+                            // for this rail (see TagRailPage.nextPage).
+                            nextPage = page.nextPage,
+                            hasMore = page.hasMore,
+                            isLoadingMore = false,
+                            loadFailed = false
+                        )
+                    }
                 }
             } catch (e: Exception) {
                 Log.e("STUDIO_VM", "loadMoreSection failed for $title", e)
                 if (generation != loadGeneration) return@launch
                 _pagingStates.value = _pagingStates.value.toMutableMap().apply {
                     val current = this[title] ?: return@apply
-                    this[title] = current.copy(isLoadingMore = false, loadFailed = true)
+                    this[title] = if (current.nextPage > pageNumber) {
+                        current.copy(isLoadingMore = false, loadFailed = false)
+                    } else {
+                        current.copy(isLoadingMore = false, loadFailed = true)
+                    }
                 }
             }
         }

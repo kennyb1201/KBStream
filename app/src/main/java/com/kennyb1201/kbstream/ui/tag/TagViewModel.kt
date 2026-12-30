@@ -184,6 +184,10 @@ class TagViewModel @Inject constructor(
     private var currentId: Int? = null
     private var currentIsKeyword: Boolean = false
     private var currentScopeKey: String? = null
+    // Pages appended by scroll after the screen's first page/deepening. Every
+    // later publish of the same route merges them back in, so a refresh or a
+    // late deepening reply never drops rows the viewer already reached.
+    private val appendedItemsByTitle = ConcurrentHashMap<String, MutableList<StudioItem>>()
 
     init {
         BrowseRailCache.observeScopeChanges(viewModelScope) { _ -> resetForScopeChange() }
@@ -202,6 +206,7 @@ class TagViewModel @Inject constructor(
         _sections.value = emptyList()
         _resolvedIds.value = emptyMap()
         _pagingStates.value = emptyMap()
+        appendedItemsByTitle.clear()
         _isLoading.value = true
         _error.value = null
         _partialFailure.value = false
@@ -279,6 +284,11 @@ class TagViewModel @Inject constructor(
             !BrowseRailCache.isPartial(cacheKey) &&
             !refresh
         ) return
+        val samePage =
+            currentId == canonicalId &&
+                currentIsKeyword == isKeyword &&
+                currentScopeKey == scopeKey
+        if (!samePage) appendedItemsByTitle.clear()
         currentScopeKey = scopeKey
         currentId = canonicalId
         currentIsKeyword = isKeyword
@@ -293,13 +303,18 @@ class TagViewModel @Inject constructor(
 
         val onSection: suspend (Int, StudioSection) -> Unit = { index, section ->
             if (generation == loadGeneration) {
-                slots[index] = section
+                val mergedSection = withAppendedItems(section)
+                slots[index] = mergedSection
                 _sections.value = sectionsInRailOrder(slots)
+                // Paging state belongs to the rail from its first publish,
+                // not only after the whole page finishes: the sentinel can
+                // ask for page 2 while the other rails are still streaming.
+                publishPagingForPublishedSection(mergedSection)
                 // The skeleton goes as soon as there is a rail to look at: the
                 // rest of the page keeps filling in behind the viewer.
                 _isLoading.value = false
                 // Badges resolve as rails stream in, not only after the last.
-                viewModelScope.launch { resolveAndPreloadWatched(listOf(section)) }
+                viewModelScope.launch { resolveAndPreloadWatched(listOf(mergedSection)) }
             }
         }
 
@@ -310,7 +325,7 @@ class TagViewModel @Inject constructor(
 
         if (cached != null) {
             slots.putAll(cached)
-            val cachedSections = sectionsInRailOrder(slots)
+            val cachedSections = sectionsInRailOrder(slots).map(::withAppendedItems)
             _error.value = null
             _isLoading.value = false
             _sections.value = cachedSections
@@ -320,12 +335,21 @@ class TagViewModel @Inject constructor(
 
         loadJob = viewModelScope.launch {
             if (cached == null) {
-                _isLoading.value = true
-                _error.value = null
-                _partialFailure.value = false
-                _sections.value = emptyList()
-                _resolvedIds.value = emptyMap()
-                _pagingStates.value = emptyMap()
+                if (samePage && _sections.value.isNotEmpty()) {
+                    // A refresh of the page already on screen keeps its rows
+                    // and appended pages; arriving rails replace slots in place.
+                    _error.value = null
+                    _partialFailure.value = false
+                    _isLoading.value = false
+                    _sections.value.forEachIndexed { index, existing -> slots[index] = existing }
+                } else {
+                    _isLoading.value = true
+                    _error.value = null
+                    _partialFailure.value = false
+                    _sections.value = emptyList()
+                    _resolvedIds.value = emptyMap()
+                    _pagingStates.value = emptyMap()
+                }
             } else {
                 // Rows come from the cache; badges never do. The screen's
                 // watched resolution runs here exactly as it does on a first
@@ -347,7 +371,7 @@ class TagViewModel @Inject constructor(
 
                 if (generation != loadGeneration) return@launch
 
-                _sections.value = result
+                _sections.value = result.map(::withAppendedItems)
                 _pagingStates.value = pagingStatesFor(result)
                 BrowseRailCache.store(cacheKey, refreshedSlots(slots, result))
                 if (failedRails > 0) {
@@ -390,17 +414,62 @@ class TagViewModel @Inject constructor(
         }
     }
 
-    /** The page's paging state, in the shape [load] derives today. */
-    private fun pagingStatesFor(
-        sections: List<StudioSection>
-    ): Map<String, RailPagingState> =
-        sections.associate { section ->
-            section.title to RailPagingState(
+    private fun withAppendedItems(section: StudioSection): StudioSection {
+        val appended = appendedItemsByTitle[section.title].orEmpty()
+        if (appended.isEmpty()) return section
+        val merged = (section.items + appended).distinctBy { item ->
+            "${item.mediaType.lowercase()}:${item.item.id}"
+        }
+        return if (merged.size == section.items.size) section else section.copy(items = merged)
+    }
+
+    private fun rememberAppendedItems(title: String, items: List<StudioItem>) {
+        if (items.isEmpty()) return
+        val list = appendedItemsByTitle.getOrPut(title) { mutableListOf() }
+        synchronized(list) {
+            list += items
+        }
+    }
+
+    private fun publishPagingForPublishedSection(section: StudioSection) {
+        val current = _pagingStates.value
+        val existing = current[section.title]
+        val updated = when {
+            existing == null -> RailPagingState(
+                nextPage = section.nextPage,
+                hasMore = section.hasMore
+            )
+            existing.nextPage > section.nextPage -> existing
+            else -> existing.copy(
                 nextPage = section.nextPage,
                 hasMore = section.hasMore,
-                isLoadingMore = false
+                loadFailed = existing.loadFailed && section.hasMore
             )
         }
+        if (updated != existing) {
+            _pagingStates.value = current + (section.title to updated)
+        }
+    }
+
+    /** The page's paging state, preserving any appended pages already reached. */
+    private fun pagingStatesFor(
+        sections: List<StudioSection>
+    ): Map<String, RailPagingState> {
+        val previous = _pagingStates.value
+        return sections.associate { section ->
+            val existing = previous[section.title]
+            section.title to if (existing != null && existing.nextPage > section.nextPage) {
+                existing
+            } else {
+                RailPagingState(
+                    nextPage = section.nextPage,
+                    hasMore = section.hasMore,
+                    isLoadingMore = false,
+                    loadFailed = existing?.loadFailed == true && section.hasMore
+                )
+            }
+        }
+    }
 
     fun loadMoreSection(title: String) {
         val screenId = currentId ?: return
@@ -414,16 +483,16 @@ class TagViewModel @Inject constructor(
         // apart: the old page landed in the new screen's rail and overwrote its
         // nextPage/hasMore.
         val generation = loadGeneration
-        var pageToLoad: Int? = null
-
-        _pagingStates.value = _pagingStates.value.toMutableMap().apply {
-            val current = this[title] ?: return
-            if (current.isLoadingMore || !current.hasMore) return
-            pageToLoad = current.nextPage
-            this[title] = current.copy(isLoadingMore = true, loadFailed = false)
+        val existingSection = _sections.value.firstOrNull { it.title == title }
+        val existingState = _pagingStates.value[title] ?: existingSection?.let {
+            RailPagingState(nextPage = it.nextPage, hasMore = it.hasMore)
         }
+        if (existingState == null || existingState.isLoadingMore || !existingState.hasMore) return
+        val pageNumber = existingState.nextPage
 
-        val pageNumber = pageToLoad ?: return
+        _pagingStates.value = _pagingStates.value + (
+            title to existingState.copy(isLoadingMore = true, loadFailed = false)
+        )
 
         viewModelScope.launch {
             try {
@@ -438,9 +507,10 @@ class TagViewModel @Inject constructor(
                 // A failed page is NOT the end of the rail: throw so the catch
                 // keeps hasMore/nextPage and paints the retry tail (F2).
                 if (page.failed) throw IllegalStateException("rail page failed")
-                val existingSection = _sections.value.firstOrNull { it.title == title }
-                if (existingSection != null && page.items.isNotEmpty()) {
-                    val mergedItems = (existingSection.items + page.items)
+                val existingSectionNow = _sections.value.firstOrNull { it.title == title }
+                if (existingSectionNow != null && page.items.isNotEmpty()) {
+                    rememberAppendedItems(title, page.items)
+                    val mergedItems = (existingSectionNow.items + page.items)
                         .distinctBy { item ->
                             "${item.mediaType.lowercase()}:${item.item.id}"
                         }
@@ -460,21 +530,32 @@ class TagViewModel @Inject constructor(
                 }
 
                 _pagingStates.value = _pagingStates.value.toMutableMap().apply {
-                    this[title] = RailPagingState(
-                        // Resumes after whatever page deepening already merged
-                        // for this rail (see TagRailPage.nextPage).
-                        nextPage = page.nextPage,
-                        hasMore = page.hasMore,
-                        isLoadingMore = false,
-                        loadFailed = false
-                    )
+                    val current = this[title]
+                    if (current != null && current.nextPage > pageNumber) {
+                        // Deepening already merged this page while the request
+                        // was in flight; keep the further cursor, clear flight.
+                        this[title] = current.copy(isLoadingMore = false, loadFailed = false)
+                    } else {
+                        this[title] = RailPagingState(
+                            // Resumes after whatever page deepening already merged
+                            // for this rail (see TagRailPage.nextPage).
+                            nextPage = page.nextPage,
+                            hasMore = page.hasMore,
+                            isLoadingMore = false,
+                            loadFailed = false
+                        )
+                    }
                 }
             } catch (e: Exception) {
                 Log.e("TAG_VM", "loadMoreSection failed for $title", e)
                 if (generation != loadGeneration) return@launch
                 _pagingStates.value = _pagingStates.value.toMutableMap().apply {
                     val current = this[title] ?: return@apply
-                    this[title] = current.copy(isLoadingMore = false, loadFailed = true)
+                    this[title] = if (current.nextPage > pageNumber) {
+                        current.copy(isLoadingMore = false, loadFailed = false)
+                    } else {
+                        current.copy(isLoadingMore = false, loadFailed = true)
+                    }
                 }
             }
         }

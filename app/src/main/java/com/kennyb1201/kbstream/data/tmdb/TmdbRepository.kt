@@ -413,7 +413,9 @@ data class TagRailPage(
      * which is precisely the case the two-stage publish exists for. Nothing
      * persists this flag: it is a statement about one attempt.
      */
-    val failed: Boolean = false
+    val failed: Boolean = false,
+    /** A deepening page failed while page 1 answered; the rail stays open. */
+    val partial: Boolean = false
 )
 
 
@@ -5913,7 +5915,8 @@ class TmdbRepository private constructor(context: Context) :
                 filtered,
                 rail.hasMore,
                 nextPage = rail.nextPage,
-                failed = rail.failed
+                failed = rail.failed,
+                partial = rail.partial
             )
         )
     }
@@ -7120,7 +7123,8 @@ class TmdbRepository private constructor(context: Context) :
         // The SOURCE's answer: a full raw TMDB page means another page may
         // exist. Never use the filtered row count (a 1-item catalog must not
         // paint a phantom LOAD MORE).
-        hasMore: Boolean = results.size >= TMDB_DISCOVER_PAGE_SIZE
+        hasMore: Boolean = results.size >= TMDB_DISCOVER_PAGE_SIZE,
+        partial: Boolean = false
     ): TagRailPage {
         val distinct = dropPosterless(
             results.distinctBy { "${it.mediaType.lowercase()}:${it.item.id}" }
@@ -7139,7 +7143,8 @@ class TmdbRepository private constructor(context: Context) :
             TagRailPage(
                 items = filtered,
                 hasMore = hasMore,
-                nextPage = nextPage
+                nextPage = nextPage,
+                partial = partial
             )
         )
     }
@@ -7212,12 +7217,17 @@ class TmdbRepository private constructor(context: Context) :
         val merged = first.toMutableList()
         var next = 2
         var sourceHasMore = first.size >= TMDB_DISCOVER_PAGE_SIZE
+        var depthFailed = false
         for (pending in deeper) {
             // A deepening page that failed ends the merge exactly as an empty
             // one does - page 1 answered, so this rail is a real rail with less
             // depth for now, not a failed rail. Keep hasMore from the last page
             // the source actually answered (a failure proves neither way).
-            val more = pending.await() ?: break
+            val more = pending.await()
+            if (more == null) {
+                depthFailed = true
+                break
+            }
             if (more.isEmpty()) {
                 sourceHasMore = false
                 break
@@ -7226,7 +7236,12 @@ class TmdbRepository private constructor(context: Context) :
             sourceHasMore = more.size >= TMDB_DISCOVER_PAGE_SIZE
             next++
         }
-        finishRailPage(merged, nextPage = next, hasMore = sourceHasMore)
+        finishRailPage(
+            merged,
+            nextPage = next,
+            hasMore = sourceHasMore,
+            partial = depthFailed
+        )
     }
 
     /**
@@ -7239,7 +7254,8 @@ class TmdbRepository private constructor(context: Context) :
         val nextPage: Int,
         /** Source-answer paging truth (a full raw page means more may exist). */
         val hasMore: Boolean = false,
-        val failed: Boolean = false
+        val failed: Boolean = false,
+        val partial: Boolean = false
     )
 
     /**
@@ -7312,12 +7328,17 @@ class TmdbRepository private constructor(context: Context) :
         val merged = first.toMutableList()
         var next = 2
         var sourceHasMore = first.size >= TMDB_DISCOVER_PAGE_SIZE
+        var depthFailed = false
         for (pending in deeper) {
             // A deepening page that failed ends the merge exactly as an empty
             // one does - page 1 answered, so this rail is a real rail with less
             // depth for now, not a failed rail (the rule
             // [finishDeepRailPage] applies to its own deepening pages).
-            val more = pending.await() ?: break
+            val more = pending.await()
+            if (more == null) {
+                depthFailed = true
+                break
+            }
             if (more.isEmpty()) {
                 sourceHasMore = false
                 break
@@ -7333,7 +7354,8 @@ class TmdbRepository private constructor(context: Context) :
         DiscoverRail(
             merged.distinctBy { "${it.mediaType.lowercase()}:${it.item.id}" },
             next,
-            hasMore = sourceHasMore
+            hasMore = sourceHasMore,
+            partial = depthFailed
         )
     }
 
@@ -7467,7 +7489,8 @@ class TmdbRepository private constructor(context: Context) :
                 rail.items,
                 rail.hasMore,
                 nextPage = rail.nextPage,
-                failed = rail.failed
+                failed = rail.failed,
+                partial = rail.partial
             )
         )
     }
@@ -7559,7 +7582,8 @@ class TmdbRepository private constructor(context: Context) :
                 rail.items,
                 rail.hasMore,
                 nextPage = rail.nextPage,
-                failed = rail.failed
+                failed = rail.failed,
+                partial = rail.partial
             )
         )
     }
@@ -7625,7 +7649,8 @@ class TmdbRepository private constructor(context: Context) :
                 nextPage = result.nextPage,
                 // A decade rail that could not be fetched is reported as failed,
                 // not as a decade with nothing in it (see [TagRailPage.failed]).
-                failed = result.failed
+                failed = result.failed,
+                partial = result.partial
             )
         )
     }
@@ -7823,7 +7848,8 @@ class TmdbRepository private constructor(context: Context) :
                 nextPage = result.nextPage,
                 // Same as the decade rails: a provider rail that could not be
                 // fetched says so rather than reading as an empty rail.
-                failed = result.failed
+                failed = result.failed,
+                partial = result.partial
             )
         )
     }

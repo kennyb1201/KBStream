@@ -182,7 +182,7 @@ internal suspend fun streamBrowseSections(
                 // one are not held hostage to it.
                 !reported -> publisher.report(index, null)
             }
-            if (deep.failed) failedRails.incrementAndGet()
+            if (deep.failed || deep.partial) failedRails.incrementAndGet()
         }
     }.awaitAll()
 
