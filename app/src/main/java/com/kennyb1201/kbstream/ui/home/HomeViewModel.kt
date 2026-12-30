@@ -12133,7 +12133,7 @@ Log.d(
 
     /** True while this rail has a catalog source with more pages to ask for. */
     fun railHasMore(railKey: String): Boolean =
-        railKey in railInfo && railKey !in exhaustedRails
+        railInfo.containsKey(railKey) && railKey !in exhaustedRails
 
     /** True while a page fetch for this rail is in flight. */
     fun railIsLoadingMore(railKey: String): Boolean = railKey in loadingRails

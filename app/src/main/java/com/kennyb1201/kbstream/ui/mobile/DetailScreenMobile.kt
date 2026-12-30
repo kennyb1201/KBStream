@@ -61,6 +61,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -185,7 +186,9 @@ import com.kennyb1201.kbstream.ui.components.WarmRowAhead
 import com.kennyb1201.kbstream.ui.detail.DetailMediaArt
 import com.kennyb1201.kbstream.ui.detail.DetailMediaRow
 import com.kennyb1201.kbstream.ui.detail.DetailRatingEnrichment
+import com.kennyb1201.kbstream.data.reporting.DetailPresenceTrace
 import com.kennyb1201.kbstream.ui.detail.DetailHistoryPresence
+import com.kennyb1201.kbstream.ui.detail.DetailTabEntryKind
 import com.kennyb1201.kbstream.ui.detail.DetailRatingsPhone
 import com.kennyb1201.kbstream.ui.detail.DetailTabChain
 import com.kennyb1201.kbstream.ui.detail.DetailTabMemory
@@ -828,35 +831,48 @@ fun DetailScreenMobile(
         val availableTabs = remember(isSeriesTitle, kidsCeiling) {
             DetailTabChain.stableTabs(isSeriesTitle, kidsProfile = kidsCeiling != null)
         }
+        // Batch A: remembered tab is a RETURN signal only; a fresh open starts
+        // on Details unless the route carries explicit episode intent.
+        val entryKind = remember(detailKey) { DetailTabMemory.consumeEntryKind(detailKey) }
+        DetailPresenceTrace.noteEntry(entryKind.name.lowercase())
         val rememberedTab = remember(detailKey, availableTabs) {
-            DetailTabMemory.read(detailKey)?.takeIf { it in availableTabs }
+            if (entryKind == DetailTabEntryKind.RETURN) {
+                DetailTabMemory.read(detailKey)?.takeIf { it in availableTabs }
+            } else null
         }
+        val explicitEpisodeIntent = isSeriesTitle && (initialTarget != null || autoPlay)
         var activeTab by remember(detailKey) {
             mutableStateOf(
-                rememberedTab ?: DetailTabChain.stableDefaultTab(isSeriesTitle)
+                DetailTabChain.entryTab(
+                    isSeries = isSeriesTitle,
+                    explicitEpisodeIntent = explicitEpisodeIntent,
+                    entryKind = entryKind,
+                    rememberedTab = rememberedTab
+                )
             )
         }
+        DetailPresenceTrace.noteTab(activeTab.name.lowercase())
         var tabChosenByViewer by remember(detailKey) { mutableStateOf(false) }
-        var historyDefaultDecided by remember(detailKey) { mutableStateOf(false) }
         var mobileJumpEpisode by remember(type, id) {
             mutableStateOf<Pair<Int, Int>?>(null)
         }
         LaunchedEffect(detailKey, historyPresence, tabChosenByViewer) {
-            if (
-                rememberedTab != null ||
-                tabChosenByViewer ||
-                historyDefaultDecided ||
-                historyPresence == DetailHistoryPresence.UNKNOWN
-            ) {
-                return@LaunchedEffect
-            }
-            historyDefaultDecided = true
-            activeTab = DetailTabChain.historyDefaultTab(
-                isSeries = isSeriesTitle,
-                hasHistory = historyPresence == DetailHistoryPresence.SOME
-            )
+            val derived =
+                DetailTabChain.historyCorrection(
+                    isSeries = isSeriesTitle,
+                    presence = historyPresence,
+                    entryKind = entryKind,
+                    rememberedTab = rememberedTab,
+                    explicitEpisodeIntent = explicitEpisodeIntent,
+                    fenced = tabChosenByViewer
+                ) ?: return@LaunchedEffect
+            if (derived == activeTab) return@LaunchedEffect
+            activeTab = derived
+            DetailPresenceTrace.noteTab(derived.name.lowercase())
         }
         LaunchedEffect(type, id, activeTab, kidsCeiling) {
+            DetailTabMemory.record(detailKey, activeTab)
+            DetailPresenceTrace.noteTab(activeTab.name.lowercase())
             if (activeTab == DetailTab.REVIEWS) {
                 viewModel.loadDeferredReviews()
             }
@@ -864,7 +880,11 @@ fun DetailScreenMobile(
         }
         LaunchedEffect(availableTabs) {
             if (activeTab !in availableTabs) {
-                activeTab = DetailTabChain.stableDefaultTab(isSeriesTitle)
+                activeTab =
+                    DetailTabChain.historyDefaultTab(
+                        isSeries = isSeriesTitle,
+                        hasHistory = historyPresence == DetailHistoryPresence.SOME
+                    )
             }
         }
 
@@ -2649,6 +2669,12 @@ fun DetailScreenMobile(
             }
             val sectionListState = sectionListStates.getOrPut(activeTab) {
                 LazyListState()
+            }
+            LaunchedEffect(sectionListState) {
+                snapshotFlow { sectionListState.isScrollInProgress }
+                    .collect { scrolling ->
+                        if (scrolling) tabChosenByViewer = true
+                    }
             }
             BackHandler(
                 enabled = sectionListState.firstVisibleItemIndex > 0 ||

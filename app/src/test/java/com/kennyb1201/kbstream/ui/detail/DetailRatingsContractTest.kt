@@ -64,7 +64,7 @@ class DetailRatingsContractTest {
             DetailTabChain.placeholderRes(DetailTab.RATINGS, loading = false)
         )
         assertEquals(
-            DetailTab.EPISODES,
+            DetailTab.DETAILS,
             DetailTabChain.stableDefaultTab(true)
         )
         assertEquals(

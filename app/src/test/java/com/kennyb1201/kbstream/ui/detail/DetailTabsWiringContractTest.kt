@@ -100,28 +100,27 @@ class DetailTabsWiringContractTest {
     @Test
     fun `a tab choice is remembered per title, before the content composes`() {
         assertTrue(
-            "the page opens on the remembered tab (or the title's own default) " +
-                "synchronously, so a return from the player rebuilds with the " +
-                "right tab's rows",
-            screen.contains(
-                "DetailTabMemory.read(detailKey)?.takeIf { it in availableTabs }"
-            ) &&
+            "the page opens on the remembered tab only for a return, not a fresh open",
+            screen.contains("DetailTabMemory.consumeEntryKind(detailKey)") &&
+                screen.contains("if (entryKind == DetailTabEntryKind.RETURN) {") &&
                 screen.contains(
-                    "rememberedTab ?: DetailTabChain.stableDefaultTab(isSeriesTitle)"
-                )
+                    "DetailTabMemory.read(detailKey)?.takeIf { it in availableTabs }"
+                ) &&
+                screen.contains("DetailTabChain.entryTab(")
         )
         assertTrue(
-            "and every deliberate change is recorded for that title",
+            "and every change is recorded for that title",
             screen.contains("DetailTabMemory.record(detailKey, tab)") &&
-                screen.contains("DetailTabMemory.record(detailKey, next)")
+                screen.contains("DetailTabMemory.record(detailKey, next)") &&
+                screen.contains("DetailTabMemory.record(detailKey, activeTab)")
         )
     }
 
     @Test
-    fun `only an unstarted series gets the history-derived Details default`() {
-        // F6 (spec 2026-11-27). The watched state lands after the first frame,
-        // so the rule may move the tab AT MOST ONCE - only while the viewer has
-        // not used the strip, and never past a remembered tab (pinned above).
+    fun `only an unstarted series stays on Details`() {
+        // Batch A (2026-12-30): the page paints Details first frame; the
+        // history correction moves a watched series to Episodes, while explicit
+        // episode intent, a remembered return tab and interaction fence it.
         assertTrue(
             "the screen reads the ViewModel's presence instead of re-reading history",
             screen.contains(
@@ -129,25 +128,28 @@ class DetailTabsWiringContractTest {
             )
         )
         assertTrue(
-            "the move is gated on not-remembered, not-chosen, not-already-decided " +
-                "and known",
-            screen.contains("rememberedTab != null || tabChosenByViewer ||") &&
-                screen.contains("historyDefaultDecided ||") &&
-                screen.contains("historyPresence == DetailHistoryPresence.UNKNOWN")
+            "explicit episode intent is read from the route",
+            screen.contains(
+                "val explicitEpisodeIntent = isSeriesTitle && (initialTarget != null || autoPlay)"
+            )
         )
         assertTrue(
-            "and it happens at most once: the first decision is final",
-            screen.contains("historyDefaultDecided = true")
-        )
-        assertTrue(
-            "and it is the rule function that decides the tab",
-            screen.contains("DetailTabChain.historyDefaultTab(") &&
-                screen.contains("hasHistory = historyPresence == DetailHistoryPresence.SOME")
+            "the correction is the shared rule, fenced by strip/content interaction",
+            screen.contains("DetailTabChain.historyCorrection(") &&
+                screen.contains("explicitEpisodeIntent = explicitEpisodeIntent,") &&
+                screen.contains("fenced = tabChosenByViewer || detailTabInteractionFence") &&
+                screen.contains("DetailTabChain.historyDefaultTab(")
         )
         assertTrue(
             "the strip's own presses pin the tab before the move can run",
             screen.contains("onSelect = { tab -> tabChosenByViewer = true") &&
                 screen.contains("tabChosenByViewer = true activeTab = next")
+        )
+        assertTrue(
+            "and any content focus or scroll fences a late move",
+            screen.contains("row != DetailRow.HEADER && row != DetailRow.TABS") &&
+                screen.contains("detailTabInteractionFence = true") &&
+                screen.contains("snapshotFlow { detailListState.isScrollInProgress }")
         )
         assertTrue(
             "and a move while the viewer stands on the strip puts the focus on " +

@@ -618,6 +618,9 @@ object Diagnostics {
         // was kept and only the local slice moved. Absent until Detail has read
         // a series.
         WatchedKeysTrace.summary()?.let { report.appendLine(it) }
+        // Batch A (2026-12-30): the tab default's presence answer - legs
+        // answered/failed/parked, verdict, entry kind and tab chosen.
+        DetailPresenceTrace.summary()?.let { report.appendLine(it) }
         // F1 (spec 2026-11-15): the detail load's legs in ONE line - first paint,
         // the TMDB fetch, the addons list, the Simkl round-trip, and the tail
         // that ran after the page was visible. `detail.load` alone cannot say

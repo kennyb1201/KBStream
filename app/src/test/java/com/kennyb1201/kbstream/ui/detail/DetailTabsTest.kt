@@ -137,12 +137,12 @@ class DetailTabsTest {
     }
 
     @Test
-    fun `a series opens on Episodes and everything else on Details`() {
+    fun `every title paints Details first frame`() {
         val series = presence(episodes = true)
-        assertEquals(DetailTab.EPISODES, DetailTabChain.defaultTab(true, series))
+        assertEquals(DetailTab.DETAILS, DetailTabChain.defaultTab(true, series))
         assertEquals(DetailTab.DETAILS, DetailTabChain.defaultTab(false, series))
-        // A series whose seasons have not resolved yet - the tab does not
-        // exist, so the default cannot name it.
+        // Batch A: the history correction moves a watched series to Episodes
+        // once the answer lands; the first frame is always Details.
         assertEquals(DetailTab.DETAILS, DetailTabChain.defaultTab(true, presence()))
     }
 
@@ -384,7 +384,7 @@ class DetailTabsTest {
             ),
             DetailTabChain.stableTabs(isSeries = false)
         )
-        assertEquals(DetailTab.EPISODES, DetailTabChain.stableDefaultTab(isSeries = true))
+        assertEquals(DetailTab.DETAILS, DetailTabChain.stableDefaultTab(isSeries = true))
         assertEquals(DetailTab.DETAILS, DetailTabChain.stableDefaultTab(isSeries = false))
     }
 
@@ -575,6 +575,7 @@ class DetailTabsTest {
 
     @Test
     fun `the tab a viewer left a title on is remembered per title`() {
+        DetailTabMemory.reset()
         DetailTabMemory.record("series:1", DetailTab.CAST)
         DetailTabMemory.record("movie:2", DetailTab.REVIEWS)
         assertEquals(DetailTab.CAST, DetailTabMemory.read("series:1"))

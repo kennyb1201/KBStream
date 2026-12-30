@@ -25,6 +25,7 @@ import com.kennyb1201.kbstream.data.history.WatchHistoryDao
 import com.kennyb1201.kbstream.data.namedEpisodeNumber
 import com.kennyb1201.kbstream.data.history.WatchHistoryDatabase
 import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
+import com.kennyb1201.kbstream.data.reporting.DetailPresenceTrace
 import com.kennyb1201.kbstream.data.reporting.DetailTagsDiagnostics
 import com.kennyb1201.kbstream.data.reporting.DetailTagsSnapshot
 import com.kennyb1201.kbstream.data.reporting.PerfTrace
@@ -522,6 +523,11 @@ class DetailViewModel @Inject constructor(
         _animeWatchedEpisodes.asStateFlow()
     private var animeKeysReadFor: String? = null
 
+    // Presence settles separately from watched-keys completeness (Batch A):
+    // a failed or parked leg settles the tab-default answer but must never
+    // stamp `*KeysReadFor` (the hold-don't-drop rule for ticks).
+    private var animePresenceSettledFor: String? = null
+
     /**
      * Whether this ViewModel has already asked for the themes.
      *
@@ -569,18 +575,29 @@ class DetailViewModel @Inject constructor(
                 // caches it per title so the intro-skip leg pays nothing for it.
                 val identity = AnimeIdHub.resolve(title)
                 _animeIdentity.value = identity
+                val animeParentId = imdbId
+                if (identity.hasAnyId && animeParentId.isNotBlank()) {
+                    // The identity now names an anime leg this title waits on.
+                    // Republish so the wait is visible, then settle it below
+                    // even when the progress read does not answer (Batch A).
+                    animePresenceSettledFor = null
+                    publishHistoryPresence(animeParentId)
+                    DetailPresenceTrace.noteLeg("anime", "pending")
+                }
                 val progressSeason = _loadedSeason.value ?: 1
-                val evidence = AnimeProgressReader.read(
-                    context = getApplication(),
-                    identity = identity,
-                    title = title,
-                    season = progressSeason
-                )
+                val evidence = runCatching {
+                    AnimeProgressReader.read(
+                        context = getApplication(),
+                        identity = identity,
+                        title = title,
+                        season = progressSeason
+                    )
+                }.getOrNull()
                 // F1.3 (spec 2026-12-16): a configured anime leg that did not
                 // answer holds the previous ticks. Only an answered read moves
                 // the set and marks the leg complete; an unconfigured leg is
                 // answered (nothing to ask) and contributes an empty set.
-                if (evidence.answered) {
+                if (evidence != null && evidence.answered) {
                     _animeWatchedEpisodes.value = evidence.pairs
                     animeKeysReadFor = imdbId.ifBlank {
                         _tmdbDetail.value?.id?.takeIf { it > 0 }?.let { id -> "tmdb:$id" }.orEmpty()
@@ -599,6 +616,18 @@ class DetailViewModel @Inject constructor(
                             publishWatchedEpisodeKeys(imdbId, localCompleted)
                         }
                     }
+                }
+                if (animeParentId.isNotBlank()) {
+                    animePresenceSettledFor = animeParentId
+                    DetailPresenceTrace.noteLeg(
+                        "anime",
+                        when {
+                            !identity.hasAnyId -> "skipped"
+                            evidence?.answered == true -> "answered"
+                            else -> "parked"
+                        }
+                    )
+                    publishHistoryPresence(animeParentId)
                 }
                 val malId = identity.malId ?: return@withContext
                 val themes = AnimeThemesClient.fetchThemes(malId, title)
@@ -735,6 +764,9 @@ class DetailViewModel @Inject constructor(
     private var simklKeysReadFor: String? = null
     private var mdbListKeysReadFor: String? = null
     private var traktKeysReadFor: String? = null
+    private var simklPresenceSettledFor: String? = null
+    private var mdbListPresenceSettledFor: String? = null
+    private var traktPresenceSettledFor: String? = null
 
     private val _watchedKeys = MutableStateFlow<Set<String>>(emptySet())
     val watchedKeys: StateFlow<Set<String>> = _watchedKeys.asStateFlow()
@@ -1017,6 +1049,7 @@ class DetailViewModel @Inject constructor(
     private var bingecatWatchedEpisodes: Set<Pair<Int, Int>> = emptySet()
 
     private var bingecatKeysReadFor: String? = null
+    private var bingecatPresenceSettledFor: String? = null
 
     /**
      * The load's old try/catch, for the tracker legs (spec 2026-12-14, F2).
@@ -1736,6 +1769,8 @@ class DetailViewModel @Inject constructor(
             _simklSeriesWatched.value = episodes.isNotEmpty()
             simklKeysReadFor = parentId
         }
+        simklPresenceSettledFor = parentId
+        DetailPresenceTrace.noteLeg("simkl", presenceLegOutcome(episodes, cause))
         logWatchedLeg("simkl", parentId, episodes, cause)
         publishHistoryPresence(parentId)
         republishForLeg(parentId)
@@ -1754,6 +1789,8 @@ class DetailViewModel @Inject constructor(
             mdbListWatchedEpisodes = episodes
             mdbListKeysReadFor = parentId
         }
+        mdbListPresenceSettledFor = parentId
+        DetailPresenceTrace.noteLeg("mdblist", presenceLegOutcome(episodes, cause))
         logWatchedLeg("mdblist", parentId, episodes, cause)
         publishHistoryPresence(parentId)
         republishForLeg(parentId)
@@ -1772,6 +1809,8 @@ class DetailViewModel @Inject constructor(
             traktWatchedEpisodes = episodes
             traktKeysReadFor = parentId
         }
+        traktPresenceSettledFor = parentId
+        DetailPresenceTrace.noteLeg("trakt", presenceLegOutcome(episodes, cause))
         logWatchedLeg("trakt", parentId, episodes, cause)
         publishHistoryPresence(parentId)
         republishForLeg(parentId)
@@ -1797,6 +1836,15 @@ class DetailViewModel @Inject constructor(
             bingecatWatchedEpisodes = episodes
             bingecatKeysReadFor = parentId
         }
+        bingecatPresenceSettledFor = parentId
+        DetailPresenceTrace.noteLeg(
+            "bingecat",
+            presenceLegOutcome(
+                episodes,
+                cause,
+                detail = if (episodes != null) bingecatAnswerOrigin else null
+            )
+        )
         logWatchedLeg(
             "bingecat",
             parentId,
@@ -1807,6 +1855,19 @@ class DetailViewModel @Inject constructor(
         publishHistoryPresence(parentId)
         republishForLeg(parentId)
     }
+
+    /** One leg's outcome for the presence paste: answered, failed or parked. */
+    private fun presenceLegOutcome(
+        episodes: Set<Pair<Int, Int>>?,
+        cause: Throwable?,
+        detail: String? = null
+    ): String =
+        when {
+            episodes != null ->
+                "answered" + (detail?.takeIf { it.isNotBlank() }?.let { "($it)" } ?: "")
+            cause != null -> "failed(${cause.javaClass.simpleName})"
+            else -> "parked"
+        }
 
     /** F1.4: each answering leg republishes immediately, not on the slowest leg. */
     private fun republishForLeg(parentId: String) {
@@ -2314,13 +2375,77 @@ class DetailViewModel @Inject constructor(
                 bingecatWatchedEpisodes.isNotEmpty() ||
                 _animeWatchedEpisodes.value.isNotEmpty()
 
-        _historyPresence.value =
+        if (loadedDetailType == "series") {
+            if (simklRepository.isConfigured() && simklRepository.hasToken()) {
+                DetailPresenceTrace.ensureLeg("simkl")
+            }
+            if (MdbListClient.isConfigured(getApplication())) {
+                DetailPresenceTrace.ensureLeg("mdblist")
+            }
+            if (traktRepository.isConfigured() && traktRepository.hasToken()) {
+                DetailPresenceTrace.ensureLeg("trakt")
+            }
+            if (bingecatRepository.isReady()) {
+                DetailPresenceTrace.ensureLeg("bingecat")
+            }
+            if (_animeIdentity.value.hasAnyId) {
+                DetailPresenceTrace.ensureLeg("anime")
+            }
+        }
+        val verdict =
             detailHistoryPresence(
                 hasHistory = some,
                 localRead = _watchHistoryRead.value,
-                trackersComplete = trackerLegsComplete(parentId),
+                trackersComplete = trackerLegsPresenceSettled(parentId),
                 cachedHistory = cachedHistoryEvidence
             )
+        _historyPresence.value = verdict
+        DetailPresenceTrace.noteLocal(_watchHistoryRead.value)
+        DetailPresenceTrace.noteCache(cachedHistoryEvidence)
+        DetailPresenceTrace.noteVerdict(verdict.name.lowercase())
+    }
+
+    /**
+     * Whether every configured tracker leg has SETTLED for this show's tab
+     * default (Batch A): an answered leg, a failed leg and a parked leg all
+     * settle it, while the watched-keys completeness markers stay answered-only
+     * so the hold-don't-drop rule for ticks is unchanged.
+     */
+    private fun trackerLegsPresenceSettled(parentId: String): Boolean {
+        if (loadedDetailType != "series") return true
+        if (
+            simklRepository.isConfigured() &&
+            simklRepository.hasToken() &&
+            simklPresenceSettledFor != parentId
+        ) {
+            return false
+        }
+        if (
+            MdbListClient.isConfigured(getApplication()) &&
+            mdbListPresenceSettledFor != parentId
+        ) {
+            return false
+        }
+        if (
+            traktRepository.isConfigured() &&
+            traktRepository.hasToken() &&
+            traktPresenceSettledFor != parentId
+        ) {
+            return false
+        }
+        if (
+            bingecatRepository.isReady() &&
+            bingecatPresenceSettledFor != parentId
+        ) {
+            return false
+        }
+        if (
+            _animeIdentity.value.hasAnyId &&
+            animePresenceSettledFor != parentId
+        ) {
+            return false
+        }
+        return true
     }
 
     private fun trackerLegsComplete(parentId: String): Boolean {
@@ -2392,6 +2517,11 @@ class DetailViewModel @Inject constructor(
         // land, so the previous show's presence cannot open this one.
         cachedHistoryEvidence = null
         _watchHistoryRead.value = false
+        simklPresenceSettledFor = null
+        mdbListPresenceSettledFor = null
+        traktPresenceSettledFor = null
+        bingecatPresenceSettledFor = null
+        animePresenceSettledFor = null
         _historyPresence.value = DetailHistoryPresence.UNKNOWN
     }
 
@@ -2403,6 +2533,11 @@ class DetailViewModel @Inject constructor(
         traktKeysReadFor = null
         bingecatKeysReadFor = null
         animeKeysReadFor = null
+        simklPresenceSettledFor = null
+        mdbListPresenceSettledFor = null
+        traktPresenceSettledFor = null
+        bingecatPresenceSettledFor = null
+        animePresenceSettledFor = null
         _simklWatchedEpisodes.value = emptySet()
         _simklSeriesWatched.value = false
         mdbListWatchedEpisodes = emptySet()
@@ -2653,6 +2788,7 @@ class DetailViewModel @Inject constructor(
         // The watched-episode legs and their merge belong to the title being
         // loaded for the same reason the review legs do.
         WatchedKeysTrace.beginLoad()
+        DetailPresenceTrace.beginLoad()
         _allReviews.value = emptyList()
         _simklSeriesWatched.value = false
         _simklPageUrl.value = null

@@ -20,8 +20,8 @@ import com.kennyb1201.kbstream.R
  * lines.
  *
  * [DETAILS] is first because it describes the title and is the default tab on
- * everything that is not a series. A series still OPENS on [EPISODES], but the
- * strip itself reads Details first.
+ * every page. A series with watch history flips to [EPISODES] once the history
+ * answer lands; with no history - or none known yet - it opens on Details.
  */
 internal enum class DetailTab(val labelRes: Int, val label: String) {
     DETAILS(R.string.detail_tab_details, "Details"),
@@ -83,9 +83,18 @@ internal fun detailHistoryPresence(
     cachedHistory: Boolean? = null
 ): DetailHistoryPresence =
     when {
-        hasHistory || cachedHistory == true -> DetailHistoryPresence.SOME
-        localRead && (trackersComplete || cachedHistory == false) ->
-            DetailHistoryPresence.NONE
+        // Any live/local mark is history at once - and a live mark always wins
+        // over a stale cached row that said none.
+        hasHistory -> DetailHistoryPresence.SOME
+        // Once the local read and every presence-settled tracker leg have
+        // answered, the live answer is complete: a stale cached "watched" row
+        // is demoted below it instead of latching Episodes forever.
+        localRead && trackersComplete -> DetailHistoryPresence.NONE
+        // While a leg is still out, the persisted show-level row answers in
+        // its place; a leg failure settles the presence markers without
+        // stamping watched-keys completeness, so NONE can still be earned.
+        cachedHistory == true -> DetailHistoryPresence.SOME
+        localRead && cachedHistory == false -> DetailHistoryPresence.NONE
         else -> DetailHistoryPresence.UNKNOWN
     }
 
@@ -187,15 +196,15 @@ internal object DetailTabChain {
         }
 
     /**
-     * The tab a page opens on, before any payload has arrived.
+     * The tab a page paints on the first frame, before any payload or watch
+     * history has arrived (Batch A, 2026-12-30).
      *
-     * The same rule as [defaultTab], but asked only of the title: a series
-     * opens on Episodes and everything else on Details. Known on the first
-     * frame, so the page never has to move the viewer's tab (and with it their
-     * focus) when the seasons land.
+     * Details is the first frame for every title, series included. A series
+     * with history flips to Episodes once that answer lands; a series with no
+     * history - or a tracker that never answers - stays on Details the whole
+     * visit instead of showing an episode list for an unstarted show.
      */
-    fun stableDefaultTab(isSeries: Boolean): DetailTab =
-        if (isSeries) DetailTab.EPISODES else DetailTab.DETAILS
+    fun stableDefaultTab(isSeries: Boolean): DetailTab = DetailTab.DETAILS
 
     /**
      * The tab a page opens on once the title's watch history is KNOWN (spec
@@ -217,16 +226,63 @@ internal object DetailTabChain {
         if (isSeries && hasHistory) DetailTab.EPISODES else DetailTab.DETAILS
 
     /**
-     * The tab the page opens on: Episodes for a series that has them, Details
-     * for everything else.
+     * The tab the page opens on: Details, always (Batch A, 2026-12-30).
      *
-     * A movie has no Episodes tab, and a series whose seasons have not resolved
-     * yet answers Details - which is the same rule as \"the tab does not exist\",
-     * so the default can never name a tab the strip does not paint.
+     * Kept as a pure rule over the row presence so no page can name a tab the
+     * strip does not paint; the history answer is what moves a series to
+     * Episodes after the first frame.
      */
     fun defaultTab(isSeries: Boolean, presence: DetailTabPresence): DetailTab =
-        if (isSeries && exists(DetailTab.EPISODES, presence)) DetailTab.EPISODES
-        else DetailTab.DETAILS
+        DetailTab.DETAILS
+
+    /**
+     * The tab the page paints on entry (Batch A).
+     *
+     * A fresh open is Details first frame, with the history correction below
+     * deciding whether a series moves to Episodes. An explicit episode request
+     * (CW initialTarget, billboard autoPlay) opens Episodes directly, and a
+     * return from the player or a drill-down honours the tab last shown for
+     * the title - but only on a return, never on a fresh open.
+     */
+    fun entryTab(
+        isSeries: Boolean,
+        explicitEpisodeIntent: Boolean = false,
+        entryKind: DetailTabEntryKind = DetailTabEntryKind.FRESH,
+        rememberedTab: DetailTab? = null
+    ): DetailTab =
+        when {
+            !isSeries -> DetailTab.DETAILS
+            explicitEpisodeIntent -> DetailTab.EPISODES
+            entryKind == DetailTabEntryKind.RETURN && rememberedTab != null -> rememberedTab
+            else -> stableDefaultTab(isSeries)
+        }
+
+    /**
+     * The one history correction a Detail page may apply after first frame.
+     *
+     * Null means leave the tab where it is: a movie has no history rule, an
+     * explicit episode intent or a remembered return tab is never overridden,
+     * any viewer interaction fences late moves (so focused content is never
+     * disposed under the viewer), and UNKNOWN is not an answer. Otherwise the
+     * rule answers Details for NONE and Episodes for SOME; because the live
+     * complete answer can demote a stale cached SOME, the correction may run
+     * again before the fence is raised.
+     */
+    fun historyCorrection(
+        isSeries: Boolean,
+        presence: DetailHistoryPresence,
+        entryKind: DetailTabEntryKind,
+        rememberedTab: DetailTab?,
+        explicitEpisodeIntent: Boolean,
+        fenced: Boolean
+    ): DetailTab? {
+        if (!isSeries) return null
+        if (explicitEpisodeIntent) return null
+        if (entryKind == DetailTabEntryKind.RETURN && rememberedTab != null) return null
+        if (fenced) return null
+        if (presence == DetailHistoryPresence.UNKNOWN) return null
+        return historyDefaultTab(isSeries, hasHistory = presence == DetailHistoryPresence.SOME)
+    }
 
     /**
      * The tab [delta] steps from [from] along the strip, clamped at both ends.
@@ -436,6 +492,17 @@ private object DetailTabPresenceScope {
 }
 
 /**
+ * How a Detail page was entered (Batch A, 2026-12-30).
+ *
+ * A FRESH open (a poster, a search result, a deep link) ignores the remembered
+ * tab and starts on Details, then lets history move a watched series to
+ * Episodes. A RETURN (from the player or a drill-down off this page) honours
+ * the tab the viewer was last on, so an episode-focused return is not pulled
+ * back to Details by a no-history answer.
+ */
+internal enum class DetailTabEntryKind { FRESH, RETURN }
+
+/**
  * The tab a viewer last had open on a title, held outside the composition.
  *
  * The page composes between the player and the drill-downs it opens, so a tab
@@ -444,12 +511,18 @@ private object DetailTabPresenceScope {
  * shape and lifetime rules as [DetailReturnFocus], for the same reason: one
  * record per title, aged out so a session-old record cannot answer for a fresh
  * open, capped so a pathological session cannot grow without bound.
+ *
+ * A return marker is set on the way OUT to the player or a drill-down and read
+ * once on the way back (Batch A): a remembered tab on a fresh open is not a
+ * return and must not override the NONE-history default.
  */
 internal object DetailTabMemory {
 
     private class Recorded(val tab: DetailTab, val recordedAtMs: Long)
 
     private val pending = LinkedHashMap<String, Recorded>()
+
+    private val returns = LinkedHashMap<String, Long>()
 
     private const val VALID_FOR_MS = 30 * 60 * 1000L
 
@@ -474,7 +547,38 @@ internal object DetailTabMemory {
         }
     }
 
+    /** Marks that the next composition of [detailKey] is a return, not a fresh open. */
+    @Synchronized
+    fun markReturn(detailKey: String) {
+        val now = System.currentTimeMillis()
+        prune(now)
+        returns.remove(detailKey)
+        returns[detailKey] = now
+        while (returns.size > MAX_PENDING) {
+            returns.remove(returns.keys.first())
+        }
+    }
+
+    /** Reads and clears the entry kind for [detailKey]. */
+    @Synchronized
+    fun consumeEntryKind(detailKey: String): DetailTabEntryKind {
+        prune(System.currentTimeMillis())
+        return if (returns.remove(detailKey) != null) {
+            DetailTabEntryKind.RETURN
+        } else {
+            DetailTabEntryKind.FRESH
+        }
+    }
+
     private fun prune(now: Long) {
         pending.entries.removeAll { now - it.value.recordedAtMs > VALID_FOR_MS }
+        returns.entries.removeAll { now - it.value > VALID_FOR_MS }
+    }
+
+    /** Clears all memory (tests). */
+    @Synchronized
+    fun reset() {
+        pending.clear()
+        returns.clear()
     }
 }

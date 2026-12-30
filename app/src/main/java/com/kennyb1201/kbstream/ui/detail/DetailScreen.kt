@@ -67,6 +67,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
@@ -147,6 +148,7 @@ import com.kennyb1201.kbstream.data.kb.BrowseHomeShortcut
 import com.kennyb1201.kbstream.data.kb.BrowseHomeShortcuts
 import com.kennyb1201.kbstream.data.airdates.AirDateCorrection
 import com.kennyb1201.kbstream.data.airdates.AirDateCorrections
+import com.kennyb1201.kbstream.data.reporting.DetailPresenceTrace
 import com.kennyb1201.kbstream.data.reporting.DetailTrace
 import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
 import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
@@ -1456,6 +1458,10 @@ fun DetailScreen(
      */
     var focusedRowNow by remember { mutableStateOf<DetailRow?>(null) }
 
+    // Batch A interaction fence: any content landing or scroll stops the
+    // history correction from moving the tab under the viewer later.
+    var detailTabInteractionFence by remember(type, id) { mutableStateOf(false) }
+
     /**
      * Traces focus gains and losses for one chain row.
      *
@@ -1492,6 +1498,9 @@ fun DetailScreen(
                     pendingFocusReclaim = null
                 }
                 focusedRowNow = row
+                if (row != DetailRow.HEADER && row != DetailRow.TABS) {
+                    detailTabInteractionFence = true
+                }
                 DetailTrace.note("detail focus GAIN ${row.name}")
             }
         } else if (focusedRowNow == row) {
@@ -2023,6 +2032,10 @@ fun DetailScreen(
     val isSeriesTitle = normalizedType == "series"
     // The active profile's kids ceiling, or null: kids profiles hide Reviews.
     val kidsCeiling by viewModel.kidsCeiling.collectAsStateWithLifecycle()
+    // F6 (spec 2026-11-27) / Batch A (2026-12-30): the watch-history answer
+    // that decides whether a series moves from the first-frame Details tab to
+    // Episodes. Declared before the tab state so the repair effect can use it.
+    val historyPresence by viewModel.historyPresence.collectAsStateWithLifecycle()
     // THE STRIP IS STABLE FROM THE FIRST FRAME (spec 2026-11-21, rule 3).
     // Which pills exist is the title's answer, not the payload's: a series has
     // Episodes, everything else has the tabs a title can have. A tab whose
@@ -2042,31 +2055,41 @@ fun DetailScreen(
     val overviewExpandedLines = remember(screenHeightDp) {
         DetailHeaderBudget.expandedLines(screenHeightDp)
     }
-    // F6 (spec 2026-11-27): the tab this viewer last picked for this title still
-    // wins over every default. Read once, before the state, because the
-    // history-derived default below must never override it.
+    // Batch A: the remembered tab is a RETURN signal only. A fresh open starts
+    // on Details (or an explicit episode request), and NONE history overrides
+    // an old remembered Episodes record instead of reviving it.
+    val entryKind = remember(detailKey) { DetailTabMemory.consumeEntryKind(detailKey) }
+    DetailPresenceTrace.noteEntry(entryKind.name.lowercase())
     val rememberedTab =
         remember(detailKey, availableTabs) {
-            DetailTabMemory.read(detailKey)?.takeIf { it in availableTabs }
+            if (entryKind == DetailTabEntryKind.RETURN) {
+                DetailTabMemory.read(detailKey)?.takeIf { it in availableTabs }
+            } else null
         }
+    // Batch A A3: CW initialTarget and billboard autoPlay are explicit episode
+    // intent and are exempt from the history correction.
+    val explicitEpisodeIntent = isSeriesTitle && (initialTarget != null || autoPlay)
     var activeTab by remember(detailKey) {
         mutableStateOf(
-            // A remembered tab is honoured only while it is still on this
-            // title's strip; the fallback is the title's own default.
-            rememberedTab
-                ?: DetailTabChain.stableDefaultTab(isSeriesTitle)
+            DetailTabChain.entryTab(
+                isSeries = isSeriesTitle,
+                explicitEpisodeIntent = explicitEpisodeIntent,
+                entryKind = entryKind,
+                rememberedTab = rememberedTab
+            )
         )
     }
-    // True once the viewer has used the strip. The history-derived default may
-    // move the tab only before that; after it, the tab is theirs.
+    DetailPresenceTrace.noteTab(activeTab.name.lowercase())
+    // True once the viewer has used the strip or its content. The history
+    // correction may move the tab only before that; after it, the tab is theirs.
     var tabChosenByViewer by remember(detailKey) { mutableStateOf(false) }
-    // ...and only once per page: after the history has decided, a later arrival
-    // (a mark made in the player, a tracker answering late) cannot move it
-    // again.
-    var historyDefaultDecided by remember(detailKey) { mutableStateOf(false) }
     LaunchedEffect(availableTabs) {
         if (activeTab !in availableTabs) {
-            activeTab = DetailTabChain.stableDefaultTab(isSeriesTitle)
+            activeTab =
+                DetailTabChain.historyDefaultTab(
+                    isSeries = isSeriesTitle,
+                    hasHistory = historyPresence == DetailHistoryPresence.SOME
+                )
         }
     }
     LaunchedEffect(detailKey, activeTab) {
@@ -2101,6 +2124,12 @@ fun DetailScreen(
         DetailTab.MORE_LIKE_THIS -> moreLikeThisTabListState
         DetailTab.REVIEWS -> reviewsTabListState
         DetailTab.MEDIA -> mediaTabListState
+    }
+    LaunchedEffect(detailListState) {
+        snapshotFlow { detailListState.isScrollInProgress }
+            .collect { scrolling ->
+                if (scrolling) detailTabInteractionFence = true
+            }
     }
     // Back from depth inside a tab scrolls to the top and returns focus to the
     // current tab pill (the strip); Back while the strip already has focus
@@ -2509,6 +2538,8 @@ fun DetailScreen(
     // TVDB artwork (F4/F16) is read before the clearlogo ladder below.
     val tvdbArt by viewModel.tvdbArt.collectAsStateWithLifecycle()
     LaunchedEffect(type, id, activeTab, kidsCeiling) {
+        DetailTabMemory.record(detailKey, activeTab)
+        DetailPresenceTrace.noteTab(activeTab.name.lowercase())
         viewModel.noteDetailTab(activeTab.name.lowercase())
     }
     // Watch providers (spec 2026-12-16 / 2026-12-17): lazy, separate from
@@ -2669,30 +2700,32 @@ fun DetailScreen(
     val watchedEpisodeKeys by viewModel.watchedEpisodeKeys.collectAsStateWithLifecycle()
     val simklWatchedEpisodes by viewModel.simklWatchedEpisodes.collectAsStateWithLifecycle()
     val simklSeriesWatched by viewModel.simklSeriesWatched.collectAsStateWithLifecycle()
-    // F6 (spec 2026-11-27): what the watch state says about this title. A
-    // series the viewer has not started opens on Details; one with history or
-    // a resume point opens on Episodes. The read lands after the first frame,
-    // so the default moves AT MOST ONCE, only while the viewer has not used the
-    // strip and never past a remembered tab. UNKNOWN (a read still in flight, a
-    // tracker not yet answered) leaves the title-only default alone.
-    val historyPresence by viewModel.historyPresence.collectAsStateWithLifecycle()
-    LaunchedEffect(detailKey, historyPresence, tabChosenByViewer) {
-        if (
-            rememberedTab != null ||
-            tabChosenByViewer ||
-            historyDefaultDecided ||
-            historyPresence == DetailHistoryPresence.UNKNOWN
-        ) {
-            return@LaunchedEffect
-        }
-        historyDefaultDecided = true
+    // Batch A: the history correction runs while the viewer has not interacted
+    // and no remembered return/explicit intent exempts it. A stale cached SOME
+    // is demoted by the live complete NONE answer, so this effect can correct
+    // the tab again before any content landing or scroll fences it. Focus on
+    // Play (HEADER) stays there; focus on the strip follows the selected pill.
+    LaunchedEffect(
+        detailKey,
+        historyPresence,
+        tabChosenByViewer,
+        detailTabInteractionFence
+    ) {
         val derived =
-            DetailTabChain.historyDefaultTab(
+            DetailTabChain.historyCorrection(
                 isSeries = isSeriesTitle,
-                hasHistory = historyPresence == DetailHistoryPresence.SOME
-            )
+                presence = historyPresence,
+                entryKind = entryKind,
+                rememberedTab = rememberedTab,
+                explicitEpisodeIntent = explicitEpisodeIntent,
+                fenced = tabChosenByViewer || detailTabInteractionFence
+            ) ?: return@LaunchedEffect
         if (derived == activeTab) return@LaunchedEffect
         activeTab = derived
+        DetailTrace.note(
+            "detail tab history presence=${historyPresence.name} " +
+                "entry=${entryKind.name} tab=${derived.name}"
+        )
         // The pills are stable nodes, so a selection change never recreates the
         // focused one. If the viewer is standing on the strip, though, the
         // focus belongs on the pill that is now selected - never left on the
@@ -4698,6 +4731,7 @@ fun DetailScreen(
     fun jumpToRatingEpisode(season: Int, episode: Int) {
         activeTab = DetailTab.EPISODES
         DetailTabMemory.record(detailKey, DetailTab.EPISODES)
+        tabChosenByViewer = true
         selectedSeason = season
         userManuallyChangedSeason = true
         ratingsJumpEpisode = season to episode
@@ -8479,6 +8513,7 @@ fun DetailScreen(
                         onStripFocusChanged = { tabStripFocused = it },
                         onSelect = { tab ->
                             tabChosenByViewer = true
+                            detailTabInteractionFence = true
                             activeTab = tab
                             DetailTabMemory.record(detailKey, tab)
                         },
@@ -8489,6 +8524,7 @@ fun DetailScreen(
                             val next = DetailTabChain.step(activeTab, delta, availableTabs)
                             tabChosenByViewer = true
                             activeTab = next
+                            detailTabInteractionFence = true
                             DetailTabMemory.record(detailKey, next)
                             scope.launch {
                                 runCatching {

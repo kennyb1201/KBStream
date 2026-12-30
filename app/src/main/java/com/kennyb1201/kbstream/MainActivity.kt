@@ -161,6 +161,7 @@ import com.kennyb1201.kbstream.ui.LaunchSplashTarget
 import com.kennyb1201.kbstream.ui.components.LaunchSplash
 import com.kennyb1201.kbstream.ui.components.ManualSourceSelection
 import com.kennyb1201.kbstream.ui.detail.DetailScreen
+import com.kennyb1201.kbstream.ui.detail.DetailTabMemory
 import com.kennyb1201.kbstream.ui.detail.StreamsTarget
 import com.kennyb1201.kbstream.ui.home.CatalogGridScreen
 import com.kennyb1201.kbstream.ui.mobile.CatalogGridScreenMobile
@@ -5837,6 +5838,7 @@ fun AppRoot(
                 // destination - so Back from it lands on the title the reviewer
                 // was reading, and the tile repaints connected.
                 onOpenTrakt = {
+                    DetailTabMemory.markReturn("${current.type}:${current.id}")
                     retireDetailAttempt("navigate")
                     screen = Screen.Trakt(returnTo = current)
                 },
@@ -5844,6 +5846,7 @@ fun AppRoot(
                 onNavigateDetail = {
                         type,
                         id ->
+                    DetailTabMemory.markReturn("${current.type}:${current.id}")
                     retireDetailAttempt("navigate")
                     screen = Screen.Detail(
                         type,
@@ -5853,6 +5856,7 @@ fun AppRoot(
                 },
 
                 onNavigateActor = { personId, entryRole, entryCreditKey ->
+                    DetailTabMemory.markReturn("${current.type}:${current.id}")
                     retireDetailAttempt("navigate")
                     screen = Screen.Actor(personId, stableReturnTo, entryRole, entryCreditKey)
                 },
@@ -5861,6 +5865,7 @@ fun AppRoot(
                         id,
                         name,
                         isNetwork ->
+                    DetailTabMemory.markReturn("${current.type}:${current.id}")
                     retireDetailAttempt("navigate")
                     screen = Screen.Studio(
                         id,
@@ -5875,6 +5880,7 @@ fun AppRoot(
                         id,
                         name,
                         isKeyword ->
+                    DetailTabMemory.markReturn("${current.type}:${current.id}")
                     retireDetailAttempt("navigate")
                     screen = Screen.Tag(
                         if (isKeyword) id else canonicalGenreId(id),
@@ -5893,6 +5899,10 @@ fun AppRoot(
                         clearLogoUrl,
                         overview,
                         cast ->
+
+                    // Batch A: returning from the player or picker is a RETURN
+                    // entry, so the Detail tab last shown is honoured.
+                    DetailTabMemory.markReturn("${current.type}:${current.id}")
 
                     // Delivery clears the pre-phase attempt BEFORE pending is set,
                     // so the two splash/Back arms never coexist.

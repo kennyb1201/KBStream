@@ -61,19 +61,19 @@ class DetailOneOwnerContractTest {
             "the only tab repair runs when the title's tabs change and the selection is gone",
             detail.contains(
                 "LaunchedEffect(availableTabs) { if (activeTab !in availableTabs) { " +
-                    "activeTab = DetailTabChain.stableDefaultTab(isSeriesTitle) } }"
+                    "activeTab = DetailTabChain.historyDefaultTab( isSeries = isSeriesTitle, " +
+                    "hasHistory = historyPresence == DetailHistoryPresence.SOME ) } }"
             )
         )
         assertTrue(
             "the default is applied before the first composition instead",
-            // F6 (spec 2026-11-27) split the remembered tab out of the
-            // initializer so the history-derived default can respect it; the
-            // default is still decided when the state is created.
+            // Batch A split the entry kind and remembered-tab signal out of the
+            // initializer; the default is still decided when the state is created.
             detail.contains(
-                "DetailTabMemory.read(detailKey)?.takeIf { it in availableTabs }"
+                "DetailTabMemory.consumeEntryKind(detailKey)"
             ) &&
                 detail.contains(
-                    "rememberedTab ?: DetailTabChain.stableDefaultTab(isSeriesTitle)"
+                    "DetailTabChain.entryTab("
                 )
         )
     }
