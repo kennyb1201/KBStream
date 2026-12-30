@@ -890,12 +890,9 @@ fun SettingsScreen(
     var captionRating by remember(syncedRevision) {
         LazySeed { AppPreferences.getPosterCaptionRating(context) }
     }
-    // O6 (settings reorg §11.3, §13.3): the four device-local display rows below
-    // key on the PROFILE, not on the sync revision. Keyed on the revision they
-    // re-read only when a pushed blob arrived, so a profile switch with the pane
-    // open left the previous profile's poster size and landscape answers on
-    // screen - and the next press wrote them to the profile just entered.
-    var posterSizeIdx by remember(profileRowKey, syncedRevision) {
+    // Per-profile synced display answers (G1): keyed on the sync revision so a
+    // pushed blob or the profile switch that applies it re-seeds the pane.
+    var posterSizeIdx by remember(syncedRevision) {
         LazySeed { AppPreferences.getPosterSize(context).toInt() }
     }
     var railHideUpcoming by remember(syncedRevision) {
@@ -907,10 +904,10 @@ fun SettingsScreen(
     var browseEnglishOnly by remember(syncedRevision) {
         LazySeed { AppPreferences.getBrowseEnglishOnly(context) }
     }
-    var landscapeCards by remember(profileRowKey, syncedRevision) {
+    var landscapeCards by remember(syncedRevision) {
         LazySeed { AppPreferences.getHomeLandscapeCards(context) }
     }
-    var landscapePosters by remember(profileRowKey, syncedRevision) {
+    var landscapePosters by remember(syncedRevision) {
         LazySeed { AppPreferences.getLandscapePosters(context) }
     }
     var partialWatchBadge by remember(syncedRevision) {
@@ -9737,7 +9734,7 @@ private fun AccentColorGrid(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         KBAccentPalette.forEachIndexed { index, entry ->
-            KBCard(onClick = { onSelect(index) }, shape = KBShapePill) {
+            SettingsPillCard(onClick = { onSelect(index) }) {
                 AccentSwatch(
                     name = stringResource(entry.nameRes),
                     color = entry.color,
@@ -9747,7 +9744,7 @@ private fun AccentColorGrid(
         }
         // The custom entry, last: its chip shows the colour currently set, or a
         // neutral one until the viewer types a value.
-        KBCard(onClick = { onSelect(CUSTOM_ACCENT_INDEX) }, shape = KBShapePill) {
+        SettingsPillCard(onClick = { onSelect(CUSTOM_ACCENT_INDEX) }) {
             AccentSwatch(
                 name = stringResource(R.string.settings_accent_custom),
                 color = customColor ?: KBTextLo,

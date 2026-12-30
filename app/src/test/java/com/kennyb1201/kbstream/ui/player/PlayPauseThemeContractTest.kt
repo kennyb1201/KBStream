@@ -136,7 +136,7 @@ class PlayPauseThemeContractTest {
         assertTrue(
             "accent on focus, the card's content colour otherwise",
             code.contains(
-                "tint = if (focused) KBAccent else androidx.tv.material3.LocalContentColor.current"
+                "tint = if (focused) KBAccentText else androidx.tv.material3.LocalContentColor.current"
             )
         )
     }

@@ -64,9 +64,14 @@ class StreamsAddonOrderContractTest {
                 // The call carries the request's own identity (and now the
                 // runtime the type guard reads a size against); the point here
                 // is that ONE call per tagged add-on is what the launch makes.
-                viewModel.contains(
-                    "loadAddon(addon, contentType, streamId, debugLines, onAddonResult, runtimeMinutes)"
-                )
+                viewModel.contains("addon = addon,") &&
+                viewModel.contains("contentType = contentType,") &&
+                viewModel.contains("streamId = streamId,") &&
+                viewModel.contains("debugLines = debugLines,") &&
+                viewModel.contains("onAddonResult = onAddonResult,") &&
+                viewModel.contains("runtimeMinutes = runtimeMinutes,") &&
+                viewModel.contains("showTitle = showTitle,") &&
+                viewModel.contains("showYear = showYear")
         )
         assertTrue(
             "the collection list is the tagged shape too",

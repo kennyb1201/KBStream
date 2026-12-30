@@ -61,7 +61,7 @@ class StreamsIdentityContractTest {
             Regex(
                 "noteRequest\\(\\s*contentType,\\s*streamId,\\s*runtimeMinutes,\\s*bingeGroup," +
                     "\\s*bingeAddonName,\\s*displayTitle,\\s*tmdbId,\\s*seasonCount," +
-                    "\\s*displayYear\\s*\\)"
+                    "\\s*displayYear,\\s*showTitle,\\s*showYear\\s*\\)"
             ).containsMatchIn(load)
         )
         assertEquals(

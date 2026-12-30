@@ -4232,7 +4232,7 @@ private fun InterfacePaneMobile() {
     var episodeRail by remember(profileRowKey) {
         mutableStateOf(AppPreferences.getDetailEpisodeRail(context))
     }
-    var posterSize by remember(profileRowKey, syncedRevision) {
+    var posterSize by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getPosterSize(context).toInt())
     }
     var posterBorder by remember(syncedRevision) {
@@ -4241,10 +4241,10 @@ private fun InterfacePaneMobile() {
     var posterEdge by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getPosterEdge(context))
     }
-    var landscapeCards by remember(profileRowKey, syncedRevision) {
+    var landscapeCards by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getHomeLandscapeCards(context))
     }
-    var landscapePosters by remember(profileRowKey, syncedRevision) {
+    var landscapePosters by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getLandscapePosters(context))
     }
     var partialBadge by remember(syncedRevision) {

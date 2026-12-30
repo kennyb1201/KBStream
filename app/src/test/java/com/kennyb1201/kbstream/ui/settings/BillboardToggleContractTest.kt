@@ -49,7 +49,9 @@ class BillboardToggleContractTest {
         assertTrue(
             "it is the app's On/Off presentation - two PillChips on KBCards - not a new control",
             s.contains("listOf(false, true).forEach { value ->") &&
-                s.contains("PillChip(if (value) \"On\" else \"Off\", billboardOn == value)")
+                s.contains("R.string.player_toggle_on") &&
+                s.contains("R.string.player_toggle_off") &&
+                s.contains("billboardOn == value")
         )
         assertTrue(
             "the row is a search target, like every other row in the pane",

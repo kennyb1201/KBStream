@@ -101,7 +101,6 @@ class SettingsRowKeyRuleContractTest {
             "last-read pane" to (TV_FILE to "selectedPane"),
             "Fanart client key" to (TV_FILE to "fanartKeyInput"),
             "software image bitmaps (TV)" to (TV_FILE to "softwareImageBitmaps"),
-            "dynamic colour" to (PHONE_FILE to "dynamicColor"),
             "software image bitmaps (phone)" to (PHONE_FILE to "softwareImageBitmaps")
         )
         val seeds = seeds(TV_FILE, tv) + seeds(PHONE_FILE, phone)
@@ -134,6 +133,8 @@ class SettingsRowKeyRuleContractTest {
      *    comment calls the mixing bars an edit in progress, seeded once so a
      *    live change cannot yank the sliders; a profile switch mid-mix drops the
      *    half-built colour, which is the same rule as unsaved typed key text.
+     *  - `dynamicColor` is device-local on purpose (F4): it reads the device
+     *    store, so it stays seeded once per device, not per profile.
      */
     private fun exemptionFor(seed: Seed): String? = EXEMPTIONS[seed.file to seed.name]
 
@@ -252,7 +253,8 @@ class SettingsRowKeyRuleContractTest {
         val EXEMPTIONS = mapOf(
             (TV_FILE to "torboxResyncReady") to "derived readiness, on the sync axis",
             (PHONE_FILE to "torboxResyncReady") to "derived readiness, on the sync axis",
-            (TV_FILE to "seed") to "accent mix in progress, seeded once on purpose"
+            (TV_FILE to "seed") to "accent mix in progress, seeded once on purpose",
+            (PHONE_FILE to "dynamicColor") to "device-local (F4), seeded once per device"
         )
     }
 }

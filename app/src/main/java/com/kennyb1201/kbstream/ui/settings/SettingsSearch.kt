@@ -607,6 +607,12 @@ internal object SettingsSearchIndex {
                 "loud peaks loudness late night"
         ),
         SettingSearchEntry(
+            "video.visual-night",
+            SettingsPane.VIDEO,
+            "Visual Night",
+            "visual night dim warmth amber schedule picture screen dark"
+        ),
+        SettingSearchEntry(
             "video.network-buffer",
             SettingsPane.VIDEO,
             "Network Buffer",

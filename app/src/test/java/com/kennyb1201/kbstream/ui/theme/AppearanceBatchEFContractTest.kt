@@ -277,7 +277,7 @@ class AppearanceBatchEFContractTest {
         assertTrue(tv.contains("val next = (hue + steps * CUSTOM_ACCENT_HUE_STEP).coerceIn(0, 359)"))
         assertTrue(tv.contains("if (next == hue) false else {"))
         assertTrue(tv.contains("if (!dynamicLocked && index != selectedIndex)"))
-        assertTrue(tv.contains("KBCard(onClick = { onSelect(index) }, shape = KBShapePill)"))
+        assertTrue(tv.contains("SettingsPillCard(onClick = { onSelect(index) })"))
         assertTrue(tv.contains("KBSelectedFill"))
     }
 

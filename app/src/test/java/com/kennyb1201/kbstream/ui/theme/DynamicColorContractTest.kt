@@ -329,7 +329,7 @@ class DynamicColorContractTest {
         )
         assertTrue(
             "C5: no art, no tint - the helper draws nothing until a colour resolves",
-            surfaceSource.contains("targetValue = if (visible && shown != null) maxAlpha else 0f")
+            surfaceSource.contains("targetValue = if (visible && shown != null && !kbAmoledBlackState.value) maxAlpha else 0f")
         )
     }
 
