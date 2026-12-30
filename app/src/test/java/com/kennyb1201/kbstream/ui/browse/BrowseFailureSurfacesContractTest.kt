@@ -93,9 +93,9 @@ class BrowseFailureSurfacesContractTest {
                 stream.contains("val failedRails: Int,")
         )
         assertTrue(
-            "and count the rails that reported failed (the flag the dimension rails " +
+            "and count the rails that reported failed or partial (the flags the dimension rails " +
                 "carry instead of throwing)",
-            stream.contains("if (deep.failed) failedRails.incrementAndGet()")
+            stream.contains("if (deep.failed || deep.partial) failedRails.incrementAndGet()")
         )
         assertTrue(
             "throwing only when NOTHING was published and every rail failed: one " +

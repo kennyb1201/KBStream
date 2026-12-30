@@ -96,7 +96,7 @@ class CatalogRailSplitContractTest {
         assertTrue(
             "and both publish paths re-apply them - a rebuilt row is filtered " +
                 "before it is drawn, and the final list is filtered again",
-            vm.contains("val visible = withCatalogVerdicts(railKey, distinct)") &&
+            vm.contains("var visible = withCatalogVerdicts(railKey, distinct)") &&
                 vm.contains("val items = withCatalogVerdicts(railKeyOf(rail), rail.items)")
         )
         assertTrue(

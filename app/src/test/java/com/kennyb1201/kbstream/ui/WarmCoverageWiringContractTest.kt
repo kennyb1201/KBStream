@@ -132,7 +132,10 @@ class WarmCoverageWiringContractTest {
             assertTrue(
                 "$title: cold, for the same reason the TV rail is",
                 mobileSearch.contains("MobileSearchRail(title = \"$title\") {") ||
-                    mobileSearch.contains("MobileSearchRail(title = stringResource(R.string.$key))")
+                    Regex(
+                        "MobileSearchRail\\(\\s*title = stringResource\\(R\\.string\\.$key\\)," +
+                            "\\s*state = \\w+\\s*\\) \\{"
+                    ).containsMatchIn(mobileSearch)
             )
         }
     }
