@@ -11931,7 +11931,14 @@ Log.d(
 
         val info =
             railInfo[railKey]
-                ?: return
+                ?: run {
+                    // Snapshot-only/non-pageable rails have no source info: show
+                    // an honest END instead of stopping silently if asked.
+                    if (_rails.value.any { rail -> railKeyOf(rail) == railKey }) {
+                        setRailPageTail(railKey, RailPageTail.END)
+                    }
+                    return
+                }
 
         // Profile guard for this page: it belongs to the profile that was
         // active when the scroll asked for it, so a switch cancels it.
@@ -12091,9 +12098,15 @@ Log.d(
                     break
                 }
 
-                if (exhausted || !appended) {
+                if (exhausted) {
+                    // Proven source end (or an explicit finite item cap).
                     exhaustedRails.add(railKey)
                     setRailPageTail(railKey, RailPageTail.END)
+                } else if (!appended) {
+                    // The bounded filtered/duplicate walk ran out without an
+                    // empty source page: the end is NOT proven. Keep the rail
+                    // open and paint a retry tail instead of latching END.
+                    setRailPageTail(railKey, RailPageTail.FAILED)
                 } else {
                     setRailPageTail(railKey, null)
                 }
@@ -12117,6 +12130,13 @@ Log.d(
             }
         }
     }
+
+    /** True while this rail has a catalog source with more pages to ask for. */
+    fun railHasMore(railKey: String): Boolean =
+        railKey in railInfo && railKey !in exhaustedRails
+
+    /** True while a page fetch for this rail is in flight. */
+    fun railIsLoadingMore(railKey: String): Boolean = railKey in loadingRails
 
     fun watchedKey(
         id: String,
@@ -22190,7 +22210,9 @@ private suspend fun calculateEpisodesRemaining(
                 ) {
                     publishCatalogSnapshotInPlace(
                         catalogRails = cachedCatalogRails,
-                        buildEpochAtStart = buildEpochAtStart
+                        buildEpochAtStart = buildEpochAtStart,
+                        hideUpcoming = hideUpcoming,
+                        landscapeCards = landscapeCards
                     )
                     if (firstRailRecorded.compareAndSet(false, true)) {
                         PerfTrace.record(
@@ -22767,6 +22789,11 @@ private suspend fun calculateEpisodesRemaining(
 
                 _railsProfileId.value = profileIdAtStart
 
+                // A failed refresh keeps on-screen/snapshot catalog rows; give
+                // them their paging identity back so their sentinel can load or
+                // end honestly instead of stopping with no info.
+                ensureCatalogRailInfo(finalRails, hideUpcoming, landscapeCards)
+
                 _rails.value =
                     finalRails.distinctBy { railKeyOf(it) }
 
@@ -23127,7 +23154,37 @@ private suspend fun calculateEpisodesRemaining(
             )
             if (buildEpoch != railBuildEpoch) return null
         }
-        val visible = withCatalogVerdicts(railKey, distinct)
+        var visible = withCatalogVerdicts(railKey, distinct)
+        val allMetas = metas.toMutableList()
+        var sourceConsumed = metas.size
+        // First source page all filtered/duplicate: walk the following source
+        // page(s) instead of dropping the rail (and with it page 2+ forever).
+        var firstWalkSteps = 0
+        while (visible.isEmpty() && firstWalkSteps < MAX_PAGE_CONTINUATION_STEPS) {
+            firstWalkSteps += 1
+            val nextMetas = try {
+                fetchCatalogThrottled(
+                    baseUrl = pending.baseUrl,
+                    type = pending.catalogType,
+                    catalogId = pending.catalogId,
+                    skip = sourceConsumed,
+                    forceNetwork = forceRefresh
+                )
+            } catch (e: Exception) {
+                Log.w(
+                    "HOME_RAILS",
+                    "first-page continuation failed rail=$railKey: ${e.message}"
+                )
+                break
+            }
+            if (nextMetas.isEmpty()) break
+            sourceConsumed += nextMetas.size
+            allMetas += nextMetas
+            val nextDistinct =
+                (if (hideUpcoming) filterUpcoming(nextMetas) else nextMetas)
+                    .distinctBy { "${it.type}:${it.id}" }
+            visible = withCatalogVerdicts(railKey, nextDistinct)
+        }
 
         if (
             visible.isEmpty()
@@ -23171,7 +23228,7 @@ private suspend fun calculateEpisodesRemaining(
         // that assumption is what capped small-page addons at their first
         // batch. The catalog is only considered done when a page comes back
         // empty (see loadMoreForRail).
-        railSourceOffset[railKeyOf(rail)] = metas.size
+        railSourceOffset[railKeyOf(rail)] = sourceConsumed
 
         // The verdicts, off the row's critical path (see the comment above).
         // Launched here because the pass is suspending: the catalog rows never
@@ -23181,7 +23238,7 @@ private suspend fun calculateEpisodesRemaining(
             val verdictJob = viewModelScope.launch {
                 filterCatalogRowBehind(
                     railKey = railKey,
-                    metas = metas,
+                    metas = allMetas.toList(),
                     hideUpcoming = hideUpcoming,
                     buildEpoch = buildEpoch
                 )
@@ -23923,12 +23980,45 @@ private suspend fun calculateEpisodesRemaining(
      * in memory on a same-process rebuild). The live fan-out then replaces each
      * slot as its fresh rail resolves, and the final publish orders the lot.
      */
+    /** Rebuilds catalog paging identity for rows that came from a snapshot. */
+    private fun ensureCatalogRailInfo(
+        rails: List<Rail>,
+        hideUpcoming: Boolean,
+        landscapeCards: Boolean
+    ) {
+        rails.forEach { rail ->
+            val catalogId = rail.catalogId ?: return@forEach
+            val baseUrl = rail.baseUrl ?: return@forEach
+            if (catalogId.isBlank() || baseUrl.isBlank()) return@forEach
+            val key = railKeyOf(rail)
+            railInfo.putIfAbsent(
+                key,
+                RailInfo(
+                    addonName = rail.addonName,
+                    catalogId = catalogId,
+                    catalogType = rail.type,
+                    catalogRawName = rail.catalogName,
+                    baseUrl = baseUrl,
+                    hideUpcoming = hideUpcoming,
+                    landscapeCards = landscapeCards,
+                    pinned = false
+                )
+            )
+            if (!railSourceOffset.containsKey(key)) {
+                railSourceOffset[key] = rail.items.size
+            }
+        }
+    }
+
     private fun publishCatalogSnapshotInPlace(
         catalogRails: List<Rail>,
-        buildEpochAtStart: Long
+        buildEpochAtStart: Long,
+        hideUpcoming: Boolean = false,
+        landscapeCards: Boolean = false
     ) {
         if (buildEpochAtStart != railBuildEpoch) return
         if (catalogRails.isEmpty()) return
+        ensureCatalogRailInfo(catalogRails, hideUpcoming, landscapeCards)
         _rails.update { current ->
             val byKey = current.associateBy { rail -> railKeyOf(rail) }
             // Same identity rule as the pinned merge (spec 2026-12-08, F4): an

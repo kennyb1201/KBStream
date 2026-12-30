@@ -9255,12 +9255,20 @@ fun HomeScreen(
                                             )
 
                                     val railRowState = rememberIdleLazyListState()
+                                    val homeRailKey = rail.addonName + "::" +
+                                        rail.catalogId + "::" + rail.type
+                                    val homeTail = railPageTails[homeRailKey]
 
                                     InfiniteRailPageHandler(
                                         listState = railRowState,
                                         itemCount = rail.items.size,
-                                        railKey = rail.addonName + "::" +
-                                            rail.catalogId + "::" + rail.type,
+                                        railKey = homeRailKey,
+                                        hasMore = viewModel.railHasMore(homeRailKey) &&
+                                            homeTail != RailPageTail.FAILED &&
+                                            homeTail != RailPageTail.END,
+                                        isLoadingMore = homeTail == RailPageTail.LOADING ||
+                                            viewModel.railIsLoadingMore(homeRailKey),
+                                        pagingKey = rail.items.size,
                                         onLoadMore = viewModel::loadMoreForRail
                                     )
 
@@ -10490,11 +10498,17 @@ private fun InfiniteRailPageHandler(
     listState: LazyListState,
     itemCount: Int,
     railKey: String?,
+    hasMore: Boolean,
+    isLoadingMore: Boolean,
+    pagingKey: Any?,
     onLoadMore: (String) -> Unit
 ) {
     InfiniteScrollEffect(
         listState = listState,
         itemCount = itemCount,
+        hasMore = hasMore,
+        isLoadingMore = isLoadingMore,
+        pagingKey = pagingKey,
         onLoadMore = { railKey?.let(onLoadMore) }
     )
 }

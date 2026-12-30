@@ -1027,7 +1027,7 @@ private fun FollowHomeLayout(
     val toolsLoadedCount = remember(state.rails) { kbFolderDistinctItemCount(state.rails) }
     val toolsVisibleCount = remember(visibleRails) { kbFolderDistinctItemCount(visibleRails) }
     val toolsEmptyProbeRails = remember(tools.active, visibleRails.isEmpty(), hiddenVisibleRails, state.pagingStates) {
-        if (tools.active && visibleRails.isEmpty() && hiddenVisibleRails.isNotEmpty()) {
+        if (visibleRails.isEmpty() && hiddenVisibleRails.isNotEmpty()) {
             kbRailsNeedingProbe(hiddenVisibleRails, state.pagingStates)
         } else {
             emptyList()
@@ -1281,7 +1281,7 @@ private fun RowsLayout(
     val toolsLoadedCount = remember(state.rails) { kbFolderDistinctItemCount(state.rails) }
     val toolsVisibleCount = remember(visibleRails) { kbFolderDistinctItemCount(visibleRails) }
     val toolsEmptyProbeRails = remember(tools.active, visibleRails.isEmpty(), hiddenVisibleRails, state.pagingStates) {
-        if (tools.active && visibleRails.isEmpty() && hiddenVisibleRails.isNotEmpty()) {
+        if (visibleRails.isEmpty() && hiddenVisibleRails.isNotEmpty()) {
             kbRailsNeedingProbe(hiddenVisibleRails, state.pagingStates)
         } else {
             emptyList()
@@ -1577,7 +1577,7 @@ private fun GridLayout(
             hiddenGridRails,
             state.pagingStates
         ) {
-            if (tools.active && gridRails.isEmpty() && hiddenGridRails.isNotEmpty()) {
+            if (gridRails.isEmpty() && hiddenGridRails.isNotEmpty()) {
                 kbRailsNeedingProbe(hiddenGridRails, state.pagingStates)
             } else {
                 emptyList()

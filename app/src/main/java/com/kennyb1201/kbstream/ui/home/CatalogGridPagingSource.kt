@@ -120,7 +120,14 @@ class CatalogGridPagingSource(
                 // seen; advance to the next source page rather than ending.
                 skip = nextSkip
             }
-            endOfList()
+            // The bounded walk ran out before the source proved its end: never
+            // report a false END. Surface a retryable error instead; Paging3
+            // keeps the loaded pages and lets the grid retry this load.
+            LoadResult.Error(
+                IllegalStateException(
+                    "all-filtered page walk capped after $MAX_FILTERED_PAGE_WALK pages"
+                )
+            )
         } catch (
             e: CancellationException
         ) {

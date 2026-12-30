@@ -1403,9 +1403,17 @@ fun HomeScreenMobile(
                                     // self-guarded in the ViewModel
                                     // (loadingRails/exhaustedRails), so a fast
                                     // thumb asking twice is one fetch.
+                                    val homeTail = railPageTails[railKey]
                                     InfiniteScrollEffect(
                                         listState = railRowState,
                                         itemCount = rail.items.size,
+                                        hasMore = viewModel.railHasMore(railKey) &&
+                                            homeTail != com.kennyb1201.kbstream.ui.home.RailPageTail.FAILED &&
+                                            homeTail != com.kennyb1201.kbstream.ui.home.RailPageTail.END,
+                                        isLoadingMore = homeTail ==
+                                            com.kennyb1201.kbstream.ui.home.RailPageTail.LOADING ||
+                                            viewModel.railIsLoadingMore(railKey),
+                                        pagingKey = rail.items.size,
                                         onLoadMore = {
                                             viewModel.loadMoreForRail(railKey)
                                         }

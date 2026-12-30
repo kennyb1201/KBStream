@@ -218,7 +218,7 @@ fun KBFolderScreenMobile(
         hiddenVisibleRails,
         state.pagingStates
     ) {
-        if (tools.active && visibleRails.isEmpty() && hiddenVisibleRails.isNotEmpty()) {
+        if (visibleRails.isEmpty() && hiddenVisibleRails.isNotEmpty()) {
             kbRailsNeedingProbe(hiddenVisibleRails, state.pagingStates)
         } else {
             emptyList()

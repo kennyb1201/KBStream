@@ -86,24 +86,30 @@ class CatalogGridPagingSourceTest {
         }
 
     @Test
-    fun `a page of already-known ids ends the list`() =
+    fun `a page of already-known ids keeps walking and never reports a false end`() =
         runBlocking {
 
             val a = meta("a")
+            val requested = mutableListOf<Int>()
 
             val source = CatalogGridPagingSource(
                 seed = listOf(a),
                 startOffset = 10,
-                loadPage = { CatalogGridPage(items = listOf(a), fetchedCount = 4) }
+                loadPage = { skip ->
+                    requested += skip
+                    CatalogGridPage(items = listOf(a), fetchedCount = 4)
+                }
             )
 
             source.load(refresh())
 
-            val page =
-                source.load(append(10)) as PagingSource.LoadResult.Page
+            val result = source.load(append(10))
 
-            assertTrue(page.data.isEmpty())
-            assertNull(page.nextKey)
+            assertTrue(
+                "the bounded filtered walk is a retryable error, not a false END",
+                result is PagingSource.LoadResult.Error
+            )
+            assertTrue("the walk tried more than one source page", requested.size > 1)
         }
 
     @Test
