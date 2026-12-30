@@ -334,10 +334,19 @@ class BatchAPlaybackContractTest {
         assertTrue("memory read must exist", memoryRead >= 0)
         assertTrue("memory is read after the explicit toggle gate", memoryRead > toggleGate)
         assertTrue("memory is read after the routing arm", memoryRead > routeArm)
+        val launchFlat = launch.replace(Regex("\\s+"), " ")
         assertTrue(
             "manual carry is consulted before stored prefs",
-            launch.contains("if (carriedEngine == ENGINE_EXO) return false") &&
-                launch.contains("if (carriedEngine == ENGINE_MPV) return true")
+            launchFlat.contains(
+                "if (carriedEngine == ENGINE_EXO) { " +
+                    "PlaybackDecisionDiagnostics.recordRouting(RoutingReason.MANUAL_CARRY) " +
+                    "return false }"
+            ) &&
+                launchFlat.contains(
+                    "if (carriedEngine == ENGINE_MPV) { " +
+                        "PlaybackDecisionDiagnostics.recordRouting(RoutingReason.MANUAL_CARRY) " +
+                        "return true }"
+                )
         )
     }
 
@@ -488,7 +497,6 @@ class BatchAPlaybackContractTest {
 
     @Test
     fun `mpv clamps its aspect read and uses the shared per-mode settings`() {
-        val mpv = source(MPV)
         val mpvView = flat(MPV_VIEW)
         assertTrue(mpvView.contains("val settings = AspectRatioRules.mpvSettings(index)"))
         assertTrue(mpvView.contains("MpvBackend.setPropertyString(\"video-aspect-override\", settings.videoAspectOverride)"))
@@ -496,9 +504,9 @@ class BatchAPlaybackContractTest {
         assertTrue(mpvView.contains("MpvBackend.setPropertyDouble(\"panscan\", settings.panscan)"))
         assertTrue(
             "the saved mode is clamped at read",
-            flat(mpv).contains("resizeModeIndex = AspectRatioRules.clamp( remembered?.aspectRatio?.takeIf { it >= 0 }")
+            flat(MPV).contains("resizeModeIndex = AspectRatioRules.clamp( remembered?.aspectRatio?.takeIf { it >= 0 }")
         )
-        assertTrue(flat(mpv).contains("resizeModeIndex = AspectRatioRules.clamp(index)"))
+        assertTrue(flat(MPV).contains("resizeModeIndex = AspectRatioRules.clamp(index)"))
     }
 
     // ── Downloads never become network ───────────────────────────────────────

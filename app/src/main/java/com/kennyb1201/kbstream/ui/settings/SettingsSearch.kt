@@ -416,7 +416,7 @@ internal object SettingsSearchIndex {
             "playback.mpv-video-output",
             SettingsPane.PLAYBACK,
             "MPV video output",
-            "mpv video output mpv vo vo gpu mediacodec vulkan black screen renderer"
+            "mpv video output mpv vo gpu mediacodec vulkan black screen renderer"
         ),
         // Batch C5: the Dolby Vision mode row was drawn but never indexed. The
         // TV label is "Dolby Vision"; the phone overrides by this key.
@@ -424,7 +424,7 @@ internal object SettingsSearchIndex {
             "playback.dv-compat",
             SettingsPane.PLAYBACK,
             "Dolby Vision",
-            "dolby vision dv compatibility mode auto none strip all hdr10 p7 p5"
+            "dolby vision dv compatibility mode auto none strip all hdr10 p7 p5 dv mode"
         ),
         SettingSearchEntry(
             "playback.p5-hdr10",

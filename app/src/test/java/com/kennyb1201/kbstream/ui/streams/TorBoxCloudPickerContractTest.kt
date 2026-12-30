@@ -334,7 +334,7 @@ class TorBoxCloudPickerContractTest {
     @Test
     fun `the cloud list has one controls row, in memory, above the list`() {
         val dialog = source(DIALOG)
-        val body = dialog.substringAfter("fun CloudListBody(")
+        val body = dialog.substringAfter("fun ColumnScope.CloudListBody(")
             .substringBefore("private fun SortCard(")
 
         assertTrue(

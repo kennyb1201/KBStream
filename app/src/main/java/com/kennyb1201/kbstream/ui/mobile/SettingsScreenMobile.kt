@@ -2890,9 +2890,14 @@ private fun PlaybackPaneMobile() {
             // Device-local, and the description says so: a ceiling picked here
             // does not follow the profile onto a TV (see
             // PrefsPayloadBuilder.EXCLUDED_PREF_KEYS).
-            description = stringResource(R.string.settings_a_ceiling_on_what_auto_play_may) +
-                " " + stringResource(R.string.settings_rendition_cap_note),
+            description = stringResource(R.string.settings_a_ceiling_on_what_auto_play_may),
             searchKey = "playback.max-auto-play-quality"
+        )
+        Text(
+            text = stringResource(R.string.settings_rendition_cap_note),
+            color = KBTextLo,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(top = 2.dp)
         )
         SettingsToggleMobile(
             label = stringResource(R.string.settings_cellular_data_saver),
