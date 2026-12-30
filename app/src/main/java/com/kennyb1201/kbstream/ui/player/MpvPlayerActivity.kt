@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.ui.player
 
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -37,6 +38,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import com.kennyb1201.kbstream.data.debrid.TorBoxPreparer
 import com.kennyb1201.kbstream.data.debrid.TorBoxResolve
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -462,6 +464,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     // gone before a viewer had finished reading the first line.
     private var infoPanel: View? = null
     private var scrim: View? = null
+
+    /** The one HDR-dim alpha for this session, 1f when off (Appearance B1/B2). */
+    private var hdrDimAlpha = 1f
     private var infoAddonIcon: ImageView? = null
     private var infoSource: TextView? = null
     private var infoEngine: TextView? = null
@@ -1179,27 +1184,52 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * Dims the chrome while HDR is actually engaged (spec 2026-12-08, F7).
      *
      * mpv reports the DECODED picture's gamma - `pq` or `hlg` - which is what
-     * the panel is really showing, and the display's own `hdrCapabilities`
-     * decide whether HDR is engaged at all. Both are needed: an SDR TV
-     * tone-mapping HDR content has no bloom for a bright bar to fight, and the
-     * spec is explicit that a claimed HDR file is not an engaged one. The
-     * viewer's setting gates the pair (F7 follow-up, off by default), so OFF
-     * leaves this chrome exactly as bright as it is on SDR.
+     * the panel is really showing, and the display's CURRENT mode must report
+     * the same HDR type. Both are needed: an SDR TV tone-mapping HDR content has
+     * no bloom for a bright bar to fight, and the spec is explicit that a
+     * claimed HDR file is not an engaged one. The viewer's setting gates the
+     * pair (F7 follow-up, off by default), so OFF leaves this chrome exactly as
+     * bright as it is on SDR.
      */
     private fun applyHdrDim() {
         val gamma = runCatching { MpvBackend.getPropertyString("video-params/gamma") }
             .getOrNull()
             ?.lowercase(java.util.Locale.ROOT)
-        val contentHdr = gamma == "pq" || gamma == "hlg"
-        val types = displayFor(this)?.hdrCapabilities?.supportedHdrTypes
+        val contentType = PlayerHdrDim.contentHdrTypeFromGamma(gamma)
+        // Appearance B3: match against the display's CURRENT mode HDR types,
+        // not its broader capability list.
+        val types = currentDisplayModeHdrTypes(this)
+        val level = PlayerHdrDim.Level.fromStored(AppPreferences.getHdrChromeDimLevel(this))
         val dimmed = PlayerHdrDim.shouldDim(
-            contentHdr = contentHdr,
-            displayHdrTypes = types,
+            contentHdrType = contentType,
+            displayCurrentHdrTypes = types,
             dimEnabled = AppPreferences.getHdrChromeDim(this)
         )
-        chrome?.setHdrDim(dimmed)
-        // Batch I2: the same HDR overlay setting dims text subtitles here too.
-        surface?.setSubtitleHdrDim(dimmed)
+        val alpha = PlayerHdrDim.chromeAlpha(dimmed, level)
+        hdrDimAlpha = alpha
+        chrome?.setHdrDim(dimmed, level)
+        applyHdrChromeAlpha(alpha)
+        // B2: subtitles dim with the rest at the same single alpha (libass opacity).
+        surface?.setSubtitleHdrDim(dimmed, level)
+    }
+
+    /**
+     * Applies the single HDR alpha to the chrome outside chrome_layer: the
+     * picker/settings panels, INFO, Up Next, the BYW panel and the error plate.
+     * The chrome layer itself is dimmed once by PlayerChrome.setHdrDim; the
+     * scrim stays untouched by design.
+     */
+    private fun applyHdrChromeAlpha(alpha: Float) {
+        listOf(
+            R.id.mpv_picker_container,
+            R.id.mpv_settings_container,
+            R.id.info_panel,
+            R.id.mpv_next_up_panel,
+            R.id.mpv_byw_panel,
+            R.id.mpv_error
+        ).forEach { id ->
+            findViewById<View>(id)?.let { it.alpha = alpha }
+        }
     }
 
     /**
@@ -1612,6 +1642,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
         readIntent(savedInstanceState)
         bindViews()
+        installVisualNightOverlay()
         // MPV cannot read the Media3 download cache. Refuse BEFORE scheme,
         // title prefs, artwork lookup or any player load/network use, and offer
         // the Exo-from-download route instead of replaying the source URL.
@@ -1657,7 +1688,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 episode,
                 episodeStreamId,
                 historyId,
-                bingeScheme
+                bingeScheme,
+                source = sources.firstOrNull { it.url == currentUrl },
+                showTitle = itemName.takeIf { it.isNotBlank() }
             )
         )
 
@@ -1725,6 +1758,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         val view = findViewById<MpvPlayerView>(R.id.mpv_surface)
         surface = view
         observeSyncedAudioNightMode()
+        observeSyncedAudioNightStrength()
+        observeSyncedVisualNight()
         if (!com.kennyb1201.kbstream.FormFactor.isTv) {
             attachPhoneTouchGestures(view)
             view.post { applyPlayerPortraitStage() }
@@ -2106,6 +2141,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // Global, not per-title (v1): the pref the Settings row and both panels
         // write. The `af` chain picks it up now, and re-issues on a toggle.
         view.setNightMode(AppPreferences.getAudioNightMode(this))
+        view.setNightStrength(
+            NightStrength.fromStored(AppPreferences.getAudioNightStrength(this))
+        )
         sessionAudioDecodeRequired = MpvAudioChains.requiresDecode(
             AppPreferences.getAudioOutput(this),
             effectiveAudioTuningNeutral(),
@@ -3413,10 +3451,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         val hint = TextView(this).apply {
             textSize = 15f
             setTextColor(android.graphics.Color.WHITE)
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(0xCC14181E.toInt())
-                cornerRadius = 24f * density
-            }
+            background = themedScrubHintBackground(this@MpvPlayerActivity)
             setPadding(
                 (18f * density).toInt(),
                 (8f * density).toInt(),
@@ -3425,6 +3460,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             )
             visibility = View.GONE
             elevation = 12f * density
+            tag = SCRUB_HINT_PLATE_TAG
         }
         val content = findViewById<ViewGroup>(android.R.id.content)
         content.addView(
@@ -3436,6 +3472,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             ).apply { bottomMargin = (56f * density).toInt() }
         )
         touchHint = hint
+        refillPlayerChrome(hint)
         return hint
     }
 
@@ -3616,8 +3653,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                     runtimeMinutes = currentEpisodeRuntimeMinutes ?: launchRuntimeMinutes,
                     parentId = parentId.takeIf { it.isNotBlank() }
                 )
+                var timedOut = false
                 val result = try {
-                    TorBoxResolve.playableResult(this@MpvPlayerActivity, stream, torBoxRequest)
+                    withTimeoutOrNull(TorBoxResolve.PRESS_DEADLINE_MS) {
+                        TorBoxResolve.playableResult(this@MpvPlayerActivity, stream, torBoxRequest)
+                    }.also { if (it == null) timedOut = true }
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     return@launch
                 } catch (_: Exception) {
@@ -3628,10 +3668,18 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 }
                 val resolved = result?.stream
                 if (resolved == null || resolved.url.isNullOrBlank()) {
-                    val message = if (result?.noFileMatch == true && torBoxRequest.isEpisode) {
-                        "That source's pack doesn't contain ${torBoxRequest.seasonEpisodeLabel}"
-                    } else {
-                        "This source needs TorBox \u2014 it could not be prepared from its hash"
+                    if (timedOut) {
+                        TorBoxResolve.notePressTimeout(stream)
+                        showToast(getString(R.string.torbox_stream_prepare_timed_out))
+                        return@launch
+                    }
+                    val message = when {
+                        result?.outcome?.contains("timeout") == true ->
+                            getString(R.string.torbox_stream_prepare_timed_out)
+                        result?.noFileMatch == true && torBoxRequest.isEpisode ->
+                            "That source's pack doesn't contain ${torBoxRequest.seasonEpisodeLabel}"
+                        else ->
+                            "This source needs TorBox — it could not be prepared from its hash"
                     }
                     showToast(message)
                     return@launch
@@ -3741,6 +3789,17 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (mode == PickerMode.SUBTITLE && isTrailerSession) return
         val refreshInPlace = pickerOpen && currentPickerMode == mode && mode != PickerMode.SOURCE
         currentPickerMode = mode
+        if (mode == PickerMode.SOURCE) {
+            lifecycleScope.launch {
+                val req = TorBoxResolve.TorBoxRequest(
+                    season = season,
+                    episode = episode,
+                    runtimeMinutes = currentEpisodeRuntimeMinutes ?: launchRuntimeMinutes,
+                    parentId = parentId.takeIf { it.isNotBlank() }
+                )
+                TorBoxPreparer.prepareTop(this@MpvPlayerActivity, sources, req)
+            }
+        }
         if (mode != PickerMode.SOURCE) sourceFilterBar?.hide()
         val items = when (mode) {
             PickerMode.SOURCE -> {
@@ -3765,7 +3824,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                     runtimeMinutes = launchRuntimeMinutes,
                     parentId = parentId,
                     preferredLanguage = preferredLanguage,
-                    addonOf = addonOfSource
+                    addonOf = addonOfSource,
+                    showTitle = itemName.takeIf { it.isNotBlank() }
                 )
                 fun buildSourceItems(state: SourcePickerFilterState): List<PickerItem> {
                     val orderedIndices = PlayerSourcePicker.orderedIndices(
@@ -3861,7 +3921,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                                     null
                                 }
                                 if (allowedTarget == null) {
-                                    showPillToast(
+                                    showPlayerToast(
                                         this@MpvPlayerActivity,
                                         if (kidsMaxAge != null) getString(R.string.streams_kids_link_blocked)
                                         else getString(R.string.streams_no_app_can_open)
@@ -3873,7 +3933,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                                         )
                                     }.isSuccess
                                     if (opened) dismissPicker()
-                                    else showPillToast(
+                                    else showPlayerToast(
                                         this@MpvPlayerActivity,
                                         getString(R.string.streams_no_app_can_open)
                                     )
@@ -4235,7 +4295,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // fades where it is docked, and the rows' focusable bounds never move.
         KbViewMotion.slideFadeIn(
             pickerContainer,
-            24f * resources.displayMetrics.density
+            24f * resources.displayMetrics.density,
+            targetAlpha = hdrDimAlpha
         )
         showScrim()
         // Sources / audio / subtitles / speed are not episodes: the season strip
@@ -5930,7 +5991,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // The same entrance the Exo engine's panels use (see KbViewMotion):
         // visible in this frame, so every `settingsOpen`/visibility rule and
         // the focus grab below are unchanged, with the rise drawn on top.
-        KbViewMotion.slideFadeIn(container, 24f * resources.displayMetrics.density)
+        KbViewMotion.slideFadeIn(
+            container,
+            24f * resources.displayMetrics.density,
+            targetAlpha = hdrDimAlpha
+        )
         showScrim()
         focusFirstPill(container)
     }
@@ -5986,7 +6051,11 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (settingsOpen) hideSettingsPanel()
         buildInfoPanel()
         panel.visibility = View.VISIBLE
-        KbViewMotion.slideFadeIn(panel, 24f * resources.displayMetrics.density)
+        KbViewMotion.slideFadeIn(
+            panel,
+            24f * resources.displayMetrics.density,
+            targetAlpha = hdrDimAlpha
+        )
         showScrim()
         setControlsVisible(View.GONE)
         removeAutoHide()
@@ -6148,9 +6217,23 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         val report = surface?.fileReport()
         val audioOutputMode = AppPreferences.getAudioOutput(this)
         val audioNightMode = AppPreferences.getAudioNightMode(this)
+        val audioNightStrength = AppPreferences.getAudioNightStrength(this)
         val audioNeutral = effectiveAudioTuningNeutral()
         val audioSpdif = surface?.audioSpdifSpecForInfo()
             ?: MpvAudioChains.audioSpdifSpec(audioOutputMode, audioNeutral, audioNightMode)
+        com.kennyb1201.kbstream.data.reporting.NightModeTrace.note(
+            NightModeRules.audioProofLine(
+                engine = NightModeRules.Engine.MPV,
+                enabled = audioNightMode,
+                strength = NightStrength.fromStored(audioNightStrength),
+                passthrough = audioSpdif.trim().isNotEmpty(),
+                bypassReason = if (audioOutputMode == PlayerAudioTuning.AUDIO_OUTPUT_PASSTHROUGH) {
+                    "explicit Passthrough"
+                } else {
+                    "passthrough path"
+                }
+            )
+        )
         return MpvInfoLines.PlaybackSession(
             sourceUrl = currentUrl,
             displayWidth = mode?.physicalWidth ?: 0,
@@ -6169,6 +6252,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             audioOutputMode = audioOutputMode,
             audioSpdifSpec = audioSpdif,
             audioNightMode = audioNightMode,
+            audioNightStrength = audioNightStrength,
             audioDecodeToPcm = MpvAudioChains.requiresDecode(
                 audioOutputMode,
                 audioNeutral,
@@ -6987,14 +7071,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             observedSyncedNightMode = enabled
             AppPreferences.setAudioNightMode(this@MpvPlayerActivity, enabled)
             surface?.setNightMode(enabled)
-            showToast(
-                getString(
-                    R.string.player_toast_night_mode,
-                    getString(if (enabled) R.string.player_on else R.string.player_off)
-                ),
-                2_500L
-            )
             restateAudioChainForAudioChange()
+            showNightModeToast(enabled)
             refreshSettings()
         }
     }
@@ -7013,14 +7091,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 val view = surface ?: return@collect
                 if (view.isNightModeEnabled() == enabled) return@collect
                 view.setNightMode(enabled)
-                showToast(
-                    getString(
-                        R.string.player_toast_night_mode,
-                        getString(if (enabled) R.string.player_on else R.string.player_off)
-                    ),
-                    2_500L
-                )
                 restateAudioChainForAudioChange()
+                showNightModeToast(enabled)
                 refreshSettings()
             }
         }
@@ -7031,6 +7103,102 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * edge re-opens the same source at the playhead with the new audio-spdif
      * state, so Auto knobs really decode and explicit Passthrough never does.
      */
+    private fun showNightModeToast(enabled: Boolean) {
+        val base = getString(
+            R.string.player_toast_night_mode,
+            getString(if (enabled) R.string.player_on else R.string.player_off)
+        )
+        val returning = !enabled && NightModeRules.passthroughReturning(
+            outputMode = AppPreferences.getAudioOutput(this),
+            tuningNeutral = effectiveAudioTuningNeutral()
+        )
+        val text = if (returning) {
+            getString(R.string.player_toast_passthrough_returning, base)
+        } else {
+            base
+        }
+        showToast(text, 2_500L)
+    }
+
+    /** C5: live strength change, re-issuing af + audio-spdif together. */
+    internal fun chooseNightStrength(strength: String) {
+        val normalized = NightStrength.fromStored(strength)
+        AppPreferences.setAudioNightStrength(this@MpvPlayerActivity, normalized.stored)
+        PlayerAudioTuning.nightStrength = normalized
+        surface?.setNightStrength(normalized)
+        refreshSettings()
+    }
+
+    private fun observeSyncedAudioNightStrength() {
+        lifecycleScope.launch {
+            AppPreferences.observeAudioNightStrength(this@MpvPlayerActivity).collect {
+                val strength = NightStrength.fromStored(it)
+                PlayerAudioTuning.nightStrength = strength
+                surface?.setNightStrength(strength)
+                refreshSettings()
+            }
+        }
+    }
+
+    private fun observeSyncedVisualNight() {
+        lifecycleScope.launch {
+            AppPreferences.observeVisualNight(this@MpvPlayerActivity).collect {
+                applyVisualNightOverlay()
+            }
+        }
+        // C6: the schedule window can open or close while playback stays open.
+        lifecycleScope.launch {
+            while (true) {
+                delay(60_000L)
+                applyVisualNightOverlay()
+            }
+        }
+    }
+
+    private var visualNightOverlay: View? = null
+
+    private fun installVisualNightOverlay() {
+        if (visualNightOverlay != null) return
+        val root = findViewById<FrameLayout>(R.id.mpv_root)
+        val overlay = View(this).apply {
+            isClickable = false
+            isFocusable = false
+            isFocusableInTouchMode = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            visibility = View.GONE
+        }
+        root.addView(overlay, 1)
+        visualNightOverlay = overlay
+        applyVisualNightOverlay()
+    }
+
+    private fun applyVisualNightOverlay() {
+        val overlay = visualNightOverlay ?: return
+        val now = java.util.Calendar.getInstance()
+        val nowMinutes = NightModeRules.minutesOfDay(
+            now.get(java.util.Calendar.HOUR_OF_DAY),
+            now.get(java.util.Calendar.MINUTE)
+        )
+        val active = NightModeRules.visualNightActive(
+            enabled = AppPreferences.getVisualNightEnabled(this),
+            nowMinutes = nowMinutes,
+            startMinutes = AppPreferences.getVisualNightScheduleStart(this),
+            endMinutes = AppPreferences.getVisualNightScheduleEnd(this)
+        )
+        if (!active) {
+            overlay.visibility = View.GONE
+            return
+        }
+        overlay.visibility = View.VISIBLE
+        overlay.setBackgroundColor(
+            NightModeRules.visualNightOverlayColor(
+                active = true,
+                dimPercent = AppPreferences.getVisualNightDim(this),
+                warmthPercent = AppPreferences.getVisualNightWarmth(this)
+            )
+        )
+    }
+
     private fun restateAudioChainForAudioChange() {
         val outputMode = AppPreferences.getAudioOutput(this)
         val neutral = effectiveAudioTuningNeutral()
@@ -7641,6 +7809,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             nextUpThumb?.setImageDrawable(null)
         }
 
+        panel.alpha = hdrDimAlpha
         panel.visibility = View.VISIBLE
         btnNextPlay?.requestFocus()
 
@@ -7910,7 +8079,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             },
             scope = { lifecycleScope },
             onPlay = { pick, imdbId -> bywPlayPick(pick, imdbId) },
-            onDetails = { pick, imdbId -> bywOpenDetails(pick, imdbId) }
+            onDetails = { pick, imdbId -> bywOpenDetails(pick, imdbId) },
+            toastAlpha = { hdrDimAlpha }
         )
     }
 
@@ -8232,7 +8402,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             activity = this,
             title = getString(R.string.player_wrong_timing_hide_for_this_episode),
             message = "Hide this ${stamp.type.buttonLabel.lowercase()} segment for this episode?",
-            confirmLabel = "Hide"
+            confirmLabel = "Hide",
+            alpha = hdrDimAlpha
         ) {
             hideWrongTimingSegment(stamp, capturedParent, capturedSeason, capturedEpisode)
         }
@@ -9278,6 +9449,14 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         }
         val baseIntent = intent ?: return
         playerSwitchStarted = true
+        com.kennyb1201.kbstream.data.reporting.NightModeTrace.note(
+            NightModeRules.audioProofLine(
+                engine = NightModeRules.Engine.EXTERNAL,
+                enabled = AppPreferences.getAudioNightMode(this),
+                strength = NightStrength.fromStored(AppPreferences.getAudioNightStrength(this)),
+                external = true
+            )
+        )
 
         val position = carriedPositionMs()
 
@@ -10823,7 +11002,12 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * own lifetime.
      */
     private fun showToast(message: String, durationMs: Long = 2_500L) {
-        showPillToast(this, message, long = durationMs > TOAST_SHORT_MAX_MS)
+        showPlayerToast(this, message, long = durationMs > TOAST_SHORT_MAX_MS)
+    }
+
+    /** One HDR-dim alpha for every player toast (Appearance B2). */
+    private fun showPlayerToast(context: Context, text: String, long: Boolean = false) {
+        showPillToast(context, text, long = long, alpha = hdrDimAlpha)
     }
 
     /**
@@ -11304,6 +11488,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     override fun onResume() {
         super.onResume()
+        applyVisualNightOverlay()
         rearmFrameRateMatch()
         // Follow-system captions are read continuously; re-apply on return.
         if (surface != null) applySubtitleAppearanceNow()

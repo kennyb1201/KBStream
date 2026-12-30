@@ -131,10 +131,11 @@ fun BrowseRailSeeAllGrid(
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = posterSize.width + 20.dp),
             state = gridState,
+            // D5: top room for the 12dp focus glow on the first row.
             contentPadding = PaddingValues(
                 start = KBScreenEdge,
                 end = KBScreenEdge,
-                top = 8.dp,
+                top = KBFocusRowInset,
                 bottom = 28.dp
             ),
             horizontalArrangement = Arrangement.spacedBy(12.dp),

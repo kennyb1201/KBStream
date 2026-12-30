@@ -14,6 +14,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -42,6 +43,7 @@ internal fun showPlayerConfirmDialog(
     title: String,
     message: String,
     confirmLabel: String,
+    alpha: Float = 1f,
     onConfirm: () -> Unit
 ) {
     val dialog = android.app.Dialog(
@@ -58,6 +60,7 @@ internal fun showPlayerConfirmDialog(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .alpha(alpha)
                     .background(Color.Black.copy(alpha = 0.6f)),
                 contentAlignment = Alignment.Center
             ) {

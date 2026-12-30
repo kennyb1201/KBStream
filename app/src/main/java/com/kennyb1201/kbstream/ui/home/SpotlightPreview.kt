@@ -289,9 +289,10 @@ internal fun SpotlightPreviewPanel(
      * landed - and in all three the meta line is exactly today's line.
      */
     seasonEpisodeCount: String? = null,
-    /** The settled title's formatted year/range and status (spec 2026-12-17). */
+    /** The settled title's formatted year/range, status and certification (spec 2026-12-17). */
     yearRange: String? = null,
     statusLabel: String? = null,
+    certification: String? = null,
     /**
      * The SETTLED title's TMDB English clearlogo, or null (spec 2026-11-15).
      *
@@ -323,7 +324,8 @@ internal fun SpotlightPreviewPanel(
         growth = PANEL_GROWTH,
         viewportWidthPx = viewport.width,
         viewportHeightPx = viewport.height,
-        marginPx = marginPx
+        marginPx = marginPx,
+        fontScale = density.fontScale
     )
     val width = animateDpAsState(
         targetValue = with(density) { box.width.toDp() },
@@ -471,10 +473,11 @@ internal fun SpotlightPreviewPanel(
         val titleText = meta?.name ?: snapshot.title.orEmpty()
         val settledLogo = logoUrl?.takeIf { it.isNotBlank() }
         var logoPainted by remember(settledLogo) { mutableStateOf(false) }
+        val titleScale = density.fontScale.coerceAtLeast(1f)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(HeroLogoHeight),
+                .height(HeroLogoHeight * titleScale),
             contentAlignment = Alignment.BottomStart
         ) {
             Text(
@@ -514,7 +517,11 @@ internal fun SpotlightPreviewPanel(
             text = when {
                 metaFailed -> stringResource(R.string.spotlight_details_unavailable)
                 metaLoading -> stringResource(R.string.spotlight_loading_details)
-                else -> spotlightMetaLine(meta, seasonEpisodeCount, yearRange, statusLabel)
+                else -> if (certification == null) {
+                    spotlightMetaLine(meta, seasonEpisodeCount, yearRange, statusLabel)
+                } else {
+                    spotlightMetaLine(meta, seasonEpisodeCount, yearRange, statusLabel, certification)
+                }
             },
             // Meta ranks above the synopsis: its own role, not the synopsis
             // labelSmall it used to share (U1).
@@ -538,10 +545,10 @@ internal fun SpotlightPreviewPanel(
                 text = overviewLine,
                 color = KBTextLo,
                 style = androidx.tv.material3.MaterialTheme.typography.labelSmall,
-                // The synopsis gets the panel's own line limit - several lines
-                // - rather than the two a card-width panel could show. A long
-                // description still ellipsizes, but at the panel's limit (F2).
-                maxLines = 5,
+                // Batch I4: the line budget grows with fontScale, together
+                // with the panel info height in spotlightPanelBox, so the
+                // synopsis tail stays reachable at 1.0 / 1.3 / 1.75.
+                maxLines = kotlin.math.ceil(5f * density.fontScale.coerceAtLeast(1f)).toInt(),
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -567,7 +574,8 @@ internal fun spotlightMetaLine(
     meta: Meta?,
     seasonEpisodeCount: String? = null,
     yearRange: String? = null,
-    statusLabel: String? = null
+    statusLabel: String? = null,
+    certification: String? = null
 ): String {
     if (meta == null) return ""
     // The assembly itself is [spotlightMetaLineParts]: pure strings, so the
@@ -577,6 +585,7 @@ internal fun spotlightMetaLine(
         year = yearRange?.trim()?.takeIf { it.isNotEmpty() }
             ?: sanitizedYear(meta.releaseInfo),
         status = statusLabel,
+        certification = certification,
         length = seasonEpisodeCount,
         runtime = meta.runtime,
         rating = meta.imdbRating,

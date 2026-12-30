@@ -1879,6 +1879,19 @@ internal fun displayFor(context: Context): Display? {
 }
 
 /**
+ * The HDR types the display's CURRENT mode reports (Android 14+), not the
+ * display's broader capability list. Appearance B3: the chrome dim must match
+ * the content's HDR type against the mode that is engaged now. Below API 34
+ * there is no public current-mode HDR type read, so this returns null and the
+ * dim rule fails closed rather than dimming on a mere capability.
+ */
+internal fun currentDisplayModeHdrTypes(context: Context): IntArray? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return null
+    val display = displayFor(context) ?: return null
+    return runCatching { display.mode?.supportedHdrTypes }.getOrNull()
+}
+
+/**
  * The panel as a diagnostic line — what it is showing and everything it reports
  * it can show — for the Settings row. Read live, so it answers "does this TV
  * even offer 24 Hz?" before anything has been played.

@@ -122,13 +122,17 @@ class DynamicColorContractTest {
             prefs.contains("KEY_DYNAMIC_COLOR = \"dynamic_color\"")
         )
         assertTrue(
-            "default OFF: the chosen accent is untouched until it is asked for",
-            prefs.contains("getBoolean(KEY_DYNAMIC_COLOR, false)")
+            "default OFF and per-device (Batch F4): the chosen accent is untouched until asked for",
+            prefs.contains("deviceBoolean(context, KEY_DYNAMIC_COLOR, false)")
         )
         val setter = prefs.substringAfter("fun setDynamicColor(").substringBefore("}")
         assertFalse(
             "device-local: it never enters the display blob or the cloud",
             setter.contains("syncDisplayPrefsBlob")
+        )
+        assertTrue(
+            "Batch F4: the write goes to the device store only",
+            setter.contains("writeDevicePref(context, KEY_DYNAMIC_COLOR, enabled)")
         )
         assertTrue(
             "and the sync payload excludes it by name",

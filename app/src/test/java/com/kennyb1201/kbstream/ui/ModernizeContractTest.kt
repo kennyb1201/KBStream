@@ -48,7 +48,7 @@ class ModernizeContractTest {
         val badge = source("com/kennyb1201/kbstream/ui/components/KBBadgePill.kt")
         assertTrue(
             "B2: KBBadgeTone.Accent must be a getter, not a class-load capture",
-            badge.contains("val Accent: Color get() = KBAccent")
+            badge.contains("val Accent: Color get() = KBAccentText")
         )
     }
 

@@ -49,6 +49,7 @@ import com.kennyb1201.kbstream.ui.components.touch.KBCard as TouchKBCard
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel as TouchKBDialogPanel
 import com.kennyb1201.kbstream.ui.components.touch.TouchDialogHost
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -100,7 +101,7 @@ internal fun AutoplayAddonsDialog(onDismiss: () -> Unit) {
             ) {
                 Text(
                     text = stringResource(R.string.autoplay_addons_title),
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.headlineSmall
                 )
                 Text(
@@ -384,7 +385,7 @@ private fun AutoplayAddonRow(
                 androidx.compose.material3.Icon(
                     imageVector = androidx.compose.material.icons.Icons.Filled.Check,
                     contentDescription = stringResource(R.string.autoplay_addons_on),
-                    tint = KBAccent,
+                    tint = KBAccentText,
                     modifier = Modifier.size(18.dp)
                 )
             } else {

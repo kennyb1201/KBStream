@@ -3906,7 +3906,7 @@ private fun SetupPanel(
                 } else {
                     guideImportLabel
                 },
-                color = if (isImportingGuide) KBAccent else KBTextLo,
+                color = if (isImportingGuide) KBAccentText else KBTextLo,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier
                     .padding(top = 8.dp)
@@ -4317,7 +4317,7 @@ private fun CopySourcesDialog(
                         ) {
                             Text(
                                 text = profile.name,
-                                color = if (isSelected) KBAccent else KBTextHi,
+                                color = if (isSelected) KBAccentText else KBTextHi,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = if (isSelected) FontWeight.SemiBold else null,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
@@ -4586,7 +4586,7 @@ private fun FreeLineupSetupBlock(
                             noPlaylist -> stringResource(R.string.sports_watch_free_channels)
                             else -> stringResource(R.string.guide_add_free_tv_built_in)
                         },
-                        color = if (installing) KBTextLo else KBAccent,
+                        color = if (installing) KBTextLo else KBAccentText,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -5210,7 +5210,7 @@ private fun GuideHeader(
                             } else {
                                 stringResource(R.string.guide_grid_view)
                             },
-                            tint = KBAccent,
+                            tint = KBAccentText,
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -5236,7 +5236,7 @@ private fun GuideHeader(
                             } else {
                                 stringResource(R.string.guide_preview_on)
                             },
-                            tint = if (previewEnabled) KBAccent else KBTextHi,
+                            tint = if (previewEnabled) KBAccentText else KBTextHi,
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -5255,7 +5255,7 @@ private fun GuideHeader(
                                 Icons.Filled.VolumeUp
                             },
                             contentDescription = stringResource(R.string.remote_desc_mute),
-                            tint = if (previewMuted) KBAccent else KBTextHi,
+                            tint = if (previewMuted) KBAccentText else KBTextHi,
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -5288,7 +5288,7 @@ private fun GuideHeader(
                         Icon(
                             imageVector = Icons.Filled.SportsSoccer,
                             contentDescription = stringResource(R.string.guide_sports_hub),
-                            tint = KBAccent,
+                            tint = KBAccentText,
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -5519,7 +5519,7 @@ private fun ChannelRowCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = item.channel.displayName,
-                        color = if (isFocused) KBAccent else KBTextHi,
+                        color = if (isFocused) KBAccentText else KBTextHi,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = if (selected || isFocused) FontWeight.Medium else FontWeight.Normal,
                         maxLines = 1,
@@ -5531,7 +5531,7 @@ private fun ChannelRowCard(
                         Icon(
                             imageVector = Icons.Filled.Star,
                             contentDescription = stringResource(R.string.guide_favorite_channel),
-                            tint = KBAccent,
+                            tint = KBAccentText,
                             // 16dp, the same star as the channel rows' below
                             // (and every other favourite mark in the app): at
                             // 15dp this row's star sat a pixel smaller than the
@@ -5690,7 +5690,7 @@ private fun GuideDetailPanel(
                         Icon(
                             imageVector = Icons.Filled.Star,
                             contentDescription = stringResource(R.string.guide_favorite_channel),
-                            tint = KBAccent,
+                            tint = KBAccentText,
                             modifier = Modifier.padding(start = 6.dp).size(16.dp)
                         )
                     }
@@ -6705,7 +6705,7 @@ internal fun ChannelSearchDialogPanel(
                                     text = programHitActionLabel(press),
                                     color = when (press) {
                                         ProgramHitPress.SET_REMINDER,
-                                        ProgramHitPress.CANCEL_REMINDER -> KBAccent
+                                        ProgramHitPress.CANCEL_REMINDER -> KBAccentText
                                         ProgramHitPress.WATCH_LIVE,
                                         ProgramHitPress.WATCH_LIVE_ENDED -> KBTextLo
                                     },
@@ -6976,7 +6976,7 @@ private fun HiddenItemsTabButton(
         ) {
             Text(
                 text = label,
-                color = if (selected) KBAccent else KBTextHi,
+                color = if (selected) KBAccentText else KBTextHi,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
             )

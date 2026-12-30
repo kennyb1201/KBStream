@@ -88,6 +88,7 @@ import com.kennyb1201.kbstream.ui.splashPointRingPosition
 import com.kennyb1201.kbstream.ui.splashPointStartPosition
 import com.kennyb1201.kbstream.ui.splashPointTable
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBVoid
 import kotlin.math.roundToInt
@@ -315,7 +316,7 @@ private fun LockupRow(
                 Text(
                     text = letter,
                     style = wordStyle,
-                    color = KBAccent,
+                    color = KBAccentText,
                     maxLines = 1,
                     modifier = Modifier.graphicsLayer {
                         if (animate) {
@@ -384,7 +385,7 @@ private fun LockupRow(
                                     val y = lockupMetrics.wordmarkBottomPx + ruleGap / fit
                                     val endX = wordLeft + wordWidth * easeOutCubic(rule)
                                     drawLine(
-                                        color = KBAccent,
+                                        color = KBAccentText,
                                         start = Offset(wordLeft, y),
                                         end = Offset(endX, y),
                                         strokeWidth = ruleStroke / fit,
@@ -1055,13 +1056,13 @@ private fun SplashProgress(modifier: Modifier = Modifier) {
         LinearProgressIndicator(
             progress = { StillProgress },
             modifier = track,
-            color = KBAccent,
+            color = KBAccentText,
             trackColor = trackColor
         )
     } else {
         LinearProgressIndicator(
             modifier = track,
-            color = KBAccent,
+            color = KBAccentText,
             trackColor = trackColor
         )
     }

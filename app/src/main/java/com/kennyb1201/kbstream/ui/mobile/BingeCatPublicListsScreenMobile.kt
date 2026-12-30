@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -43,6 +44,8 @@ import com.kennyb1201.kbstream.ui.bingecat.BingeCatTitlesState
 import com.kennyb1201.kbstream.ui.components.touch.KBButton
 import com.kennyb1201.kbstream.ui.components.touch.KBTextField
 import com.kennyb1201.kbstream.ui.components.touch.TouchChoiceChip
+import com.kennyb1201.kbstream.ui.components.posterEdgeShape
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
@@ -105,7 +108,7 @@ fun BingeCatPublicListsScreenMobile(
                     )
                     Text(
                         text = stringResource(R.string.bingecat_lists_title),
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(start = 4.dp)
@@ -296,7 +299,7 @@ private fun CategoryTileMobile(category: BingeCatPublicCategory, onClick: () -> 
                             )
                         }
                     ).joinToString(" · "),
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.labelSmall
                 )
             }
@@ -482,7 +485,7 @@ private fun PublicListCardMobile(
                 BingeCatPublicListRules.likesLabel(card.likes),
                 BingeCatPublicListRules.addedByLabel(card.addedCount)
             ).joinToString(" · "),
-            color = KBAccent,
+            color = KBAccentText,
             style = MaterialTheme.typography.labelSmall
         )
         PosterStripMobile(card.coverPosters)
@@ -544,7 +547,7 @@ private fun DetailBodyMobile(
             BingeCatPublicListRules.likesLabel(card.likes),
             BingeCatPublicListRules.addedByLabel(card.addedCount)
         ).joinToString(" · "),
-        color = KBAccent,
+        color = KBAccentText,
         style = MaterialTheme.typography.labelSmall
     )
     card.description?.let { description ->
@@ -704,7 +707,7 @@ private fun PhaseLineMobile(phase: BingeCatImportPhase?) {
 
         is BingeCatImportPhase.Done -> Text(
             text = phase.message,
-            color = KBAccent,
+            color = KBAccentText,
             style = MaterialTheme.typography.labelSmall
         )
 
@@ -721,13 +724,14 @@ private fun PhaseLineMobile(phase: BingeCatImportPhase?) {
 private fun PosterStripMobile(posters: List<String>) {
     val shown = posters.filter { it.isNotBlank() }.take(6)
     if (shown.isEmpty()) return
+    val stripShape = posterEdgeShape()
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         shown.forEach { url ->
             AsyncImage(
                 model = url,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.size(width = 42.dp, height = 62.dp)
+                modifier = Modifier.size(width = 42.dp, height = 62.dp).clip(stripShape)
             )
         }
     }
@@ -737,7 +741,7 @@ private fun PosterStripMobile(posters: List<String>) {
 private fun SectionHeaderMobile(title: String) {
     Text(
         text = title.uppercase(),
-        color = KBAccent,
+        color = KBAccentText,
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(top = 4.dp)

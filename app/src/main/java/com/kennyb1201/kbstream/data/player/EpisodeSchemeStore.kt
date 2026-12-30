@@ -95,7 +95,9 @@ internal fun episodeMatchContext(
     runtimeMinutes: Int? = null,
     season: Int? = null,
     seasonCount: Int? = null,
-    streams: List<Stream> = emptyList()
+    streams: List<Stream> = emptyList(),
+    showTitle: String? = null,
+    showYear: Int? = null
 ): EpisodeMatch.Context {
     val root = EpisodeMatch.seriesRootFrom(streamId) ?: parentId ?: streamId
     val resolvedTmdbId = tmdbId ?: root
@@ -121,7 +123,9 @@ internal fun episodeMatchContext(
         seasonCount = seasonCount,
         orderActive = orderActive,
         seasonDeclarations = declarations,
-        preferredLanguage = AppLanguage.preferredContentLanguage(context)
+        preferredLanguage = AppLanguage.preferredContentLanguage(context),
+        showTitle = showTitle,
+        showYear = showYear
     )
 }
 

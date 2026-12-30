@@ -80,6 +80,9 @@ import com.kennyb1201.kbstream.ui.components.VoiceSearchChip
 import com.kennyb1201.kbstream.ui.components.rememberIdleLazyListState
 import com.kennyb1201.kbstream.ui.components.hideTarget
 import com.kennyb1201.kbstream.ui.components.landscapeTileWidth
+import com.kennyb1201.kbstream.ui.components.landscapeTileHeight
+import com.kennyb1201.kbstream.ui.components.posterEdgeShape
+import com.kennyb1201.kbstream.ui.components.touch.rememberTouchLandscape
 import com.kennyb1201.kbstream.ui.components.rememberGlobalLandscape
 import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
 import com.kennyb1201.kbstream.ui.components.trailerMenuAction
@@ -119,6 +122,7 @@ import com.kennyb1201.kbstream.ui.search.SearchAddonNotice
 import com.kennyb1201.kbstream.ui.search.searchRailTitle
 import com.kennyb1201.kbstream.ui.search.watchedTile
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBSurface
@@ -547,7 +551,7 @@ fun SearchScreenMobile(
                         ) {
                             Text(
                                 text = statusText,
-                                color = KBAccent,
+                                color = KBAccentText,
                                 style = MaterialTheme.typography.bodySmall
                             )
                             if (!isLoading && shownCount > 0) {
@@ -855,7 +859,7 @@ fun SearchScreenMobile(
                                             key = category.key
                                         ),
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = KBAccent,
+                                        color = KBAccentText,
                                         modifier = Modifier.padding(start = 12.dp)
                                     )
                                 }
@@ -1039,9 +1043,19 @@ fun SearchScreenMobile(
                     // the results will occupy, drawn before they land.
                     item(key = "loading") {
                         val loadingSize = rememberTouchPosterSize()
+                        val loadingLandscape = rememberTouchLandscape()
                         KBSkeletonRail(
-                            posterWidth = loadingSize.width,
-                            posterHeight = loadingSize.height,
+                            posterWidth = if (loadingLandscape) {
+                                landscapeTileWidth(loadingSize.width)
+                            } else {
+                                loadingSize.width
+                            },
+                            posterHeight = if (loadingLandscape) {
+                                landscapeTileHeight(loadingSize.width)
+                            } else {
+                                loadingSize.height
+                            },
+                            shape = posterEdgeShape(),
                             itemCount = 4,
                             // The states are separate items with their own
                             // keys, so animating the items is what makes
@@ -1794,7 +1808,7 @@ private fun MobileSearchRailTail(
             )
             Text(
                 text = stringResource(R.string.action_try_again),
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier
                     .clip(KBShapePill)

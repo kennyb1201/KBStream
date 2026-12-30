@@ -498,7 +498,18 @@ class ExternalPlayerActivity : ComponentActivity() {
                 episode,
                 episodeStreamId,
                 historyId,
-                bingeScheme
+                bingeScheme,
+                source = sources.firstOrNull { it.url == currentUrl },
+                showTitle = itemName.takeIf { it.isNotBlank() }
+            )
+        )
+        // C2: an external player bypasses both Night Mode and visual night.
+        com.kennyb1201.kbstream.data.reporting.NightModeTrace.note(
+            NightModeRules.audioProofLine(
+                engine = NightModeRules.Engine.EXTERNAL,
+                enabled = AppPreferences.getAudioNightMode(this),
+                strength = NightStrength.fromStored(AppPreferences.getAudioNightStrength(this)),
+                external = true
             )
         )
         // Armed before the hand-off is attempted, so a death while another app

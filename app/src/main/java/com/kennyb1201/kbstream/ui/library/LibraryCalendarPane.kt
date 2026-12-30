@@ -95,8 +95,10 @@ import com.kennyb1201.kbstream.ui.browse.landFocusOn
 import com.kennyb1201.kbstream.ui.home.airDateLabel
 import com.kennyb1201.kbstream.ui.home.airDateLabelText
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.KBFocusRowInset
+import com.kennyb1201.kbstream.ui.components.posterEdgeShape
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBSurface
@@ -890,7 +892,7 @@ private fun CalendarDayCell(
     var focused by remember { mutableStateOf(false) }
 
     val selectedFill = KBAccent.copy(alpha = 0.18f)
-    val labelColor = if (selected || isToday) KBAccent else KBTextHi
+    val labelColor = if (selected || isToday) KBAccentText else KBTextHi
 
     val plate = if (selected) selectedFill else KBSurface
     val selectedWord = stringResource(R.string.calendar_day_selected)
@@ -1078,7 +1080,7 @@ private fun CalendarDayCellContent(
             if (episodeCount > 0) {
                 Text(
                     text = stringResource(R.string.library_calendar_episode_count, episodeCount),
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1
                 )
@@ -1103,7 +1105,7 @@ private fun CalendarDayCellContent(
         if (episodeCount > 0) {
             Text(
                 text = episodeCount.toString(),
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.labelSmall,
                 maxLines = 1
             )
@@ -1751,11 +1753,12 @@ private fun RowScope.CalendarEpisodeContent(
         started = false
     )
     val artUrl = episode.poster ?: episode.backdrop
+    val thumbShape = posterEdgeShape()
     Box(
         modifier = Modifier
             .width(46.dp)
             .height(64.dp)
-            .clip(KBShapeCard)
+            .clip(thumbShape)
             .background(KBSurfaceRaised),
         contentAlignment = Alignment.Center
     ) {
@@ -1793,7 +1796,7 @@ private fun RowScope.CalendarEpisodeContent(
     ) {
         Text(
             text = episode.showTitle,
-            color = if (watched) KBAccent else KBTextHi,
+            color = if (watched) KBAccentText else KBTextHi,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -1830,7 +1833,7 @@ private fun RowScope.CalendarEpisodeContent(
                 if (watched) {
                     Text(
                         text = stringResource(R.string.library_watched),
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 1
                     )
@@ -1838,7 +1841,7 @@ private fun RowScope.CalendarEpisodeContent(
                 if (reminderArmed) {
                     Text(
                         text = stringResource(R.string.app_reminder_on_2),
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis

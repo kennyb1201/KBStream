@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.ui.player
 
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.res.ColorStateList
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -14,6 +15,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
+import android.widget.FrameLayout
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.LinearLayout
@@ -35,6 +37,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ComposeView
+import com.kennyb1201.kbstream.data.debrid.TorBoxPreparer
 import com.kennyb1201.kbstream.data.debrid.TorBoxResolve
 import android.content.ComponentCallbacks2
 import android.app.ActivityManager
@@ -613,6 +616,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     override fun onResume() {
         super.onResume()
         installManualSwitchFeedback()
+        applyVisualNightOverlay()
         rearmFrameRateMatch()
         // Follow-system captions are re-read continuously (Batch I3): a system
         // style change while the player was backgrounded lands on return.
@@ -797,7 +801,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             delta = delta
         )
         PlayerTrackBridge.chooseAudioDialogueBoost(this, next)
-        showPillToast(this, getString(R.string.player_toast_dialogue_boost, PlayerAudioTuning.dialogueLevelText(next)))
+        showPlayerToast(this, getString(R.string.player_toast_dialogue_boost, PlayerAudioTuning.dialogueLevelText(next)))
         restateAudioChainIfTunneling()
     }
 
@@ -875,7 +879,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     private fun rejectIfAudioTuningBypassed(): Boolean {
         if (!audioTuningBypassed()) return false
-        showPillToast(
+        showPlayerToast(
             this,
             getString(R.string.settings_send_the_original_format_dolby_dts_to),
             long = true
@@ -901,17 +905,43 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             observedSyncedNightMode = enabled
             AppPreferences.setAudioNightMode(this@NativePlayerActivity, enabled)
             PlayerTrackBridge.publishAudioTuning(this@NativePlayerActivity)
-            showPillToast(
-                this@NativePlayerActivity,
-                getString(
-                    R.string.player_toast_night_mode,
-                    getString(if (enabled) R.string.player_on else R.string.player_off)
+            val deferred = restateAudioChainForNightMode()
+            // C3: never claim ON while a live channel is still bypassed; the
+            // deferral toast already names when it lands. ON is shown only when
+            // the processor is (or is being rebuilt into) the path now.
+            if (enabled) {
+                if (!deferred) showNightModeToast(enabled = true, passthroughReturning = false)
+            } else {
+                val returning = NightModeRules.passthroughReturning(
+                    outputMode = AppPreferences.getAudioOutput(this@NativePlayerActivity),
+                    tuningNeutral = PlayerAudioTuning.isNeutral
                 )
-            )
-            restateAudioChainForNightMode()
+                showNightModeToast(enabled = false, passthroughReturning = returning)
+            }
             refreshSettingsPanelIfVisible()
             updateSettingsPanelState()
         }
+    }
+
+    private fun showNightModeToast(enabled: Boolean, passthroughReturning: Boolean) {
+        val base = getString(
+            R.string.player_toast_night_mode,
+            getString(if (enabled) R.string.player_on else R.string.player_off)
+        )
+        val text = if (!enabled && passthroughReturning) {
+            getString(R.string.player_toast_passthrough_returning, base)
+        } else {
+            base
+        }
+        showPlayerToast(this@NativePlayerActivity, text)
+    }
+
+    /** C5: strength change republished to the per-buffer processor. */
+    internal fun chooseNightStrength(strength: String) {
+        AppPreferences.setAudioNightStrength(this@NativePlayerActivity, strength)
+        PlayerTrackBridge.publishAudioTuning(this@NativePlayerActivity)
+        refreshSettingsPanelIfVisible()
+        updateSettingsPanelState()
     }
 
     /**
@@ -928,14 +958,18 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 if (previous == null || previous == enabled) return@collect
                 if (PlayerAudioTuning.nightMode == enabled) return@collect
                 PlayerTrackBridge.publishAudioTuning(this@NativePlayerActivity)
-                showPillToast(
-                    this@NativePlayerActivity,
-                    getString(
-                        R.string.player_toast_night_mode,
-                        getString(if (enabled) R.string.player_on else R.string.player_off)
+                val deferred = restateAudioChainForAudioChange(liveDeferralToast = true)
+                if (enabled) {
+                    if (!deferred) showNightModeToast(enabled = true, passthroughReturning = false)
+                } else {
+                    showNightModeToast(
+                        enabled = false,
+                        passthroughReturning = NightModeRules.passthroughReturning(
+                            outputMode = AppPreferences.getAudioOutput(this@NativePlayerActivity),
+                            tuningNeutral = PlayerAudioTuning.isNeutral
+                        )
                     )
-                )
-                restateAudioChainForAudioChange(liveDeferralToast = true)
+                }
                 refreshSettingsPanelIfVisible()
                 updateSettingsPanelState()
             }
@@ -960,8 +994,78 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * the picture away. It still applies to every live stream that is decoded
      * (AAC/MP2 are), which is the ordinary IPTV channel.
      */
-    private fun restateAudioChainForNightMode() {
+    private fun restateAudioChainForNightMode(): Boolean =
         restateAudioChainForAudioChange(liveDeferralToast = true)
+
+    /** C5: a synced strength change republishes the live curve. */
+    private fun observeSyncedAudioNightStrength() {
+        lifecycleScope.launch {
+            AppPreferences.observeAudioNightStrength(this@NativePlayerActivity).collect {
+                PlayerTrackBridge.publishAudioTuning(this@NativePlayerActivity)
+                refreshSettingsPanelIfVisible()
+                updateSettingsPanelState()
+            }
+        }
+    }
+
+    /** C6: separate visual-night toggle, never coupled to audio Night Mode. */
+    private fun observeSyncedVisualNight() {
+        lifecycleScope.launch {
+            AppPreferences.observeVisualNight(this@NativePlayerActivity).collect {
+                applyVisualNightOverlay()
+            }
+        }
+        // C6: the schedule window can open or close while playback stays open.
+        lifecycleScope.launch {
+            while (true) {
+                delay(60_000L)
+                applyVisualNightOverlay()
+            }
+        }
+    }
+
+    private var visualNightOverlay: View? = null
+
+    private fun installVisualNightOverlay() {
+        if (visualNightOverlay != null) return
+        val root = findViewById<FrameLayout>(R.id.player_root)
+        val overlay = View(this).apply {
+            isClickable = false
+            isFocusable = false
+            isFocusableInTouchMode = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            visibility = View.GONE
+        }
+        root.addView(overlay, 1)
+        visualNightOverlay = overlay
+        applyVisualNightOverlay()
+    }
+
+    private fun applyVisualNightOverlay() {
+        val overlay = visualNightOverlay ?: return
+        val now = java.util.Calendar.getInstance()
+        val nowMinutes = NightModeRules.minutesOfDay(
+            now.get(java.util.Calendar.HOUR_OF_DAY),
+            now.get(java.util.Calendar.MINUTE)
+        )
+        val active = NightModeRules.visualNightActive(
+            enabled = AppPreferences.getVisualNightEnabled(this),
+            nowMinutes = nowMinutes,
+            startMinutes = AppPreferences.getVisualNightScheduleStart(this),
+            endMinutes = AppPreferences.getVisualNightScheduleEnd(this)
+        )
+        if (!active) {
+            overlay.visibility = View.GONE
+            return
+        }
+        overlay.visibility = View.VISIBLE
+        overlay.setBackgroundColor(
+            NightModeRules.visualNightOverlayColor(
+                active = true,
+                dimPercent = AppPreferences.getVisualNightDim(this),
+                warmthPercent = AppPreferences.getVisualNightWarmth(this)
+            )
+        )
     }
 
     /**
@@ -1025,11 +1129,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * Explicit Passthrough with Night off never reaches a decode edge because
      * the knobs refuse their write in [rejectIfAudioTuningBypassed].
      */
-    private fun restateAudioChainForAudioChange(liveDeferralToast: Boolean = false) {
+    private fun restateAudioChainForAudioChange(liveDeferralToast: Boolean = false): Boolean {
         val outputMode = AppPreferences.getAudioOutput(this)
         val decoding = PlayerAudioTuning.requiresDecode(outputMode)
-        if (decoding == audioDecodeToPcmActive) return
-        val player = exoPlayer ?: return
+        if (decoding == audioDecodeToPcmActive) return false
+        val player = exoPlayer ?: return false
         val bitstreamCapable = player.audioFormat?.sampleMimeType == null ||
             audioFormatIsBitstream()
         val tunnelEligible = tunnelingEligibleNow()
@@ -1041,13 +1145,13 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         )
         if (!needsRebuild) {
             audioDecodeToPcmActive = decoding
-            return
+            return false
         }
         if (isLiveChannel) {
             if (liveDeferralToast) {
-                showPillToast(this, getString(R.string.player_toast_night_mode_next_channel))
+                showPlayerToast(this, getString(R.string.player_toast_night_mode_next_channel))
             }
-            return
+            return true
         }
         // Frame-gated like the other carry writes: before the first frame the
         // player clock still sits on the launch position.
@@ -1055,6 +1159,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             carryPositionMs = exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: carryPositionMs
         }
         recreatePlayer(settleMs = DECODER_RELEASE_SETTLE_MS)
+        return false
     }
 
     private fun tunnelingEligibleNow(): Boolean {
@@ -1076,7 +1181,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private fun switchEngineFromButton() {
         if (handOffToMpv(MpvPlayerActivity.FALLBACK_REASON_MANUAL, manual = true)) return
-        showPillToast(this, switchBlockedReason(), long = true)
+        showPlayerToast(this, switchBlockedReason(), long = true)
     }
 
     /**
@@ -1449,7 +1554,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             },
             scope = { scope },
             onPlay = { pick, imdbId -> bywPlayPick(pick, imdbId) },
-            onDetails = { pick, imdbId -> bywOpenDetails(pick, imdbId) }
+            onDetails = { pick, imdbId -> bywOpenDetails(pick, imdbId) },
+            toastAlpha = { hdrDimAlpha }
         )
     }
 
@@ -1904,7 +2010,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private var negativeOffsetDisclosed = false
     private var subtitleSize = 1
     private var subtitleBackground = 0
-    private var hdrSubtitleDimmed = false
+
+    /** The one HDR-dim alpha for this session, 1f when off (Appearance B1/B2). */
+    private var hdrDimAlpha = 1f
 
     /** Cached style snapshot: cue/ASS paths never read preferences per frame. */
     @Volatile
@@ -3838,29 +3946,67 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * Dims the chrome while HDR is actually engaged (spec 2026-12-08, F7).
      *
      * The transfer comes from the video format the decoder selected - which is
-     * the honest answer for a DV file stripped to HDR10 - and the display's own
-     * `hdrCapabilities` decide whether anything is engaged at all: an SDR panel
-     * tone-maps with no bloom to fight, so it is left exactly as it was. Neither
-     * decides it alone any more: the viewer's "Dim controls on HDR" setting has
-     * the last word and is OFF by default (F7 follow-up), so an update comes up
-     * with the same full-brightness chrome as SDR until it is turned on.
+     * the honest answer for a DV file stripped to HDR10 - and the display's
+     * CURRENT mode must report the same HDR type: an SDR panel tone-maps with
+     * no bloom to fight, so it is left exactly as it was. Neither decides it
+     * alone any more: the viewer's "Dim controls on HDR" setting has the last
+     * word and is OFF by default (F7 follow-up), so an update comes up with the
+     * same full-brightness chrome as SDR until it is turned on.
      */
     private fun applyHdrDim(colorTransfer: Int) {
-        val types = displayFor(this)?.hdrCapabilities?.supportedHdrTypes
+        val contentType = PlayerHdrDim.contentHdrType(
+            colorTransfer = colorTransfer,
+            dolbyVision = dvPassthroughActive
+        )
+        // Appearance B3: match the content's HDR type against the display's
+        // CURRENT mode, not the display's broader HDR capability list.
+        val types = currentDisplayModeHdrTypes(this)
+        val level = PlayerHdrDim.Level.fromStored(AppPreferences.getHdrChromeDimLevel(this))
         val dimmed = PlayerHdrDim.shouldDim(
-            contentHdr = PlayerHdrDim.isHdrTransfer(colorTransfer),
-            displayHdrTypes = types,
+            contentHdrType = contentType,
+            displayCurrentHdrTypes = types,
             dimEnabled = AppPreferences.getHdrChromeDim(this)
         )
-        chrome?.setHdrDim(dimmed)
-        // Batch I2: the same HDR overlay setting dims text subtitles.
-        hdrSubtitleDimmed = dimmed
+        val alpha = PlayerHdrDim.chromeAlpha(dimmed, level)
+        hdrDimAlpha = alpha
+        chrome?.setHdrDim(dimmed, level)
+        applyHdrChromeAlpha(alpha)
+        // B1/B2: subtitles use the same ONE alpha via the view, never a second
+        // multiply on the colour (see renderText).
         if (::subtitleText.isInitialized) {
-            subtitleText.alpha = PlayerHdrDim.subtitleAlpha(dimmed)
+            subtitleText.alpha = alpha
         }
         if (::subtitleAssImage.isInitialized) {
-            subtitleAssImage.alpha = PlayerHdrDim.subtitleAlpha(dimmed)
+            subtitleAssImage.alpha = alpha
         }
+    }
+
+    /**
+     * Applies the single HDR alpha to the chrome outside chrome_layer: the
+     * picker/settings panels, INFO, Up Next, the BYW panel and the other player
+     * overlays. The chrome layer itself is dimmed once by PlayerChrome.setHdrDim;
+     * the scrim stays untouched by design.
+     */
+    private fun applyHdrChromeAlpha(alpha: Float) {
+        listOf(
+            R.id.picker_container,
+            R.id.settings_container,
+            R.id.info_panel,
+            R.id.next_up_panel,
+            R.id.because_you_watched_panel,
+            R.id.guide_overlay_host,
+            R.id.zap_banner,
+            R.id.channel_number_hud,
+            R.id.reconnecting_container,
+            R.id.error_container
+        ).forEach { id ->
+            findViewById<View>(id)?.let { it.alpha = alpha }
+        }
+    }
+
+    /** One HDR-dim alpha for every player toast (Appearance B2). */
+    private fun showPlayerToast(context: Context, text: String, long: Boolean = false) {
+        showPillToast(context, text, long = long, alpha = hdrDimAlpha)
     }
 
     private fun effectiveIntroStamps(): List<IntroDbStamp> {
@@ -4133,7 +4279,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             try {
                 externalSubtitleGetContentPicker.launch("*/*")
             } catch (_: ActivityNotFoundException) {
-                showPillToast(this, getString(R.string.player_toast_no_file_picker_url), long = true)
+                showPlayerToast(this, getString(R.string.player_toast_no_file_picker_url), long = true)
             }
         }
     }
@@ -4327,11 +4473,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (onlineSubLoading) return
         val queryTitle = itemName
         if (AppPreferences.getOpensubtitlesApiKey(this).isBlank()) {
-            showPillToast(this, getString(R.string.player_toast_need_opensubtitles_key), long = true)
+            showPlayerToast(this, getString(R.string.player_toast_need_opensubtitles_key), long = true)
             return
         }
         if (queryTitle.isBlank()) {
-            showPillToast(this, getString(R.string.player_toast_no_title_to_search), long = true)
+            showPlayerToast(this, getString(R.string.player_toast_no_title_to_search), long = true)
             return
         }
         onlineSubLoading = true
@@ -4365,7 +4511,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
                 SubtitleSearchOutcome.Empty -> {
                     onlineSubResults = emptyList()
-                    showPillToast(
+                    showPlayerToast(
                         this@NativePlayerActivity,
                         getString(R.string.player_toast_no_subtitles)
                     )
@@ -4373,7 +4519,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
                 is SubtitleSearchOutcome.Failed -> {
                     onlineSubResults = emptyList()
-                    showPillToast(
+                    showPlayerToast(
                         this@NativePlayerActivity,
                         subtitleSearchFailureMessage(outcome),
                         long = true
@@ -4395,11 +4541,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (isLiveChannel || activeKidsMaxAge() != null) return
         subtitleChoiceSerial++
         val launchSerial = subtitleChoiceSerial
-        showPillToast(this, getString(R.string.player_toast_loading_subtitle))
+        showPlayerToast(this, getString(R.string.player_toast_loading_subtitle))
         lifecycleScope.launch {
             when (val result = SubtitleSearchHelper.download(this@NativePlayerActivity, hit)) {
                 is SubtitleDownload.Failed ->
-                    showPillToast(this@NativePlayerActivity, result.reason, long = true)
+                    showPlayerToast(this@NativePlayerActivity, result.reason, long = true)
 
                 is SubtitleDownload.Ready -> {
                     // A 200 that is not a subtitle - a truncated file, a
@@ -4412,7 +4558,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                             AssSubtitleRenderer.available
                         )
                     ) {
-                        showPillToast(this@NativePlayerActivity, getString(R.string.player_toast_subtitle_unusable), long = true)
+                        showPlayerToast(this@NativePlayerActivity, getString(R.string.player_toast_subtitle_unusable), long = true)
                         return@launch
                     }
                     if (launchSerial != subtitleChoiceSerial) return@launch
@@ -4991,6 +5137,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
         setContentView(R.layout.activity_player)
         bindViews()
+        installVisualNightOverlay()
         // An overlay that was already up when a segment became skippable comes
         // down with the prompt's arrival, so a skip segment never has one on
         // screen - whether it was opened before the segment or through the key
@@ -5031,13 +5178,13 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // would be noise.
         addonSubtitleController.onBulkResult = { succeeded, _ ->
             if (succeeded == 0) {
-                showPillToast(this, getString(R.string.player_toast_subtitles_unavailable))
+                showPlayerToast(this, getString(R.string.player_toast_subtitles_unavailable))
             }
         }
         // E3: a remote-attached addon subtitle that fails selection-time
         // validation is refused with the existing honest state, not silent.
         addonSubtitleController.onSubtitleRejected = {
-            showPillToast(this, getString(R.string.player_toast_subtitle_unusable))
+            showPlayerToast(this, getString(R.string.player_toast_subtitle_unusable))
         }
         // F2: keep the per-addon failures visible; all-failed speaks immediately
         // and a partial failure rides the subtitle picker note instead of hiding.
@@ -5046,7 +5193,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             if (result.allFailed) {
                 val note = addonDiscoveryFailureNote(result.failures)
                 if (note != null) {
-                    showPillToast(
+                    showPlayerToast(
                         this,
                         getString(R.string.player_toast_subtitles_unavailable) + ": " + note,
                         long = true
@@ -5190,13 +5337,13 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                         getString(R.string.download_reason_storage_unavailable)
                     else -> getString(R.string.player_toast_download_gone)
                 }
-                showPillToast(this, message, long = true)
+                showPlayerToast(this, message, long = true)
                 finish()
                 return
             }
             val record = DownloadsManager.playbackRecord(this, activeDownloadId)
             if (record == null) {
-                showPillToast(this, getString(R.string.player_toast_download_gone), long = true)
+                showPlayerToast(this, getString(R.string.player_toast_download_gone), long = true)
                 finish()
                 return
             }
@@ -5394,6 +5541,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // never be kept alive by the bridge singleton).
         val bridgeSelf = java.lang.ref.WeakReference(this)
         observeSyncedAudioNightMode()
+        observeSyncedAudioNightStrength()
+        observeSyncedVisualNight()
         PlayerTrackBridge.register(
             applyAudioLanguage = { code ->
                 bridgeSelf.get()?.applyChosenAudioLanguage(code)
@@ -5611,7 +5760,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 episode,
                 episodeStreamId,
                 historyId,
-                bingeScheme
+                bingeScheme,
+                source = sources.firstOrNull { it.url == currentUrl },
+                showTitle = itemName.takeIf { it.isNotBlank() }
             )
         )
 
@@ -5791,7 +5942,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (assOverlayOwns()) return
         if (negativeOffsetDisclosed) return
         negativeOffsetDisclosed = true
-        showPillToast(
+        showPlayerToast(
             this,
             getString(R.string.player_subtitle_negative_offset),
             long = true
@@ -7185,7 +7336,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             if (target == null) {
                 // The next episode exists but is not out: say so rather than
                 // leaving the Next button looking broken.
-                showPillToast(this@NativePlayerActivity, getString(R.string.player_toast_next_not_aired))
+                showPlayerToast(this@NativePlayerActivity, getString(R.string.player_toast_next_not_aired))
                 return@launch
             }
             // Manual skip: user is actively watching - restart the watchdog.
@@ -7276,7 +7427,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     // label stayed hidden and the pinch read as a gesture that
                     // did nothing (audit U-F10, 2026-10-27). The MPV engine says
                     // the same line on the same gesture; this is the parity.
-                    showPillToast(
+                    showPlayerToast(
                         this@NativePlayerActivity,
                         getString(
                             R.string.player_toast_aspect,
@@ -7391,13 +7542,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         val tv = TextView(this).apply {
             textSize = 15f
             setTextColor(android.graphics.Color.WHITE)
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(0xCC14181E.toInt())
-                cornerRadius = 24f * density
-            }
+            background = themedScrubHintBackground(this@NativePlayerActivity)
             setPadding((18f * density).toInt(), (8f * density).toInt(), (18f * density).toInt(), (8f * density).toInt())
             visibility = View.GONE
             elevation = 12f * density
+            tag = SCRUB_HINT_PLATE_TAG
         }
         val content = findViewById<ViewGroup>(android.R.id.content)
         content.addView(
@@ -7409,6 +7558,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             ).apply { bottomMargin = (56f * density).toInt() }
         )
         surfaceScrubHint = tv
+        refillPlayerChrome(tv)
         return tv
     }
 
@@ -11654,7 +11804,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             buildInfoPanel()
             KbViewMotion.slideFadeIn(
                 infoPanel,
-                24f * resources.displayMetrics.density
+                24f * resources.displayMetrics.density,
+                targetAlpha = hdrDimAlpha
             )
             KbViewMotion.fadeIn(scrim)
             removeAutoHide()
@@ -11898,9 +12049,25 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             volumeBoostDb = PlayerAudioTuning.volumeBoostDb,
             liveDeferred = liveDecodeDeferred
         )
+        // C2: Night proof states on/off, strength and the path actually taken.
+        val nightProof = NightModeRules.audioProofLine(
+            engine = NightModeRules.Engine.EXO,
+            enabled = PlayerAudioTuning.nightMode,
+            strength = NightStrength.fromStored(
+                AppPreferences.getAudioNightStrength(applicationContext)
+            ),
+            passthrough = audioPath == AudioOutputRules.Path.PASSTHROUGH,
+            bypassReason = if (audioOutputMode == PlayerAudioTuning.AUDIO_OUTPUT_PASSTHROUGH) {
+                "explicit Passthrough"
+            } else {
+                "passthrough path"
+            },
+            liveDeferred = liveDecodeDeferred
+        )
+        com.kennyb1201.kbstream.data.reporting.NightModeTrace.note(nightProof)
         infoAudio.text = PlayerInfoUi.localizeBlock(
             this,
-            (listOf(outputLine, tuningLine) + audioLines).joinToString("\n")
+            (listOf(outputLine, tuningLine, nightProof) + audioLines).joinToString("\n")
         )
 
         // SUBTITLES block: the selected track, how it is being drawn, and the
@@ -12364,7 +12531,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             AudioLanguageMismatchMemory.remember(this, parentId, currentAddonName)
         }
         if (wrongLanguageWarnedUrls.add(currentUrl)) {
-            showPillToast(this, warning, long = true)
+            showPlayerToast(this, warning, long = true)
         }
     }
 
@@ -12931,7 +13098,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * in the automatic path itself (the no-announcement fence stays intact).
      */
     private fun surfaceAutoSubtitleFailure(message: String) {
-        showPillToast(this, message, long = true)
+        showPlayerToast(this, message, long = true)
     }
 
     private fun updateSeekBarPosition(posMs: Long, durationMs: Long) {
@@ -14620,10 +14787,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 SubtitleOverlayStyle.exoTextSp(style.size)
             )
             subtitleText.setTextColor(
-                PlayerHdrDim.dimSubtitleColor(
-                    SubtitleOverlayStyle.applyOpacity(style.color, style.opacity),
-                    hdrSubtitleDimmed
-                )
+                SubtitleOverlayStyle.applyOpacity(style.color, style.opacity)
             )
             subtitleText.typeface = when (style.typeface) {
                 1 -> android.graphics.Typeface.SERIF
@@ -15574,8 +15738,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     runtimeMinutes = currentEpisodeRuntimeMinutes ?: launchRuntimeMinutes,
                     parentId = parentId.takeIf { it.isNotBlank() }
                 )
+                var timedOut = false
                 val result = try {
-                    TorBoxResolve.playableResult(this@NativePlayerActivity, stream, torBoxRequest)
+                    withTimeoutOrNull(TorBoxResolve.PRESS_DEADLINE_MS) {
+                        TorBoxResolve.playableResult(this@NativePlayerActivity, stream, torBoxRequest)
+                    }.also { if (it == null) timedOut = true }
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     return@launch
                 } catch (_: Exception) {
@@ -15586,12 +15753,23 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 }
                 val resolved = result?.stream
                 if (resolved == null || resolved.url.isNullOrBlank()) {
-                    val message = if (result?.noFileMatch == true && torBoxRequest.isEpisode) {
-                        "That source's pack doesn't contain ${torBoxRequest.seasonEpisodeLabel}"
-                    } else {
-                        "This source needs TorBox — it could not be prepared from its hash"
+                    if (timedOut) {
+                        TorBoxResolve.notePressTimeout(stream)
+                        showPlayerToast(
+                            this@NativePlayerActivity,
+                            getString(R.string.torbox_stream_prepare_timed_out)
+                        )
+                        return@launch
                     }
-                    showPillToast(this@NativePlayerActivity, message)
+                    val message = when {
+                        result?.outcome?.contains("timeout") == true ->
+                            getString(R.string.torbox_stream_prepare_timed_out)
+                        result?.noFileMatch == true && torBoxRequest.isEpisode ->
+                            "That source's pack doesn't contain ${torBoxRequest.seasonEpisodeLabel}"
+                        else ->
+                            "This source needs TorBox — it could not be prepared from its hash"
+                    }
+                    showPlayerToast(this@NativePlayerActivity, message)
                     return@launch
                 }
                 // The resolved row replaces the hash row in this session's list, so
@@ -15705,6 +15883,17 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // the route anyway (F3).
         if (mode == PickerMode.SUBTITLE && isTrailerSession) return
         if (mode == PickerMode.SOURCE && !changeSourceAvailable()) return
+        if (mode == PickerMode.SOURCE) {
+            lifecycleScope.launch {
+                val req = TorBoxResolve.TorBoxRequest(
+                    season = season,
+                    episode = episode,
+                    runtimeMinutes = currentEpisodeRuntimeMinutes ?: launchRuntimeMinutes,
+                    parentId = parentId.takeIf { it.isNotBlank() }
+                )
+                TorBoxPreparer.prepareTop(this@NativePlayerActivity, sources, req)
+            }
+        }
         // The rows are built BEFORE anything becomes visible, and an empty list
         // abandons the whole call. The order used to be the other way round -
         // container and scrim VISIBLE, isPickerShowing up (which is what stops
@@ -15743,7 +15932,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     runtimeMinutes = launchRuntimeMinutes,
                     parentId = parentId,
                     preferredLanguage = preferredLanguage,
-                    addonOf = addonOfSource
+                    addonOf = addonOfSource,
+                    showTitle = itemName.takeIf { it.isNotBlank() }
                 )
                 fun buildSourceItems(state: SourcePickerFilterState): List<PickerItem> {
                     val orderedIndices = PlayerSourcePicker.orderedIndices(
@@ -15839,7 +16029,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                                     null
                                 }
                                 if (allowedTarget == null) {
-                                    showPillToast(
+                                    showPlayerToast(
                                         this@NativePlayerActivity,
                                         if (kidsMaxAge != null) getString(R.string.streams_kids_link_blocked)
                                         else getString(R.string.streams_no_app_can_open)
@@ -15851,7 +16041,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                                         )
                                     }.isSuccess
                                     if (opened) dismissPicker()
-                                    else showPillToast(
+                                    else showPlayerToast(
                                         this@NativePlayerActivity,
                                         getString(R.string.streams_no_app_can_open)
                                     )
@@ -15942,7 +16132,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                                 pickerAutoLabel(this@NativePlayerActivity, audio = true),
                                 audio = true
                             )
-                            showPillToast(this@NativePlayerActivity, message)
+                            showPlayerToast(this@NativePlayerActivity, message)
                             window.decorView.announceForAccessibility(message)
                             if (success) dismissPicker()
                         }
@@ -15974,7 +16164,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                                 audioLabels[rowIndex],
                                 audio = true
                             )
-                            showPillToast(this@NativePlayerActivity, message)
+                            showPlayerToast(this@NativePlayerActivity, message)
                             window.decorView.announceForAccessibility(message)
                             if (success) dismissPicker()
                         }
@@ -16083,7 +16273,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                             offLabel,
                             audio = false
                         )
-                        showPillToast(this@NativePlayerActivity, message)
+                        showPlayerToast(this@NativePlayerActivity, message)
                         window.decorView.announceForAccessibility(message)
                         dismissPicker()
                     }
@@ -16104,7 +16294,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                             pickerAutoLabel(this@NativePlayerActivity, audio = false),
                             audio = false
                         )
-                        showPillToast(this@NativePlayerActivity, message)
+                        showPlayerToast(this@NativePlayerActivity, message)
                         window.decorView.announceForAccessibility(message)
                         if (success) dismissPicker()
                     }
@@ -16199,7 +16389,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                                             rowLabel,
                                             audio = false
                                         )
-                                        showPillToast(this@NativePlayerActivity, message)
+                                        showPlayerToast(this@NativePlayerActivity, message)
                                         window.decorView.announceForAccessibility(message)
                                         // And do what the AUTO path does on the
                                         // same refusal: fetch a text track, which
@@ -16237,7 +16427,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                                         rowLabel,
                                         audio = false
                                     )
-                                    showPillToast(this@NativePlayerActivity, message)
+                                    showPlayerToast(this@NativePlayerActivity, message)
                                     window.decorView.announceForAccessibility(message)
                                     if (success) {
                                         // Picking a track hands the subtitle area
@@ -16281,7 +16471,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // button that asked for it is visible and live, and a silent return read
         // as a button that ignored the press (audit U-F12, 2026-10-27).
         if (items.isEmpty()) {
-            showPillToast(this, emptyPickerMessage(mode))
+            showPlayerToast(this, emptyPickerMessage(mode))
             return
         }
 
@@ -16328,7 +16518,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         KbViewMotion.fadeIn(scrim)
         KbViewMotion.slideFadeIn(
             pickerContainer,
-            24f * resources.displayMetrics.density
+            24f * resources.displayMetrics.density,
+            targetAlpha = hdrDimAlpha
         )
         // Sources / audio / subtitles / speed are not episodes: the season strip
         // belongs to the episode picker alone (F1), so those panels keep the box
@@ -16477,7 +16668,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         KbViewMotion.fadeIn(scrim)
         KbViewMotion.slideFadeIn(
             settingsContainer,
-            24f * resources.displayMetrics.density
+            24f * resources.displayMetrics.density,
+            targetAlpha = hdrDimAlpha
         )
         settingsContainer.isFocusable = true
         settingsContainer.isFocusableInTouchMode = true
@@ -16622,7 +16814,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             if (seasons.isEmpty()) {
                 episodePickerLoading = false
                 dismissPicker()
-                showPillToast(this@NativePlayerActivity, getString(R.string.player_toast_no_episodes))
+                showPlayerToast(this@NativePlayerActivity, getString(R.string.player_toast_no_episodes))
                 return@launch
             }
             episodePickerSeasons = seasons
@@ -18790,7 +18982,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // snatch focus in the same one. It now fades up where it is, with the
         // focus request left exactly where it was - it is the last thing the
         // viewer sees of the episode, and it was the app's most abrupt.
-        KbViewMotion.fadeIn(nextUpPanel)
+        KbViewMotion.fadeIn(nextUpPanel, targetAlpha = hdrDimAlpha)
         btnNextPlay.requestFocus()
 
         if (autoPlayNext) {
@@ -19864,6 +20056,14 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (!PlayerEngine.externalAvailable(this)) return false
         val baseIntent = intent ?: return false
         externalHandoffStarted = true
+        com.kennyb1201.kbstream.data.reporting.NightModeTrace.note(
+            NightModeRules.audioProofLine(
+                engine = NightModeRules.Engine.EXTERNAL,
+                enabled = AppPreferences.getAudioNightMode(this),
+                strength = NightStrength.fromStored(AppPreferences.getAudioNightStrength(this)),
+                external = true
+            )
+        )
 
         val position = carriedPositionMs()
 
@@ -20565,7 +20765,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (savePartialProgress) saveProgress(reason = "sleep_timer")
         mediaSession?.release()
         mediaSession = null
-        showPillToast(this, getString(R.string.player_toast_sleep_stopped))
+        showPlayerToast(this, getString(R.string.player_toast_sleep_stopped))
         finish()
     }
 
@@ -21090,7 +21290,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             activity = this,
             title = getString(R.string.player_wrong_timing_hide_for_this_episode),
             message = "Hide this ${stamp.type.buttonLabel.lowercase()} segment for this episode?",
-            confirmLabel = "Hide"
+            confirmLabel = "Hide",
+            alpha = hdrDimAlpha
         ) {
             hideWrongTimingSegment(stamp, capturedParent, capturedSeason, capturedEpisode)
         }
@@ -22030,7 +22231,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // like a dead button - the same rule as the SWITCH buttons (see
         // installManualSwitchFeedback).
         if (!handOffToExternal()) {
-            showPillToast(this, getString(R.string.player_toast_cant_open_player))
+            showPlayerToast(this, getString(R.string.player_toast_cant_open_player))
         }
     }
 

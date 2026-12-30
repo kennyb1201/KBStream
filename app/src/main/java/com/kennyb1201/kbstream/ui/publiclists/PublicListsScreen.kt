@@ -44,6 +44,7 @@ import com.kennyb1201.kbstream.ui.components.KBPageTitle
 import com.kennyb1201.kbstream.ui.components.KBSectionHeader
 import com.kennyb1201.kbstream.ui.components.KBTextField
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -185,7 +186,7 @@ fun PublicListsScreen(
                         ) {
                             KBPageTitle(
                                 text = uiState.vendor.browseTitle,
-                                color = KBAccent,
+                                color = KBAccentText,
                                 modifier = Modifier.weight(1f)
                             )
                             KBButton(label = stringResource(R.string.action_back)) {
@@ -277,7 +278,7 @@ private fun DirectoryTabs(
         state.directories.forEach { directory ->
             KBButton(
                 label = directory.label.uppercase(),
-                labelColor = if (directory == state.directory) KBAccent else null
+                labelColor = if (directory == state.directory) KBAccentText else null
             ) { onSelect(directory) }
         }
         Spacer(modifier = Modifier.width(12.dp))
@@ -545,7 +546,7 @@ private fun PublicListCardView(
                 )
                 Text(
                     text = PublicListRules.countsLabel(card.itemCount, card.likes),
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.labelSmall
                 )
                 card.description?.let { description ->
@@ -599,7 +600,7 @@ private fun LazyListScope.detailBodyItems(
     item {
         Text(
             text = PublicListRules.countsLabel(card.itemCount, card.likes),
-            color = KBAccent,
+            color = KBAccentText,
             style = MaterialTheme.typography.labelSmall
         )
     }
@@ -782,7 +783,7 @@ private fun PhaseLine(phase: PublicListSavePhase?) {
 
         is PublicListSavePhase.Done -> Text(
             text = phase.message,
-            color = KBAccent,
+            color = KBAccentText,
             style = MaterialTheme.typography.labelSmall
         )
 

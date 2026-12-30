@@ -411,7 +411,7 @@ internal object TorBoxClient {
             .url(url)
             .header("Authorization", "Bearer $apiKey")
             .build()
-        awaitWithRetry(request).use { response ->
+        awaitWithRetryInteractive(request).use { response ->
             // A failed batch THROWS so the caller's runCatching leaves it
             // uncached, which is what the comment there intends. Returning
             // emptySet() instead made a 500 indistinguishable from "none of
@@ -872,7 +872,7 @@ internal object TorBoxClient {
                     .header("Authorization", "Bearer $apiKey")
                     .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                     .build()
-                awaitWithRetry(request).use { response ->
+                awaitWithRetryInteractive(request).use { response ->
                     val text = readBodyCapped(response, "delete")
                     if (!response.isSuccessful) {
                         val code = TorBoxResolve.errorCodeOf(text)
@@ -1067,6 +1067,31 @@ internal object TorBoxClient {
             response.close()
             attempt++
             delay(TorBoxBackoff.delayMs(attempt, retryAfter))
+        }
+    }
+
+    /**
+     * Interactive routes bound Retry-After to seconds; long backoff parks stay
+     * on background list routes through [awaitWithRetry].
+     */
+    private suspend fun awaitWithRetryInteractive(request: Request): okhttp3.Response {
+        var attempt = 0
+        while (true) {
+            val response = client.newCall(request).awaitResponse()
+            if (response.code != 429 || attempt >= TorBoxBackoff.ATTEMPTS - 1) return response
+            val retryAfter = TorBoxBackoff.retryAfterMs(
+                response.header("Retry-After"),
+                maxRetryAfterMs = TorBoxBackoff.INTERACTIVE_MAX_RETRY_AFTER_MS
+            )
+            response.close()
+            attempt++
+            delay(
+                TorBoxBackoff.delayMs(
+                    attempt,
+                    retryAfter,
+                    TorBoxBackoff.INTERACTIVE_MAX_RETRY_AFTER_MS
+                )
+            )
         }
     }
 
@@ -1560,7 +1585,7 @@ internal object TorBoxClient {
                     .url(WEB_HOSTERS_URL)
                     .header("Authorization", "Bearer $apiKey")
                     .build()
-                awaitWithRetry(request).use { response ->
+                awaitWithRetryInteractive(request).use { response ->
                     if (!response.isSuccessful) {
                         Log.w(TAG, "webdl hosters HTTP ${response.code}")
                         return@runCatchingCancellable null
@@ -1711,8 +1736,11 @@ internal object TorBoxClient {
     ): TorBoxWriteResult {
         val normalized = TorBoxResolve.normalizedHash(hash)
             ?: return TorBoxWriteResult.Refused("INVALID_HASH")
+        // Create-first, cached-only: add_only_if_cached=true means 409 is a
+        // named not-cached outcome and an uncached torrent is never added.
         return createTorrent(context, normalized, identity) { builder ->
             builder.addFormDataPart("magnet", "magnet:?xt=urn:btih:$normalized")
+            builder.addFormDataPart("add_only_if_cached", "true")
         }
     }
 
@@ -1771,9 +1799,12 @@ internal object TorBoxClient {
         val apiKey = AppPreferences.getTorboxApiKey(context)
         if (apiKey.isBlank()) return@withContext TorBoxWriteResult.Refused("NO_KEY")
         if (expectedHash != null) {
-            val existingPage = cloudTorrentsPage(context)
-                ?: return@withContext TorBoxWriteResult.Refused("CHECK_FAILED")
-            TorBoxWebRules.findExistingTorrent(existingPage.items, expectedHash)?.let { existing ->
+            // Press-hang: duplicate precheck trusts the fresh snapshot only.
+            // Never download the whole account just to ask whether a create is
+            // needed; create itself is the authority and TorBox dedupes.
+            val existing = TorBoxCloudCache.snapshotFor(apiKey)
+                ?.let { rows -> TorBoxWebRules.findExistingTorrent(rows, expectedHash) }
+            if (existing != null) {
                 return@withContext TorBoxWriteResult.Refused(
                     "ALREADY_PRESENT",
                     existingName = existing.name,
@@ -1809,13 +1840,14 @@ internal object TorBoxClient {
             bodyPart(this)
             addFormDataPart("seed", "3")
         }.build()
-        runCatchingCancellable {
+        var createdId: Long? = null
+        val result = runCatchingCancellable {
             val request = Request.Builder()
                 .url(CREATE_TORRENT_URL)
                 .header("Authorization", "Bearer $apiKey")
                 .post(multipart)
                 .build()
-            awaitWithRetry(request).use { response ->
+            awaitWithRetryInteractive(request).use { response ->
                 val text = readBodyCapped(response, "createtorrent")
                 when {
                     !response.isSuccessful && response.code >= 500 -> {
@@ -1826,7 +1858,8 @@ internal object TorBoxClient {
                         TorBoxWriteResult.Unknown
                     }
                     !response.isSuccessful -> {
-                        val code = TorBoxResolve.errorCodeOf(text) ?: "HTTP ${response.code}"
+                        val code = TorBoxResolve.errorCodeOf(text)
+                            ?: if (response.code == 409) "NOT_CACHED" else "HTTP ${response.code}"
                         if (code == "DUPLICATE_ITEM" || code == "ALREADY_PRESENT") {
                             val existing = if (expectedHash != null) {
                                 recheckTorrentPresence(context, expectedHash)
@@ -1851,6 +1884,7 @@ internal object TorBoxClient {
                     }
                     else -> {
                         TorBoxCloudCache.invalidate()
+                        createdId = TorBoxResolve.parseCreatedTorrentId(text)
                         TorBoxWriteResult.Ok
                     }
                 }
@@ -1864,14 +1898,24 @@ internal object TorBoxClient {
             }
             TorBoxWriteResult.Unknown
         }
+        if (result is TorBoxWriteResult.Ok && expectedHash != null && createdId != null) {
+            TorBoxResolve.rememberCreatedTorrent(context, expectedHash, createdId!!)
+        }
+        result
     }
 
-    /** G4: the account torrent a possibly-accepted magnet/file add landed as. */
+    /**
+     * G4: the account torrent a possibly-accepted magnet/file add landed as.
+     * Press-hang: read the fresh snapshot only; never paginate the whole
+     * account for one hash. A snapshot miss leaves the outcome Unknown/Refused
+     * without turning a create into a two-minute walk.
+     */
     suspend fun recheckTorrentPresence(context: Context, hash: String): CloudTorrent? =
         withContext(Dispatchers.IO) {
-            cloudTorrentsPage(context)?.items?.let { items ->
-                TorBoxWebRules.findExistingTorrent(items, hash)
-            }
+            val apiKey = AppPreferences.getTorboxApiKey(context)
+            if (apiKey.isBlank()) return@withContext null
+            TorBoxCloudCache.snapshotFor(apiKey)
+                ?.let { rows -> TorBoxWebRules.findExistingTorrent(rows, hash) }
         }
 
     /** `download_state` words that mean the files are ready to stream. */

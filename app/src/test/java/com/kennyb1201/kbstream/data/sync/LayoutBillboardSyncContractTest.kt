@@ -51,11 +51,18 @@ class LayoutBillboardSyncContractTest {
         six.forEach { key ->
             assertTrue("$key is the TV-scoped family", tvScoped.contains("\"$key\""))
         }
-        assertTrue(
-            "the exclusion comment names the geometry family as the ONE local layout family",
-            payload.contains("`poster_size`, `home_landscape_cards` and `landscape_posters`") &&
-                payload.contains("That family is now the ONLY local layout family")
-        )
+        listOf("poster_size", "home_landscape_cards", "landscape_posters").forEach { key ->
+            assertTrue(
+                "Batch G1 moved $key into the synced per-profile set",
+                synced.contains("\"$key\"")
+            )
+            assertFalse(
+                "$key is not TV-scoped",
+                payload.substringAfter("internal val TV_SCOPED_SYNC_KEYS = setOf(")
+                    .substringBefore(")")
+                    .contains("\"$key\"")
+            )
+        }
         assertTrue(
             "and the TV-scoped set says what it is, in one place",
             payload.contains("The six keys that sync TV to TV, and only TV to TV")

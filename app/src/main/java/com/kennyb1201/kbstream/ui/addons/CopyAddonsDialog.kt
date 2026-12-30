@@ -33,6 +33,7 @@ import com.kennyb1201.kbstream.data.addon.InstalledAddon
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -96,7 +97,7 @@ internal fun CopyAddonsDialog(
         ) {
             Text(
                 text = stringResource(R.string.copy_addons_title),
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold
             )
@@ -132,7 +133,7 @@ internal fun CopyAddonsDialog(
                         }) {
                             Text(
                                 text = profile.name,
-                                color = if (isSelected) KBAccent else KBTextHi,
+                                color = if (isSelected) KBAccentText else KBTextHi,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = if (isSelected) FontWeight.SemiBold else null,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
@@ -227,7 +228,7 @@ internal fun CopyAddonsDialog(
                                         } else {
                                             stringResource(R.string.copy_addons_unchecked)
                                         },
-                                        color = if (checked) KBAccent else KBTextLo,
+                                        color = if (checked) KBAccentText else KBTextLo,
                                         style = MaterialTheme.typography.bodyMedium
                                     )
                                     Spacer(modifier = Modifier.width(12.dp))

@@ -61,6 +61,7 @@ import com.kennyb1201.kbstream.ui.player.formatMillis
 import com.kennyb1201.kbstream.ui.settings.SettingsKidsGateHost
 import com.kennyb1201.kbstream.ui.settings.rememberSettingsKidsGate
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBShapeChip
@@ -711,7 +712,7 @@ private fun HistoryAction(
         KBButton(
             label = label,
             onClick = onClick,
-            labelColor = if (emphasized) KBAccent else null
+            labelColor = if (emphasized) KBAccentText else null
         )
         return
     }

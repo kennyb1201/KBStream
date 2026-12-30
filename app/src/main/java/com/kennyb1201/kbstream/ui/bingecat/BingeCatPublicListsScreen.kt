@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
@@ -44,7 +45,9 @@ import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.components.KBPageTitle
 import com.kennyb1201.kbstream.ui.components.KBSectionHeader
 import com.kennyb1201.kbstream.ui.components.KBTextField
+import com.kennyb1201.kbstream.ui.components.posterEdgeShape
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -134,7 +137,7 @@ fun BingeCatPublicListsScreen(
                     ) {
                         KBPageTitle(
                             text = stringResource(R.string.bingecat_lists_title),
-                            color = KBAccent,
+                            color = KBAccentText,
                             modifier = Modifier.weight(1f)
                         )
                         KBButton(label = stringResource(R.string.action_back)) {
@@ -340,7 +343,7 @@ private fun CategoryTile(category: BingeCatPublicCategory, onClick: () -> Unit) 
                             )
                         }
                     ).joinToString(" · "),
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.labelSmall
                 )
             }
@@ -459,7 +462,7 @@ private fun LazyListScope.searchBody(
                 BingeCatSearchType.values().forEach { option ->
                     KBButton(
                         label = option.label,
-                        labelColor = if (option == type) KBAccent else null
+                        labelColor = if (option == type) KBAccentText else null
                     ) { onTypeChange(option) }
                 }
             }
@@ -548,7 +551,7 @@ private fun PublicListCardView(
                         BingeCatPublicListRules.likesLabel(card.likes),
                         BingeCatPublicListRules.addedByLabel(card.addedCount)
                     ).joinToString(" · "),
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.labelSmall
                 )
                 card.description?.let { description ->
@@ -614,7 +617,7 @@ private fun LazyListScope.detailBody(
                     BingeCatPublicListRules.likesLabel(card.likes),
                     BingeCatPublicListRules.addedByLabel(card.addedCount)
                 ).joinToString(" · "),
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.labelSmall
             )
             card.description?.let { description ->
@@ -754,7 +757,7 @@ private fun ImportConfirmPanel(
         Row(verticalAlignment = Alignment.CenterVertically) {
             KBButton(
                 label = BingeCatPublicListRules.modeLabel(mode),
-                labelColor = if (mode == selected) KBAccent else null
+                labelColor = if (mode == selected) KBAccentText else null
             ) { onSelect(mode) }
             Spacer(modifier = Modifier.width(10.dp))
             Text(
@@ -783,7 +786,7 @@ private fun PhaseLine(phase: BingeCatImportPhase?) {
 
         is BingeCatImportPhase.Done -> Text(
             text = phase.message,
-            color = KBAccent,
+            color = KBAccentText,
             style = MaterialTheme.typography.labelSmall
         )
 
@@ -800,13 +803,14 @@ private fun PhaseLine(phase: BingeCatImportPhase?) {
 private fun PosterStrip(posters: List<String>) {
     val shown = posters.filter { it.isNotBlank() }.take(6)
     if (shown.isEmpty()) return
+    val stripShape = posterEdgeShape()
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         shown.forEach { url ->
             AsyncImage(
                 model = url,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.size(width = 46.dp, height = 68.dp)
+                modifier = Modifier.size(width = 46.dp, height = 68.dp).clip(stripShape)
             )
         }
     }

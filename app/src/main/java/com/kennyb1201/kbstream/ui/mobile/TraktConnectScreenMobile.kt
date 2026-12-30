@@ -41,6 +41,7 @@ import com.kennyb1201.kbstream.ui.components.touch.KBButton
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.touch.KBTextField
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.kbPillPanel
 import com.kennyb1201.kbstream.ui.theme.KBRust
@@ -118,7 +119,7 @@ fun TraktConnectScreenMobile(
                 ) {
                     Text(
                         text = stringResource(R.string.trakt_connect_title),
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -191,7 +192,7 @@ fun TraktConnectScreenMobile(
                                 ) {
                                     Text(
                                         text = stringResource(R.string.trakt_code_label),
-                                        color = KBAccent,
+                                        color = KBAccentText,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -503,7 +504,7 @@ private fun TraktWatchedCountTile(
     ) {
         Text(
             text = value.toString(),
-            color = KBAccent,
+            color = KBAccentText,
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center

@@ -40,7 +40,7 @@ class EpisodeOrderFocusCueContractTest {
             "selected uses the shared wash + border and accent text",
             chip.contains("if (selected) KBSelectedFill else KBPillSurface") &&
                 chip.contains("if (selected) KBSelectedBorder else KBHairline") &&
-                chip.contains("if (selected) KBAccent else KBTextHi")
+                chip.contains("if (selected) KBAccentText else KBTextHi")
         )
         assertFalse(
             "the old solid-accent selector is gone",

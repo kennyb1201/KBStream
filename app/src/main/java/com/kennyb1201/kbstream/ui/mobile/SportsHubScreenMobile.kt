@@ -142,6 +142,8 @@ import com.kennyb1201.kbstream.ui.sports.SportsSearchRules
 import com.kennyb1201.kbstream.ui.sports.SportsStandingsLayout
 import com.kennyb1201.kbstream.ui.sports.StandingsSplit
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBOnAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
@@ -920,7 +922,7 @@ private fun SportsHeaderMobile(
             MobileBackButton(onBack = onBack)
             Text(
                 text = stringResource(R.string.sports_sports_hub),
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold
             )
@@ -940,7 +942,7 @@ private fun SportsHeaderMobile(
                 icon = Icons.Filled.Search,
                 contentDescription = stringResource(R.string.search_field_label),
                 onClick = onSearchClick,
-                tint = if (searchActive) KBAccent else KBTextHi
+                tint = if (searchActive) KBAccentText else KBTextHi
             )
             HeaderIconButtonMobile(
                 icon = Icons.Filled.Refresh,
@@ -1020,7 +1022,7 @@ private fun SportsDayRowMobile(
                     text = SportsDayRules.label(offset).uppercase(),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (selected) KBVoid else KBTextHi,
+                    color = if (selected) KBOnAccent else KBTextHi,
                     maxLines = 1,
                     modifier = Modifier
                         .background(
@@ -1065,7 +1067,7 @@ private fun LeagueTabsMobile(
                         ).uppercase(),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (selected) KBVoid else KBTextHi,
+                    color = if (selected) KBOnAccent else KBTextHi,
                     maxLines = 1,
                     modifier = Modifier
                         .background(
@@ -1148,7 +1150,7 @@ private fun LeagueViewIconChipMobile(
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = if (isSelected) KBVoid else KBTextHi,
+                tint = if (isSelected) KBOnAccent else KBTextHi,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -1162,7 +1164,7 @@ private fun LeagueViewChipMobile(label: String, selected: Boolean, onClick: () -
             text = label,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
-            color = if (selected) KBVoid else KBTextHi,
+            color = if (selected) KBOnAccent else KBTextHi,
             modifier = Modifier
                 .background(if (selected) KBAccent else KBSurfaceRaised, KBShapePill)
                 .padding(horizontal = 14.dp, vertical = 8.dp)
@@ -1192,7 +1194,7 @@ private fun LineupMissingNoticeMobile(
                     text = stringResource(R.string.sports_no_lineup_loaded),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = KBAccent
+                    color = KBAccentText
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
@@ -1205,7 +1207,7 @@ private fun LineupMissingNoticeMobile(
                     text = stringResource(R.string.sports_load_lineup),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = KBAccent
+                    color = KBAccentText
                 )
             }
         }
@@ -1232,7 +1234,7 @@ private fun LineupMissingNoticeMobile(
                     },
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (freeInstalling) KBTextLo else KBAccent
+                    color = if (freeInstalling) KBTextLo else KBAccentText
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
@@ -1522,7 +1524,7 @@ private fun SportsSectionHeaderMobile(title: String, accent: Boolean = false, co
             text = title,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
-            color = if (accent) KBAccent else KBTextLo
+            color = if (accent) KBAccentText else KBTextLo
         )
         if (count != null) {
             Text(
@@ -1625,7 +1627,7 @@ private fun GameCardMobile(
                     Text(
                         text = stringResource(R.string.sports_followed).uppercase(),
                         style = MaterialTheme.typography.labelSmall,
-                        color = KBAccent
+                        color = KBAccentText
                     )
                 }
             }
@@ -1690,7 +1692,7 @@ private fun TeamRowMobile(game: SportsGame, team: SportsTeam, favorite: Boolean)
                 },
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = if (favorite) KBAccent else KBTextHi,
+                color = if (favorite) KBAccentText else KBTextHi,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1808,7 +1810,7 @@ private fun NoteChipMobile(text: String?) {
     Text(
         text = text.uppercase(),
         style = MaterialTheme.typography.labelSmall,
-        color = KBAccent,
+        color = KBAccentText,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
@@ -1832,7 +1834,7 @@ private fun SeriesChipMobile(text: String?) {
         text = text.uppercase(),
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.SemiBold,
-        color = KBVoid,
+        color = KBOnAccent,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
@@ -1903,13 +1905,13 @@ private fun ChannelLineMobile(
         Icon(
             imageVector = Icons.Filled.PlayArrow,
             contentDescription = null,
-            tint = KBAccent,
+            tint = KBAccentText,
             modifier = Modifier.size(com.kennyb1201.kbstream.ui.theme.KBIconSize.sm)
         )
         Text(
             text = channel.displayName.ifBlank { channel.name }.uppercase(),
             style = MaterialTheme.typography.labelSmall,
-            color = KBAccent,
+            color = KBAccentText,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -2034,7 +2036,7 @@ private fun LeaderboardMobile(leaders: List<Leader>) {
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = InterFamily,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (index == 0) KBAccent else KBTextLo,
+                    color = if (index == 0) KBAccentText else KBTextLo,
                     textAlign = TextAlign.End
                 )
             }
@@ -2333,7 +2335,7 @@ private fun StandingsGroupHeaderMobile(name: String, count: Int) {
             text = name.uppercase(),
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
-            color = KBAccent
+            color = KBAccentText
         )
         Text(
             text = count.toString(),
@@ -2387,7 +2389,7 @@ private fun StandingRowMobile(
                     },
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (followed) KBAccent else KBTextHi,
+                    color = if (followed) KBAccentText else KBTextHi,
                     maxLines = 1
                 )
                 Text(
@@ -3109,7 +3111,7 @@ private fun FavoriteTeamsDialogMobile(
                         Text(
                             text = if (followed) stringResource(R.string.sports_following) else stringResource(R.string.sports_follow),
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (followed) KBVoid else KBTextLo,
+                            color = if (followed) KBOnAccent else KBTextLo,
                             modifier = Modifier
                                 .background(
                                     if (followed) KBAccent else KBSurfaceRaised,
@@ -3483,7 +3485,7 @@ private fun ClearMemoryRowMobile(onClear: () -> Unit) {
             Text(
                 text = if (cleared) stringResource(R.string.sports_cleared) else stringResource(R.string.addons_clear),
                 style = MaterialTheme.typography.labelSmall,
-                color = if (cleared) KBVoid else KBTextLo,
+                color = if (cleared) KBOnAccent else KBTextLo,
                 modifier = Modifier
                     .background(if (cleared) KBAccent else KBSurfaceRaised, KBShapePill)
                     .padding(horizontal = 10.dp, vertical = 3.dp)

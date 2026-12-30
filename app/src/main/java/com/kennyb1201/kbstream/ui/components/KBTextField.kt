@@ -69,6 +69,8 @@ import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.browse.landFocusOn
 import com.kennyb1201.kbstream.ui.screensaver.ScreensaverShellGate
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
+import com.kennyb1201.kbstream.ui.theme.KBIconSize
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
@@ -737,7 +739,7 @@ fun KBPasteChip(
             tint = KBTextLo,
             modifier = Modifier
                 .padding(horizontal = 12.dp, vertical = 9.dp)
-                .size(16.dp)
+                .size(KBIconSize.sm)
         )
     }
 }
@@ -924,10 +926,10 @@ fun KBRevealChip(
             imageVector = if (revealed) Icons.Filled.Visibility
             else Icons.Filled.VisibilityOff,
             contentDescription = if (revealed) "Hide API key" else "Show API key",
-            tint = if (revealed) KBAccent else KBTextLo,
+            tint = if (revealed) KBAccentText else KBTextLo,
             modifier = Modifier
                 .padding(horizontal = 12.dp, vertical = 9.dp)
-                .size(16.dp)
+                .size(KBIconSize.sm)
         )
     }
 }
@@ -960,7 +962,7 @@ fun KBClearChip(
             tint = KBTextLo,
             modifier = Modifier
                 .padding(horizontal = 12.dp, vertical = 9.dp)
-                .size(16.dp)
+                .size(KBIconSize.sm)
         )
     }
 }

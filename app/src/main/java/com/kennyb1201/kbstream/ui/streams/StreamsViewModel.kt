@@ -35,6 +35,7 @@ import com.kennyb1201.kbstream.data.reporting.Redaction
 import com.kennyb1201.kbstream.data.reporting.StreamRankReport
 import com.kennyb1201.kbstream.data.reporting.TorBoxFunnel
 import com.kennyb1201.kbstream.data.reporting.TorBoxTrace
+import com.kennyb1201.kbstream.data.debrid.TorBoxCloudRules
 import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.sync.KidsGate
@@ -571,7 +572,9 @@ class StreamsViewModel @Inject constructor(
         /** Extra identity for the segment-equivalence store/order lookup. */
         val tmdbId: Int? = null,
         val seasonCount: Int? = null,
-        val displayYear: Int? = null
+        val displayYear: Int? = null,
+        val showTitle: String? = null,
+        val showYear: Int? = null
     )
 
     /** The in-flight [load], so a second one supersedes it instead of racing it. */
@@ -670,7 +673,10 @@ class StreamsViewModel @Inject constructor(
         /** SourcePicker Batch D6: release year for cloud remake matching. */
         displayYear: Int? = null,
         /** SourcePicker Batch C3: a user REFRESH bypasses the repository cache. */
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        /** Wrong-show Batch A1: requested show/movie title for title identity. */
+        showTitle: String? = null,
+        showYear: Int? = null
     ) {
         // One load at a time: a second request - the picker's REFRESH, or a new
         // target - supersedes the first. Without this the two coroutines
@@ -691,7 +697,9 @@ class StreamsViewModel @Inject constructor(
             displayTitle,
             tmdbId,
             seasonCount,
-            displayYear
+            displayYear,
+            showTitle,
+            showYear
         )
         // A reset offer belongs to the answer that made it: a new load for
         // another target must not leave the previous one's row on screen.
@@ -785,7 +793,9 @@ class StreamsViewModel @Inject constructor(
                     runtimeMinutes = runtimeMinutes,
                     bingeGroup = bingeGroup,
                     bingeAddonName = bingeAddonName,
-                    forceRefresh = forceRefresh
+                    forceRefresh = forceRefresh,
+                    showTitle = showTitle ?: lastRequest?.showTitle,
+                    showYear = showYear ?: lastRequest?.showYear
                 )
 
                 // Cancellation alone does not cover this: there is no suspension
@@ -927,8 +937,19 @@ class StreamsViewModel @Inject constructor(
         displayTitle: String? = null,
         tmdbId: Int? = null,
         seasonCount: Int? = null,
-        displayYear: Int? = null
+        displayYear: Int? = null,
+        showTitle: String? = null,
+        showYear: Int? = null
     ) {
+        // A1: the show/movie identity comes from the explicit target title when
+        // present, otherwise from the picker heading with its episode tail cut.
+        val derivedShowTitle = showTitle?.takeIf { it.isNotBlank() }
+            ?: displayTitle?.takeIf { it.isNotBlank() }?.let { heading ->
+                if (contentType == "movie") heading.trim()
+                else TorBoxCloudRules.showTitleOf(heading)
+            }
+        val effectiveShowTitle = derivedShowTitle
+        val effectiveShowYear = showYear ?: displayYear
         lastRequest = StreamsRequest(
             contentType = contentType,
             streamId = streamId,
@@ -938,7 +959,9 @@ class StreamsViewModel @Inject constructor(
             bingeAddonName = bingeAddonName,
             tmdbId = tmdbId,
             seasonCount = seasonCount,
-            displayYear = displayYear
+            displayYear = displayYear,
+            showTitle = effectiveShowTitle,
+            showYear = effectiveShowYear
         )
     }
 
@@ -960,7 +983,9 @@ class StreamsViewModel @Inject constructor(
             runtimeMinutes = runtimeMinutes ?: request?.runtimeMinutes,
             season = resolvedSeason,
             seasonCount = request?.seasonCount,
-            streams = streams
+            streams = streams,
+            showTitle = request?.showTitle,
+            showYear = request?.showYear
         )
     }
 
@@ -1044,7 +1069,9 @@ class StreamsViewModel @Inject constructor(
          */
         onPremintHead: ((Stream) -> Unit)? = null,
         tmdbId: Int? = null,
-        seasonCount: Int? = null
+        seasonCount: Int? = null,
+        showTitle: String? = null,
+        showYear: Int? = null
     ): ResolvedSources {
         val generation = ++stateGeneration
         val ticket = ++fetchGeneration
@@ -1056,7 +1083,9 @@ class StreamsViewModel @Inject constructor(
             streamId = streamId,
             runtimeMinutes = runtimeMinutes,
             tmdbId = tmdbId,
-            seasonCount = seasonCount
+            seasonCount = seasonCount,
+            showTitle = showTitle,
+            showYear = showYear
         )
         // SourcePicker Batch C4: a resolve owns the state from here, so the
         // previous request's failure banner cannot outlive it.
@@ -1086,7 +1115,9 @@ class StreamsViewModel @Inject constructor(
                 // whether 4 s or 30 s is right. One read per press, so a change made
                 // in Settings applies to the next Play without a restart.
                 firstResultGraceMs = AppPreferences.getAutoPlayWaitMs(getApplication()),
-                onPremintHead = onPremintHead
+                onPremintHead = onPremintHead,
+                showTitle = if (showTitle != null) showTitle else lastRequest?.showTitle,
+                showYear = showYear ?: lastRequest?.showYear
             )
 
             // The result still goes back to the caller - auto-play needs it - but
@@ -1142,7 +1173,9 @@ class StreamsViewModel @Inject constructor(
         onPremintHead: ((Stream) -> Unit)? = null,
         bingeGroup: String? = null,
         bingeAddonName: String? = null,
-        forceRefresh: Boolean = false
+        forceRefresh: Boolean = false,
+        showTitle: String? = null,
+        showYear: Int? = null
     ): ResolvedSources {
         val generation = ticket
         // A new target's groups replace the last one's as soon as this fetch
@@ -1327,7 +1360,16 @@ class StreamsViewModel @Inject constructor(
                     // late answer nobody wants must not throw out of the scope.
                     outcomes.trySend(
                         index to
-                            loadAddon(addon, contentType, streamId, debugLines, onAddonResult, runtimeMinutes)
+                            loadAddon(
+                                addon = addon,
+                                contentType = contentType,
+                                streamId = streamId,
+                                debugLines = debugLines,
+                                onAddonResult = onAddonResult,
+                                runtimeMinutes = runtimeMinutes,
+                                showTitle = showTitle,
+                                showYear = showYear
+                            )
                     )
                 }
             }
@@ -2883,7 +2925,9 @@ class StreamsViewModel @Inject constructor(
                 runtimeMinutes = request?.runtimeMinutes,
                 season = season,
                 seasonCount = request?.seasonCount,
-                streams = snapshot
+                streams = snapshot,
+                showTitle = request?.showTitle,
+                showYear = request?.showYear
             )
             val mismatchNotice = if (
                 season != null && episode != null &&
@@ -3161,7 +3205,9 @@ class StreamsViewModel @Inject constructor(
         debugLines: MutableList<String>,
         onAddonResult: (suspend (String, List<Stream>) -> Unit)?,
         runtimeMinutes: Int? = null,
-        forceRefreshOverride: Boolean? = null
+        forceRefreshOverride: Boolean? = null,
+        showTitle: String? = null,
+        showYear: Int? = null
     ): AddonLoadResult {
         val forceRefresh = forceRefreshOverride
             ?: coroutineContext[ForceRefreshElement.Key]?.value
@@ -3210,6 +3256,17 @@ class StreamsViewModel @Inject constructor(
                         )
                     }
                 )
+            }
+            val titleDifferent = RowMediaType.titleDifferent(
+                guarded.kept,
+                showTitle ?: lastRequest?.showTitle,
+                showYear ?: lastRequest?.showYear
+            )
+            if (titleDifferent.isNotEmpty()) {
+                val titleMsg =
+                    "${addon.name}: ${titleDifferent.size} wrong-title row(s) kept visible for the picker"
+                Log.w(TAG, titleMsg)
+                debugLines.add(titleMsg)
             }
             if (guarded.dropped > 0) {
                 val guardMsg =
@@ -3279,7 +3336,9 @@ class StreamsViewModel @Inject constructor(
                     debugLines = debugLines,
                     onAddonResult = null,
                     runtimeMinutes = request.runtimeMinutes,
-                    forceRefreshOverride = true
+                    forceRefreshOverride = true,
+                    showTitle = request.showTitle,
+                    showYear = request.showYear
                 )
                 if (generation != stateGeneration || ticket != fetchGeneration) return@launch
                 _debug.value = _debug.value + debugLines
@@ -3410,7 +3469,18 @@ class StreamsViewModel @Inject constructor(
             com.kennyb1201.kbstream.data.player.HostFailureMemory
                 .recentlyFailedUrl(stream.url)
         }
-        if (streams.isEmpty()) return listOf("streams: none returned") + notes
+        val titleReportLine = context.showTitle?.takeIf { it.isNotBlank() }?.let { show ->
+            val checks = streams.map { EpisodeMatch.titleCheck(it, show, context.showYear) }
+            val different = checks.count { it.verdict == EpisodeMatch.Verdict.DIFFERENT }
+            val matches = checks.count { it.verdict == EpisodeMatch.Verdict.MATCHES }
+            val unknown = checks.count { it.verdict == EpisodeMatch.Verdict.UNKNOWN }
+            val contradictions = checks.count { it.contradiction }
+            "  title=$show titleVerdicts=DIFFERENT:$different MATCHES:$matches UNKNOWN:$unknown" +
+                (if (contradictions > 0) " titleContradictions=$contradictions" else "")
+        }
+        if (streams.isEmpty()) {
+            return listOf("streams: none returned") + listOfNotNull(titleReportLine) + notes
+        }
 
         return buildList {
             add(
@@ -3424,6 +3494,7 @@ class StreamsViewModel @Inject constructor(
                     (requestedEpisode?.let { " for S%02dE%02d".format(it.first, it.second) } ?: "") +
                     ", top $RANK_REPORT_TOP:"
             )
+            titleReportLine?.let { add(it) }
             reordered?.let { add("  reorder: $it") }
             notes.forEach { add("  $it") }
             streams.take(RANK_REPORT_TOP).forEach { stream ->

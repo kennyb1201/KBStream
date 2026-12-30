@@ -109,29 +109,25 @@ class SyncScopeTest {
     }
 
     @Test
-    fun `screen-geometry prefs stay on the device`() {
-        // Decision (2026-10-20): the right tile size and card shape depend on
-        // the screen - a 65" TV and a 6.7" phone want different answers - so
-        // these three are screen geometry, not identity. Asserted as ABSENCE
-        // because the failure mode of re-adding one is silent: it would look
-        // wired up and quietly start reshaping the other device. Poster Size
-        // and the two landscape switches still work; they are just local.
+    fun `screen-geometry prefs sync except the phone episode layout`() {
+        // Batch G1 reversed the 2026-10-20 decision for the appearance set:
+        // Poster Size and the two landscape switches follow the profile like
+        // Edge. The phone Detail episode layout remains device-local.
         val synced = PrefsPayloadBuilder.SYNCED_PREF_KEYS
         listOf(
             "poster_size",
             "home_landscape_cards",
-            "landscape_posters",
-            // The phone Detail page's episode layout joined the family on
-            // 2026-10-20 for the same reason: how a season is best browsed on
-            // a phone says nothing about a television's page, which does not
-            // read the key at all.
-            "detail_episode_rail"
+            "landscape_posters"
         ).forEach { key ->
-            assertFalse(
-                "$key is per-device screen geometry and must not sync",
+            assertTrue(
+                "$key is per-profile appearance geometry and must sync",
                 key in synced
             )
         }
+        assertFalse(
+            "detail_episode_rail stays per-device geometry and must not sync",
+            "detail_episode_rail" in synced
+        )
     }
 
     @Test

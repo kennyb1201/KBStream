@@ -11,8 +11,15 @@ import com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier
 
 /**
  * App-wide poster tile sizing, chosen in Settings → Display ("Poster Size").
- * Every poster grid and rail shares one width so screens feel consistent;
- * heights keep the 2:3 poster aspect. Medium is the default.
+ *
+ * Appearance D6 denominator: every poster grid/rail family reads this size or
+ * uses the touch-scaled twin ([com.kennyb1201.kbstream.ui.components.touch.TouchPosterSize]):
+ * TV Home rails and skeletons, KB folder rails/grids, collection folder tiles,
+ * Browse/collection shortcut tiles, CatalogGrid, TV/mobile Search, Actor,
+ * Library, Decade/Tag/Studio, and the mobile twins. Fixed values that remain are
+ * the documented legacy defaults in [com.kennyb1201.kbstream.ui.home.HomeRailMetrics]
+ * (kept for the warm-size contract) and are only converted inside these helpers;
+ * no surface should add a new fixed poster geometry. Medium is the default.
  */
 enum class PosterSize(val width: Dp, val height: Dp) {
     SMALL(110.dp, 165.dp),

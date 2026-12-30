@@ -202,7 +202,7 @@ class SportsLiveCardStabilityContractTest {
         )
         assertTrue(
             "while bodySmall does set one, which is why its row could be reserved either way",
-            theme.contains("bodySmall = androidx.compose.ui.text.TextStyle( fontFamily = InterFamily, fontWeight = FontWeight.Normal, fontSize = 12.sp, letterSpacing = 0.15.sp, lineHeight = 16.sp )")
+            theme.contains("bodySmall = androidx.compose.ui.text.TextStyle( fontFamily = InterFamily, fontWeight = FontWeight.Normal, fontSize = 14.sp, letterSpacing = 0.15.sp, lineHeight = 18.sp )")
         )
     }
 

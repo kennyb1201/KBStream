@@ -288,20 +288,48 @@ internal object AudioDownmix {
      * peak. These are the spec's starting values; the ear test is the arbiter.
      */
     class NightModeCompressor(
-        sampleRate: Int = 48_000,
-        private val thresholdDb: Float = THRESHOLD_DB,
-        private val ratio: Float = RATIO,
-        private val kneeDb: Float = KNEE_DB,
-        attackMs: Float = ATTACK_MS,
-        releaseMs: Float = RELEASE_MS,
-        private val makeupDb: Float = MAKEUP_DB
+        private val sampleRate: Int = 48_000,
+        strength: NightStrength = NightStrength.STANDARD
     ) {
 
-        private val attackCoef =
+        private var strength: NightStrength = strength
+            private set
+        private var thresholdDb = strength.thresholdDb
+        private var ratio = strength.ratio
+        private var kneeDb = strength.kneeDb
+        private var attackMs = strength.attackMs
+        private var releaseMs = strength.releaseMs
+        private var makeupDb = strength.makeupDb
+        private var peakCeiling = strength.peakCeiling
+
+        private var attackCoef =
             exp(-1f / ((attackMs / 1000f) * sampleRate).coerceAtLeast(1f))
 
-        private val releaseCoef =
+        private var releaseCoef =
             exp(-1f / ((releaseMs / 1000f) * sampleRate).coerceAtLeast(1f))
+
+        /**
+         * Appearance C5: switch curves live without allocating on the audio
+         * thread. Standard keeps the original constants byte-for-byte.
+         */
+        fun applyStrength(next: NightStrength) {
+            if (next == strength) return
+            strength = next
+            thresholdDb = next.thresholdDb
+            ratio = next.ratio
+            kneeDb = next.kneeDb
+            attackMs = next.attackMs
+            releaseMs = next.releaseMs
+            makeupDb = next.makeupDb
+            peakCeiling = next.peakCeiling
+            attackCoef = exp(-1f / ((attackMs / 1000f) * sampleRate).coerceAtLeast(1f))
+            releaseCoef = exp(-1f / ((releaseMs / 1000f) * sampleRate).coerceAtLeast(1f))
+            reset()
+        }
+
+        /** Current curve, visible for tests/diagnostics. */
+        val currentStrength: NightStrength
+            get() = strength
 
         /** Smoothed RMS level of the program, linear. */
         private var envelope = 0f
@@ -358,7 +386,7 @@ internal object AudioDownmix {
                 }
 
             val magnitude = abs(peak)
-            return if (magnitude * gain > PEAK_CEILING) PEAK_CEILING / magnitude else gain
+            return if (magnitude * gain > peakCeiling) peakCeiling / magnitude else gain
         }
 
         companion object {

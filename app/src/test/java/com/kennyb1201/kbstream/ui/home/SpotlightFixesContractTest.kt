@@ -278,9 +278,11 @@ class SpotlightFixesContractTest {
             preview.contains("aspectRatio(16f / 9f)")
         )
         assertTrue(
-            "the title wraps to two lines and the synopsis to five, so the " +
-                "panel's room is the limit rather than the card's (F2)",
-            preview.contains("maxLines = 2") && preview.contains("maxLines = 5")
+            "the title wraps to two lines and the synopsis line budget grows " +
+                "with fontScale (I4), so the panel's room is the limit",
+            preview.contains("maxLines = 2") &&
+                preview.contains("ceil(5f * density.fontScale.coerceAtLeast(1f)).toInt()") &&
+                preview.contains("fontScale = density.fontScale")
         )
         assertFalse(
             "and there is no pill row left to wrap - the whole panel is text and " +

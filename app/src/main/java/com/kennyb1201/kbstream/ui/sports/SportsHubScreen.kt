@@ -158,6 +158,8 @@ import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
 import com.kennyb1201.kbstream.ui.components.WarmGridAhead
 import com.kennyb1201.kbstream.ui.mobile.SportsHubScreenMobile
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBOnAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBFocusChip
@@ -1414,7 +1416,7 @@ private fun SportsHeader(
                 icon = Icons.Filled.Search,
                 contentDescription = stringResource(R.string.search_field_label),
                 onClick = onSearchClick,
-                tint = if (searchActive) KBAccent else KBTextHi,
+                tint = if (searchActive) KBAccentText else KBTextHi,
                 focusRequester = searchFocusRequester,
             )
             HeaderIconButton(
@@ -1718,7 +1720,7 @@ private fun LeagueTab(
             text = label.uppercase(),
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
-            color = if (selected) KBAccent else KBTextHi,
+            color = if (selected) KBAccentText else KBTextHi,
             modifier = Modifier
                 .background(
                     if (selected) KBAccent.copy(alpha = 0.18f) else KBSurfaceRaised,
@@ -2538,7 +2540,7 @@ private fun SportsSectionHeader(
             text = title,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
-            color = if (accent) KBAccent else KBTextLo
+            color = if (accent) KBAccentText else KBTextLo
         )
         if (count != null) {
             Text(
@@ -2621,7 +2623,7 @@ private fun LineupMissingNotice(
                     text = stringResource(R.string.sports_no_lineup_loaded),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = KBAccent
+                    color = KBAccentText
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
@@ -2634,7 +2636,7 @@ private fun LineupMissingNotice(
                     text = stringResource(R.string.sports_load_lineup),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = KBAccent
+                    color = KBAccentText
                 )
             }
         }
@@ -2666,7 +2668,7 @@ private fun LineupMissingNotice(
                     },
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (freeInstalling) KBTextLo else KBAccent
+                    color = if (freeInstalling) KBTextLo else KBAccentText
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
@@ -2804,7 +2806,7 @@ private fun GameCard(
                     Text(
                         text = stringResource(R.string.sports_followed).uppercase(),
                         style = MaterialTheme.typography.labelSmall,
-                        color = KBAccent
+                        color = KBAccentText
                     )
                 }
                 Row(
@@ -2930,7 +2932,7 @@ private fun TeamColumn(
                 ).joinToString(" · ").let { if (favorite) "★ $it" else it },
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = if (favorite) KBAccent else KBTextHi,
+                color = if (favorite) KBAccentText else KBTextHi,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -3136,7 +3138,7 @@ private fun ScoreText(
         // A colour flash, not a size one: the number swells in accent and
         // settles back to its own colour. Scaling text in a fixed row would
         // push it into the crest beside it; the colour needs no room.
-        color = lerp(color, KBAccent, flash.value),
+        color = lerp(color, KBAccentText, flash.value),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
@@ -3408,7 +3410,7 @@ private fun NoteChip(text: String?) {
     Text(
         text = text.uppercase(),
         style = MaterialTheme.typography.labelSmall,
-        color = KBAccent,
+        color = KBAccentText,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
@@ -3436,7 +3438,7 @@ private fun SeriesChip(text: String?) {
         text = text.uppercase(),
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.SemiBold,
-        color = KBVoid,
+        color = KBOnAccent,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
@@ -3515,13 +3517,13 @@ private fun ChannelLine(
         Icon(
             imageVector = Icons.Filled.PlayArrow,
             contentDescription = null,
-            tint = KBAccent,
+            tint = KBAccentText,
             modifier = Modifier.size(com.kennyb1201.kbstream.ui.theme.KBIconSize.sm)
         )
         Text(
             text = channel.displayName.ifBlank { channel.name }.uppercase(),
             style = MaterialTheme.typography.labelSmall,
-            color = KBAccent,
+            color = KBAccentText,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -3681,7 +3683,7 @@ private fun Leaderboard(leaders: List<Leader>) {
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = InterFamily,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (index == 0) KBAccent else KBTextLo,
+                    color = if (index == 0) KBAccentText else KBTextLo,
                     textAlign = TextAlign.End
                 )
             }
@@ -3825,7 +3827,7 @@ private fun FavoriteTeamRow(
             Text(
                 text = if (followed) stringResource(R.string.sports_following) else stringResource(R.string.sports_follow),
                 style = MaterialTheme.typography.labelSmall,
-                color = if (followed) KBVoid else KBTextLo,
+                color = if (followed) KBOnAccent else KBTextLo,
                 modifier = Modifier
                     .background(if (followed) KBAccent else KBSurfaceRaised, KBShapePill)
                     .padding(horizontal = 10.dp, vertical = 3.dp)
@@ -3908,7 +3910,7 @@ private fun LeagueViewIconChip(
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = if (isSelected) KBAccent else KBTextHi,
+                tint = if (isSelected) KBAccentText else KBTextHi,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -3926,7 +3928,7 @@ private fun LeagueViewChip(label: String, selected: Boolean, onClick: () -> Unit
             text = label,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
-            color = if (selected) KBAccent else KBTextHi,
+            color = if (selected) KBAccentText else KBTextHi,
             modifier = Modifier
                 .background(
                     if (selected) KBAccent.copy(alpha = 0.18f) else KBSurfaceRaised,
@@ -4319,7 +4321,7 @@ private fun StandingsGroupHeader(name: String, count: Int) {
             text = name.uppercase(),
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
-            color = KBAccent
+            color = KBAccentText
         )
         Text(
             text = count.toString(),
@@ -4426,7 +4428,7 @@ private fun StandingsRow(
                 },
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
-                color = if (followed) KBAccent else KBTextHi,
+                color = if (followed) KBAccentText else KBTextHi,
                 maxLines = 1,
                 modifier = Modifier.width(STANDINGS_ABBREV_WIDTH)
             )
@@ -4614,7 +4616,7 @@ private fun TournamentDetailSheet(
             ) {
                 Text(
                     text = stringResource(R.string.sports_tournament),
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -4979,7 +4981,7 @@ private fun GameDetailSheet(
             ) {
                 Text(
                     text = stringResource(R.string.sports_matchup),
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -6005,7 +6007,7 @@ private fun WatchButtonLabel(label: String, enabled: Boolean) {
         text = label.uppercase(),
         style = MaterialTheme.typography.labelLarge,
         fontWeight = FontWeight.SemiBold,
-        color = if (enabled) KBVoid else KBTextLo,
+        color = if (enabled) KBOnAccent else KBTextLo,
         textAlign = TextAlign.Center,
         modifier = Modifier
             .fillMaxWidth()
@@ -6559,7 +6561,7 @@ private fun ClearMemoryRow(onClear: () -> Unit) {
             Text(
                 text = if (cleared) stringResource(R.string.sports_cleared) else stringResource(R.string.addons_clear),
                 style = MaterialTheme.typography.labelSmall,
-                color = if (cleared) KBVoid else KBTextLo,
+                color = if (cleared) KBOnAccent else KBTextLo,
                 modifier = Modifier
                     .background(if (cleared) KBAccent else KBSurfaceRaised, KBShapePill)
                     .padding(horizontal = 10.dp, vertical = 3.dp)

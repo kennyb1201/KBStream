@@ -90,6 +90,8 @@ import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
+import com.kennyb1201.kbstream.ui.theme.KBOnAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import kotlinx.coroutines.android.awaitFrame
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 
@@ -283,7 +285,7 @@ fun OnboardingScreen(
                     }
                     Text(
                         text = stringResource(R.string.splash_wordmark),
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.displayMedium,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 6.sp,
@@ -465,11 +467,11 @@ fun OnboardingScreen(
                     shape = ClickableSurfaceDefaults.shape(shape = KBShapePill),
                     colors = ClickableSurfaceDefaults.colors(
                         containerColor = KBAccent,
-                        contentColor = KBVoid,
+                        contentColor = KBOnAccent,
                         focusedContainerColor = KBAccent,
-                        focusedContentColor = KBVoid,
+                        focusedContentColor = KBOnAccent,
                         pressedContainerColor = KBAccent.copy(alpha = 0.85f),
-                        pressedContentColor = KBVoid
+                        pressedContentColor = KBOnAccent
                     ),
                     scale = ClickableSurfaceDefaults.scale(
                         focusedScale = KBFocusButton,
@@ -501,12 +503,12 @@ fun OnboardingScreen(
                         Icon(
                             imageVector = Icons.Filled.Check,
                             contentDescription = null,
-                            tint = KBVoid,
+                            tint = KBOnAccent,
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
                             text = stringResource(R.string.onboarding_start_browsing),
-                            color = KBVoid,
+                            color = KBOnAccent,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(start = 10.dp)
@@ -761,7 +763,7 @@ private fun OnboardingAccountPanel(
                             Icons.Filled.AccountCircle
                         },
                         contentDescription = null,
-                        tint = KBAccent,
+                        tint = KBAccentText,
                         modifier = Modifier.size(21.dp)
                     )
                 }
@@ -772,7 +774,7 @@ private fun OnboardingAccountPanel(
                         } else {
                             stringResource(stripTitleRes)
                         },
-                        color = if (signedIn != null || confirmation != null) KBAccent else KBTextHi,
+                        color = if (signedIn != null || confirmation != null) KBAccentText else KBTextHi,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
@@ -797,7 +799,7 @@ private fun OnboardingAccountPanel(
             if (restoring) {
                 Text(
                     text = stringResource(R.string.onboarding_restoring_session),
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier
                         .padding(top = 10.dp)
@@ -807,7 +809,7 @@ private fun OnboardingAccountPanel(
                 confirmation?.let { success ->
                     Text(
                         text = success.message,
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier
                             .padding(top = 10.dp)
@@ -1021,7 +1023,7 @@ private fun OnboardingAccountPanel(
                     )
                     SyncAuthRules.SignedInStripState.SYNCED -> Text(
                         text = stringResource(R.string.onboarding_signed_in_title),
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.bodySmall
                     )
                     SyncAuthRules.SignedInStripState.FAILED -> {
@@ -1158,9 +1160,9 @@ private fun OnboardingSourceRow(
             containerColor = KBSurfaceRaised.copy(alpha = 0.82f),
             contentColor = KBTextHi,
             focusedContainerColor = KBSurfaceRaised,
-            focusedContentColor = KBAccent,
+            focusedContentColor = KBAccentText,
             pressedContainerColor = KBSurfaceRaised,
-            pressedContentColor = KBAccent
+            pressedContentColor = KBAccentText
         ),
         // A row, not a card: it grows by the row step (the seven shared row
         // surfaces - add-ons, guide, library - all use KBFocusRow), and the
@@ -1208,14 +1210,14 @@ private fun OnboardingSourceRow(
                 Icon(
                     imageVector = if (done) Icons.Filled.Check else icon,
                     contentDescription = null,
-                    tint = KBAccent,
+                    tint = KBAccentText,
                     modifier = Modifier.size(19.dp)
                 )
             }
             Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(
                     text = title,
-                    color = if (done) KBAccent else KBTextHi,
+                    color = if (done) KBAccentText else KBTextHi,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
@@ -1233,7 +1235,7 @@ private fun OnboardingSourceRow(
             if (done && announcedStateOverride == null) {
                 Text(
                     text = stringResource(R.string.onboarding_done_title),
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.padding(start = 8.dp)
                 )
@@ -1263,9 +1265,9 @@ private fun OnboardingToggleRow(
             containerColor = KBSurfaceRaised.copy(alpha = 0.82f),
             contentColor = KBTextHi,
             focusedContainerColor = KBSurfaceRaised,
-            focusedContentColor = KBAccent,
+            focusedContentColor = KBAccentText,
             pressedContainerColor = KBSurfaceRaised,
-            pressedContentColor = KBAccent
+            pressedContentColor = KBAccentText
         ),
         scale = ClickableSurfaceDefaults.scale(
             focusedScale = KBFocusRow,
@@ -1321,7 +1323,7 @@ private fun OnboardingToggleRow(
             }
             Text(
                 text = stateText,
-                color = if (checked) KBAccent else KBTextLo,
+                color = if (checked) KBAccentText else KBTextLo,
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.padding(start = 8.dp)
             )

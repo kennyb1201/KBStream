@@ -91,6 +91,13 @@ internal object LocalNextUpSnapshot {
         }
     }
 
+    /** B2: drops every profile/feed seed after the one-time seed-version bump. */
+    fun invalidateAll(context: Context) {
+        runCatching {
+            Prefs.file(context.applicationContext, PREFS).edit().clear().apply()
+        }
+    }
+
     // ── UpNextItem <-> one column row ──────────────────────────────────────
     // Order is the format's contract (LocalNextUpSnapshotFormat.COLUMNS); append
     // new fields, never insert, so a blob from an older build still decodes.

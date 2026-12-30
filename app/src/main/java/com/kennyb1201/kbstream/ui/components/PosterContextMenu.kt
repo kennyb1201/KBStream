@@ -94,6 +94,7 @@ import com.kennyb1201.kbstream.data.tmdb.TrailerPick
 import com.kennyb1201.kbstream.ui.detail.DetailTrailerLaunch
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBAccentText
+import com.kennyb1201.kbstream.ui.theme.KBIconSize
 import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBFocusNone
@@ -1678,9 +1679,9 @@ private fun ContextMenuActionRow(
                                 !isEnabled -> KBTextLo
                                 isDestructive -> KBDanger
                                 focused -> KBTextHi
-                                else -> KBAccent
+                                else -> KBAccentText
                             },
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(KBIconSize.md)
                         )
                     }
                     Spacer(modifier = Modifier.width(12.dp))
@@ -1717,8 +1718,8 @@ private fun ContextMenuActionRow(
                     Icon(
                         imageVector = Icons.Filled.Check,
                         contentDescription = null,
-                        tint = KBAccent,
-                        modifier = Modifier.size(18.dp)
+                        tint = KBAccentText,
+                        modifier = Modifier.size(KBIconSize.md)
                     )
                 } else if (trailing != null) {
                     Text(
@@ -1738,7 +1739,7 @@ private fun ContextMenuActionRow(
                         tint = KBTextLo,
                         modifier = Modifier
                             .padding(start = 6.dp)
-                            .size(18.dp)
+                            .size(KBIconSize.md)
                     )
                 }
             }

@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +51,7 @@ import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
+import com.kennyb1201.kbstream.ui.theme.KBType
 
 /**
  * One sort vocabulary for the drilldown grids (Drilldowns G1).
@@ -233,7 +233,7 @@ fun DrilldownToolsBar(
         )
         BasicText(
             text = countText,
-            style = MaterialTheme.typography.bodyMedium.copy(color = KBTextLo),
+            style = KBType.bodySmall.copy(color = KBTextLo),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
@@ -278,7 +278,7 @@ private fun DrilldownToolChip(
     ) {
         BasicText(
             text = label,
-            style = MaterialTheme.typography.labelMedium.copy(
+            style = KBType.chip.copy(
                 color = if (selected || focused) KBTextHi else KBTextLo,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
             ),

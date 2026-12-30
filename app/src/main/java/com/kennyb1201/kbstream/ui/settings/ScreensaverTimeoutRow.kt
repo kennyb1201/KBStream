@@ -1,17 +1,21 @@
 package com.kennyb1201.kbstream.ui.settings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 
@@ -41,31 +45,42 @@ internal fun ScreensaverTimeoutRow(
     onPick: (Int) -> Unit
 ) {
     val dim = if (enabled) 1f else 0.35f
-    Text(
-        text = stringResource(R.string.screensaver_after_label),
-        color = if (enabled) KBTextHi else KBTextLo,
-        style = MaterialTheme.typography.bodySmall,
-        modifier = Modifier.padding(bottom = 4.dp)
-    )
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.alpha(dim)
+    val entry = SettingsSearchIndex.entryFor("interface.screensaver-after")
+    val flash = LocalFlashingSetting.current
+    val flashing = entry != null && flash === entry
+    Column(
+        modifier = Modifier
+            .searchAnchor(entry)
+            .background(
+                if (flashing) KBAccent.copy(alpha = 0.25f) else Color.Transparent
+            )
     ) {
-        AppPreferences.SCREENSAVER_TIMEOUT_OPTIONS_MINUTES.forEach { minutes ->
-            SettingsPillCard(onClick = { if (enabled) onPick(minutes) }) {
-                chip(
-                    AppPreferences.screensaverTimeoutLabel(minutes),
-                    enabled && selectedMinutes == minutes
-                )
+        Text(
+            text = stringResource(R.string.screensaver_after_label),
+            color = if (enabled) KBTextHi else KBTextLo,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(bottom = 4.dp)
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.alpha(dim)
+        ) {
+            AppPreferences.SCREENSAVER_TIMEOUT_OPTIONS_MINUTES.forEach { minutes ->
+                SettingsPillCard(onClick = { if (enabled) onPick(minutes) }) {
+                    chip(
+                        AppPreferences.screensaverTimeoutLabel(minutes),
+                        enabled && selectedMinutes == minutes
+                    )
+                }
             }
         }
+        Text(
+            text = stringResource(R.string.screensaver_after_caption),
+            color = KBTextLo,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier
+                .padding(top = 4.dp)
+                .alpha(dim)
+        )
     }
-    Text(
-        text = stringResource(R.string.screensaver_after_caption),
-        color = KBTextLo,
-        style = MaterialTheme.typography.labelSmall,
-        modifier = Modifier
-            .padding(top = 4.dp)
-            .alpha(dim)
-    )
 }

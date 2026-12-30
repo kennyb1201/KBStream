@@ -39,12 +39,12 @@ class BatchJContrastTest {
             val argb = entry.color.toArgb()
             val text = liftForContrast(argb, KB_ACCENT_TEXT_MIN_CONTRAST)
             assertTrue(
-                "${entry.name} text variant below 4.5:1",
+                "${entry.nameRes} text variant below 4.5:1",
                 minContrastAgainstSurfaces(text) >= KB_ACCENT_TEXT_MIN_CONTRAST - 0.02
             )
             val focus = liftForContrast(argb, KB_FOCUS_BORDER_MIN_CONTRAST)
             assertTrue(
-                "${entry.name} focus variant below 3:1",
+                "${entry.nameRes} focus variant below 3:1",
                 minContrastAgainstSurfaces(focus) >= KB_FOCUS_BORDER_MIN_CONTRAST - 0.02
             )
         }

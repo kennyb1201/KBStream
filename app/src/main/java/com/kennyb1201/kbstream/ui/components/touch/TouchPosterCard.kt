@@ -27,7 +27,6 @@ import com.kennyb1201.kbstream.ui.components.KBCustomAction
 import com.kennyb1201.kbstream.ui.components.bidiSafeText
 import com.kennyb1201.kbstream.ui.components.WatchedCheckBadge
 import com.kennyb1201.kbstream.ui.components.WatchedEyeBadge
-import com.kennyb1201.kbstream.ui.components.posterBorderModifier
 import com.kennyb1201.kbstream.ui.components.posterEdgeShape
 import com.kennyb1201.kbstream.ui.components.posterTileRevision
 import com.kennyb1201.kbstream.ui.theme.KBSurface
@@ -94,10 +93,11 @@ fun PosterCard(
         semanticsActions = semanticsActions
     ) {
         Box(
+            // The KBCard wrapper paints the one Poster Border for this tile
+            // (Batch E5); drawing it here too made two borders when On.
             modifier = Modifier
                 .fillMaxSize()
                 .background(KBSurface)
-                .then(posterBorderModifier())
         ) {
             if (!posterUrl.isNullOrBlank() && !hasError) {
                 AsyncImage(

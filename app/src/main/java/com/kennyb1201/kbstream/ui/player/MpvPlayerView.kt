@@ -532,6 +532,9 @@ class MpvPlayerView @JvmOverloads constructor(
      */
     private var nightMode = false
 
+    /** C5: Night Mode strength, kept in step with the shared live tuning. */
+    private var nightStrength = NightStrength.DEFAULT
+
     /**
      * The resolved `audio-channels` value for [downmixTarget], kept so the
      * open-time option ([applyOptions]) and any later change write the same
@@ -958,10 +961,24 @@ class MpvPlayerView @JvmOverloads constructor(
      */
     fun setNightMode(enabled: Boolean) {
         nightMode = enabled
+        PlayerAudioTuning.nightMode = enabled
         updateAudioTuningNeutral()
         refreshAudioSpdif()
         if (initialized) applyAudioFilters()
     }
+
+    /**
+     * C4/C5: live strength change re-issues BOTH the `af` filter string and the
+     * `audio-spdif` decode state it depends on (the same pair as the toggle).
+     */
+    fun setNightStrength(strength: NightStrength) {
+        nightStrength = strength
+        PlayerAudioTuning.nightStrength = strength
+        refreshAudioSpdif()
+        if (initialized) applyAudioFilters()
+    }
+
+    internal fun nightStrengthForInfo(): NightStrength = nightStrength
 
     /**
      * The sleep timer's fade, as a multiplier over the boost: 1 is "no fade",
@@ -1677,8 +1694,11 @@ class MpvPlayerView @JvmOverloads constructor(
      * Batch I2: dims text/ASS subtitles under the same HDR overlay setting,
      * off by default. mpv's sub-opacity is a percentage; 100 is unchanged.
      */
-    fun setSubtitleHdrDim(dimmed: Boolean) {
-        val opacity = (PlayerHdrDim.subtitleAlpha(dimmed) * 100f).toInt().coerceIn(0, 100)
+    fun setSubtitleHdrDim(
+        dimmed: Boolean,
+        level: PlayerHdrDim.Level = PlayerHdrDim.Level.STANDARD
+    ) {
+        val opacity = (PlayerHdrDim.subtitleAlpha(dimmed, level) * 100f).toInt().coerceIn(0, 100)
         styleOption("sub-opacity", opacity.toString())
     }
 

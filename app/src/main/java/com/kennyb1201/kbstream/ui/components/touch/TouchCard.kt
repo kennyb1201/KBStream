@@ -22,10 +22,10 @@ import com.kennyb1201.kbstream.ui.components.KBCustomAction
 import com.kennyb1201.kbstream.ui.components.KB_PRESS_SPRING
 import com.kennyb1201.kbstream.ui.components.PosterMenuText
 import com.kennyb1201.kbstream.ui.components.kbCardSemantics
+import com.kennyb1201.kbstream.ui.components.posterBorderModifier
 import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
 import com.kennyb1201.kbstream.ui.theme.CardShape
 import com.kennyb1201.kbstream.ui.theme.KBFocusCard
-import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 
@@ -95,7 +95,11 @@ fun KBCard(
                 scaleY = pressScale
             }
             .clip(shape)
-            .border(1.dp, KBHairline, shape)
+            // Batch E5: the phone hairline is the saved Poster Border, not a
+            // second unconditional border. Off paints nothing; On paints one
+            // border at the chosen strength (poster cards no longer draw their
+            // own inside it, so there is never a double border).
+            .then(posterBorderModifier(shape))
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = indication,

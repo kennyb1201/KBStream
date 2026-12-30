@@ -81,8 +81,29 @@ internal object SettingsKidsLock {
     fun isLockedProfile(profile: ProfileManager.Profile?): Boolean =
         profile != null && !profile.guest && KidsGate.isKids(profile)
 
+    /**
+     * Batch G4: appearance rows on a kids profile re-theme only that kid's own
+     * profile, so they stay reachable without the parent PIN. The screensaver
+     * row keeps its own Settings B1 gate.
+     */
+    private val OWN_PROFILE_APPEARANCE_KEYS: Set<String> = setOf(
+        "interface.accent-color",
+        "interface.accent-custom",
+        "interface.dynamic-color",
+        "interface.amoled",
+        "interface.pure-black",
+        "interface.24h-clock",
+        "interface.poster-size",
+        "interface.poster-border",
+        "interface.poster-edges",
+        "interface.landscape-home",
+        "interface.landscape-everywhere"
+    )
+
     fun requiresPin(profile: ProfileManager.Profile?, key: String?): Boolean =
-        isLockedProfile(profile) && key != "integrations.profiles"
+        isLockedProfile(profile) &&
+            key != "integrations.profiles" &&
+            key !in OWN_PROFILE_APPEARANCE_KEYS
 
     fun lockAffordance(profile: ProfileManager.Profile?): Boolean = isLockedProfile(profile)
 }

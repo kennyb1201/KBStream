@@ -415,6 +415,8 @@ object Diagnostics {
         // session whose player never had a decoder problem (see
         // PlaybackEngineTrace), so a clean report stays short.
         PlaybackEngineTrace.summary()?.let { report.appendLine(it) }
+        // Appearance C2: Night Mode proof (state, strength, actual path).
+        NightModeTrace.line()?.let { report.appendLine(it) }
         // Batch F5: counts-only playback decisions (routing reason, aspect mode,
         // DV suppression by track kind) — never titles or URLs.
         com.kennyb1201.kbstream.data.player.PlaybackDecisionDiagnostics.summary()

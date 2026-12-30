@@ -110,7 +110,7 @@ class PlayerLiveSeekRowContractTest {
 
         assertTrue(
             "show() fades the row in for a scrubbable session...",
-            show.contains("if (seekAvailable) KbViewMotion.fadeIn(seekRow, targetAlpha = alpha)")
+            show.contains("if (seekAvailable) KbViewMotion.fadeIn(seekRow)")
         )
         assertTrue(
             "...and leaves it GONE for live - an unconditional fade-in is what " +

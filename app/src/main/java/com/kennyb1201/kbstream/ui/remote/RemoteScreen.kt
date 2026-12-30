@@ -60,6 +60,7 @@ import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.touch.KBButton
 import com.kennyb1201.kbstream.ui.components.touch.KBTextField
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
@@ -124,7 +125,7 @@ internal fun RemoteScreen(
 
         Text(
             text = statusLine(state),
-            color = if (state.phase == RemotePhase.CONNECTED) KBAccent else KBTextLo,
+            color = if (state.phase == RemotePhase.CONNECTED) KBAccentText else KBTextLo,
             style = MaterialTheme.typography.bodySmall
         )
         state.message?.takeIf { it.isNotBlank() }?.let { line ->
@@ -277,7 +278,7 @@ private fun PinPanel(
         if (rejected) {
             Text(
                 text = stringResource(R.string.remote_pin_rejected),
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.bodySmall
             )
         }
@@ -445,7 +446,7 @@ private fun RemoteKey(
             )
             .border(
                 1.dp,
-                if (accent) KBAccent else KBTextLo.copy(alpha = 0.28f),
+                if (accent) KBAccentText else KBTextLo.copy(alpha = 0.28f),
                 KBShapeCard
             )
             .clickable(onClick = onClick),
@@ -455,19 +456,19 @@ private fun RemoteKey(
             Icon(
                 imageVector = icon,
                 contentDescription = description,
-                tint = if (accent) KBAccent else KBTextHi
+                tint = if (accent) KBAccentText else KBTextHi
             )
             if (label.isNotEmpty()) {
                 Text(
                     text = label,
-                    color = if (accent) KBAccent else KBTextHi,
+                    color = if (accent) KBAccentText else KBTextHi,
                     style = MaterialTheme.typography.labelSmall
                 )
             }
         } else {
             Text(
                 text = label,
-                color = if (accent) KBAccent else KBTextHi,
+                color = if (accent) KBAccentText else KBTextHi,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center

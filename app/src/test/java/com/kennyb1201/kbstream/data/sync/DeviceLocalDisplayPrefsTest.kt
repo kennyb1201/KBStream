@@ -23,25 +23,13 @@ import org.robolectric.annotation.Config
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 
 /**
- * Landscape cards, landscape posters and poster size are DEVICE-LOCAL
- * (decision, 2026-10-20).
+ * Batch G1: landscape cards, landscape posters and poster size join the
+ * synced per-profile appearance set like Edge.
  *
- * They are screen geometry, not identity: the useful tile size and card shape
- * depend on the screen (a 65" TV and a 6.7" phone want different answers), so
- * they stop riding the display-prefs blob while everything else in it keeps
- * syncing.
- *
- * Both halves of the change are pinned here:
- *  - nothing leaves the device — the three keys are out of
- *    [PrefsPayloadBuilder.SYNCED_PREF_KEYS], the manifest assertion lives in
- *    [SyncScopeTest], and a built blob carries none of them;
- *  - nothing arrives — the applier already drops any key outside that set, so
- *    a blob from an older build carrying them changes nothing here. That is
- *    also why no migration code exists: the filter IS the migration.
- *
- * The setters keep writing locally and keep ticking the local revision (a
- * Settings row still reshapes the tiles it changed); what they must no longer
- * do is enqueue a display blob.
+ * The three geometry keys leave the device with the display blob and arrive
+ * on siblings for the same profile; the phone Detail episode layout stays the
+ * one device-local geometry key. The setters write locally and enqueue the
+ * display blob, which also ticks the local revision.
  *
  * Runs under a no-op [Application] for the reason the other prefs tests do: the
  * real one starts background work on Dispatchers.IO from onCreate.
@@ -64,22 +52,20 @@ class DeviceLocalDisplayPrefsTest {
     }
 
     @Test
-    fun `a built blob carries none of the three keys`() {
+    fun `a built blob carries all three geometry keys`() {
         // This device's answers, as a viewer who set them would leave them.
         store.edit()
             .putLong("poster_size", 2L)
             .putBoolean("home_landscape_cards", true)
             .putBoolean("landscape_posters", true)
-            // ...and one pref that must still publish, so "absent" is a filter
-            // and not a blob that stopped carrying anything.
             .putBoolean("poster_caption_year", false)
             .commit()
 
         val blob = PrefsPayloadBuilder.buildDisplayPrefs(context)
 
-        DEVICE_LOCAL_KEYS.forEach { key ->
-            assertNull("$key must not leave the device", blob[key])
-        }
+        assertEquals(2L, blob["poster_size"]?.toString()?.toLong())
+        assertEquals("true", blob["home_landscape_cards"]?.toString())
+        assertEquals("true", blob["landscape_posters"]?.toString())
         assertNotNull(
             "the rest of the display prefs still sync",
             blob["poster_caption_year"]
@@ -87,14 +73,12 @@ class DeviceLocalDisplayPrefsTest {
     }
 
     @Test
-    fun `an incoming blob carrying the three keys applies nothing for them`() {
+    fun `an incoming blob carrying the three keys applies them`() {
         // Defaults on this device: medium posters, both landscape switches off.
         assertEquals(1L, AppPreferences.getPosterSize(context))
         assertFalse(AppPreferences.getHomeLandscapeCards(context))
         assertFalse(AppPreferences.getLandscapePosters(context))
 
-        // The row an older build still publishes: the three keys, stamped, plus
-        // one synced pref that must land.
         val blob =
             buildJsonObject {
                 put("poster_size", 2L)
@@ -102,7 +86,7 @@ class DeviceLocalDisplayPrefsTest {
                 put("landscape_posters", true)
                 put("poster_caption_year", false)
                 putJsonObject(DisplayPrefsRules.TIMESTAMPS_FIELD) {
-                    DEVICE_LOCAL_KEYS.forEach { key -> put(key, 9_000L) }
+                    GEOMETRY_KEYS.forEach { key -> put(key, 9_000L) }
                     put("poster_caption_year", 9_000L)
                 }
             }
@@ -112,12 +96,12 @@ class DeviceLocalDisplayPrefsTest {
         }
 
         assertEquals(
-            "another device's poster size must not reshape this screen",
-            1L,
+            "a sibling's poster size reaches this screen",
+            2L,
             AppPreferences.getPosterSize(context)
         )
-        assertFalse(AppPreferences.getHomeLandscapeCards(context))
-        assertFalse(AppPreferences.getLandscapePosters(context))
+        assertTrue(AppPreferences.getHomeLandscapeCards(context))
+        assertTrue(AppPreferences.getLandscapePosters(context))
         assertFalse(
             "an unrelated synced key in the same blob still lands",
             AppPreferences.getPosterCaptionYear(context)
@@ -125,7 +109,7 @@ class DeviceLocalDisplayPrefsTest {
     }
 
     @Test
-    fun `the three setters write locally and publish no display blob`() {
+    fun `the three setters write locally and publish the display blob`() {
         AppPreferences.setPosterSize(context, 2L)
         AppPreferences.setHomeLandscapeCards(context, true)
         AppPreferences.setLandscapePosters(context, true)
@@ -136,9 +120,8 @@ class DeviceLocalDisplayPrefsTest {
         assertTrue("the Home rule reads the same two switches", AppPreferences.homeLandscapeActive(context))
         assertTrue(AppPreferences.landscapePostersActive(context))
 
-        // The push is what had to go, and it is not observable from a test: the
-        // enqueue is a no-op unless the device is signed in, and the outbox is a
-        // singleton. Pin the seam instead.
+        // The enqueue is a no-op unless the device is signed in, so pin the
+        // seam that publishes it instead.
         val source = readAppPreferences()
         listOf(
             "fun setPosterSize(" to "KEY_POSTER_SIZE",
@@ -148,13 +131,8 @@ class DeviceLocalDisplayPrefsTest {
             val body = functionBody(source, signature)
             assertTrue("$signature must still write $key locally: $body", body.contains(key))
             assertTrue(
-                "$signature still has to tick the local revision, or the tiles it " +
-                    "changed keep their first-composition size: $body",
-                body.contains("notifyDisplayPrefChanged()")
-            )
-            assertFalse(
-                "$signature must not push the display blob - these keys do not sync: $body",
-                body.contains("syncDisplayPrefsBlob") || body.contains("enqueuePrefs")
+                "$signature must publish the synced geometry: $body",
+                body.contains("syncDisplayPrefsBlob(context)")
             )
         }
     }
@@ -325,8 +303,8 @@ class DeviceLocalDisplayPrefsTest {
     private companion object {
         const val DISPLAY_STORE = "kbstream_player_prefs"
 
-        /** Screen geometry: the three keys that stopped syncing. */
-        val DEVICE_LOCAL_KEYS = listOf(
+        /** Screen geometry: the three keys Batch G1 put back in the sync. */
+        val GEOMETRY_KEYS = listOf(
             "poster_size",
             "home_landscape_cards",
             "landscape_posters"

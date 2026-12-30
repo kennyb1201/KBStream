@@ -65,7 +65,8 @@ object RowMediaType {
     data class Guarded(
         val kept: List<Stream>,
         val droppedMovie: Int,
-        val droppedEpisode: Int
+        val droppedEpisode: Int,
+        val titleDifferent: Int = 0
     ) {
         val dropped: Int get() = droppedMovie + droppedEpisode
     }
@@ -146,7 +147,9 @@ object RowMediaType {
         streams: List<Stream>,
         contentType: String?,
         streamId: String?,
-        runtimeMinutes: Int?
+        runtimeMinutes: Int?,
+        showTitle: String? = null,
+        showYear: Int? = null
     ): Guarded {
         val movieQuery = isMovieQuery(contentType, streamId)
         var droppedMovie = 0
@@ -159,7 +162,32 @@ object RowMediaType {
                 Kind.UNKNOWN -> kept += stream
             }
         }
-        return Guarded(kept = kept, droppedMovie = droppedMovie, droppedEpisode = droppedEpisode)
+        // A1/A2: title identity is counted at ingest but never dropped here;
+        // wrong-title rows stay visible for the picker and manual press.
+        val wrongTitleCount = titleDifferent(kept, showTitle, showYear).size
+        return Guarded(
+            kept = kept,
+            droppedMovie = droppedMovie,
+            droppedEpisode = droppedEpisode,
+            titleDifferent = wrongTitleCount
+        )
+    }
+
+    /**
+     * A1/A2/A3: rows whose parsed release title confidently names another
+     * show/movie. They are counted and left IN the kept list so the picker can
+     * show and label them (never dropped at ingest), while autoplay/ranker read
+     * the same title verdict beside the episode check.
+     */
+    fun titleDifferent(
+        streams: List<Stream>,
+        showTitle: String?,
+        showYear: Int? = null
+    ): List<Stream> {
+        if (showTitle.isNullOrBlank()) return emptyList()
+        return streams.filter { stream ->
+            EpisodeMatch.titleVerdict(stream, showTitle, showYear) == EpisodeMatch.Verdict.DIFFERENT
+        }
     }
 
     /**

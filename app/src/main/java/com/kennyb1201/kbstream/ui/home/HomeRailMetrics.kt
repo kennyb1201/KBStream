@@ -48,9 +48,26 @@ internal object HomeRailMetrics {
      * it from the laid-out constraints - the same dp box, but a second place for
      * the arithmetic to drift. The card now asks for this size outright.
      */
-    fun artSizePx(landscapeCards: Boolean, density: Float): RailArtPx {
-        val width = (widthDp(landscapeCards) * density).roundToInt().coerceAtLeast(1)
-        val height = (heightDp(landscapeCards) * density).roundToInt().coerceAtLeast(1)
+    fun artSizePx(
+        landscapeCards: Boolean,
+        density: Float,
+        posterWidthDp: Float = POSTER_WIDTH_DP,
+        posterHeightDp: Float = POSTER_HEIGHT_DP
+    ): RailArtPx {
+        // D1: rails take Poster Size. Defaults keep the old 124x180 / 210x118
+        // contract byte-identical for callers that still ask without a size.
+        val widthDp = if (landscapeCards) {
+            posterWidthDp * (LANDSCAPE_WIDTH_DP / POSTER_WIDTH_DP)
+        } else {
+            posterWidthDp
+        }
+        val heightDp = if (landscapeCards) {
+            posterWidthDp * (LANDSCAPE_HEIGHT_DP / POSTER_WIDTH_DP)
+        } else {
+            posterHeightDp
+        }
+        val width = (widthDp * density).roundToInt().coerceAtLeast(1)
+        val height = (heightDp * density).roundToInt().coerceAtLeast(1)
         return RailArtPx(width, height)
     }
 }

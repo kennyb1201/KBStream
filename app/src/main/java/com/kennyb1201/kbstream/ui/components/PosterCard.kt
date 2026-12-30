@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,12 +24,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
@@ -39,9 +38,10 @@ import coil3.request.crossfade
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.reporting.ComposeChurn
 import com.kennyb1201.kbstream.data.settings.AppPreferences
-import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
+import com.kennyb1201.kbstream.ui.theme.KBType
 import com.kennyb1201.kbstream.ui.theme.KBVoid
 
 @Composable
@@ -66,9 +66,12 @@ fun WatchedCheckBadge(
     // accent is profile-scoped state, and a captured copy froze the marker at
     // whatever colour was active when this file first loaded, so the watch
     // markers stopped matching after a profile switch or an accent change.
-    val accent = KBAccent
+    val accent = KBAccentText
     val watchedLabel = stringResource(R.string.badge_watched)
     val watchedGlyph = "✓"
+    // Batch I3: size the check glyph in dp relative to the disc, like the eye
+    // badge's Icon, so system font scale cannot push it outside its ring.
+    val glyphSize = with(LocalDensity.current) { (diameter * (15f / 26f)).toSp() }
     Box(
         modifier = modifier
             .size(diameter)
@@ -87,9 +90,10 @@ fun WatchedCheckBadge(
         Text(
             text = watchedGlyph,
             color = accent,
-            // 15sp at the 26dp default, scaled with the disc so a compact
-            // marker keeps the glyph inside its ring.
-            fontSize = (diameter.value * (15f / 26f)).sp
+            // 15sp at the 26dp default, scaled with the disc and immune to
+            // system fontScale so the glyph stays inside its ring at 1.75.
+            fontSize = glyphSize,
+            lineHeight = glyphSize
         )
     }
 }
@@ -132,7 +136,7 @@ fun WatchedEyeBadge(
     // Same live-accent read as [WatchedCheckBadge], for the same reason: the
     // eye and the check are one marker family and must track the profile's
     // theme together.
-    val accent = KBAccent
+    val accent = KBAccentText
     Box(
         modifier = modifier
             .size(diameter)
@@ -369,7 +373,7 @@ fun PosterCard(
                     Text(
                         text = contentDescription ?: stringResource(R.string.poster_no_image),
                         color = KBTextLo,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = KBType.bodySmall,
                         maxLines = 3
                     )
                 }

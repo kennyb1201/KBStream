@@ -92,6 +92,7 @@ import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.touch.KBTextField
 import com.kennyb1201.kbstream.ui.components.touch.TouchPosterCaptions
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -173,7 +174,7 @@ fun CatalogBuilderScreenMobile(
                 message?.let { banner ->
                     Text(
                         text = banner,
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier
                             .padding(horizontal = 16.dp, vertical = 6.dp)
@@ -264,7 +265,7 @@ private fun BuilderHeaderMobile(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -414,7 +415,7 @@ private fun CatalogRowMobile(
                 )
                 Text(
                     text = if (hidden) stringResource(R.string.addons_hidden) else stringResource(R.string.addons_on_home),
-                    color = if (hidden) KBTextLo else KBAccent,
+                    color = if (hidden) KBTextLo else KBAccentText,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
@@ -479,7 +480,7 @@ private fun PreviewPanelMobile(preview: CatalogBuilderViewModel.PreviewState) {
                     preview.items.size
                 )
             },
-            color = KBAccent,
+            color = KBAccentText,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold
         )
@@ -996,7 +997,7 @@ private fun CatalogEditorMobile(
 private fun BuilderSectionMobile(title: String, content: @Composable () -> Unit) {
     Text(
         text = title.uppercase(),
-        color = KBAccent,
+        color = KBAccentText,
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(top = 16.dp, bottom = 6.dp)
@@ -1207,7 +1208,7 @@ private fun CustomIdDialogMobile(
                         idLabels.joinToString(", ")
                     )
                 },
-                color = if (ids.isEmpty()) KBTextLo else KBAccent,
+                color = if (ids.isEmpty()) KBTextLo else KBAccentText,
                 style = MaterialTheme.typography.labelSmall
             )
             Row(
@@ -1257,7 +1258,7 @@ private fun CustomVoteCountDialogMobile(
                 text = value?.let {
                     stringResource(R.string.addons_titles_min_votes, it)
                 } ?: stringResource(R.string.addons_type_positive_votes),
-                color = if (value == null) KBTextLo else KBAccent,
+                color = if (value == null) KBTextLo else KBAccentText,
                 style = MaterialTheme.typography.labelSmall
             )
             Row(

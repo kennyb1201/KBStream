@@ -157,6 +157,12 @@ object AppPreferences {
     private const val KEY_AUDIO_DIALOGUE_BOOST = "audio_dialogue_boost"       // 0=off .. PlayerAudioTuning.DIALOGUE_MAX
     private const val KEY_AUDIO_VOLUME_BOOST_DB = "audio_volume_boost_db"     // 0-15 dB, with the limiter
     private const val KEY_AUDIO_NIGHT_MODE = "audio_night_mode"               // compress the mix's dynamic range
+    private const val KEY_AUDIO_NIGHT_STRENGTH = "audio_night_strength"       // gentle / standard / strong (normalized)
+    private const val KEY_VISUAL_NIGHT_ENABLED = "visual_night_enabled"       // separate visual dim/warm toggle, default off
+    private const val KEY_VISUAL_NIGHT_DIM = "visual_night_dim"               // 0..60 percent
+    private const val KEY_VISUAL_NIGHT_WARMTH = "visual_night_warmth"         // 0..100 percent
+    private const val KEY_VISUAL_NIGHT_SCHEDULE_START = "visual_night_schedule_start" // minutes of day
+    private const val KEY_VISUAL_NIGHT_SCHEDULE_END = "visual_night_schedule_end"     // minutes of day
     private const val KEY_AUDIO_OUTPUT = "audio_output_mode"                 // 0=auto, 1=passthrough, 2=decode (see PlayerAudioTuning)
     private const val KEY_DV_COMPAT_MODE = "dv_compat_mode"                  // 0=p7->8.1, 1=none, 3=strip all (2=legacy auto+hdr10+, 4=legacy combined 8.1)
     private const val KEY_STRIP_HDR10_PLUS = "strip_hdr10_plus"             // independent of the DV mode
@@ -328,6 +334,8 @@ object AppPreferences {
     private const val KEY_HIDE_WATCHED_ON_HOME = "home_rail_hide_watched"
     // The cellular data saver (see getCellularDataSaver). Device-local.
     private const val KEY_CELLULAR_DATA_SAVER = "cellular_data_saver"
+    // Dynamic color (see getDynamicColor). Device-local (Batch F4).
+    private const val KEY_DYNAMIC_COLOR = "dynamic_color"
     // The KB folder whose "Open in Grid" layout pin is on (see
     // getKbFolderGridPin). ONE folder at a time on purpose: the press means
     // "show me THIS folder as a grid", and a set of pinned folders would make
@@ -446,7 +454,8 @@ object AppPreferences {
         KEY_DV_PASSTHROUGH_FAILED_AT,
         KEY_DEFAULT_ASPECT_RATIO,
         KEY_MAX_AUTO_PLAY_QUALITY,
-        KEY_CELLULAR_DATA_SAVER
+        KEY_CELLULAR_DATA_SAVER,
+        KEY_DYNAMIC_COLOR
     )
 
     /**
@@ -1897,6 +1906,114 @@ object AppPreferences {
     }
 
     /**
+     * C5: Night Mode strength, per-profile synced with the toggle. Missing or
+     * corrupt values fall back to Standard, the original curve.
+     */
+    fun getAudioNightStrength(context: Context): String {
+        val raw = prefs(context).getString(KEY_AUDIO_NIGHT_STRENGTH, AUDIO_NIGHT_STRENGTH_STANDARD)
+            ?.trim()
+            ?.lowercase()
+        return if (raw != null && raw in AUDIO_NIGHT_STRENGTH_VALUES) {
+            raw
+        } else {
+            AUDIO_NIGHT_STRENGTH_STANDARD
+        }
+    }
+
+    fun setAudioNightStrength(context: Context, strength: String) {
+        val normalized = strength.trim().lowercase()
+            .takeIf { it in AUDIO_NIGHT_STRENGTH_VALUES }
+            ?: AUDIO_NIGHT_STRENGTH_STANDARD
+        prefs(context).edit().putString(KEY_AUDIO_NIGHT_STRENGTH, normalized).apply()
+        syncDisplayPrefsBlob(context)
+    }
+
+    fun observeAudioNightStrength(context: Context): Flow<String> = callbackFlow {
+        val store = prefs(context)
+        fun current(): String {
+            val raw = store.getString(KEY_AUDIO_NIGHT_STRENGTH, AUDIO_NIGHT_STRENGTH_STANDARD)
+                ?.trim()?.lowercase()
+            return if (raw != null && raw in AUDIO_NIGHT_STRENGTH_VALUES) {
+                raw
+            } else {
+                AUDIO_NIGHT_STRENGTH_STANDARD
+            }
+        }
+        trySend(current())
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key == KEY_AUDIO_NIGHT_STRENGTH) trySend(current())
+        }
+        store.registerOnSharedPreferenceChangeListener(listener)
+        awaitClose { store.unregisterOnSharedPreferenceChangeListener(listener) }
+    }.distinctUntilChanged()
+
+    /**
+     * C6: visual night is its own synced per-profile setting, default OFF. It
+     * never reads or writes the audio Night Mode key.
+     */
+    fun getVisualNightEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_VISUAL_NIGHT_ENABLED, false)
+
+    fun setVisualNightEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_VISUAL_NIGHT_ENABLED, enabled).apply()
+        syncDisplayPrefsBlob(context)
+    }
+
+    fun getVisualNightDim(context: Context): Int =
+        prefs(context).getInt(KEY_VISUAL_NIGHT_DIM, 30).coerceIn(0, 60)
+
+    fun setVisualNightDim(context: Context, percent: Int) {
+        prefs(context).edit().putInt(KEY_VISUAL_NIGHT_DIM, percent.coerceIn(0, 60)).apply()
+        syncDisplayPrefsBlob(context)
+    }
+
+    fun getVisualNightWarmth(context: Context): Int =
+        prefs(context).getInt(KEY_VISUAL_NIGHT_WARMTH, 35).coerceIn(0, 100)
+
+    fun setVisualNightWarmth(context: Context, percent: Int) {
+        prefs(context).edit().putInt(KEY_VISUAL_NIGHT_WARMTH, percent.coerceIn(0, 100)).apply()
+        syncDisplayPrefsBlob(context)
+    }
+
+    fun getVisualNightScheduleStart(context: Context): Int =
+        prefs(context).getInt(KEY_VISUAL_NIGHT_SCHEDULE_START, 0).coerceIn(0, 1439)
+
+    fun setVisualNightScheduleStart(context: Context, minutes: Int) {
+        prefs(context).edit().putInt(KEY_VISUAL_NIGHT_SCHEDULE_START, minutes.coerceIn(0, 1439)).apply()
+        syncDisplayPrefsBlob(context)
+    }
+
+    fun getVisualNightScheduleEnd(context: Context): Int =
+        prefs(context).getInt(KEY_VISUAL_NIGHT_SCHEDULE_END, 0).coerceIn(0, 1439)
+
+    fun setVisualNightScheduleEnd(context: Context, minutes: Int) {
+        prefs(context).edit().putInt(KEY_VISUAL_NIGHT_SCHEDULE_END, minutes.coerceIn(0, 1439)).apply()
+        syncDisplayPrefsBlob(context)
+    }
+
+    fun observeVisualNight(context: Context): Flow<Boolean> = callbackFlow {
+        val store = prefs(context)
+        fun current(): Boolean = store.getBoolean(KEY_VISUAL_NIGHT_ENABLED, false)
+        trySend(current())
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key == KEY_VISUAL_NIGHT_ENABLED) trySend(current())
+        }
+        store.registerOnSharedPreferenceChangeListener(listener)
+        awaitClose { store.unregisterOnSharedPreferenceChangeListener(listener) }
+    }.distinctUntilChanged()
+
+    companion object {
+        const val AUDIO_NIGHT_STRENGTH_GENTLE = "gentle"
+        const val AUDIO_NIGHT_STRENGTH_STANDARD = "standard"
+        const val AUDIO_NIGHT_STRENGTH_STRONG = "strong"
+        private val AUDIO_NIGHT_STRENGTH_VALUES = setOf(
+            AUDIO_NIGHT_STRENGTH_GENTLE,
+            AUDIO_NIGHT_STRENGTH_STANDARD,
+            AUDIO_NIGHT_STRENGTH_STRONG
+        )
+    }
+
+    /**
      * Watches the synced Night Mode value so a change pulled from another
      * device is applied to a live player session instead of waiting for the
      * next title. The same callbackFlow shape as the screensaver settings.
@@ -2189,6 +2306,19 @@ object AppPreferences {
 
     fun setHdrChromeDim(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_HDR_CHROME_DIM, enabled).apply()
+        syncDisplayPrefsBlob(context)
+    }
+
+    // Appearance B4: Light / Standard / Deep. Stored as the level name so an
+    // older or newer build can fall back to Standard for an unknown value; the
+    // pure rule in PlayerHdrDim owns the clamp to the legibility floor.
+    private const val KEY_HDR_DIM_LEVEL = "hdr_chrome_dim_level"
+
+    fun getHdrChromeDimLevel(context: Context): String =
+        prefs(context).getString(KEY_HDR_DIM_LEVEL, "standard") ?: "standard"
+
+    fun setHdrChromeDimLevel(context: Context, level: String) {
+        prefs(context).edit().putString(KEY_HDR_DIM_LEVEL, level).apply()
         syncDisplayPrefsBlob(context)
     }
 
@@ -2775,8 +2905,8 @@ object AppPreferences {
         prefs(context).getBoolean(KEY_USE_24H_CLOCK, false)
 
     fun setUse24HourClock(context: Context, enabled: Boolean) {
-        syncDisplayPrefsBlob(context)
         prefs(context).edit().putBoolean(KEY_USE_24H_CLOCK, enabled).apply()
+        syncDisplayPrefsBlob(context)
     }
 
     // ── AMOLED black theme ─────────────────────────────────────
@@ -2786,6 +2916,46 @@ object AppPreferences {
     // mirror there is what lets this file live in the data layer with no UI
     // import at all.
     private const val KEY_AMOLED_BLACK = "amoled_black"
+
+    /**
+     * Batch G3: a new profile starts with the creating profile's appearance -
+     * accent, AMOLED, Pure Black, poster edge/border/size and both landscape
+     * switches. Writes the explicit target file so it is safe inside a profile
+     * editor transaction, before the new profile is activated.
+     */
+    internal fun copyAppearanceThemeForNewProfile(
+        context: Context,
+        sourceProfileId: String?,
+        targetProfileId: String
+    ) {
+        if (sourceProfileId.isNullOrBlank() || sourceProfileId == targetProfileId) return
+        val source = prefs(context, sourceProfileId)
+        val target = prefs(context, targetProfileId)
+        val editor = target.edit()
+        APPEARANCE_THEME_KEYS.forEach { key ->
+            val value = source.all[key] ?: return@forEach
+            when (value) {
+                is Boolean -> editor.putBoolean(key, value)
+                is Int -> editor.putInt(key, value)
+                is Long -> editor.putLong(key, value)
+                is Float -> editor.putFloat(key, value)
+                is String -> editor.putString(key, value)
+            }
+        }
+        editor.apply()
+    }
+
+    private val APPEARANCE_THEME_KEYS = listOf(
+        "accent_index",
+        "custom_accent_color",
+        "amoled_black",
+        "pure_black_surface",
+        "poster_edge",
+        "poster_border_strength",
+        "poster_size",
+        "home_landscape_cards",
+        "landscape_posters"
+    )
 
     fun getAmoledBlack(context: Context): Boolean =
         prefs(context).getBoolean(KEY_AMOLED_BLACK, false)
@@ -2807,19 +2977,16 @@ object AppPreferences {
     }
 
     // ── Dynamic color (Material You on the phone) ──────────────────────
-    // Device-local and default OFF (spec 2026-11-16, A1). It is a fact about
-    // THIS phone's wallpaper - a television has none - so it never travels, and
-    // it is not in the display blob: a synced value would tell a TV to tint
-    // itself from art that does not exist. Like the AMOLED toggles, the pref is
-    // the source of truth and `ui.theme.refreshThemeMirrors` mirrors it into the
-    // live theme state.
-    private const val KEY_DYNAMIC_COLOR = "dynamic_color"
-
+    // Batch F4: per-DEVICE, default OFF. It is a fact about THIS phone's
+    // wallpaper - a television has none and profiles on one handset share the
+    // handset - so switching profile never flips it and it never syncs. The
+    // legacy per-profile value seeds the device store once, then the device
+    // answer is authoritative.
     fun getDynamicColor(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_DYNAMIC_COLOR, false)
+        deviceBoolean(context, KEY_DYNAMIC_COLOR, false)
 
     fun setDynamicColor(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(KEY_DYNAMIC_COLOR, enabled).apply()
+        writeDevicePref(context, KEY_DYNAMIC_COLOR, enabled)
     }
 
     // ── Accent colour (the app-wide theme accent) ──────────────────────
@@ -2941,7 +3108,9 @@ object AppPreferences {
 
     fun setPosterSize(context: Context, size: Long) {
         prefs(context).edit().putLong(KEY_POSTER_SIZE, size).apply()
-        notifyDisplayPrefChanged()
+        // Batch G1: screen geometry follows the profile like Edge, so a size
+        // set on one device reaches siblings and phones.
+        syncDisplayPrefsBlob(context)
     }
 
     // ── TV Home layout (per-profile, synced TV to TV) ──────────────────────
@@ -2959,8 +3128,10 @@ object AppPreferences {
     // settings) and syncs like every other display pref, PER PROFILE - but still
     // only TV to TV, never to a phone: see
     // [com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder.TV_SCOPED_SYNC_KEYS].
-    // The screen GEOMETRY family (`poster_size`, `home_landscape_cards`,
-    // `landscape_posters`) is still device-local and never travels.
+    // Batch G1: the screen GEOMETRY family (`poster_size`,
+    // `home_landscape_cards`, `landscape_posters`) now syncs per profile like
+    // Edge - a size or card shape set on one device reaches the same profile's
+    // other devices.
     fun getHomeLayout(context: Context): String {
         val stored = layoutValue(context, KEY_HOME_LAYOUT) as? String
         return stored?.takeIf { it.isNotBlank() } ?: "modern"
@@ -3854,7 +4025,8 @@ object AppPreferences {
 
     fun setHomeLandscapeCards(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_LANDSCAPE_CARDS, enabled).apply()
-        notifyDisplayPrefChanged()
+        // Batch G1: Home landscape joins the synced per-profile appearance set.
+        syncDisplayPrefsBlob(context)
     }
 
     // ── Global landscape posters (every poster surface, not just Home) ─
@@ -3868,7 +4040,8 @@ object AppPreferences {
 
     fun setLandscapePosters(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_LANDSCAPE_POSTERS, enabled).apply()
-        notifyDisplayPrefChanged()
+        // Batch G1: Landscape Posters joins the synced per-profile appearance set.
+        syncDisplayPrefsBlob(context)
     }
 
     /**
@@ -4255,10 +4428,9 @@ object AppPreferences {
      * [com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier.notifyLocalPrefChange]).
      *
      * Local only by design: it is what the DEVICE-LOCAL display prefs reach
-     * their readers through. `poster_size`, `home_landscape_cards` and
-     * `landscape_posters` are screen geometry, so their setters stop here -
-     * publishing them would put one screen's answer on another (see
-     * [com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder.SYNCED_PREF_KEYS]).
+     * their readers through. Batch G1 moved `poster_size`,
+     * `home_landscape_cards` and `landscape_posters` into the synced
+     * per-profile set, so their setters use [syncDisplayPrefsBlob] instead.
      */
     private fun notifyDisplayPrefChanged() {
         com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier.notifyLocalPrefChange()

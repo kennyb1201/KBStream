@@ -190,7 +190,9 @@ import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
 import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
 import com.kennyb1201.kbstream.ui.library.LibraryFilterChip
 import com.kennyb1201.kbstream.ui.components.KBTextField
+import com.kennyb1201.kbstream.ui.player.NightStrength
 import com.kennyb1201.kbstream.ui.player.PlayerAudioTuning
+import com.kennyb1201.kbstream.ui.player.PlayerHdrDim
 import com.kennyb1201.kbstream.ui.screensaver.rememberScreensaver
 import com.kennyb1201.kbstream.ui.player.PlayerTrackBridge
 import com.kennyb1201.kbstream.ui.player.SubtitleModeRules
@@ -203,6 +205,7 @@ import com.kennyb1201.kbstream.ui.theme.DEFAULT_ACCENT_INDEX
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBAccentFocus
 import com.kennyb1201.kbstream.ui.theme.KBAccentPalette
+import com.kennyb1201.kbstream.ui.theme.KBIconSize
 import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KB_ACCENT_TEXT_MIN_CONTRAST
 import com.kennyb1201.kbstream.ui.theme.minContrastAgainstSurfaces
@@ -217,6 +220,8 @@ import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBPlateSurface
 import com.kennyb1201.kbstream.ui.theme.KBShapeDialog
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
+import com.kennyb1201.kbstream.ui.theme.KBSelectedFill
+import com.kennyb1201.kbstream.ui.theme.kbDynamicColorState
 import com.kennyb1201.kbstream.ui.theme.KBShapeRow
 import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
 import com.kennyb1201.kbstream.ui.theme.KBSurface
@@ -809,6 +814,25 @@ fun SettingsScreen(
     var audioNightMode by remember(syncedRevision) {
         LazySeed { AppPreferences.getAudioNightMode(context) }
     }
+    var audioNightStrength by remember(syncedRevision) {
+        LazySeed { AppPreferences.getAudioNightStrength(context) }
+    }
+    // C6: visual night is independent of audio Night Mode and defaults OFF.
+    var visualNightEnabled by remember(syncedRevision) {
+        LazySeed { AppPreferences.getVisualNightEnabled(context) }
+    }
+    var visualNightDim by remember(syncedRevision) {
+        LazySeed { AppPreferences.getVisualNightDim(context) }
+    }
+    var visualNightWarmth by remember(syncedRevision) {
+        LazySeed { AppPreferences.getVisualNightWarmth(context) }
+    }
+    var visualNightScheduleStart by remember(syncedRevision) {
+        LazySeed { AppPreferences.getVisualNightScheduleStart(context) }
+    }
+    var visualNightScheduleEnd by remember(syncedRevision) {
+        LazySeed { AppPreferences.getVisualNightScheduleEnd(context) }
+    }
     // Decode vs passthrough: per-profile on device until Batch F's device
     // store (excluded from sync, Batch C3), like the audio decoder above.
     var audioOutput by remember(profileRowKey) {
@@ -993,6 +1017,11 @@ fun SettingsScreen(
     // Synced like the rest of player chrome, so a pull can change it under us.
     var hdrChromeDim by remember(syncedRevision) {
         LazySeed { AppPreferences.getHdrChromeDim(context) }
+    }
+    var hdrChromeDimLevel by remember(syncedRevision) {
+        LazySeed {
+            PlayerHdrDim.Level.fromStored(AppPreferences.getHdrChromeDimLevel(context)).stored
+        }
     }
     var aspectRatio by remember(profileRowKey) {
         LazySeed { AppPreferences.getDefaultAspectRatio(context) }
@@ -2160,9 +2189,9 @@ fun SettingsScreen(
                                         )
                                     },
                                     color = when {
-                                        verifying || verifyState?.first != null -> KBAccent
+                                        verifying || verifyState?.first != null -> KBAccentText
                                         verifyState?.second != null -> KBTextLo
-                                        else -> KBAccent
+                                        else -> KBAccentText
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier
@@ -3085,7 +3114,7 @@ fun SettingsScreen(
                                                 "the stream picker."
                                         )
                                     },
-                                    color = if (torboxVerify?.second != null) KBTextLo else KBAccent,
+                                    color = if (torboxVerify?.second != null) KBTextLo else KBAccentText,
                                     style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -3596,7 +3625,7 @@ fun SettingsScreen(
                         // else (a count, an "Importing…") stays a caption.
                         color = when {
                             message.contains("failed", ignoreCase = true) -> KBDanger
-                            message.startsWith("Backup") -> KBAccent
+                            message.startsWith("Backup") -> KBAccentText
                             else -> KBTextLo
                         },
                         style = MaterialTheme.typography.labelSmall,
@@ -4002,7 +4031,7 @@ fun SettingsScreen(
                             else ->
                                 stringResource(R.string.settings_nothing_picked_yet_the_first_title_opens)
                         },
-                        color = if (externalAsk) KBTextLo else KBAccent,
+                        color = if (externalAsk) KBTextLo else KBAccentText,
                         style = MaterialTheme.typography.labelSmall
                     )
                     Spacer(modifier = Modifier.height(8.dp))
@@ -4162,6 +4191,25 @@ fun SettingsScreen(
                         AppPreferences.setHdrChromeDim(context, it)
                     }
                 )
+
+                if (hdrChromeDim) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    // B4 levels, localized by Batch H4.
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            PlayerHdrDim.Level.LIGHT to R.string.settings_hdr_dim_level_light,
+                            PlayerHdrDim.Level.STANDARD to R.string.settings_hdr_dim_level_standard,
+                            PlayerHdrDim.Level.DEEP to R.string.settings_hdr_dim_level_deep
+                        ).forEach { (level, labelRes) ->
+                            SettingsPillCard(onClick = {
+                                hdrChromeDimLevel = level.stored
+                                AppPreferences.setHdrChromeDimLevel(context, level.stored)
+                            }) {
+                                PillChip(stringResource(labelRes), hdrChromeDimLevel == level.stored)
+                            }
+                        }
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(12.dp))
 
@@ -4819,7 +4867,7 @@ fun SettingsScreen(
                         badgeStatusLine?.let {
                             Text(
                                 text = it,
-                                color = if (it.startsWith(stringResource(R.string.settings_badge_pack_imported))) KBAccent else KBTextLo,
+                                color = if (it.startsWith(stringResource(R.string.settings_badge_pack_imported))) KBAccentText else KBTextLo,
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier
                                     .padding(top = 5.dp)
@@ -4951,6 +4999,20 @@ fun SettingsScreen(
                     item(key = "interface-theme") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SettingsSectionHeader(stringResource(R.string.settings_section_theme))
+                val themeKidsProfile = com.kennyb1201.kbstream.data.sync.ProfileManager
+                    .activeProfile.collectAsStateWithLifecycle().value?.kidsMaxAge != null
+                Text(
+                    text = stringResource(R.string.settings_dark_only_note),
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.labelSmall
+                )
+                if (themeKidsProfile) {
+                    Text(
+                        text = stringResource(R.string.settings_kids_appearance_own_profile),
+                        color = KBTextLo,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
 
                 AccentColorPicker()
 
@@ -4960,9 +5022,11 @@ fun SettingsScreen(
                     label = stringResource(R.string.settings_amoled_black),
                     description = stringResource(R.string.settings_use_true_black_backgrounds_on_oled_screens),
                     checked = amoledBlack,
+                    searchKey = "interface.amoled",
                     onToggle = {
                         amoledBlack = it
                         AppPreferences.setAmoledBlack(context, it)
+                        refreshThemeMirrors(context)
                     }
                 )
 
@@ -4973,9 +5037,11 @@ fun SettingsScreen(
                     description = stringResource(R.string.settings_also_paint_cards_and_panels_true_black),
                     checked = pureBlackSurface && amoledBlack,
                     checkedOverride = if (amoledBlack) null else false,
+                    searchKey = "interface.pure-black",
                     onToggle = {
                         pureBlackSurface = it
                         AppPreferences.setPureBlackSurface(context, it)
+                        refreshThemeMirrors(context)
                     },
                     enabled = amoledBlack
                 )
@@ -4988,6 +5054,7 @@ fun SettingsScreen(
                     label = stringResource(R.string.settings_24_hour_clock),
                     description = stringResource(R.string.settings_show_every_clock_in_24_hour_format),
                     checked = use24hClock,
+                    searchKey = "interface.24h-clock",
                     onToggle = {
                         use24hClock = it
                         AppPreferences.setUse24HourClock(context, it)
@@ -5277,21 +5344,45 @@ fun SettingsScreen(
                     }
                 )
 
+                Spacer(modifier = Modifier.height(8.dp))
+                // F6/I6: paints the candidate captions, size, border, edge and
+                // landscape shape before any choice commits.
+                PosterCaptionPreview(
+                    title = captionTitle,
+                    year = captionYear,
+                    rating = captionRating,
+                    posterSize = posterSizeIdx,
+                    posterBorder = posterBorderIdx,
+                    posterEdge = posterEdgeIdx,
+                    landscape = landscapeCards || landscapePosters
+                )
+
                 Spacer(modifier = Modifier.height(10.dp))
 
+                val posterSizeEntry = SettingsSearchIndex.entryFor("interface.poster-size")
+                val posterSizeFlashing = isFlashingSetting(posterSizeEntry)
                 Text(
                     text = stringResource(R.string.settings_poster_size),
                     color = KBTextHi,
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(bottom = 4.dp)
+                    modifier = Modifier
+                        .searchAnchor(posterSizeEntry)
+                        .background(
+                            if (posterSizeFlashing) KBAccent.copy(alpha = 0.25f) else Color.Transparent
+                        )
+                        .padding(bottom = 4.dp)
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Small", "Medium", "Large").forEachIndexed { index, label ->
+                    listOf(
+                        R.string.settings_poster_size_small,
+                        R.string.settings_poster_size_medium,
+                        R.string.settings_poster_size_large
+                    ).forEachIndexed { index, labelRes ->
                         SettingsPillCard(onClick = {
                             posterSizeIdx = index
                             AppPreferences.setPosterSize(context, index.toLong())
                         }) {
-                            PillChip(label, posterSizeIdx == index)
+                            PillChip(stringResource(labelRes), posterSizeIdx == index)
                         }
                     }
                 }
@@ -5318,7 +5409,7 @@ fun SettingsScreen(
                     color = KBTextHi,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier
-                        .searchAnchor(SettingsSearchIndex.entryForLabel("Home layout"))
+                        .searchAnchor(SettingsSearchIndex.entryFor("interface.home-layout"))
                         .padding(bottom = 4.dp)
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -5347,7 +5438,7 @@ fun SettingsScreen(
                     color = KBTextHi,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier
-                        .searchAnchor(SettingsSearchIndex.entryForLabel("Card expand delay"))
+                        .searchAnchor(SettingsSearchIndex.entryFor("interface.card-expand-delay"))
                         .padding(bottom = 4.dp)
                 )
                 Text(
@@ -5381,11 +5472,18 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
+                val borderEntry = SettingsSearchIndex.entryFor("interface.poster-border")
+                val borderFlashing = isFlashingSetting(borderEntry)
                 Text(
                     text = stringResource(R.string.settings_poster_border),
                     color = KBTextHi,
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(bottom = 4.dp)
+                    modifier = Modifier
+                        .searchAnchor(borderEntry)
+                        .background(
+                            if (borderFlashing) KBAccent.copy(alpha = 0.25f) else Color.Transparent
+                        )
+                        .padding(bottom = 4.dp)
                 )
                 Text(
                     text = stringResource(R.string.settings_a_faint_edge_around_every_poster_so),
@@ -5401,18 +5499,25 @@ fun SettingsScreen(
                             posterBorderIdx = index
                             AppPreferences.setPosterBorderStrength(context, index)
                         }) {
-                            PillChip(option.label, posterBorderIdx == index)
+                            PillChip(stringResource(option.labelRes), posterBorderIdx == index)
                         }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
+                val edgesEntry = SettingsSearchIndex.entryFor("interface.poster-edges")
+                val edgesFlashing = isFlashingSetting(edgesEntry)
                 Text(
                     text = stringResource(R.string.settings_poster_edges),
                     color = KBTextHi,
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(bottom = 4.dp)
+                    modifier = Modifier
+                        .searchAnchor(edgesEntry)
+                        .background(
+                            if (edgesFlashing) KBAccent.copy(alpha = 0.25f) else Color.Transparent
+                        )
+                        .padding(bottom = 4.dp)
                 )
                 Text(
                     text = stringResource(R.string.settings_the_corner_shape_of_every_poster_tile),
@@ -5428,7 +5533,7 @@ fun SettingsScreen(
                             posterEdgeIdx = index
                             AppPreferences.setPosterEdge(context, index)
                         }) {
-                            PillChip(option.label, posterEdgeIdx == index)
+                            PillChip(stringResource(option.labelRes), posterEdgeIdx == index)
                         }
                     }
                 }
@@ -5439,6 +5544,7 @@ fun SettingsScreen(
                     label = stringResource(R.string.settings_landscape_cards_on_home_rails),
                     description = stringResource(R.string.settings_show_landscape_cards_with_a_small_logo),
                     checked = landscapeCards,
+                    searchKey = "interface.landscape-home",
                     onToggle = {
                         landscapeCards = it
                         AppPreferences.setHomeLandscapeCards(context, it)
@@ -5451,6 +5557,7 @@ fun SettingsScreen(
                     label = stringResource(R.string.settings_landscape_posters_everywhere),
                     description = stringResource(R.string.settings_use_landscape_cards_with_a_small_logo),
                     checked = landscapePosters,
+                    searchKey = "interface.landscape-everywhere",
                     onToggle = {
                         landscapePosters = it
                         AppPreferences.setLandscapePosters(context, it)
@@ -5663,6 +5770,110 @@ fun SettingsScreen(
                     onToggle = {
                         audioNightMode = it
                         AppPreferences.setAudioNightMode(context, it)
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // C5: Gentle / Standard / Strong, per-profile synced. Standard
+                // is the original curve, so an untouched install is unchanged.
+                AudioTuningRow(
+                    label = stringResource(R.string.settings_night_strength),
+                    description = stringResource(R.string.settings_night_strength_desc),
+                    options = listOf(
+                        stringResource(NightStrength.GENTLE.labelRes) to 0,
+                        stringResource(NightStrength.STANDARD.labelRes) to 1,
+                        stringResource(NightStrength.STRONG.labelRes) to 2
+                    ),
+                    selected = when (NightStrength.fromStored(audioNightStrength)) {
+                        NightStrength.GENTLE -> 0
+                        NightStrength.STANDARD -> 1
+                        NightStrength.STRONG -> 2
+                    },
+                    onSelect = { index ->
+                        val stored = when (index) {
+                            0 -> NightStrength.GENTLE.stored
+                            2 -> NightStrength.STRONG.stored
+                            else -> NightStrength.STANDARD.stored
+                        }
+                        audioNightStrength = stored
+                        AppPreferences.setAudioNightStrength(context, stored)
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // C6: separate default-off visual night toggle; never coupled to
+                // the audio Night Mode switch.
+                ToggleRow(
+                    label = stringResource(R.string.settings_visual_night),
+                    description = stringResource(R.string.settings_visual_night_desc),
+                    checked = visualNightEnabled,
+                    onToggle = {
+                        visualNightEnabled = it
+                        AppPreferences.setVisualNightEnabled(context, it)
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Spacer(modifier = Modifier.height(2.dp))
+
+                AudioTuningRow(
+                    label = stringResource(R.string.settings_visual_night_dim),
+                    description = stringResource(R.string.settings_visual_night_dim_desc),
+                    options = listOf("15%" to 15, "30%" to 30, "45%" to 45, "60%" to 60),
+                    selected = visualNightDim,
+                    onSelect = {
+                        visualNightDim = it
+                        AppPreferences.setVisualNightDim(context, it)
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                AudioTuningRow(
+                    label = stringResource(R.string.settings_visual_night_warmth),
+                    description = stringResource(R.string.settings_visual_night_warmth_desc),
+                    options = listOf(
+                        stringResource(R.string.settings_style_border_off) to 0,
+                        stringResource(R.string.settings_level_low) to 35,
+                        stringResource(R.string.settings_level_high) to 65,
+                        stringResource(R.string.settings_level_max) to 100
+                    ),
+                    selected = visualNightWarmth,
+                    onSelect = {
+                        visualNightWarmth = it
+                        AppPreferences.setVisualNightWarmth(context, it)
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                val scheduleHours = (0..22 step 2).map { hour ->
+                    "${hour.toString().padStart(2, '0')}:00" to hour * 60
+                }
+                AudioTuningRow(
+                    label = stringResource(R.string.settings_visual_night_start),
+                    description = stringResource(R.string.settings_visual_night_start_desc),
+                    options = scheduleHours,
+                    selected = visualNightScheduleStart,
+                    onSelect = {
+                        visualNightScheduleStart = it
+                        AppPreferences.setVisualNightScheduleStart(context, it)
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                AudioTuningRow(
+                    label = stringResource(R.string.settings_visual_night_end),
+                    description = stringResource(R.string.settings_visual_night_end_desc),
+                    options = scheduleHours,
+                    selected = visualNightScheduleEnd,
+                    onSelect = {
+                        visualNightScheduleEnd = it
+                        AppPreferences.setVisualNightScheduleEnd(context, it)
                     }
                 )
 
@@ -6745,7 +6956,7 @@ private fun SettingsNavRail(
                     imageVector = Icons.Filled.Search,
                     contentDescription = null,
                     tint = KBTextLo,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(KBIconSize.md)
                 )
             },
             // Manual IME, like the setup panel's fields: focus alone must not
@@ -6875,12 +7086,12 @@ private fun SettingsNavRail(
                         Icon(
                             imageVector = pane.icon,
                             contentDescription = null,
-                            tint = if (selectedHere) KBAccent else KBTextLo,
-                            modifier = Modifier.size(20.dp)
+                            tint = if (selectedHere) KBAccentText else KBTextLo,
+                            modifier = Modifier.size(KBIconSize.lg)
                         )
                         Text(
                             text = settingsPaneLabel(pane),
-                            color = if (selectedHere) KBAccent else KBTextHi,
+                            color = if (selectedHere) KBAccentText else KBTextHi,
                             style = MaterialTheme.typography.titleSmall,
                             modifier = Modifier.padding(start = 12.dp)
                         )
@@ -6892,7 +7103,7 @@ private fun SettingsNavRail(
                         Icon(
                             imageVector = Icons.Filled.ChevronRight,
                             contentDescription = null,
-                            tint = KBAccent
+                            tint = KBAccentText
                         )
                     }
                 }
@@ -7465,7 +7676,7 @@ private fun AboutSection(
             border = Border(
                 border = BorderStroke(
                     width = 2.dp,
-                    color = KBAccent.copy(alpha = if (creditsFocused) 1f else 0f)
+                    color = KBAccentText.copy(alpha = if (creditsFocused) 1f else 0f)
                 ),
                 shape = KBShapeCard
             ),
@@ -7547,7 +7758,7 @@ private fun AboutSection(
             border = Border(
                 border = BorderStroke(
                     width = 2.dp,
-                    color = KBAccent.copy(alpha = if (footerFocused) 1f else 0f)
+                    color = KBAccentText.copy(alpha = if (footerFocused) 1f else 0f)
                 ),
                 shape = KBShapeCard
             ),
@@ -7763,7 +7974,7 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
             ) {
                 Text(
                     text = if (syncing) stringResource(R.string.settings_syncing) else stringResource(R.string.settings_force_full_resync),
-                    color = if (syncing) KBTextLo else KBAccent,
+                    color = if (syncing) KBTextLo else KBAccentText,
                     style = MaterialTheme.typography.labelSmall
                 )
                 Text(
@@ -7777,7 +7988,7 @@ private fun SyncHealthSection(modifier: Modifier = Modifier) {
                         color = when {
                             outcome.startsWith(SupabaseSync.RESYNC_FAILED) -> KBDanger
                             outcome.startsWith(stringResource(R.string.settings_resync_skipped)) -> KBTextLo
-                            else -> KBAccent
+                            else -> KBAccentText
                         },
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier
@@ -8047,7 +8258,7 @@ private fun UpdateRow(entryFocus: FocusRequester? = null) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = label,
-                        color = if (updateState is AppUpdater.UpdateState.Available) KBAccent else KBTextHi,
+                        color = if (updateState is AppUpdater.UpdateState.Available) KBAccentText else KBTextHi,
                         style = MaterialTheme.typography.bodySmall
                     )
                     Text(
@@ -8070,7 +8281,7 @@ private fun UpdateRow(entryFocus: FocusRequester? = null) {
                     Icon(
                         imageVector = Icons.Filled.ChevronRight,
                         contentDescription = null,
-                        tint = KBAccent,
+                        tint = KBAccentText,
                         modifier = Modifier.padding(start = 8.dp)
                     )
                 }
@@ -8651,7 +8862,12 @@ internal fun BillboardSettingsSection(syncedRevision: Long) {
                 billboardOn = value
                 AppPreferences.setHomeBillboardEnabled(context, value)
             }) {
-                PillChip(if (value) "On" else "Off", billboardOn == value)
+                PillChip(
+                    stringResource(
+                        if (value) R.string.player_toggle_on else R.string.player_toggle_off
+                    ),
+                    billboardOn == value
+                )
             }
         }
     }
@@ -9198,9 +9414,8 @@ private fun AccentColorPicker() {
     // The accent INDEX is a synced pref (the custom colour beside it is
     // synced too), so the grid's selection is keyed on the sync revision: an
     // accent picked on another TV moves the ring here instead of at the next
-    // visit to this screen. The mixing bars are deliberately NOT keyed - they
-    // are an edit in progress, seeded once so a live change cannot yank the
-    // sliders out from under the viewer mid-mix.
+    // visit to this screen. F7: a synced change also re-seeds the mixing bars
+    // below so pressing Custom cannot write a stale colour back.
     val syncedRevision by com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier
         .revision.collectAsStateWithLifecycle()
     var selectedIndex by remember(syncedRevision) {
@@ -9225,6 +9440,15 @@ private fun AccentColorPicker() {
     var brightness by remember {
         mutableIntStateOf((seed.brightness * 100f).roundToInt().coerceIn(0, 100))
     }
+    // F7: synced accent change while this picker is open re-seeds the bars so
+    // pressing Custom or stepping a bar can never write a stale colour back.
+    LaunchedEffect(syncedRevision) {
+        val seeded = hsvFromArgb(KBAccent.toArgb())
+        hue = seeded.hue.roundToInt().coerceIn(0, 359)
+        saturation = (seeded.saturation * 100f).roundToInt().coerceIn(0, 100)
+        brightness = (seeded.brightness * 100f).roundToInt().coerceIn(0, 100)
+    }
+    val dynamicLocked = kbDynamicColorState.value
     val customColor = kbCustomAccentState.value
 
     // The three bars as the colour they add up to. A function rather than a
@@ -9239,20 +9463,33 @@ private fun AccentColorPicker() {
     // nothing behind: the sentinel resolves to the palette default until then
     // (see ui.theme.accentForIndex), so the app is never accentless.
     fun applyCustom() {
+        if (dynamicLocked) return
         AppPreferences.setCustomAccent(context, mixedColor())
         AppPreferences.setAccentIndex(context, CUSTOM_ACCENT_INDEX)
         selectedIndex = CUSTOM_ACCENT_INDEX
         refreshThemeMirrors(context)
     }
 
-    Column {
+    val accentEntry = SettingsSearchIndex.entryFor("interface.accent-color")
+    val customEntry = SettingsSearchIndex.entryFor("interface.accent-custom")
+    val pickerFlashing = isFlashingSetting(accentEntry) || isFlashingSetting(customEntry)
+    Column(
+        modifier = Modifier.background(
+            if (pickerFlashing) KBAccent.copy(alpha = 0.25f) else Color.Transparent
+        )
+    ) {
         Text(
             text = stringResource(R.string.settings_accent_color),
             color = KBTextHi,
-            style = MaterialTheme.typography.titleSmall
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.searchAnchor(accentEntry)
         )
         Text(
-            text = stringResource(R.string.settings_the_highlight_used_across_the_whole_app),
+            text = if (dynamicLocked) {
+                stringResource(R.string.settings_accent_dynamic_locked)
+            } else {
+                stringResource(R.string.settings_the_highlight_used_across_the_whole_app)
+            },
             color = KBTextLo,
             style = MaterialTheme.typography.bodySmall
         )
@@ -9261,18 +9498,20 @@ private fun AccentColorPicker() {
             selectedIndex = selectedIndex,
             customColor = customColor,
             onSelect = { index ->
-                selectedIndex = index
-                AppPreferences.setAccentIndex(context, index)
-                // Picking the Custom swatch adopts whatever the bars currently
-                // show, so the entry is never a no-op that leaves the previous
-                // accent in place.
-                if (index == CUSTOM_ACCENT_INDEX) {
-                    AppPreferences.setCustomAccent(context, mixedColor())
+                if (!dynamicLocked && index != selectedIndex) {
+                    selectedIndex = index
+                    AppPreferences.setAccentIndex(context, index)
+                    // Picking the Custom swatch adopts whatever the bars
+                    // currently show, so the entry is never a no-op that
+                    // leaves the previous accent in place.
+                    if (index == CUSTOM_ACCENT_INDEX) {
+                        AppPreferences.setCustomAccent(context, mixedColor())
+                    }
+                    // The pref alone paints nothing: the live theme state is
+                    // the one the Compose tokens read, so it is re-mirrored
+                    // here - the same call the AMOLED toggles depend on.
+                    refreshThemeMirrors(context)
                 }
-                // The pref alone paints nothing: the live theme state is the
-                // one the Compose tokens read, so it is re-mirrored here - the
-                // same call the AMOLED toggles depend on.
-                refreshThemeMirrors(context)
             }
         )
         Spacer(modifier = Modifier.height(12.dp))
@@ -9283,7 +9522,8 @@ private fun AccentColorPicker() {
         Text(
             text = stringResource(R.string.settings_custom_color),
             color = KBTextHi,
-            style = MaterialTheme.typography.titleSmall
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.searchAnchor(customEntry)
         )
         Text(
             text = stringResource(R.string.settings_nudge_the_bars_with_left_and_right),
@@ -9334,8 +9574,16 @@ private fun AccentColorPicker() {
             fraction = hue / 360f,
             brush = CustomAccentHueBrush,
             onStep = { steps ->
-                hue = (hue + steps * CUSTOM_ACCENT_HUE_STEP).coerceIn(0, 359)
-                applyCustom()
+                if (dynamicLocked) {
+                    false
+                } else {
+                    val next = (hue + steps * CUSTOM_ACCENT_HUE_STEP).coerceIn(0, 359)
+                    if (next == hue) false else {
+                        hue = next
+                        applyCustom()
+                        true
+                    }
+                }
             }
         )
         KBColorSlider(
@@ -9349,8 +9597,16 @@ private fun AccentColorPicker() {
                 )
             ),
             onStep = { steps ->
-                saturation = (saturation + steps * CUSTOM_ACCENT_PERCENT_STEP).coerceIn(0, 100)
-                applyCustom()
+                if (dynamicLocked) {
+                    false
+                } else {
+                    val next = (saturation + steps * CUSTOM_ACCENT_PERCENT_STEP).coerceIn(0, 100)
+                    if (next == saturation) false else {
+                        saturation = next
+                        applyCustom()
+                        true
+                    }
+                }
             }
         )
         KBColorSlider(
@@ -9364,8 +9620,16 @@ private fun AccentColorPicker() {
                 )
             ),
             onStep = { steps ->
-                brightness = (brightness + steps * CUSTOM_ACCENT_PERCENT_STEP).coerceIn(0, 100)
-                applyCustom()
+                if (dynamicLocked) {
+                    false
+                } else {
+                    val next = (brightness + steps * CUSTOM_ACCENT_PERCENT_STEP).coerceIn(0, 100)
+                    if (next == brightness) false else {
+                        brightness = next
+                        applyCustom()
+                        true
+                    }
+                }
             }
         )
     }
@@ -9389,7 +9653,7 @@ private fun KBColorSlider(
     valueText: String,
     fraction: Float,
     brush: Brush,
-    onStep: (Int) -> Unit
+    onStep: (Int) -> Boolean
 ) {
     var focused by remember { mutableStateOf(false) }
     Column(
@@ -9403,11 +9667,17 @@ private fun KBColorSlider(
                     Key.DirectionRight -> 1
                     else -> return@onPreviewKeyEvent false
                 }
+                // F7: at a bound Left/Right is not consumed, so focus exits
+                // the bar to the rail instead of being trapped on a no-op.
+                if ((direction < 0 && fraction <= 0f) || (direction > 0 && fraction >= 1f)) {
+                    return@onPreviewKeyEvent false
+                }
                 // Remotes that DO emit repeats raise repeatCount while the
                 // button is held, so a hold sweeps the bar instead of inching.
-                // One tap is always exactly one step.
-                onStep(direction * (1 + event.nativeKeyEvent.repeatCount.coerceIn(0, 4)))
-                true
+                // One tap is always exactly one step. A no-op step is not
+                // consumed and never writes/syncs a colour.
+                val applied = onStep(direction * (1 + event.nativeKeyEvent.repeatCount.coerceIn(0, 4)))
+                applied
             }
             .focusable()
             .padding(vertical = 6.dp)
@@ -9415,7 +9685,7 @@ private fun KBColorSlider(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = label,
-                color = if (focused) KBAccent else KBTextHi,
+                color = if (focused) KBAccentText else KBTextHi,
                 style = MaterialTheme.typography.labelSmall
             )
             Spacer(modifier = Modifier.weight(1f))
@@ -9467,9 +9737,9 @@ private fun AccentColorGrid(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         KBAccentPalette.forEachIndexed { index, entry ->
-            KBCard(onClick = { onSelect(index) }) {
+            KBCard(onClick = { onSelect(index) }, shape = KBShapePill) {
                 AccentSwatch(
-                    name = entry.name,
+                    name = stringResource(entry.nameRes),
                     color = entry.color,
                     selected = selectedIndex == index
                 )
@@ -9477,7 +9747,7 @@ private fun AccentColorGrid(
         }
         // The custom entry, last: its chip shows the colour currently set, or a
         // neutral one until the viewer types a value.
-        KBCard(onClick = { onSelect(CUSTOM_ACCENT_INDEX) }) {
+        KBCard(onClick = { onSelect(CUSTOM_ACCENT_INDEX) }, shape = KBShapePill) {
             AccentSwatch(
                 name = stringResource(R.string.settings_accent_custom),
                 color = customColor ?: KBTextLo,
@@ -9495,6 +9765,7 @@ private fun AccentSwatch(name: String, color: Color, selected: Boolean) {
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .clip(KBShapePill)
+            .background(if (selected) KBSelectedFill else Color.Transparent, KBShapePill)
             .onFocusChanged { focused = it.isFocused }
             .then(
                 when {
@@ -9511,7 +9782,7 @@ private fun AccentSwatch(name: String, color: Color, selected: Boolean) {
     ) {
         Box(
             modifier = Modifier
-                .size(18.dp)
+                .size(KBIconSize.md)
                 .background(color, KBShapePill)
         )
         Spacer(modifier = Modifier.width(8.dp))
@@ -9707,7 +9978,7 @@ internal fun TvdbKeyFieldCard(
             if (note != null) {
                 Text(
                     text = note,
-                    color = if (statusWarning) KBTextLo else KBAccent,
+                    color = if (statusWarning) KBTextLo else KBAccentText,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier
                         .padding(top = 5.dp)
@@ -9717,7 +9988,7 @@ internal fun TvdbKeyFieldCard(
             if (appKeyLine != null) {
                 Text(
                     text = appKeyLine,
-                    color = if (appKeyWorking) KBAccent else KBTextLo,
+                    color = if (appKeyWorking) KBAccentText else KBTextLo,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier
                         .padding(top = 5.dp)
@@ -10477,7 +10748,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.RatedTitlesSection() 
                             contentDescription = null,
                             modifier = Modifier
                                 .padding(start = 12.dp)
-                                .size(18.dp)
+                                .size(KBIconSize.md)
                         )
                     }
                     Text(
@@ -10530,7 +10801,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.RatedTitlesSection() 
                         } else {
                             stringResource(R.string.settings_clear_all_ratings)
                         },
-                        color = if (armed) KBAccent else KBAccent.copy(alpha = 0.85f),
+                        color = if (armed) KBAccentText else KBAccentText.copy(alpha = 0.85f),
                         style = MaterialTheme.typography.labelSmall
                     )
                     Text(

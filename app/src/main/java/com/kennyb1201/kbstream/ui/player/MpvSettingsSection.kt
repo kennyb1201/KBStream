@@ -54,6 +54,7 @@ internal class MpvSettingsSection(
     private val downmixPills = mutableListOf<Pair<TextView, Int>>()
     private val volumePills = mutableListOf<Pair<TextView, Int>>()
     private val nightModePills = mutableListOf<Pair<TextView, Boolean>>()
+    private val nightStrengthPills = mutableListOf<Pair<TextView, String>>()
     private val dialoguePads = mutableListOf<TextView>()
     private var dialogueValue: TextView? = null
     private val bufferPills = mutableListOf<Pair<TextView, Int>>()
@@ -364,6 +365,17 @@ internal class MpvSettingsSection(
                 topMarginDp = 4
             )
         )
+        // C5: Gentle / Standard / Strong; Standard is the original curve.
+        column.addView(ui.label(activity.getString(R.string.settings_night_strength), topMarginDp = 8))
+        ui.addPillGrid(
+            column,
+            4,
+            NightStrength.entries.map { activity.getString(it.labelRes) to it.stored },
+            nightStrengthPills
+        ) { strength ->
+            activity.chooseNightStrength(strength)
+            refresh()
+        }
 
         column.addView(ui.label(activity.getString(R.string.settings_volume_boost_2), topMarginDp = 8))
         ui.addPillGrid(
@@ -529,6 +541,9 @@ internal class MpvSettingsSection(
             }
             nightModePills.forEach { (view, on) ->
                 ui.stylePill(view, AppPreferences.getAudioNightMode(activity) == on)
+            }
+            nightStrengthPills.forEach { (view, stored) ->
+                ui.stylePill(view, AppPreferences.getAudioNightStrength(activity) == stored)
             }
 
             syncLabel?.text = activity.getString(

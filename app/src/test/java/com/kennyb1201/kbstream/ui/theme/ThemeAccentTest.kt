@@ -70,7 +70,7 @@ class ThemeAccentTest {
             val argb = argbOf(entry.color)
             val bars = hsvFromArgb(argb)
             assertEquals(
-                "${entry.name} must come home unchanged",
+                "${entry.nameRes} must come home unchanged",
                 argb,
                 argbFromHsv(bars.hue, bars.saturation, bars.brightness)
             )

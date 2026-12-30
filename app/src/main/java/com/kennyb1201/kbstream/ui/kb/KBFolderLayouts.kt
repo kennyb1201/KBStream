@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.kennyb1201.kbstream.R
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -100,6 +101,7 @@ import com.kennyb1201.kbstream.ui.home.RailTailIndicator
 import com.kennyb1201.kbstream.ui.search.successorIndexAfter
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBFocusRowInset
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurface
@@ -107,10 +109,22 @@ import kotlinx.coroutines.launch
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import kotlinx.coroutines.delay
 
-private val FolderPosterWidth = 124.dp
-private val FolderPosterHeight = 180.dp
-private val FolderLandscapeWidth = 210.dp
-private val FolderLandscapeHeight = 118.dp
+
+/** D2: folder rail card size from Poster Size + landscape, matching FolderItemCard. */
+@Composable
+private fun rememberFolderCardSize(landscape: Boolean): DpSize {
+    val posterSize = rememberPosterSize()
+    return remember(posterSize, landscape) {
+        if (landscape) {
+            DpSize(
+                landscapeTileWidth(posterSize.width),
+                landscapeTileHeight(posterSize.width)
+            )
+        } else {
+            DpSize(posterSize.width, posterSize.height)
+        }
+    }
+}
 private val FolderRailGap = 12.dp
 private val FolderHeroHeight = 300.dp
 private val FolderSafeHorizontal = 12.dp
@@ -239,7 +253,7 @@ private fun TabChip(
         ) {
             Text(
                 text = label,
-                color = if (selected) KBAccent else KBTextHi,
+                color = if (selected) KBAccentText else KBTextHi,
                 style = MaterialTheme.typography.labelMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -277,7 +291,7 @@ private fun FolderFailedSources(failedSources: List<String>) {
             Text(
                 text = stringResource(R.string.menu_action_unavailable, label),
                 style = MaterialTheme.typography.labelMedium,
-                color = KBAccent,
+                color = KBAccentText,
                 modifier = Modifier.padding(vertical = 2.dp)
             )
         }
@@ -857,19 +871,12 @@ private fun FolderRailPageHandler(
         }
         if (railTail != null) {
             item(key = "rail_tail:${rail.sourceId}") {
+                val tailSize = rememberFolderCardSize(railContext.showLandscapeCards)
                 RailTailIndicator(
                     tail = railTail,
                     onRetry = { viewModel.loadMoreRail(rail.sourceId) },
-                    cardWidth = if (railContext.showLandscapeCards) {
-                        FolderLandscapeWidth
-                    } else {
-                        FolderPosterWidth
-                    },
-                    cardHeight = if (railContext.showLandscapeCards) {
-                        FolderLandscapeHeight
-                    } else {
-                        FolderPosterHeight
-                    }
+                    cardWidth = tailSize.width,
+                    cardHeight = tailSize.height
                 )
             }
         }
@@ -1106,15 +1113,15 @@ private fun FollowHomeLayout(
         )
 
         when {
-            state.isLoading ->
+            state.isLoading -> {
+                val skeletonCardSize = rememberFolderCardSize(showLandscapeCards)
                 KBSkeletonRailStack(
-                    posterWidth = if (showLandscapeCards) FolderLandscapeWidth
-                    else FolderPosterWidth,
-                    posterHeight = if (showLandscapeCards) FolderLandscapeHeight
-                    else FolderPosterHeight,
+                    posterWidth = skeletonCardSize.width,
+                    posterHeight = skeletonCardSize.height,
                     horizontalPadding = FolderSafeHorizontal,
                     shape = posterEdgeShape()
                 )
+            }
             state.error != null ->
                 FolderStatus(state.error.orEmpty(), onRetry = onRetryFolder)
             // Every title this page served is hidden, so there is nothing to
@@ -1297,15 +1304,15 @@ private fun RowsLayout(
         )
 
         when {
-            state.isLoading ->
+            state.isLoading -> {
+                val skeletonCardSize = rememberFolderCardSize(showLandscapeCards)
                 KBSkeletonRailStack(
-                    posterWidth = if (showLandscapeCards) FolderLandscapeWidth
-                    else FolderPosterWidth,
-                    posterHeight = if (showLandscapeCards) FolderLandscapeHeight
-                    else FolderPosterHeight,
+                    posterWidth = skeletonCardSize.width,
+                    posterHeight = skeletonCardSize.height,
                     horizontalPadding = FolderSafeHorizontal,
                     shape = posterEdgeShape()
                 )
+            }
             state.error != null ->
                 FolderStatus(state.error.orEmpty(), onRetry = onRetryFolder)
             // Every title this page served is hidden, so there is nothing to
@@ -1465,16 +1472,8 @@ private fun RowsLayout(
                                         RailTailIndicator(
                                             tail = railTail,
                                             onRetry = { viewModel.loadMoreRail(rail.sourceId) },
-                                            cardWidth = if (showLandscapeCards) {
-                                                FolderLandscapeWidth
-                                            } else {
-                                                FolderPosterWidth
-                                            },
-                                            cardHeight = if (showLandscapeCards) {
-                                                FolderLandscapeHeight
-                                            } else {
-                                                FolderPosterHeight
-                                            }
+                                            cardWidth = rememberFolderCardSize(showLandscapeCards).width,
+                                            cardHeight = rememberFolderCardSize(showLandscapeCards).height
                                         )
                                     }
                                 }
@@ -1689,7 +1688,7 @@ private fun GridLayout(
                 KBSkeletonGrid(
                     cellWidth = gridTileWidth,
                     cellHeight = gridTileHeight,
-                    columns = 6,
+                    columns = if (gridLandscape) 4 else 6,
                     horizontalPadding = FolderSafeHorizontal,
                     shape = posterEdgeShape()
                 )
@@ -1837,8 +1836,10 @@ private fun GridLayout(
                                 onClick = itemClick,
                                 onLongClick = itemLongClick,
                                 semanticsActions = LocalKBFolderItemMenuActions.current(item),
-                                posterWidth = gridTileWidth,
-                                posterHeight = gridTileHeight,
+                                // D2: pass the base poster size; GlobalPosterCard
+                                // applies the landscape aspect itself (no double-scale).
+                                posterWidth = gridPosterSize.width,
+                                posterHeight = gridPosterSize.height,
                                 // A folder item ships a backdrop but no logo;
                                 // the resolver adds the corner clearlogo.
                                 artId = item.id,

@@ -678,10 +678,12 @@ fun CatalogGridScreen(
                     // defect. Adapting to the tile also means the Poster Size
                     // setting reaches this grid.
                     columns = GridCells.Adaptive(minSize = tileWidth),
+                    // D5: at least the 12dp focus glow radius on top and sides,
+                    // so the first-row card's glow is never clipped flat.
                     contentPadding = PaddingValues(
                         start = KBScreenEdge,
                         end = KBScreenEdge,
-                        top = 4.dp,
+                        top = KBFocusRowInset,
                         bottom = 24.dp
                     ),
                     // The Library grid's own rhythm (12/16), not the 10/14

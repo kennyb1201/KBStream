@@ -134,6 +134,7 @@ import com.kennyb1201.kbstream.ui.components.WarmRowAhead
 import com.kennyb1201.kbstream.ui.components.KB_EASE
 import com.kennyb1201.kbstream.ui.components.rememberMotionMs
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import androidx.compose.foundation.shape.CircleShape
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBShapeChip
@@ -2195,7 +2196,7 @@ internal fun GuideGridView(
                                     Text(
                                         text = buildAnnotatedString {
                                             if (day != null) {
-                                                withStyle(SpanStyle(color = KBAccent)) {
+                                                withStyle(SpanStyle(color = KBAccentText)) {
                                                     append(day)
                                                 }
                                                 append(line.substring(day.length))
@@ -2647,7 +2648,7 @@ private fun GroupsSidebar(
                             text = groupLabel(label),
                             color = when {
                                 focused -> Color.White
-                                selected -> KBAccent
+                                selected -> KBAccentText
                                 else -> KBTextHi
                             },
                             style = MaterialTheme.typography.labelLarge,
@@ -3262,7 +3263,7 @@ internal fun ProgramCell(
             if (secondLine != null) {
                 Text(
                     text = secondLine,
-                    color = if (score?.live == false) KBTextLo else KBAccent,
+                    color = if (score?.live == false) KBTextLo else KBAccentText,
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1
                 )
@@ -3674,7 +3675,7 @@ private fun GridDetailBlock(
                     cell == null -> "Move right into the grid to pick a program."
                     else -> gridDetailMetaUi(channelName, cell, nowMs, use24Hour)
                 },
-                color = if (cell?.isGap == true || cell == null) KBTextLo else KBAccent,
+                color = if (cell?.isGap == true || cell == null) KBTextLo else KBAccentText,
                 style = MaterialTheme.typography.labelMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

@@ -135,7 +135,7 @@ class GuideGridHourMarkContractTest {
         )
         assertTrue(
             "F1a: the day keeps the accent, the hour keeps the plain colour",
-            marks.contains("withStyle(SpanStyle(color = KBAccent))") &&
+            marks.contains("withStyle(SpanStyle(color = KBAccentText))") &&
                 marks.contains("KBTextLo\n")
         )
         assertTrue(

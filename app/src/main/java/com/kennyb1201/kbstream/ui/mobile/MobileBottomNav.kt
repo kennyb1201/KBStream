@@ -70,6 +70,7 @@ import com.kennyb1201.kbstream.ui.components.KB_PRESS_SPRING
 import com.kennyb1201.kbstream.ui.components.rememberMotionMs
 import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
@@ -335,7 +336,7 @@ private fun MobileNavItem(
         label = "mobileNavPress"
     )
     val contentColor by animateColorAsState(
-        targetValue = if (isSelected) KBAccent else KBTextLo,
+        targetValue = if (isSelected) KBAccentText else KBTextLo,
         animationSpec = tween(motionMs, easing = KB_EASE),
         label = "mobileNavItemColor"
     )
@@ -459,13 +460,13 @@ fun MobileNavRail(
                                     destination.unselectedIcon
                                 },
                                 contentDescription = null,
-                                tint = if (isSelected) KBAccent else KBTextLo,
+                                tint = if (isSelected) KBAccentText else KBTextLo,
                                 modifier = Modifier.size(24.dp)
                             )
                             if (isSelected) {
                                 Text(
                                     text = destination.label,
-                                    color = KBAccent,
+                                    color = KBAccentText,
                                     style = MaterialTheme.typography.labelSmall,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis

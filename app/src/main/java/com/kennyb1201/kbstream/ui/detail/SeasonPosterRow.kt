@@ -39,9 +39,11 @@ import com.kennyb1201.kbstream.data.fanart.FanartArtRepository
 import com.kennyb1201.kbstream.data.reporting.SeasonPosterTrace
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.ui.components.KB_ALPHA_FADE_MS
+import com.kennyb1201.kbstream.ui.components.posterEdgeShape
 import com.kennyb1201.kbstream.ui.components.rememberMotionMs
 import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -286,6 +288,7 @@ internal fun SeasonPosterArt(
     var retry by remember(posterUrl) { mutableIntStateOf(0) }
     var retried by remember(posterUrl) { mutableStateOf(false) }
     val reducedMotion = rememberReducedMotion()
+    val seasonPosterShape = posterEdgeShape()
     val scale by animateFloatAsState(
         targetValue = if (focused && !reducedMotion) SEASON_POSTER_FOCUS_SCALE else 1f,
         animationSpec = tween(rememberMotionMs(KB_ALPHA_FADE_MS)),
@@ -337,7 +340,7 @@ internal fun SeasonPosterArt(
                         }
                         .width(posterWidth)
                         .aspectRatio(SEASON_POSTER_ASPECT)
-                        .clip(KBShapeSmall)
+                        .clip(seasonPosterShape)
                         .border(
                             seasonPosterRingWidth(
                                 selected = selected,
@@ -348,7 +351,7 @@ internal fun SeasonPosterArt(
                                 focused = focused,
                                 focusOnRow = focusOnRow
                             ),
-                            KBShapeSmall
+                            seasonPosterShape
                         )
                 )
             }
@@ -358,7 +361,7 @@ internal fun SeasonPosterArt(
             text = caption,
             style = MaterialTheme.typography.labelMedium,
             color = when {
-                selected -> KBAccent
+                selected -> KBAccentText
                 !available -> KBTextLo
                 else -> KBTextHi
             },

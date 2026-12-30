@@ -208,7 +208,7 @@ fun KBFeedbackHost(
                     if (current.actionLabel != null && current.onAction != null) {
                         Spacer(modifier = Modifier.width(18.dp))
                         KBCard(onClick = current.onAction, shape = KBShapePill) {
-                            CompositionLocalProvider(LocalContentColor provides KBAccent) {
+                            CompositionLocalProvider(LocalContentColor provides KBAccentText) {
                                 Text(
                                     text = current.actionLabel,
                                     color = KBAccentText,

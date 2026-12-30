@@ -22,7 +22,7 @@ internal object TmdbAppend {
     const val TV_SLIM = "content_ratings,images"
 
     /** E4: the appends the hero reads (art, trailer, cast, certification). */
-    const val MOVIE_HERO = "images,videos,credits,content_ratings"
+    const val MOVIE_HERO = "images,videos,credits,release_dates"
     const val TV_HERO = "images,videos,credits,content_ratings"
 
     /** B2: the appends a slim seed does not carry, requested on the full pass. */

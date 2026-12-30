@@ -246,6 +246,7 @@ import com.kennyb1201.kbstream.ui.decade.DecadeScreen
 import com.kennyb1201.kbstream.ui.studio.StudioScreen
 import com.kennyb1201.kbstream.ui.tag.TagScreen
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
@@ -3077,7 +3078,9 @@ fun AppRoot(
                     runtimeMinutes = pending.target.runtimeMinutes,
                     season = pending.target.season,
                     seasonCount = pending.totalEpisodesInSeason ?: pending.target.totalEpisodesInSeason,
-                    streams = cached.sources
+                    streams = cached.sources,
+                    showTitle = pending.target.displayName,
+                    showYear = pending.target.year
                 )
             )
             if (replay != null) {
@@ -3185,7 +3188,9 @@ fun AppRoot(
             // effect this launch belongs to, so it stops with the screen.
             onPremintHead = { row -> launch { TorBoxResolve.premint(context, row, torBoxRequest) } },
             tmdbId = ImageOverrides.tmdbIdOf(pending.parentId),
-            seasonCount = pending.totalEpisodesInSeason ?: pending.target.totalEpisodesInSeason
+            seasonCount = pending.totalEpisodesInSeason ?: pending.target.totalEpisodesInSeason,
+            showTitle = pending.target.displayName,
+            showYear = pending.target.year
         )
         val resolveMs = System.currentTimeMillis() - resolveStartedAt
         handoffStages.noteStage(pending, "resolve-done")
@@ -3254,7 +3259,9 @@ fun AppRoot(
         }
         val bingeEpisodeContext = EpisodeMatch.Context(
             runtimeMinutes = pending.target.runtimeMinutes,
-            preferredLanguage = preferredLanguage
+            preferredLanguage = preferredLanguage,
+            showTitle = pending.target.displayName,
+            showYear = pending.target.year
         )
         val hasBingeContext = !(bingeGroupWanted.isNullOrBlank() && addonWanted.isNullOrBlank())
         val bingeOrdered = if (!hasBingeContext) {
@@ -3371,7 +3378,9 @@ fun AppRoot(
             runtimeMinutes = pending.target.runtimeMinutes,
             season = pending.target.season,
             seasonCount = pendingSeasonCount,
-            streams = walkCandidates
+            streams = walkCandidates,
+            showTitle = pending.target.displayName,
+            showYear = pending.target.year
         )
         val autoplayPick: (List<Stream>) -> Stream? = { remaining ->
             // A tapped file is a press on ONE file, so it is picked ahead of
@@ -6141,7 +6150,9 @@ fun AppRoot(
                         displayTitle = current.target.title,
                         displayYear = current.target.year,
                         tmdbId = ImageOverrides.tmdbIdOf(current.parentId),
-                        seasonCount = current.target.totalEpisodesInSeason
+                        seasonCount = current.target.totalEpisodesInSeason,
+                        showTitle = current.target.displayName,
+                        showYear = current.target.year
                     )
                 }
                 // Also on the path that SKIPPED the load: a picker opened on a
@@ -8044,7 +8055,7 @@ private fun KidsTimeLockOverlay() {
                         "LOCKED"
                     else -> "WATCH TIME IS DONE"
                 },
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold
             )
@@ -8321,7 +8332,7 @@ private fun UpdateAvailablePopup(isPlaying: Boolean) {
                                 AppUpdater.downloadAndInstall(context, offer)
                             }
                         ) {
-                            UpdateDialogButton(stringResource(R.string.update_button_install_now), KBAccent, bold = true)
+                            UpdateDialogButton(stringResource(R.string.update_button_install_now), KBAccentText, bold = true)
                         }
                         DialogPlate(
                             mobile = mobile,
@@ -8420,7 +8431,7 @@ private fun UpdateAvailablePopup(isPlaying: Boolean) {
                                     AppUpdater.installApk(context, s.apkFile)
                                 }
                             }) {
-                                UpdateDialogButton(stringResource(R.string.update_button_install_now), KBAccent, bold = true)
+                                UpdateDialogButton(stringResource(R.string.update_button_install_now), KBAccentText, bold = true)
                             }
                         }
                         DialogPlate(mobile = mobile, onClick = { AppUpdater.acknowledge() }) {
@@ -8444,7 +8455,7 @@ private fun UpdateAvailablePopup(isPlaying: Boolean) {
                             AppUpdater.acknowledge()
                             AppUpdater.checkForUpdate(context)
                         }) {
-                            UpdateDialogButton(stringResource(R.string.action_try_again), KBAccent, bold = true)
+                            UpdateDialogButton(stringResource(R.string.action_try_again), KBAccentText, bold = true)
                         }
                         DialogPlate(mobile = mobile, onClick = { AppUpdater.acknowledge() }) {
                             UpdateDialogButton(stringResource(R.string.action_close), KBTextHi)
@@ -8545,7 +8556,7 @@ private fun PlayUpdatePrompt() {
                     modifier = Modifier.weight(1f),
                     onClick = { com.kennyb1201.kbstream.data.update.PlayUpdater.completeUpdate() }
                 ) {
-                    UpdateDialogButton(stringResource(R.string.update_button_open), KBAccent, bold = true)
+                    UpdateDialogButton(stringResource(R.string.update_button_open), KBAccentText, bold = true)
                 }
                 DialogPlate(
                     mobile = true,
@@ -8658,7 +8669,7 @@ private fun NotificationRationaleDialog(
                     shape = KBShapePill,
                     modifier = Modifier.weight(1f)
                 ) {
-                    UpdateDialogButton("ALLOW", KBAccent, bold = true)
+                    UpdateDialogButton("ALLOW", KBAccentText, bold = true)
                 }
             }
         }
@@ -8672,7 +8683,7 @@ private enum class UpdatePhase { Offer, Downloading, Installing, Failed }
 private fun UpdateDialogTitle(text: String) {
     Text(
         text = text,
-        color = KBAccent,
+        color = KBAccentText,
         style = MaterialTheme.typography.headlineSmall,
         fontWeight = FontWeight.SemiBold
     )
@@ -8842,7 +8853,7 @@ private fun ExitConfirmDialog(
         ) {
             Text(
                 text = stringResource(R.string.app_exit_kbstream),
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold
             )

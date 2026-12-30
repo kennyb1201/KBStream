@@ -198,6 +198,7 @@ import com.kennyb1201.kbstream.ui.components.KBSkeletonRail
 import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
 import com.kennyb1201.kbstream.ui.components.touch.rememberTouchPosterSize
 import com.kennyb1201.kbstream.ui.components.touch.rememberTouchTileWidth
+import com.kennyb1201.kbstream.ui.components.touch.rememberTouchLandscape
 import com.kennyb1201.kbstream.ui.components.watchedMenuDescription
 import com.kennyb1201.kbstream.ui.components.watchedMenuLabel
 import com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions
@@ -244,6 +245,8 @@ import com.kennyb1201.kbstream.ui.kb.KBHomeViewModel
 import com.kennyb1201.kbstream.ui.kb.collectionRailKey
 import com.kennyb1201.kbstream.ui.kb.collectionRailTiles
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBOnAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBPlum
 import com.kennyb1201.kbstream.ui.theme.KBRust
@@ -1895,7 +1898,18 @@ fun HomeScreenMobile(
                     // surfaces cannot drift into different placeholder shapes.
                     item(key = "loading", contentType = "skeleton") {
                         val posterSize = rememberTouchPosterSize()
-                        val tileWidth = rememberTouchTileWidth(posterSize)
+                        val skeletonLandscape = rememberTouchLandscape()
+                        val tileWidth = if (skeletonLandscape) {
+                            landscapeTileWidth(posterSize.width)
+                        } else {
+                            posterSize.width
+                        }
+                        val tileHeight = if (skeletonLandscape) {
+                            landscapeTileHeight(posterSize.width)
+                        } else {
+                            posterSize.height
+                        }
+                        val skeletonShape = posterEdgeShape()
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Box(
                                 modifier = Modifier
@@ -1906,13 +1920,15 @@ fun HomeScreenMobile(
                             )
                             KBSkeletonRail(
                                 posterWidth = tileWidth,
-                                posterHeight = posterSize.height,
-                                horizontalPadding = 16.dp
+                                posterHeight = tileHeight,
+                                horizontalPadding = 16.dp,
+                                shape = skeletonShape
                             )
                             KBSkeletonRail(
                                 posterWidth = tileWidth,
-                                posterHeight = posterSize.height,
-                                horizontalPadding = 16.dp
+                                posterHeight = tileHeight,
+                                horizontalPadding = 16.dp,
+                                shape = skeletonShape
                             )
                         }
                     }
@@ -2680,9 +2696,10 @@ private fun MobileTopBar() {
 @Composable
 private fun MobileHero(
     meta: Meta,
-    /** Resolved year/range and status from the page's TMDB detail (F1/F2). */
+    /** Resolved year/range, status and certification from the page's TMDB detail. */
     yearRange: String? = null,
     statusLabel: String? = null,
+    certification: String? = null,
     /** False until the page's resolve lands: art/title only, no copy that will replace itself. */
     settled: Boolean = true,
     backdropUrl: String?,
@@ -3043,7 +3060,7 @@ private fun MobileHero(
             }
             if (settled) {
                 Text(
-                    text = heroMetaLine(meta, yearRange, statusLabel),
+                    text = heroMetaLine(meta, yearRange, statusLabel, certification),
                     // Near-white rather than the secondary gray: with the plot block
                     // gone this line is the only copy left on the art, so it carries
                     // the hero's identity instead of annotating it.
@@ -4342,6 +4359,7 @@ internal fun MobileBillboard(
                     meta = page.meta,
                     yearRange = page.yearRange,
                     statusLabel = localizedHomeStatus(page.statusLabel),
+                    certification = page.certification,
                     settled = page.settled,
                     // The page's own art, or - when it has none at all - the art
                     // it was first dealt, so the hero is never a black frame
@@ -4595,7 +4613,7 @@ private fun BillboardAction(
     onFocused: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
-    val contentColor = if (accent) KBVoid else KBTextHi
+    val contentColor = if (accent) KBOnAccent else KBTextHi
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val focused by interactionSource.collectIsFocusedAsState()
@@ -4927,7 +4945,7 @@ private fun MobileSection(
                 Icon(
                     imageVector = Icons.Filled.CalendarMonth,
                     contentDescription = stringResource(R.string.home_open_calendar),
-                    tint = KBAccent,
+                    tint = KBAccentText,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -5432,7 +5450,7 @@ private fun UpcomingCard(
         } else {
             Text(
                 text = airLabelText.uppercase(),
-                color = Color.Black,
+                color = KBOnAccent,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -5483,7 +5501,7 @@ private fun UpcomingCard(
             if (episode.isFinale) {
                 Text(
                     text = stringResource(R.string.calendar_badge_finale),
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -5544,13 +5562,15 @@ private fun upNextEpisodeLabel(item: UpNextItem): String? =
         ?: item.episodeTitle?.takeIf { it.isNotBlank() }
         ?: item.subtitle?.takeIf { it.isNotBlank() }
 
-/** The one-line meta under the hero's title: year/range · status · ★ rating · type. */
+/** The one-line meta under the hero's title: ★ rating · year/range · certification · status · runtime · genre · type. */
 internal fun heroMetaLine(
     meta: Meta,
     yearRange: String? = null,
-    statusLabel: String? = null
+    statusLabel: String? = null,
+    certification: String? = null
 ): String = heroMetaLineParts(
     year = yearRange?.takeIf { it.isNotBlank() } ?: sanitizedYear(meta.releaseInfo),
+    certification = certification,
     status = statusLabel,
     rating = meta.imdbRating,
     type = meta.type,

@@ -42,10 +42,12 @@ import com.kennyb1201.kbstream.ui.player.ExternalPlayerActivity
 import com.kennyb1201.kbstream.ui.player.MpvPlayerActivity
 import com.kennyb1201.kbstream.ui.player.NativePlayerActivity
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
+import com.kennyb1201.kbstream.ui.theme.KBOnAccent
 import kotlinx.coroutines.launch
 
 /**
@@ -372,7 +374,7 @@ internal val DownloadMissingMessage: String
 internal fun DownloadedBadge(modifier: Modifier = Modifier) {
     Text(
         text = stringResource(R.string.app_downloaded),
-        color = KBVoid,
+        color = KBOnAccent,
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.SemiBold,
         maxLines = 1,
@@ -464,8 +466,8 @@ internal fun downloadStatusLine(record: DownloadRecord): String =
 
 /** The colour a state's word is drawn in, so the list scans. */
 internal fun downloadStateColor(record: DownloadRecord) = when (record.state) {
-    DownloadState.FAILED -> KBAccent
-    DownloadState.DOWNLOADED -> KBAccent
+    DownloadState.FAILED -> KBAccentText
+    DownloadState.DOWNLOADED -> KBAccentText
     else -> KBTextHi
 }
 

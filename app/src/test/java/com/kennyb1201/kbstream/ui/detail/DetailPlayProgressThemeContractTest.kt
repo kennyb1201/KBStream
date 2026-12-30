@@ -106,7 +106,7 @@ class DetailPlayProgressThemeContractTest {
         assertTrue(
             "the glyph branches on the focused flag",
             buttonBody.contains(
-                "tint = if (focused) KBAccent else androidx.tv.material3.LocalContentColor.current"
+                "tint = if (focused) KBAccentText else androidx.tv.material3.LocalContentColor.current"
             )
         )
         listOf("kbAccentIndexState", "DEFAULT_ACCENT_INDEX", "brandMark", "Color.Unspecified")
@@ -168,7 +168,7 @@ class DetailPlayProgressThemeContractTest {
         // Rate is text, and it reads as one set with the glyphs beside it.
         assertTrue(
             "the Rate text must go accent on focus",
-            detail.contains("color = if (rateFocused) KBAccent else KBTextHi")
+            detail.contains("color = if (rateFocused) KBAccentText else KBTextHi")
         )
     }
 

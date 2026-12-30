@@ -42,6 +42,7 @@ import com.kennyb1201.kbstream.data.image.allowBackdropHardware
 import com.kennyb1201.kbstream.data.memory.PlayerMemoryBudget
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -176,7 +177,7 @@ fun AutoPlayLoadSplash(
 
             Spacer(modifier = Modifier.height(12.dp))
             LinearProgressIndicator(
-                color = KBAccent,
+                color = KBAccentText,
                 trackColor = KBSurfaceRaised.copy(alpha = 0.82f),
                 modifier = Modifier
                     .width(120.dp)

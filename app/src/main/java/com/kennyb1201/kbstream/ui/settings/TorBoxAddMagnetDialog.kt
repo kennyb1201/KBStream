@@ -51,6 +51,7 @@ import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel as TouchKBDialo
 import com.kennyb1201.kbstream.ui.components.touch.KBTextField as TouchKBTextField
 import com.kennyb1201.kbstream.ui.components.touch.TouchDialogHost
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBDangerHi
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -292,7 +293,7 @@ private fun TorBoxAddMagnetDialogContent(
                         ) {
                             Text(
                                 text = pickLabel,
-                                color = if (adding) KBTextLo else KBAccent,
+                                color = if (adding) KBTextLo else KBAccentText,
                                 style = MaterialTheme.typography.labelLarge,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
                             )
@@ -346,7 +347,7 @@ private fun TorBoxAddMagnetDialogContent(
                                 } else {
                                     stringResource(R.string.torbox_web_add)
                                 },
-                                color = if (valid && !adding) KBAccent else KBTextLo,
+                                color = if (valid && !adding) KBAccentText else KBTextLo,
                                 style = MaterialTheme.typography.labelLarge,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
                             )

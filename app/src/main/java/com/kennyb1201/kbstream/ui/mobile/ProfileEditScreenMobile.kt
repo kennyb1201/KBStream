@@ -86,6 +86,7 @@ import com.kennyb1201.kbstream.ui.profiles.parentPinPromptSpec
 import com.kennyb1201.kbstream.ui.profiles.rememberParentPinSession
 import com.kennyb1201.kbstream.ui.profiles.submitParentPin
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
@@ -1662,7 +1663,7 @@ private fun AvatarPlate(
                 .background(if (selected) KBAccent.copy(alpha = 0.2f) else Color.Transparent)
                 .border(
                     width = if (selected) 3.dp else 0.dp,
-                    color = if (selected) KBAccent else Color.Transparent,
+                    color = if (selected) KBAccentText else Color.Transparent,
                     shape = CircleShape
                 )
                 .clickable(onClick = onClick)
@@ -1704,7 +1705,7 @@ private fun EditSectionMobile(
     ) {
         Text(
             text = title.uppercase(),
-            color = KBAccent,
+            color = KBAccentText,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = 0.5.sp

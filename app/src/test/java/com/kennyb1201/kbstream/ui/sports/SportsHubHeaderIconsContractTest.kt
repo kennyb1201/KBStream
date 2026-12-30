@@ -86,7 +86,7 @@ class SportsHubHeaderIconsContractTest {
         assertTrue(
             "a filtered hub shows why the cards changed",
             hub.contains("searchActive = searchQuery.isNotEmpty()") &&
-                hub.contains("tint = if (searchActive) KBAccent else KBTextHi")
+                hub.contains("tint = if (searchActive) KBAccentText else KBTextHi")
         )
     }
 

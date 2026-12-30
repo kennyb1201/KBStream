@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.data.sync
 import android.content.Context
 import android.util.Log
 import com.kennyb1201.kbstream.data.mdblist.MdbListClient
+import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.simkl.SimklDailyBudget
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -528,7 +529,16 @@ object ProfileManager {
             sortOrder = (current.maxOfOrNull { orderOf(it) } ?: 0L) + 1L
         )
         val updated = current + profile
+        val creatorId = _activeProfile.value?.id ?: ProfileStorage.activeProfileId(context)
         if (!commitMutation(context, updated, activateId = profile.id)) return null
+        // Batch G3: inherit the creator profile's appearance, never a fresh
+        // default, and refresh the live mirrors when this profile is now active.
+        AppPreferences.copyAppearanceThemeForNewProfile(context, creatorId, profile.id)
+        if (pendingTx.get() == null && ProfileStorage.activeProfileId(context) == profile.id) {
+            runCatching {
+                com.kennyb1201.kbstream.ui.theme.refreshThemeMirrors(context)
+            }
+        }
         return profile
     }
 

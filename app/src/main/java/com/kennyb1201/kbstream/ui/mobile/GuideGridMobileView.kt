@@ -86,6 +86,7 @@ import com.kennyb1201.kbstream.ui.iptv.isGapOnlyRow
 import com.kennyb1201.kbstream.ui.iptv.scoreFor
 import com.kennyb1201.kbstream.ui.iptv.liveFillFraction
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurface
@@ -372,7 +373,7 @@ internal fun GuideGridMobileView(
                                     // The date keeps the accent; a :30 is the
                                     // same size in the low tone - the 0.65 dim
                                     // on top is what made the ruler faint.
-                                    mark.dayLabel != null -> KBAccent
+                                    mark.dayLabel != null -> KBAccentText
                                     mark.isHalfHour -> KBTextLo
                                     else -> KBTextHi
                                 },
@@ -657,7 +658,7 @@ private fun MobileChannelCell(
                 if (isFavorite) {
                     Text(
                         text = "★",
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(start = 3.dp)
                     )
@@ -808,7 +809,7 @@ private fun MobileProgramCell(
             if (secondLine != null) {
                 Text(
                     text = secondLine,
-                    color = if (score != null && !score.live) KBTextLo else KBAccent,
+                    color = if (score != null && !score.live) KBTextLo else KBAccentText,
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1
                 )
@@ -854,7 +855,7 @@ private fun MobileGridDetailStrip(
                         item.channel.displayName,
                         com.kennyb1201.kbstream.ui.iptv.gridCellHeadlineUi(cell, nowMs, use24Hour)
                     ),
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,
                     modifier = Modifier.padding(top = 2.dp)

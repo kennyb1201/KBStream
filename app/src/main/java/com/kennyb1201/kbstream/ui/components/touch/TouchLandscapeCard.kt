@@ -47,7 +47,6 @@ import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.ui.components.BrandMarkImage
 import com.kennyb1201.kbstream.ui.components.WatchedCheckBadge
 import com.kennyb1201.kbstream.ui.components.WatchedEyeBadge
-import com.kennyb1201.kbstream.ui.components.posterBorderModifier
 import com.kennyb1201.kbstream.ui.components.posterEdgeShape
 import com.kennyb1201.kbstream.ui.components.posterTileRevision
 import com.kennyb1201.kbstream.ui.theme.KBSurface
@@ -150,10 +149,11 @@ fun LandscapeCard(
     ) {
         // Batch E (fifth sweep): the rail already knows each card's width;
         // taking it removes a SubcomposeLayout from every touch landscape tile.
+        // The KBCard wrapper paints the one Poster Border for this tile
+        // (Batch E5); drawing it here too made two borders when On.
         CardSurface(knownWidth = cardWidth, modifier = Modifier
             .fillMaxSize()
             .background(KBSurface)
-            .then(posterBorderModifier())
         ) { boxWidth ->
             // Same scaling as TV: a 210dp rail card draws a ~28dp logo, clamped
             // so the widest row does not grow a wordmark past the corner.

@@ -119,7 +119,9 @@ internal object AutoplayPick {
         parentId: String? = null,
         tmdbId: Int? = null,
         seasonCount: Int? = null,
-        episodeContext: EpisodeMatch.Context? = null
+        episodeContext: EpisodeMatch.Context? = null,
+        showTitle: String? = null,
+        showYear: Int? = null
     ): Stream? {
         val matchContext = (episodeContext ?: episodeMatchContext(
             context = context,
@@ -128,8 +130,20 @@ internal object AutoplayPick {
             runtimeMinutes = runtimeMinutes,
             season = season,
             seasonCount = seasonCount,
-            streams = remaining
+            streams = remaining,
+            showTitle = showTitle,
+            showYear = showYear
         ))
+            .let {
+                if (!showTitle.isNullOrBlank() || showYear != null) {
+                    it.copy(
+                        showTitle = showTitle?.takeIf { value -> value.isNotBlank() } ?: it.showTitle,
+                        showYear = showYear ?: it.showYear
+                    )
+                } else {
+                    it
+                }
+            }
             .let { if (it.runtimeMinutes == null && runtimeMinutes != null) it.copy(runtimeMinutes = runtimeMinutes) else it }
             .withStreamDeclarations(remaining, season)
             .copy(preferredLanguage = AppLanguage.preferredContentLanguage(context))
@@ -185,7 +199,7 @@ internal object AutoplayPick {
                 preferredLanguage = preferredLanguage
             )
             trace(demoted, remaining, season, episode, cap, matchContext)
-            notePick(demoted, remaining, WHY_REMEMBERED, addonOf, debridAddons, preferredLanguage)
+            notePick(demoted, remaining, WHY_REMEMBERED, addonOf, debridAddons, preferredLanguage, matchContext)
             return demoted
         }
         // A blank identity answers false for every row (see [preferBinge]), so
@@ -264,7 +278,7 @@ internal object AutoplayPick {
             )
         }
         trace(demoted, remaining, season, episode, cap, matchContext)
-                    notePick(demoted, remaining, why, addonOf, debridAddons, preferredLanguage)
+                    notePick(demoted, remaining, why, addonOf, debridAddons, preferredLanguage, matchContext)
         return demoted
     }
 
@@ -282,6 +296,7 @@ internal object AutoplayPick {
         preferredLanguage: String = context.preferredLanguage
     ): Boolean {
         if (StreamRanker.isKnownBadStream(stream, preferredLanguage)) return false
+        if (EpisodeMatch.titleVerdict(stream, context) == EpisodeMatch.Verdict.DIFFERENT) return false
         if (season != null && episode != null) {
             if (EpisodeMatch.isOtherEpisode(stream, season, episode, context)) return false
             if (EpisodeMatch.isSeasonPack(stream, runtimeMinutes ?: context.runtimeMinutes)) return false
@@ -316,6 +331,7 @@ internal object AutoplayPick {
                 StreamRanker.withinTierKey(row, addonOf, debridAddons, preferredLanguage) == tier &&
                 !StreamRanker.isKnownBadStream(row, preferredLanguage) &&
                 EpisodeMatch.isAutoplayCandidate(row) &&
+                EpisodeMatch.titleVerdict(row, context) != EpisodeMatch.Verdict.DIFFERENT &&
                 AutoPlayQuality.atOrUnderCap(row, cap) &&
                 (season == null || episode == null || (
                     !EpisodeMatch.isOtherEpisode(row, season, episode, context) &&
@@ -345,7 +361,8 @@ internal object AutoplayPick {
         why: String,
         addonOf: (Stream) -> String?,
         debridAddons: Set<String>,
-        preferredLanguage: String = ""
+        preferredLanguage: String = "",
+        context: EpisodeMatch.Context? = null
     ) {
         val index = if (picked == null) -1 else rows.indexOfFirst { it === picked }
         val addon = picked?.let(addonOf)
@@ -361,11 +378,20 @@ internal object AutoplayPick {
                     .knownCached(listOf(row.infoHash))
             )
         } ?: AutoPlayQuality.CLASS_NONE
+        val titleContext = context?.takeIf { !it.showTitle.isNullOrBlank() }
+        val titleVerdict = when {
+            picked == null || titleContext == null -> "none"
+            else -> EpisodeMatch.titleVerdict(picked, titleContext).name
+        }
+        val titleDemoted = titleContext?.let { ctx ->
+            rows.count { EpisodeMatch.titleVerdict(it, ctx) == EpisodeMatch.Verdict.DIFFERENT }
+        } ?: 0
         com.kennyb1201.kbstream.data.reporting.AutoplayPickTrace.note(
             "autoplay.pick pick=${describe(picked, preferredLanguage)} addon=$addonWord class=$classWord " +
                 // 6918, F6: the tier the pick carries and the signal that set it.
                 "lang=${picked?.let { AutoPlayQuality.languageWord(it, preferredLanguage) } ?: "none"} " +
                 "evidence=${picked?.let { StreamRanker.languageEvidence(it, preferredLanguage) } ?: "none"} " +
+                "titleVerdict=$titleVerdict titleDemoted=$titleDemoted " +
                 "why=$why index=${if (index < 0) "none" else "${index + 1}"}/${rows.size}"
         )
     }

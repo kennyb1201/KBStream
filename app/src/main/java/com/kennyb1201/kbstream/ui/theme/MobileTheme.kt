@@ -23,7 +23,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.MaterialTheme as TvMaterialTheme
 
 /**
  * The phone/tablet theme: regular Material 3, wearing the exact same brand
@@ -39,19 +38,15 @@ import androidx.tv.material3.MaterialTheme as TvMaterialTheme
  * TV typography slot for slot, rather than restating fifteen type styles in a
  * second file where they would drift.
  *
- * The mapping reads `androidx.tv.material3.MaterialTheme.typography`, so it
- * must be composed **inside** [KBStreamTheme] - which is the case at the app
- * root (MainActivity wraps the whole shell). Outside it the tv theme falls
- * back to tv-material3's default typography, and the brand face would be lost
- * silently, so the KDoc on the composable says so and the mobile screens are
- * only ever reached through that root.
+ * The mapping reads [KBPhoneTypography] (Batch I1) so the TV ten-foot scale
+ * bump leaves the phone byte-identical, while keeping the same Inter brand
+ * family and weights as the TV theme.
  *
  * Colour slots are chosen for what Material 3 components *consume* rather
  * than to mirror the TV scheme name for name:
  *
- *  - `primary` is the accent; `onPrimary` is [KBVoid] because filled buttons
- *    and selected chips draw their label on the brass, where the bright
- *    [KBTextHi] would be unreadable.
+ *  - `primary` is the accent; `onPrimary` is [KBOnAccent], the computed
+ *    contrast foreground for filled buttons and selected chips.
  *  - `surface` / `onSurface` are the card plate and its text; `surfaceVariant`
  *    is the raised plate a secondary row or a text field sits on.
  *  - `outline` is deliberately faint: it is the resting border on a text
@@ -80,6 +75,7 @@ fun MobileTheme(content: @Composable () -> Unit) {
         switchOn = kbDynamicColorState.value
     )
     val amoled = kbAmoledBlackState.value
+    val pureBlack = kbPureBlackSurfaceState.value
     // F2: a wallpaper change has to re-derive the scheme, or the accent is a
     // snapshot of whatever the wallpaper was when this screen was first drawn.
     val wallpaperRevision = rememberWallpaperRevision(context, active = dynamic)
@@ -91,12 +87,13 @@ fun MobileTheme(content: @Composable () -> Unit) {
     // the form both the compiler and a reader can check at the call site.
     val scheme =
         if (dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            remember(context, amoled, wallpaperRevision) { dynamicScheme(context, amoled) }
+            remember(context, amoled, pureBlack, wallpaperRevision) { dynamicScheme(context, amoled) }
         } else {
             // The unchanged path, key for key: with the switch off this still
             // caches the brand scheme and still rebuilds it when the accent
-            // moves.
-            remember(dynamic, amoled, KBAccent) { KBStreamMobileColorScheme }
+            // moves. Pure Black is a scheme input too: KBVoid/KBSurface/
+            // KBSurfaceRaised change under it while amoled stays set.
+            remember(dynamic, amoled, pureBlack, KBAccent) { KBStreamMobileColorScheme }
         }
     // Part A F1: the accent itself follows the wallpaper. Published AFTER the
     // pass rather than written during it - a snapshot value the content below
@@ -212,7 +209,9 @@ private fun rememberWallpaperRevision(context: Context, active: Boolean): Int {
  */
 @Composable
 private fun rememberBrandTypography(): Typography {
-    val tv = TvMaterialTheme.typography
+    // Batch I1: phone keeps its original arm's-length scale; the TV Material
+    // theme carries the bumped ten-foot scale.
+    val tv = KBPhoneTypography
     return remember(tv) {
         Typography(
             displayLarge = tv.displayLarge,
@@ -291,7 +290,7 @@ private fun TextStyle.emphasized(): TextStyle {
 private val KBStreamMobileColorScheme: androidx.compose.material3.ColorScheme
     get() = darkColorScheme(
         primary = KBAccent,
-        onPrimary = KBVoid,
+        onPrimary = KBOnAccent,
         primaryContainer = KBAccent.copy(alpha = 0.24f),
         onPrimaryContainer = KBTextHi,
         inversePrimary = KBVoid,

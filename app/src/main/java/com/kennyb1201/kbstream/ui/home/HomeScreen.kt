@@ -121,6 +121,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -239,6 +240,9 @@ import com.kennyb1201.kbstream.ui.components.PosterCard
 import com.kennyb1201.kbstream.ui.components.posterEdgeShape
 import com.kennyb1201.kbstream.ui.components.rememberGlobalLandscapeArt
 import com.kennyb1201.kbstream.ui.components.rememberMotionMs
+import com.kennyb1201.kbstream.ui.components.landscapeTileHeight
+import com.kennyb1201.kbstream.ui.components.landscapeTileWidth
+import com.kennyb1201.kbstream.ui.components.rememberHomeLandscape
 import com.kennyb1201.kbstream.ui.components.rememberPosterSize
 import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
 import com.kennyb1201.kbstream.ui.components.kbFocusMarquee
@@ -272,6 +276,8 @@ import com.kennyb1201.kbstream.ui.detail.StreamsTarget
 import com.kennyb1201.kbstream.ui.iptv.IptvViewModel
 import com.kennyb1201.kbstream.ui.theme.ArtworkTintGradient
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
+import com.kennyb1201.kbstream.ui.theme.KBOnAccent
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBPlum
 import com.kennyb1201.kbstream.ui.theme.KBRust
@@ -320,8 +326,32 @@ private val HomeLandscapeHeight = HomeRailMetrics.LANDSCAPE_HEIGHT_DP.dp
 @Composable
 private fun rememberRailArtPx(landscapeCards: Boolean): RailArtPx {
     val density = LocalContext.current.resources.displayMetrics.density
-    return remember(landscapeCards, density) {
-        HomeRailMetrics.artSizePx(landscapeCards = landscapeCards, density = density)
+    val posterSize = rememberPosterSize()
+    val legacy = HomeRailMetrics.artSizePx(landscapeCards = landscapeCards, density = density)
+    val sized = remember(landscapeCards, density, posterSize) {
+        HomeRailMetrics.artSizePx(
+            landscapeCards = landscapeCards,
+            density = density,
+            posterWidthDp = posterSize.width.value,
+            posterHeightDp = posterSize.height.value
+        )
+    }
+    return if (sized.width > 0 && sized.height > 0) sized else legacy
+}
+
+/** D1: card dimensions for the TV Home rails, from Poster Size + landscape. */
+@Composable
+private fun rememberHomeRailCardSize(landscapeCards: Boolean): DpSize {
+    val posterSize = rememberPosterSize()
+    return remember(posterSize, landscapeCards) {
+        if (landscapeCards) {
+            DpSize(
+                landscapeTileWidth(posterSize.width),
+                landscapeTileHeight(posterSize.width)
+            )
+        } else {
+            DpSize(posterSize.width, posterSize.height)
+        }
     }
 }
 private val HomeRailGap = 12.dp
@@ -2593,7 +2623,7 @@ private fun HomeHero(
             ?: activeTmdbDetail?.releaseYear()
     }
 
-    val rating =
+    val certification =
         activeTmdbDetail
             ?.certification(
                 preview.type == "movie"
@@ -2675,6 +2705,7 @@ private fun HomeHero(
     // prints the same facts in the same order.
     val heroInfo = heroMetaLineParts(
         year = year,
+        certification = certification,
         status = localizedHomeStatus(statusTag),
         rating = imdbRatingRaw,
         type = preview.type,
@@ -3295,7 +3326,7 @@ private fun HomeHero(
                         if (isStatus) {
                             Text(
                                 text = part,
-                                color = KBAccent,
+                                color = KBAccentText,
                                 style = com.kennyb1201.kbstream.ui.theme.KBType.heroMetaSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Clip
@@ -3340,7 +3371,7 @@ private fun HomeHero(
             continueEpisodeLabel?.let { label ->
                 Text(
                     text = label,
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -3592,6 +3623,9 @@ private fun UpcomingEpisodeCard(
             .toString(),
         onClick = onClick,
         onLongClick = onLongClick,
+        // D6 named fixed: schedule/upcoming episode tiles are fixed 224x146
+        // overlay cards, not the poster-card family; Poster Size applies to the
+        // poster and landscape catalog rails around them.
         modifier = Modifier
             .width(224.dp)
             .height(146.dp)
@@ -3682,7 +3716,7 @@ private fun UpcomingEpisodeCard(
             } else {
                 Text(
                     text = airLabelText.uppercase(),
-                    color = Color.Black,
+                    color = KBOnAccent,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -3771,7 +3805,7 @@ private fun UpcomingEpisodeCard(
                 if (upcoming.isFinale) {
                     Text(
                         text = stringResource(R.string.calendar_badge_finale),
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -4162,8 +4196,9 @@ private fun LibraryListHomeRail(
     onHeadLeftPressed: ((FocusRequester) -> Unit)? = null
 ) {
     val overridePaths = rememberImageOverridePaths()
-    val cardWidth = if (landscapeCards) HomeLandscapeWidth else HomePosterWidth
-    val cardHeight = if (landscapeCards) HomeLandscapeHeight else HomePosterHeight
+    val cardSize = rememberHomeRailCardSize(landscapeCards)
+    val cardWidth = cardSize.width
+    val cardHeight = cardSize.height
 
     Column(
         modifier = Modifier
@@ -4611,13 +4646,11 @@ private fun BuiltinTopPicksRail(
                         )
                     }
 
-                    // The shape, the card and the slot all follow the Home
-                    // setting, exactly as they do in a catalog rail: the same
-                    // two sizes, the same composable per shape.
-                    val cardWidth =
-                        if (landscapeCards) HomeLandscapeWidth else HomePosterWidth
-                    val cardHeight =
-                        if (landscapeCards) HomeLandscapeHeight else HomePosterHeight
+                    // D1: the shape, the card and the slot all follow Poster
+                    // Size and the Home landscape setting.
+                    val cardSize = rememberHomeRailCardSize(landscapeCards)
+                    val cardWidth = cardSize.width
+                    val cardHeight = cardSize.height
                     // The whole focus chain is remembered (perf spec
                     // 2026-11-22, item 4 remainder). It could not be before:
                     // its first link is the hero flight, which used to build a
@@ -5753,7 +5786,7 @@ private fun SectionTitle(
                     // The word is on screen; the glyph says what pressing it
                     // gets you, which is the part the heading cannot.
                     contentDescription = stringResource(R.string.home_open_calendar),
-                    tint = KBAccent,
+                    tint = KBAccentText,
                     modifier = Modifier
                         // The heading's own bottom inset, so the glyph centers
                         // on the word instead of sitting 6dp above it.
@@ -5886,6 +5919,8 @@ private fun CompactUpNextCard(
         // The card's own overlay prints the title and the S/E line, so the
         // tile's art-less placeholder would be the same words twice.
         showFallbackText = false,
+        // D6 named fixed: continue-watching/next-up episode cards keep their
+        // fixed 224x146 progress overlay geometry, separate from poster cards.
         modifier = modifier
             .width(224.dp)
             .height(146.dp)
@@ -8821,9 +8856,18 @@ fun HomeScreen(
                                 // edge is the documented exception, and the rails
                                 // below use the same gutter.
                                 val skeletonSize = rememberPosterSize()
+                                val skeletonLandscape = rememberHomeLandscape()
                                 KBSkeletonRailStack(
-                                    posterWidth = skeletonSize.width,
-                                    posterHeight = skeletonSize.height,
+                                    posterWidth = if (skeletonLandscape) {
+                                        landscapeTileWidth(skeletonSize.width)
+                                    } else {
+                                        skeletonSize.width
+                                    },
+                                    posterHeight = if (skeletonLandscape) {
+                                        landscapeTileHeight(skeletonSize.width)
+                                    } else {
+                                        skeletonSize.height
+                                    },
                                     horizontalPadding = TvSafeAreaHorizontal,
                                     railCount = 3,
                                     shape = posterEdgeShape()
@@ -9385,12 +9429,9 @@ fun HomeScreen(
                                                 val railUpHook =
                                                     topRailUpHook(entryIndex)
 
-                                                val cardWidth =
-                                                    if (landscapeCards) {
-                                                        HomeLandscapeWidth
-                                                    } else {
-                                                        HomePosterWidth
-                                                    }
+                                                val cardSize =
+                                                    rememberHomeRailCardSize(landscapeCards)
+                                                val cardWidth = cardSize.width
 
                                                 // Registered at COMPOSITION, not when a
                                                 // card takes focus. Home is disposed while
@@ -9412,12 +9453,7 @@ fun HomeScreen(
                                                     }
                                                 }
 
-                                                val cardHeight =
-                                                    if (landscapeCards) {
-                                                        HomeLandscapeHeight
-                                                    } else {
-                                                        HomePosterHeight
-                                                    }
+                                                val cardHeight = cardSize.height
 
                                                 // The whole chain is remembered
                                                 // (perf spec 2026-11-22, item 4
@@ -10244,6 +10280,9 @@ fun HomeScreen(
                     ?.yearRangeFor(heroMetaState.value?.type),
                 settledStatusLabel = localizedHomeStatus(
                     heroTmdbDetailState.value?.statusLabelFor(heroMetaState.value?.type)
+                ),
+                settledCertification = heroTmdbDetailState.value?.certification(
+                    heroMetaState.value?.type == "movie"
                 ),
                 // The settled title's TMDB English wordmark (spec 2026-11-15): the
                 // same null the hero draws its plain title on, so the panel's

@@ -865,7 +865,9 @@ internal class BecauseYouWatchedUi(
     private val applyPill: (TextView, Boolean, Boolean) -> Unit,
     private val scope: () -> CoroutineScope?,
     private val onPlay: (BywPick, String) -> Unit,
-    private val onDetails: (BywPick, String) -> Unit
+    private val onDetails: (BywPick, String) -> Unit,
+    /** HDR-dim alpha for the panel's own toasts; 1f outside a dimmed player. */
+    private val toastAlpha: () -> Float = { 1f }
 ) {
 
     private val density = host.resources.displayMetrics.density
@@ -1637,7 +1639,7 @@ internal class BecauseYouWatchedUi(
                 wasSaved -> R.string.library_picker_remove_failed
                 else -> R.string.library_picker_add_failed
             }
-            showPillToast(host, host.getString(messageRes))
+            showPillToast(host, host.getString(messageRes), alpha = toastAlpha())
         }
     }
 
@@ -1731,7 +1733,8 @@ internal class BecauseYouWatchedUi(
                     },
                     // The players report real problems for longer, as they do
                     // for every other failure toast.
-                    long = !result.stored
+                    long = !result.stored,
+                    alpha = toastAlpha()
                 )
             }
         }

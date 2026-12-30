@@ -219,6 +219,10 @@ internal object MpvInfoLines {
         val audioOutputMode: Int = PlayerAudioTuning.AUDIO_OUTPUT_AUTO,
         val audioSpdifSpec: String = "",
         val audioNightMode: Boolean = false,
+        val audioNightStrength: String = "standard",
+        val audioNightLiveDeferred: Boolean = false,
+        val audioNightExternal: Boolean = false,
+        val audioNightCast: Boolean = false,
         val audioDecodeToPcm: Boolean = false,
         val audioBitstreamCapable: Boolean = false,
         val audioDownmixTarget: Int = PlayerAudioTuning.DOWNMIX_AUTO,
@@ -343,10 +347,26 @@ internal object MpvInfoLines {
             dialogueBoost = session.audioDialogueBoost,
             volumeBoostDb = session.audioVolumeBoostDb
         )
+        // C2: never a bare "on". The session's actual spdif state decides whether
+        // dynaudnorm is really in the chain or the session is bypassing it.
+        val nightProof = NightModeRules.audioProofLine(
+            engine = NightModeRules.Engine.MPV,
+            enabled = session.audioNightMode,
+            strength = NightStrength.fromStored(session.audioNightStrength),
+            passthrough = session.audioSpdifSpec.trim().isNotEmpty(),
+            bypassReason = if (session.audioOutputMode == PlayerAudioTuning.AUDIO_OUTPUT_PASSTHROUGH) {
+                "explicit Passthrough"
+            } else {
+                "passthrough path"
+            },
+            external = session.audioNightExternal,
+            cast = session.audioNightCast,
+            liveDeferred = session.audioNightLiveDeferred
+        )
         return "Audio output: ${AudioOutputRules.outputModeLabel(session.audioOutputMode)} · " +
             "${AudioOutputRules.pathText(path)}\n" +
             "SPDIF: $spdif\n" +
-            tuning
+            tuning + "\n" + nightProof
     }
 
     // ── SUBTITLE ──────────────────────────────────────────────────────────

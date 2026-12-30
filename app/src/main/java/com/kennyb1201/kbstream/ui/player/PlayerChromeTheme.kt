@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.ui.theme.DEFAULT_ACCENT_INDEX
+import com.kennyb1201.kbstream.ui.theme.DynamicAccentRules
 import com.kennyb1201.kbstream.ui.theme.themeAccentColor
 import com.kennyb1201.kbstream.ui.theme.themeVoidWindowColor
 
@@ -87,7 +88,14 @@ internal fun applyPlayerWindowTone(activity: android.app.Activity) {
  */
 internal fun chromeThemeMoved(context: Context): Boolean =
     AppPreferences.getAmoledBlack(context) ||
-        AppPreferences.getAccentIndex(context, DEFAULT_ACCENT_INDEX) != DEFAULT_ACCENT_INDEX
+        AppPreferences.getAccentIndex(context, DEFAULT_ACCENT_INDEX) != DEFAULT_ACCENT_INDEX ||
+        // Batch F5: Dynamic color can move the accent while the stored index
+        // is still the default Brass. No default-Brass early-return may skip
+        // the retint walk in that state.
+        DynamicAccentRules.applies(
+            android.os.Build.VERSION.SDK_INT,
+            AppPreferences.getDynamicColor(context)
+        )
 
 /**
  * Themes the classic-View chrome in [root]: every control-bar button, panel,
@@ -116,6 +124,13 @@ internal fun retintPlayerChrome(root: View, context: Context) {
  */
 internal fun retintPlayerChromeView(view: View, context: Context) {
     if (!chromeThemeMoved(context)) return
+    // A scrub hint row built after the session's chrome walk carries the
+    // themed plate itself, so a later walk (or a theme change) rebuilds it
+    // from the same tokens instead of treating its drawable as unknown.
+    if (view.tag == SCRUB_HINT_PLATE_TAG) {
+        view.background = themedScrubHintBackground(context)
+        return
+    }
     // THE SEASON CHIP IS NOT CHROME (spec 2026-11-15). Its fill, its text and its
     // focus ring are state - built by SeasonStripAdapter from the selected and
     // focused flags - so there is no XML drawable here to re-theme, and a copy
@@ -465,6 +480,30 @@ internal fun themedRippleFlash(context: Context, contentFill: Int?): Int {
         ContextCompat.getColor(context, R.color.kb_void)
     } else {
         themeAccentColor(context)
+    }
+}
+
+/**
+ * Themed plate for the two surface-scrub readouts (Native ensureScrubHint and
+ * MPV ensureTouchHint). The old `0xCC14181E` navy is replaced by the current
+ * player surface token with an accent hairline, so Emerald/AMOLED paint it
+ * like the rest of the chrome. The tag lets the retint walk rebuild a hint row
+ * that was created after the session's first walk.
+ */
+internal const val SCRUB_HINT_PLATE_TAG = "kb_scrub_hint_plate"
+
+internal fun themedScrubHintBackground(context: Context): GradientDrawable {
+    val density = context.resources.displayMetrics.density
+    val surface = playerPanelSurfaceColor(context)
+    val accent = themeAccentColor(context)
+    return GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        setColor((0xCC shl 24) or (surface and 0x00FFFFFF))
+        cornerRadius = 24f * density
+        setStroke(
+            (1f * density).toInt().coerceAtLeast(1),
+            (0xCC shl 24) or (accent and 0x00FFFFFF)
+        )
     }
 }
 

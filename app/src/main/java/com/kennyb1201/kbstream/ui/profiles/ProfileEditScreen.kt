@@ -73,6 +73,7 @@ import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
 import com.kennyb1201.kbstream.ui.components.KBPasteChip
 import com.kennyb1201.kbstream.ui.components.KBTextField
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.KBDangerHi
 import com.kennyb1201.kbstream.ui.theme.KBFocusChip
@@ -1234,7 +1235,7 @@ fun ProfileEditScreen(
                                 .clip(CircleShape)
                                 .border(
                                     width = 2.dp,
-                                    color = KBAccent,
+                                    color = KBAccentText,
                                     shape = CircleShape
                                 )
                         )
@@ -1246,7 +1247,7 @@ fun ProfileEditScreen(
                                 .background(KBSurfaceRaised)
                                 .border(
                                     width = 1.dp,
-                                    color = KBAccent.copy(alpha = 0.5f),
+                                    color = KBAccentText.copy(alpha = 0.5f),
                                     shape = CircleShape
                                 ),
                             contentAlignment = Alignment.Center
@@ -1300,7 +1301,7 @@ fun ProfileEditScreen(
                             // the D-pad was sitting on the tile.
                             .border(
                                 width = if (selected) 3.dp else 0.dp,
-                                color = if (selected) KBAccent else Color.Transparent,
+                                color = if (selected) KBAccentText else Color.Transparent,
                                 shape = CircleShape
                             ),
                         contentAlignment = Alignment.Center
@@ -1941,7 +1942,7 @@ private fun EditSection(
     ) {
         Text(
             text = title.uppercase(),
-            color = KBAccent,
+            color = KBAccentText,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = 0.5.sp

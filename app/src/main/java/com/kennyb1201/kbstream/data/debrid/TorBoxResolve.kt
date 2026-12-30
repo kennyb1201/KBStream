@@ -21,6 +21,7 @@ import com.kennyb1201.kbstream.data.runCatchingCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -102,6 +103,19 @@ internal object TorBoxResolve {
 
     /** Cap on the declared labels named in a no-match diagnostic (paste hygiene). */
     private const val MAX_DECLARED_LABELS = 8
+
+    /**
+     * Overall deadline for one manual press, including add-offer accept and
+     * the player picker. Autoplay's own budget is 20 s; a manual press gets a
+     * little more room but must never leave "Preparing…" up for minutes.
+     */
+    const val PRESS_DEADLINE_MS = 25_000L
+
+    /** Named resolve outcome when the overall press deadline fires. */
+    const val OUTCOME_PRESS_TIMEOUT = "press-timeout"
+
+    /** Bound for one background picker preparer attempt. */
+    const val BACKGROUND_PREPARE_BUDGET_MS = 8_000L
 
     private val client by lazy {
         BaseHttpClient.derived {
@@ -241,8 +255,19 @@ internal object TorBoxResolve {
         stream: Stream,
         request: TorBoxRequest?,
         approvedCreate: Boolean = true
-    ): PlayableResult =
-        prepare(context, stream, request, premint = false, approvedCreate = approvedCreate)
+    ): PlayableResult {
+        val startedAt = System.currentTimeMillis()
+        // The overall press deadline lives here as well as at the picker
+        // surfaces, so every caller (manual press, add-offer accept, autoplay
+        // candidate, player picker) is bounded even if it forgets its own wrap.
+        val result = withTimeoutOrNull(PRESS_DEADLINE_MS) {
+            prepare(context, stream, request, premint = false, approvedCreate = approvedCreate)
+        }
+        if (result != null) return result
+        val elapsed = System.currentTimeMillis() - startedAt
+        notePressTimeout(stream, elapsed)
+        return PlayableResult(null, OUTCOME_PRESS_TIMEOUT)
+    }
 
     /**
      * Starts [playableStream]'s work before the walk reaches the row (spec round
@@ -264,6 +289,35 @@ internal object TorBoxResolve {
     /** Records a race outcome on the resolve line (spec F2/F4). */
     fun noteRace(outcome: String) {
         TorBoxTrace.note(ResolveStory(race = outcome, outcome = "raced").line())
+    }
+
+    /**
+     * Press deadline parity: a timed-out press is a failed press, so the row
+     * loses its Cached claim for the session exactly like a failed walk row,
+     * and the paste gets a named timeout outcome.
+     */
+    fun notePressTimeout(stream: Stream, elapsedMs: Long = PRESS_DEADLINE_MS) {
+        TorBoxCachedBadges.notePressFailure(stream)
+        TorBoxTrace.note("resolve · press timeout after ${elapsedMs}ms")
+        TorBoxTrace.note(ResolveStory(outcome = OUTCOME_PRESS_TIMEOUT, totalMs = elapsedMs).line())
+    }
+
+    /**
+     * Background picker preparer entry: bounded, cached-only create-first.
+     *
+     * The preparer shares the normal create-first resolve, whose create call
+     * always carries `add_only_if_cached=true`; an uncached hash is answered
+     * by TorBox as not cached and is never added.
+     */
+    suspend fun prepareInBackground(
+        context: Context,
+        stream: Stream,
+        request: TorBoxRequest?
+    ): Stream? = withTimeoutOrNull(BACKGROUND_PREPARE_BUDGET_MS) {
+        // premint=true keeps a preparer failure from demoting the row's Cached
+        // claim before the viewer presses it; approvedCreate=true lets the
+        // cached-only create-first leg mint a link ahead of the press.
+        prepare(context, stream, request, premint = true, approvedCreate = true).stream
     }
 
     /**
@@ -873,6 +927,7 @@ internal object TorBoxResolve {
         val torrent = knownTorrent(context, apiKey, hash, allowCreate, story)
         story.accountMs += System.currentTimeMillis() - accountStartedAt
         if (torrent == null) {
+            if (story.outcome == "not-cached") return null
             TorBoxTrace.note("resolve · not in the cloud, adding is switched off")
             story.outcome = "not-in-account"
             return null
@@ -1030,6 +1085,16 @@ internal object TorBoxResolve {
             return torrent
         }
 
+        // Nuvio-shaped create-first: when this resolve may add a cached torrent,
+        // TorBox itself is the existence check. The create call carries
+        // add_only_if_cached=true so an uncached hash can never be added; a
+        // cached one answers with its id and goes straight to mylist?id +
+        // requestdl, with no full-account walk at all. Manual presses pass
+        // allowCreate=false, so they keep the add-offer consent gate below.
+        if (allowCreate) {
+            return createFirstTorrent(context, apiKey, hash, story)
+        }
+
         // Batch B2: a snapshot miss is NOT authoritative - stale, truncated or
         // empty-seeded snapshots included. Always confirm with the live,
         // paginated account list before any create or not-in-account answer.
@@ -1037,15 +1102,31 @@ internal object TorBoxResolve {
         story.files = "memo"
         when (val found = findInAccount(apiKey, hash)) {
             is AccountLookup.Found -> {
-                rememberTorrent(context, apiKey, hash, found.torrent)
-                return found.torrent
+                recordLookupTiming(story, found)
+                // The list read is hash-only (files=false). One `mylist?id`
+                // hydrates the files for the single torrent that matched.
+                val torrent = if (found.torrent.files.isNotEmpty()) {
+                    found.torrent
+                } else {
+                    story.files = "net"
+                    val filesStartedAt = System.currentTimeMillis()
+                    try {
+                        fetchTorrent(apiKey, found.torrent.id) ?: found.torrent
+                    } finally {
+                        story.filesMs += System.currentTimeMillis() - filesStartedAt
+                    }
+                }
+                rememberTorrent(context, apiKey, hash, torrent)
+                return torrent
             }
             is AccountLookup.Failure -> {
+                recordLookupTiming(story, found)
                 // B3: HTTP failure, 429, auth refusal and a truncated walk are
                 // typed answers distinct from not-found; none triggers create.
                 throw Rejection(found.reason)
             }
-            AccountLookup.NotFound -> Unit
+            is AccountLookup.Missing -> recordLookupTiming(story, found)
+            AccountLookup.NotFound -> recordLookupTiming(story, found)
         }
 
         if (!allowCreate) return null
@@ -1066,6 +1147,7 @@ internal object TorBoxResolve {
                 // B3: a failed read stays a named failure here too, never a
                 // bare "not found" that hides a rate limit or auth refusal.
                 is AccountLookup.Failure -> throw Rejection(lookup.reason)
+                is AccountLookup.Missing -> null
                 AccountLookup.NotFound -> null
             }
             if (existing == null) return null
@@ -1099,6 +1181,156 @@ internal object TorBoxResolve {
     }
 
     /**
+     * Cached-only create-first: `createtorrent add_only_if_cached=true` -> the
+     * new id -> one `mylist?id` -> requestdl. A 409 (or TorBox's not-cached
+     * error code) is a named not-cached outcome, not a create.
+     */
+    private sealed interface CreateFirst {
+        data class Created(val id: Long) : CreateFirst
+        data class Duplicate(val id: Long?) : CreateFirst
+        data object NotCached : CreateFirst
+    }
+
+    private suspend fun createFirstTorrent(
+        context: Context,
+        apiKey: String,
+        hash: String,
+        story: ResolveStory
+    ): Torrent? {
+        story.account = "create"
+        story.files = "net"
+        val filesStartedAt = System.currentTimeMillis()
+        try {
+            when (val created = createCachedOnly(apiKey, hash)) {
+                CreateFirst.NotCached -> {
+                    TorBoxTrace.note("resolve · create-first not cached")
+                    story.outcome = "not-cached"
+                    return null
+                }
+                is CreateFirst.Created -> {
+                    TorBoxTrace.note("resolve · added the missing torrent to the cloud")
+                    return fetchAndRememberCreated(context, apiKey, hash, created.id)
+                }
+                is CreateFirst.Duplicate -> {
+                    TorBoxTrace.note("resolve · the account already held it, reading it back")
+                    val existing = if (created.id != null) {
+                        fetchTorrent(apiKey, created.id)
+                    } else {
+                        snapshotTorrent(apiKey, hash) ?: when (
+                            val lookup = findInAccount(apiKey, hash)
+                        ) {
+                            is AccountLookup.Found -> {
+                                recordLookupTiming(story, lookup)
+                                lookup.torrent
+                            }
+                            is AccountLookup.Failure -> {
+                                recordLookupTiming(story, lookup)
+                                throw Rejection(lookup.reason)
+                            }
+                            is AccountLookup.Missing -> {
+                                recordLookupTiming(story, lookup)
+                                null
+                            }
+                            AccountLookup.NotFound -> {
+                                recordLookupTiming(story, lookup)
+                                null
+                            }
+                        }
+                    }
+                    if (existing == null) {
+                        story.outcome = "not-in-account"
+                        return null
+                    }
+                    val full = if (existing.files.isNotEmpty()) {
+                        existing
+                    } else {
+                        fetchTorrent(apiKey, existing.id) ?: existing
+                    }
+                    rememberTorrent(context, apiKey, hash, full)
+                    return full
+                }
+            }
+        } finally {
+            story.filesMs += System.currentTimeMillis() - filesStartedAt
+        }
+    }
+
+    private suspend fun createCachedOnly(apiKey: String, hash: String): CreateFirst {
+        val body = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("magnet", "magnet:?xt=urn:btih:$hash")
+            .addFormDataPart("seed", "3")
+            .addFormDataPart("add_only_if_cached", "true")
+            .build()
+        val request = Request.Builder()
+            .url(CREATE_URL)
+            .header("Authorization", "Bearer $apiKey")
+            .post(body)
+            .build()
+        awaitWithRetry(request).use { response ->
+            val text = readBodyCapped(response, "createtorrent")
+            val code = errorCodeOf(text)
+            if (!response.isSuccessful) {
+                if (response.code == 409 || code == "NOT_CACHED" ||
+                    code == "NOT_IN_CACHE" || code == "CACHED_ONLY"
+                ) {
+                    TorBoxTrace.note("resolve · createtorrent HTTP 409 not-cached")
+                    return CreateFirst.NotCached
+                }
+                if (code == DUPLICATE_CODE || code == "ALREADY_PRESENT") {
+                    TorBoxTrace.note("resolve · createtorrent HTTP ${response.code} $DUPLICATE_CODE")
+                    return CreateFirst.Duplicate(parseCreatedTorrentId(text))
+                }
+                val named = failureName("createtorrent", response.code, text)
+                Log.w(TAG, TorBoxRedaction.scrub(named))
+                TorBoxTrace.note("resolve · $named")
+                throw Rejection(named)
+            }
+            if (code == DUPLICATE_CODE || code == "ALREADY_PRESENT") {
+                return CreateFirst.Duplicate(parseCreatedTorrentId(text))
+            }
+            val id = parseCreatedTorrentId(text)
+                ?: throw Rejection("createtorrent body had no torrent id")
+            return CreateFirst.Created(id)
+        }
+    }
+
+    private suspend fun fetchAndRememberCreated(
+        context: Context,
+        apiKey: String,
+        hash: String,
+        id: Long
+    ): Torrent {
+        var last = Torrent(id, emptyList())
+        repeat(TorBoxBackoff.ATTEMPTS) { attempt ->
+            val torrent = fetchTorrent(apiKey, id)
+            if (torrent != null && torrent.files.isNotEmpty()) {
+                rememberTorrent(context, apiKey, hash, torrent)
+                return torrent
+            }
+            if (torrent != null) last = torrent
+            if (attempt < TorBoxBackoff.ATTEMPTS - 1) delay(TorBoxBackoff.delayMs(attempt + 1))
+        }
+        rememberTorrent(context, apiKey, hash, last)
+        return last
+    }
+
+    /**
+     * A4: `TorBoxClient.createTorrentByHash` writes the resolve memo as soon as
+     * the new id is known and its files are hydrated, so accepting an add offer
+     * never re-walks the account for the torrent it just created.
+     */
+    suspend fun rememberCreatedTorrent(context: Context, hash: String, id: Long) {
+        val clean = normalizedHash(hash) ?: return
+        if (id <= 0L) return
+        val apiKey = AppPreferences.getTorboxApiKey(context)
+        if (apiKey.isBlank()) return
+        runCatchingCancellable {
+            fetchAndRememberCreated(context, apiKey, clean, id)
+        }.getOrNull() ?: return
+    }
+
+    /**
      * The account's entry for [hash] as the cloud snapshot already lists it, or
      * null when the snapshot is missing, stale, or was read for another key.
      *
@@ -1126,29 +1358,93 @@ internal object TorBoxResolve {
      * uploader called it.
      */
     private sealed interface AccountLookup {
-        data class Found(val torrent: Torrent) : AccountLookup
-        data object NotFound : AccountLookup
-        data class Failure(val reason: String) : AccountLookup
+        val pages: Int
+        val pageMs: List<Long>
+        val elapsedMs: Long
+
+        data class Found(
+            val torrent: Torrent,
+            override val pages: Int = 0,
+            override val pageMs: List<Long> = emptyList(),
+            override val elapsedMs: Long = 0L
+        ) : AccountLookup
+        data object NotFound : AccountLookup {
+            override val pages: Int = 0
+            override val pageMs: List<Long> = emptyList()
+            override val elapsedMs: Long = 0L
+        }
+        /** Same answer as [NotFound], carrying the pages it took to know. */
+        data class Missing(
+            override val pages: Int = 0,
+            override val pageMs: List<Long> = emptyList(),
+            override val elapsedMs: Long = 0L
+        ) : AccountLookup
+        data class Failure(
+            val reason: String,
+            override val pages: Int = 0,
+            override val pageMs: List<Long> = emptyList(),
+            override val elapsedMs: Long = 0L
+        ) : AccountLookup
+    }
+
+    private fun recordLookupTiming(story: ResolveStory, lookup: AccountLookup) {
+        if (lookup.pages > 0) {
+            story.mylistPages = lookup.pages
+            story.mylistMs = lookup.elapsedMs
+            story.mylistPageMs = lookup.pageMs
+        }
+    }
+
+    private fun stampLookup(
+        outcome: AccountLookup,
+        pages: Int,
+        pageTimes: List<Long>,
+        startedAt: Long
+    ): AccountLookup {
+        val elapsed = System.currentTimeMillis() - startedAt
+        return when (outcome) {
+            is AccountLookup.Found ->
+                outcome.copy(pages = pages, pageMs = pageTimes.toList(), elapsedMs = elapsed)
+            is AccountLookup.Failure ->
+                outcome.copy(pages = pages, pageMs = pageTimes.toList(), elapsedMs = elapsed)
+            AccountLookup.NotFound ->
+                AccountLookup.Missing(pages, pageTimes.toList(), elapsed)
+            is AccountLookup.Missing ->
+                outcome.copy(pages = pages, pageMs = pageTimes.toList(), elapsedMs = elapsed)
+        }
     }
 
     /**
-     * Walks the account pages until [hash] is found or the list is genuinely
-     * exhausted (Batch B1/B4). Raw page size decides termination, duplicates
-     * from a mutating list are ignored, and a page-cap walk answers Failure
-     * rather than claiming absence.
+     * Walks hash-only account pages until [hash] is found or the list is
+     * genuinely exhausted (Batch B1/B4). `files=false` keeps each page tiny;
+     * the caller fetches one `mylist?id` only for a matched hash. Raw page size
+     * decides termination, duplicates from a mutating list are ignored, and a
+     * page-cap or time-cap walk answers Failure rather than claiming absence.
      */
     private suspend fun findInAccount(apiKey: String, hash: String): AccountLookup {
         val wanted = hash.trim().lowercase()
         val seen = HashSet<Long>()
+        val startedAt = System.currentTimeMillis()
+        val pageTimes = mutableListOf<Long>()
         var offset = 0
         var page = 0
         while (page < LOOKUP_MAX_PAGES) {
+            if (System.currentTimeMillis() - startedAt >= LOOKUP_BUDGET_MS) {
+                return AccountLookup.Failure(
+                    "mylist timeout",
+                    page,
+                    pageTimes.toList(),
+                    System.currentTimeMillis() - startedAt
+                )
+            }
             page++
+            val pageStartedAt = System.currentTimeMillis()
             // H4: bypass TorBox's cache on the first page only.
+            // Hash-only: never paginate whole-account file lists for one hash.
             val pageQuery = if (offset == 0) {
-                "bypass_cache=true&limit=$LOOKUP_PAGE_LIMIT&offset=$offset&files=true"
+                "bypass_cache=true&limit=$LOOKUP_PAGE_LIMIT&offset=$offset&files=false"
             } else {
-                "limit=$LOOKUP_PAGE_LIMIT&offset=$offset&files=true"
+                "limit=$LOOKUP_PAGE_LIMIT&offset=$offset&files=false"
             }
             val request = Request.Builder()
                 .url("$MYLIST_URL?$pageQuery")
@@ -1207,16 +1503,21 @@ internal object TorBoxResolve {
                 TorBoxTrace.note("resolve · $named")
                 AccountLookup.Failure(named)
             }
-            if (outcome != null) return outcome
+            pageTimes += System.currentTimeMillis() - pageStartedAt
+            TorBoxTrace.note("resolve · mylist page=$page ms=${pageTimes.last()}")
+            if (outcome != null) return stampLookup(outcome, page, pageTimes, startedAt)
             if (page == LOOKUP_MAX_PAGES) {
-                return AccountLookup.Failure("mylist truncated")
+                val truncated = AccountLookup.Failure("mylist truncated")
+                return stampLookup(truncated, page, pageTimes, startedAt)
             }
         }
-        return AccountLookup.Failure("mylist truncated")
+        val truncated = AccountLookup.Failure("mylist truncated")
+        return stampLookup(truncated, page, pageTimes, startedAt)
     }
 
     private const val LOOKUP_PAGE_LIMIT = 1000
-    private const val LOOKUP_MAX_PAGES = 50
+    private const val LOOKUP_MAX_PAGES = 8
+    private const val LOOKUP_BUDGET_MS = 8_000L
 
     /** The account entry for one torrent id, for its file list. */
     private suspend fun fetchTorrent(apiKey: String, torrentId: Long): Torrent? {
@@ -1311,7 +1612,13 @@ internal object TorBoxResolve {
                 // has to be cancellable like the calls around it (spec S3).
                 if (attempt > 0) {
                     val retryAfter = (lastFailure as? Rejection)?.retryAfterMs
-                    delay(TorBoxBackoff.delayMs(attempt, retryAfter))
+                    delay(
+                        TorBoxBackoff.delayMs(
+                            attempt,
+                            retryAfter,
+                            TorBoxBackoff.INTERACTIVE_MAX_RETRY_AFTER_MS
+                        )
+                    )
                 }
                 // Cancellable: Back must abort the exchange, not be swallowed
                 // into "this attempt failed" and retried (Batch H4).
@@ -1339,7 +1646,10 @@ internal object TorBoxResolve {
             val text = readBodyCapped(response, "requestdl")
             if (!response.isSuccessful) {
                 throw Rejection(failureName("requestdl", response.code, text)).also {
-                    it.retryAfterMs = TorBoxBackoff.retryAfterMs(response.header("Retry-After"))
+                    it.retryAfterMs = TorBoxBackoff.retryAfterMs(
+                        response.header("Retry-After"),
+                        maxRetryAfterMs = TorBoxBackoff.INTERACTIVE_MAX_RETRY_AFTER_MS
+                    )
                 }
             }
             return parseDownloadUrl(text)
@@ -1361,7 +1671,13 @@ internal object TorBoxResolve {
                 story.dlAttempts = attempt + 1
                 if (attempt > 0) {
                     val retryAfter = (lastFailure as? Rejection)?.retryAfterMs
-                    delay(TorBoxBackoff.delayMs(attempt, retryAfter))
+                    delay(
+                        TorBoxBackoff.delayMs(
+                            attempt,
+                            retryAfter,
+                            TorBoxBackoff.INTERACTIVE_MAX_RETRY_AFTER_MS
+                        )
+                    )
                 }
                 runCatchingCancellable { requestWebDownloadOnce(apiKey, webId, fileId) }
                     .onSuccess { return it }
@@ -1390,7 +1706,10 @@ internal object TorBoxResolve {
             val text = readBodyCapped(response, "webdl requestdl")
             if (!response.isSuccessful) {
                 throw Rejection(failureName("webdl requestdl", response.code, text)).also {
-                    it.retryAfterMs = TorBoxBackoff.retryAfterMs(response.header("Retry-After"))
+                    it.retryAfterMs = TorBoxBackoff.retryAfterMs(
+                        response.header("Retry-After"),
+                        maxRetryAfterMs = TorBoxBackoff.INTERACTIVE_MAX_RETRY_AFTER_MS
+                    )
                 }
             }
             return parseDownloadUrl(text)
@@ -1425,15 +1744,48 @@ internal object TorBoxResolve {
         while (true) {
             val response = client.newCall(request).awaitResponse()
             if (response.code != 429 || attempt >= TorBoxBackoff.ATTEMPTS - 1) return response
-            val retryAfter = TorBoxBackoff.retryAfterMs(response.header("Retry-After"))
+            val retryAfter = TorBoxBackoff.retryAfterMs(
+                response.header("Retry-After"),
+                maxRetryAfterMs = TorBoxBackoff.INTERACTIVE_MAX_RETRY_AFTER_MS
+            )
             response.close()
             attempt++
-            delay(TorBoxBackoff.delayMs(attempt, retryAfter))
+            delay(
+                TorBoxBackoff.delayMs(
+                    attempt,
+                    retryAfter,
+                    TorBoxBackoff.INTERACTIVE_MAX_RETRY_AFTER_MS
+                )
+            )
         }
     }
 
-    private fun readBodyCapped(response: okhttp3.Response, route: String): String =
-        response.body?.string().orEmpty()
+    private fun readBodyCapped(response: okhttp3.Response, route: String): String {
+        val body = response.body ?: return ""
+        val input = body.byteStream()
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8 * 1024)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            val left = (MAX_RESPONSE_BYTES - total).coerceAtLeast(0L).toInt()
+            if (left <= 0) {
+                Log.w(TAG, "$route body over cap")
+                break
+            }
+            val take = minOf(read, left)
+            out.write(buffer, 0, take)
+            total += take
+            if (take < read) {
+                Log.w(TAG, "$route body over cap")
+                break
+            }
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+
+    private const val MAX_RESPONSE_BYTES = 4L * 1024L * 1024L
 
     /** `route HTTP 429 ACTIVE_LIMIT`, from values this object owns. */
     private fun failureName(route: String, code: Int, body: String?): String =

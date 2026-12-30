@@ -2276,7 +2276,7 @@ internal fun LibraryFilterChip(
                 else -> KBSurface
             },
             contentColor = when {
-                selected -> KBAccent
+                selected -> KBAccentText
                 focused -> KBTextHi
                 else -> KBTextLo
             },

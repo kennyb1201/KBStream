@@ -47,6 +47,7 @@ import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel
 import com.kennyb1201.kbstream.ui.settings.SettingsKidsGateHost
 import com.kennyb1201.kbstream.ui.settings.rememberSettingsKidsGate
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.kbPillPanel
 import com.kennyb1201.kbstream.ui.theme.KBRust
@@ -137,7 +138,7 @@ fun BingeCatConnectScreenMobile(
                 ) {
                     Text(
                         text = stringResource(R.string.bingecat_title),
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -409,7 +410,7 @@ private fun BingeCatLinkingMobile(uiState: BingeCatUiState) {
     ) {
         Text(
             text = stringResource(R.string.bingecat_code_label),
-            color = KBAccent,
+            color = KBAccentText,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold
         )
@@ -503,7 +504,7 @@ private fun BingeCatProfilePickerMobile(
                     Spacer(modifier = Modifier.width(10.dp))
                     KBBadgePill(
                         text = stringResource(R.string.bingecat_mapped),
-                        contentColor = KBAccent
+                        contentColor = KBAccentText
                     )
                 }
             }

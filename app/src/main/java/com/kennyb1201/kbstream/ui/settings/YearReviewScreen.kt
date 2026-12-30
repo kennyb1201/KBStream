@@ -56,6 +56,7 @@ import com.kennyb1201.kbstream.ui.components.touch.KBButton as TouchKBButton
 import com.kennyb1201.kbstream.ui.components.touch.TouchChoiceChip
 import com.kennyb1201.kbstream.ui.mobile.MobileBackButton
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBFocusChipInset
 import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBPlateSurface
@@ -415,7 +416,7 @@ private fun EmptyYearReview(year: Int) {
 private fun SectionHeader(text: String) {
     Text(
         text = text,
-        color = KBAccent,
+        color = KBAccentText,
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.SemiBold
     )
@@ -575,7 +576,7 @@ private fun YearChip(year: Int, selected: Boolean, onClick: () -> Unit) {
     ) {
         Text(
             text = year.toString(),
-            color = if (selected) KBAccent else KBTextHi,
+            color = if (selected) KBAccentText else KBTextHi,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)

@@ -55,6 +55,7 @@ import com.kennyb1201.kbstream.ui.components.KBReadoutPill
 import com.kennyb1201.kbstream.ui.components.KBTextField
 import com.kennyb1201.kbstream.ui.mobile.TraktConnectScreenMobile
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.kbPillPanel
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
@@ -170,7 +171,7 @@ fun TraktConnectScreen(
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                KBPageTitle(text = stringResource(R.string.trakt_connect_title), color = KBAccent)
+                KBPageTitle(text = stringResource(R.string.trakt_connect_title), color = KBAccentText)
 
                 Text(
                     text = stringResource(R.string.trakt_connect_body),
@@ -246,7 +247,7 @@ fun TraktConnectScreen(
                                 ) {
                                     Text(
                                         text = stringResource(R.string.trakt_code_label),
-                                        color = KBAccent,
+                                        color = KBAccentText,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -586,7 +587,7 @@ private fun TraktWatchedCountTile(
     ) {
         Text(
             text = value.toString(),
-            color = KBAccent,
+            color = KBAccentText,
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center

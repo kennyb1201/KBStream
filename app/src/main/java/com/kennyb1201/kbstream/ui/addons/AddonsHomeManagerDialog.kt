@@ -82,6 +82,7 @@ import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.components.KBPasteChip
 import com.kennyb1201.kbstream.ui.components.KBTextField
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
@@ -495,7 +496,7 @@ internal fun CatalogManagerDialog(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.addons_home_manager),
-                        color = KBAccent,
+                        color = KBAccentText,
                         // The shared dialog heading (headlineSmall SemiBold),
                         // not titleLarge: every dialog in the app is titled
                         // with the same weight and size.
@@ -638,7 +639,7 @@ internal fun CatalogManagerDialog(
                         val message = collectionsState.statusMessage.orEmpty()
                         Text(
                             text = message,
-                            color = if (message.startsWith(stringResource(R.string.addons_import_failed))) KBTextLo else KBAccent,
+                            color = if (message.startsWith(stringResource(R.string.addons_import_failed))) KBTextLo else KBAccentText,
                             style = MaterialTheme.typography.labelSmall
                         )
                     }
@@ -856,7 +857,7 @@ private fun UnifiedManagerRow(
                 Icon(
                     imageVector = Icons.Filled.PushPin,
                     contentDescription = stringResource(R.string.addons_pinned_above_your_other_rails),
-                    tint = KBAccent,
+                    tint = KBAccentText,
                     modifier = Modifier.padding(start = 6.dp).size(13.dp)
                 )
             }
@@ -885,7 +886,7 @@ private fun UnifiedManagerRow(
                 ) {
                     Text(
                         text = stringResource(R.string.settings_show),
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
@@ -962,7 +963,7 @@ private fun UnifiedManagerRow(
                         } else {
                             stringResource(R.string.addons_pin_above_your_other_rails)
                         },
-                        tint = if (row.isPinned) KBAccent else KBTextHi,
+                        tint = if (row.isPinned) KBAccentText else KBTextHi,
                         onClick = onPin,
                         modifier = Modifier.size(38.dp).focusRequester(rowFocus.pin)
                     )
@@ -1193,7 +1194,7 @@ internal fun RenameCatalogDialog(
         ) {
             Text(
                 text = heading,
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold
             )

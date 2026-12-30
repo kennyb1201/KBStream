@@ -61,6 +61,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -218,7 +219,7 @@ fun ProfilePickerScreenMobile(
                 )
                 Text(
                     text = stringResource(R.string.splash_wordmark),
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 6.sp),
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(start = 8.dp)

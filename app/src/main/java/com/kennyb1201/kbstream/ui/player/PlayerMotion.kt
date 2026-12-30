@@ -137,14 +137,15 @@ internal object KbViewMotion {
     fun slideFadeIn(
         view: View?,
         fromXPx: Float,
-        baseMs: Long = KB_PANEL_ENTER_MS.toLong()
+        baseMs: Long = KB_PANEL_ENTER_MS.toLong(),
+        targetAlpha: Float = 1f
     ) {
         val target = view ?: return
         val ms = durationFor(target.context, baseMs)
         target.animate().cancel()
         if (ms <= 0L) {
             target.translationX = 0f
-            fadeIn(target, 0L)
+            fadeIn(target, 0L, targetAlpha)
             return
         }
         // Callers invoke this on a transition, not on every frame, so it always
@@ -158,7 +159,7 @@ internal object KbViewMotion {
         target.alpha = 0f
         target.translationX = fromXPx
         target.animate()
-            .alpha(1f)
+            .alpha(targetAlpha)
             .translationX(0f)
             .setDuration(ms)
             .setInterpolator(DecelerateInterpolator())

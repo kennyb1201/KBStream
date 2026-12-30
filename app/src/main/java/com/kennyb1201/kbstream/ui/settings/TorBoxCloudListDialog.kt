@@ -82,6 +82,7 @@ import com.kennyb1201.kbstream.ui.components.touch.KBSheetRow
 import com.kennyb1201.kbstream.ui.components.touch.KBTextField as TouchKBTextField
 import com.kennyb1201.kbstream.ui.components.touch.TouchDialogHost
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBDangerHi
 import com.kennyb1201.kbstream.ui.theme.KBShapeRow
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
@@ -1065,7 +1066,7 @@ private fun TorBoxItemRow(
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 text = item.kind.chip,
-                                color = KBAccent,
+                                color = KBAccentText,
                                 style = MaterialTheme.typography.labelSmall
                             )
                             Text(
@@ -1805,7 +1806,7 @@ private fun CloudFileTile(
                 )
                 Text(
                     text = row.subtitle,
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1887,7 +1888,7 @@ private fun CloudFileTile(
                 )
                 Text(
                     text = row.subtitle,
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.labelSmall
                 )
             }

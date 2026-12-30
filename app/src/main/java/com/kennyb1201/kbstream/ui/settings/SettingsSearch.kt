@@ -60,6 +60,7 @@ internal val TV_ONLY_SEARCH_KEYS: Set<String> = setOf(
     // The screensaver is the TV screens' overlay: the phone screen draws neither
     // its toggle nor its timeout row, so the phone's results must not name it.
     "interface.tv-screensaver",
+    "interface.screensaver-after",
     // The Spotlight layout is a TV Home: its rail cards expand from D-pad focus,
     // which a phone does not have, and its rows are drawn in this pane only. The
     // phone Home is unchanged and offers no layout choice at all.
@@ -82,6 +83,8 @@ internal val TV_ONLY_SEARCH_KEYS: Set<String> = setOf(
  */
 internal val MOBILE_ONLY_SEARCH_KEYS: Set<String> = setOf(
     "interface.episode-layout",
+    // Dynamic color is the phone's wallpaper scheme; the TV page draws no row.
+    "interface.dynamic-color",
     "playback.cellular-data-saver",
     "about.allow-metered-updates"
 )
@@ -739,6 +742,48 @@ internal object SettingsSearchIndex {
             SettingsPane.INTERFACE,
             "Live TV Reminder Alerts",
             "live tv reminder alert notification channel"
+        ),
+        SettingSearchEntry(
+            "interface.accent-color",
+            SettingsPane.INTERFACE,
+            "Accent Color",
+            "accent color theme highlight palette swatch custom"
+        ),
+        SettingSearchEntry(
+            "interface.accent-custom",
+            SettingsPane.INTERFACE,
+            "Custom",
+            "custom accent color picker hue saturation brightness hex"
+        ),
+        SettingSearchEntry(
+            "interface.dynamic-color",
+            SettingsPane.INTERFACE,
+            "Dynamic color",
+            "dynamic color wallpaper material you accent lock"
+        ),
+        SettingSearchEntry(
+            "interface.poster-size",
+            SettingsPane.INTERFACE,
+            "Poster Size",
+            "poster size small medium large tile scale"
+        ),
+        SettingSearchEntry(
+            "interface.poster-border",
+            SettingsPane.INTERFACE,
+            "Poster Border",
+            "poster border edge outline strength subtle medium strong off"
+        ),
+        SettingSearchEntry(
+            "interface.poster-edges",
+            SettingsPane.INTERFACE,
+            "Poster Edges",
+            "poster edges corner shape straight rounded pill radius"
+        ),
+        SettingSearchEntry(
+            "interface.screensaver-after",
+            SettingsPane.INTERFACE,
+            "Screensaver After",
+            "screensaver after timeout wait idle delay minutes tv"
         ),
         SettingSearchEntry(
             "interface.amoled",

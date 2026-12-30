@@ -52,6 +52,7 @@ import com.kennyb1201.kbstream.ui.simkl.SimklParentAction
 import com.kennyb1201.kbstream.ui.simkl.SimklParentPinCopy
 import com.kennyb1201.kbstream.ui.simkl.SimklViewModel
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.kbPillPanel
 import com.kennyb1201.kbstream.ui.theme.KBRust
@@ -138,7 +139,7 @@ fun SimklConnectScreenMobile(
                 ) {
                     Text(
                         text = stringResource(R.string.simkl_title),
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -320,7 +321,7 @@ fun SimklConnectScreenMobile(
                             ) {
                                 Text(
                                     text = stringResource(R.string.simkl_code_label),
-                                    color = KBAccent,
+                                    color = KBAccentText,
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -619,7 +620,7 @@ private fun SimklCountTile(label: String, value: Int, modifier: Modifier = Modif
     ) {
         Text(
             text = value.toString(),
-            color = KBAccent,
+            color = KBAccentText,
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center

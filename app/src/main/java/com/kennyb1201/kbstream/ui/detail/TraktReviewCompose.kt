@@ -29,6 +29,7 @@ import com.kennyb1201.kbstream.ui.components.touch.KBButton as TouchKBButton
 import com.kennyb1201.kbstream.ui.settings.AnimeDialogField
 import com.kennyb1201.kbstream.ui.settings.AnimeDialogPanel
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 
 /**
@@ -118,7 +119,7 @@ internal fun TraktReviewCompose(
                 if (!enough) {
                     Text(
                         text = stringResource(R.string.trakt_review_min_words),
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.labelSmall,
                         fontSize = 11.sp
                     )
@@ -128,7 +129,7 @@ internal fun TraktReviewCompose(
             if (errorLine != null) {
                 Text(
                     text = errorLine,
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.bodySmall
                 )
                 if (error is TraktCommentOutcome.Auth) {

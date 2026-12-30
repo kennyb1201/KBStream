@@ -46,6 +46,7 @@ import com.kennyb1201.kbstream.ui.components.KBPageTitle
 import com.kennyb1201.kbstream.ui.components.KBQrCode
 import com.kennyb1201.kbstream.ui.components.KBReadoutPill
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.kbPillPanel
 import com.kennyb1201.kbstream.ui.theme.KBSurface
@@ -172,7 +173,7 @@ fun BingeCatConnectScreen(
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                KBPageTitle(text = stringResource(R.string.bingecat_title), color = KBAccent)
+                KBPageTitle(text = stringResource(R.string.bingecat_title), color = KBAccentText)
 
                 // Both write directions are disclosed, because the grant now
                 // carries both: what KBStream sends is what the viewer is
@@ -497,7 +498,7 @@ private fun BingeCatProfilePicker(
                     Spacer(modifier = Modifier.width(10.dp))
                     KBBadgePill(
                         text = stringResource(R.string.bingecat_mapped),
-                        contentColor = KBAccent
+                        contentColor = KBAccentText
                     )
                 }
             }
@@ -533,7 +534,7 @@ private fun BingeCatPanel(title: String, message: String) {
 private fun BingeCatStatusLine(message: String) {
     Text(
         text = message,
-        color = KBAccent,
+        color = KBAccentText,
         style = MaterialTheme.typography.bodySmall
     )
 }

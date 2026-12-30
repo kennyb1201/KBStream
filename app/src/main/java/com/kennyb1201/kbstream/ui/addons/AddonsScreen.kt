@@ -66,6 +66,7 @@ import com.kennyb1201.kbstream.ui.components.KBPageTitle
 import com.kennyb1201.kbstream.ui.components.KBTextField
 import com.kennyb1201.kbstream.ui.home.HomeRailManagerRequest
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBShapePanel
@@ -264,7 +265,7 @@ fun AddonsScreen(
             ) {
                 Text(
                     text = stringResource(R.string.addons_title),
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -427,7 +428,7 @@ fun AddonsScreen(
             if (readOnly) {
                 Text(
                     text = stringResource(R.string.addons_view_only_banner),
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(bottom = 8.dp)
                 )
@@ -582,7 +583,7 @@ fun AddonsScreen(
             ) {
                 Text(
                     text = stringResource(R.string.addons_url_warning_title),
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -1010,7 +1011,7 @@ private fun AddAddonDialog(
         ) {
             Text(
                 text = stringResource(R.string.addons_add_addon),
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold
             )
@@ -1071,7 +1072,7 @@ private fun AddAddonDialog(
                     ) {
                         Text(
                             text = stringResource(R.string.addons_send_from_phone),
-                            color = KBAccent,
+                            color = KBAccentText,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -1081,7 +1082,7 @@ private fun AddAddonDialog(
                             } else {
                                 stringResource(R.string.addons_send_phone_hint)
                             },
-                            color = if (phoneReceived) KBAccent else KBTextLo,
+                            color = if (phoneReceived) KBAccentText else KBTextLo,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(top = 4.dp)
                         )
@@ -1172,7 +1173,7 @@ private fun RenameAddonDialog(
         ) {
             Text(
                 text = stringResource(R.string.addons_rename_addon),
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold
             )
@@ -1221,7 +1222,7 @@ private fun ConfirmRemoveDialog(
         ) {
             Text(
                 text = stringResource(R.string.addons_remove_title),
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold
             )

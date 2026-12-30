@@ -349,7 +349,7 @@ class PickerAdapter(
         // reads before the episode's own name rather than after it.
         val paintedLabel = if (item.watched) "\u2713 ${bidiIsolate(item.label)}" else bidiIsolate(item.label)
         holder.label.text = if (item.busy) {
-            "$paintedLabel \u00b7 " + context.getString(R.string.download_toast_preparing)
+            "$paintedLabel \u00b7 " + context.getString(R.string.stream_preparing_stream)
         } else {
             paintedLabel
         }

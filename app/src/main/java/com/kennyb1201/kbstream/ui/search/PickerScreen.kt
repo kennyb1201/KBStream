@@ -786,10 +786,11 @@ private fun PickerGrid(
                 columns = GridCells.Adaptive(minSize = tileWidth),
                 state = gridState,
                 modifier = Modifier.fillMaxSize(),
+                // D5: top room for the 12dp focus glow on the first row.
                 contentPadding = PaddingValues(
                     start = KBScreenEdge,
                     end = KBScreenEdge,
-                    top = 12.dp,
+                    top = KBFocusRowInset,
                     bottom = KBScreenEdge
                 ),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),

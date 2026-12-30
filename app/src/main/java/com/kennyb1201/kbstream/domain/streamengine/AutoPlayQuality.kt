@@ -627,6 +627,9 @@ internal object AutoPlayQuality {
         runtimeMinutes: Int?,
         context: EpisodeMatch.Context
     ): Boolean {
+        // A1/A2: a confidently wrong title never passes the fast-good/ceiling
+        // path, for a movie (no season/episode) as well as an episode.
+        if (EpisodeMatch.titleVerdict(stream, context) == EpisodeMatch.Verdict.DIFFERENT) return false
         if (season == null || episode == null) return true
         return !EpisodeMatch.isOtherEpisode(stream, season, episode, context) &&
             !EpisodeMatch.isSeasonPack(stream, runtimeMinutes)

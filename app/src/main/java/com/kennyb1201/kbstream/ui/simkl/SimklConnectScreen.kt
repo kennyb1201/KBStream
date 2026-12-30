@@ -55,6 +55,7 @@ import com.kennyb1201.kbstream.ui.components.KBReadoutPill
 import com.kennyb1201.kbstream.ui.components.KBTextField
 import com.kennyb1201.kbstream.ui.mobile.SimklConnectScreenMobile
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.kbPillPanel
 import com.kennyb1201.kbstream.ui.theme.KBRust
@@ -161,7 +162,7 @@ fun SimklConnectScreen(
                 // caption, so this screen - the one place the app asks the
                 // viewer to connect an account - named itself smaller than a
                 // rail heading did.
-                KBPageTitle(text = stringResource(R.string.simkl_title), color = KBAccent)
+                KBPageTitle(text = stringResource(R.string.simkl_title), color = KBAccentText)
 
                 Text(
                     text = stringResource(R.string.simkl_intro),
@@ -339,7 +340,7 @@ fun SimklConnectScreen(
                                 ) {
                                     Text(
                                         text = stringResource(R.string.simkl_code_label),
-                                        color = KBAccent,
+                                        color = KBAccentText,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -655,7 +656,7 @@ private fun SimklWatchedCountTile(
     ) {
         Text(
             text = value.toString(),
-            color = KBAccent,
+            color = KBAccentText,
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center

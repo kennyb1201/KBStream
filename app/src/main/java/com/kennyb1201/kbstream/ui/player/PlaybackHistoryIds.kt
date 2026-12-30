@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.ui.player
 
 import android.content.Context
 import android.util.Log
+import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.player.EpisodeScheme
 import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
 import com.kennyb1201.kbstream.data.player.SchemeKind
@@ -445,13 +446,35 @@ object PlaybackHistoryIds {
         episode: Int?,
         episodeStreamId: String?,
         historyId: String,
-        scheme: EpisodeScheme = EpisodeScheme.ONE_TO_ONE
+        scheme: EpisodeScheme = EpisodeScheme.ONE_TO_ONE,
+        source: Stream? = null,
+        showTitle: String? = null,
+        showYear: Int? = null
     ): String {
         val base = "s=${season ?: "-"} e=${episode ?: "-"} row=$historyId"
-        val fromId = episodeFromId(episodeStreamId) ?: return "$base id=$episodeStreamId"
+        // B1: record the file that actually played and what its title says
+        // against the requested show, so a paste can convict the wrong-show
+        // file after the fact instead of only showing numbers that agree.
+        val sourceFilename = source?.let { EpisodeMatch.sourceFilename(it) }
+            ?.replace(Regex("\\s+"), "_")
+            ?.take(120)
+            ?.takeIf { it.isNotBlank() }
+        val titleContext = showTitle?.takeIf { it.isNotBlank() }?.let {
+            EpisodeMatch.Context(showTitle = it, showYear = showYear)
+        }
+        val titleLabel = source?.let { stream ->
+            titleContext?.let { ctx -> EpisodeMatch.titleDiagnosticLabel(stream, ctx) }
+        }
+        val identityTail = if (sourceFilename != null || titleLabel != null || titleContext != null) {
+            " source=${sourceFilename ?: "none"} " +
+                (titleLabel ?: "title=none from=none titleVerdict=none")
+        } else {
+            ""
+        }
+        val fromId = episodeFromId(episodeStreamId) ?: return "$base id=$episodeStreamId$identityTail"
         val agrees = fromId.first == season &&
             (episode == null || scheme.fileHolds(fromId.second, episode))
-        return if (!agrees) {
+        val line = if (!agrees) {
             "$base id says s=${fromId.first} e=${fromId.second} - MISMATCH"
         } else if (scheme.kind == SchemeKind.ONE_TO_ONE) {
             "$base id agrees (s=${fromId.first} e=${fromId.second})"
@@ -462,6 +485,7 @@ object PlaybackHistoryIds {
             // fe = several files holding one - see EpisodeScheme.encode).
             "$base id agrees (file ${fromId.second} holds e=$episode, scheme ${scheme.encode()})"
         }
+        return line + identityTail
     }
 
     /**

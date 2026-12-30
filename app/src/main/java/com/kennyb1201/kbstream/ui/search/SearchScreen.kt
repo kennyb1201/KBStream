@@ -65,7 +65,10 @@ import com.kennyb1201.kbstream.ui.components.rememberIdleLazyListState
 import kotlinx.coroutines.delay
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.KBSkeletonRailStack
+import com.kennyb1201.kbstream.ui.components.landscapeTileHeight
+import com.kennyb1201.kbstream.ui.components.landscapeTileWidth
 import com.kennyb1201.kbstream.ui.components.posterEdgeShape
+import com.kennyb1201.kbstream.ui.components.rememberGlobalLandscape
 import com.kennyb1201.kbstream.ui.components.rememberPosterSize
 import com.kennyb1201.kbstream.ui.components.KB_STATUS_ICON_EMPTY
 import com.kennyb1201.kbstream.ui.components.KBSectionHeader
@@ -852,9 +855,18 @@ fun SearchScreen(
                     // this item at the screen edge, so a second inset would sit
                     // the placeholders 24dp inside the rails that replace them.
                     val skeletonSize = rememberPosterSize()
+                    val skeletonLandscape = rememberGlobalLandscape()
                     KBSkeletonRailStack(
-                        posterWidth = skeletonSize.width,
-                        posterHeight = skeletonSize.height,
+                        posterWidth = if (skeletonLandscape) {
+                            landscapeTileWidth(skeletonSize.width)
+                        } else {
+                            skeletonSize.width
+                        },
+                        posterHeight = if (skeletonLandscape) {
+                            landscapeTileHeight(skeletonSize.width)
+                        } else {
+                            skeletonSize.height
+                        },
                         // The states are separate LazyColumn items with their own
                         // keys, so animating the items themselves is what makes
                         // loading -> results a crossfade rather than two

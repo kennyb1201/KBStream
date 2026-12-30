@@ -21,16 +21,18 @@ fun formatMetaRating(rating: Double?): String? =
 
 /**
  * One hero meta line, assembled once for every hero surface (modernize third
- * sweep, U1): rating · year/range · cert-or-status · runtime · genre.
+ * sweep, U1): rating · year/range · certification · status · length · runtime ·
+ * genre · type.
  *
  * One separator (` · `), one rating format, blank parts skipped. The line is
  * never ellipsis-cut: if it is longer than [maxChars], the builder drops the
- * genre first, then the runtime, then the season/episode length; rating, year
- * and status never drop.
+ * genre first, then the runtime, then the season/episode length; rating, year,
+ * certification and status never drop.
  */
 fun buildMetaLine(
     rating: String? = null,
     year: String? = null,
+    certification: String? = null,
     status: String? = null,
     length: String? = null,
     runtime: String? = null,
@@ -45,6 +47,7 @@ fun buildMetaLine(
     val fixed = listOfNotNull(
         formatMetaRating(rating),
         clean(year),
+        clean(certification),
         clean(status)
     )
     val tail = clean(trailing)

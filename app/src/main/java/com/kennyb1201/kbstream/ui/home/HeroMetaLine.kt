@@ -16,14 +16,15 @@ internal fun sanitizedYear(releaseInfo: String?): String? =
 
 /**
  * One-line billboard/hero meta line through the shared builder (U1):
- * rating · year/range · status · runtime · genre · type. One separator, one
- * rating format; blank parts are skipped, never joined.
+ * rating · year/range · certification · status · length · runtime · genre ·
+ * type. One separator, one rating format; blank parts are skipped, never joined.
  */
 /** One cap for every Home meta line, so the same title keeps the same facts. */
 internal const val HOME_META_MAX_CHARS = 84
 
 internal fun heroMetaLineParts(
     year: String?,
+    certification: String? = null,
     status: String? = null,
     rating: String? = null,
     type: String? = null,
@@ -34,6 +35,7 @@ internal fun heroMetaLineParts(
 ): String = buildMetaLine(
     rating = rating,
     year = year,
+    certification = certification,
     status = status,
     length = length,
     runtime = runtime,

@@ -485,7 +485,7 @@ class SettingsDeepDiveContractTest {
         )
         listOf(
             "creditsFocused = it.isFocused",
-            "color = KBAccent.copy(alpha = if (creditsFocused) 1f else 0f)"
+            "color = KBAccentText.copy(alpha = if (creditsFocused) 1f else 0f)"
         ).forEach { shape ->
             assertTrue("the credits plate must show where focus is: $shape", credits.contains(shape))
         }
@@ -499,7 +499,7 @@ class SettingsDeepDiveContractTest {
             "its border is drawn on the wrapper over a transparent container, so " +
                 "the footer line gains no filled background",
             footer.contains("containerColor = Color.Transparent") &&
-                footer.contains("color = KBAccent.copy(alpha = if (footerFocused) 1f else 0f)")
+                footer.contains("color = KBAccentText.copy(alpha = if (footerFocused) 1f else 0f)")
         )
     }
 

@@ -1654,7 +1654,7 @@ fun GuideScreenMobile(
                                             ) {
                                                 Text(
                                                     text = displayLabel,
-                                                    color = if (selected) KBAccent else KBTextHi,
+                                                    color = if (selected) KBAccentText else KBTextHi,
                                                     style = MaterialTheme.typography.bodyMedium,
                                                     fontWeight = if (selected) {
                                                         FontWeight.SemiBold
@@ -2080,7 +2080,7 @@ private fun MobileGuideTopBar(
                     } else {
                         stringResource(R.string.guide_grid_view)
                     },
-                    tint = KBAccent
+                    tint = KBAccentText
                 )
             }
         }
@@ -2089,7 +2089,7 @@ private fun MobileGuideTopBar(
                 Icon(
                     imageVector = Icons.Filled.SportsSoccer,
                     contentDescription = stringResource(R.string.guide_sports_hub),
-                    tint = KBAccent
+                    tint = KBAccentText
                 )
             }
         }
@@ -2194,7 +2194,7 @@ private fun MobileGuideChannelRow(
                     Icon(
                         imageVector = Icons.Filled.Star,
                         contentDescription = stringResource(R.string.guide_favorite_channel),
-                        tint = KBAccent,
+                        tint = KBAccentText,
                         modifier = Modifier
                             .padding(start = 6.dp)
                             .size(16.dp)
@@ -2398,7 +2398,7 @@ private fun MobileProgramHitRow(
         )
         Text(
             text = actionLabel,
-            color = if (actionActive) KBAccent else KBTextLo,
+            color = if (actionActive) KBAccentText else KBTextLo,
             style = MaterialTheme.typography.labelSmall,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

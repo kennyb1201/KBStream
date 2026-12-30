@@ -3,7 +3,6 @@ package com.kennyb1201.kbstream.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -13,10 +12,11 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBPillSurface
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
+import com.kennyb1201.kbstream.ui.theme.KBType
 
 /**
  * A device code, fingerprint or pairing PIN on its own pill plate.
@@ -31,8 +31,8 @@ import com.kennyb1201.kbstream.ui.theme.KBShapePill
 fun KBReadoutPill(
     text: String,
     modifier: Modifier = Modifier,
-    color: Color = KBAccent,
-    style: TextStyle = MaterialTheme.typography.headlineSmall,
+    color: Color = KBAccentText,
+    style: TextStyle = KBType.readout,
     letterSpacing: TextUnit = TextUnit.Unspecified,
     textAlign: TextAlign? = null
 ) {

@@ -65,6 +65,7 @@ import com.kennyb1201.kbstream.ui.home.BILLBOARD_DEFAULT_FEED_LABEL
 import com.kennyb1201.kbstream.ui.home.billboardCycleLabel
 import com.kennyb1201.kbstream.ui.home.billboardTrailerModeLabel
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBShapeRow
 import com.kennyb1201.kbstream.ui.theme.kbPillPanel
@@ -318,7 +319,7 @@ internal fun HomeManagerDialogMobile(
                     item(key = "status") {
                         Text(
                             text = message,
-                            color = if (message.startsWith(stringResource(R.string.addons_import_failed))) KBTextLo else KBAccent,
+                            color = if (message.startsWith(stringResource(R.string.addons_import_failed))) KBTextLo else KBAccentText,
                             style = MaterialTheme.typography.labelSmall
                         )
                     }
@@ -737,7 +738,7 @@ private fun ManagerRowMobile(
             if (row.isPinned) {
                 Text(
                     text = stringResource(R.string.addons_pinned),
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
@@ -868,7 +869,7 @@ private fun ManagerActionMobile(
 ) {
     val tint = when {
         !enabled -> KBTextLo
-        accent -> KBAccent
+        accent -> KBAccentText
         else -> KBTextHi
     }
     KBCard(
@@ -928,7 +929,7 @@ private fun RailKindChipMobile(
         },
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.SemiBold,
-        color = if (isCollection) KBAccent else KBTextLo,
+        color = if (isCollection) KBAccentText else KBTextLo,
         modifier = Modifier
             .background(
                 if (isCollection) KBAccent.copy(alpha = 0.22f) else KBSurfaceRaised,

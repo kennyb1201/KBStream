@@ -45,6 +45,8 @@ import com.kennyb1201.kbstream.ui.components.KB_STATUS_ICON_EMPTY
 import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.settings.StatsViewModel
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
+import com.kennyb1201.kbstream.ui.components.posterEdgeShape
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.kbPillPanel
@@ -111,7 +113,7 @@ fun StatsScreenMobile(
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
                             text = stringResource(R.string.stats_viewing_title),
-                            color = KBAccent,
+                            color = KBAccentText,
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
@@ -202,7 +204,7 @@ fun StatsScreenMobile(
                     // rank here (stats C2).
                     Text(
                         text = stringResource(R.string.stats_top_titles),
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)
@@ -273,7 +275,7 @@ private fun StreakBadgeMobile(days: Int) {
             } else {
                 stringResource(R.string.stats_day_streak_many, days)
             },
-            color = KBAccent,
+            color = KBAccentText,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold
         )
@@ -298,6 +300,7 @@ private fun TopShowRowMobile(show: TopShow) {
         ViewingStats.formatFinishedRuntime(show.ms),
         status
     )
+    val posterShape = posterEdgeShape()
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -308,7 +311,7 @@ private fun TopShowRowMobile(show: TopShow) {
         Column(
             modifier = Modifier
                 .size(width = 54.dp, height = 81.dp)
-                .clip(KBShapeCard)
+                .clip(posterShape)
                 .background(KBSurfaceRaised)
         ) {
             val poster = show.poster
@@ -326,7 +329,7 @@ private fun TopShowRowMobile(show: TopShow) {
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(KBShapeCard)
+                        .clip(posterShape)
                 )
             }
         }

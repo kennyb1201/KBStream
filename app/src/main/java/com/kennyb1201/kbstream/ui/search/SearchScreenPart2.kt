@@ -393,7 +393,7 @@ internal fun SearchHero(
         if (statusText.isNotBlank()) {
             Text(
                 text = statusText,
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier
                     .padding(top = 8.dp)

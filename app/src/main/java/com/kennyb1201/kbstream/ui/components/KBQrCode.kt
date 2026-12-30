@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -24,6 +23,7 @@ import com.kennyb1201.kbstream.ui.addons.qrcodeBitmap
 import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBShapeDialog
 import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
+import com.kennyb1201.kbstream.ui.theme.KBType
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 
@@ -69,7 +69,7 @@ fun KBQrCode(
         Text(
             text = stringResource(R.string.qr_scan_to_open),
             color = KBAccentText,
-            style = MaterialTheme.typography.labelSmall,
+            style = KBType.badge,
             fontWeight = FontWeight.SemiBold
         )
 
@@ -88,7 +88,7 @@ fun KBQrCode(
         Text(
             text = url,
             color = KBTextHi,
-            style = MaterialTheme.typography.bodySmall,
+            style = KBType.bodySmall,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 8.dp)
         )

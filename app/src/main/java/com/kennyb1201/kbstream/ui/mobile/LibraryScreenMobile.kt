@@ -110,6 +110,7 @@ import com.kennyb1201.kbstream.ui.library.libraryTypeEmptyTextLocalized
 import com.kennyb1201.kbstream.ui.library.libraryTypeFilterLabelLocalized
 import com.kennyb1201.kbstream.ui.search.TitleTypeFilter
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBPillSurface
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
@@ -488,7 +489,7 @@ fun LibraryScreenMobile(
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             text = stringResource(R.string.addons_library),
-                            color = KBAccent,
+                            color = KBAccentText,
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -532,7 +533,7 @@ fun LibraryScreenMobile(
                         if (state.bingecatNeedsReconnect) {
                             Text(
                                 text = stringResource(R.string.library_bingecat_needs_reconnecting_settings_bingecat_your_profi),
-                                color = KBAccent,
+                                color = KBAccentText,
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.fillMaxWidth()
                             )

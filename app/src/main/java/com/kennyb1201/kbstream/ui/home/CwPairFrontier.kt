@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.home
 
+import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
 import com.kennyb1201.kbstream.data.namedEpisodeNumber
 import com.kennyb1201.kbstream.data.tmdb.TmdbDetail
 
@@ -74,3 +75,41 @@ internal fun validateCwPair(
         reason = if (hasEvidence) "ok" else "fail-open-unknown"
     )
 }
+
+/**
+ * A3: an impossible-pair SHAPE, provable even when the TMDB frontier is cold.
+ *
+ * A genuine resume row with an episode number past the show's whole episode
+ * total (or past its own stored season total) is contradictory on its face:
+ * no detail lookup is needed to hold it. A row with neither total stays unknown
+ * and keeps the ordinary fail-open rule, so a genuine resume is never hidden by
+ * a cold cache.
+ */
+internal fun cwImpossiblePairShape(
+    season: Int?,
+    episode: Int?,
+    seasonEpisodeCount: Int? = null,
+    seriesEpisodeTotal: Int? = null
+): Boolean {
+    val namedEpisode = namedEpisodeNumber(episode) ?: return false
+    val declaredSeason = seasonEpisodeCount?.takeIf { it > 0 }
+    if (declaredSeason != null && namedEpisode > declaredSeason) return true
+    val declaredSeries = seriesEpisodeTotal?.takeIf { it > 0 }
+    return declaredSeries != null && namedEpisode > declaredSeries
+}
+
+/** Impossible shape from a persisted history row's own stored season total. */
+internal fun cwResumeRowImpossibleShape(entry: WatchHistoryEntity): Boolean =
+    cwImpossiblePairShape(
+        season = entry.season,
+        episode = entry.episode,
+        seasonEpisodeCount = entry.totalEpisodesInSeason
+    )
+
+/** Impossible shape from a card's own show-wide total (snapshot/seed proof). */
+internal fun cwCardImpossibleShape(card: UpNextItem): Boolean =
+    cwImpossiblePairShape(
+        season = card.season,
+        episode = card.episode,
+        seriesEpisodeTotal = card.episodesTotal
+    )

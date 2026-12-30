@@ -118,7 +118,7 @@ class UpdateDialogLabelContractTest {
         // The point of F1a: one change covers both buttons.
         assertTrue(
             "INSTALL NOW: $offer",
-            offer.contains("UpdateDialogButton(stringResource(R.string.update_button_install_now), KBAccent, bold = true)")
+            offer.contains("UpdateDialogButton(stringResource(R.string.update_button_install_now), KBAccentText, bold = true)")
         )
         assertTrue(
             "LATER: $offer",

@@ -32,6 +32,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBOnAccent
 import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.KBFocusChip
 import com.kennyb1201.kbstream.ui.theme.KBFocusGlowSmall
@@ -39,6 +40,7 @@ import com.kennyb1201.kbstream.ui.theme.KBFocusPressed
 import com.kennyb1201.kbstream.ui.theme.KBShapeChip
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
+import com.kennyb1201.kbstream.ui.theme.KBIconSize
 import com.kennyb1201.kbstream.ui.theme.KBVoid
 
 /**
@@ -220,9 +222,9 @@ internal fun VoiceSearchChip(
             containerColor = KBSurfaceRaised,
             contentColor = KBTextLo,
             focusedContainerColor = KBAccent,
-            focusedContentColor = KBVoid,
+            focusedContentColor = KBOnAccent,
             pressedContainerColor = KBAccent,
-            pressedContentColor = KBVoid
+            pressedContentColor = KBOnAccent
         ),
         scale = chipScale,
         border = ClickableSurfaceDefaults.border(
@@ -245,7 +247,7 @@ internal fun VoiceSearchChip(
                 // material3's — read it explicitly so the mic follows the
                 // same KBTextLo -> KBVoid flip as the label on focus.
                 tint = LocalContentColor.current,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(KBIconSize.md)
             )
             Text(
                 text = stringResource(R.string.voice_search_label),

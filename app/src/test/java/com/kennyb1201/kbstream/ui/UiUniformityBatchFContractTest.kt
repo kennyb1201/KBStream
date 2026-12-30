@@ -69,7 +69,7 @@ class UiUniformityBatchFContractTest {
                 "labelLarge caption - the one screen that asks for an account " +
                 "named itself smaller than a rail heading",
             source("ui/simkl/SimklConnectScreen.kt")
-                .contains("KBPageTitle(text = stringResource(R.string.simkl_title), color = KBAccent)")
+                .contains("KBPageTitle(text = stringResource(R.string.simkl_title), color = KBAccentText)")
         )
     }
 

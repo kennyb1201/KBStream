@@ -75,6 +75,10 @@ import com.kennyb1201.kbstream.ui.components.keepComposedWhileFocused
 import com.kennyb1201.kbstream.ui.components.posterBorderModifier
 import com.kennyb1201.kbstream.ui.components.posterEdgeShape
 import com.kennyb1201.kbstream.ui.components.rememberMotionMs
+import com.kennyb1201.kbstream.ui.components.PosterSize
+import com.kennyb1201.kbstream.ui.components.landscapeTileWidth
+import com.kennyb1201.kbstream.ui.components.landscapeTileHeight
+import com.kennyb1201.kbstream.ui.components.rememberPosterSize
 import com.kennyb1201.kbstream.ui.home.BROWSE_CARD_KEY_PREFIX
 import com.kennyb1201.kbstream.ui.home.COLLECTION_CARD_KEY_PREFIX
 import com.kennyb1201.kbstream.ui.home.Rail
@@ -436,9 +440,6 @@ sealed class HomeEntry {
     }
 }
 
-private val CollectionTileWidth = 210.dp
-private val CollectionTileHeight = 118.dp
-
 /** Tile size resolved from a folder's manifest tileShape. */
 private data class FolderTileSize(val width: Dp, val height: Dp)
 
@@ -447,11 +448,15 @@ private data class FolderTileSize(val width: Dp, val height: Dp)
  * is 16:9 of the poster width, SQUARE is a square of the poster width.
  * Case-insensitive: manifests in the wild mix "LANDSCAPE"/"landscape".
  */
-private fun folderTileSize(tileShape: String?): FolderTileSize = when (tileShape?.uppercase()) {
-    "POSTER" -> FolderTileSize(124.dp, 180.dp)
-    "SQUARE" -> FolderTileSize(124.dp, 124.dp)
-    else -> FolderTileSize(CollectionTileWidth, CollectionTileHeight)
-}
+private fun folderTileSize(tileShape: String?, posterSize: PosterSize): FolderTileSize =
+    when (tileShape?.uppercase()) {
+        "POSTER" -> FolderTileSize(posterSize.width, posterSize.height)
+        "SQUARE" -> FolderTileSize(posterSize.width, posterSize.width)
+        else -> FolderTileSize(
+            landscapeTileWidth(posterSize.width),
+            landscapeTileHeight(posterSize.width)
+        )
+    }
 
 /**
  * One imported KB collection on Home: its title plus a row of folder
@@ -870,7 +875,8 @@ private fun CollectionFolderTile(
     onFocus: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val tileSize = folderTileSize(folder.tileShape)
+    // D2: collection tiles take Poster Size like every other card family.
+    val tileSize = folderTileSize(folder.tileShape, rememberPosterSize())
     val tileDensity = LocalDensity.current
     val tileWidthPx = with(tileDensity) { tileSize.width.roundToPx() }
     val tileHeightPx = with(tileDensity) { tileSize.height.roundToPx() }
@@ -1247,6 +1253,10 @@ private fun BrowseShortcutTile(
     // 20dp, so the backdrop's corners sat outside the very line framing them.
     // The viewer's own edge, passed to the card exactly as PosterCard does.
     val tileShape = posterEdgeShape()
+    // D2: browse/collection shortcut tiles also follow Poster Size.
+    val shortcutPosterSize = rememberPosterSize()
+    val shortcutTileWidth = landscapeTileWidth(shortcutPosterSize.width)
+    val shortcutTileHeight = landscapeTileHeight(shortcutPosterSize.width)
 
     KBCard(
         onClick = onClick,
@@ -1256,8 +1266,8 @@ private fun BrowseShortcutTile(
     ) {
         Box(
             modifier = Modifier
-                .width(CollectionTileWidth)
-                .height(CollectionTileHeight)
+                .width(shortcutTileWidth)
+                .height(shortcutTileHeight)
                 .background(KBSurface)
                 // A soft accent wash under everything, so a shortcut with no
                 // resolved artwork is still a warm card rather than a flat
@@ -1337,7 +1347,7 @@ private fun BrowseShortcutTile(
                     onUnusable = { markUnusable = true },
                     modifier = Modifier
                         .fillMaxWidth(0.72f)
-                        .height(CollectionTileHeight * 0.42f)
+                        .height(shortcutTileHeight * 0.42f)
                 )
             }
         }

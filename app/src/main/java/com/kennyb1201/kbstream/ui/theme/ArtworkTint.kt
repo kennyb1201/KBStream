@@ -371,7 +371,9 @@ internal fun ArtworkTintGradient(
         label = "artworkTintGlow"
     )
     val alphaState = animateFloatAsState(
-        targetValue = if (visible && shown != null) maxAlpha else 0f,
+        // Batch G5: under AMOLED the wash must not lift pure black outside the
+        // artwork. Non-AMOLED keeps the exact previous formula.
+        targetValue = if (visible && shown != null && !kbAmoledBlackState.value) maxAlpha else 0f,
         animationSpec = tween(fadeMs),
         label = "artworkTintAlpha"
     )

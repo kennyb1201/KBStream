@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 
@@ -23,11 +24,11 @@ import com.kennyb1201.kbstream.ui.theme.KBTextHi
  * because a thicker line stops reading as an edge and starts reading as a
  * frame. [OFF] draws nothing at all.
  */
-enum class PosterBorder(val label: String, val alpha: Float) {
-    OFF("Off", 0f),
-    SUBTLE("Subtle", 0.16f),
-    MEDIUM("Medium", 0.32f),
-    STRONG("Strong", 0.5f);
+enum class PosterBorder(val labelRes: Int, val alpha: Float) {
+    OFF(R.string.settings_style_border_off, 0f),
+    SUBTLE(R.string.settings_style_border_subtle, 0.16f),
+    MEDIUM(R.string.settings_style_border_medium, 0.32f),
+    STRONG(R.string.settings_style_border_strong, 0.5f);
 
     val isOn: Boolean get() = this != OFF
 

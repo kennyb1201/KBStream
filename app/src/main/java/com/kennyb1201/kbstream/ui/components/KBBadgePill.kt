@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -17,9 +16,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
+import com.kennyb1201.kbstream.ui.theme.KBType
 import com.kennyb1201.kbstream.ui.theme.KBSuccess
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -56,7 +56,7 @@ fun KBBadgePill(
         Text(
             text = text,
             color = contentColor,
-            style = MaterialTheme.typography.labelSmall,
+            style = KBType.badge,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1
         )
@@ -66,7 +66,7 @@ fun KBBadgePill(
 /** Semantic badge tones for count/time/live/upcoming states. */
 object KBBadgeTone {
     val Neutral = KBTextLo
-    val Accent: Color get() = KBAccent
+    val Accent: Color get() = KBAccentText
     val Success = KBSuccess
     val Danger = KBDanger
 }

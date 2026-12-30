@@ -57,6 +57,7 @@ import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.debrid.TorBoxClient
 import com.kennyb1201.kbstream.data.debrid.TorBoxCloudPicker
 import com.kennyb1201.kbstream.data.debrid.TorBoxInstantRules
+import com.kennyb1201.kbstream.data.debrid.TorBoxPreparer
 import com.kennyb1201.kbstream.data.debrid.TorBoxResolve
 import com.kennyb1201.kbstream.data.player.PlayedLinkCache
 import com.kennyb1201.kbstream.data.player.SourcePickMemory
@@ -117,6 +118,7 @@ import com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier
 import com.kennyb1201.kbstream.ui.player.PlaybackContentKind
 import com.kennyb1201.kbstream.ui.home.failedAddonsMessage
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBSurface
@@ -127,6 +129,7 @@ import com.kennyb1201.kbstream.ui.theme.KBVoid
 import com.kennyb1201.kbstream.ui.theme.MobileTheme
 import com.kennyb1201.kbstream.ui.theme.InterFamily
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The source picker, for a finger.
@@ -343,12 +346,23 @@ fun StreamsScreenMobile(
             mintingRowKey = pressedKey
             resolveScope.launch {
                 try {
-                    val result = TorBoxResolve.playableResult(
-                        context,
-                        selected,
-                        torBoxRequest,
-                        approvedCreate = false
-                    )
+                    // Press deadline parity with TV: a manual press is bounded.
+                    val result = withTimeoutOrNull(TorBoxResolve.PRESS_DEADLINE_MS) {
+                        TorBoxResolve.playableResult(
+                            context,
+                            selected,
+                            torBoxRequest,
+                            approvedCreate = false
+                        )
+                    }
+                    if (result == null) {
+                        TorBoxResolve.notePressTimeout(selected)
+                        showPillToast(
+                            context,
+                            kbResources.getString(R.string.torbox_stream_prepare_timed_out)
+                        )
+                        return@launch
+                    }
                     val resolved = result.stream
                     if (resolved == null) {
                         if (result.offerAddToAccount) {
@@ -361,13 +375,16 @@ fun StreamsScreenMobile(
                             )
                             return@launch
                         }
-                        val message = if (result.noFileMatch && torBoxRequest.isEpisode) {
-                            kbResources.getString(
-                                R.string.app_that_source_s_pack_doesn_t_contain,
-                                torBoxRequest.seasonEpisodeLabel
-                            )
-                        } else {
-                            kbResources.getString(R.string.app_torbox_could_not_prepare_this_source)
+                        val message = when {
+                            result.outcome == TorBoxResolve.OUTCOME_PRESS_TIMEOUT ||
+                                result.outcome.contains("timeout") ->
+                                kbResources.getString(R.string.torbox_stream_prepare_timed_out)
+                            result.noFileMatch && torBoxRequest.isEpisode ->
+                                kbResources.getString(
+                                    R.string.app_that_source_s_pack_doesn_t_contain,
+                                    torBoxRequest.seasonEpisodeLabel
+                                )
+                            else -> kbResources.getString(R.string.app_torbox_could_not_prepare_this_source)
                         }
                         showPillToast(context, message)
                         return@launch
@@ -607,6 +624,13 @@ fun StreamsScreenMobile(
         val visibleStreams = remember(tabStreams, filterState, preferredLanguage) {
             SourcePickerFilters.apply(tabStreams, filterState, preferredLanguage) { row ->
                 SourcePickerDerived.addonLabel(row, null)
+            }
+        }
+        // Background preparer parity with TV: top candidate(s) when the picker
+        // opens, bounded and rate-limited, cached-only create.
+        LaunchedEffect(loadedKey, visibleStreams) {
+            if (visibleStreams.isNotEmpty()) {
+                TorBoxPreparer.prepareTop(context, visibleStreams, torBoxRequest)
             }
         }
         // SourcePicker Batch F6: the row autoplay would start now.
@@ -1261,14 +1285,34 @@ fun StreamsScreenMobile(
                     mintingRowKey = pressedKey
                     resolveScope.launch {
                         try {
-                            val write = TorBoxClient.createTorrentByHash(
-                                context,
-                                offer.stream.infoHash.orEmpty(),
-                                identity
-                            )
-                            val landed = write is com.kennyb1201.kbstream.data.debrid.TorBoxWriteResult.Ok ||
-                                (write is com.kennyb1201.kbstream.data.debrid.TorBoxWriteResult.Refused &&
-                                    write.code == "ALREADY_PRESENT")
+                            var landed = false
+                            var result: TorBoxResolve.PlayableResult? = null
+                            val completed = withTimeoutOrNull(TorBoxResolve.PRESS_DEADLINE_MS) {
+                                val write = TorBoxClient.createTorrentByHash(
+                                    context,
+                                    offer.stream.infoHash.orEmpty(),
+                                    identity
+                                )
+                                landed = write is com.kennyb1201.kbstream.data.debrid.TorBoxWriteResult.Ok ||
+                                    (write is com.kennyb1201.kbstream.data.debrid.TorBoxWriteResult.Refused &&
+                                        write.code == "ALREADY_PRESENT")
+                                if (!landed) return@withTimeoutOrNull false
+                                result = TorBoxResolve.playableResult(
+                                    context,
+                                    offer.stream,
+                                    torBoxRequest,
+                                    approvedCreate = false
+                                )
+                                true
+                            }
+                            if (completed == null) {
+                                TorBoxResolve.notePressTimeout(offer.stream)
+                                showPillToast(
+                                    context,
+                                    kbResources.getString(R.string.torbox_stream_prepare_timed_out)
+                                )
+                                return@launch
+                            }
                             if (!landed) {
                                 showPillToast(
                                     context,
@@ -1278,20 +1322,16 @@ fun StreamsScreenMobile(
                                 )
                                 return@launch
                             }
-                            val result = TorBoxResolve.playableResult(
-                                context,
-                                offer.stream,
-                                torBoxRequest,
-                                approvedCreate = false
-                            )
-                            val resolved = result.stream
+                            val resolved = result?.stream
                             if (resolved == null) {
-                                showPillToast(
-                                    context,
+                                val message = if (result?.outcome?.contains("timeout") == true) {
+                                    kbResources.getString(R.string.torbox_stream_prepare_timed_out)
+                                } else {
                                     kbResources.getString(
                                         R.string.app_torbox_could_not_prepare_this_source
                                     )
-                                )
+                                }
+                                showPillToast(context, message)
                                 return@launch
                             }
                             rememberManualPick(offer.stream)
@@ -1453,13 +1493,28 @@ private fun declaredLabelFor(
     context: EpisodeMatch.Context,
     uiContext: android.content.Context
 ): String? {
+    // A2/A3: title identity labels beside the episode check; contradictory
+    // filename/stamped fields stay visible and are named on the card.
+    if (!context.showTitle.isNullOrBlank()) {
+        val titleCheck = EpisodeMatch.titleCheck(stream, context.showTitle, context.showYear)
+        if (titleCheck.verdict == EpisodeMatch.Verdict.DIFFERENT) {
+            val declared = titleCheck.declaredTitle ?: pickerDeclaredLabel(uiContext, stream) ?: return null
+            val base = pickerLocalizedContext(uiContext).getString(R.string.streams_file_says, declared)
+            return if (titleCheck.contradiction) {
+                "$base (${titleCheck.contradictionReason ?: "title-contradiction"})"
+            } else {
+                base
+            }
+        }
+    }
     if (season == null || episode == null) return null
     EpisodeMatch.equivalence(stream, season, episode, context)?.let { equivalence ->
         return EpisodeMatch.coversLabel(equivalence, season, uiContext)
     }
     val declared = pickerDeclaredLabel(uiContext, stream) ?: return null
     return if (EpisodeMatch.isOtherEpisode(stream, season, episode, context)) {
-        pickerLocalizedContext(uiContext).getString(R.string.streams_file_says, declared)
+        val base = pickerLocalizedContext(uiContext).getString(R.string.streams_file_says, declared)
+        EpisodeMatch.crossFieldContradiction(stream)?.let { reason -> "$base ($reason)" } ?: base
     } else {
         null
     }
@@ -1608,7 +1663,7 @@ private fun MobileStreamsHeader(
                         episodeTitle?.let { append(" · $it") }
                         runtimeMinutes?.let { append(" · ${formatRuntimeMinutes(context, it)}") }
                     },
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
@@ -1619,7 +1674,7 @@ private fun MobileStreamsHeader(
             notices.forEach { notice ->
                 Text(
                     text = notice,
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 3,
@@ -1775,7 +1830,7 @@ private fun MobileStreamFilterBar(
                         pickerCount(context, total)
                     ) else null
                 ).joinToString(" \u00b7 "),
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(top = 6.dp)
@@ -1887,7 +1942,7 @@ private fun MobileStreamCard(
             declaredLabel?.let { label ->
                 Text(
                     text = bidiIsolate(label),
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -1912,7 +1967,7 @@ private fun MobileStreamCard(
             if (hostFailed) {
                 Text(
                     text = stringResource(R.string.menu_action_unavailable_suffix),
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(top = 5.dp)
@@ -1932,8 +1987,8 @@ private fun MobileStreamCard(
                         size = 12.dp
                     )
                     Text(
-                        text = stringResource(R.string.download_toast_preparing),
-                        color = KBAccent,
+                        text = stringResource(R.string.stream_preparing_stream),
+                        color = KBAccentText,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -1942,7 +1997,7 @@ private fun MobileStreamCard(
             downloadState?.takeIf { it.isNotBlank() }?.let { state ->
                 Text(
                     text = state,
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(top = 5.dp)
@@ -1961,7 +2016,7 @@ private fun MobileStreamCard(
                 .warningFor(stream.url)?.let { warning ->
                     Text(
                         text = stringResource(R.string.app_audio_warning, warning),
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(top = 5.dp)
@@ -2018,7 +2073,7 @@ private fun MobileStreamsHeroState(title: String, message: String, loading: Bool
             }
             Text(
                 text = title,
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.semantics { heading() }

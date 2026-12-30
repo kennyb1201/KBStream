@@ -35,6 +35,7 @@ import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel as TouchKBDialo
 import com.kennyb1201.kbstream.ui.components.touch.KBButton as TouchKBButton
 import com.kennyb1201.kbstream.ui.components.touch.TouchDialogHost
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import kotlinx.coroutines.delay
@@ -92,7 +93,7 @@ fun SetupFromDeviceDialog(
                     }
                     Text(
                         text = summary,
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Row(modifier = Modifier.padding(top = 12.dp)) {
@@ -151,7 +152,7 @@ fun SetupFromDeviceDialog(
                         )
                         Text(
                             text = stringResource(R.string.setup_sender_sending, confirm.senderName),
-                            color = KBAccent,
+                            color = KBAccentText,
                             style = MaterialTheme.typography.bodyLarge
                         )
                         Text(
@@ -162,7 +163,7 @@ fun SetupFromDeviceDialog(
                         )
                         KBReadoutPill(
                             text = confirm.fingerprint,
-                            color = KBAccent,
+                            color = KBAccentText,
                             style = MaterialTheme.typography.headlineSmall,
                             modifier = Modifier.padding(top = 4.dp)
                         )
@@ -222,7 +223,7 @@ fun SetupFromDeviceDialog(
                     )
                     KBReadoutPill(
                         text = current.code,
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.headlineSmall,
                         modifier = Modifier.padding(top = 10.dp)
                     )
@@ -309,7 +310,7 @@ fun SetupApprovalDialog(onDismiss: () -> Unit) {
                 SetupTransfer.Approval.Phase.DONE -> {
                     Text(
                         text = current.summary,
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Row(modifier = Modifier.padding(top = 12.dp)) {
@@ -335,7 +336,7 @@ fun SetupApprovalDialog(onDismiss: () -> Unit) {
                 SetupTransfer.Approval.Phase.READY -> {
                     Text(
                         text = stringResource(R.string.setup_device_wants, current.deviceName),
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.bodyLarge
                     )
                     Text(
@@ -346,7 +347,7 @@ fun SetupApprovalDialog(onDismiss: () -> Unit) {
                     )
                     KBReadoutPill(
                         text = current.fingerprint,
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.headlineSmall,
                         modifier = Modifier.padding(top = 4.dp)
                     )

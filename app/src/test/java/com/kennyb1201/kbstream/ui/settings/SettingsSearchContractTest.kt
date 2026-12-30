@@ -86,6 +86,8 @@ class SettingsSearchContractTest {
         // as the rows written inline in SettingsScreen.kt.
         val customRows = source(
             "com/kennyb1201/kbstream/ui/settings/DialogueBoostRow.kt"
+        ) + "\n" + source(
+            "com/kennyb1201/kbstream/ui/settings/ScreensaverTimeoutRow.kt"
         )
         return resolveEscapes(screen() + "\n" + customRows).replace(
             Regex("""stringResource\(\s*R\.string\.(\w+)[^)]*\)""")
@@ -206,7 +208,15 @@ class SettingsSearchContractTest {
         assertEquals(
             "only the C3 stable keys may override labels, so an unindexed key " +
                 "cannot drift in silently",
-            setOf("data.history", "data.clear-continue-watching"),
+            setOf(
+                "data.history",
+                "data.clear-continue-watching",
+                "interface.amoled",
+                "interface.pure-black",
+                "interface.24h-clock",
+                "interface.landscape-home",
+                "interface.landscape-everywhere"
+            ),
             Regex("searchKey\\s*=\\s*\"([^\"]+)\"").findAll(screen())
                 .map { it.groupValues[1] }
                 .toSet()

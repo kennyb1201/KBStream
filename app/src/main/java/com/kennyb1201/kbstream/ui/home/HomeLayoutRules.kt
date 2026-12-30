@@ -177,7 +177,9 @@ internal fun spotlightPanelBox(
     growth: Float,
     viewportWidthPx: Int,
     viewportHeightPx: Int,
-    marginPx: Float
+    marginPx: Float,
+    /** Batch I4: the panel text block grows with the system font scale. */
+    fontScale: Float = 1f
 ): SpotlightPanelBox {
     val margin = marginPx.coerceAtLeast(0f)
     val usableWidth = (viewportWidthPx - 2f * margin).coerceAtLeast(0f)
@@ -193,8 +195,9 @@ internal fun spotlightPanelBox(
     // The backdrop is 16:9 and the text block is a fixed share of the width, so
     // the height follows the width - a wider panel is a taller one, which is
     // what gives the synopsis its lines. Capped by the screen like the width.
+    val textScale = fontScale.coerceAtLeast(1f)
     val height =
-        (width * (PANEL_BACKDROP_RATIO + PANEL_INFO_FRACTION))
+        (width * (PANEL_BACKDROP_RATIO + PANEL_INFO_FRACTION * textScale))
             .coerceAtMost(usableHeight)
     val left = cardLeftPx.coerceIn(margin, (margin + usableWidth - width).coerceAtLeast(margin))
     val below = cardTopPx

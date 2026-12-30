@@ -70,7 +70,13 @@ internal data class ResolveStory(
      * file. Null for paths that never pick (cloud files), so their line stays
      * exactly as it was.
      */
-    var pick: String? = null
+    var pick: String? = null,
+    /** How many hash-only `mylist` pages the account lookup read. */
+    var mylistPages: Int = 0,
+    /** Total time spent in the hash-only account lookup. */
+    var mylistMs: Long = 0L,
+    /** Time spent per `mylist` page, in read order (counts only, no ids). */
+    var mylistPageMs: List<Long> = emptyList()
 ) {
 
     /**
@@ -109,7 +115,16 @@ internal data class ResolveStory(
                 "miss" -> " memo=miss"
                 else -> ""
             } +
-            (pick?.let { " pick=$it" } ?: "")
+            (pick?.let { " pick=$it" } ?: "") +
+            // Press-hang diagnostics: a slow account lookup names how many
+            // hash-only pages it read and how long each page took, so the next
+            // paste does not have to guess where a minute went.
+            (if (mylistPages > 0) {
+                " mylist_pages=$mylistPages mylist_ms=$mylistMs " +
+                    "mylist_page_ms=${mylistPageMs.joinToString(",")}"
+            } else {
+                ""
+            })
         val slow = slowStage() ?: return text
         // The stage times only when the resolve was felt (spec 2026-12-11, F4):
         // a fast line stays exactly the line it always was, and a slow one says

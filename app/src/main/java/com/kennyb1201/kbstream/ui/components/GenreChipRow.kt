@@ -33,6 +33,7 @@ import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.tmdb.TmdbGenre
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBFocusChip
 import com.kennyb1201.kbstream.ui.theme.KBFocusChipInset
 import com.kennyb1201.kbstream.ui.theme.KBFocusGlowSmall
@@ -140,7 +141,7 @@ private fun DiscoverFilterChip(
             },
             contentColor = when {
                 focused -> KBTextHi
-                selected -> KBAccent
+                selected -> KBAccentText
                 else -> KBTextLo
             },
             // A selected chip draws an accent wash under an accent label, so a

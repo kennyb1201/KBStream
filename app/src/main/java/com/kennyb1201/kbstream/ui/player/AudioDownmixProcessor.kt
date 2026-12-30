@@ -193,6 +193,10 @@ internal class AudioDownmixProcessor : BaseAudioProcessor() {
         val gain = PlayerAudioTuning.linearGain
         val midLift = PlayerAudioTuning.midGain
         val nightMode = PlayerAudioTuning.nightMode
+        val nightStrength = PlayerAudioTuning.nightStrength
+        if (nightMode && nightCompressor.currentStrength != nightStrength) {
+            nightCompressor.applyStrength(nightStrength)
+        }
         val liftPhantomCenter = inputChannels == 2 && outputChannels == 2 && midLift > 1f
         val mixing = matrix
 

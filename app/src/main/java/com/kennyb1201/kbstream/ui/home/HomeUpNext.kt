@@ -1496,7 +1496,9 @@ internal data class CompletedTitleMark(
     val keys: Set<String>,
     /** The episode that was completed, or null for a movie / an unnamed one. */
     val season: Int?,
-    val episode: Int?
+    val episode: Int?,
+    /** When the completion was filed; null keeps the old pure-rule behavior. */
+    val completedAtMs: Long? = null
 )
 
 /**
@@ -1522,7 +1524,8 @@ internal fun completedTitleMark(
     tmdbId: Int?,
     season: Int?,
     episode: Int?,
-    title: String?
+    title: String?,
+    completedAtMs: Long? = null
 ): CompletedTitleMark? {
     val namedSeason = namedEpisodeNumber(season)
     val namedEpisode = namedEpisodeNumber(episode)
@@ -1543,7 +1546,8 @@ internal fun completedTitleMark(
     return CompletedTitleMark(
         keys = keys,
         season = namedSeason,
-        episode = namedEpisode
+        episode = namedEpisode,
+        completedAtMs = completedAtMs
     )
 }
 
@@ -1842,6 +1846,75 @@ internal fun dropTrackerCardsForCompletedTargets(
 }
 
 /**
+ * Batch A4: the same completed/caught-up verdict for LOCAL resume and advance
+ * cards at every publish. A stale in-progress row (its own episode or a later
+ * one already completed) and a completed show's leftover resume row leave the
+ * rail; a genuine rewatch started AFTER the completion survives by stamp.
+ */
+internal fun dropLocalCardsForCompletedTargets(
+    items: List<UpNextItem>,
+    completedRows: List<CompletedSeriesRow>,
+    tmdbByParentId: Map<String, Int> = emptyMap(),
+    caughtUpShowKeys: Set<String> = emptySet()
+): List<UpNextItem> {
+    if (items.isEmpty()) return items
+    val marks = completedTargetMarks(completedRows, tmdbByParentId)
+    return items.filterNot { item ->
+        if (isTrackerSourcedCard(item)) return@filterNot false
+        val localResume = item.historyRowId != null && !isLocalAdvanceCard(item)
+        val localAdvance = isLocalAdvanceCard(item)
+        if (!localResume && !localAdvance) return@filterNot false
+        if (
+            item.parentType != "movie" &&
+            item.season != null &&
+            item.episodesRemaining == 0
+        ) {
+            return@filterNot true
+        }
+        if (localAdvance && upNextUnairedForCW(item)) return@filterNot false
+        val keys = upNextStrongIdentityKeys(item)
+        if (
+            caughtUpShowKeys.isNotEmpty() &&
+            keys.any { key -> key in caughtUpShowKeys }
+        ) {
+            if (isTrackerSourcedCard(item)) {
+                if (!localCompletedLeavesCardAhead(item, marks)) return@filterNot true
+            } else {
+                // A completed show's leftover local resume/advance row drops
+                // even when its own pair is ahead of the last completed row.
+                // A genuine rewatch started AFTER that completion survives.
+                val rewatchAfterCompletion = marks.any { mark ->
+                    mark.keys.any { key ->
+                        !key.startsWith(TITLE_KEY_PREFIX) && key in keys
+                    } &&
+                        mark.completedAtMs != null &&
+                        item.recencyTimestamp > mark.completedAtMs
+                }
+                if (!rewatchAfterCompletion) return@filterNot true
+            }
+        }
+        if (localResume) {
+            val cardSeason = namedEpisodeNumber(item.season)
+            val cardEpisode = namedEpisodeNumber(item.episode)
+            return@filterNot marks.any { mark ->
+                val idsMeet =
+                    mark.keys.any { key -> !key.startsWith(TITLE_KEY_PREFIX) && key in keys }
+                if (!idsMeet) return@any false
+                val targetReached =
+                    mark.season == null || mark.episode == null ||
+                        cardSeason == null || cardEpisode == null ||
+                        cardSeason < mark.season ||
+                        (cardSeason == mark.season && cardEpisode <= mark.episode)
+                if (!targetReached) return@any false
+                val stamp = mark.completedAtMs
+                stamp == null || item.recencyTimestamp <= 0L || stamp >= item.recencyTimestamp
+            }
+        }
+        localAdvance && provisionalAdvanceCompletedTarget(item, marks)
+    }
+}
+
+/**
  * True when this show's OWN completed rows sit strictly BEFORE the card's
  * episode - the local contradiction to a tracker's caught-up verdict (F2,
  * spec 2026-12-15).
@@ -1903,7 +1976,8 @@ internal fun completedTargetMarks(
                 ?.let { identifier -> tmdbByParentId[identifier] },
             season = row.season,
             episode = row.episode,
-            title = row.name
+            title = row.name,
+            completedAtMs = row.completedAt ?: row.updatedAt
         )
     }
 

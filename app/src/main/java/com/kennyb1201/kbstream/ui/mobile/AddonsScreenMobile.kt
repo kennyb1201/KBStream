@@ -84,6 +84,7 @@ import com.kennyb1201.kbstream.ui.components.KBBadgePill
 import com.kennyb1201.kbstream.ui.components.KBSwitch
 import com.kennyb1201.kbstream.ui.components.touch.KBCard
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBSuccess
@@ -198,7 +199,7 @@ fun AddonsScreenMobile(
                 MobileBackButton(onBack = onBack)
                 Text(
                     text = stringResource(R.string.addons_title),
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(top = 12.dp)
@@ -324,7 +325,7 @@ fun AddonsScreenMobile(
                 MobileBackButton(onBack = onBack)
                 Text(
                     text = stringResource(R.string.addons_title),
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -392,7 +393,7 @@ fun AddonsScreenMobile(
             if (readOnly) {
                 Text(
                     text = stringResource(R.string.addons_view_only_banner),
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(bottom = 8.dp)
                 )
@@ -841,7 +842,7 @@ private fun AddonRowMobile(
                                 } else {
                                     stringResource(R.string.addons_detail_catalogs)
                                 },
-                            color = KBAccent
+                            color = KBAccentText
                         )
                     }
                     health?.let { h ->
@@ -897,7 +898,7 @@ private fun LazyListScope.addonSheetItems(
                 if (addon.customName != null) {
                     Text(
                         text = stringResource(R.string.addons_custom_name),
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(top = 3.dp)
@@ -1169,7 +1170,7 @@ private fun MobileAddonBanner(
         ) {
             Text(
                 text = text,
-                color = if (isError) KBAccent else KBTextHi,
+                color = if (isError) KBAccentText else KBTextHi,
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,

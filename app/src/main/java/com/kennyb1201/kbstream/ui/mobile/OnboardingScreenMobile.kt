@@ -80,6 +80,7 @@ import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.KBCard
 import com.kennyb1201.kbstream.ui.components.touch.KBTextField
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
@@ -90,6 +91,7 @@ import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
+import com.kennyb1201.kbstream.ui.theme.KBOnAccent
 import com.kennyb1201.kbstream.ui.theme.MobileTheme
 
 /**
@@ -186,7 +188,7 @@ fun OnboardingScreenMobile(
                         )
                         Text(
                             text = stringResource(R.string.splash_wordmark),
-                            color = KBAccent,
+                            color = KBAccentText,
                             style = MaterialTheme.typography.displaySmall,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 4.sp,
@@ -363,7 +365,7 @@ fun OnboardingScreenMobile(
                     shape = KBShapePill,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = KBAccent,
-                        contentColor = KBVoid
+                        contentColor = KBOnAccent
                     ),
                     contentPadding = PaddingValues(horizontal = 22.dp, vertical = 16.dp),
                     modifier = Modifier
@@ -580,14 +582,14 @@ private fun OnboardingAccountPanelMobile(
                         Icons.Filled.AccountCircle
                     },
                     contentDescription = null,
-                    tint = KBAccent,
+                    tint = KBAccentText,
                     modifier = Modifier.size(21.dp)
                 )
             }
             Column(modifier = Modifier.padding(start = 12.dp)) {
                 Text(
                     text = stringResource(stripTitleRes),
-                    color = if (signedIn != null || confirmation != null) KBAccent else KBTextHi,
+                    color = if (signedIn != null || confirmation != null) KBAccentText else KBTextHi,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
@@ -613,7 +615,7 @@ private fun OnboardingAccountPanelMobile(
         if (restoring) {
             Text(
                 text = stringResource(R.string.onboarding_restoring_session),
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
             )
@@ -621,7 +623,7 @@ private fun OnboardingAccountPanelMobile(
             confirmation?.let { success ->
                 Text(
                     text = success.message,
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                 )
@@ -817,7 +819,7 @@ private fun OnboardingAccountPanelMobile(
                 )
                 SyncAuthRules.SignedInStripState.SYNCED -> Text(
                     text = stringResource(R.string.onboarding_signed_in_title),
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.bodySmall
                 )
                 SyncAuthRules.SignedInStripState.FAILED -> {
@@ -919,14 +921,14 @@ private fun OnboardingSourceRowMobile(
                 Icon(
                     imageVector = if (done) Icons.Filled.Check else icon,
                     contentDescription = null,
-                    tint = KBAccent,
+                    tint = KBAccentText,
                     modifier = Modifier.size(22.dp)
                 )
             }
             Column(modifier = Modifier.weight(1f).padding(start = 14.dp)) {
                 Text(
                     text = title,
-                    color = if (done) KBAccent else KBTextHi,
+                    color = if (done) KBAccentText else KBTextHi,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
@@ -943,7 +945,7 @@ private fun OnboardingSourceRowMobile(
             if (done && announcedStateOverride == null) {
                 Text(
                     text = stringResource(R.string.onboarding_done_title),
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.padding(start = 8.dp)
                 )
@@ -1002,7 +1004,7 @@ private fun OnboardingToggleRowMobile(
             }
             Text(
                 text = stateText,
-                color = if (checked) KBAccent else KBTextLo,
+                color = if (checked) KBAccentText else KBTextLo,
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.padding(start = 8.dp)
             )

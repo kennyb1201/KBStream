@@ -32,6 +32,7 @@ import com.kennyb1201.kbstream.data.tvdb.TvdbConfig
 import com.kennyb1201.kbstream.data.tvdb.TvdbOrderOption
 import com.kennyb1201.kbstream.ui.components.RailRow
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBFocusGlowSmall
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSelectedFill
@@ -165,7 +166,7 @@ private fun OrderChip(
     // untouched.
     val showFocus = focused && focusCues
     val fillColor = if (selected) KBSelectedFill else KBPillSurface
-    val textColor = if (selected) KBAccent else KBTextHi
+    val textColor = if (selected) KBAccentText else KBTextHi
     val borderColor = if (selected) KBSelectedBorder else KBHairline
     Box(
         modifier = modifier

@@ -32,9 +32,9 @@ class PosterEdgeTest {
     }
 
     @Test
-    fun `every edge draws a shape and carries a distinct label`() {
-        val labels = PosterEdge.entries.map { it.label }
-        assertTrue("labels must be non-blank", labels.all { it.isNotBlank() })
+    fun `every edge draws a shape and carries a distinct label resource`() {
+        val labels = PosterEdge.entries.map { it.labelRes }
+        assertTrue("labels must be non-zero", labels.all { it != 0 })
         assertEquals("labels must be distinct", labels.size, labels.distinct().size)
         // The three shapes must actually differ, or the setting would have no
         // visible effect.

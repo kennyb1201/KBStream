@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.ui.home
 
 import android.content.Context
 import android.util.Log
+import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 import com.kennyb1201.kbstream.data.tmdb.TmdbEpisodeAirInfo
 import org.json.JSONArray
 import org.json.JSONObject
@@ -27,6 +28,31 @@ internal object CwCardSnapshotStore {
     private const val TAG = "CwCardSnapshotStore"
     const val MAX_AGE_MS = 7L * 24L * 60L * 60L * 1000L
 
+    /** B2: format version written into every snapshot file. */
+    const val SNAPSHOT_FORMAT_VERSION = 2
+    const val VERSION_PREFS = "kbstream_cw_snapshot_version"
+    const val VERSION_KEY = "cw_snapshot_seed_version"
+
+    /**
+     * B2: one-time invalidation on the first launch of this build. Old
+     * snapshots predate the caught-up/ownership paint funnel and can hold
+     * ghost pairs or another profile's cards, so they must never be served
+     * again. Both stores are cleared and the version key is then stamped.
+     */
+    fun invalidateStaleSeedVersion(context: Context): Boolean =
+        runCatching {
+            val app = context.applicationContext
+            val prefs = Prefs.file(app, VERSION_PREFS)
+            if (prefs.getInt(VERSION_KEY, 0) >= SNAPSHOT_FORMAT_VERSION) {
+                false
+            } else {
+                invalidateAll(app)
+                LocalNextUpSnapshot.invalidateAll(app)
+                prefs.edit().putInt(VERSION_KEY, SNAPSHOT_FORMAT_VERSION).apply()
+                true
+            }
+        }.getOrDefault(false)
+
     private fun safeProfile(profileId: String): String =
         profileId.trim().replace(Regex("[^A-Za-z0-9._-]"), "_").ifEmpty { "legacy" }
 
@@ -51,6 +77,7 @@ internal object CwCardSnapshotStore {
         val encoded = runCatching {
             JSONObject()
                 .put("profile", profileId)
+                .put("version", SNAPSHOT_FORMAT_VERSION)
                 .put("written", nowMs)
                 .put("items", encodeItems(items))
                 .toString()
@@ -109,6 +136,7 @@ internal object CwCardSnapshotStore {
             val root = JSONObject(file.readText())
             val storedProfile = root.optString("profile").trim()
             if (storedProfile != profileId) return null
+            if (root.optInt("version", 0) != SNAPSHOT_FORMAT_VERSION) return null
             val written = root.optLong("written", 0L)
             val array = root.optJSONArray("items") ?: return null
             val items = ArrayList<UpNextItem>(array.length())

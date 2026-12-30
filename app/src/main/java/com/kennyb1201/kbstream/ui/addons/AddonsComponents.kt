@@ -78,6 +78,7 @@ import com.kennyb1201.kbstream.data.addon.InstalledAddon
 import com.kennyb1201.kbstream.ui.components.KBCard
 import com.kennyb1201.kbstream.ui.components.rememberSettledGlow
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
@@ -142,9 +143,9 @@ internal fun AddonListCard(
             containerColor = if (selected) KBSurfaceRaised else KBSurfaceRaised.copy(alpha = 0.72f),
             contentColor = KBTextHi,
             focusedContainerColor = KBSurfaceRaised,
-            focusedContentColor = KBAccent,
+            focusedContentColor = KBAccentText,
             pressedContainerColor = KBSurfaceRaised,
-            pressedContentColor = KBAccent
+            pressedContentColor = KBAccentText
         ),
         scale = ClickableSurfaceDefaults.scale(
             focusedScale = KBFocusRow,
@@ -270,7 +271,7 @@ internal fun AddonListCard(
                                 addon.catalogs.size
                             )
                         },
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -375,7 +376,7 @@ internal fun AddonDetails(
                 if (addon.customName != null) {
                     Text(
                         text = stringResource(R.string.addons_custom_name),
-                        color = KBAccent,
+                        color = KBAccentText,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(top = 3.dp)
@@ -818,7 +819,7 @@ internal fun AddonFilterField(
             if (query.isNotBlank()) {
                 Text(
                     text = stringResource(R.string.addons_filtering),
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -849,7 +850,7 @@ internal fun FilterAddonsDialog(
         ) {
             Text(
                 text = stringResource(R.string.addons_filter_title),
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold
             )

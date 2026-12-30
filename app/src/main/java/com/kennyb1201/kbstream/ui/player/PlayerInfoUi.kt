@@ -15,10 +15,65 @@ import com.kennyb1201.kbstream.R
  */
 internal object PlayerInfoUi {
 
-    fun localizeBlock(context: Context, block: String): String =
-        localizeBlock(block) { label ->
+    fun localizeBlock(context: Context, block: String): String {
+        val labeled = localizeBlock(block) { label ->
             LABEL_RES[label]?.let { context.getString(it) }
         }
+        return labeled.lineSequence().joinToString("\n") { line ->
+            localizeNightProof(context, line)
+        }
+    }
+
+    /** Batch H4: the INFO proof line localizes its labels; the paste stays English. */
+    private fun localizeNightProof(context: Context, line: String): String {
+        val match = NIGHT_PROOF.matchEntire(line) ?: return line
+        val state = match.groupValues[1]
+        val strength = when (match.groupValues[2]) {
+            "Gentle" -> context.getString(R.string.settings_night_strength_gentle)
+            "Strong" -> context.getString(R.string.settings_night_strength_strong)
+            else -> context.getString(R.string.settings_night_strength_standard)
+        }
+        val path = localizeNightPath(context, match.groupValues[3])
+        return context.getString(R.string.player_info_label_night) + ": " +
+            context.getString(
+                if (state == "on") R.string.player_info_night_on else R.string.player_info_night_off
+            ) + " \u00b7 " +
+            context.getString(R.string.settings_night_strength) + " " + strength + " \u00b7 " + path
+    }
+
+    private fun localizeNightPath(context: Context, raw: String): String {
+        if (raw == "off") return context.getString(R.string.player_info_night_off)
+        if (raw == "Exo compressor engaged") {
+            return context.getString(R.string.player_info_night_engaged_exo)
+        }
+        if (raw == "MPV dynaudnorm engaged") {
+            return context.getString(R.string.player_info_night_engaged_mpv)
+        }
+        val bypass = BYPASS_PROOF.matchEntire(raw) ?: return raw
+        val format = if (bypass.groupValues[1] == "bypassed-passthrough") {
+            R.string.player_info_night_bypassed_passthrough
+        } else {
+            R.string.player_info_night_bypassed_external
+        }
+        return context.getString(format, localizeNightReason(context, bypass.groupValues[2]))
+    }
+
+    private fun localizeNightReason(context: Context, raw: String): String {
+        val res = when (raw) {
+            "explicit Passthrough" -> R.string.player_info_night_reason_explicit_passthrough
+            "passthrough path" -> R.string.player_info_night_reason_passthrough_path
+            "external player" -> R.string.player_info_night_reason_external_player
+            "cast" -> R.string.player_info_night_reason_cast
+            "decode pending next channel" -> R.string.player_info_night_reason_decode_pending
+            else -> return raw
+        }
+        return context.getString(res)
+    }
+
+    private val NIGHT_PROOF = Regex(
+        "^Night: (on|off) · Strength (Gentle|Standard|Strong) · (.*)$"
+    )
+    private val BYPASS_PROOF = Regex("^(bypassed-passthrough|bypassed-external) \\((.*)\\)$")
 
     fun localizeBlock(block: String, label: (String) -> String?): String {
         if (block.isEmpty()) return block

@@ -114,6 +114,7 @@ import com.kennyb1201.kbstream.ui.components.GlobalLandscapeArtCache
 import com.kennyb1201.kbstream.ui.components.GlobalPosterCard
 import com.kennyb1201.kbstream.ui.components.LandscapeArtRequest
 import com.kennyb1201.kbstream.ui.components.landscapeTileHeight
+import com.kennyb1201.kbstream.ui.components.landscapeTileWidth
 import com.kennyb1201.kbstream.ui.components.rememberGlobalLandscape
 import com.kennyb1201.kbstream.ui.library.LibraryFilterChip
 import com.kennyb1201.kbstream.ui.components.imageOverrideBackdropUrl
@@ -150,6 +151,7 @@ import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.KBFocusChip
 import com.kennyb1201.kbstream.ui.theme.KBFocusChipInset
@@ -474,8 +476,13 @@ fun ActorScreen(
     val configuration = LocalConfiguration.current
     val compactHeader =
         configuration.screenHeightDp <= 600 || density.fontScale > 1.15f
-    val skeletonTileWidth = rememberPosterTileWidth(posterSize.width)
-    val skeletonTileHeight = if (rememberGlobalLandscape()) {
+    val skeletonLandscape = rememberGlobalLandscape()
+    val skeletonTileWidth = if (skeletonLandscape) {
+        landscapeTileWidth(posterSize.width)
+    } else {
+        posterSize.width
+    }
+    val skeletonTileHeight = if (skeletonLandscape) {
         landscapeTileHeight(posterSize.width)
     } else {
         posterSize.height
@@ -1526,9 +1533,9 @@ fun ActorScreen(
                                                     containerColor = Color.Transparent,
                                                     contentColor = KBTextLo,
                                                     focusedContainerColor = KBSurfaceRaised,
-                                                    focusedContentColor = KBAccent,
+                                                    focusedContentColor = KBAccentText,
                                                     pressedContainerColor = KBSurfaceRaised,
-                                                    pressedContentColor = KBAccent
+                                                    pressedContentColor = KBAccentText
                                                 ),
                                                 scale = ClickableSurfaceDefaults.scale(
                                                     focusedScale = KBFocusChip,

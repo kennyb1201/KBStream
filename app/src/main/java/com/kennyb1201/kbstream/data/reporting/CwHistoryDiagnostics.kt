@@ -32,7 +32,9 @@ object CwHistoryDiagnostics {
     private val legCounts = ConcurrentHashMap<String, Int>()
     private val countPresence = ConcurrentHashMap<String, CountPresence>()
     private val cardLines = ArrayDeque<String>()
-    @Volatile private var seedLine: String = "cwseed: served=0 painted=0 dropped=0"
+    @Volatile private var seedLine: String =
+        "cwseed: served=0 painted=0 dropped=0 caught-up=0 foreign-profile=0 " +
+            "impossible-pair=0 remaining-0=0"
     @Volatile private var clearLine: String = "history-clear: scope=none status=none"
     @Volatile private var editLine: String = "history-edit: action=none outcome=none"
     @Volatile private var historyRows: Int = -1
@@ -52,8 +54,19 @@ object CwHistoryDiagnostics {
         counts.forEach { (key, value) -> countPresence[key] = value }
     }
 
-    fun recordSeedGate(served: Int, painted: Int, dropped: Int) {
-        seedLine = "cwseed: served=$served painted=$painted dropped=$dropped"
+    fun recordSeedGate(
+        served: Int,
+        painted: Int,
+        dropped: Int,
+        reasons: Map<String, Int> = emptyMap()
+    ) {
+        val caughtUp = reasons["caught-up"] ?: 0
+        val foreign = reasons["foreign-profile"] ?: 0
+        val impossible = reasons["impossible-pair"] ?: 0
+        val remainingZero = reasons["remaining-0"] ?: 0
+        seedLine = "cwseed: served=$served painted=$painted dropped=$dropped " +
+            "caught-up=$caughtUp foreign-profile=$foreign " +
+            "impossible-pair=$impossible remaining-0=$remainingZero"
     }
 
     fun clearCards() {
@@ -77,7 +90,8 @@ object CwHistoryDiagnostics {
         total: Int? = null,
         cwVerdict: String = "kept",
         incompleteLegs: Set<String> = emptySet(),
-        veto: String? = null
+        veto: String? = null,
+        countsAbsentReason: String? = null
     ) {
         val pair = when {
             season != null && episode != null -> "S${season}E$episode"
@@ -88,8 +102,13 @@ object CwHistoryDiagnostics {
         val safeId = cardId.replace(Regex("\\s+"), "_").take(80)
         val incomplete =
             if (incompleteLegs.isEmpty()) "none" else incompleteLegs.sorted().joinToString("+")
+        val counts = when {
+            watched != null || total != null -> "present"
+            else -> countsAbsentReason ?: "unknown"
+        }
         val line = "cw-card: leg=$leg id=$safeId pair=$pair source=$pairSource " +
             "frontier=$frontier watched=${watched ?: "?"} total=${total ?: "?"} " +
+            "counts=$counts " +
             "verdict=$cwVerdict incomplete=$incomplete veto=${veto ?: "none"}"
         synchronized(cardLines) {
             if (cardLines.size >= MAX_CARD_LINES) cardLines.removeFirst()

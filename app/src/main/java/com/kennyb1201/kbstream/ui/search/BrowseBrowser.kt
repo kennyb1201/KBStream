@@ -75,6 +75,7 @@ import com.kennyb1201.kbstream.ui.components.KB_STATUS_ICON_EMPTY
 import kotlinx.coroutines.launch
 import com.kennyb1201.kbstream.ui.components.rememberLongPressModifier
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.KBFocusChip
 import com.kennyb1201.kbstream.ui.theme.KBFocusChipInset
@@ -481,7 +482,7 @@ internal fun SearchBrowseBrowser(
                     key = category.key
                 ),
                 style = MaterialTheme.typography.labelLarge,
-                color = KBAccent,
+                color = KBAccentText,
                 modifier = Modifier.padding(start = 16.dp)
             )
         }
@@ -716,7 +717,7 @@ private fun BrowseCategoryTab(
                         // there was the other half of the unreadable chip.
                         color = when {
                             focused -> KBTextHi
-                            selected -> KBAccent
+                            selected -> KBAccentText
                             else -> KBTextLo
                         },
                         modifier = Modifier.padding(start = 7.dp)
@@ -771,7 +772,7 @@ private fun BrowseChipPlate(
                 else -> KBSurface
             },
             contentColor = when {
-                selected -> KBAccent
+                selected -> KBAccentText
                 focused -> KBTextHi
                 else -> KBTextLo
             },

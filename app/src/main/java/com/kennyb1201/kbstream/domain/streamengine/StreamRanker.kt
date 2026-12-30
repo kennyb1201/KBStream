@@ -1008,7 +1008,19 @@ object StreamRanker {
             if (!knownBad && claim.foreign.isNotEmpty() && claim.explicitEnglish) {
                 append(if (preferred == "en") " english-bearing" else " $preferred-bearing")
             }
-            if (episodeRank(stream, episode, effectiveContext) == EPISODE_OTHER) append(" other-episode")
+            val titleDifferent = EpisodeMatch.titleVerdict(stream, effectiveContext) == EpisodeMatch.Verdict.DIFFERENT
+            if (!titleDifferent && episodeRank(stream, episode, effectiveContext) == EPISODE_OTHER) {
+                append(" other-episode")
+            }
+            if (titleDifferent) append(" title-different")
+            EpisodeMatch.titleDiagnosticLabel(stream, effectiveContext)?.let {
+                append(" ").append(it)
+            }
+            EpisodeMatch.crossFieldContradiction(stream)?.let {
+                if (EpisodeMatch.titleDiagnosticLabel(stream, effectiveContext)?.contains("titleContradiction") != true) {
+                    append(" field-contradiction=").append(it)
+                }
+            }
             if (
                 isDebridServed(stream, text) ||
                 isDebridBackedByStream(stream, addonOf, debridAddons)
@@ -1072,6 +1084,11 @@ object StreamRanker {
         episode: Pair<Int, Int>?,
         context: EpisodeMatch.Context = EpisodeMatch.Context()
     ): Int {
+        // A1/A2/A4: title identity demotes beside episode identity, for a movie
+        // as well as an episode. UNKNOWN/MATCHES leave today's order untouched.
+        if (EpisodeMatch.titleVerdict(stream, context) == EpisodeMatch.Verdict.DIFFERENT) {
+            return EPISODE_OTHER
+        }
         if (episode == null) return EPISODE_MATCH
         return when (EpisodeMatch.verdict(stream, episode.first, episode.second, context)) {
             EpisodeMatch.Verdict.MATCHES -> EPISODE_MATCH

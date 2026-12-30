@@ -27,6 +27,7 @@ import com.kennyb1201.kbstream.data.remote.RemotePairings
 import com.kennyb1201.kbstream.data.remote.RemoteRules
 import com.kennyb1201.kbstream.ui.components.KBReadoutPill
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -93,7 +94,7 @@ internal fun RemoteSection() {
             }
             KBReadoutPill(
                 text = pin ?: stringResource(R.string.remote_pin_unset),
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.headlineSmall,
                 modifier = Modifier.padding(start = 10.dp)
             )
@@ -121,7 +122,7 @@ internal fun RemoteSection() {
             Spacer(Modifier.height(10.dp))
             Text(
                 text = stringResource(R.string.remote_paired_phones),
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.labelSmall
             )
             phones.forEach { phone ->

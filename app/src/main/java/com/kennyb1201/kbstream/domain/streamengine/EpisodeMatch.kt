@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.domain.streamengine
 
 import com.kennyb1201.kbstream.data.addon.Stream
+import com.kennyb1201.kbstream.data.debrid.TorBoxCloudRules
 import com.kennyb1201.kbstream.data.debrid.TorBoxResolve
 import com.kennyb1201.kbstream.data.player.EpisodeScheme
 import com.kennyb1201.kbstream.data.player.SchemeKind
@@ -72,7 +73,11 @@ object EpisodeMatch {
         val orderActive: Boolean = false,
         val seasonDeclarations: List<Int> = emptyList(),
         /** App language when explicit, otherwise en (Auto stays byte-identical). */
-        val preferredLanguage: String = ""
+        val preferredLanguage: String = "",
+        /** Requested show/movie title for the title-identity verdict. */
+        val showTitle: String? = null,
+        /** Requested release year, when the target carries one. */
+        val showYear: Int? = null
     ) {
         /**
          * Adds the same-season declarations from [streams] when the caller did
@@ -107,6 +112,258 @@ object EpisodeMatch {
      * which season it belongs to.
      */
     data class Declared(val season: Int?, val episode: Int)
+
+    /**
+     * A1/A2: title identity beside the episode identity. The parse uses the
+     * TorBox cloud release-title rules (same normalized-title comparison and
+     * year agreement), and stays conservative: only a release title that
+     * confidently names another show/movie is DIFFERENT. Alternate/foreign
+     * titles, ambiguous token overlaps and opaque hoster paths are UNKNOWN, so
+     * they keep today's picker-visible behaviour instead of blocking autoplay.
+     */
+    data class TitleCheck(
+        val verdict: Verdict,
+        val expectedTitle: String? = null,
+        val declaredTitle: String? = null,
+        val declaredYear: Int? = null,
+        val declaredFrom: String? = null,
+        val contradiction: Boolean = false,
+        val contradictionReason: String? = null
+    )
+
+    fun titleVerdict(
+        stream: Stream,
+        showTitle: String?,
+        year: Int? = null
+    ): Verdict = titleCheck(stream, showTitle, year).verdict
+
+    fun titleVerdict(stream: Stream, context: Context): Verdict =
+        titleVerdict(stream, context.showTitle, context.showYear)
+
+    fun titleCheck(
+        stream: Stream,
+        showTitle: String?,
+        year: Int? = null
+    ): TitleCheck {
+        val rawExpected = showTitle?.takeIf { it.isNotBlank() } ?: return TitleCheck(Verdict.UNKNOWN)
+        val expectedSource = TorBoxCloudRules.showTitleOf(rawExpected)
+        val expectedParsed = TorBoxCloudRules.parseName(expectedSource)
+        val expectedClean = expectedParsed?.title?.takeIf { it.isNotBlank() } ?: expectedSource
+        val expectedNorm = TorBoxCloudRules.normalizedTitle(expectedClean)
+        val expectedYear = year ?: expectedParsed?.year
+        if (expectedNorm.isBlank()) return TitleCheck(Verdict.UNKNOWN, expectedTitle = expectedClean)
+
+        val fields = rawTitleFields(stream).mapNotNull { field ->
+            parseTitleField(field, expectedNorm, expectedYear)
+        }
+        if (fields.isEmpty()) return TitleCheck(Verdict.UNKNOWN, expectedTitle = expectedClean)
+
+        val filenameFields = fields.filter { it.kind == "filename" || it.kind == "link" }
+        val stampedFields = fields.filter { it.kind != "filename" && it.kind != "link" }
+        val filenameDifferent = filenameFields.firstOrNull { it.relation == TitleRelation.DIFFERENT }
+        val filenameMatch = filenameFields.firstOrNull { it.relation == TitleRelation.MATCH }
+        val stampedDifferent = stampedFields.firstOrNull { it.relation == TitleRelation.DIFFERENT }
+        val stampedMatch = stampedFields.firstOrNull { it.relation == TitleRelation.MATCH }
+        val titleField = stampedFields.firstOrNull { it.kind == "title" }
+
+        var verdict = Verdict.UNKNOWN
+        var primary: ParsedTitleField? = null
+        var contradiction = false
+        var contradictionReason: String? = null
+        when {
+            filenameDifferent != null -> {
+                verdict = Verdict.DIFFERENT
+                primary = filenameDifferent
+                if (stampedMatch != null) {
+                    contradiction = true
+                    contradictionReason = "filename-vs-stamped"
+                } else if (stampedDifferent != null &&
+                    TorBoxCloudRules.normalizedTitle(stampedDifferent.title) !=
+                    filenameDifferent.normalized
+                ) {
+                    contradiction = true
+                    contradictionReason = "filename-vs-stamped"
+                }
+            }
+            filenameMatch != null -> {
+                verdict = Verdict.MATCHES
+                primary = filenameMatch
+                if (stampedDifferent != null) {
+                    contradiction = true
+                    contradictionReason = "stamped-vs-filename"
+                }
+            }
+            titleField?.relation == TitleRelation.DIFFERENT -> {
+                verdict = Verdict.DIFFERENT
+                primary = titleField
+                if (stampedMatch != null && stampedMatch !== titleField) {
+                    contradiction = true
+                    contradictionReason = "title-vs-stamped"
+                }
+            }
+            titleField?.relation == TitleRelation.MATCH -> {
+                verdict = Verdict.MATCHES
+                primary = titleField
+            }
+            stampedDifferent != null -> {
+                primary = stampedDifferent
+                verdict = if (stampedMatch != null) Verdict.UNKNOWN else Verdict.DIFFERENT
+            }
+            stampedMatch != null -> {
+                verdict = Verdict.MATCHES
+                primary = stampedMatch
+            }
+            else -> {
+                primary = fields.firstOrNull()
+                verdict = Verdict.UNKNOWN
+            }
+        }
+        if (verdict == Verdict.UNKNOWN && primary == null) primary = fields.firstOrNull()
+        if (!contradiction) {
+            crossFieldContradiction(stream)?.let { reason ->
+                contradiction = true
+                contradictionReason = reason
+            }
+        }
+        return TitleCheck(
+            verdict = verdict,
+            expectedTitle = expectedClean,
+            declaredTitle = primary?.title,
+            declaredYear = primary?.year,
+            declaredFrom = primary?.kind,
+            contradiction = contradiction,
+            contradictionReason = contradictionReason
+        )
+    }
+
+    /** The filename/link/title field a title verdict read first, for diagnostics. */
+    fun sourceFilename(stream: Stream): String? =
+        stream.behaviorHints?.filename?.takeIf { it.isNotBlank() }
+            ?: linkFileName(stream)?.takeIf { it.isNotBlank() }
+
+    /** Paste-safe title verdict/label for rank and session diagnostics. */
+    fun titleDiagnosticLabel(stream: Stream, context: Context): String? {
+        val expected = context.showTitle?.takeIf { it.isNotBlank() } ?: return null
+        val check = titleCheck(stream, expected, context.showYear)
+        val declared = check.declaredTitle?.replace(Regex("\\s+"), "_")?.take(64) ?: "none"
+        val from = check.declaredFrom ?: "none"
+        return "title=$declared from=$from titleVerdict=${check.verdict.name}" +
+            (if (check.contradiction) {
+                " titleContradiction=${check.contradictionReason ?: "yes"}"
+            } else {
+                ""
+            })
+    }
+
+    private enum class TitleRelation { MATCH, DIFFERENT, AMBIGUOUS }
+
+    private data class ParsedTitleField(
+        val raw: String,
+        val kind: String,
+        val title: String,
+        val normalized: String,
+        val year: Int?,
+        val relation: TitleRelation,
+        val ambiguous: Boolean
+    )
+
+    private data class RawTitleField(val raw: String, val kind: String)
+
+    private val TITLE_RELEASE_SIGNAL = Regex(
+        """(?i)\b(2160p|1080p|720p|480p|4k|uhd|web[.\s_-]?rip|web[.\s_-]?dl|blu[.\s_-]?ray|brrip|hdtv|x264|x265|hevc|h\.?264|h\.?265|remux|hdr|dv|atmos)\b"""
+    )
+    private val TITLE_ALTERNATE_MARKER = Regex(
+        """(?i)\b(aka|a\.k\.a|also known as|alt(?:ernative)?[.\s_-]?title|international[.\s_-]?title|original[.\s_-]?title|local[.\s_-]?title)\b"""
+    )
+    private val TITLE_FOREIGN_MARKER = Regex(
+        """(?i)\b(french|francais|german|deutsch|spanish|espanol|castellano|latino|italian|italiano|portuguese|portugues|russian|japanese|korean|chinese|hindi|tamil|telugu|turkish|polish|dutch|swedish|norwegian|danish|finnish|greek|arabic|hebrew|vietnamese|vostfr|truefrench|dubbed|dub|foreign|international|latin|multi)\b"""
+    )
+    private val TITLE_STOPWORDS = setOf(
+        "the", "a", "an", "and", "or", "of", "in", "on", "to", "for", "with",
+        "de", "la", "el", "le", "les", "der", "die", "das"
+    )
+    private val TITLE_SIZE_TOKEN = Regex("""(?i)\b\d+(?:\.\d+)?\s*(?:gb|mb)\b""")
+    private val TITLE_ADDON_LABEL_TOKEN = Regex(
+        """(?i)\b(4khdhub|sootio|aiostreams|comet|mediafusion|torrentio|prowlarr|jackett|stremio|hoster)\b"""
+    )
+
+    private fun rawTitleFields(stream: Stream): List<RawTitleField> = buildList {
+        stream.title?.takeIf { it.isNotBlank() }?.let { add(RawTitleField(it, "title")) }
+        stream.description?.takeIf { it.isNotBlank() }?.let { add(RawTitleField(it, "description")) }
+        stream.name?.takeIf { it.isNotBlank() }?.let { add(RawTitleField(it, "name")) }
+        stream.behaviorHints?.filename?.takeIf { it.isNotBlank() }
+            ?.let { add(RawTitleField(it, "filename")) }
+        linkFileName(stream)?.takeIf { it.isNotBlank() }
+            ?.let { add(RawTitleField(it, "link")) }
+    }
+
+    private fun parseTitleField(
+        field: RawTitleField,
+        expectedNorm: String,
+        expectedYear: Int?
+    ): ParsedTitleField? {
+        val raw = field.raw.replace('\n', ' ').replace('\r', ' ').trim()
+        if (raw.isBlank()) return null
+        val marker = declaredNormalized(SEPARATORS.replace(raw.lowercase(), " ")) != null
+        val releaseSignal = TITLE_RELEASE_SIGNAL.containsMatchIn(raw)
+        val parsed = TorBoxCloudRules.parseName(raw) ?: return null
+        val parsedTitle = parsed.title.trim()
+        if (parsedTitle.isBlank()) return null
+        val normalized = TorBoxCloudRules.normalizedTitle(parsedTitle)
+        if (normalized.length < 2) return null
+        val words = parsedTitle.split(Regex("\\s+")).filter { it.isNotBlank() }
+        val isFilename = field.kind == "filename" || field.kind == "link"
+        // A2: formatted add-on labels ("4KHDHub Sootio 7.83GB") without an S/E
+        // marker, year or release token are not release identities.
+        val labelOnly = !isFilename && !marker && !releaseSignal && parsed.year == null &&
+            (TITLE_SIZE_TOKEN.containsMatchIn(raw) || TITLE_ADDON_LABEL_TOKEN.containsMatchIn(raw))
+        // Opaque hoster paths (one token, no S/E marker/year/release token) are
+        // UNKNOWN; they never become a false DIFFERENT title.
+        val credible = !labelOnly &&
+            (marker || releaseSignal || parsed.year != null || words.size >= 2)
+        if (!credible) return null
+        val ambiguous = TITLE_ALTERNATE_MARKER.containsMatchIn(raw) ||
+            TITLE_FOREIGN_MARKER.containsMatchIn(raw) ||
+            TITLE_ALTERNATE_MARKER.containsMatchIn(parsedTitle) ||
+            TITLE_FOREIGN_MARKER.containsMatchIn(parsedTitle) ||
+            parsedTitle.any { it.code > 127 }
+        val titlesAgree = titleNamesAgree(expectedNorm, parsedTitle, normalized)
+        val yearsConflict = expectedYear != null && parsed.year != null &&
+            !TorBoxCloudRules.yearsAgree(parsed.year, expectedYear)
+        val relation = when {
+            titlesAgree && yearsConflict -> if (ambiguous) TitleRelation.AMBIGUOUS else TitleRelation.DIFFERENT
+            titlesAgree -> TitleRelation.MATCH
+            ambiguous -> TitleRelation.AMBIGUOUS
+            titleTokensOverlap(expectedNorm, parsedTitle) -> TitleRelation.AMBIGUOUS
+            else -> TitleRelation.DIFFERENT
+        }
+        return ParsedTitleField(
+            raw = raw,
+            kind = field.kind,
+            title = parsedTitle,
+            normalized = normalized,
+            year = parsed.year,
+            relation = relation,
+            ambiguous = ambiguous
+        )
+    }
+
+    private fun titleNamesAgree(expectedNorm: String, parsedTitle: String, parsedNorm: String): Boolean {
+        if (expectedNorm.isBlank() || parsedNorm.isBlank()) return false
+        if (expectedNorm == parsedNorm) return true
+        if (expectedNorm.length >= 4 && parsedNorm.contains(expectedNorm)) return true
+        if (parsedNorm.length >= 4 && expectedNorm.contains(parsedNorm)) return true
+        return false
+    }
+
+    private fun titleTokensOverlap(expectedNorm: String, parsedTitle: String): Boolean {
+        val expectedTokens = Regex("[a-z0-9]+").findAll(expectedNorm.lowercase())
+            .map { it.value }.filter { it.length >= 3 && it !in TITLE_STOPWORDS }.toSet()
+        val parsedTokens = Regex("[a-z0-9]+").findAll(parsedTitle.lowercase())
+            .map { it.value }.filter { it.length >= 3 && it !in TITLE_STOPWORDS }.toSet()
+        return expectedTokens.isNotEmpty() && parsedTokens.isNotEmpty() &&
+            expectedTokens.any { it in parsedTokens }
+    }
 
     /**
      * The separators release names use between the parts of an episode
@@ -215,8 +472,42 @@ object EpisodeMatch {
      * nothing, which is the correct answer for a season pack file.
      */
     fun declared(stream: Stream): Declared? {
-        for (text in textFields(stream)) {
-            declaredNormalized(text)?.let { return it }
+        val stamped = stampedDeclared(stream)
+        val filename = filenameDeclared(stream)
+        // A3: when the actual filename/link names a different episode than an
+        // addon-stamped field, the filename wins instead of being masked by
+        // first-field-wins. With no conflict this is byte-identical to the old
+        // title → description → name → filename → link order.
+        return if (filename != null && stamped != null && !sameDeclared(filename, stamped)) {
+            filename
+        } else {
+            stamped ?: filename
+        }
+    }
+
+    /** A3: filename/link contradicts the addon-stamped S/E marker, or null. */
+    fun crossFieldContradiction(stream: Stream): String? {
+        val stamped = stampedDeclared(stream) ?: return null
+        val filename = filenameDeclared(stream) ?: return null
+        return if (!sameDeclared(stamped, filename)) "filename-vs-stamped" else null
+    }
+
+    private fun sameDeclared(left: Declared, right: Declared): Boolean =
+        left.episode == right.episode &&
+            (left.season == null || right.season == null || left.season == right.season)
+
+    private fun stampedDeclared(stream: Stream): Declared? {
+        for (text in listOfNotNull(stream.title, stream.description, stream.name)) {
+            if (text.isBlank()) continue
+            declaredNormalized(SEPARATORS.replace(text.lowercase(), " "))?.let { return it }
+        }
+        return null
+    }
+
+    private fun filenameDeclared(stream: Stream): Declared? {
+        for (text in listOfNotNull(stream.behaviorHints?.filename, linkFileName(stream))) {
+            if (text.isBlank()) continue
+            declaredNormalized(SEPARATORS.replace(text.lowercase(), " "))?.let { return it }
         }
         return null
     }
@@ -266,6 +557,19 @@ object EpisodeMatch {
      * auto-play exactly the shows whose releases are numbered absolutely.
      */
     fun verdict(
+        stream: Stream,
+        season: Int,
+        episode: Int,
+        context: Context = Context()
+    ): Verdict {
+        // A2/A4: a confidently wrong show/movie title is DIFFERENT before any
+        // episode/size logic can excuse it. Unknown/alternate titles fall
+        // through to the episode verdict, so today's behavior is unchanged.
+        if (titleVerdict(stream, context) == Verdict.DIFFERENT) return Verdict.DIFFERENT
+        return episodeVerdict(stream, season, episode, context)
+    }
+
+    private fun episodeVerdict(
         stream: Stream,
         season: Int,
         episode: Int,
@@ -473,7 +777,7 @@ object EpisodeMatch {
         episode: Int?,
         context: Context = Context()
     ): Boolean = season != null && episode != null &&
-        verdict(stream, season, episode, context) == Verdict.DIFFERENT
+        episodeVerdict(stream, season, episode, context) == Verdict.DIFFERENT
 
     /**
      * The source auto-play should start, or null when it should hand the viewer
@@ -539,9 +843,21 @@ object EpisodeMatch {
         episode: Int?,
         runtimeMinutes: Int? = null,
         preferBinge: (Stream) -> Boolean = { false },
-        context: Context = Context()
+        context: Context = Context(),
+        showTitle: String? = null,
+        showYear: Int? = null
     ): Stream? {
         val effectiveContext = context
+            .let {
+                if (!showTitle.isNullOrBlank() || showYear != null) {
+                    it.copy(
+                        showTitle = showTitle?.takeIf { value -> value.isNotBlank() } ?: it.showTitle,
+                        showYear = showYear ?: it.showYear
+                    )
+                } else {
+                    it
+                }
+            }
             .let { if (it.runtimeMinutes == null) it.copy(runtimeMinutes = runtimeMinutes) else it }
             .withStreamDeclarations(streams, season)
         val candidates = streams.filter { isAutoplayCandidate(it) }
@@ -556,7 +872,15 @@ object EpisodeMatch {
             !StreamRanker.isKnownBadStream(it, preferred)
         }
         if (season == null || episode == null) {
-            return honest.firstOrNull() ?: sunk.firstOrNull()
+            // A1/A2: movie parity - a confidently wrong title is never started
+            // automatically, while MATCHES/UNKNOWN keep today's first playable order.
+            val honestSafe = honest.filterNot {
+                titleVerdict(it, effectiveContext) == Verdict.DIFFERENT
+            }
+            val sunkSafe = sunk.filterNot {
+                titleVerdict(it, effectiveContext) == Verdict.DIFFERENT
+            }
+            return honestSafe.firstOrNull() ?: sunkSafe.firstOrNull()
         }
 
         return pickAmong(honest, season, episode, runtimeMinutes, preferBinge, effectiveContext)
@@ -742,7 +1066,7 @@ object EpisodeMatch {
         val effectiveContext = context.withStreamDeclarations(streams, season)
         val candidates = streams.filter { isAutoplayCandidate(it) }
         return candidates.isNotEmpty() &&
-            candidates.all { verdict(it, season, episode, effectiveContext) == Verdict.DIFFERENT }
+            candidates.all { episodeVerdict(it, season, episode, effectiveContext) == Verdict.DIFFERENT }
     }
 
     /**

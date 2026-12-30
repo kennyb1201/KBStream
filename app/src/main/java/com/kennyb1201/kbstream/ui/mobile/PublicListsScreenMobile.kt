@@ -43,6 +43,7 @@ import com.kennyb1201.kbstream.ui.publiclists.PublicListTitlesState
 import com.kennyb1201.kbstream.ui.publiclists.PublicListsUiState
 import com.kennyb1201.kbstream.ui.publiclists.PublicListsViewModel
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -116,7 +117,7 @@ fun PublicListsScreenMobile(
                             )
                             Text(
                                 text = uiState.vendor.browseTitle,
-                                color = KBAccent,
+                                color = KBAccentText,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(start = 4.dp)
@@ -469,7 +470,7 @@ private fun PublicListCardMobile(
         )
         Text(
             text = PublicListRules.countsLabel(card.itemCount, card.likes),
-            color = KBAccent,
+            color = KBAccentText,
             style = MaterialTheme.typography.labelSmall
         )
         card.description?.let { description ->
@@ -519,7 +520,7 @@ private fun LazyListScope.detailBodyItemsMobile(
     item {
         Text(
             text = PublicListRules.countsLabel(card.itemCount, card.likes),
-            color = KBAccent,
+            color = KBAccentText,
             style = MaterialTheme.typography.labelSmall
         )
     }
@@ -673,7 +674,7 @@ private fun SavePhaseLineMobile(phase: PublicListSavePhase?) {
 
         is PublicListSavePhase.Done -> Text(
             text = phase.message,
-            color = KBAccent,
+            color = KBAccentText,
             style = MaterialTheme.typography.labelSmall
         )
 

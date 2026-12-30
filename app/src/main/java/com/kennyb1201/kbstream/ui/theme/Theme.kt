@@ -170,8 +170,8 @@ val KBSurfaceRaised: Color
         else -> KBSurfaceRaisedDefault
     }
 
-/** One choice in the accent palette: a name for the settings grid, and its colour. */
-data class KBAccentColor(val name: String, val color: Color)
+/** One choice in the accent palette: a string resource for its name, and its colour. */
+data class KBAccentColor(val nameRes: Int, val color: Color)
 
 /**
  * The app's accent palette - a broad spread of hues for the global theme
@@ -179,32 +179,35 @@ data class KBAccentColor(val name: String, val color: Color)
  * surfaces (a mid-tone that looks right as a chip fill is invisible as a
  * 1dp border). The FIRST entry is the default, which is why the stored
  * preference is an index rather than a colour: index 0 means "untouched".
+ *
+ * Batch H1: every display name is a resource so es/de/ja localize without
+ * changing any colour or order.
  */
 val KBAccentPalette: List<KBAccentColor> = listOf(
-    KBAccentColor("Brass", Color(0xFFE8A33D)),
-    KBAccentColor("Amber", Color(0xFFF0B44A)),
-    KBAccentColor("Gold", Color(0xFFF2C14E)),
-    KBAccentColor("Ember", Color(0xFFE8752F)),
-    KBAccentColor("Coral", Color(0xFFFF6B5C)),
-    KBAccentColor("Crimson", Color(0xFFE14B57)),
-    KBAccentColor("Ruby", Color(0xFFD2385A)),
-    KBAccentColor("Rose", Color(0xFFF06A8A)),
-    KBAccentColor("Magenta", Color(0xFFE247A6)),
-    KBAccentColor("Orchid", Color(0xFFC05CE0)),
-    KBAccentColor("Violet", Color(0xFF9B6BE8)),
-    KBAccentColor("Indigo", Color(0xFF6E7BE8)),
-    KBAccentColor("Sapphire", Color(0xFF4C82E8)),
-    KBAccentColor("Azure", Color(0xFF3C9BE8)),
-    KBAccentColor("Ice", Color(0xFF7FD3E8)),
-    KBAccentColor("Cyan", Color(0xFF35C4D8)),
-    KBAccentColor("Teal", Color(0xFF2FC2A8)),
-    KBAccentColor("Emerald", Color(0xFF35C56B)),
-    KBAccentColor("Lime", Color(0xFF8FD14A)),
-    KBAccentColor("Chartreuse", Color(0xFFC2D64B)),
-    KBAccentColor("Sand", Color(0xFFD9C08A)),
-    KBAccentColor("Copper", Color(0xFFC98A5E)),
-    KBAccentColor("Slate", Color(0xFF8FA3BF)),
-    KBAccentColor("Neon Pink", Color(0xFFFF4FA3))
+    KBAccentColor(R.string.accent_palette_brass, Color(0xFFE8A33D)),
+    KBAccentColor(R.string.accent_palette_amber, Color(0xFFF0B44A)),
+    KBAccentColor(R.string.accent_palette_gold, Color(0xFFF2C14E)),
+    KBAccentColor(R.string.accent_palette_ember, Color(0xFFE8752F)),
+    KBAccentColor(R.string.accent_palette_coral, Color(0xFFFF6B5C)),
+    KBAccentColor(R.string.accent_palette_crimson, Color(0xFFE14B57)),
+    KBAccentColor(R.string.accent_palette_ruby, Color(0xFFD2385A)),
+    KBAccentColor(R.string.accent_palette_rose, Color(0xFFF06A8A)),
+    KBAccentColor(R.string.accent_palette_magenta, Color(0xFFE247A6)),
+    KBAccentColor(R.string.accent_palette_orchid, Color(0xFFC05CE0)),
+    KBAccentColor(R.string.accent_palette_violet, Color(0xFF9B6BE8)),
+    KBAccentColor(R.string.accent_palette_indigo, Color(0xFF6E7BE8)),
+    KBAccentColor(R.string.accent_palette_sapphire, Color(0xFF4C82E8)),
+    KBAccentColor(R.string.accent_palette_azure, Color(0xFF3C9BE8)),
+    KBAccentColor(R.string.accent_palette_ice, Color(0xFF7FD3E8)),
+    KBAccentColor(R.string.accent_palette_cyan, Color(0xFF35C4D8)),
+    KBAccentColor(R.string.accent_palette_teal, Color(0xFF2FC2A8)),
+    KBAccentColor(R.string.accent_palette_emerald, Color(0xFF35C56B)),
+    KBAccentColor(R.string.accent_palette_lime, Color(0xFF8FD14A)),
+    KBAccentColor(R.string.accent_palette_chartreuse, Color(0xFFC2D64B)),
+    KBAccentColor(R.string.accent_palette_sand, Color(0xFFD9C08A)),
+    KBAccentColor(R.string.accent_palette_copper, Color(0xFFC98A5E)),
+    KBAccentColor(R.string.accent_palette_slate, Color(0xFF8FA3BF)),
+    KBAccentColor(R.string.accent_palette_neon_pink, Color(0xFFFF4FA3))
 )
 
 /** The accent index used when the viewer has never chosen one (the brass). */
@@ -441,6 +444,35 @@ fun liftForContrast(
 /** The readable shade the picker offers when a custom accent is too dark. */
 fun readableAccentShade(argb: Int): Int =
     liftForContrast(argb, KB_ACCENT_TEXT_MIN_CONTRAST)
+
+/**
+ * Foreground for a filled-accent surface (Batch F1), computed per accent.
+ *
+ * Emerald, Brass and every other bright accent keep the app's void foreground
+ * byte-identical when it already clears 4.5:1; darker accents (Ruby and dark
+ * custom picks) switch to white (or pure black at the luminance crossover) so
+ * filled-pill text never drops below 4.5:1.
+ */
+const val KB_ON_ACCENT_MIN_CONTRAST = 4.5
+const val KB_ON_ACCENT_VOID_ARGB = 0xFF0A0E14.toInt()
+const val KB_ON_ACCENT_WHITE_ARGB = 0xFFFFFFFF.toInt()
+const val KB_ON_ACCENT_BLACK_ARGB = 0xFF000000.toInt()
+
+fun onAccentColor(accentArgb: Int): Int {
+    val voidContrast = contrastRatio(accentArgb, KB_ON_ACCENT_VOID_ARGB)
+    val whiteContrast = contrastRatio(accentArgb, KB_ON_ACCENT_WHITE_ARGB)
+    if (voidContrast >= KB_ON_ACCENT_MIN_CONTRAST && voidContrast >= whiteContrast) {
+        return KB_ON_ACCENT_VOID_ARGB
+    }
+    if (whiteContrast >= KB_ON_ACCENT_MIN_CONTRAST) return KB_ON_ACCENT_WHITE_ARGB
+    // At the luminance crossover neither void nor white clears 4.5:1; pure
+    // black always does once white has failed.
+    return KB_ON_ACCENT_BLACK_ARGB
+}
+
+/** Filled-accent foreground: void where it passes, white/black otherwise. */
+val KBOnAccent: Color
+    get() = Color(onAccentColor(KBAccent.toArgb()))
 
 /** Accent as text: the true accent lifted to at least 4.5:1 on the surfaces. */
 val KBAccentText: Color
@@ -698,6 +730,7 @@ val InterFamily = FontFamily(
 
 private val KBStreamColorScheme get() = darkColorScheme(
     primary = KBAccent,
+    onPrimary = KBOnAccent,
     background = KBVoid,
     surface = KBSurface,
     onBackground = KBTextHi,
@@ -713,15 +746,68 @@ private val KBStreamColorScheme get() = darkColorScheme(
 // but which style name the call site happened to pick.
 //
 // One family, hierarchy by weight: Bold display, SemiBold titles, Regular body,
-// Medium labels. Sizes are the Material defaults they replaced - Inter reads
-// true-to-size, so the same sp is slightly larger than a condensed face read
-// it, which is the intended correction, not a reason to shrink them. Tracking
+// Medium labels. Batch I1 bumps the body/title/label slots for ten-foot TV
+// viewing; the phone scale lives in KBPhoneTypography. Tracking
 // is near zero because the old 1-1.5sp was compensating for condensed forms;
 // labels keep a breath of it for the eyebrow feel. The hierarchy is strictly
 // ordered:
 //   displayLarge > displayMedium > displaySmall > headlineLarge >
 //   headlineMedium > headlineSmall > titleLarge > titleMedium > titleSmall
 private val KBStreamTypography = Typography(
+    displayLarge = androidx.compose.ui.text.TextStyle(
+        fontFamily = InterFamily, fontWeight = FontWeight.Bold, fontSize = 40.sp, letterSpacing = (-0.5).sp
+    ),
+    displayMedium = androidx.compose.ui.text.TextStyle(
+        fontFamily = InterFamily, fontWeight = FontWeight.Bold, fontSize = 34.sp, letterSpacing = (-0.5).sp
+    ),
+    displaySmall = androidx.compose.ui.text.TextStyle(
+        fontFamily = InterFamily, fontWeight = FontWeight.Bold, fontSize = 30.sp, letterSpacing = 0.sp
+    ),
+    headlineLarge = androidx.compose.ui.text.TextStyle(
+        fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 28.sp, letterSpacing = 0.sp, lineHeight = 34.sp
+    ),
+    headlineMedium = androidx.compose.ui.text.TextStyle(
+        fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, letterSpacing = 0.sp, lineHeight = 32.sp
+    ),
+    headlineSmall = androidx.compose.ui.text.TextStyle(
+        fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, letterSpacing = 0.sp, lineHeight = 28.sp
+    ),
+    titleLarge = androidx.compose.ui.text.TextStyle(
+        fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, letterSpacing = 0.sp, lineHeight = 26.sp
+    ),
+    // Batch I1: the TV body/rail scale is bumped for ten-foot viewing. The
+    // phone keeps its arm's-length scale in [KBPhoneTypography].
+    titleMedium = androidx.compose.ui.text.TextStyle(
+        fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, letterSpacing = 0.sp, lineHeight = 24.sp
+    ),
+    titleSmall = androidx.compose.ui.text.TextStyle(
+        fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, letterSpacing = 0.sp, lineHeight = 22.sp
+    ),
+    bodyLarge = androidx.compose.ui.text.TextStyle(
+        fontFamily = InterFamily, fontWeight = FontWeight.Normal, fontSize = 18.sp, letterSpacing = 0.15.sp, lineHeight = 26.sp
+    ),
+    bodyMedium = androidx.compose.ui.text.TextStyle(
+        fontFamily = InterFamily, fontWeight = FontWeight.Normal, fontSize = 16.sp, letterSpacing = 0.15.sp, lineHeight = 22.sp
+    ),
+    bodySmall = androidx.compose.ui.text.TextStyle(
+        fontFamily = InterFamily, fontWeight = FontWeight.Normal, fontSize = 14.sp, letterSpacing = 0.15.sp, lineHeight = 18.sp
+    ),
+    labelLarge = androidx.compose.ui.text.TextStyle(
+        fontFamily = InterFamily, fontWeight = FontWeight.Medium, fontSize = 16.sp, letterSpacing = 0.5.sp, lineHeight = 22.sp
+    ),
+    labelMedium = androidx.compose.ui.text.TextStyle(
+        fontFamily = InterFamily, fontWeight = FontWeight.Medium, fontSize = 14.sp, letterSpacing = 0.sp, lineHeight = 18.sp
+    ),
+    labelSmall = androidx.compose.ui.text.TextStyle(
+        fontFamily = InterFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp, letterSpacing = 0.sp, lineHeight = 16.sp
+    )
+)
+
+/**
+ * Batch I1: the unchanged phone type scale. MobileTheme maps these slots into
+ * Material 3 so ten-foot TV bumps never alter phone paint.
+ */
+internal val KBPhoneTypography = Typography(
     displayLarge = androidx.compose.ui.text.TextStyle(
         fontFamily = InterFamily, fontWeight = FontWeight.Bold, fontSize = 40.sp, letterSpacing = (-0.5).sp
     ),
@@ -792,9 +878,22 @@ object KBType {
         fontFamily = InterFamily, fontWeight = FontWeight.SemiBold,
         fontSize = 12.sp, letterSpacing = 0.sp, lineHeight = 16.sp
     )
-    val railTitle = TextStyle(
+    /** Shared badge/chip/readout roles: explicit Inter so TV never falls back. */
+    val badge = TextStyle(
         fontFamily = InterFamily, fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp, letterSpacing = 0.sp, lineHeight = 18.sp
+        fontSize = 11.sp, letterSpacing = 0.sp, lineHeight = 14.sp
+    )
+    val chip = TextStyle(
+        fontFamily = InterFamily, fontWeight = FontWeight.Medium,
+        fontSize = 12.sp, letterSpacing = 0.sp, lineHeight = 16.sp
+    )
+    val readout = TextStyle(
+        fontFamily = InterFamily, fontWeight = FontWeight.SemiBold,
+        fontSize = 22.sp, letterSpacing = 0.sp, lineHeight = 28.sp
+    )
+    val bodySmall = TextStyle(
+        fontFamily = InterFamily, fontWeight = FontWeight.Normal,
+        fontSize = 12.sp, letterSpacing = 0.15.sp, lineHeight = 16.sp
     )
     val cardTitle = TextStyle(
         fontFamily = InterFamily, fontWeight = FontWeight.SemiBold,

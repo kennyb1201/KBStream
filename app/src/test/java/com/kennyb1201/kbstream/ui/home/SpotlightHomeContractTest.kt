@@ -137,9 +137,10 @@ class SpotlightHomeContractTest {
                 sync.contains("\"home_card_expand_ms\"")
         )
         assertTrue(
-            "and the three geometry keys are still the local family",
-            sync.contains("`poster_size`, `home_landscape_cards` and `landscape_posters`") &&
-                sync.contains("never appears here")
+            "Batch G1 moved geometry into the synced per-profile set like Edge",
+            sync.contains("\"poster_size\",") &&
+                sync.contains("\"home_landscape_cards\",") &&
+                sync.contains("\"landscape_posters\",")
         )
     }
 

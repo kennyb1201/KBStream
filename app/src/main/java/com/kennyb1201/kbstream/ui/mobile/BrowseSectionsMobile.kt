@@ -82,6 +82,7 @@ import com.kennyb1201.kbstream.ui.components.watchedMenuDescription
 import com.kennyb1201.kbstream.ui.components.watchedMenuLabel
 import com.kennyb1201.kbstream.ui.studio.BrandLogo
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -697,7 +698,7 @@ internal fun SectionsBrowseMobile(
                     contentPadding = PaddingValues(
                         start = 16.dp,
                         end = 16.dp,
-                        top = 8.dp,
+                        top = 16.dp,
                         bottom = 28.dp
                     ),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -931,7 +932,7 @@ private fun BrowseHeaderPanel(
             header.eyebrow?.takeIf { it.isNotBlank() }?.let { eyebrow ->
                 Text(
                     text = eyebrow.uppercase(),
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -956,7 +957,7 @@ private fun BrowseHeaderPanel(
             header.meta?.takeIf { it.isNotBlank() }?.let { meta ->
                 Text(
                     text = meta,
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.padding(top = 6.dp)
                 )
@@ -1050,7 +1051,7 @@ private fun BrowseRailTitle(title: String, loadingMore: Boolean) {
         if (loadingMore) {
             Text(
                 text = stringResource(R.string.guide_loading),
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1

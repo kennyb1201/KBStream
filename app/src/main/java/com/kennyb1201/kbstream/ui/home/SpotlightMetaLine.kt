@@ -2,11 +2,13 @@ package com.kennyb1201.kbstream.ui.home
 
 /**
  * The expanded card's meta line through the shared Home builder (Batch B):
- * rating · year/range · status · length · runtime · genre · type. One order,
- * one cap for every Home surface; blank parts are skipped, never joined.
+ * rating · year/range · certification · status · length · runtime · genre ·
+ * type. One order, one cap for every Home surface; blank parts are skipped,
+ * never joined.
  */
 internal fun spotlightMetaLineParts(
     year: String?,
+    certification: String? = null,
     status: String? = null,
     length: String? = null,
     runtime: String? = null,
@@ -17,6 +19,7 @@ internal fun spotlightMetaLineParts(
 ): String = heroMetaLineParts(
     rating = rating,
     year = year,
+    certification = certification,
     status = status,
     type = type,
     length = length,

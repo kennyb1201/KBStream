@@ -150,6 +150,11 @@ import com.kennyb1201.kbstream.ui.components.rememberTasteRating
 import com.kennyb1201.kbstream.ui.components.TasteAdds
 import com.kennyb1201.kbstream.ui.components.rememberTasteSignal
 import com.kennyb1201.kbstream.ui.components.rememberPosterTileWidth
+import com.kennyb1201.kbstream.ui.components.posterEdgeShape
+import com.kennyb1201.kbstream.ui.components.landscapeTileHeight
+import com.kennyb1201.kbstream.ui.components.landscapeTileWidth
+import com.kennyb1201.kbstream.ui.components.touch.rememberTouchLandscape
+import com.kennyb1201.kbstream.ui.components.touch.rememberTouchTileWidth
 import com.kennyb1201.kbstream.ui.components.touch.EpisodeScorePlate
 import com.kennyb1201.kbstream.ui.components.touch.KBCard
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel
@@ -2090,6 +2095,18 @@ fun DetailScreenMobile(
                         // jolts everything upward when the page lands
                         // (improvement F1).
                         val posterSize = rememberTouchPosterSize()
+                        val skeletonLandscape = rememberTouchLandscape()
+                        val skeletonTileWidth = if (skeletonLandscape) {
+                            landscapeTileWidth(posterSize.width)
+                        } else {
+                            posterSize.width
+                        }
+                        val skeletonTileHeight = if (skeletonLandscape) {
+                            landscapeTileHeight(posterSize.width)
+                        } else {
+                            posterSize.height
+                        }
+                        val skeletonShape = posterEdgeShape()
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -2104,14 +2121,16 @@ fun DetailScreenMobile(
                                     .background(KBSurfaceRaised, KBShapeCard)
                             )
                             KBSkeletonRail(
-                                posterWidth = posterSize.width,
-                                posterHeight = posterSize.height,
-                                horizontalPadding = 16.dp
+                                posterWidth = skeletonTileWidth,
+                                posterHeight = skeletonTileHeight,
+                                horizontalPadding = 16.dp,
+                                shape = skeletonShape
                             )
                             KBSkeletonRail(
-                                posterWidth = posterSize.width,
-                                posterHeight = posterSize.height,
-                                horizontalPadding = 16.dp
+                                posterWidth = skeletonTileWidth,
+                                posterHeight = skeletonTileHeight,
+                                horizontalPadding = 16.dp,
+                                shape = skeletonShape
                             )
                         }
                     } else {
@@ -2929,7 +2948,7 @@ fun DetailScreenMobile(
                                             if (expanded) R.string.actor_view_less
                                             else R.string.actor_view_more
                                         ),
-                                        color = KBAccent,
+                                        color = KBAccentText,
                                         style = MaterialTheme.typography.labelMedium,
                                         modifier = Modifier
                                             .clickable { expanded = !expanded }
@@ -4700,10 +4719,10 @@ internal fun EpisodeRow(
                 .height(74.dp)
                 .clip(KBShapeCard)
                 .background(KBSurface)
-                // The same edge the rail card and the page's posters draw: a
-                // row of dark stills on a near-black page runs together without
-                // it. The card shape, not the poster edge - this still is not a
-                // poster.
+                // E3 deliberate exception: episode stills keep the 12dp card
+                // shape (KBShapeCard); they are not poster tiles and do not
+                // follow Poster Edge. The border strength still follows the
+                // saved poster border setting.
                 .then(posterBorderModifier(KBShapeCard))
         ) {
             if (!hiddenTitle) {
@@ -5233,12 +5252,13 @@ private fun MediaThumb(
     // A Themes card with no chosen video is marked like a video the player
     // cannot open (see MediaCardItem.isThemeCard).
     val unplayable = if (card.isThemeCard) !card.playable else card.video != null && !card.playable
+    val mediaShape = posterEdgeShape()
 
     Box(
         modifier = Modifier
             .width(width)
             .height(height)
-            .clip(KBShapeCard)
+            .clip(mediaShape)
             // Neutral mid-grey for transparent PNGs (see the TV card's note).
             .background(if (card.transparent) KBLogoPlate else KBSurface)
             .kbCustomActions(semanticsActions)
@@ -5254,7 +5274,7 @@ private fun MediaThumb(
             Surface(
                 shape = KBShapeCard,
                 color = KBVoid.copy(alpha = 0.78f),
-                contentColor = KBAccent,
+                contentColor = KBAccentText,
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(6.dp)

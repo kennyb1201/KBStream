@@ -58,6 +58,7 @@ internal class PlayerPanelSection(
     private val downmixPills = mutableListOf<Pair<TextView, Int>>()
     private val volumePills = mutableListOf<Pair<TextView, Int>>()
     private val nightModePills = mutableListOf<Pair<TextView, Boolean>>()
+    private val nightStrengthPills = mutableListOf<Pair<TextView, String>>()
     private val dialoguePads = mutableListOf<TextView>()
     private val speedPills = mutableListOf<Pair<TextView, Float>>()
     private var audioDelayZeroPill: TextView? = null
@@ -230,6 +231,17 @@ internal class PlayerPanelSection(
                 topMarginDp = 4
             )
         )
+        // C5: Gentle / Standard / Strong; Standard is the original curve.
+        column.addView(label(context.getString(R.string.settings_night_strength), topMarginDp = 8))
+        addPillGrid(
+            column,
+            4,
+            NightStrength.entries.map { context.getString(it.labelRes) to it.stored },
+            nightStrengthPills
+        ) { strength ->
+            activity.chooseNightStrength(strength)
+            refresh()
+        }
 
         column.addView(label(context.getString(R.string.settings_volume_boost_2), topMarginDp = 8))
         addPillGrid(
@@ -382,6 +394,9 @@ internal class PlayerPanelSection(
             }
             nightModePills.forEach { (view, on) ->
                 stylePill(view, AppPreferences.getAudioNightMode(context) == on)
+            }
+            nightStrengthPills.forEach { (view, stored) ->
+                stylePill(view, AppPreferences.getAudioNightStrength(context) == stored)
             }
             dialogueValue?.text = PlayerAudioTuning.dialogueLevelText(
                 context,

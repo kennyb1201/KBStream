@@ -79,7 +79,10 @@ import com.kennyb1201.kbstream.ui.home.RailTailIndicator
 import com.kennyb1201.kbstream.ui.components.RailRow
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.KBSkeletonRailStack
+import com.kennyb1201.kbstream.ui.components.landscapeTileHeight
+import com.kennyb1201.kbstream.ui.components.landscapeTileWidth
 import com.kennyb1201.kbstream.ui.components.posterEdgeShape
+import com.kennyb1201.kbstream.ui.components.rememberGlobalLandscape
 import com.kennyb1201.kbstream.ui.components.KB_STATUS_ICON_EMPTY
 import com.kennyb1201.kbstream.ui.components.rememberPosterSize
 import com.kennyb1201.kbstream.ui.components.rememberPosterTileWidth
@@ -114,7 +117,7 @@ import com.kennyb1201.kbstream.ui.browse.revealBrowseReturnRail
 import com.kennyb1201.kbstream.ui.browse.withoutWatched
 import com.kennyb1201.kbstream.ui.library.LibraryFilterChip
 import com.kennyb1201.kbstream.ui.tag.RailPagingState
-import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBFocusRowInset
 import com.kennyb1201.kbstream.ui.theme.KBScreenEdge
 import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
@@ -162,6 +165,17 @@ fun DecadeScreen(
     // Poster geometry for the loading skeleton, so the placeholders occupy
     // exactly the space the real rails will.
     val posterSize = rememberPosterSize()
+    val skeletonLandscape = rememberGlobalLandscape()
+    val skeletonTileWidth = if (skeletonLandscape) {
+        landscapeTileWidth(posterSize.width)
+    } else {
+        posterSize.width
+    }
+    val skeletonTileHeight = if (skeletonLandscape) {
+        landscapeTileHeight(posterSize.width)
+    } else {
+        posterSize.height
+    }
     val watchedKeys by viewModel.watchedKeys.collectAsStateWithLifecycle()
     val partialWatchedKeys by viewModel.partialWatchedKeys.collectAsStateWithLifecycle()
     val resolvedIds by viewModel.resolvedIds.collectAsStateWithLifecycle()
@@ -592,7 +606,7 @@ fun DecadeScreen(
             if (partialFailure) {
                 Text(
                     text = stringResource(R.string.search_partial_results),
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(horizontal = 28.dp, vertical = 4.dp)
                 )
@@ -643,8 +657,8 @@ fun DecadeScreen(
                         // inside the rail replacing it shifts the page when the
                         // posters land.
                         KBSkeletonRailStack(
-                            posterWidth = posterSize.width,
-                            posterHeight = posterSize.height,
+                            posterWidth = skeletonTileWidth,
+                            posterHeight = skeletonTileHeight,
                             shape = posterEdgeShape()
                         )
                     }
@@ -1083,7 +1097,7 @@ private fun DecadeHeader(
     onToggleHideWatched: () -> Unit,
     chipFocusRequester: FocusRequester? = null
 ) {
-    val accent = KBAccent
+    val accent = KBAccentText
 
     Row(
         modifier = Modifier

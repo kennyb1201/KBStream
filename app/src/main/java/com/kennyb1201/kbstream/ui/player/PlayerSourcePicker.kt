@@ -16,6 +16,7 @@ import com.kennyb1201.kbstream.data.player.SourcePickMemory
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.domain.streamengine.AutoplayPick
 import com.kennyb1201.kbstream.domain.streamengine.DebridAddons
+import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
 import com.kennyb1201.kbstream.ui.streams.PickerLanguageFilter
 import com.kennyb1201.kbstream.ui.streams.PickerQualityFilter
 import com.kennyb1201.kbstream.ui.streams.PickerSizeFilter
@@ -130,7 +131,9 @@ internal object PlayerSourcePicker {
         runtimeMinutes: Int?,
         parentId: String,
         preferredLanguage: String,
-        addonOf: (Stream) -> String?
+        addonOf: (Stream) -> String?,
+        showTitle: String? = null,
+        showYear: Int? = null
     ): String? {
         if (sources.isEmpty()) return null
         val binge = AutoplayPick.binge(
@@ -150,7 +153,13 @@ internal object PlayerSourcePicker {
                 binge = binge,
                 addonOf = addonOf,
                 debridAddons = DebridAddons.forDevice(context),
-                parentId = parentId.takeIf { it.isNotBlank() }
+                parentId = parentId.takeIf { it.isNotBlank() },
+                episodeContext = if (showTitle.isNullOrBlank()) null else EpisodeMatch.Context(
+                    runtimeMinutes = runtimeMinutes,
+                    preferredLanguage = preferredLanguage,
+                    showTitle = showTitle,
+                    showYear = showYear
+                )
             )
         }.getOrNull() ?: return null
         return SourcePickMemory.identityOf(picked)

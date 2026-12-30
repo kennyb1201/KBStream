@@ -83,6 +83,9 @@ internal object AutoplayTrace {
     ): String {
         if (!EpisodeMatch.isAutoplayCandidate(row)) return "not-playable"
         if (StreamRanker.isKnownBadStream(row, context.preferredLanguage)) return "sunk"
+        if (EpisodeMatch.titleVerdict(row, context) == EpisodeMatch.Verdict.DIFFERENT) {
+            return "wrong-title"
+        }
         if (season != null && episode != null) {
             if (EpisodeMatch.equivalence(row, season, episode, context) != null) {
                 return "segment-equivalent"

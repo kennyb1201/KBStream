@@ -39,12 +39,14 @@ import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.components.MULTILINE_FIELD_MAX_LINES
 import com.kennyb1201.kbstream.ui.components.readClipboardText
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
+import com.kennyb1201.kbstream.ui.theme.KBIconSize
 
 /**
  * The touch twin of `ui/components/KBTextField.kt`: a Material 3
@@ -135,7 +137,7 @@ fun KBTextField(
                         imageVector = Icons.Filled.Close,
                         contentDescription = stringResource(R.string.app_clear),
                         tint = KBTextLo,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(KBIconSize.md)
                     )
                 }
             }
@@ -239,8 +241,8 @@ fun KBPasteChip(
                 imageVector = Icons.Filled.ContentPaste,
                 contentDescription = contentDescription
                     ?: stringResource(R.string.app_paste),
-                tint = KBAccent,
-                modifier = Modifier.size(20.dp)
+                tint = KBAccentText,
+                modifier = Modifier.size(KBIconSize.lg)
             )
         }
     }

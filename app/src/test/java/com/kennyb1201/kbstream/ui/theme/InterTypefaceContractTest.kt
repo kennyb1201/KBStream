@@ -60,7 +60,7 @@ class InterTypefaceContractTest {
     fun `every slot is Inter, in the documented weight, at the unchanged size`() {
         val typography = theme.readText()
             .replace(Regex("\\s+"), " ")
-            .slice("private val KBStreamTypography = Typography(", "@Composable fun KBStreamTheme")
+            .slice("private val KBStreamTypography = Typography(", "/** * Batch I1: the unchanged phone type scale")
 
         val expected = listOf(
             Triple("displayLarge", "Bold", "fontSize = 40.sp, letterSpacing = (-0.5).sp"),
@@ -70,14 +70,14 @@ class InterTypefaceContractTest {
             Triple("headlineMedium", "SemiBold", "fontSize = 26.sp, letterSpacing = 0.sp, lineHeight = 32.sp"),
             Triple("headlineSmall", "SemiBold", "fontSize = 22.sp, letterSpacing = 0.sp, lineHeight = 28.sp"),
             Triple("titleLarge", "SemiBold", "fontSize = 20.sp, letterSpacing = 0.sp, lineHeight = 26.sp"),
-            Triple("titleMedium", "SemiBold", "fontSize = 16.sp, letterSpacing = 0.sp, lineHeight = 22.sp"),
-            Triple("titleSmall", "SemiBold", "fontSize = 14.sp, letterSpacing = 0.sp, lineHeight = 20.sp"),
-            Triple("bodyLarge", "Normal", "fontSize = 16.sp, letterSpacing = 0.15.sp, lineHeight = 24.sp"),
-            Triple("bodyMedium", "Normal", "fontSize = 14.sp, letterSpacing = 0.15.sp, lineHeight = 20.sp"),
-            Triple("bodySmall", "Normal", "fontSize = 12.sp, letterSpacing = 0.15.sp, lineHeight = 16.sp"),
-            Triple("labelLarge", "Medium", "fontSize = 14.sp, letterSpacing = 0.5.sp, lineHeight = 20.sp"),
-            Triple("labelMedium", "Medium", "fontSize = 12.sp, letterSpacing = 0.sp, lineHeight = 16.sp"),
-            Triple("labelSmall", "Medium", "fontSize = 11.sp, letterSpacing = 0.sp, lineHeight = 14.sp")
+            Triple("titleMedium", "SemiBold", "fontSize = 18.sp, letterSpacing = 0.sp, lineHeight = 24.sp"),
+            Triple("titleSmall", "SemiBold", "fontSize = 16.sp, letterSpacing = 0.sp, lineHeight = 22.sp"),
+            Triple("bodyLarge", "Normal", "fontSize = 18.sp, letterSpacing = 0.15.sp, lineHeight = 26.sp"),
+            Triple("bodyMedium", "Normal", "fontSize = 16.sp, letterSpacing = 0.15.sp, lineHeight = 22.sp"),
+            Triple("bodySmall", "Normal", "fontSize = 14.sp, letterSpacing = 0.15.sp, lineHeight = 18.sp"),
+            Triple("labelLarge", "Medium", "fontSize = 16.sp, letterSpacing = 0.5.sp, lineHeight = 22.sp"),
+            Triple("labelMedium", "Medium", "fontSize = 14.sp, letterSpacing = 0.sp, lineHeight = 18.sp"),
+            Triple("labelSmall", "Medium", "fontSize = 12.sp, letterSpacing = 0.sp, lineHeight = 16.sp")
         )
 
         expected.forEach { (slot, weight, rest) ->
@@ -95,6 +95,26 @@ class InterTypefaceContractTest {
         val defined = Regex("(\\w+) = androidx\\.compose\\.ui\\.text\\.TextStyle\\(")
             .findAll(typography).map { it.groupValues[1] }.toSet()
         assertEquals(expected.map { it.first }.toSet(), defined)
+    }
+
+    @Test
+    fun `Batch I1 keeps the phone scale at its original arm's-length sizes`() {
+        val phone = theme.readText()
+            .replace(Regex("\\s+"), " ")
+            .slice("internal val KBPhoneTypography = Typography(", "object KBType")
+        listOf(
+            "titleMedium = androidx.compose.ui.text.TextStyle( fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, letterSpacing = 0.sp, lineHeight = 22.sp )",
+            "titleSmall = androidx.compose.ui.text.TextStyle( fontFamily = InterFamily, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, letterSpacing = 0.sp, lineHeight = 20.sp )",
+            "bodyLarge = androidx.compose.ui.text.TextStyle( fontFamily = InterFamily, fontWeight = FontWeight.Normal, fontSize = 16.sp, letterSpacing = 0.15.sp, lineHeight = 24.sp )",
+            "bodyMedium = androidx.compose.ui.text.TextStyle( fontFamily = InterFamily, fontWeight = FontWeight.Normal, fontSize = 14.sp, letterSpacing = 0.15.sp, lineHeight = 20.sp )",
+            "bodySmall = androidx.compose.ui.text.TextStyle( fontFamily = InterFamily, fontWeight = FontWeight.Normal, fontSize = 12.sp, letterSpacing = 0.15.sp, lineHeight = 16.sp )",
+            "labelSmall = androidx.compose.ui.text.TextStyle( fontFamily = InterFamily, fontWeight = FontWeight.Medium, fontSize = 11.sp, letterSpacing = 0.sp, lineHeight = 14.sp )"
+        ).forEach { slot ->
+            assertTrue("phone scale must stay unchanged: $slot", phone.contains(slot))
+        }
+        val mobileTheme = File(mainSource, "com/kennyb1201/kbstream/ui/theme/MobileTheme.kt").readText()
+        assertTrue("phone maps its own scale, not the bumped TV scale", mobileTheme.contains("val tv = KBPhoneTypography"))
+        assertTrue("TV railTitle token is removed rather than dead", !theme.readText().contains("val railTitle"))
     }
 
     @Test

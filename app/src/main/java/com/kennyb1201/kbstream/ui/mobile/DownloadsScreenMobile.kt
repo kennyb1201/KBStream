@@ -56,6 +56,7 @@ import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel
 import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.MobileFilterChip
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
 import com.kennyb1201.kbstream.ui.theme.kbDialogPlate
 import com.kennyb1201.kbstream.ui.theme.KBShapePanel
@@ -297,7 +298,7 @@ private fun DownloadsHeader(totalBytes: Long, count: Int, onBack: () -> Unit) {
                 MobileBackButton(onBack = onBack)
                 Text(
                     text = stringResource(R.string.downloads_title),
-                    color = KBAccent,
+                    color = KBAccentText,
                     fontFamily = InterFamily,
                     fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.headlineSmall,

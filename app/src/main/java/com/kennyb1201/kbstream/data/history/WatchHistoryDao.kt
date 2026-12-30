@@ -754,6 +754,24 @@ suspend fun getContinueWatchingParentsSnapshot(): List<WatchHistoryEntity>
     suspend fun updateBackdropIfMissing(id: String, backdropUrl: String)
 
     /**
+     * Batch A2: repair ONLY an impossible resume row's pair to the proven
+     * frontier pair. Progress fields (positionMs, durationMs) and completion
+     * flags are deliberately untouched - repair never invents progress.
+     */
+    @Query(
+        """
+        UPDATE watch_history
+        SET season = :season, episode = :episode, episodeStreamId = NULL
+        WHERE id = :id AND isCompleted = 0 AND positionMs > 0
+        """
+    )
+    suspend fun repairImpossibleResumeRowPair(
+        id: String,
+        season: Int,
+        episode: Int
+    ): Int
+
+    /**
      * Batch A5: conditional resume-row delete. A row completed between the
      * menu open and the press keeps its completed marker; only the resume
      * state the menu promised is removed.

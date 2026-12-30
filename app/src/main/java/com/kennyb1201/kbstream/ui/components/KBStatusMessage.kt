@@ -37,6 +37,8 @@ import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBDanger
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
+import com.kennyb1201.kbstream.ui.theme.KBIconSize
 import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised
@@ -197,8 +199,8 @@ fun KBStatusMessage(
                         Icon(
                             imageVector = statusIcon(icon),
                             contentDescription = null,
-                            tint = if (isError) KBDanger else KBAccent,
-                            modifier = Modifier.size(18.dp)
+                            tint = if (isError) KBDanger else KBAccentText,
+                            modifier = Modifier.size(KBIconSize.md)
                         )
                     }
                 }

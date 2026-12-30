@@ -86,6 +86,7 @@ import com.kennyb1201.kbstream.data.tmdb.KidsPinnedPage
 import com.kennyb1201.kbstream.data.tmdb.KIDS_PINNED_PAGE_TIMEOUT_MS
 import com.kennyb1201.kbstream.data.tmdb.TmdbDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbDetailLookup
+import com.kennyb1201.kbstream.data.tmdb.certification
 import com.kennyb1201.kbstream.data.tmdb.certificationUsOnly
 import com.kennyb1201.kbstream.data.tmdb.nextDigitalReleaseDate
 import com.kennyb1201.kbstream.data.tmdb.tmdbReadParkRemainingMs
@@ -4296,7 +4297,8 @@ Log.d(
             settled = true,
             // Formatted strings only: the page must not pin a whole detail.
             yearRange = detail?.yearRangeFor(type),
-            statusLabel = detail?.statusLabelFor(type)
+            statusLabel = detail?.statusLabelFor(type),
+            certification = detail?.certification(type == "movie")
         )
     }
 
@@ -5253,9 +5255,14 @@ Log.d(
         // 2026-11-26: ONE size, from the same function the card's own request
         // uses (HomeRailMetrics.artSizePx). The warm is only worth anything if
         // it writes the entry the card reads.
+        val posterSize = com.kennyb1201.kbstream.ui.components.PosterSize.fromPref(
+            AppPreferences.getPosterSize(application)
+        )
         val artSize = HomeRailMetrics.artSizePx(
             landscapeCards = landscape,
             density = application.resources.displayMetrics.density,
+            posterWidthDp = posterSize.width.value,
+            posterHeightDp = posterSize.height.value
         )
         if (artSize.width <= 0 || artSize.height <= 0) return
 
@@ -6700,7 +6707,11 @@ Log.d(
         // Only tracker cards can be stale here: local cards are built from the
         // rows this rule reads. Skipping the reads for a local-only rail keeps
         // the common case free.
-        if (provisionalSafe.none { item -> isTrackerSourcedCard(item) }) return provisionalSafe
+        if (provisionalSafe.none { item -> isTrackerSourcedCard(item) }) {
+            if (provisionalSafe.none { item -> item.historyRowId != null || isLocalAdvanceCard(item) }) {
+                return provisionalSafe
+            }
+        }
 
         // Two reads, one rule. The recent one is the completion's own event
         // window and the only evidence a MOVIE completion leaves (a film has
@@ -6740,7 +6751,7 @@ Log.d(
         val caughtUpShowKeys = caughtUpShowKeysFor(provisionalSafe)
 
         if (recentRows.isEmpty() && completedRows.isEmpty() && caughtUpShowKeys.isEmpty()) {
-            return provisionalSafe
+            return dropLocalCardsForCompletedTargets(provisionalSafe, emptyList())
         }
 
         // The rows carry no TMDB id (watch_history has no such column), and the
@@ -6754,6 +6765,16 @@ Log.d(
         val kept =
             dropTrackerCardsForCompletedTargets(
                 provisionalSafe,
+                completedRowList,
+                tmdbByParentId,
+                caughtUpShowKeys
+            )
+
+        // A4: a local resume/advance card now faces the same completed-target
+        // and caught-up verdict the tracker half does, on every publish.
+        val localSafe =
+            dropLocalCardsForCompletedTargets(
+                kept,
                 completedRowList,
                 tmdbByParentId,
                 caughtUpShowKeys
@@ -6782,14 +6803,14 @@ Log.d(
                 )
             }
 
-        if (kept.size != provisionalSafe.size) {
+        if (localSafe.size != provisionalSafe.size) {
             Log.d(
                 "HOME_UPNEXT",
-                "Dropped ${provisionalSafe.size - kept.size} tracker card(s) for watched episodes"
+                "Dropped ${provisionalSafe.size - localSafe.size} card(s) for watched episodes"
             )
         }
 
-        return kept
+        return localSafe
     }
 
     /**
@@ -6834,7 +6855,9 @@ Log.d(
     ): Set<String> {
         fun answersFor(item: UpNextItem): Boolean =
             isTrackerSourcedCard(item) ||
-                (includeCarriedAdvance && item.advanceProvisional)
+                (includeCarriedAdvance && item.advanceProvisional) ||
+                item.historyRowId != null ||
+                isLocalAdvanceCard(item)
 
         if (items.none { item -> answersFor(item) }) return emptySet()
 
@@ -7062,7 +7085,9 @@ Log.d(
          * dismissals are the viewer's explicit instruction.
          */
         upcoming: Boolean = false,
-        completedRowsSnapshot: Result<List<CompletedSeriesRow>>? = null
+        completedRowsSnapshot: Result<List<CompletedSeriesRow>>? = null,
+        /** B3: seed diagnostics collect each funnel drop by reason. */
+        onSeedDrop: ((String) -> Unit)? = null
     ): List<UpNextItem> {
 
         // Kids Mode gate runs before dismissal filtering: the Simkl feed
@@ -7070,6 +7095,9 @@ Log.d(
         // inherit adult titles from a shared Simkl account (local history is
         // already profile-scoped; Simkl is not).
         val kidsSafe = kidsFilterUpNext(items)
+        if (onSeedDrop != null && kidsSafe.size < items.size) {
+            repeat(items.size - kidsSafe.size) { onSeedDrop("foreign-profile") }
+        }
         // F5 remainder (field 2026-12-13): EVERY local gate that drops a card
         // writes the `cw.skip` line the locally-finished filter already writes.
         // Only one site had it, so a paste could not tell a kids gate from a
@@ -7083,6 +7111,9 @@ Log.d(
         // [applyTrackerTitleOwnership]).
         val profileSafe = withContext(Dispatchers.IO) {
             applyTrackerTitleOwnership(kidsSafe)
+        }
+        if (onSeedDrop != null && profileSafe.size < kidsSafe.size) {
+            repeat(kidsSafe.size - profileSafe.size) { onSeedDrop("foreign-profile") }
         }
 
         // Explicit hold/drop suppression (spec 2026-12-16, §3): a title the
@@ -10255,7 +10286,8 @@ Log.d(
         total: Int? = null,
         cwVerdict: String = "kept",
         incompleteLegs: Set<String> = emptySet(),
-        veto: String? = null
+        veto: String? = null,
+        countsAbsentReason: String? = null
     ): Boolean {
         val verdict = validateCwPair(season, episode, frontier)
         com.kennyb1201.kbstream.data.reporting.CwHistoryDiagnostics.recordCard(
@@ -10269,7 +10301,8 @@ Log.d(
             total = total,
             cwVerdict = cwVerdict,
             incompleteLegs = incompleteLegs,
-            veto = veto
+            veto = veto,
+            countsAbsentReason = countsAbsentReason
         )
         return verdict.allowed
     }
@@ -13119,8 +13152,12 @@ Log.d(
         // another profile can appear on the new profile.
         val snapshotProfile = activeCwProfileId()
         if (allowPersistedSnapshot && snapshotProfile != null && _upNext.value.isEmpty()) {
+            var quarantinedSnapshotRows: Set<String> = emptySet()
             val snapshot = runCatchingCancellable {
                 withContext(Dispatchers.IO) {
+                    CwCardSnapshotStore.invalidateStaleSeedVersion(getApplication())
+                    quarantinedSnapshotRows =
+                        CwRowQuarantine.quarantinedRowIds(getApplication(), snapshotProfile)
                     CwCardSnapshotStore.read(getApplication(), snapshotProfile)
                 }
             }.getOrNull()
@@ -13129,10 +13166,19 @@ Log.d(
                 snapshot.items.isNotEmpty() &&
                 activeCwProfileId() == snapshotProfile
             ) {
-                // A4: validate each seeded pair against the listing when it is
-                // already in memory. Unknown listing fails open and the fresh
-                // pass replaces the card with its own verdict.
+                val seedDropReasons = LinkedHashMap<String, Int>()
+                fun noteSeedDrop(reason: String) {
+                    seedDropReasons[reason] = (seedDropReasons[reason] ?: 0) + 1
+                }
+                // A4/B1: validate each seeded pair against the listing when it is
+                // already in memory, hold impossible shapes even on a cold cache,
+                // and skip rows quarantined by an earlier launch.
                 val cards = snapshot.items.mapNotNull { card ->
+                    val rowId = CwRowQuarantine.rowIdOf(card)
+                    if (rowId != null && rowId in quarantinedSnapshotRows) {
+                        noteSeedDrop("impossible-pair")
+                        return@mapNotNull null
+                    }
                     // A2/A5: a persisted Next Up card with nothing remaining is
                     // the old Trakt hint fall-through; never repaint it.
                     if (
@@ -13150,6 +13196,25 @@ Log.d(
                             total = card.episodesTotal,
                             reason = "episodes-remaining-zero"
                         )
+                        noteSeedDrop("remaining-0")
+                        return@mapNotNull null
+                    }
+                    if (cwCardImpossibleShape(card)) {
+                        if (card.historyRowId != null) {
+                            CwRowQuarantine.quarantine(
+                                getApplication(),
+                                snapshotProfile,
+                                card.historyRowId
+                            )
+                        }
+                        recordCwCardVeto(
+                            leg = "snapshot",
+                            cardId = card.id,
+                            season = card.season,
+                            episode = card.episode,
+                            reason = "impossible-pair"
+                        )
+                        noteSeedDrop("impossible-pair")
                         return@mapNotNull null
                     }
                     val frontier = cwPairFrontierOf(cachedCwFrontierDetail(card))
@@ -13163,22 +13228,40 @@ Log.d(
                             frontier = frontier
                         )
                     ) {
+                        if (card.historyRowId != null) {
+                            CwRowQuarantine.quarantine(
+                                getApplication(),
+                                snapshotProfile,
+                                card.historyRowId
+                            )
+                        }
+                        noteSeedDrop("impossible-pair")
                         return@mapNotNull null
                     }
                     if (isLocalAdvanceCard(card)) card.copy(advanceProvisional = true) else card
                 }
                 if (cards.isNotEmpty()) {
-                    // Batch A1: the seed paints through the full gate order every
+                    // Batch A1/B1: the seed paints through the full gate order every
                     // other publish path runs (kids ceiling -> ownership -> hold/drop
                     // suppression -> dismissal -> just-completed). A card dismissed
                     // or held on a sibling, above a tightened kids ceiling, or just
                     // completed can never paint on the first frame.
-                    val safeCards = applyContinueWatchingDismissals(cards)
-                    com.kennyb1201.kbstream.data.reporting.CwHistoryDiagnostics
-                        .recordSeedGate(
-                            served = cards.size,
+                    val safeCards = applyContinueWatchingDismissals(
+                        cards,
+                        onSeedDrop = { reason -> noteSeedDrop(reason) }
+                    )
+                    val droppedTotal =
+                        (snapshot.items.size - safeCards.size).coerceAtLeast(0)
+                    val accounted = seedDropReasons.values.sum()
+                    if (droppedTotal > accounted) {
+                seedDropReasons["other"] =
+                    (seedDropReasons["other"] ?: 0) + (droppedTotal - accounted)
+            }
+            com.kennyb1201.kbstream.data.reporting.CwHistoryDiagnostics.recordSeedGate(
+                served = snapshot.items.size,
                             painted = safeCards.size,
-                            dropped = (cards.size - safeCards.size).coerceAtLeast(0)
+                            dropped = droppedTotal,
+                            reasons = seedDropReasons
                         )
                     recordCwLegCounts(safeCards)
                     if (activeCwProfileId() != snapshotProfile) return
@@ -13237,19 +13320,55 @@ Log.d(
         source: String,
         completedRowsSnapshot: Result<List<CompletedSeriesRow>>? = null
     ) {
+        val seedProfile = activeCwProfileId()
+        val quarantinedSeedRows = withContext(Dispatchers.IO) {
+            runCatching {
+                CwRowQuarantine.quarantinedRowIds(getApplication(), seedProfile)
+            }.getOrDefault(emptySet())
+        }
+        val seedDropReasons = LinkedHashMap<String, Int>()
+        fun noteSeedDrop(reason: String) {
+            seedDropReasons[reason] = (seedDropReasons[reason] ?: 0) + 1
+        }
+        val usableHistory = history.filterNot { row ->
+            val quarantined = row.id in quarantinedSeedRows
+            if (quarantined) noteSeedDrop("impossible-pair")
+            quarantined
+        }
         // A resume row a later watched episode has overtaken is stale and
         // must not seed the rail (see supersededResumeRowIds).
         val visibleHistory =
-            dropSupersededResumeRows(history, completedRowsSnapshot)
+            dropSupersededResumeRows(usableHistory, completedRowsSnapshot)
+        repeat((usableHistory.size - visibleHistory.size).coerceAtLeast(0)) {
+            noteSeedDrop("caught-up")
+        }
 
-        if (visibleHistory.isEmpty()) return
+        if (visibleHistory.isEmpty()) {
+            if (history.isNotEmpty() && _upNext.value.isEmpty()) {
+                com.kennyb1201.kbstream.data.reporting.CwHistoryDiagnostics.recordSeedGate(
+                    served = history.size,
+                    painted = 0,
+                    dropped = history.size,
+                    reasons = seedDropReasons
+                )
+            }
+            return
+        }
 
         // The card itself is [instantContinueWatchingItem]: the widget's
         // background rebuild builds its rows with the same function (spec
         // 2026-11-16, F1), so the rail and the widget cannot disagree about
         // what a history row looks like.
-        val items = visibleHistory.mapNotNull(::instantContinueWatchingItem)
-            .mapNotNull { item ->
+        val historyRowsById = visibleHistory.associateBy { row -> row.id }
+        val items = visibleHistory.mapNotNull(::instantContinueWatchingItem) .mapNotNull { item ->
+            val row = item.historyRowId?.let { rowId -> historyRowsById[rowId] }
+            if (
+                (row != null && cwResumeRowImpossibleShape(row)) ||
+                cwCardImpossibleShape(item)
+            ) {
+                noteSeedDrop("impossible-pair")
+                return@mapNotNull null
+            }
             val frontier = cwPairFrontierOf(cachedCwFrontierDetail(item))
             if (
                 !validateAndRecordCwCard(
@@ -13261,6 +13380,15 @@ Log.d(
                     frontier = frontier
                 )
             ) {
+                noteSeedDrop("impossible-pair")
+                return@mapNotNull null
+            }
+            if (
+                item.parentType != "movie" &&
+                item.season != null &&
+                item.episodesRemaining == 0
+            ) {
+                noteSeedDrop("remaining-0")
                 return@mapNotNull null
             }
             item
@@ -13273,7 +13401,20 @@ Log.d(
                 dedupeAndSortUpNext(
                     collapseInstantSnapshotItems(items)
                 ),
-                completedRowsSnapshot = completedRowsSnapshot
+                completedRowsSnapshot = completedRowsSnapshot,
+                onSeedDrop = { reason -> noteSeedDrop(reason) }
+            )
+            val droppedTotal = (history.size - seeded.size).coerceAtLeast(0)
+            val accounted = seedDropReasons.values.sum()
+            if (droppedTotal > accounted) {
+                seedDropReasons["other"] =
+                    (seedDropReasons["other"] ?: 0) + (droppedTotal - accounted)
+            }
+            com.kennyb1201.kbstream.data.reporting.CwHistoryDiagnostics.recordSeedGate(
+                served = history.size,
+                painted = seeded.size,
+                dropped = droppedTotal,
+                reasons = seedDropReasons
             )
             _upNext.value = seeded
             upNextTrackerProfileId = activeCwProfileId()
@@ -13882,6 +14023,12 @@ Log.d(
     private fun observeUpNext() {
 
         viewModelScope.launch {
+            // B2: drop pre-fix snapshots/seeds once, before this process reads any.
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    CwCardSnapshotStore.invalidateStaleSeedVersion(getApplication())
+                }
+            }
 
             // Key the subscription on active-profile + refresh trigger, and
             // RE-RESOLVE the Room flow every cycle (flatMapLatest): a Room
@@ -13957,8 +14104,23 @@ Log.d(
                     // overtaken (see supersededResumeRowIds). They would
                     // otherwise win the rail and strand the show on an
                     // abandoned episode.
+                    //
+                    // A2/A3: quarantined or structurally impossible rows never
+                    // reach any card builder on a cold-cache launch.
+                    val quarantinedRowIds = withContext(Dispatchers.IO) {
+                        runCatching {
+                            CwRowQuarantine.quarantinedRowIds(
+                                getApplication(),
+                                passProfileId
+                            )
+                        }.getOrDefault(emptySet())
+                    }
+                    // A2: impossible-shape rows stay in the pass so the enriched
+                    // builder can repair a frontier-proven pair; the instant seed
+                    // and fallback both hold the shape before any paint.
                     val history =
                         dropSupersededResumeRows(rawHistory, completedRowsSnapshot)
+                            .filterNot { row -> row.id in quarantinedRowIds }
 
                     // The hidden-titles filter's name leg (see
                     // upNextHiddenIdentity): published from the same rows the
@@ -14333,6 +14495,9 @@ Log.d(
             // label is the build function's name - the implicit label of a
             // lambda is the function it is passed to, not the parameter's name.)
             var zombieRow = false
+            // A1: a held frontier verdict suppresses the instant fallback exactly
+            // like a zombie row, so the same impossible pair cannot be reprinted.
+            var heldFrontierRow = false
             val enriched =
             lookupSemaphore.withPermit {
                 // F5b (spec 2026-11-26): the permit is what the row waits
@@ -14864,19 +15029,68 @@ Log.d(
             namedRowEpisode != null || cardEpisode == null -> "row"
             else -> "resolved"
         }
-        if (
-            !validateAndRecordCwCard(
+        val localFrontier = cwPairFrontierOf(rowDetail)
+        val localPairAllowed =
+            validateAndRecordCwCard(
                 leg = "local",
                 cardId = cardId,
                 season = cardSeason,
                 episode = cardEpisode,
                 pairSource = pairSource,
-                frontier = cwPairFrontierOf(rowDetail),
+                frontier = localFrontier,
                 watched = resolvedSeriesTarget?.episodesWatched,
                 total = resolvedSeriesTarget?.episodesTotal,
                 cwVerdict = "kept"
             )
+        if (
+            !localPairAllowed ||
+            cwResumeRowImpossibleShape(entry) ||
+            cwImpossiblePairShape(
+                cardSeason,
+                cardEpisode,
+                null,
+                resolvedSeriesTarget?.episodesTotal
+            )
         ) {
+            // A2: repair to a frontier-proven pair when one exists; never
+            // invent progress (the DAO writes only season/episode). Otherwise
+            // quarantine the row once and suppress every fallback reprint.
+            val repairSeason = resolvedSeriesTarget?.season
+            val repairEpisode = resolvedSeriesTarget?.episode
+            val canRepair =
+                repairSeason != null &&
+                    repairEpisode != null &&
+                    (repairSeason != cardSeason || repairEpisode != cardEpisode) &&
+                    validateCwPair(repairSeason, repairEpisode, localFrontier).allowed &&
+                    !cwImpossiblePairShape(
+                        repairSeason,
+                        repairEpisode,
+                        null,
+                        resolvedSeriesTarget?.episodesTotal
+                    )
+            val repaired =
+                canRepair && runCatchingCancellable {
+                    historyDao.repairImpossibleResumeRowPair(
+                        entry.id,
+                        repairSeason!!,
+                        repairEpisode!!
+                    ) > 0
+                }.getOrDefault(false)
+            if (!repaired) {
+                CwRowQuarantine.quarantine(
+                    getApplication(),
+                    activeCwProfileId(),
+                    entry.id
+                )
+                recordCwCardVeto(
+                    leg = "local",
+                    cardId = cardId,
+                    season = cardSeason,
+                    episode = cardEpisode,
+                    reason = "impossible-pair"
+                )
+            }
+            heldFrontierRow = true
             return@row null
         }
 
@@ -15019,6 +15233,7 @@ Log.d(
             }
                 }
             if (zombieRow) return@cwLocalItemsIncrementally null
+            if (heldFrontierRow) return@cwLocalItemsIncrementally null
             if (enriched == null) {
                 // Counted so the paste can say how many cards the rail got
                 // WITHOUT their enrichment, rather than leaving a thin card to
@@ -15029,7 +15244,34 @@ Log.d(
                 // the stage it timed out in is closed with it.
                 localProgress.noteTimedOut(rowClock, cwClockMs())
             }
-            enriched ?: instantContinueWatchingItem(entry)
+            val rowCard = enriched ?: instantContinueWatchingItem(entry)
+            if (enriched == null && rowCard != null) {
+                // A1: the kept instant fallback re-validates the SAME frontier
+                // before it can print; an impossible shape is quarantined.
+                val fallbackFrontier = cwPairFrontierOf(
+                    rowDetail ?: cachedCwFrontierDetail(rowCard)
+                )
+                if (
+                    cwResumeRowImpossibleShape(entry) ||
+                    cwCardImpossibleShape(rowCard) ||
+                    !validateCwPair(rowCard.season, rowCard.episode, fallbackFrontier).allowed
+                ) {
+                    CwRowQuarantine.quarantine(
+                        getApplication(),
+                        activeCwProfileId(),
+                        entry.id
+                    )
+                    recordCwCardVeto(
+                        leg = "local",
+                        cardId = rowCard.id,
+                        season = rowCard.season,
+                        episode = rowCard.episode,
+                        reason = "impossible-pair"
+                    )
+                    return@cwLocalItemsIncrementally null
+                }
+            }
+            rowCard
                         }
                         // F5: the first leg, closed the moment the last row's
                         // enrichment is in. The walk's leg is timed below, so
@@ -16527,15 +16769,56 @@ Log.d(
             ?: return null
 
         val isExplicitResume = session.progress > 0.0
+        val mdblistParentIds = listOfNotNull(
+            session.imdbId,
+            session.tmdbId?.let { "tmdb:$it" }
+        )
+
+        // C1: a completed/watched MOVIE drops from the paused leg too, by the
+        // same local-completion and tracker-watched evidence the series half
+        // uses. A genuinely paused film (in-progress row only) stays.
+        if (session.isMovie) {
+            val localCompletedMovie =
+                runCatchingCancellable {
+                    historyDao.getCompletedForParents(mdblistParentIds).any { row ->
+                        row.season == null || row.episode == null
+                    }
+                }.getOrDefault(false)
+            val snapshotWatchedMovie =
+                runCatchingCancellable {
+                    MdbListClient.watchedSnapshotOrNull(appContext)
+                        ?.movieKeys
+                        ?.any { key -> key in mdblistParentIds } == true
+                }.getOrDefault(false)
+            val cachedWatchedMovie =
+                mdblistParentIds.any { form ->
+                    runCatchingCancellable {
+                        watchedStatusRepository.isWatchedCached(form, "movie")
+                    }.getOrDefault(false)
+                }
+            if (localCompletedMovie || snapshotWatchedMovie || cachedWatchedMovie) {
+                runCatchingCancellable {
+                    MdbListClient.scrobbleClear(
+                        appContext,
+                        isMovie = true,
+                        imdbId = session.imdbId,
+                        tmdbId = session.tmdbId
+                    )
+                }
+                recordCwCardVeto(
+                    leg = "mdblist",
+                    cardId = "mdblist:${session.sessionId}",
+                    reason = "watched-movie"
+                )
+                return null
+            }
+        }
 
         if (!session.isMovie &&
             session.season != null &&
             session.episode != null
         ) {
-            val parentIds = listOfNotNull(
-                session.imdbId,
-                session.tmdbId?.let { "tmdb:$it" }
-            )
+            val parentIds = mdblistParentIds
             val stale = parentIds.any { parentId ->
                 runCatchingCancellable {
                     historyDao
@@ -16671,22 +16954,12 @@ Log.d(
 
         val tmdbShowId = detail?.id ?: session.tmdbId ?: 0
 
-        val hasLocalProgress =
-            !session.isMovie &&
-                tmdbShowId > 0 &&
-                runCatchingCancellable {
-                    historyDao
-                        .getCompletedForParents(
-                            localHistoryParentIds(
-                                navigationId,
-                                tmdbShowId
-                            )
-                        )
-                        .isNotEmpty()
-                }.getOrDefault(false)
-
+        // C1: counts/title parity with the other legs. The paused leg no
+        // longer requires a LOCAL completed row: the shared walked state unions
+        // local, Simkl, Trakt and MDBList episodes, so an MDBList-only viewer
+        // gets the same proven counts and episode title as everyone else.
         val resolvedTarget =
-            if (hasLocalProgress) {
+            if (!session.isMovie && tmdbShowId > 0) {
                 preloadWatchedEpisodeStateForShow(
                     parentId = navigationId,
                     tmdbShowId = tmdbShowId
@@ -16707,6 +16980,13 @@ Log.d(
             } else {
                 null
             }
+        val countsAbsentReason = when {
+            session.isMovie -> "movie-no-episode-counts"
+            resolvedTarget == null -> "resolver-null"
+            resolvedTarget.countsUnknown -> "incomplete-state"
+            resolvedTarget.episodesTotal == null -> "no-proven-total"
+            else -> "proven-absent"
+        }
 
         if (resolvedTarget != null) {
             episodesWatched = resolvedTarget.episodesWatched
@@ -16755,7 +17035,10 @@ Log.d(
                 season = if (session.isMovie) null else resolvedSeason,
                 episode = if (session.isMovie) null else resolvedEpisode,
                 pairSource = mdblistPairSource,
-                frontier = cwPairFrontierOf(detail)
+                frontier = cwPairFrontierOf(detail),
+                watched = resolvedTarget?.episodesWatched,
+                total = resolvedTarget?.episodesTotal,
+                countsAbsentReason = countsAbsentReason
             )
         ) {
             return null
@@ -16849,7 +17132,7 @@ Log.d(
             resumeSource = ResumeSource.MDBLIST,
             showTitle = if (session.isMovie) null
             else showTitle ?: displayTitle,
-            episodeTitle = episodeTitle,
+            episodeTitle = episodeTitle ?: if (session.isMovie) displayTitle else null,
             episodesWatched = episodesWatched,
             episodesTotal = episodesTotal,
             episodesRemaining = episodesRemaining,

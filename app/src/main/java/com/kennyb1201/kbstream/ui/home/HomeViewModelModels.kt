@@ -90,7 +90,9 @@ data class BillboardPage(
     /** The formatted TMDB year/range from this page's resolved detail (F1/F2). */
     val yearRange: String? = null,
     /** The formatted TMDB status label from this page's resolved detail (F1/F2). */
-    val statusLabel: String? = null
+    val statusLabel: String? = null,
+    /** The TMDB display certification from this page's resolved detail. */
+    val certification: String? = null
 )
 
 /**

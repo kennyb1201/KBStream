@@ -1009,9 +1009,9 @@ private fun PickerRow(
             containerColor = KBSurface,
             contentColor = KBTextHi,
             focusedContainerColor = KBSurfaceRaised,
-            focusedContentColor = KBAccent,
+            focusedContentColor = KBAccentText,
             pressedContainerColor = KBSurfaceRaised,
-            pressedContentColor = KBAccent
+            pressedContentColor = KBAccentText
         ),
         // AddonListCard's value. The row keeps its layout height on focus
         // (see the clip note above), so the description cannot be pushed past
@@ -1035,7 +1035,7 @@ private fun PickerRow(
                     text = label,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (focused) KBAccent else KBTextHi,
+                    color = if (focused) KBAccentText else KBTextHi,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1054,7 +1054,7 @@ private fun PickerRow(
                     fontWeight = FontWeight.Bold,
                     color = when {
                         trailingError -> KBDanger
-                        trailingAccent -> KBAccent
+                        trailingAccent -> KBAccentText
                         else -> KBTextLo
                     },
                     modifier = Modifier.padding(start = 10.dp)

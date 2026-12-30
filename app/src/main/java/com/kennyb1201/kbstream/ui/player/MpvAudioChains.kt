@@ -44,6 +44,10 @@ internal object MpvAudioChains {
      */
     const val NIGHT_MODE_FILTER = "dynaudnorm=framelen=150:maxgain=2:peak=0.95"
 
+    /** C5: Gentle / Standard / Strong filter strings; Standard is unchanged. */
+    fun nightModeFilter(strength: NightStrength): String =
+        NightModeRules.mpvNightFilter(strength)
+
     /**
      * The whole `af` chain for this session, or null when nothing is on.
      *
@@ -60,10 +64,25 @@ internal object MpvAudioChains {
         channels: Int,
         volumeBoostDb: Int,
         nightMode: Boolean
+    ): String? = audioFilterSpec(
+        dialogueLevel,
+        channels,
+        volumeBoostDb,
+        nightMode,
+        PlayerAudioTuning.nightStrength
+    )
+
+    /** Explicit-strength overload used by tests and callers that know the strength. */
+    fun audioFilterSpec(
+        dialogueLevel: Int,
+        channels: Int,
+        volumeBoostDb: Int,
+        nightMode: Boolean,
+        nightStrength: NightStrength
     ): String? {
         val spec = listOfNotNull(
             dialogueFilterSpec(dialogueLevel, channels),
-            if (nightMode) NIGHT_MODE_FILTER else null,
+            if (nightMode) nightModeFilter(nightStrength) else null,
             volumeBoostSpec(volumeBoostDb)
         )
         return spec.takeIf { it.isNotEmpty() }?.joinToString(",")

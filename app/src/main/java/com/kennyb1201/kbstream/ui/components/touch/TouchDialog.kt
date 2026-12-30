@@ -50,6 +50,8 @@ import com.kennyb1201.kbstream.ui.components.kbHeading
 import com.kennyb1201.kbstream.ui.components.kbPaneTitle
 import com.kennyb1201.kbstream.ui.components.rememberEntranceProgress
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
+import com.kennyb1201.kbstream.ui.theme.KBIconSize
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapeDialog
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
@@ -282,9 +284,9 @@ fun KBSheetRow(
                     tint = when {
                         !isEnabled -> KBTextLo
                         isDestructive -> KBDanger
-                        else -> KBAccent
+                        else -> KBAccentText
                     },
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(KBIconSize.lg)
                 )
             }
         }
@@ -320,10 +322,10 @@ fun KBSheetRow(
             Icon(
                 imageVector = Icons.Filled.Check,
                 contentDescription = null,
-                tint = KBAccent,
+                tint = KBAccentText,
                 modifier = Modifier
                     .padding(start = 10.dp)
-                    .size(20.dp)
+                    .size(KBIconSize.lg)
             )
         } else if (trailingText != null) {
             Text(
@@ -341,7 +343,7 @@ fun KBSheetRow(
                 tint = KBTextLo,
                 modifier = Modifier
                     .padding(start = 8.dp)
-                    .size(20.dp)
+                    .size(KBIconSize.lg)
             )
         }
     }
@@ -416,7 +418,7 @@ fun TouchPickerRow(
                     fontWeight = FontWeight.Bold,
                     color = when {
                         trailingError -> KBDanger
-                        trailingAccent -> KBAccent
+                        trailingAccent -> KBAccentText
                         else -> KBTextLo
                     },
                     modifier = Modifier.padding(start = 10.dp)
@@ -436,7 +438,7 @@ fun KBPanelHeading(
     Column(modifier = modifier.kbPaneTitle(title)) {
         Text(
             text = title.uppercase(),
-            color = KBAccent,
+            color = KBAccentText,
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,

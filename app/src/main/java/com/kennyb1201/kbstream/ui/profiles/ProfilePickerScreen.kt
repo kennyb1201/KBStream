@@ -72,6 +72,7 @@ import com.kennyb1201.kbstream.ui.components.KBPageTitle
 import com.kennyb1201.kbstream.ui.components.KBTextField
 import com.kennyb1201.kbstream.ui.mobile.ProfilePickerScreenMobile
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.KBDangerHi
@@ -351,7 +352,7 @@ fun ProfilePickerScreen(
             )
             Text(
                 text = stringResource(R.string.splash_wordmark),
-                color = KBAccent,
+                color = KBAccentText,
                 // The splash's wordmark, one step down: same accent, same 6sp
                 // tracking, so the two read as one brand.
                 style = MaterialTheme.typography.headlineSmall.copy(letterSpacing = 6.sp),

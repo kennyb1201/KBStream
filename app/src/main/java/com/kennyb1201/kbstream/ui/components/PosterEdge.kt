@@ -10,14 +10,23 @@ import android.view.ViewOutlineProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline as ComposeOutline
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.ui.theme.CardShape
 import com.kennyb1201.kbstream.ui.theme.KBCornerCardDp
 import com.kennyb1201.kbstream.ui.theme.KBCornerSoftPillDp
 import com.kennyb1201.kbstream.ui.theme.KBShapeSoftPill
+import kotlin.math.min
 
 /**
  * How round a poster tile's corners are, chosen in Settings → Display
@@ -36,10 +45,10 @@ import com.kennyb1201.kbstream.ui.theme.KBShapeSoftPill
  * the shape. [AppPreferences.DEFAULT_POSTER_EDGE] is pinned to [DEFAULT] by a
  * unit test.
  */
-enum class PosterEdge(val label: String) {
-    STRAIGHT("Straight"),
-    ROUNDED("Rounded"),
-    PILL("Pill");
+enum class PosterEdge(val labelRes: Int) {
+    STRAIGHT(R.string.settings_poster_edge_straight),
+    ROUNDED(R.string.settings_poster_edge_rounded),
+    PILL(R.string.settings_poster_edge_pill);
 
     /** The Compose shape this edge draws a tile with. */
     fun shape(): Shape =
@@ -87,12 +96,87 @@ enum class PosterEdge(val label: String) {
  * not state, so the corners only followed the setting when the tile was
  * invalidated for some other reason.
  */
+/**
+ * Radius for a tile whose short side is smaller than the current poster card.
+ *
+ * Batch E2: the fixed 12dp / 20dp radii are card-scale corners. A 54dp stats
+ * thumb wearing 20dp is rounder than a Pill card proportionally, so below the
+ * card's short side the corner scales linearly with the tile. At or above card
+ * scale the radius is unchanged, which keeps every poster card (including
+ * Kenny's landscape tiles) byte-identical.
+ */
+internal fun proportionalPosterEdgeRadiusDp(
+    edge: PosterEdge,
+    tileShortSideDp: Float,
+    cardShortSideDp: Float
+): Float {
+    val base = edge.radiusDp
+    if (base <= 0f || tileShortSideDp <= 0f) return 0f
+    if (cardShortSideDp <= 0f || tileShortSideDp >= cardShortSideDp) return base
+    return base * (tileShortSideDp / cardShortSideDp)
+}
+
+/**
+ * The poster edge with a proportional radius for small thumbs.
+ *
+ * [cardShortSideDp] is the current Poster Size's landscape card short side (the
+ * smallest card short side at that Size), so a thumb's radius/card ratio stays
+ * the same across Small/Default/Large. The shape is resolved from the measured
+ * tile size in [createOutline], which lets every existing `posterEdgeShape()`
+ * call site inherit the proportional radius without passing dimensions.
+ */
+internal class ProportionalPosterEdgeShape(
+    private val edge: PosterEdge,
+    private val cardShortSideDp: Float
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density
+    ): ComposeOutline {
+        val radiusDp = edge.radiusDp
+        if (radiusDp <= 0f) {
+            return ComposeOutline.Rectangle(Rect(Offset.Zero, size))
+        }
+        val shortSideDp = min(size.width, size.height) / density.density
+        val radiusPx = proportionalPosterEdgeRadiusDp(
+            edge = edge,
+            tileShortSideDp = shortSideDp,
+            cardShortSideDp = cardShortSideDp
+        ) * density.density
+        return ComposeOutline.RoundRect(
+            rect = Rect(Offset.Zero, size),
+            cornerRadius = CornerRadius(radiusPx, radiusPx)
+        )
+    }
+
+    override fun equals(other: Any?): Boolean =
+        other is ProportionalPosterEdgeShape &&
+            other.edge == edge &&
+            other.cardShortSideDp == cardShortSideDp
+
+    override fun hashCode(): Int =
+        31 * edge.hashCode() + cardShortSideDp.hashCode()
+}
+
 @Composable
 fun posterEdgeShape(): Shape {
     val context = LocalContext.current
     val syncedRevision = posterTileRevision()
-    return remember(syncedRevision) {
-        PosterEdge.fromStored(AppPreferences.getPosterEdge(context)).shape()
+    val posterSize = rememberPosterSize()
+    val cardShortSideDp = remember(posterSize) {
+        landscapeTileHeight(posterSize.width).value
+    }
+    val edge = remember(syncedRevision) {
+        PosterEdge.fromStored(AppPreferences.getPosterEdge(context))
+    }
+    if (edge == PosterEdge.STRAIGHT) {
+        return remember(syncedRevision) {
+            PosterEdge.fromStored(AppPreferences.getPosterEdge(context)).shape()
+        }
+    }
+    return remember(syncedRevision, cardShortSideDp) {
+        ProportionalPosterEdgeShape(edge, cardShortSideDp)
     }
 }
 

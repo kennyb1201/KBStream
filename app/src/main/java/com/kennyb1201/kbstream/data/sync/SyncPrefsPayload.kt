@@ -312,12 +312,13 @@ object PrefsPayloadBuilder {
         // decode the source, so a stick's 1080p answer must not become the
         // phone's. It is device-local exactly like the three keys below.
         //
-        // `poster_size`, `home_landscape_cards` and `landscape_posters` are
-        // deliberately NOT here (decision, 2026-10-20, unchanged): the useful
-        // tile size and card shape depend on the screen — a 65" TV and a 6.7"
-        // phone want different answers — so they are screen geometry, not
-        // identity. That family is now the ONLY local layout family; see
-        // [TV_SCOPED_SYNC_KEYS] below for the six keys that left it.
+        // Batch G1: `poster_size`, `home_landscape_cards` and
+        // `landscape_posters` join the synced per-profile appearance set like
+        // Edge. The phone Detail episode layout stays the one device-local
+        // geometry family.
+        "poster_size",
+        "home_landscape_cards",
+        "landscape_posters",
         "home_layout",                     // see [TV_SCOPED_SYNC_KEYS]: TV to TV,
         "home_billboard_enabled",           //   per profile, never to a phone
         "home_billboard_feeds",
@@ -400,12 +401,19 @@ object PrefsPayloadBuilder {
         // volume boost and Audio Output stay device-local (they answer the
         // speakers, room and decoders), so they are EXCLUDED (Batch C3).
         "audio_night_mode",
+        "audio_night_strength",             // C5: Gentle/Standard/Strong, synced per profile
+        "visual_night_enabled",             // C6: separate visual night toggle, default OFF
+        "visual_night_dim",
+        "visual_night_warmth",
+        "visual_night_schedule_start",
+        "visual_night_schedule_end",
         // Dimming the player chrome on HDR (spec 2026-12-08, F7 follow-up): a
         // statement about the picture and the panel, not about this box's
         // decoders, so the household's screens agree. Off unless the viewer
         // turns it on; a device that never touched it publishes nothing, which
         // is how an existing install comes up undimmed after the update.
         "hdr_chrome_dim",
+        "hdr_chrome_dim_level",             // B4: Light/Standard/Deep, synced with the toggle
         "subtitle_mode",                     // off / forced only / on: a viewing preference
         "auto_fetch_subtitles",              // subtitle auto-fetch: a viewing preference
         "spoiler_free",                      // spoiler-free browsing: how much of a show's
@@ -579,8 +587,9 @@ object PrefsPayloadBuilder {
      *    Spotlight reaches profile 2, and neither lands on a profile that did
      *    not ask for it. Only the TV gate below is theirs.
      *
-     * The screen-geometry family (`poster_size`, `home_landscape_cards`,
-     * `landscape_posters`) stays device-local and never appears here.
+     * Batch G1 made the screen-geometry family (`poster_size`,
+     * `home_landscape_cards`, `landscape_posters`) per-profile and synced on
+     * every form factor; it is not TV-scoped.
      */
     internal val TV_SCOPED_SYNC_KEYS = setOf(
         "home_layout",
@@ -1457,6 +1466,14 @@ object PrefsPayloadBuilder {
             timestamps["episode_order_choices"] == null
         ) {
             timestamps["episode_order_choices"] = now
+        }
+        // Batch G1: geometry that predates syncing is seeded from this device's
+        // current values on the first build, so an upgrade never resets a
+        // profile to the defaults on its siblings.
+        listOf("poster_size", "home_landscape_cards", "landscape_posters").forEach { key ->
+            if (current.containsKey(key) && timestamps[key] == null) {
+                timestamps[key] = now
+            }
         }
 
         // Remember what was just observed: the next build diffs against this,

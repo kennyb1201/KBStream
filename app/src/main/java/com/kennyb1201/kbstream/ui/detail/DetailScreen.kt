@@ -204,6 +204,7 @@ import com.kennyb1201.kbstream.ui.components.AutoPlayLoadSplash
 import com.kennyb1201.kbstream.ui.components.KB_ALPHA_FADE_MS
 import com.kennyb1201.kbstream.ui.components.EpisodeScoreSource
 import com.kennyb1201.kbstream.ui.components.KBCard
+import com.kennyb1201.kbstream.ui.components.posterEdgeShape
 import com.kennyb1201.kbstream.ui.components.KBImdbTint
 import com.kennyb1201.kbstream.ui.components.MyAnimeListTint
 import com.kennyb1201.kbstream.ui.components.TmdbTint
@@ -1139,7 +1140,7 @@ private fun IconButtonBody(
             // froze on the first-loaded theme.
             painter = painterResource(iconRes),
             contentDescription = contentDescription,
-            tint = if (focused) KBAccent else androidx.tv.material3.LocalContentColor.current,
+            tint = if (focused) KBAccentText else androidx.tv.material3.LocalContentColor.current,
             modifier = Modifier.size(BUTTON_ICON_SIZE)
         )
 
@@ -7821,7 +7822,7 @@ fun DetailScreen(
                                 )
                                 Text(
                                     text = playLabel,
-                                    color = if (playFocused) KBAccent else KBTextHi,
+                                    color = if (playFocused) KBAccentText else KBTextHi,
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
@@ -8139,7 +8140,7 @@ fun DetailScreen(
                                     // set with the glyphs beside it: accent
                                     // while focused, KBTextHi otherwise (spec
                                     // 2026-11-28, F3).
-                                    color = if (rateFocused) KBAccent else KBTextHi,
+                                    color = if (rateFocused) KBAccentText else KBTextHi,
                                     style = MaterialTheme.typography.labelLarge
                                 )
                             }
@@ -8894,9 +8895,9 @@ fun DetailScreen(
                                                 containerColor = Color.Transparent,
                                                 contentColor = KBTextLo,
                                                 focusedContainerColor = KBSurfaceRaised,
-                                                focusedContentColor = KBAccent,
+                                                focusedContentColor = KBAccentText,
                                                 pressedContainerColor = KBSurfaceRaised,
-                                                pressedContentColor = KBAccent
+                                                pressedContentColor = KBAccentText
                                             ),
                                             scale = ClickableSurfaceDefaults.scale(
                                                 focusedScale = KBFocusChip,
@@ -12789,10 +12790,10 @@ private fun GenreChip(
             contentColor = KBTextHi,
             focusedContainerColor =
                 KBSurfaceRaised,
-            focusedContentColor = KBAccent,
+            focusedContentColor = KBAccentText,
             pressedContainerColor =
                 KBSurfaceRaised,
-            pressedContentColor = KBAccent
+            pressedContentColor = KBAccentText
         ),
         scale = ClickableSurfaceDefaults.scale(
             focusedScale = KBFocusChip,
@@ -12885,10 +12886,10 @@ private fun KeywordChip(
             contentColor = KBTextLo,
             focusedContainerColor =
                 KBSurfaceRaised,
-            focusedContentColor = KBAccent,
+            focusedContentColor = KBAccentText,
             pressedContainerColor =
                 KBSurfaceRaised,
-            pressedContentColor = KBAccent
+            pressedContentColor = KBAccentText
         ),
         scale = ClickableSurfaceDefaults.scale(
             focusedScale = KBFocusChip,
@@ -13564,7 +13565,7 @@ private fun MediaTabStrip(
             ) {
                 Text(
                     text = tab.label.uppercase(Locale.US),
-                    color = if (active) KBAccent else KBTextLo,
+                    color = if (active) KBAccentText else KBTextLo,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1
@@ -13725,6 +13726,7 @@ private fun MediaThumbCard(
         // spoken by the ring and the glow here rather than by the lift (see
         // KBCard).
         focusedScale = KBFocusNone,
+        shape = posterEdgeShape(),
         modifier = modifier.width(tileWidth).kbCustomActions(semanticsActions)
     ) {
         Box(
@@ -14004,9 +14006,9 @@ private fun DetailTabPill(
             containerColor = if (selected) KBSurfaceRaised else Color.Transparent,
             contentColor = if (selected) KBTextHi else KBTextLo,
             focusedContainerColor = KBSurfaceRaised,
-            focusedContentColor = KBAccent,
+            focusedContentColor = KBAccentText,
             pressedContainerColor = KBSurfaceRaised,
-            pressedContentColor = KBAccent
+            pressedContentColor = KBAccentText
         ),
         scale = pillScale,
         border = ClickableSurfaceDefaults.border(

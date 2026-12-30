@@ -26,6 +26,7 @@ import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.library.TasteSignals
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBOnAccent
 import androidx.compose.ui.graphics.Color
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
@@ -130,7 +131,7 @@ internal fun RatingDialogContent(
                         ) {
                             Text(
                                 text = stringResource(R.string.rating_dialog_number, number),
-                                color = if (selected) KBVoid else KBTextHi,
+                                color = if (selected) KBOnAccent else KBTextHi,
                                 style = MaterialTheme.typography.labelLarge
                             )
                         }

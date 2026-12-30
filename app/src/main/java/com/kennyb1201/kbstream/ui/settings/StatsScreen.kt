@@ -52,6 +52,8 @@ import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.KB_STATUS_ICON_EMPTY
 import com.kennyb1201.kbstream.ui.components.KBPageTitle
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
+import com.kennyb1201.kbstream.ui.components.posterEdgeShape
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBShapePanel
 import com.kennyb1201.kbstream.ui.theme.KBPlateSurface
@@ -199,7 +201,7 @@ fun StatsScreen(
         // calling them all shows contradicted both (stats C2).
         Text(
             text = stringResource(R.string.stats_top_titles),
-            color = KBAccent,
+            color = KBAccentText,
             style = MaterialTheme.typography.labelMedium
         )
         Spacer(modifier = Modifier.height(8.dp))
@@ -279,7 +281,7 @@ private fun StreakBadge(days: Int) {
         shape = KBShapeSmall,
         colors = SurfaceDefaults.colors(
             containerColor = KBAccent.copy(alpha = 0.18f),
-            contentColor = KBAccent
+            contentColor = KBAccentText
         )
     ) {
         Row(
@@ -292,7 +294,7 @@ private fun StreakBadge(days: Int) {
                 } else {
                     stringResource(R.string.stats_day_streak_many, days)
                 },
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.labelLarge
             )
         }
@@ -328,6 +330,7 @@ private fun TopShowRow(show: TopShow) {
         ViewingStats.formatFinishedRuntime(show.ms),
         status
     )
+    val posterShape = posterEdgeShape()
     Surface(
         shape = KBShapePanel,
         colors = SurfaceDefaults.colors(
@@ -352,7 +355,7 @@ private fun TopShowRow(show: TopShow) {
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
             Surface(
-                shape = KBShapeCard,
+                shape = posterShape,
                 colors = SurfaceDefaults.colors(
                     containerColor = KBSurfaceRaised,
                     contentColor = KBTextHi
@@ -377,7 +380,7 @@ private fun TopShowRow(show: TopShow) {
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .size(width = 54.dp, height = 81.dp)
-                        .clip(KBShapeCard)
+                        .clip(posterShape)
                 )
             }
 

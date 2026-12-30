@@ -225,6 +225,17 @@ internal object PlayerAudioTuning {
     var nightMode: Boolean = false
 
     /**
+     * Night Mode strength (C5): Gentle / Standard / Strong. Standard is the
+     * original curve. Per-profile synced through AppPreferences.
+     */
+    @Volatile
+    var nightStrength: NightStrength = NightStrength.DEFAULT
+
+    /** Separate visual-night switch for diagnostics/info (never coupled to audio). */
+    @Volatile
+    var visualNightEnabled: Boolean = false
+
+    /**
      * Center-channel gain for a 5.1/7.1 downmix. 0.7071 is the standard ITU
      * coefficient (center at the same perceived level as a front channel);
      * the boost multiplies on top of it, and the center channel is where
@@ -276,12 +287,14 @@ internal object PlayerAudioTuning {
         downmixTarget: Int,
         dialogueBoost: Int,
         volumeBoostDb: Int,
-        nightMode: Boolean = false
+        nightMode: Boolean = false,
+        nightStrength: NightStrength = NightStrength.DEFAULT
     ) {
         this.downmixTarget = downmixTarget
         this.dialogueBoost = dialogueBoost
         this.volumeBoostDb = volumeBoostDb
         this.nightMode = nightMode
+        this.nightStrength = nightStrength
     }
 
     /** Standard ITU-R BS.775 center coefficient (1/sqrt(2)). */

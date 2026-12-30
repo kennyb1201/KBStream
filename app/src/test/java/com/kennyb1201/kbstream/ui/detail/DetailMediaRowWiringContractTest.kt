@@ -214,7 +214,7 @@ class DetailMediaRowWiringContractTest {
             "the selected tab uses the wash + border, never a solid accent fill",
             strip.contains("active -> KBSelectedFill") &&
                 strip.contains("if (active) KBSelectedBorder else Color.Transparent") &&
-                strip.contains("if (active) KBAccent else KBTextLo")
+                strip.contains("if (active) KBAccentText else KBTextLo")
         )
         assertFalse(
             "no solid-accent tab fill remains",

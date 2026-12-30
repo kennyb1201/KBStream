@@ -139,7 +139,9 @@ import com.kennyb1201.kbstream.ui.components.touch.KBTextField
 import com.kennyb1201.kbstream.ui.components.touch.MobileEyebrow
 import com.kennyb1201.kbstream.ui.components.touch.MobileFilterChip
 import com.kennyb1201.kbstream.ui.components.touch.MobileSpacing
+import com.kennyb1201.kbstream.ui.player.NightStrength
 import com.kennyb1201.kbstream.ui.player.PlayerAudioTuning
+import com.kennyb1201.kbstream.ui.player.PlayerHdrDim
 import com.kennyb1201.kbstream.ui.player.PlayerTrackBridge
 import com.kennyb1201.kbstream.ui.player.SubtitleModeRules
 import com.kennyb1201.kbstream.ui.settings.BackupExportDialog
@@ -183,6 +185,7 @@ import com.kennyb1201.kbstream.ui.theme.DEFAULT_ACCENT_INDEX
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBAccentFocus
 import com.kennyb1201.kbstream.ui.theme.KBAccentPalette
+import com.kennyb1201.kbstream.ui.theme.KBIconSize
 import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KB_ACCENT_TEXT_MIN_CONTRAST
 import com.kennyb1201.kbstream.ui.theme.customAccentHexText
@@ -206,6 +209,7 @@ import com.kennyb1201.kbstream.ui.theme.MobileTheme
 import com.kennyb1201.kbstream.ui.theme.argbFromHsv
 import com.kennyb1201.kbstream.ui.theme.hsvFromArgb
 import com.kennyb1201.kbstream.ui.theme.kbCustomAccentState
+import com.kennyb1201.kbstream.ui.theme.kbDynamicColorState
 import com.kennyb1201.kbstream.ui.theme.refreshThemeMirrors
 import com.kennyb1201.kbstream.work.TorBoxLibraryWorker
 import kotlin.math.roundToInt
@@ -2263,7 +2267,7 @@ private fun RatedTitlesPaneMobile() {
                                 contentDescription = null,
                                 modifier = Modifier
                                     .padding(start = 12.dp)
-                                    .size(18.dp)
+                                    .size(KBIconSize.md)
                             )
                         }
                         Text(
@@ -2349,6 +2353,11 @@ private fun PlaybackPaneMobile() {
     // Synced like the rest of player chrome, so a pull can change it under us.
     var hdrChromeDim by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getHdrChromeDim(context))
+    }
+    var hdrChromeDimLevel by remember(syncedRevision) {
+        mutableStateOf(
+            PlayerHdrDim.Level.fromStored(AppPreferences.getHdrChromeDimLevel(context)).stored
+        )
     }
 
     var autoPlayNext by remember(syncedRevision) {
@@ -2638,7 +2647,7 @@ private fun PlaybackPaneMobile() {
                     else ->
                         stringResource(R.string.settings_nothing_picked_yet_the_first_title_opens)
                 },
-                color = if (externalAsk) KBTextLo else KBAccent,
+                color = if (externalAsk) KBTextLo else KBAccentText,
                 style = MaterialTheme.typography.labelSmall
             )
             SettingsToggleMobile(
@@ -2737,6 +2746,22 @@ private fun PlaybackPaneMobile() {
                 AppPreferences.setHdrChromeDim(context, it)
             }
         )
+        if (hdrChromeDim) {
+            // B4 levels, localized by Batch H4.
+            SettingsChoiceMobile(
+                label = stringResource(R.string.settings_dim_controls_on_hdr),
+                options = listOf(
+                    stringResource(R.string.settings_hdr_dim_level_light) to PlayerHdrDim.Level.LIGHT.stored,
+                    stringResource(R.string.settings_hdr_dim_level_standard) to PlayerHdrDim.Level.STANDARD.stored,
+                    stringResource(R.string.settings_hdr_dim_level_deep) to PlayerHdrDim.Level.DEEP.stored
+                ),
+                selected = hdrChromeDimLevel,
+                onSelect = { value ->
+                    hdrChromeDimLevel = value
+                    AppPreferences.setHdrChromeDimLevel(context, value)
+                }
+            )
+        }
         // "Match display frame rate" is deliberately absent: it switches the
         // HDMI panel's display mode and blanks the screen to do it, which is a
         // TV feature (the TV page's own diagnostics say so). The preference is
@@ -3181,7 +3206,7 @@ private fun PlaybackPaneMobile() {
         badgeStatusLine?.let { text ->
             Text(
                 text = text,
-                color = if (text.startsWith(stringResource(R.string.settings_badge_pack_imported))) KBAccent else KBTextLo,
+                color = if (text.startsWith(stringResource(R.string.settings_badge_pack_imported))) KBAccentText else KBTextLo,
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
             )
@@ -3352,6 +3377,24 @@ private fun VideoPaneMobile() {
     var audioNightMode by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getAudioNightMode(context))
     }
+    var audioNightStrength by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getAudioNightStrength(context))
+    }
+    var visualNightEnabled by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getVisualNightEnabled(context))
+    }
+    var visualNightDim by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getVisualNightDim(context))
+    }
+    var visualNightWarmth by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getVisualNightWarmth(context))
+    }
+    var visualNightScheduleStart by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getVisualNightScheduleStart(context))
+    }
+    var visualNightScheduleEnd by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getVisualNightScheduleEnd(context))
+    }
 
     PaneScroll {
         // Audio leads (settings reorg §5.1): the pane is called "Video & Audio",
@@ -3423,6 +3466,85 @@ private fun VideoPaneMobile() {
                 audioNightMode = it
                 AppPreferences.setAudioNightMode(context, it)
             }
+        )
+        // C5: strength levels, synced per profile; Standard is the original curve.
+        SettingsChoiceMobile(
+            label = stringResource(R.string.settings_night_strength),
+            searchKey = "video.night-strength",
+            options = listOf(
+                stringResource(NightStrength.GENTLE.labelRes) to NightStrength.GENTLE.stored,
+                stringResource(NightStrength.STANDARD.labelRes) to NightStrength.STANDARD.stored,
+                stringResource(NightStrength.STRONG.labelRes) to NightStrength.STRONG.stored
+            ),
+            selected = audioNightStrength,
+            onSelect = { value ->
+                audioNightStrength = value
+                AppPreferences.setAudioNightStrength(context, value)
+            },
+            description = stringResource(R.string.settings_night_strength_desc)
+        )
+        // C6: independent default-off visual night toggle.
+        SettingsToggleMobile(
+            label = stringResource(R.string.settings_visual_night),
+            searchKey = "video.visual-night",
+            description = stringResource(R.string.settings_visual_night_desc),
+            checked = visualNightEnabled,
+            onChange = {
+                visualNightEnabled = it
+                AppPreferences.setVisualNightEnabled(context, it)
+            }
+        )
+        SettingsChoiceMobile(
+            label = stringResource(R.string.settings_visual_night_dim),
+            searchKey = "video.visual-night-dim",
+            options = listOf("15%" to 15, "30%" to 30, "45%" to 45, "60%" to 60),
+            selected = visualNightDim,
+            onSelect = { value ->
+                visualNightDim = value
+                AppPreferences.setVisualNightDim(context, value)
+            },
+            description = stringResource(R.string.settings_visual_night_dim_desc)
+        )
+        SettingsChoiceMobile(
+            label = stringResource(R.string.settings_visual_night_warmth),
+            searchKey = "video.visual-night-warmth",
+            options = listOf(
+                stringResource(R.string.settings_style_border_off) to 0,
+                stringResource(R.string.settings_level_low) to 35,
+                stringResource(R.string.settings_level_high) to 65,
+                stringResource(R.string.settings_level_max) to 100
+            ),
+            selected = visualNightWarmth,
+            onSelect = { value ->
+                visualNightWarmth = value
+                AppPreferences.setVisualNightWarmth(context, value)
+            },
+            description = stringResource(R.string.settings_visual_night_warmth_desc)
+        )
+        val scheduleHours = (0..22 step 2).map { hour ->
+            "${hour.toString().padStart(2, '0')}:00" to hour * 60
+        }
+        SettingsChoiceMobile(
+            label = stringResource(R.string.settings_visual_night_start),
+            searchKey = "video.visual-night-start",
+            options = scheduleHours,
+            selected = visualNightScheduleStart,
+            onSelect = { value ->
+                visualNightScheduleStart = value
+                AppPreferences.setVisualNightScheduleStart(context, value)
+            },
+            description = stringResource(R.string.settings_visual_night_start_desc)
+        )
+        SettingsChoiceMobile(
+            label = stringResource(R.string.settings_visual_night_end),
+            searchKey = "video.visual-night-end",
+            options = scheduleHours,
+            selected = visualNightScheduleEnd,
+            onSelect = { value ->
+                visualNightScheduleEnd = value
+                AppPreferences.setVisualNightScheduleEnd(context, value)
+            },
+            description = stringResource(R.string.settings_visual_night_end_desc)
         )
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_volume_boost_2),
@@ -3652,7 +3774,7 @@ internal fun AppRegionPickerPanelMobile(
                     ) {
                         Text(
                             text = stringResource(R.string.settings_1_value_2_value, label, code),
-                            color = if (code == selected) KBAccent else KBTextHi,
+                            color = if (code == selected) KBAccentText else KBTextHi,
                             style = MaterialTheme.typography.bodyMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -3722,7 +3844,7 @@ internal fun AppLanguagePickerPanelMobile(
                     ) {
                         Text(
                             text = label,
-                            color = if (code == selected) KBAccent else KBTextHi,
+                            color = if (code == selected) KBAccentText else KBTextHi,
                             style = MaterialTheme.typography.bodyMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -4053,12 +4175,10 @@ private fun InterfacePaneMobile() {
     var amoled by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getAmoledBlack(context))
     }
-    // Device-local (spec A1), so it is deliberately NOT keyed on the sync
-    // revision: nothing another device does can change it, and re-reading it on
-    // every sync would only redraw the row for nothing. It IS keyed on the
-    // profile, because the store behind it is the active profile's - so do not
-    // "fix" this back to a bare remember.
-    var dynamicColor by remember(profileRowKey) {
+    // Device-local (F4): per-DEVICE, not per-profile, so it is keyed on
+    // neither the sync revision nor the profile. Profile switches keep the
+    // same handset state.
+    var dynamicColor by remember {
         mutableStateOf(AppPreferences.getDynamicColor(context))
     }
     var pureBlack by remember(syncedRevision) {
@@ -4196,6 +4316,12 @@ private fun InterfacePaneMobile() {
         )
 
         SettingsSectionMobile(stringResource(R.string.settings_section_theme))
+        val themeKidsProfile = ProfileManager.activeProfile
+            .collectAsStateWithLifecycle().value?.kidsMaxAge != null
+        SettingsCaptionMobile(stringResource(R.string.settings_dark_only_note))
+        if (themeKidsProfile) {
+            SettingsCaptionMobile(stringResource(R.string.settings_kids_appearance_own_profile))
+        }
         // The accent leads the section, as it does on the TV pane.
         AccentColorPickerMobile()
         // Part A (spec 2026-11-16): beside the accent picker it overrides, which
@@ -4207,32 +4333,39 @@ private fun InterfacePaneMobile() {
             android.os.Build.VERSION_CODES.S
         SettingsToggleMobile(
             label = stringResource(R.string.settings_dynamic_color),
+            searchKey = "interface.dynamic-color",
             description = if (dynamicColorSupported) {
                 stringResource(R.string.settings_tint_the_app_from_your_wallpaper_android)
             } else {
                 stringResource(R.string.settings_tint_the_app_from_your_wallpaper_needs)
             },
-            checked = dynamicColor,
+            checked = dynamicColor && dynamicColorSupported,
+            enabled = dynamicColorSupported,
             onChange = {
-                dynamicColor = it
-                AppPreferences.setDynamicColor(context, it)
-                // The stored pref is the source of truth and the theme's live
-                // state is a mirror: without this the switch would only take
-                // effect on the next launch.
-                refreshThemeMirrors(context)
+                if (dynamicColorSupported) {
+                    dynamicColor = it
+                    AppPreferences.setDynamicColor(context, it)
+                    // The stored pref is the source of truth and the theme's
+                    // live state is a mirror: without this the switch would
+                    // only take effect on the next launch.
+                    refreshThemeMirrors(context)
+                }
             }
         )
         SettingsToggleMobile(
             label = stringResource(R.string.settings_amoled_black_2),
+            searchKey = "interface.amoled",
             description = stringResource(R.string.settings_use_true_black_for_the_app_background),
             checked = amoled,
             onChange = {
                 amoled = it
                 AppPreferences.setAmoledBlack(context, it)
+                refreshThemeMirrors(context)
             }
         )
         SettingsToggleMobile(
             label = stringResource(R.string.settings_pure_black_surfaces),
+            searchKey = "interface.pure-black",
             // One sentence, and it still requires the AMOLED switch in the TV
             // page's own words.
             description = stringResource(R.string.settings_also_paints_card_plates_black_requires_amoled),
@@ -4246,12 +4379,14 @@ private fun InterfacePaneMobile() {
             onChange = {
                 pureBlack = it
                 AppPreferences.setPureBlackSurface(context, it)
+                refreshThemeMirrors(context)
             }
         )
         // 24-hour clock is a display-format choice, not a hero-trailer one
         // (settings reorg §8.2, M8): it closes the Theme section.
         SettingsToggleMobile(
             label = stringResource(R.string.settings_24_hour_clock_2),
+            searchKey = "interface.24h-clock",
             description = stringResource(R.string.settings_show_every_clock_in_24_hour_time),
             checked = use24h,
             onChange = {
@@ -4419,8 +4554,18 @@ private fun InterfacePaneMobile() {
                 AppPreferences.setPosterCaptionRating(context, it)
             }
         )
+        com.kennyb1201.kbstream.ui.settings.PosterCaptionPreview(
+            title = captionTitle,
+            year = captionYear,
+            rating = captionRating,
+            posterSize = posterSize,
+            posterBorder = posterBorder,
+            posterEdge = posterEdge,
+            landscape = landscapeCards || landscapePosters
+        )
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_poster_size_2),
+            searchKey = "interface.poster-size",
             options = listOf(
                 stringResource(R.string.settings_poster_size_small) to 0,
                 stringResource(R.string.settings_poster_size_medium) to 1,
@@ -4434,6 +4579,7 @@ private fun InterfacePaneMobile() {
         )
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_poster_border_2),
+            searchKey = "interface.poster-border",
             options = listOf(
                 stringResource(R.string.settings_style_border_off) to 0,
                 stringResource(R.string.settings_style_border_subtle) to 1,
@@ -4448,6 +4594,7 @@ private fun InterfacePaneMobile() {
         )
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_poster_edge),
+            searchKey = "interface.poster-edges",
             options = listOf(
                 stringResource(R.string.settings_poster_edge_straight) to 0,
                 stringResource(R.string.settings_poster_edge_rounded) to 1,
@@ -4461,6 +4608,7 @@ private fun InterfacePaneMobile() {
         )
         SettingsToggleMobile(
             label = stringResource(R.string.settings_landscape_home_cards),
+            searchKey = "interface.landscape-home",
             description = stringResource(R.string.settings_draw_homes_cards_as_backdrop_clearlogo),
             checked = landscapeCards,
             onChange = {
@@ -4470,6 +4618,7 @@ private fun InterfacePaneMobile() {
         )
         SettingsToggleMobile(
             label = stringResource(R.string.settings_landscape_posters),
+            searchKey = "interface.landscape-everywhere",
             description = stringResource(R.string.settings_use_landscape_artwork_for_poster_tiles_app),
             checked = landscapePosters,
             onChange = {
@@ -4755,7 +4904,7 @@ private fun DataPaneMobile(
                 text = message,
                 color = when {
                     message.contains(stringResource(R.string.settings_failed), ignoreCase = true) -> KBDanger
-                    message.startsWith(stringResource(R.string.settings_backup)) -> KBAccent
+                    message.startsWith(stringResource(R.string.settings_backup)) -> KBAccentText
                     else -> KBTextLo
                 },
                 style = MaterialTheme.typography.labelSmall,
@@ -5012,38 +5161,73 @@ private fun AccentColorPickerMobile() {
     var hue by remember { mutableFloatStateOf(seed.hue) }
     var saturation by remember { mutableFloatStateOf(seed.saturation) }
     var brightness by remember { mutableFloatStateOf(seed.brightness) }
+    // F7: a synced accent change while this pane is open re-seeds the bars so
+    // stale values can never overwrite the newly synced colour.
+    LaunchedEffect(syncedRevision) {
+        val seeded = hsvFromArgb(KBAccent.toArgb())
+        hue = seeded.hue
+        saturation = seeded.saturation
+        brightness = seeded.brightness
+    }
+    val dynamicLocked = kbDynamicColorState.value
     val storedCustom = kbCustomAccentState.value
     val mixed = Color(argbFromHsv(hue, saturation, brightness))
 
     fun applyCustom() {
+        if (dynamicLocked) return
         AppPreferences.setCustomAccent(context, argbFromHsv(hue, saturation, brightness))
         AppPreferences.setAccentIndex(context, CUSTOM_ACCENT_INDEX)
         selectedIndex = CUSTOM_ACCENT_INDEX
         refreshThemeMirrors(context)
     }
 
+    val accentEntry = SettingsSearchIndex.entryFor("interface.accent-color")
+    val customEntry = SettingsSearchIndex.entryFor("interface.accent-custom")
+    val flashingEntry = LocalFlashingSetting.current
+    val accentFlashing = accentEntry != null && flashingEntry === accentEntry
+    val customFlashing = customEntry != null && flashingEntry === customEntry
     Text(
         text = stringResource(R.string.settings_accent_color_2),
         color = KBTextHi,
         style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.padding(top = 10.dp)
+        modifier = Modifier
+            .then(
+                if (accentEntry != null) {
+                    Modifier.bringIntoViewRequester(accentEntry.anchor)
+                } else {
+                    Modifier
+                }
+            )
+            .background(
+                if (accentFlashing) KBAccent.copy(alpha = 0.25f) else Color.Transparent
+            )
+            .padding(top = 10.dp)
     )
-    SettingsCaptionMobile(
-        stringResource(R.string.settings_the_highlight_used_across_the_whole_app)
-    )
+    if (dynamicLocked) {
+        SettingsCaptionMobile(
+            stringResource(R.string.settings_accent_dynamic_locked)
+        )
+    } else {
+        SettingsCaptionMobile(
+            stringResource(R.string.settings_the_highlight_used_across_the_whole_app)
+        )
+    }
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         KBAccentPalette.forEachIndexed { index, entry ->
             AccentSwatchMobile(
-                name = entry.name,
+                name = stringResource(entry.nameRes),
                 color = entry.color,
                 selected = selectedIndex == index,
+                enabled = !dynamicLocked,
                 onClick = {
-                    selectedIndex = index
-                    AppPreferences.setAccentIndex(context, index)
-                    refreshThemeMirrors(context)
+                    if (!dynamicLocked && selectedIndex != index) {
+                        selectedIndex = index
+                        AppPreferences.setAccentIndex(context, index)
+                        refreshThemeMirrors(context)
+                    }
                 }
             )
         }
@@ -5055,10 +5239,12 @@ private fun AccentColorPickerMobile() {
                 storedCustom ?: KBTextLo
             },
             selected = selectedIndex == CUSTOM_ACCENT_INDEX,
+            enabled = !dynamicLocked,
             onClick = {
                 // Picking Custom adopts the bars' current colour, so the entry
                 // is never a no-op that leaves the previous accent in place.
-                applyCustom()
+                // A press when Custom is already active writes nothing.
+                if (selectedIndex != CUSTOM_ACCENT_INDEX) applyCustom()
             }
         )
     }
@@ -5067,9 +5253,35 @@ private fun AccentColorPickerMobile() {
         text = stringResource(R.string.settings_custom_color),
         color = KBTextHi,
         style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.padding(top = 12.dp)
+        modifier = Modifier
+            .then(
+                if (customEntry != null) {
+                    Modifier.bringIntoViewRequester(customEntry.anchor)
+                } else {
+                    Modifier
+                }
+            )
+            .background(
+                if (customFlashing) KBAccent.copy(alpha = 0.25f) else Color.Transparent
+            )
+            .padding(top = 12.dp)
     )
-    SettingsCaptionMobile("Drag the bars until the highlight looks right - no color code needed.")
+    SettingsCaptionMobile(stringResource(R.string.settings_accent_drag_hint))
+    // F6: live preview + hex readout follow the finger during a drag; release
+    // commits exactly this mixed colour.
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .background(mixed, KBShapePill)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = customAccentHexText(mixed.toArgb()),
+            color = KBTextLo,
+            style = MaterialTheme.typography.labelSmall
+        )
+    }
     val pickedContrast = minContrastAgainstSurfaces(mixed.toArgb())
     if (pickedContrast < KB_ACCENT_TEXT_MIN_CONTRAST) {
         SettingsCaptionMobile(
@@ -5087,7 +5299,8 @@ private fun AccentColorPickerMobile() {
         value = hue,
         valueRange = 0f..359f,
         trackBrush = AccentHueBrushMobile,
-        onValueChange = { hue = it },
+        enabled = !dynamicLocked,
+        onValueChange = { if (!dynamicLocked) hue = it },
         onFinished = { applyCustom() }
     )
     AccentSliderMobile(
@@ -5098,7 +5311,8 @@ private fun AccentColorPickerMobile() {
         trackBrush = Brush.horizontalGradient(
             listOf(Color.Gray, Color(argbFromHsv(hue, 1f, brightness)))
         ),
-        onValueChange = { saturation = it },
+        enabled = !dynamicLocked,
+        onValueChange = { if (!dynamicLocked) saturation = it },
         onFinished = { applyCustom() }
     )
     AccentSliderMobile(
@@ -5109,7 +5323,8 @@ private fun AccentColorPickerMobile() {
         trackBrush = Brush.horizontalGradient(
             listOf(Color.Black, Color(argbFromHsv(hue, saturation, 1f)))
         ),
-        onValueChange = { brightness = it },
+        enabled = !dynamicLocked,
+        onValueChange = { if (!dynamicLocked) brightness = it },
         onFinished = { applyCustom() }
     )
 }
@@ -5120,10 +5335,11 @@ private fun AccentSwatchMobile(
     name: String,
     color: Color,
     selected: Boolean,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     KBCard(
-        onClick = onClick,
+        onClick = { if (enabled) onClick() },
         shape = KBShapePill,
         modifier = if (selected) {
             Modifier.border(2.dp, KBAccentFocus, KBShapePill)
@@ -5143,7 +5359,7 @@ private fun AccentSwatchMobile(
             Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = name,
-                color = KBTextHi,
+                color = if (enabled) KBTextHi else KBTextLo,
                 style = MaterialTheme.typography.labelSmall,
                 maxLines = 1
             )
@@ -5176,6 +5392,7 @@ private fun AccentSliderMobile(
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
     trackBrush: Brush,
+    enabled: Boolean = true,
     onValueChange: (Float) -> Unit,
     onFinished: () -> Unit
 ) {
@@ -5217,6 +5434,7 @@ private fun AccentSliderMobile(
             )
             Slider(
                 value = value,
+                enabled = enabled,
                 onValueChange = onValueChange,
                 onValueChangeFinished = onFinished,
                 valueRange = valueRange,
@@ -6174,7 +6392,7 @@ private fun SyncPaneMobile() {
                 color = when {
                     outcome.startsWith(SupabaseSync.RESYNC_FAILED) -> KBDanger
                     outcome.startsWith(stringResource(R.string.settings_resync_skipped)) -> KBTextLo
-                    else -> KBAccent
+                    else -> KBAccentText
                 },
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier
@@ -6398,7 +6616,7 @@ private fun AboutPaneMobile() {
                 Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                     Text(
                         text = label,
-                        color = if (state is AppUpdater.UpdateState.Available) KBAccent else KBTextHi,
+                        color = if (state is AppUpdater.UpdateState.Available) KBAccentText else KBTextHi,
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Text(
@@ -6539,7 +6757,7 @@ private fun PlayUpdateCardMobile() {
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
             Text(
                 text = label,
-                color = if (state is PlayUpdater.UpdateState.Available) KBAccent else KBTextHi,
+                color = if (state is PlayUpdater.UpdateState.Available) KBAccentText else KBTextHi,
                 style = MaterialTheme.typography.bodyMedium
             )
             Text(
@@ -6933,7 +7151,7 @@ private fun KeyCardMobile(
                             verifyResult?.second != null -> verifyResult?.second ?: ""
                             else -> stringResource(R.string.settings_not_verified_yet)
                         },
-                        color = if (verifyResult?.second != null) KBTextLo else KBAccent,
+                        color = if (verifyResult?.second != null) KBTextLo else KBAccentText,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier
                             .weight(1f)
@@ -7175,7 +7393,7 @@ private fun TvdbKeyCardMobile(pin: Boolean) {
                 text = statusLine,
                 color = if (!checking && (status == TvdbVerifyStatus.REJECTED ||
                         (status == TvdbVerifyStatus.UNCHECKED && unreachableReason != null)))
-                    KBTextLo else KBAccent,
+                    KBTextLo else KBAccentText,
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier
                     .padding(top = 4.dp)
@@ -7192,7 +7410,7 @@ private fun TvdbKeyCardMobile(pin: Boolean) {
         if (appKey != null) {
             Text(
                 text = tvdbAppKeyLine(appKey),
-                color = if (appKey == TvdbAppKeyState.WORKING) KBAccent else KBTextLo,
+                color = if (appKey == TvdbAppKeyState.WORKING) KBAccentText else KBTextLo,
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.padding(top = 4.dp)
             )

@@ -21,12 +21,15 @@ import com.kennyb1201.kbstream.ui.theme.KBTextHi
 fun showPillToast(
     context: Context,
     text: String,
-    long: Boolean = false
+    long: Boolean = false,
+    alpha: Float = 1f
 ) {
     val density = context.resources.displayMetrics.density
     fun dp(value: Int): Int = (value * density).toInt()
+    val viewAlpha = alpha.coerceIn(0f, 1f)
     val toastView = TextView(context).apply {
         this.text = text
+        this.alpha = viewAlpha
         setTextColor(KBTextHi.toArgb())
         setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
         runCatching { typeface = ResourcesCompat.getFont(context, R.font.inter_medium) }

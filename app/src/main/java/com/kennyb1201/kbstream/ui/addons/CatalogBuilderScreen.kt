@@ -73,6 +73,7 @@ import com.kennyb1201.kbstream.ui.components.KBPageTitle
 import com.kennyb1201.kbstream.ui.components.KBTextField
 import com.kennyb1201.kbstream.ui.components.PosterCaptions
 import com.kennyb1201.kbstream.ui.theme.KBAccent
+import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
 import com.kennyb1201.kbstream.ui.theme.KBDanger
 import com.kennyb1201.kbstream.ui.theme.KBFocusChip
@@ -162,7 +163,7 @@ fun CatalogBuilderScreen(
                 shape = KBShapeSmall,
                 colors = SurfaceDefaults.colors(
                     containerColor = KBAccent.copy(alpha = 0.18f),
-                    contentColor = KBAccent
+                    contentColor = KBAccentText
                 )
             ) {
                 Text(
@@ -1036,7 +1037,7 @@ private fun EditorSection(title: String, content: @Composable () -> Unit) {
         Spacer(modifier = Modifier.width(7.dp))
         Text(
             text = title.uppercase(),
-            color = KBAccent,
+            color = KBAccentText,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold
         )
@@ -1377,7 +1378,7 @@ private fun PreviewPanel(preview: CatalogBuilderViewModel.PreviewState) {
                     } else {
                         stringResource(R.string.addons_preview_titles_count, preview.items.size)
                     },
-                    color = KBAccent,
+                    color = KBAccentText,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -1581,7 +1582,7 @@ private fun CustomIdDialog(
         ) {
             Text(
                 text = stringResource(R.string.addons_enter_an_id_1_value, field.label.uppercase()),
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
@@ -1610,7 +1611,7 @@ private fun CustomIdDialog(
                         ids.joinToString(", ") { id -> "#$id" }
                     )
                 },
-                color = if (ids.isEmpty()) KBTextLo else KBAccent,
+                color = if (ids.isEmpty()) KBTextLo else KBAccentText,
                 style = MaterialTheme.typography.labelSmall
             )
             Spacer(modifier = Modifier.height(14.dp))
@@ -1664,7 +1665,7 @@ private fun CustomVoteCountDialog(
         ) {
             Text(
                 text = stringResource(R.string.addons_minimum_votes_your_own),
-                color = KBAccent,
+                color = KBAccentText,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
@@ -1689,7 +1690,7 @@ private fun CustomVoteCountDialog(
                 text = value?.let {
                     stringResource(R.string.addons_titles_min_votes, it)
                 } ?: stringResource(R.string.addons_type_positive_votes),
-                color = if (value == null) KBTextLo else KBAccent,
+                color = if (value == null) KBTextLo else KBAccentText,
                 style = MaterialTheme.typography.labelSmall
             )
             Spacer(modifier = Modifier.height(14.dp))

@@ -554,25 +554,25 @@ class PlayerChrome(
      */
     fun show() {
         hiding = false
-        // HDR dim (spec 2026-12-08, F7): the bar rises to the dimmed level, not
-        // to opaque, so a dimmed chrome does not flash back for the fade's
-        // duration on every D-pad press. SDR is the identity.
-        val alpha = PlayerHdrDim.chromeAlpha(hdrDim)
-        KbViewMotion.fadeIn(overlay, targetAlpha = alpha)
+        // HDR dim (Appearance B1): the ONE alpha lives on the chrome_layer root
+        // (see setHdrDim); leaves fade to opaque so the root never multiplies a
+        // second alpha into the seek row / clock / ends-at (0.72*0.72 was 0.52,
+        // under the 0.66 floor). SDR/off is the identity.
+        KbViewMotion.fadeIn(overlay)
         // The seek row rides the overlay: it carries the bar both engines land
         // the D-pad on, so it is up exactly while the bar is.
         // ...unless the session has nothing to scrub: live television keeps the
         // row GONE, and a fade-in would bring it back (see setSeekAvailable).
-        if (seekAvailable) KbViewMotion.fadeIn(seekRow, targetAlpha = alpha)
+        if (seekAvailable) KbViewMotion.fadeIn(seekRow)
         else seekRow?.visibility = View.GONE
         // The clock rides the overlay's visibility, the way both activities kept
         // it: shown and ticking exactly while the bar is, gone otherwise.
-        KbViewMotion.fadeIn(clock, targetAlpha = alpha)
+        KbViewMotion.fadeIn(clock)
         // The "Ends at" estimate is hidden by [refreshClock] when there is no
         // duration to count from (a live channel, a VOD that has not loaded).
         // Fading it in unconditionally would bring a stale line back for the
         // frame before the next tick hides it again.
-        if (endsAt?.visibility != View.GONE) KbViewMotion.fadeIn(endsAt, targetAlpha = alpha)
+        if (endsAt?.visibility != View.GONE) KbViewMotion.fadeIn(endsAt)
         // Which stop is above the bar can change between one raise and the next
         // (the live program block appears only once the channel has a lineup),
         // so the targets are re-applied on every show.
@@ -616,15 +616,24 @@ class PlayerChrome(
      * bright on HDR exactly as it is on SDR unless the viewer asked otherwise.
      */
     private var hdrDim = false
+    private var hdrDimLevel = PlayerHdrDim.Level.STANDARD
 
-    /** Applies (or lifts) the HDR dim to the chrome that is already on screen. */
-    fun setHdrDim(dimmed: Boolean) {
-        if (hdrDim == dimmed) return
+    /**
+     * Applies (or lifts) the HDR dim to the chrome that is already on screen.
+     *
+     * The alpha is set ONCE on the chrome_layer root, which covers the overlay,
+     * seek row, clock, ends-at, skip prompt and panel extension together. The
+     * leaves stay at 1f so no element can ever render `alpha * alpha`.
+     */
+    fun setHdrDim(dimmed: Boolean, level: PlayerHdrDim.Level = PlayerHdrDim.Level.STANDARD) {
+        if (hdrDim == dimmed && hdrDimLevel == level) return
         hdrDim = dimmed
-        val alpha = PlayerHdrDim.chromeAlpha(dimmed)
+        hdrDimLevel = level
+        val alpha = PlayerHdrDim.chromeAlpha(dimmed, level)
+        root.alpha = alpha
         listOfNotNull(overlay, seekRow, clock, endsAt).forEach { view ->
             view.animate().cancel()
-            if (view.visibility == View.VISIBLE) view.alpha = alpha
+            if (view.visibility == View.VISIBLE) view.alpha = 1f
         }
     }
 
