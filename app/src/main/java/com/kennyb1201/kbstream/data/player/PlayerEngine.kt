@@ -209,7 +209,7 @@ object PlayerEngine {
      * Pure reason classification behind [launchPrefersMpv]; Batch F5 counts
      * these categories in diagnostics without titles or URLs.
      */
-    fun launchRoutingReason(
+    internal fun launchRoutingReason(
         chosenEngine: Int,
         mpvAvailable: Boolean,
         mpvForAnime: Boolean,
