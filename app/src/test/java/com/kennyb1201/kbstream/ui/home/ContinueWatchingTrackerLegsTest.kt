@@ -301,14 +301,14 @@ class ContinueWatchingTrackerLegsTest {
 
         assertTrue(
             "the FETCH decides the arm, and no longer degrades to an empty list",
-            loader.contains("return TraktPausedUpNextResult.Failed(e)") &&
+            loader.contains("return@withProfile TraktPausedUpNextResult.Failed(e)") &&
                 !loader.contains("getOrDefault(emptyList())")
         )
         assertTrue(
             "a configured account with nothing paused is still an ANSWER, so " +
                 "cleared sessions still go",
             loader.contains(
-                "if (sessions.isEmpty()) return TraktPausedUpNextResult.Success(emptyList())"
+                "if (sessions.isEmpty()) return@withProfile TraktPausedUpNextResult.Success(emptyList())"
             )
         )
         assertTrue(
@@ -407,7 +407,7 @@ class ContinueWatchingTrackerLegsTest {
         )
         assertTrue(
             "a gate is NotConfigured, so no request earns a 403 it would swallow",
-            loader.contains("return BingeCatNextUpResult.NotConfigured")
+            loader.contains("return@withProfile BingeCatNextUpResult.NotConfigured")
         )
         assertTrue(
             "a null after the gates is a failed read",
@@ -653,8 +653,8 @@ class ContinueWatchingTrackerLegsTest {
             builder.contains("dropWhenCaughtUp: Boolean = false")
         )
         assertEquals(
-            "two gates, both behind the flag",
-            2,
+            "four gates plus the verdict label, all behind the flag",
+            5,
             builder.split("if (dropWhenCaughtUp").size - 1
         )
         assertTrue(

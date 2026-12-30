@@ -248,8 +248,8 @@ class NightModeContractTest {
         assertTrue(native.contains("internal fun setNightMode(enabled: Boolean)"))
         assertTrue(
             "the Exo toggle writes the one pref and republishes the per-buffer tuning",
-            native.contains("AppPreferences.setAudioNightMode(this, enabled)") &&
-                native.contains("PlayerTrackBridge.publishAudioTuning(this)")
+            native.contains("AppPreferences.setAudioNightMode(this@NativePlayerActivity, enabled)") &&
+                native.contains("PlayerTrackBridge.publishAudioTuning(this@NativePlayerActivity)")
         )
         assertTrue(
             "and a bitstream session is rebuilt onto the PCM path, not left silent",
@@ -259,7 +259,7 @@ class NightModeContractTest {
 
         val mpv = source(MPV_ACTIVITY)
         assertTrue(mpv.contains("internal fun chooseNightMode(enabled: Boolean)"))
-        assertTrue(mpv.contains("AppPreferences.setAudioNightMode(this, enabled)"))
+        assertTrue(mpv.contains("AppPreferences.setAudioNightMode(this@MpvPlayerActivity, enabled)"))
         assertTrue(
             "MPV re-issues the chain live, and its open-time neutral answer counts it",
             mpv.contains("surface?.setNightMode(enabled)") &&

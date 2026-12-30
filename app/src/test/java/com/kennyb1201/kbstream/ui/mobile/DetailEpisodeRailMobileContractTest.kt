@@ -115,9 +115,9 @@ class DetailEpisodeRailMobileContractTest {
         )
         assertTrue(
             "Settings offers the two named layouts",
-            (settings.contains("label = \"Episode layout\"") ||
-                settings.contains("R.string.settings_episode_layout")) &&
-                settings.contains("options = listOf(\"List\" to 0, \"Rail\" to 1)")
+            settings.contains("R.string.settings_episode_layout") &&
+                settings.contains("R.string.settings_episode_layout_list) to 0") &&
+                settings.contains("R.string.settings_episode_layout_rail) to 1")
         )
         assertTrue(
             "and every press writes the device-local pref through",

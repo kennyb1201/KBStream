@@ -68,6 +68,8 @@ class DolbyVisionFreshInstallTest {
         assertEquals(AppPreferences.DV_COMPAT_AUTO, AppPreferences.getDvCompatMode(context))
         assertEquals(true, store.getBoolean("strip_hdr10_plus", false))
 
+        // Each legacy mode is an independent pre-device-store install.
+        deviceStore.edit().clear().commit()
         store.edit().clear().putInt("dv_compat_mode", AppPreferences.DV_COMPAT_TO_81).commit()
         assertEquals(AppPreferences.DV_COMPAT_AUTO, AppPreferences.getDvCompatMode(context))
         assertEquals(true, store.getBoolean("dv_convert_p7_to_81", false))

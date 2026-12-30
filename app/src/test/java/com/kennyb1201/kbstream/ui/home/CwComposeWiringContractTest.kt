@@ -115,7 +115,7 @@ class CwComposeWiringContractTest {
         )
         assertTrue(
             "the seed write happens for every answer, even a folded-in one",
-            arrivals.contains("saveFeed(feed, items)")
+            arrivals.contains("saveFeed(feed, slotForSeed)")
         )
         assertTrue(
             "a cold pass seeds each empty feed slot from the last process",

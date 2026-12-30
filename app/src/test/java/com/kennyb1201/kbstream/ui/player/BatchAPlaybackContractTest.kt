@@ -326,14 +326,14 @@ class BatchAPlaybackContractTest {
         val engine = source(ENGINE)
         val launch = engine.substringAfter("suspend fun prefersMpvForLaunch(")
             .substringBefore("private suspend fun prefersMpvForFilmCadence(")
-        val animeArm = launch.indexOf("if (animeEnabled)")
-        val filmArm = launch.indexOf("prefersMpvForFilmCadence(")
+        val toggleGate = launch.indexOf("if (!animeEnabled && !filmCadenceEnabled)")
+        val routeArm = launch.indexOf("routeWithLaunchBudget(")
         val memoryRead = launch.indexOf("HostFailureMemory.workedEngineForUrl(")
-        assertTrue("anime arm must exist", animeArm >= 0)
-        assertTrue("film arm must exist", filmArm >= 0)
+        assertTrue("explicit toggle gate must exist", toggleGate >= 0)
+        assertTrue("shared routing arm must exist", routeArm >= 0)
         assertTrue("memory read must exist", memoryRead >= 0)
-        assertTrue("memory is read after the anime arm", memoryRead > animeArm)
-        assertTrue("memory is read after the film arm", memoryRead > filmArm)
+        assertTrue("memory is read after the explicit toggle gate", memoryRead > toggleGate)
+        assertTrue("memory is read after the routing arm", memoryRead > routeArm)
         assertTrue(
             "manual carry is consulted before stored prefs",
             launch.contains("if (carriedEngine == ENGINE_EXO) return false") &&
@@ -343,7 +343,7 @@ class BatchAPlaybackContractTest {
 
     @Test
     fun `worked memory is not written for live download or trailer sessions`() {
-        val native = flat(source(NATIVE))
+        val native = flat(NATIVE)
         assertTrue(
             native.contains(
                 "if (!isLiveChannel && !isTrailerSession && downloadId == null) { HostFailureMemory.noteSuccess("
@@ -354,7 +354,7 @@ class BatchAPlaybackContractTest {
                 "if (!isLiveChannel && !isTrailerSession && downloadId == null) { HostFailureMemory.noteFailure("
             )
         )
-        val mpv = flat(source(MPV))
+        val mpv = flat(MPV)
         assertTrue(
             mpv.contains(
                 "if (!isLiveContent && !isTrailerSession && downloadId == null) { " +
@@ -373,7 +373,7 @@ class BatchAPlaybackContractTest {
 
     @Test
     fun `every automatic handoff consumes the one-shot cross-engine guard`() {
-        val native = flat(source(NATIVE))
+        val native = flat(NATIVE)
         val handoff = native.substringAfter("private fun handOffToMpv(")
             .substringBefore("private fun switchPlayerManually()")
         assertTrue(
@@ -437,7 +437,7 @@ class BatchAPlaybackContractTest {
 
     @Test
     fun `exo aspect apply and unpin use the shared rules and pixel aspect`() {
-        val native = flat(source(NATIVE))
+        val native = flat(NATIVE)
         val applyAspect = native.substringAfter("private fun applyAspectMode(index: Int)")
             .substringBefore("private fun applyResizeMode(")
         assertTrue(applyAspect.contains("val aspectIndex = AspectRatioRules.clamp(index)"))
@@ -461,9 +461,9 @@ class BatchAPlaybackContractTest {
 
     @Test
     fun `P5 shader receives the aspect index and pixel aspect`() {
-        val shader = flat(source(P5_SHADER))
-        val view = flat(source(P5_VIEW))
-        val native = flat(source(NATIVE))
+        val shader = flat(P5_SHADER)
+        val view = flat(P5_VIEW)
+        val native = flat(NATIVE)
         assertTrue(shader.contains("fun setAspectMode(index: Int)"))
         assertTrue(shader.contains("fun setPixelAspect(ratio: Float)"))
         assertTrue(shader.contains("applyQuadScale(width, height, aspectIndex)"))
@@ -489,7 +489,7 @@ class BatchAPlaybackContractTest {
     @Test
     fun `mpv clamps its aspect read and uses the shared per-mode settings`() {
         val mpv = source(MPV)
-        val mpvView = flat(source(MPV_VIEW))
+        val mpvView = flat(MPV_VIEW)
         assertTrue(mpvView.contains("val settings = AspectRatioRules.mpvSettings(index)"))
         assertTrue(mpvView.contains("MpvBackend.setPropertyString(\"video-aspect-override\", settings.videoAspectOverride)"))
         assertTrue(mpvView.contains("MpvBackend.setPropertyBoolean(\"keepaspect\", settings.keepAspect)"))
@@ -505,7 +505,7 @@ class BatchAPlaybackContractTest {
 
     @Test
     fun `download refuses every engine switch door including automatic fallback`() {
-        val native = flat(source(NATIVE))
+        val native = flat(NATIVE)
         assertTrue(
             "SWITCH is hidden for downloads",
             native.contains(

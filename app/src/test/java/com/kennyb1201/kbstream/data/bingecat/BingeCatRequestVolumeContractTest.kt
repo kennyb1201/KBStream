@@ -596,7 +596,9 @@ class BingeCatRequestVolumeContractTest {
             "the Continue Watching leg is still the one that files the snapshot for " +
                 "the revalidation",
             normalized(homeViewModelSource)
-                .contains("suppressionBingeCatHistory = BingeCatHistoryRead.Read(snapshot)")
+                .contains("val history = BingeCatHistoryRead.Read(snapshot)") &&
+                normalized(homeViewModelSource)
+                    .contains("suppressionBingeCatHistory = history")
         )
     }
 

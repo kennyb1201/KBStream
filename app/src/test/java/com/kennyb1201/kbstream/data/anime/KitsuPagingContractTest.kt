@@ -165,7 +165,7 @@ class KitsuPagingContractTest {
         )
         assertTrue(
             "the fast pages still paint: the arrival is not gated on the completion",
-            home.indexOf("arrivals.arrive(TrackerFeed.KITSU, result.items, passProfileId)") <
+            home.indexOf("arrivals.arrive(TrackerFeed.KITSU, result.items)") <
                 home.indexOf("claimKitsuCompletion(")
         )
     }

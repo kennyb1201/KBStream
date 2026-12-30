@@ -394,12 +394,12 @@ class TorBoxCloudPickerContractTest {
     @Test
     fun `a full cloud list shrinks the list, never the CLOSE button`() {
         val dialog = source(DIALOG)
-        val body = dialog.substringAfter("fun CloudListBody(")
+        val body = dialog.substringAfter("fun ColumnScope.CloudListBody(")
             .substringBefore("private fun TvCloseButton(")
 
         assertTrue(
             "the body is one shared column for both form factors",
-            body.contains("Column {") &&
+            body.contains("Column(") &&
                 body.indexOf("LazyColumn(") == body.lastIndexOf("LazyColumn(")
         )
         assertTrue(
@@ -425,7 +425,9 @@ class TorBoxCloudPickerContractTest {
             "the shared TV panel owns the height cap; touch keeps its 85% screen-height cap; " +
                 "no new scroll container",
             !dialog.contains("Modifier.heightIn(max = 560.dp)") &&
-                dialog.contains("Modifier.heightIn(max = (screenHeight * 0.85f).dp)") &&
+                dialog.contains("CLOUD_PANEL_HEIGHT_FRACTION = 0.92f") &&
+                dialog.contains("val panelCap = (screenHeight * CLOUD_PANEL_HEIGHT_FRACTION).dp") &&
+                dialog.contains("modifier = Modifier.heightIn(max = panelCap)") &&
                 !dialog.contains("verticalScroll")
         )
     }

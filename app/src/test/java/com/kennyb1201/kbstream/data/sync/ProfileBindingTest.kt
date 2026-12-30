@@ -51,6 +51,7 @@ class ProfileBindingTest {
             ProfileBinding.runWithProfile("profile-1") {
                 ProfileBinding.boundProfileId()
             }
+            ProfileBinding.boundProfileId()
         }
         assertEquals("departed", seen)
         assertFalse(ProfileBinding.isBound())

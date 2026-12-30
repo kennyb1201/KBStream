@@ -113,6 +113,12 @@ internal object PlaybackRecoveryRules {
         if (message.contains("MediaCodecVideoRenderer", ignoreCase = true) ||
             message.contains("video/", ignoreCase = true)
         ) return DecoderTrackKind.VIDEO
+        // Batch E1: a generic failure with an active audio track is classified
+        // AUDIO, not VIDEO, so it can never enter the DV-strip branch. Unknown
+        // without that hint still fails closed.
+        if (audioMimeHint?.trim()?.lowercase().orEmpty().startsWith("audio/")) {
+            return DecoderTrackKind.AUDIO
+        }
         return DecoderTrackKind.UNKNOWN
     }
 

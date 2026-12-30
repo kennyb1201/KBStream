@@ -66,7 +66,7 @@ class MdbListNextUpLegContractTest {
         assertTrue("the paused loader's own guard", gate >= 0)
         assertTrue(
             "a keyless device must not even ask, and must not read the snapshot",
-            read > gate && leg.contains("return MdbListNextUpResult.NotConfigured")
+            read > gate && leg.contains("return@withProfile MdbListNextUpResult.NotConfigured")
         )
     }
 

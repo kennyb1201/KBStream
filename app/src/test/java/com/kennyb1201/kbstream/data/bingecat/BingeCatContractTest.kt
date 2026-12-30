@@ -172,7 +172,7 @@ class BingeCatContractTest {
     fun `an approved code is saved before anything else, and a save failure is its own outcome`() {
         assertTrue(
             "a spent code cannot be re-polled, so the token is written first",
-            repository.contains("return try {\n            store.save(token)")
+            repository.contains("try {\n            store.save(token)")
         )
         assertTrue(
             "and failing to keep it is reported as that, not retried",

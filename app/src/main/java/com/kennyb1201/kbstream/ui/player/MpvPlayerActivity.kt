@@ -6956,7 +6956,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         refreshSettings()
     }
 
-    internal fun chooseVolumeBoost(db: Int) {
+    internal fun chooseAudioVolumeBoost(db: Int) {
         if (rejectIfAudioTuningBypassed()) return
         audioVolumeBoostDb = db
         persistTitlePreferences()

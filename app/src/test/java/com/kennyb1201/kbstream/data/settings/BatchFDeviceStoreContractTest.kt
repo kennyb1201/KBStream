@@ -10,6 +10,7 @@ import com.kennyb1201.kbstream.data.player.PlaybackDecisionDiagnostics
 import com.kennyb1201.kbstream.data.player.PlayerEngine
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 import com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder
+import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.domain.streamengine.AutoPlayQuality
 import com.kennyb1201.kbstream.domain.streamengine.RenditionCapRules
 import com.kennyb1201.kbstream.ui.player.PlaybackSpeedRules
@@ -34,7 +35,7 @@ class BatchFDeviceStoreContractTest {
         get() = ApplicationProvider.getApplicationContext()
 
     private val profileStore
-        get() = Prefs.file(context, "kbstream_player_prefs")
+        get() = Prefs.file(context, ProfileStorage.prefsName(context, "kbstream_player_prefs"))
 
     private val deviceStore
         get() = Prefs.file(context, "kbstream_device_prefs")
@@ -181,7 +182,7 @@ class BatchFDeviceStoreContractTest {
         val mpvPanel = source("ui/player/MpvSettingsSection.kt")
         assertTrue(native.contains("internal val SPEED_OPTIONS = PlaybackSpeedRules.OPTIONS"))
         assertTrue(nativePanel.contains("PlaybackSpeedRules.OPTIONS.map"))
-        assertTrue(mpvPanel.contains("PlaybackSpeedRules.OPTIONS.map"))
+        assertTrue(mpvPanel.contains("SPEED_OPTIONS.map"))
         assertTrue(native.contains("PlaybackSpeedRules.optionLabel(this, speed, isLiveChannel)"))
         assertTrue(mpv.contains("PlaybackSpeedRules.optionLabel(this, speed, isLiveContent)"))
         assertTrue(nativePanel.contains("PlaybackSpeedRules.liveNote(context)"))

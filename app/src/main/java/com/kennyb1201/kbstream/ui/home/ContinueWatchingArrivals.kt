@@ -322,13 +322,8 @@ internal class ContinueWatchingArrivals(
             // The walk's own cards are NOT provisional (F1): they are the fresh
             // answer the gate was waiting for, so the mark is cleared here even
             // if a carried card somehow reaches this call already wearing it.
-            val fresh =
-                items.map { card ->
-                    withCarriedFields(
-                        card.copy(advanceProvisional = false),
-                        localAdvance
-                    )
-                }
+            val fresh = items.map { card -> card.copy(advanceProvisional = false) }
+                .map { card -> withCarriedFields(card, localAdvance) }
             if (settled) {
                 localAdvance = fresh
             } else {

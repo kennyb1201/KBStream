@@ -249,7 +249,10 @@ class BatchEPlaybackTruthContractTest {
         assertTrue(engine.contains("if (!isMpvAvailable(context)) return false"))
         assertTrue(engine.contains("isMpvAvailable(context) && AppPreferences.getMpvForAnime(context)"))
         assertTrue(engine.contains("isMpvAvailable(context) && AppPreferences.getMpvFor24Fps1080(context)"))
-        assertTrue(engine.contains("isMpvAvailable(context) && selected(context)"))
+        assertTrue(
+            "fallback routing also checks mpv availability before the selected engine",
+            engine.contains("isMpvAvailable(context) &&\n            selected(context) != AppPreferences.PLAYER_ENGINE_EXO_ONLY")
+        )
 
         assertTrue(
             "create catch records the unavailable stamp",
@@ -448,7 +451,7 @@ class BatchEPlaybackTruthContractTest {
         assertTrue(mobile.contains("R.string.settings_poster_size_small"))
         assertTrue(mobile.contains("R.string.settings_episode_layout_rail"))
         assertTrue(playerPanel.contains("inheritedLanguageSummary(context)"))
-        assertTrue(mpvPanel.contains("R.string.search_1_value"))
+        assertTrue(mpvPanel.contains("R.string.player_listed_once"))
         assertTrue(bridge.contains("R.string.player_language_memory_audio"))
         assertTrue(mobile.contains("PlayerAudioTuning.audioOutputOptions(context)"))
         assertTrue(tv.contains("PlayerAudioTuning.audioOutputOptions(context)"))

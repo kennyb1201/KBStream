@@ -1322,11 +1322,11 @@
     <string name="settings_connected_as">Connecté en tant que %1$s</string>
     <string name="settings_key_saved_ratings_appear">Clé enregistrée : les notes apparaissent sur le prochain titre que vous ouvrez.</string>
     <plurals name="settings_torbox_review_filed">
-        <item quantity="one">Examiner 1 titre cloud sans propriétaire</item>
+        <item quantity="one">Examiner %1$d titre cloud sans propriétaire</item>
         <item quantity="other">Examiner %1$d titres cloud sans propriétaire</item>
     </plurals>
     <plurals name="settings_torbox_review_removed">
-        <item quantity="one">1 titre supprimé</item>
+        <item quantity="one">%1$d titre supprimé</item>
         <item quantity="other">%1$d titres supprimés</item>
     </plurals>
     <string name="settings_device_android_mpv_engine">Cet appareil fonctionne sous Android %1$s. Le moteur MPV nécessite Android 8 ou une version ultérieure, donc ExoPlayer est ce qui joue ici.</string>
@@ -1356,7 +1356,7 @@
         <item quantity="other">La synchronisation de la bibliothèque TorBox a ajouté %1$d titres à la liste de ce profil. Les supprimer également ? Les titres que vous avez ajoutés restent exactement là où ils se trouvent.</item>
     </plurals>
     <plurals name="settings_torbox_remove_count">
-        <item quantity="one">RETIREZ-LE</item>
+        <item quantity="one">SUPPRIMER %1$d</item>
         <item quantity="other">SUPPRIMER %1$d</item>
     </plurals>
     <string name="settings_low_contrast_warning">Faible contraste (%1$s:1). Le texte et le focus utilisent la teinte lisible la plus proche %2$s ; la couleur que vous avez choisie remplit et brille toujours.</string>
@@ -1541,7 +1541,7 @@
     <!-- Batch O2: SettingsScreenMobile.kt -->
     <string name="settings_ignored_in_none_mode_files_play_exactly">Ignoré en mode Aucun : les fichiers sont lus exactement comme prévu, de sorte que le profil 5 atteint l\'écran intact</string>
     <plurals name="settings_torbox_review_filed_upper">
-        <item quantity="one">REVUE 1 TITRE CLOUD SANS PROPRIÉTÉ</item>
+        <item quantity="one">REVUE %1$d TITRE CLOUD SANS PROPRIÉTÉ</item>
         <item quantity="other">EXAMINER %1$d TITRES CLOUD SANS PROPRIÉTÉ</item>
     </plurals>
     <string name="settings_autoplay_addons_summary">%1$s - la lecture automatique ne demande que celles-ci ; la liste des sources affiche toujours tous les modules complémentaires.</string>

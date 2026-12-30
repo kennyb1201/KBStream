@@ -1162,7 +1162,7 @@ object StreamRanker {
 
     /** "also in 2160p" is a comparison, not this row's own quality (Batch E1). */
     private val NON_PRIMARY_RESOLUTION_BEFORE = Regex(
-        """\b(?:also|available|others?|other\s+(?:qualities|resolutions?)|including|up\s*to|besides)\b[^.;\n]{0,24}$""",
+        """\b(?:also|others?|other\s+(?:qualities|resolutions?)|including|up\s*to|besides)\b[^.;\n]{0,24}$""",
         RegexOption.IGNORE_CASE
     )
 

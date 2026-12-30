@@ -267,7 +267,7 @@ class CwProfileIsolationContractTest {
     fun `snapshot capture reads live profile, rail and sidecar together and refuses mismatch`() {
         val capture = vm.substring(
             vm.indexOf("private fun captureCwSnapshot("),
-            vm.indexOf("private fun persistCwSnapshotCapture(")
+            vm.indexOf("private suspend fun persistCwSnapshotCapture(")
         )
         assertTrue(capture.contains("val active = activeCwProfileId() ?: return null"))
         assertTrue(capture.contains("val pid = profileId ?: active"))
@@ -279,7 +279,7 @@ class CwProfileIsolationContractTest {
         assertTrue(vm.contains("private data class CwSnapshotCapture("))
         assertTrue(vm.contains("private fun persistCurrentCwCardSnapshot(profileId: String? = null)"))
         val persist = vm.substring(
-            vm.indexOf("private fun persistCwSnapshotCapture("),
+            vm.indexOf("private suspend fun persistCwSnapshotCapture("),
             vm.indexOf("/** Write-through of the settled CW card list")
         )
         assertTrue(persist.contains("if (activeCwProfileId() != capture.profileId) return@withLock"))

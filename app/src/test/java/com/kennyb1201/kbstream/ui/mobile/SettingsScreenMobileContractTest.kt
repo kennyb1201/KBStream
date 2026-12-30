@@ -666,7 +666,8 @@ class SettingsScreenMobileContractTest {
 
         assertTrue(
             "the top tier must read 4K, not its pixel count",
-            options.contains("\"4K\" to AutoPlayQuality.CAP_2160")
+            options.contains("R.string.settings_quality_cap_4k) to AutoPlayQuality.CAP_2160") ||
+                options.contains("\"4K\" to AutoPlayQuality.CAP_2160")
         )
         assertFalse(
             "2160p must not be offered as the label on a phone",

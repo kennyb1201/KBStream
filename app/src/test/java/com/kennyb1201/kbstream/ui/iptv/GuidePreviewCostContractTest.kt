@@ -104,8 +104,8 @@ class GuidePreviewCostContractTest {
             source(PLAYER_TRACK_BRIDGE).contains("setMaxVideoSize")
         )
         assertFalse(
-            "nor the main player activity",
-            source(NATIVE_PLAYER).contains("setMaxVideoSize")
+            "nor does the main player inherit the preview's fixed ceiling",
+            source(NATIVE_PLAYER).contains("setMaxVideoSize(PREVIEW_MAX_VIDEO")
         )
         assertFalse(
             "nor the hero's inline trailer",

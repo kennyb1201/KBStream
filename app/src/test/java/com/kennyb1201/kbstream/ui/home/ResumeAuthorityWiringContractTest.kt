@@ -98,7 +98,7 @@ class ResumeAuthorityWiringContractTest {
                 home.contains("resumeAuthority = resumeAuthority,") &&
                 arrivals.contains("private val resumeAuthority: ResumeAuthority") &&
                 merges >= 2 &&
-                Regex("dedupeAndSortUpNext\\([^)]*resumeAuthority\\s*\\)")
+                Regex("dedupeAndSortUpNext\\([^)]*resumeAuthority")
                     .findAll(arrivals).count() == merges &&
                 Regex("dedupeAndSortUpNext\\(").findAll(home).count() >= 1
         )

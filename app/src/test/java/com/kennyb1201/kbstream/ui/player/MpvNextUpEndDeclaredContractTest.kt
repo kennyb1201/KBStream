@@ -120,7 +120,7 @@ class MpvNextUpEndDeclaredContractTest {
             "every place the file's end latch is cleared must clear the countdown's " +
                 "exemption too, or a source switch inherits endDeclared=true and the " +
                 "viewer's pause on the new file stops holding the countdown",
-            2,
+            3,
             count(source, reset)
         )
 
@@ -139,7 +139,7 @@ class MpvNextUpEndDeclaredContractTest {
             checked++
             index = source.indexOf(endedReset, index + 1)
         }
-        assertEquals("both resets must still be pinned", 2, checked)
+        assertEquals("all three resets must still be pinned", 3, checked)
     }
 
     private fun count(haystack: String, needle: String): Int {

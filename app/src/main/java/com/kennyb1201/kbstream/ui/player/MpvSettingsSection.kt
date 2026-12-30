@@ -373,7 +373,7 @@ internal class MpvSettingsSection(
                 PlayerAudioTuning.volumeOptions(activity),
             volumePills
         ) { db ->
-            activity.chooseVolumeBoost(db)
+            activity.chooseAudioVolumeBoost(db)
             refresh()
         }
         column.addView(

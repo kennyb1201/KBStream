@@ -315,8 +315,8 @@ class PlaybackResumeContractTest {
         // is a Coil `ImageView.load(url)` in the same activity, and a bare
         // `view.load(` count mistook that image for a second stream open.
         assertEquals(
-            "MPV stopped opening the file through the shared call",
-            1,
+            "MPV opens only through the shared call: initial load and audio-restate reload",
+            2,
             Regex("view\\.load\\(\\s*\\n?\\s*MpvPlayerView\\.LoadRequest\\(").findAll(mpv).count()
         )
     }

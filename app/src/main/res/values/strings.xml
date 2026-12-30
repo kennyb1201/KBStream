@@ -1421,7 +1421,7 @@
     <string name="settings_draw_each_posters_title_under_it">Draw each poster\'s title under it, except on Home rails which do not draw captions.</string>
     <string name="settings_draw_each_posters_year_under_it">Draw each poster\'s year under it.</string>
     <string name="settings_draw_homes_cards_as_backdrop_clearlogo">Draw Home\'s cards as backdrop + clearlogo.</string>
-    <string name="settings_drop_hdr10_dynamic_metadata_for_players_that">ExoPlayer only: drop HDR10+ dynamic metadata for players that mishandle it. MPV renders HDR10+ through libplacebo and does not use this switch.</string>
+    <string name="settings_drop_hdr10_dynamic_metadata_for_players_that">ExoPlayer only: drops HDR10+ metadata for players that mishandle it; MPV ignores this via libplacebo.</string>
     <string name="settings_dynamic_color">Dynamic color</string>
     <string name="settings_each_group_opens_its_own_page">Each group opens its own page.</string>
     <string name="settings_enables_subtitle_search_in_the_player">Enables subtitle search in the player.</string>

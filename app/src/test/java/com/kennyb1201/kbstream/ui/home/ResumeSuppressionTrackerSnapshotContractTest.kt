@@ -228,7 +228,8 @@ class ResumeSuppressionTrackerSnapshotContractTest {
         )
         assertTrue(
             "and the leg's own successful read is what the pass reuses",
-            vm.contains("suppressionBingeCatHistory = BingeCatHistoryRead.Read(snapshot)")
+            vm.contains("val history = BingeCatHistoryRead.Read(snapshot)") &&
+                vm.contains("suppressionBingeCatHistory = history")
         )
     }
 

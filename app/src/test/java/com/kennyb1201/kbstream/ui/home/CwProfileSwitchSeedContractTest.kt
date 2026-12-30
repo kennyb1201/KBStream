@@ -151,9 +151,13 @@ class CwProfileSwitchSeedContractTest {
                 "private suspend fun seedUpNextFromHistory(",
                 "// ── The CW load's trace"
             )
+        assertTrue(
+            "the instant seed stamps ownership with the active profile it seeded for",
+            instantSeed.contains("upNextTrackerProfileId = activeCwProfileId()")
+        )
         assertFalse(
-            "the instant seed writes local cards directly and must not bless the rail",
-            instantSeed.contains("upNextTrackerProfileId")
+            "and never with a pass profile it did not build for",
+            instantSeed.contains("upNextTrackerProfileId = passProfileId")
         )
         val completionDrop =
             body(

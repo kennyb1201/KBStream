@@ -109,7 +109,12 @@ class ModernizeContractTest {
         val all = sources()
         val plates = all.filter { it.second.contains("background(KBSurface, KBShapePanel)") }
         assertTrue("hand-rolled dialog plates remain: ${plates.map { it.first }}", plates.isEmpty())
-        val stock = all.filter { it.second.contains("AlertDialog.Builder") }
+        // The player parent-PIN gate is a native View dialog with EditTexts in
+        // the two View-based player activities, so it uses the platform dialog.
+        val viewNativePinGate = "com/kennyb1201/kbstream/ui/player/PlayerKidsGate.kt"
+        val stock = all.filter {
+            it.first != viewNativePinGate && it.second.contains("AlertDialog.Builder")
+        }
         assertTrue("stock AlertDialog.Builder remains: ${stock.map { it.first }}", stock.isEmpty())
         // S2: the Compose AlertDialog slipped the Builder-only ban; launch and
         // sync dialogs must use the Dialog + shared plate instead.
