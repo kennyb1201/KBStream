@@ -476,7 +476,8 @@ class DetailAuditContractTest {
                 assertTrue(
                     "and report the outcome",
                     src.contains("Couldn't save your rating") ||
-                        src.contains("R.string.settings_couldnt_save_your_rating")
+                        src.contains("R.string.settings_couldnt_save_your_rating") ||
+                        src.contains("R.string.detail_rating_save_failed")
                 )
             }
     }

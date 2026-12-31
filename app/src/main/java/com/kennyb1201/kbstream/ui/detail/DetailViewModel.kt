@@ -3826,9 +3826,7 @@ for ((metaAddon, response, error) in probeResults) {
                     }
                     // F7-F21: the extended record gap-fills the Detail (series
                     // and movies), lazy and cached; never blocks first paint.
-                    if (detail != null && fetchedDetail != null) {
-                        loadTvdbExtras(fetchedDetail, normalizedType)
-                    }
+                    if (detail != null) loadTvdbExtras(detail, normalizedType)
                     // The alternate-order row, once the page is up: its whole
                     // worth is "this show has more than one numbering", and a
                     // show with one must not pay for the question.
@@ -5633,16 +5631,14 @@ for ((metaAddon, response, error) in probeResults) {
                 omdbRepository.episodeRatingsFor(imdb, season)
             }
             val ratings = omdbOutcome.getOrDefault(emptyMap())
-            if (ratings.isEmpty() || imdbId != requestedFor) {
-                if (imdbId == requestedFor && !_kidsBlocked.value &&
-                    (omdbOutcome.isFailure || seriesGraphFailed)
-                ) {
+            if (ratings.isEmpty() && imdbId == requestedFor && !_kidsBlocked.value) {
+                if (omdbOutcome.isFailure || seriesGraphFailed) {
                     markRatingsSeasonFailed(season)
-                } else if (imdbId == requestedFor && !_kidsBlocked.value) {
+                } else {
                     markRatingsSeasonLoaded(season)
                 }
-                return@launch
             }
+            if (ratings.isEmpty() || imdbId != requestedFor) return@launch
             if (_kidsBlocked.value) return@launch
             // E3: align OMDb's sequential numbers to the TMDB episode identity
             // the Episodes tab paints. Unmappable scores are dropped and counted.
