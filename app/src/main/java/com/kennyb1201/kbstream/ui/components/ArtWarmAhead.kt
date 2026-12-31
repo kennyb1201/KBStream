@@ -76,11 +76,41 @@ internal object ArtWarm {
     // which is what the pressure epoch already tells us (see MemoryPressure).
     private var doneEpoch: Long = -1L
 
+    // Batch 1: gate/sample traces + a small cache lane index. These answer
+    // whether warm work is actually waiting on the decode semaphore, being
+    // skipped as already in flight, or served by the remembered index - the
+    // numbers a before/after walk needs for the image lane.
+    private val traceLock = Any()
+    private var traceCacheHits = 0
+    private var traceGateSkips = 0
+    private var traceLaneWaitsMs = LongArray(64)
+    private var traceLaneWaitCount = 0
+
     /** Test seam: forget everything, as a fresh process would. */
     internal fun reset() {
         synchronized(done) { done.clear() }
         inFlight.clear()
         doneEpoch = -1L
+        synchronized(traceLock) {
+            traceCacheHits = 0
+            traceGateSkips = 0
+            traceLaneWaitCount = 0
+            traceLaneWaitsMs.fill(0L)
+        }
+    }
+
+    /** Diagnostics line: gate samples, samples of semaphore wait, index size. */
+    internal fun line(): String? = synchronized(traceLock) {
+        if (traceCacheHits == 0 && traceGateSkips == 0 && traceLaneWaitCount == 0) {
+            return null
+        }
+        val waits = traceLaneWaitsMs.copyOf(traceLaneWaitCount).also { it.sort() }
+        val p50 = if (waits.isEmpty()) 0L else waits[(waits.size - 1) / 2]
+        val max = waits.lastOrNull() ?: 0L
+        val indexed = synchronized(done) { done.size }
+        "artWarm: cacheHits=$traceCacheHits gateSkips=$traceGateSkips " +
+            "laneWaits=$traceLaneWaitCount laneWaitP50=${p50}ms " +
+            "laneWaitMax=${max}ms indexed=$indexed inFlight=${inFlight.size}"
     }
 
     internal fun rememberedForTest(): Int = synchronized(done) { done.size }
@@ -132,10 +162,25 @@ internal object ArtWarm {
         allowRgb565: Boolean
     ) {
         val key = "$url|$widthPx|$heightPx"
-        if (synchronized(done) { done.containsKey(key) }) return
-        if (!inFlight.add(key)) return
+        if (synchronized(done) { done.containsKey(key) }) {
+            synchronized(traceLock) { traceCacheHits += 1 }
+            return
+        }
+        if (!inFlight.add(key)) {
+            synchronized(traceLock) { traceGateSkips += 1 }
+            return
+        }
         try {
+            val gateStarted = System.nanoTime()
             semaphore.withPermit {
+                val waitedMs = ((System.nanoTime() - gateStarted) / 1_000_000L)
+                    .coerceAtLeast(0L)
+                synchronized(traceLock) {
+                    if (traceLaneWaitCount < traceLaneWaitsMs.size) {
+                        traceLaneWaitsMs[traceLaneWaitCount] = waitedMs
+                        traceLaneWaitCount += 1
+                    }
+                }
                 val result = SingletonImageLoader.get(context).execute(
                     ImageRequest.Builder(context)
                         .data(url)

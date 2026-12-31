@@ -249,7 +249,9 @@ class GuideGridEmptyRowsContractTest {
         val grid = mobileGrid()
         assertTrue(
             "the request is keyed on the row that reached the top",
-            grid.contains("LaunchedEffect(rows, window, listState.firstVisibleItemIndex)")
+            grid.contains("LaunchedEffect(rows, window)") &&
+                grid.contains("snapshotFlow {") &&
+                grid.contains("listState.firstVisibleItemIndex to")
         )
         assertTrue(
             "it asks for the visible page plus the same lookahead the TV grid keeps",
@@ -286,7 +288,8 @@ class GuideGridEmptyRowsContractTest {
         val tv = tvGrid()
         assertTrue(
             "TV still pages its own list on the first visible row",
-            tv.contains("LaunchedEffect(rows, window, rowListState.firstVisibleItemIndex)") &&
+            tv.contains("LaunchedEffect(rows, window)") &&
+                tv.contains("rowListState.firstVisibleItemIndex to") &&
                 tv.contains("GuideGrid.LOOKAHEAD_ROWS).coerceAtMost(rows.size)")
         )
         // F2c/S5: TV deliberately reads an empty entry the same way it reads an

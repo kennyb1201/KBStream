@@ -314,6 +314,9 @@ private const val POSTER_REFRESH_MAX_ROUNDS = 4
 private const val EPISODE_STILL_WIDTH_DP = 250f
 private const val EPISODE_STILL_HEIGHT_DP = 170f
 
+/** Batch 3: stills warmed on each side of the aimed episode. */
+private const val EPISODE_STILL_WARM_RADIUS = 6
+
 @HiltViewModel
 class DetailViewModel @Inject constructor(
     private val app: Application,
@@ -360,19 +363,36 @@ class DetailViewModel @Inject constructor(
     private val episodeStillWarmInFlight =
         java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
     private val episodeStillWarmSemaphore = Semaphore(permits = 3)
+    private var lastEpisodeWarmKey: List<String>? = null
+    private var lastEpisodeWarmCenter: Int = Int.MIN_VALUE
 
     fun warmEpisodeStills(
         urls: List<String>,
         widthDp: Float = EPISODE_STILL_WIDTH_DP,
-        heightDp: Float = EPISODE_STILL_HEIGHT_DP
+        heightDp: Float = EPISODE_STILL_HEIGHT_DP,
+        centerIndex: Int = -1
     ) {
         if (urls.isEmpty()) return
+        // Batch 3: warm only the stills within +/-6 of the aimed episode, not
+        // the whole season. A 24-episode season was paying 24 decodes on entry.
+        val scoped = if (centerIndex in urls.indices) {
+            val from = (centerIndex - EPISODE_STILL_WARM_RADIUS).coerceAtLeast(0)
+            val to = (centerIndex + EPISODE_STILL_WARM_RADIUS)
+                .coerceAtMost(urls.lastIndex)
+            urls.subList(from, to + 1)
+        } else {
+            urls
+        }
+        // Coalesce re-fired emissions of the same season/target.
+        if (scoped == lastEpisodeWarmKey && centerIndex == lastEpisodeWarmCenter) return
+        lastEpisodeWarmKey = scoped
+        lastEpisodeWarmCenter = centerIndex
         val density = app.resources.displayMetrics.density
         val widthPx = (widthDp * density).roundToInt()
         val heightPx = (heightDp * density).roundToInt()
         if (widthPx <= 0 || heightPx <= 0) return
 
-        val fresh = urls
+        val fresh = scoped
             .asSequence()
             .filter { it.isNotBlank() }
             .distinct()
@@ -384,6 +404,10 @@ class DetailViewModel @Inject constructor(
             fresh.map { url ->
                 async {
                     try {
+                        // Batch 3: walk gate. Stills stand aside while the
+                        // viewer is moving the row instead of decoding under
+                        // the focus frames.
+                        com.kennyb1201.kbstream.ui.components.walkQuiet.awaitQuiet()
                         episodeStillWarmSemaphore.withPermit {
                             runCatchingCancellable {
                                 coil3.SingletonImageLoader.get(app).execute(

@@ -57,8 +57,11 @@ internal object RecompositionTrace {
      * per-tile wiring fixes stay capped at code shape.
      */
     const val SURFACE_GUIDE = "guide"
+    const val SURFACE_GUIDE_ROOT = "guide-root"
     const val SURFACE_LIBRARY = "library"
     const val SURFACE_CATALOG = "catalog"
+    const val SURFACE_CW = "cw"
+    const val SURFACE_UPCOMING = "upcoming"
 
     /**
      * The bucket width. One frame at 60 Hz; see the class note for why the report

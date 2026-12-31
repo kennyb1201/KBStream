@@ -116,8 +116,8 @@ class GuidePreviewPlayerGateTest {
                 .contains("playerActive: Boolean,"),
         )
         assertEquals(
-            "band, preview, and the rule's own input - one per hop, no side channel",
-            3,
+            "root host, band, preview, and the rule's own input - one per hop, no side channel",
+            4,
             Regex(Regex.escape("playerActive = playerActive,")).findAll(grid).count(),
         )
     }

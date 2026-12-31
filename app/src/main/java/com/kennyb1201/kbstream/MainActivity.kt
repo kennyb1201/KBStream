@@ -1399,11 +1399,24 @@ class MainActivity : ComponentActivity() {
         // one number compares Home with the screens that feel fine. The frame
         // behind the press is posted now and read by the next Choreographer
         // callback, which is the first frame that press could have produced.
-        if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-            com.kennyb1201.kbstream.data.reporting.InputLatency.press(System.nanoTime())
+        if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+            com.kennyb1201.kbstream.data.reporting.InputLatency.keyDown(System.nanoTime())
+            if (event.repeatCount == 0) {
+                com.kennyb1201.kbstream.data.reporting.InputLatency.press(System.nanoTime())
+            } else {
+                com.kennyb1201.kbstream.data.reporting.InputLatency.repeat(System.nanoTime())
+            }
             android.view.Choreographer.getInstance().postFrameCallback(inputLatencyFrame)
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+            com.kennyb1201.kbstream.data.reporting.InputLatency.touch(System.nanoTime())
+            android.view.Choreographer.getInstance().postFrameCallback(inputLatencyFrame)
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     /** One reusable callback: a press posts it, the next frame consumes it. */
@@ -1443,6 +1456,15 @@ class MainActivity : ComponentActivity() {
         // on TV this returns without touching the activity. See FormFactor.
         FormFactor.applyOrientation(this)
         super.onCreate(savedInstanceState)
+        // Keydown -> focus-gain sampling for the input-lag audit. One global
+        // listener covers every Compose/View focus move in the activity.
+        runCatching {
+            window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, newFocus ->
+                if (newFocus != null) {
+                    com.kennyb1201.kbstream.data.reporting.InputLatency.focusGain(System.nanoTime())
+                }
+            }
+        }
         // Application.onCreate → this activity's create: the part of the
         // launch the user actually waits on before the first frame. A
         // cumulative figure rather than a phase delta, so it is recorded here

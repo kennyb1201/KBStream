@@ -116,14 +116,14 @@ class GuidePreviewCostContractTest {
     // ── F3: the preview keeps playing while the grid moves ────────────────
 
     @Test
-    fun `nothing pauses or freezes the preview while the grid scrolls`() {
+    fun `the preview pauses only while the viewer walks the grid`() {
         val body = preview
 
-        assertFalse(
-            "the preview is live: no pause on scroll, no playWhenReady = false",
-            body.contains("isScrollInProgress") ||
-                body.contains(".pause()") ||
-                body.contains("playWhenReady = false")
+        assertTrue(
+            "Batch 2: a walk/scroll state pauses the preview decode",
+            body.contains("walkState: State<Boolean>") &&
+                body.contains("val gridWalking by walkState") &&
+                body.contains("&& !gridWalking")
         )
         assertTrue(
             "it still starts playing on its own, muted by default until the viewer unmutes",
@@ -137,10 +137,7 @@ class GuidePreviewCostContractTest {
             "private fun GridPreview("
         )
         assertTrue("the band still mounts the preview", band.contains("GridPreview("))
-        assertFalse(
-            "and the band does not gate it on a scroll state",
-            band.contains("scroll") || band.contains("Scrolling")
-        )
+        assertTrue("and hands it the shared walk state", band.contains("walkState = walkState"))
         assertTrue(
             "the preview still follows the LAST-WATCHED channel, not focus",
             between(source(GUIDE), "private fun GridTopBand(", "private fun GridPreview(")

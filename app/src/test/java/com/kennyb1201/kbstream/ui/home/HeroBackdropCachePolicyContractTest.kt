@@ -59,8 +59,10 @@ class HeroBackdropCachePolicyContractTest {
             .substringBefore("internal fun HeroClearLogo(")
 
         assertTrue(
-            "the hero still asks for its own 1280x720 decode",
-            backdrop.contains(".size(Size(1280, 720))")
+            "Batch 4: the hero decodes to its measured box x density",
+            backdrop.contains("BoxWithConstraints") &&
+                backdrop.contains("HeroDrawSize.update(drawWidthPx, drawHeightPx)") &&
+                backdrop.contains(".size(drawWidthPx, drawHeightPx)")
         )
         assertFalse(
             "the draw WRITES its bitmap again (0.9.399, coverage). `hits=0 " +
@@ -84,14 +86,12 @@ class HeroBackdropCachePolicyContractTest {
         val holder = screen.substringAfter("private class HeroHeldBitmap")
             .substringBefore("/**\n * The hero's backdrop art")
         assertTrue(
-            "one entry, not eight: the entry the replaced hero wrote is removed as " +
-                "soon as the new one has landed",
-            holder.contains("memoryCache") && holder.contains(".remove(previous)")
-        )
-        assertTrue(
-            "and the same url drawn again is not a new hero: removing it would " +
-                "throw away the bitmap that is on screen",
-            holder.contains("if (url == heldUrl)")
+            "Batch 4: hold the last two bitmaps LRU, dropping only the evicted one",
+            holder.contains("LinkedHashMap") &&
+                holder.contains("size > HERO_HELD_BITMAP_LIMIT") &&
+                holder.contains("HERO_HELD_BITMAP_LIMIT = 2") &&
+                holder.contains("cache?.remove(evicted.value)") &&
+                holder.contains("held[url] = key")
         )
     }
 
@@ -117,9 +117,8 @@ class HeroBackdropCachePolicyContractTest {
             .substringBefore("fun warmBillboardArt(")
 
         assertTrue(
-            "the warm must write at the hero's own size, or the entry it writes is " +
-                "one the hero can never read",
-            bitmap.contains(".size(HERO_LOOKAHEAD_BITMAP_WIDTH, HERO_LOOKAHEAD_BITMAP_HEIGHT)")
+            "Batch 4: the warm writes at the measured draw box, shared with the hero",
+            bitmap.contains(".size(HeroDrawSize.widthPx, HeroDrawSize.heightPx)")
         )
         assertTrue(
             "and at the URL the hero can read, not just the size: the hero asks " +

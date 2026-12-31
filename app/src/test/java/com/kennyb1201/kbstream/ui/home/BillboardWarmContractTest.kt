@@ -60,7 +60,7 @@ class BillboardWarmContractTest {
         val hero = block(vm, "private suspend fun warmHeroArtBitmap(")
         assertTrue(
             "and the hero warm still decodes at it",
-            hero.contains(".size(HERO_LOOKAHEAD_BITMAP_WIDTH, HERO_LOOKAHEAD_BITMAP_HEIGHT)")
+            hero.contains(".size(HeroDrawSize.widthPx, HeroDrawSize.heightPx)")
         )
         assertTrue(
             "the billboard's own constants are a SEPARATE pair - collapsing them " +

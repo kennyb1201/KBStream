@@ -2664,7 +2664,7 @@ class HomeViewModel @Inject constructor(
             val result = coil3.SingletonImageLoader.get(application).execute(
                 coil3.request.ImageRequest.Builder(application)
                     .data(url)
-                    .size(HERO_LOOKAHEAD_BITMAP_WIDTH, HERO_LOOKAHEAD_BITMAP_HEIGHT)
+                    .size(HeroDrawSize.widthPx, HeroDrawSize.heightPx)
                     // The draw's own config: a software warm writes an entry the
                     // hardware draw never reads (see [warmHeroArtBitmap]).
                     .allowBackdropHardware(application)
@@ -2787,19 +2787,25 @@ class HomeViewModel @Inject constructor(
                     warm = warmArt?.backdropUrl,
                     artworkCache = cachedArt?.backdropUrl,
                     detailBackdrop = null,
-                    cardBackground = item.background
+                    // Batch 4: memory-only known art. The card's background is
+                    // not a decoded-art memory hit; it stays a final fallback.
+                    cardBackground = null
                 )
                 val knownLogo = heroFirstLogo(warmArt?.logoUrl, cachedArt?.logoUrl)
-                knownBackdrop?.let { value ->
+                // Batch 4: one guarded publish state for the known art, instead
+                // of two separate publishes that could recompose the hero twice
+                // on one focus arrival. It is memory-only (peeked caches).
+                if (knownBackdrop != null || knownLogo != null) {
                     heroRequestGuard.publish(request, switchKey) {
-                        _heroBackdropUrl.value = value
+                        knownBackdrop?.let { value ->
+                            _heroBackdropUrl.value = value
+                        }
+                        knownLogo?.let { value ->
+                            _heroLogoUrl.value = value
+                        }
                     }
                 }
-                knownLogo?.let { value ->
-                    heroRequestGuard.publish(request, switchKey) {
-                        _heroLogoUrl.value = value
-                    }
-                }
+                knownLogo?.let { warmHeroLogo(it) }
                 if (knownBackdrop != null) HeroSwitchTrace.resolved(switchKey)
 
                 // The near-field warms are NOT here any more (spec 2026-11-17,
@@ -3011,7 +3017,10 @@ class HomeViewModel @Inject constructor(
                             HeroSwitchTrace.resolved(switchKey)
                             earlyArt?.logoUrl
                                 ?.takeIf { it.isNotBlank() }
-                                ?.let { _heroLogoUrl.value = it }
+                                ?.let {
+                                    _heroLogoUrl.value = it
+                                    warmHeroLogo(it)
+                                }
                         }
                         // The resolved answer is filed for the next visit, with
                         // the tmdb id it came from: that id is what lets a `tt`
@@ -3129,6 +3138,7 @@ class HomeViewModel @Inject constructor(
 // two here, so the bug survived through _heroLogoUrl; a null simply draws
 // no brand mark, which is the intended state when TMDB has no logo.
 val resolvedLogo = heroArtwork?.logoUrl?.takeIf { it.isNotBlank() }
+                    warmHeroLogo(resolvedLogo)
 
 Log.d(
     "HOME_HERO",
@@ -3375,8 +3385,11 @@ Log.d(
         if (epoch == lastImageCacheEpoch) return
         lastImageCacheEpoch = epoch
         val item = lastWarmedHero ?: return
-        warmHeroLookahead(item)
-        warmRailTiles(item)
+        // Batch 4: the warm index/local work stays off the main thread.
+        viewModelScope.launch(Dispatchers.Default) {
+            warmHeroLookahead(item)
+            warmRailTiles(item)
+        }
     }
 
     // ── The phone Home billboard ──────────────────────────────────────
@@ -4337,6 +4350,9 @@ Log.d(
     private val heroNextBitmapInFlight =
         java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
 
+    /** Batch 4: the single reserved speculation slot. */
+    private val heroSpeculationSlot = java.util.concurrent.atomic.AtomicBoolean(false)
+
     // The bitmap-decode ceiling: two 1280x720 decodes (~3.5MB each) at a time.
     // Resolution does not spend these permits (see [heroUrlWarmSemaphore]), so a
     // slow URL lookup cannot queue the hero's own decode behind it.
@@ -4539,7 +4555,9 @@ Log.d(
             val result = coil3.SingletonImageLoader.get(application).execute(
                 coil3.request.ImageRequest.Builder(application)
                     .data(url)
-                    .size(HERO_LOOKAHEAD_BITMAP_WIDTH, HERO_LOOKAHEAD_BITMAP_HEIGHT)
+                    // Batch 4: decode-to-box measured x density, shared with the
+                    // draw site (HeroDrawSize) so the cache entry matches exactly.
+                    .size(HeroDrawSize.widthPx, HeroDrawSize.heightPx)
                     // The SAME bitmap config as the draw this exists to serve
                     // (2026-11-21). Coil keys the memory cache by the decoded
                     // config as well as by url and size, so a warm that asks for
@@ -4691,23 +4709,46 @@ Log.d(
         // Detail's meta probe for the card the walk rests on (2026-12-06); see
         // [prefetchDetailMeta].
         prefetchDetailMeta(item)
-        // Resolve the near field's URLs and decode the IMMEDIATE next card
-        // (spec 2026-11-21 F3). The long pole was never the decode - it was
-        // resolving WHICH url to decode (`warmP50=287ms` versus art resolve
-        // 883ms average / 2.4s p95), so the walk reached cards whose URL lookup
-        // had only just started.
-        warmHeroWalkAhead(item)
-        // The hero-size half, debounced to the card the walk stops on
-        // (0.9.400). Fired HERE, not from the art dwell: the dwell is the frame
-        // the hero draws in, and a warm that starts beside a draw cannot be a
-        // hit for it. This stays as the backstop for the settled card.
-        warmHeroLookahead(item)
-        // Continue Watching and Upcoming are their own lists, not catalog rails,
-        // so the tile warm below returns at its first lookup for a card in
-        // either - which is why a walk down those rows was the one the seam
-        // showed on (spec 2026-11-18, Warm-ahead F1).
-        if (warmEpisodeRowNeighbours(item)) return
-        warmRailTiles(item)
+        // Batch 4: warm deferral off the focus callback. The focus handler only
+        // records the arrival and starts one dwell-gated background job; the
+        // index build and URL/bitmap work never run on the main focus frame.
+        heroFocusSerial += 1
+        val serial = heroFocusSerial
+        heroFocusWarmJob?.cancel()
+        heroFocusWarmJob = viewModelScope.launch(Dispatchers.Default) {
+            delay(HERO_FOCUS_WARM_DWELL_MS)
+            if (serial != heroFocusSerial) return@launch
+            val slot = warmSlotOf(_rails.value, item)
+            val forward = slot != null && (
+                slot.railIndex > lastHeroFocusRail ||
+                    (slot.railIndex == lastHeroFocusRail && slot.itemIndex > lastHeroFocusIndex)
+                )
+            if (slot != null) {
+                lastHeroFocusRail = slot.railIndex
+                lastHeroFocusIndex = slot.itemIndex
+            }
+            // Continue Watching and Upcoming are their own lists, not catalog rails,
+            // so the tile warm below returns at its first lookup for a card in
+            // either - which is why a walk down those rows was the one the seam
+            // showed on (spec 2026-11-18, Warm-ahead F1).
+            if (warmEpisodeRowNeighbours(item)) return@launch
+            warmRailTiles(item)
+            // Batch 4: direction-gated single speculation. Only a forward step
+            // speculates on the immediate next card; a backward walk keeps the
+            // settled lookahead and the focused card's own URL warm.
+            if (forward) warmHeroWalkAhead(item)
+            warmHeroLookahead(item)
+        }
+    }
+
+    /** Batch 4: hero logo exact-size warm; the dispatcher is bounded to 8. */
+    private fun warmHeroLogo(url: String?) {
+        val logo = url?.takeIf { it.isNotBlank() } ?: return
+        val application = getApplication<Application>()
+        val density = application.resources.displayMetrics.density
+        val widthPx = (HERO_LOGO_BOX_WIDTH_DP * density).roundToInt()
+        val heightPx = (HERO_LOGO_BOX_HEIGHT_DP * density).roundToInt()
+        HeroLogoWarm.warm(application, logo, widthPx, heightPx)
     }
 
     /**
@@ -4911,6 +4952,12 @@ Log.d(
      */
     private var heroLookaheadJob: kotlinx.coroutines.Job? = null
 
+    /** Batch 4: focus arrival's dwell-gated warm job and walk direction. */
+    private var heroFocusWarmJob: kotlinx.coroutines.Job? = null
+    private var heroFocusSerial = 0L
+    private var lastHeroFocusRail = -1
+    private var lastHeroFocusIndex = -1
+
     /**
      * The walk window's own lookahead job (spec 2026-12-11, F3).
      *
@@ -5009,13 +5056,17 @@ Log.d(
         // A cross-card decode cancels with the job below, before it queues.
         heroWalkAheadJob?.cancel()
         val decodeNext = heroNextBitmapInFlight.add(nextKey)
-        // The settle warm asks the same key: while this decode is in flight it
-        // joins it rather than starting a second one (see warmHeroLookahead).
+        // Batch 4: ONE speculative hero decode process-wide, reserved slot.
+        val speculationSlot = decodeNext && heroSpeculationSlot.compareAndSet(false, true)
         if (!decodeNext) ImageLoadTrace.noteHeroWarmSkippedInFlight()
+        if (decodeNext && !speculationSlot) {
+            heroNextBitmapInFlight.remove(nextKey)
+            ImageLoadTrace.noteHeroWarmSkippedInFlight()
+        }
 
         heroWalkAheadJob = viewModelScope.launch {
             try {
-                if (decodeNext) {
+                if (speculationSlot) {
                     // The hero's own resolve keeps the box first: this decode is
                     // speculation for the card the walk may stop on, so it
                     // stands aside for a hero that is already resolving (F2).
@@ -5038,7 +5089,8 @@ Log.d(
                 // (the walk is open, or this card's warm is already running) puts
                 // the first card in this list too - resolved, just not decoded,
                 // so the settle warm still never waits on a lookup.
-                val urlOnly = if (decodeNext) forward.drop(1) else forward
+                var urlOnly = if (decodeNext) forward.drop(1) else forward
+                if (decodeNext && !speculationSlot) urlOnly = listOf(next) + urlOnly
                 // The settle candidate's OWN url, resolved here - at the ARRIVAL
                 // (2026-11-27, home lookahead hit rate). A forward walk already
                 // gets it from the previous arrival's window, but the first card
@@ -5069,7 +5121,18 @@ Log.d(
             } catch (_: Exception) {
                 // Best-effort: the focus path resolves it properly.
             } finally {
-                if (decodeNext) heroNextBitmapInFlight.remove(nextKey)
+                if (speculationSlot) {
+                    heroNextBitmapInFlight.remove(nextKey)
+                    heroSpeculationSlot.set(false)
+                }
+            }
+        }
+        // Batch 4: release the reserved slot even if the job is cancelled
+        // before its body ever starts.
+        heroWalkAheadJob?.invokeOnCompletion {
+            if (speculationSlot) {
+                heroNextBitmapInFlight.remove(nextKey)
+                heroSpeculationSlot.set(false)
             }
         }
     }
@@ -5392,6 +5455,7 @@ Log.d(
                         tmdbId = tmdbId
                     )
                 )
+                warmHeroLogo(art.logoUrl)
             }
             artwork
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -12061,6 +12125,8 @@ Log.d(
                         return@launch
                     }
 
+                    // Batch 5: coalesce/defer a page append to the settle of a walk.
+                    walkQuiet.awaitQuiet()
                     _rails.value =
                         _rails.value.map { rail ->
 
@@ -22794,6 +22860,8 @@ private suspend fun calculateEpisodesRemaining(
                 // end honestly instead of stopping with no info.
                 ensureCatalogRailInfo(finalRails, hideUpcoming, landscapeCards)
 
+                // Batch 5: coalesce/defer the rail publish to the settle of a walk.
+                walkQuiet.awaitQuiet()
                 _rails.value =
                     finalRails.distinctBy { railKeyOf(it) }
 
@@ -25398,6 +25466,8 @@ private suspend fun calculateEpisodesRemaining(
                 // filter used to strip a sibling-owned title's badge, which
                 // hid this profile's OWN state - the Paw Patrol eye report was
                 // a stale premise, not a leak.
+                // Batch 5: defer the bulk watched publish to the settle of a walk.
+                walkQuiet.awaitQuiet()
                 _watchedKeys.value = resolvedWatchedKeys
 
                 _partialWatchedKeys.value =
@@ -25839,6 +25909,9 @@ private suspend fun calculateEpisodesRemaining(
          * that is still moving cancels the timer before it ever decodes.
          */
         private const val HERO_WARM_AFTER_ART_MS = 80L
+
+        /** Batch 4: dwell before the focus-triggered warm job starts. */
+        private const val HERO_FOCUS_WARM_DWELL_MS = 120L
 
         /**
          * The head card of the row above and of the row below: the card a

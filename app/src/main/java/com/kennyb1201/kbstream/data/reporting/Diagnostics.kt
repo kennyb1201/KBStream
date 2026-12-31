@@ -176,6 +176,9 @@ object Diagnostics {
         report.appendLine(displayLine(app))
         imageCacheLine(app)?.let { report.appendLine(it) }
         ImageLoadTrace.lines().forEach { report.appendLine("image: $it") }
+        com.kennyb1201.kbstream.ui.components.ArtWarm.line()?.let {
+            report.appendLine("image: $it")
+        }
         // The rail items' recomposition count (spec 2026-11-16, round three F4;
         // S1 in dig four). Printed beside the image lines because the two are
         // read together: a walk whose decodes fell but whose item count is

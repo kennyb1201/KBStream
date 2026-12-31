@@ -562,11 +562,15 @@ fun CatalogGridScreenMobile(
                         // item; placeholders are off, so this is only the
                         // differ's brief window.
                         val meta = displayItems[index]
+                        val composedBefore = remember {
+                            java.util.concurrent.atomic.AtomicBoolean(false)
+                        }
                         androidx.compose.runtime.SideEffect {
                             com.kennyb1201.kbstream.data.reporting.RecompositionTrace.noteItem(
                                 com.kennyb1201.kbstream.data.reporting
                                     .RecompositionTrace.SURFACE_CATALOG,
-                                android.os.SystemClock.elapsedRealtime()
+                                android.os.SystemClock.elapsedRealtime(),
+                                firstComposition = !composedBefore.getAndSet(true)
                             )
                         }
 

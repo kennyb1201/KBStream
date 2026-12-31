@@ -707,6 +707,17 @@ fun CatalogGridScreen(
                         }
                     ) { index ->
                         val meta = displayItems[index]
+                        val composedBefore = remember {
+                            java.util.concurrent.atomic.AtomicBoolean(false)
+                        }
+                        androidx.compose.runtime.SideEffect {
+                            com.kennyb1201.kbstream.data.reporting.RecompositionTrace.noteItem(
+                                com.kennyb1201.kbstream.data.reporting
+                                    .RecompositionTrace.SURFACE_CATALOG,
+                                android.os.SystemClock.elapsedRealtime(),
+                                firstComposition = !composedBefore.getAndSet(true)
+                            )
+                        }
 
                         // The tile's own focus drives the caption marquee below,
                         // like every other poster surface in the app.

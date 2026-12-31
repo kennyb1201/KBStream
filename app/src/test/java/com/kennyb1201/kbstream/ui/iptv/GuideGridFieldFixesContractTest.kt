@@ -217,7 +217,7 @@ class GuideGridFieldFixesContractTest {
     fun `the last row is reachable and the bottom keeps its safe area`() {
         assertTrue(
             "focus scrolls the rows into place - the cut row is fixed by focus working",
-            grid.contains("rowListState.animateScrollToItem(target.rowIndex)")
+            grid.contains("rowListState.scrollToItem(target.rowIndex)")
         )
         assertTrue(
             "and Down past the last visible row is a computed target, not a dead end",

@@ -445,13 +445,19 @@ fun DetailScreenMobile(
         // scrolls this row with a finger, so the stills that arrive a flick early
         // are the difference between tiles appearing and tiles decoding.
         LaunchedEffect(episodes) {
+            val aimedIndex = viewModel.targetEpisode.value?.let { target ->
+                episodes.indexOfFirst {
+                    it.episodeNumber == target.episodeNumber
+                }
+            } ?: -1
             viewModel.warmEpisodeStills(
                 episodes.mapNotNull { episode -> episode.thumbnail },
                 // The phone's still is 132x74dp, drawn by a plain AsyncImage with
                 // no explicit size - so the warm must use the same drawn size to
                 // write the entry that card reads.
                 widthDp = 132f,
-                heightDp = 74f
+                heightDp = 74f,
+                centerIndex = aimedIndex
             )
         }
         val loadedSeason by viewModel.loadedSeason.collectAsStateWithLifecycle()

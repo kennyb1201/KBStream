@@ -87,10 +87,14 @@ class DetailMoveCoalesceContractTest {
             .count()
         val named = Regex("startFocusMove\\(\\s*DetailRow\\.").findAll(screen).count()
         val chainPress = Regex("startFocusMove\\(row, direction, presence\\)").findAll(screen).count()
+        val queuedRepeat = Regex(
+            "startFocusMove\\(repeatFrom, repeatDirection, repeatPresence\\)"
+        ).findAll(screen).count()
         assertTrue("the page has several presses", calls > 5)
         assertTrue(
-            "and every one of them passes a direction ($named row sites, $chainPress chain sites)",
-            named + chainPress >= calls - 1 // the declaration itself is the -1
+            "and every one of them passes a direction ($named row sites, $chainPress chain " +
+                "sites, $queuedRepeat queued repeats)",
+            named + chainPress + queuedRepeat >= calls - 1 // the declaration itself is the -1
         )
     }
 

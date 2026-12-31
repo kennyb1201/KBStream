@@ -27,7 +27,12 @@ class ArtWarmAheadContractTest {
     @Test
     fun `the window is bounded, de-duplicated and silent when it misses`() {
         assertTrue("four decodes at a time, not a frame's worth", warm.contains("private const val MAX_PARALLEL = 4"))
-        assertTrue("one warm per (url, size) even if the grid wiggles", warm.contains("if (!inFlight.add(key)) return"))
+        assertTrue(
+            "one warm per (url, size) even if the grid wiggles, and the gate skip is traced",
+            warm.contains("if (!inFlight.add(key)) {") &&
+                warm.contains("traceGateSkips += 1") &&
+                warm.contains("ArtWarm.line()")
+        )
         assertTrue(
             "and a failed warm is not an error - the card still decodes on first sight",
             warm.contains("catch (_: Exception) {")

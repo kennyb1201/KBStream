@@ -76,7 +76,8 @@ class ScrollSmoothnessContractTest {
         assertTrue(
             "the hero backdrop must decode at 1280x720: at 1920x1080 it was 8 MB " +
                 "of ARGB_8888 for a hero that draws at ~1150x520",
-            home.contains(".size(Size(1280, 720))")
+            home.contains("HeroDrawSize.update(drawWidthPx, drawHeightPx)") &&
+                home.contains(".size(drawWidthPx, drawHeightPx)")
         )
         assertFalse(
             "the 1080p decode must not come back",

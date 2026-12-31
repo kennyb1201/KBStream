@@ -55,7 +55,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -398,6 +402,16 @@ internal fun GuideGridView(
         com.kennyb1201.kbstream.data.iptv.GuideEntryTrace.markGridElapsed()
         true
     }
+    val guideRootComposed = remember {
+        java.util.concurrent.atomic.AtomicBoolean(false)
+    }
+    androidx.compose.runtime.SideEffect {
+        com.kennyb1201.kbstream.data.reporting.RecompositionTrace.noteItem(
+            com.kennyb1201.kbstream.data.reporting.RecompositionTrace.SURFACE_GUIDE_ROOT,
+            android.os.SystemClock.elapsedRealtime(),
+            firstComposition = !guideRootComposed.getAndSet(true)
+        )
+    }
     val density = LocalDensity.current
     val reducedMotion = rememberReducedMotion()
     // The direct handoffs scroll the time axis from a key handler, which cannot
@@ -406,15 +420,35 @@ internal fun GuideGridView(
     var axisScrollJob by remember { mutableStateOf<Job?>(null) }
 
     var window by remember { mutableStateOf(GridWindow.opening(nowMs)) }
-    var focusedRow by remember { mutableStateOf(0) }
-    var focusedCellId by remember { mutableStateOf<String?>(null) }
+    val focusedRowState = remember { mutableStateOf(0) }
+    var focusedRow by focusedRowState
+    val focusedCellIdState = remember { mutableStateOf<String?>(null) }
+    var focusedCellId by focusedCellIdState
     var pendingFocus by remember { mutableStateOf<GridPendingFocus?>(null) }
+    // Batch 2: the landing a press already owns. A repeat that names the same
+    // target while it runs is coalesced instead of cancelling and restarting it.
+    var activeLandingTarget by remember { mutableStateOf<GridPendingFocus?>(null) }
     // F6b: the cell a handoff is scrolling the axis towards. A windowed row only
     // composes the viewport plus slack, so the target of an in-flight handoff has
     // to be anchored or its retry finds no focus node and the press dies - the
     // window is narrowed, not the focus graph.
-    var pendingScrollCellId by remember { mutableStateOf<String?>(null) }
+    val pendingScrollCellIdState = remember { mutableStateOf<String?>(null) }
+    var pendingScrollCellId by pendingScrollCellIdState
+    val pendingScrollRowStateRef = remember { mutableStateOf<Int?>(null) }
+    var pendingScrollRow by pendingScrollRowStateRef
     var pendingSidebarFocus by remember { mutableStateOf(false) }
+    // Batch 2: pause the preview only while the viewer is walking the grid.
+    var focusWalkActive by remember { mutableStateOf(false) }
+    var walkGeneration by remember { mutableStateOf(0) }
+    fun noteGridWalk() {
+        walkGeneration += 1
+        focusWalkActive = true
+        val generation = walkGeneration
+        scope.launch {
+            delay(160)
+            if (walkGeneration == generation) focusWalkActive = false
+        }
+    }
     var focusLiveOnNextWindow by remember { mutableStateOf(false) }
     // Whether the viewer has paged the time axis since the window opened. The
     // hour rollover never drags a window they placed themselves (2026-11-26),
@@ -496,6 +530,9 @@ internal fun GuideGridView(
     }
 
     val rowListState = rememberLazyListState()
+    val walkState = remember {
+        derivedStateOf { focusWalkActive || rowListState.isScrollInProgress }
+    }
     val gridRowHeight = guideGridRowHeightDp(LocalDensity.current.fontScale).dp
     val timeScroll = rememberScrollState()
     // F7.3 (smoothness round 2): rows read the clock through this state only
@@ -630,14 +667,22 @@ internal fun GuideGridView(
     // The rows the grid keeps loaded: what is on screen plus a page of lookahead
     // in the scroll direction, capped by the same 80-row request size the list
     // uses (F1a). One call per page, not per row.
-    LaunchedEffect(rows, window, rowListState.firstVisibleItemIndex) {
+    // Batch 2: snapshotFlow window trigger. Reading firstVisibleItemIndex as an
+    // effect key made every row scroll recompose the whole grid root.
+    LaunchedEffect(rows, window) {
         if (rows.isEmpty()) return@LaunchedEffect
-        val first = rowListState.firstVisibleItemIndex
-        val visible = rowListState.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1)
-        val start = (first - 1).coerceAtLeast(0)
-        val end = (first + visible + GuideGrid.LOOKAHEAD_ROWS).coerceAtMost(rows.size)
-        val ids = rows.subList(start, end).map { it.item.channel.id }
-        if (ids.isNotEmpty()) onRequestWindow(ids, window.startUtcMillis, window.endUtcMillis)
+        snapshotFlow {
+            rowListState.firstVisibleItemIndex to
+                rowListState.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1)
+        }
+            .distinctUntilChanged()
+            .collectLatest { (first, visible) ->
+                val start = (first - 1).coerceAtLeast(0)
+                val end = (first + visible + GuideGrid.LOOKAHEAD_ROWS)
+                    .coerceAtMost(rows.size)
+                val ids = rows.subList(start, end).map { it.item.channel.id }
+                if (ids.isNotEmpty()) onRequestWindow(ids, window.startUtcMillis, window.endUtcMillis)
+            }
     }
 
     // F2a: the grid follows now on its own - the NOW button is gone (F2b) and
@@ -726,6 +771,7 @@ internal fun GuideGridView(
         if (target.rowIndex !in liveRows.indices) return@LaunchedEffect
 
         landingInFlight = true
+        activeLandingTarget = target
 
         val row = liveRows[target.rowIndex]
         val edge = target.edgeUtcMillis
@@ -756,51 +802,84 @@ internal fun GuideGridView(
         var requesterSeen = false
         var landed = false
         pendingScrollCellId = cell?.id
+        pendingScrollRow = target.rowIndex
+        // Batch 2: request-first. A target already composed is asked BEFORE any
+        // scroll, so a visible step costs no animation and no retry frames.
+        val rowOnScreen = rowListState.layoutInfo.visibleItemsInfo.any {
+            it.index == target.rowIndex
+        }
+        val fastAskCell = liveLandingCell() ?: cell
+        val fastRequester = when {
+            target.channelFocus -> channelRequesters[row.channelKey]
+            fastAskCell != null -> cellRequesters[fastAskCell.id]
+            target.landing != null -> channelRequesters[row.channelKey]
+            else -> null
+        }
+        if (fastRequester != null) requesterSeen = true
+        if (rowOnScreen && fastRequester != null &&
+            runCatching { fastRequester.requestFocus() }.getOrDefault(false)
+        ) {
+            focusedRow = target.rowIndex
+            focusedCellId = fastAskCell?.id
+            landed = true
+            GuideTrace.note(
+                "grid landing-fast row=${target.rowIndex} cell=${fastAskCell?.id} " +
+                    "edge=${target.edgeUtcMillis ?: "none"}"
+            )
+        }
         try {
             // Inside the try, with everything else that can suspend: the row's
             // own scroll is the first place this landing can be cancelled, and
             // [landingInFlight] has to be cleared however it ends.
-            if (!reducedMotion) rowListState.animateScrollToItem(target.rowIndex)
-            else rowListState.scrollToItem(target.rowIndex)
-            // A page has already moved the axis; animating the time scroll after
-            // it would draw the old window sliding past on the way to the new one.
-            if (cell != null) scrollTimeTo(row, cell, animate = target.landing == null && !reducedMotion)
+            if (!landed) {
+                // Batch 2: pending-path snap. The old animateScrollToItem made a
+                // held direction restart the animation and starve the landing.
+                rowListState.scrollToItem(target.rowIndex)
+                // A page has already moved the axis; animating the time scroll after
+                // it would draw the old window sliding past on the way to the new one.
+                if (cell != null) scrollTimeTo(row, cell, animate = false)
 
-            // The window composes the handoff's target while this runs, so the
-            // retry below has a node to ask from the first frame after the scroll.
-            while (attempts < PENDING_FOCUS_ATTEMPTS) {
-                val askCell = liveLandingCell() ?: cell
-                val requester = when {
-                    target.channelFocus -> channelRequesters[row.channelKey]
-                    askCell != null -> cellRequesters[askCell.id]
-                    // A landing the new window cannot honour (a row with no
-                    // program in it) falls back to the channel column, which is
-                    // always composed, rather than to no focus at all.
-                    target.landing != null -> channelRequesters[row.channelKey]
-                    else -> null
+                // The window composes the handoff's target while this runs, so the
+                // retry below has a node to ask from the first frame after the scroll.
+                while (!landed && attempts < PENDING_FOCUS_ATTEMPTS) {
+                    val askCell = liveLandingCell() ?: cell
+                    val requester = when {
+                        target.channelFocus -> channelRequesters[row.channelKey]
+                        askCell != null -> cellRequesters[askCell.id]
+                        // A landing the new window cannot honour (a row with no
+                        // program in it) falls back to the channel column, which is
+                        // always composed, rather than to no focus at all.
+                        target.landing != null -> channelRequesters[row.channelKey]
+                        else -> null
+                    }
+                    if (requester != null) requesterSeen = true
+                    if (requester != null &&
+                        runCatching { requester.requestFocus() }.getOrDefault(false)
+                    ) {
+                        focusedRow = target.rowIndex
+                        focusedCellId = askCell?.id
+                        landed = true
+                        // A landing that worked used to be silent, so a paste could
+                        // not tell "landed where the press meant" from "landed
+                        // somewhere" (spec 2026-12-08, F2/F3).
+                        GuideTrace.note(
+                            "grid landing row=${target.rowIndex} cell=${askCell?.id} " +
+                                "edge=${target.edgeUtcMillis ?: "none"} attempts=$attempts"
+                        )
+                        break
+                    }
+                    withFrameNanos { }
+                    attempts++
                 }
-                if (requester != null) requesterSeen = true
-                if (requester != null &&
-                    runCatching { requester.requestFocus() }.getOrDefault(false)
-                ) {
-                    focusedRow = target.rowIndex
-                    focusedCellId = askCell?.id
-                    landed = true
-                    // A landing that worked used to be silent, so a paste could
-                    // not tell "landed where the press meant" from "landed
-                    // somewhere" (spec 2026-12-08, F2/F3).
-                    GuideTrace.note(
-                        "grid landing row=${target.rowIndex} cell=${askCell?.id} " +
-                            "edge=${target.edgeUtcMillis ?: "none"} attempts=$attempts"
-                    )
-                    break
-                }
-                withFrameNanos { }
-                attempts++
+            } else if (cell != null) {
+                // Keep the axis landed on the cell whose focus was asked above.
+                scrollTimeTo(row, cell, animate = false)
             }
         } finally {
+            pendingScrollRow = null
             pendingScrollCellId = null
             landingInFlight = false
+            activeLandingTarget = null
         }
         if (landed) return@LaunchedEffect
         // 2026-12-05: a GIVE-UP USED TO LEAVE FOCUS NOWHERE, and "nowhere" is
@@ -1263,6 +1342,7 @@ internal fun GuideGridView(
         // scroll-to-0 below is ordered before any landing scroll.
         pendingFocus = null
         pendingScrollCellId = null
+        pendingScrollRow = null
         axisScrollJob?.cancel()
         axisScrollJob = scope.launch {
             timeScroll.scrollTo(0)
@@ -1550,6 +1630,7 @@ internal fun GuideGridView(
      * past the right edge would focus something off screen.
      */
     fun handoffFocus(rowIndex: Int, cell: GridCell?, direction: String) {
+        noteGridWalk()
         ownLandingForPress()
         collapseSidebarForGrid("handoff:$direction")
         val row = rows.getOrNull(rowIndex)
@@ -1596,20 +1677,27 @@ internal fun GuideGridView(
                 // worked. [pendingScrollCellId] is the slice's anchor, not a
                 // scroll request, so this does not move anything by itself.
                 pendingScrollCellId = landing.id
+                pendingScrollRow = rowIndex
                 scope.launch {
                     try {
                         scrollTimeTo(row, landing, animate = !reducedMotion)
                     } finally {
-                        if (pendingScrollCellId == landing.id) pendingScrollCellId = null
+                        if (pendingScrollCellId == landing.id) {
+                            pendingScrollCellId = null
+                            pendingScrollRow = null
+                        }
                     }
                 }
             }
         } else {
-            pendingFocus = GridPendingFocus(
+            val pendingTarget = GridPendingFocus(
                 rowIndex,
                 landing?.id,
                 channelFocus = landing == null
             )
+            if (!(landingInFlight && activeLandingTarget == pendingTarget)) {
+                pendingFocus = pendingTarget
+            }
         }
         val guideLine = "grid handoff $direction row=$rowIndex cell=${landing?.id} " +
             "onScreen=$rowOnScreen requester=${requester != null} " +
@@ -1633,6 +1721,7 @@ internal fun GuideGridView(
      * line records which path ran and what it returned.
      */
     fun enterGrid(rowIndex: Int) {
+        noteGridWalk()
         ownLandingForPress()
         // F2b: the hide rides with the request, never after it - the channel
         // column lives outside the sidebar, so focus has a home either way. It is
@@ -2063,19 +2152,9 @@ internal fun GuideGridView(
         else -> false
     }
 
-    val focusedCell: GridCell? = remember(rows, focusedRow, focusedCellId) {
-        rows.getOrNull(focusedRow)?.cells?.firstOrNull { it.id == focusedCellId }
-    }
-    val focusedItem = rows.getOrNull(focusedRow)?.item
-    // F14c: the block's cell is the focused one, or - for a gap, or before the
-    // grid has focus at all - the focused row's live program, the same rule the
-    // removed strip used.
-    val focusedRowCells = rows.getOrNull(focusedRow)?.cells.orEmpty()
-    val detailCell = focusedCell?.takeUnless { it.isGap }
-        ?: focusedRowCells.firstOrNull {
-            !it.isGap && nowMs >= it.startUtcMillis && nowMs < it.endUtcMillis
-        }
-
+    // Batch 2: top-band State-host isolation (Home hero pattern). The band
+    // reads focusedRow/focusedCellId/nowMs through State objects inside its own
+    // composable, so a D-pad step or clock tick no longer recomposes this root.
     // F13/F14/F1(amended): the top band - the preview in the left corner, the
     // focused program's block beside it. It is chrome, above both columns: no
     // grid cell sits under it (F13a). The preview is display-only (F13f restored
@@ -2083,18 +2162,17 @@ internal fun GuideGridView(
     // Density spec F4: 4dp, down from the strip era's 12dp safe area. The strip
     // is gone, so this only keeps the last row off the screen edge.
     Column(modifier = modifier.fillMaxSize().padding(bottom = 4.dp)) {
-        GridTopBand(
+        GuideTopBandHost(
+            rows = rows,
+            focusedRowState = focusedRowState,
+            focusedCellIdState = focusedCellIdState,
+            nowMsState = nowMsState,
+            walkState = walkState,
             previewEnabled = previewEnabled,
             previewChannel = previewChannel,
             previewMuted = previewMuted,
             previewExplicit = previewExplicit,
             playerActive = playerActive,
-            item = focusedItem,
-            cell = detailCell,
-            nowMs = nowMs,
-            hasCatchup = focusedItem?.let {
-                it.channel.catchupSource != null || it.channel.catchup != null
-            } == true,
         )
 
         Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -2317,10 +2395,21 @@ internal fun GuideGridView(
                         val onPlayRow = remember(row.channelKey) {
                             { currentOnPlay(row.item) }
                         }
-                        val focusedCellIdState = rememberUpdatedState(focusedCellId)
                         val rowFocusedState = rememberUpdatedState(rowFocused)
                         val focusedCellIdProvider = remember(row.channelKey) {
                             { if (rowFocusedState.value) focusedCellIdState.value else null }
+                        }
+                        val pendingCellIdDerived = remember(row.channelKey, index) {
+                            derivedStateOf {
+                                if (pendingScrollRowStateRef.value == index) {
+                                    pendingScrollCellIdState.value
+                                } else {
+                                    null
+                                }
+                            }
+                        }
+                        val pendingCellIdProvider = remember(row.channelKey, index) {
+                            { pendingCellIdDerived.value }
                         }
                         Row(modifier = Modifier.fillMaxWidth().height(gridRowHeight)) {
                             ChannelCell(
@@ -2357,7 +2446,7 @@ internal fun GuideGridView(
                                 channelId = row.item.channel.id,
                                 requesters = cellRequesters,
                                 timeScroll = timeScroll,
-                                pendingCellId = pendingScrollCellId,
+                                pendingCellIdProvider = pendingCellIdProvider,
                                 onCellFocus = stableOnCellFocus,
                                 onKey = stableOnCellKey,
                                 onToggleReminder = onToggleReminder,
@@ -2866,7 +2955,7 @@ private fun ProgramRow(
     requesters: MutableMap<String, FocusRequester>,
     timeScroll: ScrollState,
     /** The cell a handoff is scrolling towards, kept composed (F6b). */
-    pendingCellId: String?,
+    pendingCellIdProvider: () -> String?,
     onCellFocus: (Int, GridCell) -> Unit,
     onKey: (Int, GridCell, Key) -> Boolean,
     onToggleReminder: (IptvChannelWithEpg, GridCell) -> Unit,
@@ -2878,6 +2967,7 @@ private fun ProgramRow(
     rowHeight: Dp = GRID_ROW_HEIGHT,
 ) {
     val focusedCellId = if (isFocusedRow) focusedCellIdProvider() else null
+    val pendingCellId = pendingCellIdProvider()
     val currentFocusedCellId = rememberUpdatedState(focusedCellId)
     // A channel with no programmes in the window is one wide gap: its cell names
     // the channel instead of drawing a blank box (TiviMate parity, 2026-11-26).
@@ -3063,11 +3153,18 @@ internal fun ProgramCell(
         if (isLive) add(stringResource(R.string.guide_on_now))
         if (reminderSet) add(stringResource(R.string.guide_grid_reminder_set))
     }.joinToString(" · ")
-    val animatedFill by animateFloatAsState(
-        targetValue = fillFraction,
-        animationSpec = tween(durationMillis = 240),
-        label = "gridCellFill"
-    )
+    // Batch 2: remember the live-only animation. A future or ended cell has no
+    // fill to animate, so it no longer carries an Animatable for its lifetime.
+    val animatedFill: Float = if (isLive) {
+        val liveAnimatedFill by animateFloatAsState(
+            targetValue = fillFraction,
+            animationSpec = tween(durationMillis = 240),
+            label = "gridCellFill"
+        )
+        liveAnimatedFill
+    } else {
+        0f
+    }
 
     // The half-hour stripe (F2): the fill alternates with the parity of the
     // half-hour the cell STARTS in, so neighbouring columns differ even where
@@ -3281,6 +3378,54 @@ internal fun ProgramCell(
  * content's: 135dp - exactly the preview's 16:9 box - while the preview is
  * drawn, and the block's own fixed text height when it is not (F14b/T8).
  */
+/**
+ * Batch 2: the top band's own state host. Focus and clock reads live here so
+ * the whole guide root is not invalidated by every D-pad step or 30s tick.
+ */
+@Composable
+private fun GuideTopBandHost(
+    rows: List<GridRowModel>,
+    focusedRowState: State<Int>,
+    focusedCellIdState: State<String?>,
+    nowMsState: State<Long>,
+    walkState: State<Boolean>,
+    previewEnabled: Boolean,
+    previewChannel: IptvChannelWithEpg?,
+    previewMuted: Boolean,
+    previewExplicit: Boolean,
+    playerActive: Boolean,
+) {
+    val focusedRow = focusedRowState.value
+    val focusedCellId = focusedCellIdState.value
+    val nowMs = nowMsState.value
+    val focusedItem = rows.getOrNull(focusedRow)?.item
+    val focusedRowCells = rows.getOrNull(focusedRow)?.cells.orEmpty()
+    val focusedCell = remember(focusedRowCells, focusedCellId) {
+        focusedRowCells.firstOrNull { it.id == focusedCellId }
+    }
+    // F14c: the block's cell is the focused one, or - for a gap, or before the
+    // grid has focus at all - the focused row's live program, the same rule the
+    // removed strip used.
+    val detailCell = focusedCell?.takeUnless { it.isGap }
+        ?: focusedRowCells.firstOrNull {
+            !it.isGap && nowMs >= it.startUtcMillis && nowMs < it.endUtcMillis
+        }
+    GridTopBand(
+        previewEnabled = previewEnabled,
+        previewChannel = previewChannel,
+        previewMuted = previewMuted,
+        previewExplicit = previewExplicit,
+        playerActive = playerActive,
+        walkState = walkState,
+        item = focusedItem,
+        cell = detailCell,
+        nowMs = nowMs,
+        hasCatchup = focusedItem?.let {
+            it.channel.catchupSource != null || it.channel.catchup != null
+        } == true,
+    )
+}
+
 @Composable
 private fun GridTopBand(
     previewEnabled: Boolean,
@@ -3289,6 +3434,8 @@ private fun GridTopBand(
     previewExplicit: Boolean = false,
     /** A fullscreen player is up: the preview pauses until it clears. */
     playerActive: Boolean,
+    /** True while the viewer is walking/scrolling the grid: pause the preview. */
+    walkState: State<Boolean>,
     item: IptvChannelWithEpg?,
     cell: GridCell?,
     nowMs: Long,
@@ -3315,6 +3462,7 @@ private fun GridTopBand(
                     muted = previewMuted,
                     explicit = previewExplicit,
                     playerActive = playerActive,
+                    walkState = walkState,
                     modifier = Modifier
                         .width(GRID_PREVIEW_WIDTH)
                         .height(GRID_PREVIEW_HEIGHT)
@@ -3353,6 +3501,8 @@ private fun GridPreview(
     explicit: Boolean = false,
     /** A fullscreen player is up: the preview is not the audio any more. */
     playerActive: Boolean,
+    /** True while the guide is being walked/scrolled: pause the decode. */
+    walkState: State<Boolean>,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -3489,11 +3639,12 @@ private fun GridPreview(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    val gridWalking by walkState
     val canPlay = previewCanPlay(
         inForeground = inForeground,
         playerActive = playerActive,
         failed = failed,
-    )
+    ) && !gridWalking
     LaunchedEffect(previewPlayer, canPlay, muted) {
         val player = previewPlayer ?: return@LaunchedEffect
         if (player.playWhenReady != canPlay) player.playWhenReady = canPlay

@@ -1,8 +1,12 @@
 package com.kennyb1201.kbstream.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyListScope
@@ -113,7 +117,40 @@ internal fun railCardLandingDistance(
  * keep their own spec and are not double-wrapped.
  */
 @OptIn(ExperimentalFoundationApi::class)
+/** Batch 5: bring-into-view motion for a composed rail target. */
+internal const val RAIL_CARD_LANDING_MOTION_MS = 140
+
+/**
+ * Batch 5: land a rail target. A target that is already composed (visible in
+ * the row's layout info) is tweened over 140 ms; one off-screen snaps so the
+ * framework's spring only runs when the ROW changes, not on every D-pad repeat.
+ */
+internal suspend fun LazyListState.landComposedRailTarget(
+    targetIndex: Int,
+    landingDeltaPx: Float
+) {
+    val composed = layoutInfo.visibleItemsInfo.any { it.index == targetIndex }
+    if (composed) {
+        animateScrollBy(
+            value = landingDeltaPx,
+            animationSpec = tween(
+                durationMillis = RAIL_CARD_LANDING_MOTION_MS,
+                easing = FastOutSlowInEasing
+            )
+        )
+    } else {
+        scrollToItem(targetIndex)
+    }
+}
+
 internal class RailCardLandingSpec(private val insetPx: Float) : BringIntoViewSpec {
+
+    // Batch 5: a composed rail change tweens over 140 ms instead of the
+    // framework's long spring; the vertical row spec stays on spring so only
+    // an actual row change uses it.
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> =
+        tween(durationMillis = RAIL_CARD_LANDING_MOTION_MS, easing = FastOutSlowInEasing)
 
     override fun calculateScrollDistance(
         offset: Float,
@@ -175,7 +212,7 @@ internal fun RailRow(
         LazyRow(
             state = state,
             contentPadding = contentPadding,
-            modifier = modifier,
+            modifier = modifier.focusGroup(),
             horizontalArrangement = horizontalArrangement,
             content = content
         )

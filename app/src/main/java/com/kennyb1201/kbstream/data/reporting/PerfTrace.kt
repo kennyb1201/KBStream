@@ -71,10 +71,31 @@ internal object PerfTrace {
     private var mainBlockCount = 0
     private var mainBlockWorstMs = 0L
     private val mainLooperWatchdogInstalled = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val mainLooperHandler by lazy {
+        android.os.Handler(android.os.Looper.getMainLooper())
+    }
+    private val uninstallMainLooperPrinter = Runnable {
+        runCatching { android.os.Looper.getMainLooper().setMessageLogging(null) }
+        mainLooperWatchdogInstalled.set(false)
+    }
 
     /** Opens the A5 watchdog window on a fresh Home entry. */
     fun markHomeEntered() {
         homeEnteredAtMs = SystemClock.elapsedRealtime()
+        // Batch 1 input fix: the dispatch Printer used to stay installed for
+        // the whole process life, formatting a string for every main message
+        // forever. Keep it only for the measured 15s window, then uninstall.
+        // A later fresh Home entry re-installs it.
+        if (!mainLooperWatchdogInstalled.get()) {
+            installMainLooperWatchdog()
+        }
+        runCatching {
+            mainLooperHandler.removeCallbacks(uninstallMainLooperPrinter)
+            mainLooperHandler.postDelayed(
+                uninstallMainLooperPrinter,
+                MAIN_LOOP_WINDOW_MS + 100L
+            )
+        }
     }
 
     /** Records a main-thread block, counting only the 15s Home-entry window. */

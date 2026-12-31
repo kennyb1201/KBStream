@@ -96,7 +96,10 @@ import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collectLatest
 import com.kennyb1201.kbstream.ui.components.rememberLogoRequest
 import com.kennyb1201.kbstream.ui.components.rememberUse24HourClock
 import kotlin.math.roundToInt
@@ -153,6 +156,16 @@ internal fun GuideGridMobileView(
     // value, so the hour marks, the cells and the now-line cannot drift apart.
     val pxPerMin = GRID_SCALE_DP_PER_MIN
     val rowHeight = guideGridRowHeightDp(LocalDensity.current.fontScale, baseDp = 58).dp
+    val guideRootComposed = remember {
+        java.util.concurrent.atomic.AtomicBoolean(false)
+    }
+    androidx.compose.runtime.SideEffect {
+        com.kennyb1201.kbstream.data.reporting.RecompositionTrace.noteItem(
+            com.kennyb1201.kbstream.data.reporting.RecompositionTrace.SURFACE_GUIDE_ROOT,
+            android.os.SystemClock.elapsedRealtime(),
+            firstComposition = !guideRootComposed.getAndSet(true)
+        )
+    }
 
     // The window opens at now and then stays put until the clock leaves it
     // (F1b). It used to re-open on the hour, which moved the axis whether the
@@ -318,13 +331,20 @@ internal fun GuideGridMobileView(
     // were never requested at all - the group scrolled into empty cells and stayed
     // there. Keying on the first visible index is the TV grid's shape; the
     // ViewModel's already-read set makes a scroll-back free (F1b).
-    LaunchedEffect(rows, window, listState.firstVisibleItemIndex) {
+    // Batch 2: snapshotFlow window trigger (TV parity) - the first visible row
+    // is no longer a composition read in this effect's keys.
+    LaunchedEffect(rows, window) {
         if (rows.isEmpty()) return@LaunchedEffect
-        val first = listState.firstVisibleItemIndex
-        val visible = listState.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1)
-        val end = (first + visible + GuideGrid.LOOKAHEAD_ROWS).coerceAtMost(rows.size)
-        val ids = rows.subList(first, end).map { it.first.channel.id }
-        if (ids.isNotEmpty()) onRequestWindow(ids, window.startUtcMillis, window.endUtcMillis)
+        snapshotFlow {
+            listState.firstVisibleItemIndex to
+                listState.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1)
+        }
+            .distinctUntilChanged()
+            .collectLatest { (first, visible) ->
+                val end = (first + visible + GuideGrid.LOOKAHEAD_ROWS).coerceAtMost(rows.size)
+                val ids = rows.subList(first, end).map { it.first.channel.id }
+                if (ids.isNotEmpty()) onRequestWindow(ids, window.startUtcMillis, window.endUtcMillis)
+            }
     }
 
     Column(

@@ -215,7 +215,8 @@ class ScrollingStepCaseContractTest {
             .substringBefore("/**\n * A clear logo")
         assertTrue(
             "the hero requests its own 1280x720 bitmap",
-            art.contains(".size(Size(1280, 720))")
+            art.contains("HeroDrawSize.update(drawWidthPx, drawHeightPx)") &&
+                art.contains(".size(drawWidthPx, drawHeightPx)")
         )
         assertFalse(
             "and no longer asks Coil for a crossfade, which holds the outgoing " +

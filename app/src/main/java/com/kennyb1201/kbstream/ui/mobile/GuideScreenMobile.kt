@@ -1813,11 +1813,15 @@ fun GuideScreenMobile(
                         ) { item ->
                             // Dig five's owed count, on the surface a fling
                             // actually moves (see RecompositionTrace).
+                            val composedBefore = remember {
+                                java.util.concurrent.atomic.AtomicBoolean(false)
+                            }
                             androidx.compose.runtime.SideEffect {
                                 com.kennyb1201.kbstream.data.reporting.RecompositionTrace.noteItem(
                                     com.kennyb1201.kbstream.data.reporting
                                         .RecompositionTrace.SURFACE_GUIDE,
-                                    android.os.SystemClock.elapsedRealtime()
+                                    android.os.SystemClock.elapsedRealtime(),
+                                    firstComposition = !composedBefore.getAndSet(true)
                                 )
                             }
                             MobileGuideChannelRow(

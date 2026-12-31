@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -17,11 +18,13 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -1544,8 +1547,12 @@ internal fun HeroInlineTrailerPlayer(
  * a second size would be a second decode of the same picture.
  */
 private class HeroHeldBitmap {
-    private var heldKey: MemoryCache.Key? = null
-    private var heldUrl: String? = null
+    // Batch 4: hold the last TWO hero bitmaps in LRU order. The old one-entry
+    // holder evicted A the moment B drew, so A -> B -> A re-decoded A.
+    private val held = object : LinkedHashMap<String, MemoryCache.Key>(4, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, MemoryCache.Key>?): Boolean =
+            size > HERO_HELD_BITMAP_LIMIT
+    }
 
     fun hold(
         context: android.content.Context,
@@ -1553,20 +1560,21 @@ private class HeroHeldBitmap {
         key: MemoryCache.Key?
     ) {
         if (url.isNullOrBlank() || key == null) return
-        if (url == heldUrl) {
-            heldKey = key
-            return
-        }
-        val previous = heldKey
-        heldUrl = url
-        heldKey = key
-        if (previous != null && previous != key) {
-            SingletonImageLoader.get(context.applicationContext)
-                .memoryCache
-                ?.remove(previous)
+        val cache = SingletonImageLoader.get(context.applicationContext).memoryCache
+        val previous = held.remove(url)
+        if (previous != null && previous != key) cache?.remove(previous)
+        held[url] = key
+        while (held.size > HERO_HELD_BITMAP_LIMIT) {
+            val iterator = held.entries.iterator()
+            if (!iterator.hasNext()) break
+            val evicted = iterator.next()
+            iterator.remove()
+            cache?.remove(evicted.value)
         }
     }
 }
+
+private const val HERO_HELD_BITMAP_LIMIT = 2
 
 /**
  * The hero's backdrop art, as one composable.
@@ -1599,11 +1607,20 @@ private class HeroHeldBitmap {
 private fun HeroBackdropArt(url: String?, switchKey: String? = null) {
     val context = LocalContext.current
     val held = remember { HeroHeldBitmap() }
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    val density = LocalDensity.current
+    val drawWidthPx = with(density) { maxWidth.roundToPx() }.coerceAtLeast(1)
+    val drawHeightPx = with(density) { maxHeight.roundToPx() }.coerceAtLeast(1)
+    // Batch 4: decode-to-box measured × density. Report the box so the warm
+    // asks Coil for the same (url, size) entry this draw reads.
+    if (drawWidthPx > 0 && drawHeightPx > 0) {
+        HeroDrawSize.update(drawWidthPx, drawHeightPx)
+    }
     AsyncImage(
-        model = remember(url) {
+        model = remember(url, drawWidthPx, drawHeightPx) {
             ImageRequest.Builder(context)
                 .data(url)
-                .size(Size(1280, 720))
+                .size(drawWidthPx, drawHeightPx)
                 // The one surface on this screen that may use hardware bitmaps:
                 // the loader default is software, and a rail's worth of hardware
                 // tiles is what left 53MB of dead-but-alive pixels outside the
@@ -1649,6 +1666,7 @@ private fun HeroBackdropArt(url: String?, switchKey: String? = null) {
             HeroSwitchTrace.drawn(switchKey, fromMemory)
         }
     )
+    }
 }
 
 
@@ -1796,11 +1814,19 @@ internal fun HeroClearLogo(
                     // bitmap this paint drew.
                     val (bitmap, dark) = withContext(Dispatchers.Default) {
                         val drawn = runCatching { image.toBitmap() }.getOrNull()
-                        val verdict = if (drawn == null) {
+                        // Batch 4: memo the dark-verdict by URL so A -> B -> A
+                        // does not rerun the bitmap analysis.
+                        val memo = HeroLogoWarm.peekDark(url)
+                        val verdict = if (memo != null) {
+                            memo
+                        } else if (drawn == null) {
                             false
                         } else {
                             runCatching { isDarkMonochromeArtwork(drawn) }
                                 .getOrDefault(false)
+                        }
+                        if (memo == null && drawn != null) {
+                            HeroLogoWarm.memoDark(url, verdict)
                         }
                         drawn to verdict
                     }
@@ -3573,6 +3599,16 @@ private fun UpcomingEpisodeCard(
     // [homeRailHeadLeftTopBarHook]).
     onHeadLeftPressed: ((FocusRequester) -> Unit)? = null
 ) {
+    val composedBefore = remember {
+        java.util.concurrent.atomic.AtomicBoolean(false)
+    }
+    SideEffect {
+        RecompositionTrace.noteItem(
+            RecompositionTrace.SURFACE_UPCOMING,
+            android.os.SystemClock.elapsedRealtime(),
+            firstComposition = !composedBefore.getAndSet(true)
+        )
+    }
     var focused by remember {
         mutableStateOf(false)
     }
@@ -4232,6 +4268,8 @@ private fun LibraryListHomeRail(
                 // so walking into them is a draw, not a build (the window rides
                 // the state - see rememberIdleLazyListState).
                 state = rememberIdleLazyListState(),
+                // Batch 5: focusGroup keeps 1D focus search inside the rail.
+                modifier = Modifier.focusGroup(),
             ) {
                 itemsIndexed(
                     items = rail.items,
@@ -4266,6 +4304,16 @@ private fun LibraryListHomeRail(
                         )
                     }
                     val requester = remember { FocusRequester() }
+                    // Batch 5: per-card watched derivedState. A watched-set
+                    // publish invalidates only the cards whose verdict flips.
+                    val currentIsWatched = rememberUpdatedState(isWatched)
+                    val currentPartialWatched = rememberUpdatedState(isPartiallyWatched)
+                    val watched by remember(meta.id, meta.type) {
+                        derivedStateOf { currentIsWatched.value(meta) }
+                    }
+                    val partiallyWatched by remember(meta.id, meta.type) {
+                        derivedStateOf { currentPartialWatched.value(meta) }
+                    }
                     val cardKey =
                         LIBRARY_RAIL_CARD_KEY_PREFIX + rail.pin.key + "|" + meta.type + ":" + meta.id
                     DisposableEffect(requester, cardKey) {
@@ -4437,14 +4485,14 @@ private fun LibraryListHomeRail(
                                 spotlightId = meta.id,
                                 spotlightType = meta.type,
                                 airDate = meta.releaseInfo,
-                                isWatched = isWatched(meta),
-                                isPartiallyWatched = isPartiallyWatched(meta),
+                                isWatched = watched,
+                                isPartiallyWatched = partiallyWatched,
                                 onClick = cardClick,
                                 onLongClick = cardLongClick,
                                 semanticsActions = homeCardMenuActions(
                                     meta = meta,
-                                    watched = isWatched(meta),
-                                    partiallyWatched = isPartiallyWatched(meta),
+                                    watched = watched,
+                                    partiallyWatched = partiallyWatched,
                                     onClick = cardClick,
                                     onWatched = { onWatched(meta) }
                                 ),
@@ -4464,15 +4512,15 @@ private fun LibraryListHomeRail(
                                 contentDescription = meta.name,
                                 spotlightId = meta.id,
                                 spotlightType = meta.type,
-                                isWatched = isWatched(meta),
+                                isWatched = watched,
                                 airDate = meta.releaseInfo,
-                                isPartiallyWatched = isPartiallyWatched(meta),
+                                isPartiallyWatched = partiallyWatched,
                                 onClick = cardClick,
                                 onLongClick = cardLongClick,
                                 semanticsActions = homeCardMenuActions(
                                     meta = meta,
-                                    watched = isWatched(meta),
-                                    partiallyWatched = isPartiallyWatched(meta),
+                                    watched = watched,
+                                    partiallyWatched = partiallyWatched,
                                     onClick = cardClick,
                                     onWatched = { onWatched(meta) }
                                 ),
@@ -4494,46 +4542,34 @@ private fun homeCardMenuActions(
     onClick: () -> Unit,
     onWatched: () -> Unit
 ): List<KBCustomAction> {
-    val host = LocalPosterMenuHost.current
-    val labels = rememberPosterMenuLabelBundle()
-    val feedback = rememberKBFeedback()
-    val libraryTarget = LibraryAddTarget(
-        mediaType = meta.type,
-        imdbId = null,
-        tmdbId = meta.id.toIntOrNull(),
-        title = meta.name,
-        year = null,
-        posterUrl = meta.poster
-    )
-    val hide = hideTarget(
-        meta.name,
-        meta.type,
-        meta.poster,
-        listOf(meta.id),
-        year = meta.yearOrNull
-    )
-    val spec = PosterMenuSpec(
-        hasLibrary = true,
-        hasHide = hide != null,
-        hasReminder = meta.type == "series",
-        hasTaste = hide != null,
-        hasGoToDetails = true,
-        hasWatchedToggle = true,
-        // Batch H5: this surface's visual menu offers one whole-title toggle
-        // (Mark Entire on a partly watched title, Mark Unwatched on a fully
-        // watched one), so the TalkBack action set matches that exact choice
-        // instead of advertising a second action with no distinct handler.
-        watched = if (watched) WatchedState.FULLY else WatchedState.NONE,
-        mediaType = meta.type
-    )
-    return posterCardMenuActions(
-        context = LocalContext.current,
-        labels = labels,
-        spec = spec,
-        host = host,
-        feedback = feedback,
+    // Batch 1 input fix: remembered label bundle + action list. The old body
+    // rebuilt 17 stringResource reads and a fresh lambda list on every card
+    // recomposition, defeating skipping for the whole card sub-tree.
+    val libraryTarget = remember(meta.type, meta.id, meta.name, meta.poster) {
+        LibraryAddTarget(
+            mediaType = meta.type,
+            imdbId = null,
+            tmdbId = meta.id.toIntOrNull(),
+            title = meta.name,
+            year = null,
+            posterUrl = meta.poster
+        )
+    }
+    val hide = remember(meta.name, meta.type, meta.poster, meta.id, meta.yearOrNull) {
+        hideTarget(
+            meta.name,
+            meta.type,
+            meta.poster,
+            listOf(meta.id),
+            year = meta.yearOrNull
+        )
+    }
+    return rememberPosterCardMenuActions(
         libraryTarget = libraryTarget,
         hideTarget = hide,
+        watched = watched,
+        partiallyWatched = partiallyWatched,
+        hasReminder = meta.type == "series",
         onClick = onClick,
         onWatched = onWatched
     )
@@ -4616,6 +4652,7 @@ private fun BuiltinTopPicksRail(
                 horizontalArrangement = Arrangement.spacedBy(0.dp),
                 // F5: the same idle window the catalog rails keep.
                 state = rememberIdleLazyListState(),
+                modifier = Modifier.focusGroup(),
             ) {
                 itemsIndexed(
                     items = picks,
@@ -4626,6 +4663,15 @@ private fun BuiltinTopPicksRail(
                 ) { index, pick ->
                     val meta = blendPickPreview(pick)
                     val requester = remember { FocusRequester() }
+                    // Batch 5: per-card watched derivedState (see the Library rail).
+                    val currentIsWatched = rememberUpdatedState(isWatched)
+                    val currentPartialWatched = rememberUpdatedState(isPartiallyWatched)
+                    val watched by remember(meta.id, meta.type) {
+                        derivedStateOf { currentIsWatched.value(meta) }
+                    }
+                    val partiallyWatched by remember(meta.id, meta.type) {
+                        derivedStateOf { currentPartialWatched.value(meta) }
+                    }
                     val cardKey = TOP_PICKS_CARD_KEY_PREFIX + "${pick.type}:${pick.tmdbId}"
                     DisposableEffect(requester, cardKey) {
                         cardFocusRequesters[cardKey] = requester
@@ -4761,14 +4807,14 @@ private fun BuiltinTopPicksRail(
                                 spotlightId = meta.id,
                                 spotlightType = meta.type,
                                 airDate = meta.releaseInfo,
-                                isWatched = isWatched(meta),
-                                isPartiallyWatched = isPartiallyWatched(meta),
+                                isWatched = watched,
+                                isPartiallyWatched = partiallyWatched,
                                 onClick = cardClick,
                                 onLongClick = cardLongClick,
                                 semanticsActions = homeCardMenuActions(
                                     meta = meta,
-                                    watched = isWatched(meta),
-                                    partiallyWatched = isPartiallyWatched(meta),
+                                    watched = watched,
+                                    partiallyWatched = partiallyWatched,
                                     onClick = cardClick,
                                     onWatched = { onWatched(meta) }
                                 ),
@@ -4782,15 +4828,15 @@ private fun BuiltinTopPicksRail(
                                 contentDescription = meta.name,
                                 spotlightId = meta.id,
                                 spotlightType = meta.type,
-                                isWatched = isWatched(meta),
+                                isWatched = watched,
                                 airDate = meta.releaseInfo,
-                                isPartiallyWatched = isPartiallyWatched(meta),
+                                isPartiallyWatched = partiallyWatched,
                                 onClick = cardClick,
                                 onLongClick = cardLongClick,
                                 semanticsActions = homeCardMenuActions(
                                     meta = meta,
-                                    watched = isWatched(meta),
-                                    partiallyWatched = isPartiallyWatched(meta),
+                                    watched = watched,
+                                    partiallyWatched = partiallyWatched,
                                     onClick = cardClick,
                                     onWatched = { onWatched(meta) }
                                 ),
@@ -5236,9 +5282,11 @@ private fun BuiltinContinueWatchingRail(
                 horizontalArrangement = Arrangement.spacedBy(0.dp),
                 // What the landing above is gated on: focus anywhere inside
                 // this row (see [continueWatchingLandsOnHead]).
-                modifier = Modifier.onFocusChanged {
-                    railHasFocus = it.hasFocus
-                }
+                modifier = Modifier
+                    .onFocusChanged {
+                        railHasFocus = it.hasFocus
+                    }
+                    .focusGroup()
             ) {
                 // Indexed, so a card knows its own position: the head card is
                 // the one the rail can focus, and a focus landing anywhere else
@@ -5581,9 +5629,11 @@ private fun BuiltinUpcomingRail(
                 horizontalArrangement = Arrangement.spacedBy(0.dp),
                 // What the landing above is gated on: focus anywhere in this
                 // row (see continueWatchingLandsOnHead).
-                modifier = Modifier.onFocusChanged {
-                    railHasFocus = it.hasFocus
-                }
+                modifier = Modifier
+                    .onFocusChanged {
+                        railHasFocus = it.hasFocus
+                    }
+                    .focusGroup()
             ) {
                 itemsIndexed(
                     items = episodes,
@@ -5811,6 +5861,16 @@ private fun CompactUpNextCard(
     focusRequester: FocusRequester? = null,
     badgeColor: Color
 ) {
+    val composedBefore = remember {
+        java.util.concurrent.atomic.AtomicBoolean(false)
+    }
+    SideEffect {
+        RecompositionTrace.noteItem(
+            RecompositionTrace.SURFACE_CW,
+            android.os.SystemClock.elapsedRealtime(),
+            firstComposition = !composedBefore.getAndSet(true)
+        )
+    }
     var focused by remember {
         mutableStateOf(false)
     }
@@ -7813,6 +7873,12 @@ fun HomeScreen(
     val railCardsBringIntoViewSpec = remember(density) {
         val railInsetPx = with(density) { RailHorizontalStartPadding.toPx() }
         object : BringIntoViewSpec {
+            // Batch 5: horizontal card bring-into-view tweens over 140 ms; the
+            // row spec above keeps its spring only for actual row changes.
+            @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+            override val scrollAnimationSpec: androidx.compose.animation.core.AnimationSpec<Float> =
+                tween(durationMillis = 140, easing = FastOutSlowInEasing)
+
             override fun calculateScrollDistance(
                 offset: Float,
                 size: Float,
@@ -9311,7 +9377,9 @@ fun HomeScreen(
                                             // card it was on (see
                                             // rememberHoldToGlide); a single
                                             // press still steps one card.
-                                            modifier = Modifier.then(
+                                            modifier = Modifier
+                                                .focusGroup()
+                                                .then(
                                                 rememberHoldToGlide(
                                                     state = railRowState,
                                                     axis = GlideAxis.Horizontal,

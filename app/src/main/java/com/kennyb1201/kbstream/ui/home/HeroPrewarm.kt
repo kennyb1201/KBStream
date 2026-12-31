@@ -3,6 +3,13 @@ package com.kennyb1201.kbstream.ui.home
 import com.kennyb1201.kbstream.data.tmdb.HeroArtwork
 import com.kennyb1201.kbstream.data.tmdb.TmdbDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
+import coil3.request.allowRgb565
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.launch
 
 /*
  * What the Home hero pre-warms, in one place: the trailer key its inline player
@@ -91,6 +98,75 @@ internal data class HeroArtWarmTarget(
  * so warming a different rung would download bytes the hero never asks for and
  * it would still pay for its own the moment the title is focused.
  */
+/**
+ * Batch 4: the hero's measured draw box in pixels, reported by the draw site and
+ * read by the warm so both ask Coil for the exact same (url, size) entry.
+ * 1280x720 remains the default until the first layout.
+ */
+internal object HeroDrawSize {
+    @Volatile var widthPx: Int = 1280
+    @Volatile var heightPx: Int = 720
+
+    fun update(width: Int, height: Int) {
+        if (width > 0 && height > 0) {
+            widthPx = width
+            heightPx = height
+        }
+    }
+}
+
+/** Batch 4: the logo box in dp, mirrored from HomeScreen's HeroLogoWidth/Height. */
+internal const val HERO_LOGO_BOX_WIDTH_DP = 300f
+internal const val HERO_LOGO_BOX_HEIGHT_DP = 82f
+
+/**
+ * Batch 4: exact-size logo bitmap warm on a small (~8 thread) dispatcher, with
+ * a memo of the dark-monochrome verdict so an A -> B -> A walk does not run the
+ * bitmap analysis again.
+ */
+internal object HeroLogoWarm {
+    private val darkVerdicts = ConcurrentHashMap<String, Boolean>()
+    private val inFlight = ConcurrentHashMap.newKeySet<String>()
+    private val executor = Executors.newFixedThreadPool(8) { runnable ->
+        Thread(runnable, "hero-logo-warm").apply { isDaemon = true }
+    }
+    private val scope = CoroutineScope(executor.asCoroutineDispatcher() + SupervisorJob())
+
+    fun peekDark(url: String): Boolean? = darkVerdicts[url]
+
+    fun memoDark(url: String, dark: Boolean) {
+        if (url.isNotBlank()) darkVerdicts[url] = dark
+    }
+
+    fun warm(context: android.content.Context, url: String, widthPx: Int, heightPx: Int) {
+        if (url.isBlank() || widthPx <= 0 || heightPx <= 0) return
+        if (peekDark(url) != null) return
+        val key = "$url|$widthPx|$heightPx"
+        if (!inFlight.add(key)) return
+        val app = context.applicationContext
+        scope.launch {
+            try {
+                runCatching {
+                    coil3.SingletonImageLoader.get(app).execute(
+                        coil3.request.ImageRequest.Builder(app)
+                            .data(url)
+                            .size(widthPx, heightPx)
+                            .allowRgb565(false)
+                            .build()
+                    )
+                }
+            } finally {
+                inFlight.remove(key)
+            }
+        }
+    }
+
+    internal fun resetForTest() {
+        darkVerdicts.clear()
+        inFlight.clear()
+    }
+}
+
 internal fun heroArtWarmTargets(artwork: HeroArtwork?): List<HeroArtWarmTarget> =
     listOfNotNull(
         artwork?.backdropUrl

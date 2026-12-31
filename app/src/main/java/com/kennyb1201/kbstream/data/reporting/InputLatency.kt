@@ -1,34 +1,15 @@
 package com.kennyb1201.kbstream.data.reporting
 
 /**
- * How long a D-pad press waits before the app draws its next frame.
+ * Press-to-picture arithmetic (2026-12-10), extended for the input-lag audit
+ * (2026-12-30) with repeat, touch, keydown-to-focus and scroll-settle samples.
  *
- * Added for the 2026-12-10 report ("button taps are still really laggy all
- * through the app"), where the paste could NOT answer the only question the
- * complaint asks: it carried per-frame costs (`home-walk p50=32ms`, with only
- * `uiP50=5ms` of app work in them) but nothing that pairs a PRESS with the frame
- * it caused. A frame that costs 32 ms while the app draws for 5 ms says the box
- * is slow; it does not say the press waited, and the viewer's "a moment" is a
- * wait, not a cost. Those are fixed in different places, so they need separate
- * numbers.
+ * [press] is called when the Activity sees the first key of a press (repeatCount
+ * 0, so a hold counts once), [frame] from a Choreographer frame callback posted
+ * straight after it. The delta is the real "press to picture" wait.
  *
- * The measurement is one pair per press, taken at the door: [press] when the
- * Activity sees the first key of a press (repeatCount 0, so a hold counts once),
- * [frame] from a Choreographer frame callback posted straight after it. The
- * delta is the real "press to picture" wait - every dispatcher hop, recomposition,
- * measure, draw and swap that press caused, on the same clock.
- *
- * Deliberately NOT a scrolling trace: it needs no session, no surface and no
- * start/stop, so a paste taken at any moment has it - and the surfaces compare
- * directly, because the samples are taken by the same code on every screen (the
- * reason the 2026-12-10 paste could say "settings-walk is 16ms" and this line can
- * say whether a press on Settings ever waits).
- *
- * What the number means when you read it: one frame at 60 Hz is ~17 ms, so a
- * p50 up to ~35 ms is one dropped frame and reads as instant; anything at 100 ms
- * or more is a stall the app owns (a composition, a decode or a lock), and that
- * is where the next fix goes. Pure on purpose: `press`/`frame` take the clock as
- * an argument, so a test can pin the statistics without Android.
+ * The older samples stay separate from the original line prefix so a paste from
+ * an older build still lines up, and are printed only once they have a sample.
  */
 object InputLatency {
 
@@ -51,6 +32,23 @@ object InputLatency {
     private var presses = 0L
     private var stale = 0
 
+    private val repeatSamples = IntArray(CAPACITY)
+    private var repeatCount = 0
+    private var repeatAt = 0
+    private var repeatPresses = 0L
+    private var pendingRepeatNs = 0L
+    private var touchPresses = 0L
+
+    private val keyFocusSamples = IntArray(CAPACITY)
+    private var keyFocusCount = 0
+    private var keyFocusAt = 0
+    private var lastKeyDownNs = 0L
+
+    private val scrollSettleSamples = IntArray(CAPACITY)
+    private var scrollSettleCount = 0
+    private var scrollSettleAt = 0
+    private var scrollStartedNs = 0L
+
     /** A first press landed. Keeps the earliest press if one is already open. */
     @Synchronized
     fun press(nowNs: Long) {
@@ -62,29 +60,126 @@ object InputLatency {
         pendingNs = nowNs
     }
 
-    /** The frame the pending press caused, if one is open. */
+    /** A touch DOWN starts a sample, with the same frame pairing as a key. */
+    @Synchronized
+    fun touch(nowNs: Long) {
+        touchPresses++
+        press(nowNs)
+    }
+
+    /** A repeat key DOWN is sampled separately from the first press. */
+    @Synchronized
+    fun repeat(nowNs: Long) {
+        repeatPresses++
+        if (pendingRepeatNs == 0L || nowNs - pendingRepeatNs > STALE_NS) {
+            pendingRepeatNs = nowNs
+        }
+    }
+
+    /** Every key DOWN, so the next focus gain can be paired with it. */
+    @Synchronized
+    fun keyDown(nowNs: Long) {
+        lastKeyDownNs = nowNs
+    }
+
+    /** A focus gain after a key DOWN closes the keydown-to-focus sample. */
+    @Synchronized
+    fun focusGain(nowNs: Long) {
+        val started = lastKeyDownNs
+        if (started == 0L) return
+        lastKeyDownNs = 0L
+        val ms = ((nowNs - started) / 1_000_000L).toInt()
+        if (ms < 0 || ms > 5_000) return
+        keyFocusSamples[keyFocusAt] = ms
+        keyFocusAt = (keyFocusAt + 1) % CAPACITY
+        if (keyFocusCount < CAPACITY) keyFocusCount++
+    }
+
+    /** Scroll start/stop, paired into a settle duration. */
+    @Synchronized
+    fun scrollNote(scrolling: Boolean, nowNs: Long) {
+        if (scrolling) {
+            if (scrollStartedNs == 0L) scrollStartedNs = nowNs
+            return
+        }
+        val started = scrollStartedNs
+        scrollStartedNs = 0L
+        if (started == 0L) return
+        val ms = ((nowNs - started) / 1_000_000L).toInt()
+        if (ms < 0 || ms > 60_000) return
+        scrollSettleSamples[scrollSettleAt] = ms
+        scrollSettleAt = (scrollSettleAt + 1) % CAPACITY
+        if (scrollSettleCount < CAPACITY) scrollSettleCount++
+    }
+
+    /** The frame the pending press or repeat caused, if one is open. */
     @Synchronized
     fun frame(nowNs: Long) {
         val started = pendingNs
-        if (started == 0L) return
-        pendingNs = 0L
-        val ms = ((nowNs - started) / 1_000_000L).toInt()
-        if (ms < 0) return
-        samples[at] = ms
-        at = (at + 1) % CAPACITY
-        if (count < CAPACITY) count++
+        if (started != 0L) {
+            pendingNs = 0L
+            val ms = ((nowNs - started) / 1_000_000L).toInt()
+            if (ms >= 0) {
+                samples[at] = ms
+                at = (at + 1) % CAPACITY
+                if (count < CAPACITY) count++
+            }
+        }
+        val repeatStarted = pendingRepeatNs
+        if (repeatStarted != 0L) {
+            pendingRepeatNs = 0L
+            val ms = ((nowNs - repeatStarted) / 1_000_000L).toInt()
+            if (ms >= 0) {
+                repeatSamples[repeatAt] = ms
+                repeatAt = (repeatAt + 1) % CAPACITY
+                if (repeatCount < CAPACITY) repeatCount++
+            }
+        }
     }
 
-    /** One `input: ...` line, or null before any press was measured. */
+    private fun percentile(sorted: IntArray, n: Int, p: Int): Int =
+        sorted[((n - 1) * p) / 100]
+
+    /** One `input: ...` line, or null before any event was measured. */
     @Synchronized
     fun line(): String? {
-        if (count == 0) return null
+        if (
+            count == 0 &&
+            repeatCount == 0 &&
+            keyFocusCount == 0 &&
+            scrollSettleCount == 0
+        ) {
+            return null
+        }
+        val extras = buildString {
+            if (repeatCount > 0) {
+                val sorted = IntArray(repeatCount) { repeatSamples[it] }
+                sorted.sort()
+                append(" repeats=$repeatPresses repeatN=$repeatCount")
+                append(" repeatP95=${percentile(sorted, repeatCount, 95)}ms")
+            }
+            if (touchPresses > 0) append(" touches=$touchPresses")
+            if (keyFocusCount > 0) {
+                val sorted = IntArray(keyFocusCount) { keyFocusSamples[it] }
+                sorted.sort()
+                append(" keyFocusN=$keyFocusCount")
+                append(" keyFocusP95=${percentile(sorted, keyFocusCount, 95)}ms")
+            }
+            if (scrollSettleCount > 0) {
+                val sorted = IntArray(scrollSettleCount) { scrollSettleSamples[it] }
+                sorted.sort()
+                append(" scrollSettleN=$scrollSettleCount")
+                append(" scrollSettleP95=${percentile(sorted, scrollSettleCount, 95)}ms")
+            }
+        }
         val sorted = IntArray(count) { samples[it] }
         sorted.sort()
-        fun pct(p: Int): Int = sorted[((count - 1) * p) / 100]
-        val over = sorted.count { it >= 33 }
-        return "input: presses=$presses n=$count p50=${pct(50)}ms p95=${pct(95)}ms " +
-            "max=${sorted[count - 1]}ms over33=$over stale=$stale"
+        val p50 = if (count > 0) percentile(sorted, count, 50) else 0
+        val p95 = if (count > 0) percentile(sorted, count, 95) else 0
+        val max = if (count > 0) sorted[count - 1] else 0
+        val over = if (count > 0) sorted.count { it >= 33 } else 0
+        return "input: presses=$presses n=$count p50=${p50}ms p95=${p95}ms " +
+            "max=${max}ms over33=$over stale=$stale$extras"
     }
 
     /** Test hook: forget every sample. */
@@ -95,5 +190,16 @@ object InputLatency {
         pendingNs = 0L
         presses = 0L
         stale = 0
+        repeatCount = 0
+        repeatAt = 0
+        repeatPresses = 0L
+        pendingRepeatNs = 0L
+        touchPresses = 0L
+        keyFocusCount = 0
+        keyFocusAt = 0
+        lastKeyDownNs = 0L
+        scrollSettleCount = 0
+        scrollSettleAt = 0
+        scrollStartedNs = 0L
     }
 }

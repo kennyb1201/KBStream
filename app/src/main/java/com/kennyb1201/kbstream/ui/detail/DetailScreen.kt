@@ -1566,6 +1566,9 @@ fun DetailScreen(
      */
     val latestRowPresence = remember { mutableStateOf<DetailRowPresence?>(null) }
 
+    // Batch 3: one same-direction repeat queued behind the in-flight move.
+    var queuedFocusRepeat by remember { mutableStateOf<DetailFocusDirection?>(null) }
+
     /**
      * Starts [move] as the page's one in-flight D-pad move, cancelling any move
      * still waiting on a frame.
@@ -1604,6 +1607,10 @@ fun DetailScreen(
             // a time to answer, the next press arrives inside that window, and
             // the move restarts from nothing, forever.
             DetailFocusMoveRules.Decision.COALESCE -> {
+                // Batch 3: queue ONE repeat behind the move in flight. Holding
+                // Down used to have its repeats silently swallowed until the
+                // first move released the key.
+                queuedFocusRepeat = direction
                 val target = (presence ?: latestRowPresence.value)?.let {
                     DetailFocusChain.nextRow(from, direction, latestRowPresence.value ?: it)
                 }
@@ -1636,6 +1643,22 @@ fun DetailScreen(
                             focusMoveInFlight = null
                             focusMoveDirection = null
                             chainMoveActive = false
+                            val repeatDirection = queuedFocusRepeat
+                            queuedFocusRepeat = null
+                            val repeatFrom = focusedRowNow
+                            if (repeatDirection != null && repeatFrom != null &&
+                                repeatFrom != from
+                            ) {
+                                val repeatPresence = latestRowPresence.value ?: presence
+                                startFocusMove(repeatFrom, repeatDirection, repeatPresence) {
+                                    moveFocusVertical(
+                                        repeatFrom,
+                                        repeatDirection,
+                                        0,
+                                        repeatPresence
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1776,6 +1799,22 @@ fun DetailScreen(
     // action lives. The prefs are read when the menu opens and written from
     // the action; Home re-reads them when it next composes (KBHomeViewModel).
     val chipMenuContext = androidx.compose.ui.platform.LocalContext.current
+    var chipMenuRevision by remember { mutableStateOf(0) }
+    // Batch 1 input fix: BrowseHomeShortcuts lives in SharedPreferences as a
+    // Moshi JSON blob. Reading and parsing it once per chip per recomposition
+    // (and again in the long-press lambda) was the Detail chip lag. Hoist one
+    // read-once set per revision; add/remove bumps the revision.
+    val browseHomeShortcutKeys = remember(chipMenuContext, chipMenuRevision) {
+        com.kennyb1201.kbstream.data.kb.BrowseHomeShortcuts
+            .list(chipMenuContext)
+            .mapTo(HashSet()) { shortcut ->
+                com.kennyb1201.kbstream.data.kb.BrowseHomeShortcuts.chipKey(
+                    shortcut.categoryKey,
+                    shortcut.id,
+                    shortcut.name
+                )
+            }
+    }
     var studioChipMenu by remember {
         mutableStateOf<StudioChipMenuTarget?>(null)
     }
@@ -3454,7 +3493,8 @@ fun DetailScreen(
     // first-sight disk decode. Fires when the listing lands, not per focus step.
     LaunchedEffect(episodes) {
         viewModel.warmEpisodeStills(
-            episodes.mapNotNull { episode -> episode.thumbnail }
+            episodes.mapNotNull { episode -> episode.thumbnail },
+            centerIndex = targetEpisodeIndex
         )
     }
 
@@ -4141,6 +4181,10 @@ fun DetailScreen(
      * left alone: the GENRE->EPISODES handoff legitimately lands on the chip when
      * the page has no target episode.
      */
+    fun tryFocusNow(requester: FocusRequester?): Boolean =
+        requester != null &&
+            runCatching { requester.requestFocus() }.getOrDefault(false)
+
     suspend fun focusEpisodeCard(): Boolean {
         // The reclaim/derived path must not steer while a mark return is
         // pending: focus belongs to the pinned pressed card after settlement.
@@ -4169,6 +4213,14 @@ fun DetailScreen(
             Log.w(TAG, missLine)
             DetailTrace.note(missLine)
             return false
+        }
+
+        // Batch 3: synchronous fast path for a composed card. The old path
+        // always scrolled and delayed 90ms before asking, even when the
+        // requester was already attached.
+        val composed = episodeFocusRequesters.get(season to episodeNum)
+        if (tryFocusNow(composed)) {
+            return true
         }
 
         // The scroll [focusSeasonOrEpisode] only does once it already has the
@@ -7569,18 +7621,24 @@ fun DetailScreen(
                         .fillMaxSize()
                 )
 
+                // Batch 3: Home-parity scrim bounds. The original stops are
+                // transparent over the top third, so only the bottom 2/3 is
+                // drawn; the stops are rescaled into that box.
+                val detailHeroVerticalScrimBrush = remember {
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0f to Color.Transparent,
+                            0.48f to KBVoid.copy(alpha = 0.32f),
+                            1f to KBVoid.copy(alpha = 0.80f)
+                        )
+                    )
+                }
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color.Transparent,
-                                    KBVoid.copy(alpha = 0.32f),
-                                    KBVoid.copy(alpha = 0.80f)
-                                )
-                            )
-                        )
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.667f)
+                        .background(detailHeroVerticalScrimBrush)
                 )
 
                 // FIXED: the title/meta-line/genre header sits in the top
@@ -7591,19 +7649,21 @@ fun DetailScreen(
                 // behind the whole header block, independent of how bright
                 // or dark the backdrop happens to be, without darkening the
                 // rest of the image.
+                val detailHeroLeftScrimBrush = remember {
+                    Brush.horizontalGradient(
+                        colorStops = arrayOf(
+                            0f to KBVoid.copy(alpha = 0.55f),
+                            .40f / .70f to KBVoid.copy(alpha = 0.36f),
+                            1f to KBVoid.copy(alpha = 0.10f)
+                        )
+                    )
+                }
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.horizontalGradient(
-                                colorStops = arrayOf(
-                                    0f to KBVoid.copy(alpha = 0.55f),
-                                    .40f to KBVoid.copy(alpha = 0.36f),
-                                    .70f to KBVoid.copy(alpha = 0.10f),
-                                    1f to Color.Transparent
-                                )
-                            )
-                        )
+                        .fillMaxHeight()
+                        .fillMaxWidth(0.70f)
+                        .align(Alignment.CenterStart)
+                        .background(detailHeroLeftScrimBrush)
                 )
 
                 Column(
@@ -10258,12 +10318,11 @@ fun DetailScreen(
                                                     categoryKey = "services",
                                                     id = n.id,
                                                     name = n.name,
-                                                    onHome = BrowseHomeShortcuts.contains(
-                                                        BrowseHomeShortcuts.list(chipMenuContext),
+                                                    onHome = BrowseHomeShortcuts.chipKey(
                                                         "services",
                                                         n.id,
                                                         n.name
-                                                    )
+                                                    ) in browseHomeShortcutKeys
                                                 ),
                                                 onDone = {}
                                             ).toMenuSemanticsActions(),
@@ -10291,15 +10350,11 @@ fun DetailScreen(
                                                         categoryKey = "services",
                                                         id = n.id,
                                                         name = n.name,
-                                                        onHome =
-                                                            BrowseHomeShortcuts.contains(
-                                                                BrowseHomeShortcuts.list(
-                                                                    chipMenuContext
-                                                                ),
-                                                                "services",
-                                                                n.id,
-                                                                n.name
-                                                            )
+                                                        onHome = BrowseHomeShortcuts.chipKey(
+                                                    "services",
+                                                    n.id,
+                                                    n.name
+                                                ) in browseHomeShortcutKeys
                                                     )
                                             },
                                             modifier = Modifier
@@ -10394,12 +10449,11 @@ fun DetailScreen(
                                                     categoryKey = "studios",
                                                     id = c.id,
                                                     name = c.name,
-                                                    onHome = BrowseHomeShortcuts.contains(
-                                                        BrowseHomeShortcuts.list(chipMenuContext),
+                                                    onHome = BrowseHomeShortcuts.chipKey(
                                                         "studios",
                                                         c.id,
                                                         c.name
-                                                    )
+                                                    ) in browseHomeShortcutKeys
                                                 ),
                                                 onDone = {}
                                             ).toMenuSemanticsActions(),
@@ -10428,14 +10482,11 @@ fun DetailScreen(
                                                         id = c.id,
                                                         name = c.name,
                                                         onHome =
-                                                            BrowseHomeShortcuts.contains(
-                                                                BrowseHomeShortcuts.list(
-                                                                    chipMenuContext
-                                                                ),
+                                                            BrowseHomeShortcuts.chipKey(
                                                                 "studios",
                                                                 c.id,
                                                                 c.name
-                                                            )
+                                                            ) in browseHomeShortcutKeys
                                                     )
                                             },
                                             modifier = Modifier
@@ -11540,7 +11591,10 @@ fun DetailScreen(
                         actions = studioChipMenuActions(
                             context = chipMenuContext,
                             target = target,
-                            onDone = { dismissStudioChipMenu() }
+                            onDone = {
+                                dismissStudioChipMenu()
+                                chipMenuRevision += 1
+                            }
                         ),
                         onDismiss = {
                             dismissStudioChipMenu()
@@ -12407,6 +12461,17 @@ private fun EpisodeCard(
             it.isNotBlank()
         } ?: ""
     }
+    // Batch 3: one remembered scrim per episode card, not a fresh brush on
+    // every focus-driven recomposition.
+    val episodeScrimBrush = remember {
+        Brush.verticalGradient(
+            listOf(
+                KBVoid.copy(alpha = 0.2f),
+                KBVoid.copy(alpha = 0.7f),
+                KBVoid.copy(alpha = 0.95f)
+            )
+        )
+    }
 
     val isUnavailable = remember(ep.airDate, airDatesTrusted) {
         airDatesTrusted && isEpisodeUnavailable(ep.airDate)
@@ -12514,15 +12579,7 @@ private fun EpisodeCard(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                KBVoid.copy(alpha = 0.2f),
-                                KBVoid.copy(alpha = 0.7f),
-                                KBVoid.copy(alpha = 0.95f)
-                            )
-                        )
-                    )
+                    .background(episodeScrimBrush)
             )
 
             if (isUnavailable) {
@@ -13752,6 +13809,9 @@ private fun MediaThumbCard(
     val posterSize = rememberPosterSize()
     val tileWidth = if (portrait) posterSize.width else 240.dp
     val tileHeight = if (portrait) posterSize.height else 135.dp
+    val captionScrimBrush = remember {
+        Brush.verticalGradient(listOf(Color.Transparent, KBVoid.copy(alpha = 0.92f)))
+    }
 
     KBCard(
         onClick = onClick,
@@ -13828,11 +13888,7 @@ private fun MediaThumbCard(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.Transparent, KBVoid.copy(alpha = 0.92f))
-                            )
-                        )
+                        .background(captionScrimBrush)
                         .padding(start = 10.dp, end = 10.dp, top = 18.dp, bottom = 8.dp)
                 ) {
                     Text(

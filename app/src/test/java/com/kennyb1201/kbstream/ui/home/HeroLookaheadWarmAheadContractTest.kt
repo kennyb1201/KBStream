@@ -120,7 +120,8 @@ class HeroLookaheadWarmAheadContractTest {
             "1280x720 in, 1280x720 out: an entry at any other size is one the " +
                 "hero can never read (0.9.393: hits=0 misses=25)",
             vm.contains("private const val HERO_LOOKAHEAD_BITMAP_WIDTH = 1280") &&
-                home.contains(".size(Size(1280, 720))") &&
+                home.contains("HeroDrawSize.update(drawWidthPx, drawHeightPx)") &&
+                home.contains(".size(drawWidthPx, drawHeightPx)") &&
                 lookaheadBlock().contains("warmHeroArtBitmap(")
         )
         assertTrue(
