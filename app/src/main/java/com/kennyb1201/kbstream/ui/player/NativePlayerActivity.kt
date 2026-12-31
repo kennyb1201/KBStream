@@ -100,7 +100,10 @@ import com.kennyb1201.kbstream.data.iptv.epgProgramChannelKey
 import com.kennyb1201.kbstream.data.namedEpisodeNumber
 import com.kennyb1201.kbstream.data.network.PlaybackSocketTuning
 import com.kennyb1201.kbstream.data.mal.MalWrites
+import com.kennyb1201.kbstream.data.memory.MemoryPressure
 import com.kennyb1201.kbstream.data.memory.PlayerMemoryBudget
+import com.kennyb1201.kbstream.data.memory.ReleaseTier
+import com.kennyb1201.kbstream.data.memory.releaseImageMemoryCache
 import com.kennyb1201.kbstream.data.reporting.GuideTrace
 import com.kennyb1201.kbstream.data.reporting.PlaybackDeathMarker
 import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
@@ -5114,17 +5117,14 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // started the next episode.
         com.kennyb1201.kbstream.data.sync.KidsTimeGuard.enforceLock(this)
 
-        // NOTHING is freed here any more (round four F4, 2026-11-16).
-        //
-        // This used to clear the bitmap cache and every browsing cache on every
-        // single playback, which made the return to Home re-decode the hero and
-        // the rails from disk on a box that had never been under pressure. A
-        // half trim was the first answer and still evicted half of the art the
-        // return draws; the real answer is that the player does not need the
-        // browse caches released to start. Playback IS the memory peak, so the
-        // pressure path is what guards it: a real OOM or a backgrounding still
-        // trims (see MainApplication's level split), and a player that needs
-        // headroom in a hurry gets it there rather than per launch.
+        // Fullscreen entry is the app's memory peak: media3's sample byte[]s,
+        // the decoder surface and the subtitle bitmap all land while browsing
+        // still holds the bitmap cache and guide windows. Release both here so
+        // the player starts with the headroom the sample budget assumes; Home
+        // re-warms its art when it resumes (the image-cache epoch moved) and
+        // the guide snapshot is re-warmed on exit (restoreBrowsingAfterPlayback).
+        releaseImageMemoryCache(this)
+        MemoryPressure.releaseBrowsingCaches(ReleaseTier.LOW_MEMORY)
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
@@ -21135,6 +21135,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // Safety net for a player that never reached onStop's counterpart:
         // leaving this set would hold guide writes back forever.
         EpgWriteGate.setPlayerActive(false)
+        // Fullscreen exit: put the background browsing warm-ups back once the
+        // session really ends (a hand-off leaves PlaybackPresence active).
+        (application as? com.kennyb1201.kbstream.MainApplication)
+            ?.restoreBrowsingAfterPlayback()
         // release() is a no-op once onStop has already put the panel back, so
         // this is only the safety net for a player destroyed without stopping.
         frameRateMatcher?.release()

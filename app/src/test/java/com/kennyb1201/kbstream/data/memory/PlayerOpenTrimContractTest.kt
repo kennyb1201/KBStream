@@ -1,25 +1,15 @@
 package com.kennyb1201.kbstream.data.memory
 
 import java.io.File
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Opening a player frees nothing (round four F4, 2026-11-16).
- *
- * Both engines ran a FULL `releaseImageMemoryCache` + `releaseBrowsingCaches()`
- * in `onCreate`, so every playback - not just one taken under memory pressure -
- * made the return to Home re-decode the hero and the rails from disk. The
- * player's own comment says why it wanted the headroom: media3's sample buffer
- * and the codec's native allocations land on top of whatever browsing left
- * resident.
- *
- * A graded half trim was the first answer, and it still evicted half of the art
- * the return draws - which is half a re-decode storm on the very screen the
- * viewer comes back to. The player does not need the browse caches freed to
- * start: playback is the app's memory peak, and the pressure path (which does
- * trim, and clears on backgrounding) is what guards the peak. A hard stop on the
- * spec: S5 reads "Home's art is still warm" after a playback round-trip.
+ * Fullscreen playback is the app's memory peak, so both engines release the
+ * browsing caches on entry and restore the background browse warm-ups on exit
+ * (Playback heap + churn, Batch A). The image-cache epoch tells Home to re-warm
+ * the art it draws on resume, and the guide snapshot is re-warmed after the
+ * player is destroyed.
  */
 class PlayerOpenTrimContractTest {
 
@@ -31,26 +21,21 @@ class PlayerOpenTrimContractTest {
             .substringBefore("setContentView(")
 
     @Test
-    fun `neither engine frees the browse caches on open`() {
+    fun `both engines release browsing caches on fullscreen entry`() {
         listOf("exo" to native, "mpv" to mpv).forEach { (name, source) ->
             val opening = onCreateOpening(source)
-            assertFalse(
-                "$name: no bitmap trim on open - nothing is under pressure yet",
-                opening.contains("trimImageMemoryCache")
+            assertTrue(
+                "$name: the bitmap cache must be released for the player's headroom",
+                opening.contains("releaseImageMemoryCache") ||
+                    opening.contains("com.kennyb1201.kbstream.data.memory.releaseImageMemoryCache")
             )
-            assertFalse(
-                "$name: no full clear either",
-                opening.contains("releaseImageMemoryCache")
+            assertTrue(
+                "$name: and the browsing caches released with it",
+                opening.contains("releaseBrowsingCaches")
             )
-            assertFalse(
-                "$name: and the browsing caches are not released for a playback",
-                opening.contains("MemoryPressure.releaseBrowsingCaches()")
-            )
-            assertFalse(
-                "$name: none of the three helpers is even imported any more",
-                source.contains("import com.kennyb1201.kbstream.data.memory.trimImageMemoryCache") ||
-                    source.contains("import com.kennyb1201.kbstream.data.memory.releaseImageMemoryCache") ||
-                    source.contains("import com.kennyb1201.kbstream.data.memory.MemoryPressure")
+            assertTrue(
+                "$name: the exit restores the browse warm-ups",
+                source.contains("restoreBrowsingAfterPlayback")
             )
         }
     }

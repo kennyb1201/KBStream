@@ -1217,6 +1217,23 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
     }
 
     /**
+     * Restores the browsing caches' warm work after a fullscreen player exits.
+     *
+     * The player releases the bitmap and guide caches on entry for playback
+     * headroom (see NativePlayerActivity/MpvPlayerActivity onCreate). The Home
+     * screen re-warms its art from Coil's disk cache when it resumes and sees
+     * the cache epoch move; this puts the guide snapshot's background rebuild
+     * back on the same exit path. A hand-off to another engine leaves
+     * PlaybackPresence active, so this waits for the real exit instead.
+     */
+    internal fun restoreBrowsingAfterPlayback() {
+        if (com.kennyb1201.kbstream.data.update.PlaybackPresence.isActive) return
+        if (com.kennyb1201.kbstream.data.update.AppPresence.isForeground) {
+            scheduleGuideRewarmIfNeeded()
+        }
+    }
+
+    /**
      * Re-warms the guide snapshot after a low-memory release, off the guide
      * entry path (spec 2026-12-16, F2; F7.6 smoothness round 2). Never runs
      * during playback or a walk, waits for idle, and abandons if pressure

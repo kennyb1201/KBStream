@@ -27,11 +27,10 @@ class PlayerMemoryBudgetTest {
     private val gb = 1024L * 1024L * 1024L
 
     @Test
-    fun `a heap-bound box keeps the budget the field measurements chose`() {
-        // The 256 MB-heap box that needed ~85 MB to stop stalling on a 40 Mbps
-        // file: the RAM half (96 MB at 1.5 GB) must not take that away.
+    fun `a heap-bound box keeps the heap rule less the browsing reserve`() {
+        val expected = 256L * mb / 3 - PlayerMemoryBudget.RETAINED_BROWSING_BYTES
         assertEquals(
-            256L * mb / 3,
+            expected,
             PlayerMemoryBudget.sampleBufferBytes(256L * mb, 1536L * mb).toLong()
         )
     }
@@ -39,7 +38,7 @@ class PlayerMemoryBudgetTest {
     @Test
     fun `a box whose heap is richer than its RAM is capped by the RAM`() {
         // 384 MB heap / 1.7 GB: heap alone allowed 128 MB, RAM allows 106 MB.
-        val expected = 1_700_000_000L / 16
+        val expected = 1_700_000_000L / 16 - PlayerMemoryBudget.RETAINED_BROWSING_BYTES
         assertEquals(
             expected,
             PlayerMemoryBudget.sampleBufferBytes(384L * mb, 1_700_000_000L).toLong()
@@ -52,17 +51,26 @@ class PlayerMemoryBudgetTest {
     }
 
     @Test
-    fun `a big-RAM box is unchanged at the cap`() {
+    fun `384 MB heap and 2 GB RAM is lowered for retained browsing`() {
+        val raw = 128L * mb
+        val lowered = PlayerMemoryBudget.sampleBufferBytes(384L * mb, 2L * gb).toLong()
+        assertEquals(raw - PlayerMemoryBudget.RETAINED_BROWSING_BYTES, lowered)
+        assertTrue("the field box must come down", lowered < raw)
+        assertTrue("and still keep the browsing reserve", PlayerMemoryBudget.RETAINED_BROWSING_BYTES > 0L)
+    }
+
+    @Test
+    fun `a big box is still bounded by the cap after the browsing reserve`() {
         assertEquals(
             PlayerMemoryBudget.MAX_SAMPLE_BYTES,
-            PlayerMemoryBudget.sampleBufferBytes(512L * mb, 4L * gb).toLong()
+            PlayerMemoryBudget.sampleBufferBytes(2L * gb, 8L * gb).toLong()
         )
     }
 
     @Test
-    fun `a box that cannot report its RAM keeps the old heap rule`() {
+    fun `a box that cannot report its RAM keeps the heap rule less the reserve`() {
         assertEquals(
-            256L * mb / 3,
+            256L * mb / 3 - PlayerMemoryBudget.RETAINED_BROWSING_BYTES,
             PlayerMemoryBudget.sampleBufferBytes(256L * mb, 0L).toLong()
         )
     }

@@ -1622,20 +1622,15 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // holding one of the decoders it needs.
         TrailerPlayerPool.releaseForReuse()
 
-        // The other half of that parity: playback is the memory peak of the
-        // app whichever engine runs it, and this one is opened precisely when
-        // the box is already struggling - an automatic handoff after decoder
-        // resource exhaustion, or a profile set to MPV for a title ExoPlayer
-        // cannot decode. libmpv decodes in software on the Java heap, so
-        // freeing the browsing caches before it starts matters here at least as
-        // much as it does on the ExoPlayer path, which has always done it (see
-        // NativePlayerActivity.onCreate).
-        // Nothing is freed here any more (round four F4, 2026-11-16). Clearing
-        // the bitmap and browsing caches on every playback made the return to
-        // Home re-decode and re-read from disk; a half trim still evicted half
-        // of the art that return draws. libmpv's heap is a real consideration,
-        // which is why the pressure path trims and clears when the box is
-        // actually tight - but it is not tight just because a title started.
+        // Playback is the memory peak whichever engine runs it, and this one is
+        // opened precisely when the box is already struggling. Release the
+        // browsing caches on fullscreen entry for the same headroom as the
+        // ExoPlayer path; Home re-warms its art on resume and the guide is
+        // re-warmed when this activity is destroyed.
+        com.kennyb1201.kbstream.data.memory.releaseImageMemoryCache(this)
+        com.kennyb1201.kbstream.data.memory.MemoryPressure.releaseBrowsingCaches(
+            com.kennyb1201.kbstream.data.memory.ReleaseTier.LOW_MEMORY
+        )
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_mpv_player)
@@ -11866,6 +11861,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // Safety net for a player that never reached onStop: leaving this
         // set would hold guide writes back for the life of the process.
         EpgWriteGate.setPlayerActive(false)
+        // Fullscreen exit: restore the background browsing warm-ups after a
+        // hand-off chain has really ended.
+        (application as? com.kennyb1201.kbstream.MainApplication)
+            ?.restoreBrowsingAfterPlayback()
         // Safety net for a session destroyed without a stop of its own;
         // release() is a no-op once onStop has already restored the panel.
         frameRateMatcher?.release()

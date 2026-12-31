@@ -1478,6 +1478,7 @@ class HomeViewModel @Inject constructor(
                 // one rebuild; see UPCOMING_REBUILD_DEBOUNCE_MS.
                 .debounce(UPCOMING_REBUILD_DEBOUNCE_MS)
                 .collectLatest { items ->
+                    awaitPlaybackPaused()
                     val epochAtStart = upcomingBuildEpoch
                     // F0 (spec 2026-11-29): the build's own clock, and the
                     // counters its legs fill. Measured unconditionally - the
@@ -5902,6 +5903,7 @@ Log.d(
             addonManager.installedAddons
                 .debounce(300)
                 .collectLatest {
+                    awaitPlaybackPaused()
                     if (first) {
                         first = false
                         return@collectLatest
@@ -5941,6 +5943,7 @@ Log.d(
             var first = true
             com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier.revision
                 .collect {
+                    awaitPlaybackPaused()
                     if (first) {
                         first = false
                         return@collect
@@ -5962,6 +5965,7 @@ Log.d(
             com.kennyb1201.kbstream.data.catalogs.CustomCatalogStore.revision
                 .debounce(300)
                 .collectLatest {
+                    awaitPlaybackPaused()
                     if (first) {
                         first = false
                         return@collectLatest
@@ -14202,6 +14206,19 @@ Log.d(
         withTimeoutOrNull(maxWaitMs) {
             PlaybackPresence.active.filter { !it }.first()
         }
+    }
+
+    /**
+     * Stops a Home collector's work while a fullscreen player is active.
+     *
+     * A collector that wakes during playback would otherwise rebuild rails,
+     * hit Room/TMDB and repaint the screen behind the player while media3 is
+     * filling its sample buffer. Suspending inside collect keeps the latest
+     * event pending and runs it once playback ends instead of dropping it.
+     */
+    private suspend fun awaitPlaybackPaused() {
+        if (!PlaybackPresence.isActive) return
+        PlaybackPresence.active.filter { !it }.first()
     }
 
     private fun observeUpNext() {
@@ -25676,6 +25693,7 @@ private suspend fun calculateEpisodesRemaining(
             com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs
                 .hiddenRevision
                 .collect { revision ->
+                    awaitPlaybackPaused()
                     if (revision > 0) loadRails(forceRefresh = true)
                 }
         }
@@ -25705,11 +25723,13 @@ private suspend fun calculateEpisodesRemaining(
         // the rails once the fresh answer lands.
         viewModelScope.launch {
             airDateRepository.updates.collect {
+                awaitPlaybackPaused()
                 refreshUpNext()
             }
         }
         viewModelScope.launch {
             bingecatRepository.watchedHistoryUpdates.collect {
+                awaitPlaybackPaused()
                 refreshUpNext()
             }
         }
@@ -25726,6 +25746,7 @@ private suspend fun calculateEpisodesRemaining(
         // actually landed - otherwise the card lingers until the next resume.
         viewModelScope.launch {
             ContinueWatchingRefreshBus.requests.collect {
+                awaitPlaybackPaused()
                 val exitWriteAtMs = ContinueWatchingRefreshBus.consumePlayerExitWrite()
                 val nowMs = android.os.SystemClock.elapsedRealtime()
                 CwLoadTrace.note(

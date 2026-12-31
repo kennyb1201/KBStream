@@ -24,22 +24,38 @@ import android.content.Context
  * high-bitrate stall on the boxes already in the field, and on a heap-poor box
  * it is still the binding one.
  *
+ * The browsing session is still resident while a film plays: Coil's decoded
+ * bitmap cache, the guide windows and the Home view models are live in the same
+ * heap. The sample target therefore reserves [RETAINED_BROWSING_BYTES] for
+ * them before it is handed to media3, so a 384 MB-heap / 2 GB box no longer
+ * takes the full 128 MB for video samples while browsing is still holding tens
+ * of megabytes.
+ *
  * The table (heap / total RAM → target):
  *
- *   192 MB / 1.5 GB → 64 MB   (unchanged: heap-bound)
- *   256 MB / 1.5 GB →  85 MB  (unchanged: heap-bound, the measured stall fix)
- *   384 MB / 1.7 GB → 106 MB  (was 128 MB: RAM-bound)
- *   512 MB / 1.7 GB → 106 MB  (was 160 MB: RAM-bound)
- *   512 MB / 4 GB   → 160 MB  (unchanged: heap-bound, the cap)
+ *   256 MB / 1.5 GB →  53 MB  (heap-bound, less the browsing reserve)
+ *   384 MB / 1.7 GB →  74 MB  (RAM-bound, less the browsing reserve)
+ *   384 MB / 2 GB   →  96 MB  (the field box: lowered from 128 MB)
+ *   512 MB / 4 GB   → 138 MB  (capped by the browsing reserve)
  *
- * A device that cannot report its RAM (0) keeps the old heap-only rule, which
- * is what every pre-existing test and every shipped build effectively does.
+ * A device that cannot report its RAM (0) keeps the heap-only answer, still
+ * less the browsing reserve.
  */
 internal object PlayerMemoryBudget {
 
     /** Floors and caps for the sample-buffer target, in bytes. */
     const val MIN_SAMPLE_BYTES = 48L * 1024 * 1024
     const val MAX_SAMPLE_BYTES = 160L * 1024 * 1024
+
+    /**
+     * Retained browsing memory the player must leave alone in the Java heap.
+     *
+     * Coil is capped at 64 MB and the guide/Home view models hold the rest; a
+     * fixed 32 MB reserve is the part of that working set the sample target has
+     * to account for on every device. The floor still protects a playback that
+     * would otherwise be starved on a tiny heap.
+     */
+    const val RETAINED_BROWSING_BYTES = 32L * 1024 * 1024
 
     private const val HEAP_DIVISOR = 3L
 
@@ -87,7 +103,7 @@ internal object PlayerMemoryBudget {
     internal fun sampleBufferBytes(maxHeapBytes: Long, totalRamBytes: Long): Int {
         val fromHeap = maxHeapBytes / HEAP_DIVISOR
         val fromRam = if (totalRamBytes > 0L) totalRamBytes / RAM_DIVISOR else Long.MAX_VALUE
-        return minOf(fromHeap, fromRam)
+        return (minOf(fromHeap, fromRam) - RETAINED_BROWSING_BYTES)
             .coerceIn(MIN_SAMPLE_BYTES, MAX_SAMPLE_BYTES)
             .toInt()
     }
