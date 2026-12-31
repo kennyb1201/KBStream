@@ -109,7 +109,7 @@ class EpisodeMatchTest {
         // It can confirm the episode it names and it can say nothing; it can
         // never contradict a request, because it never says which season it is.
         assertEquals(EpisodeMatch.Verdict.MATCHES, EpisodeMatch.verdict(bare, 3, 15))
-        assertEquals(EpisodeMatch.Verdict.UNKNOWN, EpisodeMatch.verdict(bare, 3, 16))
+        assertEquals(EpisodeMatch.Verdict.DIFFERENT, EpisodeMatch.verdict(bare, 3, 16))
     }
 
     @Test
@@ -140,9 +140,10 @@ class EpisodeMatchTest {
     }
 
     @Test
-    fun `another season is not a contradiction`() {
+    fun `another season is a contradiction for autoplay`() {
         val otherSeason = stream(title = "Some Show S01E15 1080p")
-        assertEquals(EpisodeMatch.Verdict.UNKNOWN, EpisodeMatch.verdict(otherSeason, 3, 15))
+        assertEquals(EpisodeMatch.Verdict.DIFFERENT, EpisodeMatch.verdict(otherSeason, 3, 15))
+        assertEquals(EpisodeMatch.Verdict.DIFFERENT, EpisodeMatch.verdict(otherSeason, 3, 30))
     }
 
     @Test
@@ -152,6 +153,47 @@ class EpisodeMatchTest {
     }
 
     // ── what auto-play starts ───────────────────────────────────────────────
+
+    @Test
+    fun `C1 ranges and multi-episode sets declare every named episode`() {
+        val range = EpisodeMatch.declaredIn("Show.S01E02-E05.1080p.mkv")
+        assertEquals(1, range?.season)
+        assertEquals(setOf(2, 3, 4, 5), range?.episodes)
+        assertEquals(EpisodeMatch.Verdict.MATCHES, EpisodeMatch.verdict(stream(title = "Show.S01E02-E05.1080p.mkv"), 1, 3))
+        assertEquals(EpisodeMatch.Verdict.DIFFERENT, EpisodeMatch.verdict(stream(title = "Show.S01E02-E05.1080p.mkv"), 1, 6))
+        assertTrue(EpisodeMatch.isSeasonPack(stream(title = "Show.S01E02-E05.1080p.mkv"), 44))
+
+        val multi = EpisodeMatch.declaredIn("Show.S01E02E05.1080p.mkv")
+        assertEquals(setOf(2, 5), multi?.episodes)
+        assertTrue(EpisodeMatch.isSeasonPack(stream(title = "Show.S01E02E05.1080p.mkv"), 44))
+    }
+
+    @Test
+    fun `C2 bare and other-season rows are different tier`() {
+        assertEquals(
+            EpisodeMatch.Verdict.DIFFERENT,
+            EpisodeMatch.verdict(stream(title = "Show E05 1080p"), 1, 2)
+        )
+        assertEquals(
+            EpisodeMatch.Verdict.DIFFERENT,
+            EpisodeMatch.verdict(stream(title = "Show S02E05 1080p"), 1, 2)
+        )
+    }
+
+    @Test
+    fun `C3 bare E02 needs no conflicting season and filename wins over stamped`() {
+        assertEquals(EpisodeMatch.Verdict.MATCHES, EpisodeMatch.verdict(stream(title = "Show E02 1080p"), 1, 2))
+        assertEquals(
+            EpisodeMatch.Verdict.DIFFERENT,
+            EpisodeMatch.verdict(stream(title = "Show S02 E02 1080p"), 1, 2)
+        )
+        val masked = stream(
+            title = "Show S01E02 1080p",
+            filename = "Show.S01E05.1080p.mkv"
+        )
+        assertEquals(EpisodeMatch.Declared(1, 5), EpisodeMatch.declared(masked))
+        assertEquals(EpisodeMatch.Verdict.DIFFERENT, EpisodeMatch.verdict(masked, 1, 2))
+    }
 
     @Test
     fun `the episode asked for is played over a better-labeled stranger`() {
@@ -246,18 +288,17 @@ class EpisodeMatchTest {
     }
 
     @Test
-    fun `an episode-sized file whose name omits the number still plays`() {
-        // The size read against the length is a fact about the file, and it says
-        // one episode: a name that happens to be spelled for the season is not
-        // enough on its own to refuse it.
+    fun `a season-named pack stays a pack regardless of density`() {
+        // C4: a release named for a season (or complete) is a pack even when its
+        // size would fit one episode.
         val quiet = stream(
             title = "Paw Patrol S03 1080p WEB-DL",
             description = "716 MB",
             url = "https://host/a.mkv"
         )
 
-        assertFalse(EpisodeMatch.isSeasonPack(quiet, runtimeMinutes = 12))
-        assertEquals(quiet, EpisodeMatch.autoplayPick(listOf(quiet), 3, 35, 12))
+        assertTrue(EpisodeMatch.isSeasonPack(quiet, runtimeMinutes = 12))
+        assertNull(EpisodeMatch.autoplayPick(listOf(quiet), 3, 35, 12))
     }
 
     @Test
@@ -376,14 +417,12 @@ class EpisodeMatchTest {
     // silent one.
 
     @Test
-    fun `a source that names nothing beats one that names another season`() {
+    fun `another season is never played in place of the requested episode`() {
         val otherSeason = stream(title = "Paw Patrol S01E30 1080p", url = "https://host/s1.mkv")
         val quiet = stream(title = "Paw Patrol 1080p WEB-DL", url = "https://host/quiet.mkv")
 
         assertEquals(quiet, EpisodeMatch.autoplayPick(listOf(otherSeason, quiet), 3, 30))
-        // ... and the wrong-season row is still played when it is all there is,
-        // which is the absolute-numbering tolerance this must not break.
-        assertEquals(otherSeason, EpisodeMatch.autoplayPick(listOf(otherSeason), 3, 30))
+        assertNull(EpisodeMatch.autoplayPick(listOf(otherSeason), 3, 30))
     }
 
     @Test
@@ -583,14 +622,14 @@ class EpisodeMatchTest {
         val bare = stream(title = "Paw Patrol E15 1080p", url = "https://host/b.mkv")
         assertNull(EpisodeMatch.equivalence(bare, 3, 30, ctx(runtime = 12)))
         assertEquals(
-            EpisodeMatch.Verdict.UNKNOWN,
+            EpisodeMatch.Verdict.DIFFERENT,
             EpisodeMatch.verdict(bare, 3, 30, ctx(runtime = 12))
         )
 
         val otherSeason = stream(title = "Paw Patrol S02E15 1080p", url = "https://host/c.mkv")
         assertNull(EpisodeMatch.equivalence(otherSeason, 3, 30, ctx(runtime = 12)))
         assertEquals(
-            EpisodeMatch.Verdict.UNKNOWN,
+            EpisodeMatch.Verdict.DIFFERENT,
             EpisodeMatch.verdict(otherSeason, 3, 30, ctx(runtime = 12))
         )
 

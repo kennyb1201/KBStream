@@ -87,8 +87,12 @@ object EpisodeMatch {
          */
         fun withStreamDeclarations(streams: List<Stream>, season: Int?): Context {
             if (season == null || seasonDeclarations.isNotEmpty()) return this
-            val declaredEpisodes = streams.mapNotNull { stream ->
-                EpisodeMatch.declared(stream)?.takeIf { it.season == season }?.episode
+            val declaredEpisodes = streams.flatMap { stream ->
+                EpisodeMatch.declared(stream)
+                    ?.takeIf { it.season == season }
+                    ?.episodes
+                    ?.toList()
+                    ?: emptyList()
             }
             return if (declaredEpisodes.isEmpty()) this
             else copy(seasonDeclarations = declaredEpisodes)
@@ -111,7 +115,15 @@ object EpisodeMatch {
      * [season] is null for a bare "E15", which names an episode without saying
      * which season it belongs to.
      */
-    data class Declared(val season: Int?, val episode: Int)
+    data class Declared(
+        val season: Int?,
+        val episode: Int,
+        val episodes: Set<Int> = setOf(episode)
+    ) {
+        fun contains(value: Int): Boolean = value in episodes || value == episode
+
+        val isMultiEpisode: Boolean get() = episodes.size > 1
+    }
 
     /**
      * A1/A2: title identity beside the episode identity. The parse uses the
@@ -304,7 +316,7 @@ object EpisodeMatch {
     ): ParsedTitleField? {
         val raw = field.raw.replace('\n', ' ').replace('\r', ' ').trim()
         if (raw.isBlank()) return null
-        val marker = declaredNormalized(SEPARATORS.replace(raw.lowercase(), " ")) != null
+        val marker = declaredIn(raw) != null
         val releaseSignal = TITLE_RELEASE_SIGNAL.containsMatchIn(raw)
         val parsed = TorBoxCloudRules.parseName(raw) ?: return null
         val parsedTitle = parsed.title.trim()
@@ -381,6 +393,15 @@ object EpisodeMatch {
     private val SEASON_EPISODE =
         Regex("""(?<![0-9a-z])s(\d{1,2}) ?e(\d{1,3})(?![0-9])""")
 
+    private val RAW_SEASON_EPISODE =
+        Regex("""(?<![0-9a-z])s(\d{1,2})[\s._-]*e(\d{1,3})(?![0-9])""")
+
+    private val RAW_RANGE =
+        Regex("""^[\s._-]*-[\s._-]*e?(\d{1,3})(?![0-9a-z])""")
+
+    private val RAW_NEXT_EPISODE =
+        Regex("""^[\s._-]*e(\d{1,3})(?![0-9a-z])""")
+
     // "3x15". Bounded on both sides, so the "1920x1080" in a resolution label
     // is not read as season 20 of episode 108.
     private val SEASON_X_EPISODE =
@@ -412,6 +433,10 @@ object EpisodeMatch {
      */
     private val SEASON_MARKER =
         Regex("""(?<![0-9a-z])(?:s|season ?)(\d{1,2})(?![0-9])""")
+
+    /** C4: a release that calls itself complete or a full season is a pack. */
+    private val PACK_WORD =
+        Regex("""(?<![0-9a-z])(?:complete|full season|whole season|series pack|season pack)(?![0-9a-z])""")
 
     // A bare "E15". Read, but it can never contradict a request: see [verdict].
     // The digit cap is what keeps an absolutely-numbered "E1100" out of this -
@@ -474,7 +499,7 @@ object EpisodeMatch {
     fun declared(stream: Stream): Declared? {
         val stamped = stampedDeclared(stream)
         val filename = filenameDeclared(stream)
-        // A3: when the actual filename/link names a different episode than an
+        // C3: when the actual filename/link names a different episode than an
         // addon-stamped field, the filename wins instead of being masked by
         // first-field-wins. With no conflict this is byte-identical to the old
         // title → description → name → filename → link order.
@@ -493,13 +518,13 @@ object EpisodeMatch {
     }
 
     private fun sameDeclared(left: Declared, right: Declared): Boolean =
-        left.episode == right.episode &&
+        left.episodes == right.episodes &&
             (left.season == null || right.season == null || left.season == right.season)
 
     private fun stampedDeclared(stream: Stream): Declared? {
         for (text in listOfNotNull(stream.title, stream.description, stream.name)) {
             if (text.isBlank()) continue
-            declaredNormalized(SEPARATORS.replace(text.lowercase(), " "))?.let { return it }
+            parseDeclaredText(text)?.let { return it }
         }
         return null
     }
@@ -507,7 +532,7 @@ object EpisodeMatch {
     private fun filenameDeclared(stream: Stream): Declared? {
         for (text in listOfNotNull(stream.behaviorHints?.filename, linkFileName(stream))) {
             if (text.isBlank()) continue
-            declaredNormalized(SEPARATORS.replace(text.lowercase(), " "))?.let { return it }
+            parseDeclaredText(text)?.let { return it }
         }
         return null
     }
@@ -520,10 +545,36 @@ object EpisodeMatch {
      */
     fun declaredIn(name: String?): Declared? {
         val text = name?.takeIf { it.isNotBlank() } ?: return null
-        return declaredNormalized(SEPARATORS.replace(text.lowercase(), " "))
+        return parseDeclaredText(text)
     }
 
-    private fun declaredNormalized(text: String): Declared? {
+    /**
+     * C1: parse the full declared episode set. `S01E02-E05` and `S01E02E05`
+     * declare every named episode, not just the first marker.
+     */
+    private fun parseDeclaredText(raw: String): Declared? {
+        val lower = raw.lowercase()
+        RAW_SEASON_EPISODE.find(lower)?.let { match ->
+            val season = match.groupValues[1].toInt()
+            val first = match.groupValues[2].toInt()
+            val episodes = linkedSetOf(first)
+            var rest = lower.substring(match.range.last + 1)
+            RAW_RANGE.find(rest)?.let { range ->
+                val end = range.groupValues[1].toInt()
+                if (end > first && end <= 999) {
+                    for (ep in first + 1..end) episodes += ep
+                }
+                rest = rest.substring(range.range.last + 1)
+            }
+            while (true) {
+                val next = RAW_NEXT_EPISODE.find(rest) ?: break
+                val ep = next.groupValues[1].toInt()
+                if (ep > 0) episodes += ep
+                rest = rest.substring(next.range.last + 1)
+            }
+            return Declared(season, first, episodes)
+        }
+        val text = SEPARATORS.replace(lower, " ")
         SEASON_EPISODE.find(text)?.let { match ->
             return Declared(
                 season = match.groupValues[1].toInt(),
@@ -577,19 +628,42 @@ object EpisodeMatch {
     ): Verdict {
         val declared = declared(stream) ?: return Verdict.UNKNOWN
 
-        if (declared.episode != episode) {
-            if (declared.season != season) return Verdict.UNKNOWN
+        if (!declared.contains(episode)) {
+            // C2: a bare or other-season declaration is a confident mismatch,
+            // not a playable UNKNOWN fallback. Same-season mismatches still get
+            // the segment-equivalence check.
+            if (declared.season == null || declared.season != season) {
+                return Verdict.DIFFERENT
+            }
             return if (equivalenceFor(declared, stream, season, episode, context) != null) {
                 Verdict.MATCHES
             } else {
                 Verdict.DIFFERENT
             }
         }
-        return if (declared.season == null || declared.season == season) {
-            Verdict.MATCHES
-        } else {
-            Verdict.UNKNOWN
+        if (declared.season != null) {
+            return if (declared.season == season) Verdict.MATCHES else Verdict.DIFFERENT
         }
+        // C3: a bare E02 matches only when no season appears anywhere in the
+        // row, or the row's season agrees with the request.
+        val rowSeason = rowSeasonMarker(stream)
+        return if (rowSeason == null || rowSeason == season) Verdict.MATCHES else Verdict.DIFFERENT
+    }
+
+    /** Filename season first, then stamped fields; null when none names one. */
+    private fun rowSeasonMarker(stream: Stream): Int? {
+        val filenameTexts = listOfNotNull(stream.behaviorHints?.filename, linkFileName(stream))
+        val stampedTexts = listOfNotNull(stream.title, stream.description, stream.name)
+        for (text in filenameTexts + stampedTexts) {
+            if (text.isBlank()) continue
+            val lower = text.lowercase()
+            RAW_SEASON_EPISODE.find(lower)?.let { return it.groupValues[1].toInt() }
+            val normalized = SEPARATORS.replace(lower, " ")
+            SEASON_WORD_EPISODE.find(normalized)?.let { return it.groupValues[1].toInt() }
+            SEASON_X_EPISODE.find(normalized)?.let { return it.groupValues[1].toInt() }
+            SEASON_MARKER.find(normalized)?.let { return it.groupValues[1].toInt() }
+        }
+        return null
     }
 
     /**
@@ -622,6 +696,7 @@ object EpisodeMatch {
         context: Context
     ): Equivalence? {
         val declaredSeason = declared.season ?: return null
+        if (declared.isMultiEpisode) return null
         if (season <= 0 || declaredSeason <= 0) return null
         if (declaredSeason != season || declared.episode == episode) return null
         if (context.orderActive) return null
@@ -763,10 +838,19 @@ object EpisodeMatch {
     fun declaredLabel(declared: Declared?): String? =
         declared?.let {
             val season = it.season
-            if (season == null) {
-                "E%02d".format(it.episode)
-            } else {
-                "S%02dE%02d".format(season, it.episode)
+            val sorted = it.episodes.sorted()
+            when {
+                sorted.size > 1 && season != null -> {
+                    val consecutive = sorted.zipWithNext().all { (a, b) -> b == a + 1 }
+                    if (consecutive) {
+                        "S%02dE%02d-E%02d".format(season, sorted.first(), sorted.last())
+                    } else {
+                        "S%02d".format(season) + sorted.joinToString("") { ep -> "E%02d".format(ep) }
+                    }
+                }
+                sorted.size > 1 -> sorted.joinToString(" ") { ep -> "E%02d".format(ep) }
+                season == null -> "E%02d".format(it.episode)
+                else -> "S%02dE%02d".format(season, it.episode)
             }
         }
 
@@ -953,6 +1037,9 @@ object EpisodeMatch {
         var otherSeason: Stream? = null
         var otherSeasonPreferred: Stream? = null
         for (stream in candidates) {
+            // C4: a pack (including a declared range/set) is never a single
+            // episode answer, even when the set contains the requested number.
+            if (isSeasonPack(stream, runtimeMinutes)) continue
             val preferred = preferBinge(stream) && inBestCell(stream)
             when (verdict(stream, season, episode, context)) {
                 Verdict.MATCHES -> {
@@ -1064,14 +1151,18 @@ object EpisodeMatch {
     }
 
     fun isSeasonPack(stream: Stream, runtimeMinutes: Int?): Boolean {
-        val runtime = runtimeMinutes?.takeIf { it > 0 }
-        val sizeGb = if (runtime != null) StreamRanker.sizeGb(stream) else null
-        if (runtime != null && sizeGb != null) {
-            // GB to bits, over the episode's own seconds, in Mbps.
-            return sizeGb * 8_000.0 / (runtime * 60.0) > MAX_EPISODE_MBPS
-        }
-        return declared(stream) == null &&
-            textFields(stream).any { SEASON_MARKER.containsMatchIn(it) }
+        val declared = declared(stream)
+        // C1/C4: a declared range or multi-episode set is a pack, and a name
+        // that says pack/complete season stays a pack regardless of density.
+        if (declared != null && declared.isMultiEpisode) return true
+        val fields = textFields(stream)
+        val namedPack = fields.any { PACK_WORD.containsMatchIn(it) } ||
+            (declared == null && fields.any { SEASON_MARKER.containsMatchIn(it) })
+        if (namedPack) return true
+        val runtime = runtimeMinutes?.takeIf { it > 0 } ?: return false
+        val sizeGb = StreamRanker.sizeGb(stream) ?: return false
+        // GB to bits, over the episode's own seconds, in Mbps.
+        return sizeGb * 8_000.0 / (runtime * 60.0) > MAX_EPISODE_MBPS
     }
 
     /**

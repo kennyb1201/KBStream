@@ -2041,7 +2041,7 @@ internal object TorBoxResolve {
     }
 
     private fun declaresExact(declared: EpisodeMatch.Declared?, season: Int, episode: Int): Boolean =
-        declared != null && declared.episode == episode &&
+        declared != null && !declared.isMultiEpisode && declared.episode == episode &&
             (declared.season == null || declared.season == season)
 
     private fun isEquivalent(
@@ -2056,6 +2056,7 @@ internal object TorBoxResolve {
         bundledEpisodeNumbers(baseName(file.name))?.let { bundle ->
             if (episode in bundle) return true
         }
+        if (declared.isMultiEpisode) return false
         if (scheme.kind == SchemeKind.ONE_TO_ONE) return false
         return scheme.fileHolds(declared.episode, episode)
     }
@@ -2068,12 +2069,13 @@ internal object TorBoxResolve {
         scheme: EpisodeScheme
     ): Boolean {
         if (declared == null) return false
-        // Other-season and bare/absolute numbering are UNKNOWN (tolerated), as
-        // EpisodeMatch.verdict defines. Only a same-season different episode
-        // is a contradiction, unless the segment rules call it equivalent.
-        if (declared.season != season) return false
-        if (declared.episode == episode) return false
-        return !isEquivalent(file, declared, season, episode, scheme)
+        if (isEquivalent(file, declared, season, episode, scheme)) return false
+        // C1/C2/D1: a multi-episode pack, an other-season declaration or a
+        // bare mismatch contradicts the request unless equivalence proved it.
+        if (declared.isMultiEpisode) return true
+        if (declared.season != null && declared.season != season) return true
+        if (declared.season == null) return !declared.contains(episode)
+        return !declared.contains(episode)
     }
 
     private fun hintMatches(candidate: String, filename: String): Boolean {

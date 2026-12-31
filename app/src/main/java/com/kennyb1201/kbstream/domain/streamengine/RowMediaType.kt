@@ -256,7 +256,11 @@ object RowMediaType {
             val season = sessionSeason ?: EpisodeMatch.requestedFrom(streamId)?.first
             val coveredByBundle = bundle != null && sessionEpisode in bundle
             if (!coveredByBundle) {
-                if (declared.episode != sessionEpisode) {
+                if (declared.isMultiEpisode) {
+                    return "declared multi-episode pack ${declared.episodes.sorted()} " +
+                        "is not evidence for E$sessionEpisode"
+                }
+                if (!declared.contains(sessionEpisode)) {
                     return "declared S${declared.season ?: "?"}E${declared.episode} " +
                         "differs from session E$sessionEpisode"
                 }
