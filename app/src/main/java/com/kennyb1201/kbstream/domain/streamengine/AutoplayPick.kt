@@ -174,7 +174,8 @@ internal object AutoplayPick {
             episode = episode,
             runtimeMinutes = runtimeMinutes ?: matchContext.runtimeMinutes,
             context = matchContext,
-            preferredLanguage = preferredLanguage
+            preferredLanguage = preferredLanguage,
+            candidates = remaining
         )
         if (rememberedPick != null && !rememberedValid) {
             SourcePickMemory.markStale(context, parentId, season, episode)
@@ -294,13 +295,20 @@ internal object AutoplayPick {
         episode: Int?,
         runtimeMinutes: Int?,
         context: EpisodeMatch.Context = EpisodeMatch.Context(),
-        preferredLanguage: String = context.preferredLanguage
+        preferredLanguage: String = context.preferredLanguage,
+        candidates: List<Stream> = emptyList()
     ): Boolean {
         if (StreamRanker.isKnownBadStream(stream, preferredLanguage)) return false
         if (EpisodeMatch.titleVerdict(stream, context) == EpisodeMatch.Verdict.DIFFERENT) return false
         if (season != null && episode != null) {
             if (EpisodeMatch.isOtherEpisode(stream, season, episode, context)) return false
             if (EpisodeMatch.isSeasonPack(stream, runtimeMinutes ?: context.runtimeMinutes)) return false
+            val rememberedTier = EpisodeMatch.identityTier(stream, season, episode, context)
+            if (rememberedTier <= 0) return false
+            val bestTier = candidates.maxOfOrNull {
+                EpisodeMatch.identityTier(it, season, episode, context)
+            } ?: rememberedTier
+            if (bestTier > rememberedTier) return false
         }
         return true
     }
@@ -327,6 +335,11 @@ internal object AutoplayPick {
             return picked
         }
         val tier = StreamRanker.withinTierKey(picked, addonOf, debridAddons, preferredLanguage)
+        val pickedTier = if (season != null && episode != null) {
+            EpisodeMatch.identityTier(picked, season, episode, context)
+        } else {
+            2
+        }
         return rows.firstOrNull { row ->
             !com.kennyb1201.kbstream.data.player.HostFailureMemory.recentlyFailedUrl(row.url) &&
                 StreamRanker.withinTierKey(row, addonOf, debridAddons, preferredLanguage) == tier &&
@@ -335,7 +348,9 @@ internal object AutoplayPick {
                 EpisodeMatch.titleVerdict(row, context) != EpisodeMatch.Verdict.DIFFERENT &&
                 AutoPlayQuality.atOrUnderCap(row, cap) &&
                 (season == null || episode == null || (
-                    !EpisodeMatch.isOtherEpisode(row, season, episode, context) &&
+                    EpisodeMatch.identityTier(row, season, episode, context) >=
+                        pickedTier.coerceAtLeast(1) &&
+                        !EpisodeMatch.isOtherEpisode(row, season, episode, context) &&
                         !EpisodeMatch.isSeasonPack(row, runtimeMinutes)
                     ))
         } ?: picked

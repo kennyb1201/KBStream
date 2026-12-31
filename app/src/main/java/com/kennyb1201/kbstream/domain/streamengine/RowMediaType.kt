@@ -231,10 +231,17 @@ object RowMediaType {
         sessionSeason: Int? = null,
         detectedScheme: EpisodeScheme? = null,
         fileDurationMs: Long = 0L,
-        tmdbRuntimeMs: Long = 0L
+        tmdbRuntimeMs: Long = 0L,
+        showTitle: String? = null,
+        showYear: Int? = null
     ): String? {
         if (stream != null && classify(stream, contentType, streamId, runtimeMinutes) == Kind.MOVIE) {
             return "playing row is movie-typed"
+        }
+        if (stream != null && !showTitle.isNullOrBlank() &&
+            EpisodeMatch.titleVerdict(stream, showTitle, showYear) == EpisodeMatch.Verdict.DIFFERENT
+        ) {
+            return "playing row title differs from session show"
         }
         val bundle = bundledEpisodeNumbers(fileName)
         if (bundle != null && sessionEpisode != null && sessionEpisode !in bundle) {

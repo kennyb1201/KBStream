@@ -18577,7 +18577,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 sessionSeason = season,
                 detectedScheme = detected,
                 fileDurationMs = fileMs,
-                tmdbRuntimeMs = tmdbMs
+                tmdbRuntimeMs = tmdbMs,
+                showTitle = itemName.takeIf { it.isNotBlank() }
             )
             // Marked detected either way: the answer cannot change while this
             // file plays, so the tick must not re-run the TMDB lookup every

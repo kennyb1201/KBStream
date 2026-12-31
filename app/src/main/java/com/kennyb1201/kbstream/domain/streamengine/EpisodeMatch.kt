@@ -780,6 +780,34 @@ object EpisodeMatch {
         episodeVerdict(stream, season, episode, context) == Verdict.DIFFERENT
 
     /**
+     * B2: identity tier for post-pick checks. A MATCHES row (2) may only be
+     * replaced by another MATCHES row; UNKNOWN (1) and DIFFERENT (0) never
+     * cross up into its place.
+     */
+    fun identityTier(
+        stream: Stream,
+        season: Int?,
+        episode: Int?,
+        context: Context = Context()
+    ): Int {
+        if (season == null || episode == null) return 2
+        return when (verdict(stream, season, episode, context)) {
+            Verdict.MATCHES -> 2
+            Verdict.UNKNOWN -> 1
+            Verdict.DIFFERENT -> 0
+        }
+    }
+
+    /** True when a manual press points at a different episode or show. */
+    fun manualPickMismatch(
+        stream: Stream,
+        season: Int?,
+        episode: Int?,
+        context: Context = Context()
+    ): Boolean = season != null && episode != null &&
+        verdict(stream, season, episode, context) == Verdict.DIFFERENT
+
+    /**
      * The source auto-play should start, or null when it should hand the viewer
      * to the picker instead.
      *

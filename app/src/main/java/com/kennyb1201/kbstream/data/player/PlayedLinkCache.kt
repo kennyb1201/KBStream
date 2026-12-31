@@ -8,6 +8,7 @@ import com.kennyb1201.kbstream.data.addon.StreamBehaviorHints
 import com.kennyb1201.kbstream.data.addon.StreamDrm
 import com.kennyb1201.kbstream.data.badges.StreamBadge
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
+import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
@@ -181,12 +182,40 @@ internal object PlayedLinkCache {
      * The cached link for [key], or null when there is nothing to reuse: not
      * stored, older than [TTL_MS], or carrying no URL.
      */
-    fun get(context: Context, key: String): CachedPlay? {
+    fun get(
+        context: Context,
+        key: String,
+        season: Int? = null,
+        episode: Int? = null,
+        runtimeMinutes: Int? = null,
+        matchContext: EpisodeMatch.Context = EpisodeMatch.Context()
+    ): CachedPlay? {
         if (key.isBlank()) return null
         val entry = runCatching { read(context).entries[key] }.getOrNull() ?: return null
         if (System.currentTimeMillis() - entry.atMs > TTL_MS) return null
         val played = entry.played.toStream() ?: return null
         if (played.url.isNullOrBlank()) return null
+        // B1: replay applies the same identity verdict as a fresh pick. A
+        // poisoned link cached under another episode is evicted, never handed
+        // back as a shortcut around the episode and title rules.
+        if (season != null && episode != null) {
+            val effective = if (matchContext.runtimeMinutes == null && runtimeMinutes != null) {
+                matchContext.copy(runtimeMinutes = runtimeMinutes)
+            } else {
+                matchContext
+            }
+            val verdict = EpisodeMatch.verdict(played, season, episode, effective)
+            val pack = EpisodeMatch.isSeasonPack(played, runtimeMinutes ?: effective.runtimeMinutes)
+            if (verdict == EpisodeMatch.Verdict.DIFFERENT || pack) {
+                Log.i(
+                    TAG,
+                    "played-link cache entry evicted for S${season}E$episode " +
+                        "(verdict=$verdict pack=$pack); resolving"
+                )
+                forget(context, key)
+                return null
+            }
+        }
         // The names travel with the rows they describe, so a replay keeps the
         // picture the resolve had instead of an all-unknown list. Built as
         // pairs so the two lists cannot drift: a row with no URL is dropped

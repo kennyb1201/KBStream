@@ -355,6 +355,10 @@ fun StreamsScreen(
     var cloudConfirm by remember(loadedKey, pickerProfileId) {
         mutableStateOf<TorBoxPendingCloudPlay?>(null)
     }
+    // B3: manual press naming another episode/show waits for confirmation.
+    var wrongEpisodeConfirm by remember(loadedKey, pickerProfileId) {
+        mutableStateOf<TorBoxPendingWrongEpisode?>(null)
+    }
     var menuRecord by remember(loadedKey, pickerProfileId) {
         mutableStateOf<SourceRowMenuRecord?>(null)
     }
@@ -389,7 +393,8 @@ fun StreamsScreen(
         selected: Stream,
         allSources: List<Stream>,
         addons: List<String?>,
-        selectedAddon: String?
+        selectedAddon: String?,
+        confirmedWrongEpisode: Boolean = false
     ) {
         // A picker press is a Play press for the report's purposes, and it is
         // stamped HERE, before the TorBox mint below: the mint is part of the
@@ -401,7 +406,11 @@ fun StreamsScreen(
         // A cloud row needs the same preparation a hash row does (its link is
         // minted from the account on the press) - see TorBoxResolve.
         if (!TorBoxResolve.needsPreparation(selected)) {
-            rememberManualPick(selected)
+            if (confirmedWrongEpisode) {
+                PlayedLinkCache.forget(context, streamNavigationKey(contentType, streamId))
+            } else {
+                rememberManualPick(selected)
+            }
             // SourcePicker Batch D6: never hand an un-pressed cloud reference to
             // the player as a source, even on a normal row press.
             val handedSources = TorBoxCloudPicker.forPlayer(allSources)
@@ -459,7 +468,11 @@ fun StreamsScreen(
                 }
                 // The row the viewer PRESSED, not the link it resolved to: the next
                 // resolve returns the row, and that is what the match looks for.
-                rememberManualPick(selected)
+                if (confirmedWrongEpisode) {
+                    PlayedLinkCache.forget(context, streamNavigationKey(contentType, streamId))
+                } else {
+                    rememberManualPick(selected)
+                }
                 val handedSources = TorBoxCloudPicker.forPlayer(
                     allSources.map { if (it === selected) resolved else it }
                 )
@@ -487,6 +500,19 @@ fun StreamsScreen(
         // SourcePicker Batch I3: a second OK while the mint is in flight is the
         // same press, never a second resolve or a second onStreamSelected.
         if (mintingRowKey != null) return
+        // B3: a manual press that declares another episode/show is labelled
+        // and confirmed before anything is minted or written.
+        if (EpisodeMatch.manualPickMismatch(selected, season, episode, matchContext)) {
+            wrongEpisodeConfirm = TorBoxPendingWrongEpisode(
+                selected,
+                allSources,
+                addons,
+                selectedAddon,
+                declaredLabel = EpisodeMatch.declaredLabel(selected) ?: "?",
+                requestedLabel = "S%02dE%02d".format(season ?: 0, episode ?: 0)
+            )
+            return
+        }
         // E6: a title-only/low-confidence cloud match confirms with its
         // matched filename before anything is minted or written.
         if (TorBoxCloudPicker.needsConfirm(selected)) {
@@ -1650,6 +1676,26 @@ fun StreamsScreen(
                 }
             }
             }
+        }
+
+        wrongEpisodeConfirm?.let { pending ->
+            WrongEpisodeConfirmDialog(
+                declaredLabel = pending.declaredLabel,
+                requestedLabel = pending.requestedLabel,
+                fileName = pending.stream.behaviorHints?.filename
+                    ?: pending.stream.title.orEmpty(),
+                onDismiss = { wrongEpisodeConfirm = null },
+                onConfirm = {
+                    wrongEpisodeConfirm = null
+                    startSelected(
+                        pending.stream,
+                        pending.allSources,
+                        pending.addons,
+                        pending.selectedAddon,
+                        confirmedWrongEpisode = true
+                    )
+                }
+            )
         }
 
         cloudConfirm?.let { pending ->

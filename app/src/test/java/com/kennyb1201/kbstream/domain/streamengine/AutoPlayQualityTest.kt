@@ -75,6 +75,36 @@ class AutoPlayQualityTest {
     }
 
     @Test
+    fun `B2 ceiling fallback never replaces a matched pick with a silent row`() {
+        val matched4k = s("Show S01E02 2160p REMUX")
+        val silent1080 = s("Show 1080p WEB-DL")
+        assertNull(
+            "a MATCHES pick above the ceiling must not fall to an UNKNOWN row",
+            AutoPlayQuality.cappedPick(
+                pick = matched4k,
+                candidates = listOf(matched4k, silent1080),
+                season = 1,
+                episode = 2,
+                runtimeMinutes = 44,
+                cap = AutoPlayQuality.CAP_1080
+            )
+        )
+        val matched1080 = s("Show S01E02 1080p WEB-DL")
+        assertEquals(
+            "a lower-ranked MATCHES row at the cap is still allowed",
+            matched1080,
+            AutoPlayQuality.cappedPick(
+                pick = matched4k,
+                candidates = listOf(matched4k, silent1080, matched1080),
+                season = 1,
+                episode = 2,
+                runtimeMinutes = 44,
+                cap = AutoPlayQuality.CAP_1080
+            )
+        )
+    }
+
+    @Test
     fun `cap ranks admit their own tier and below`() {
         assertEquals(5, AutoPlayQuality.capRank(AutoPlayQuality.CAP_2160))
         assertEquals(3, AutoPlayQuality.capRank(AutoPlayQuality.CAP_1080))

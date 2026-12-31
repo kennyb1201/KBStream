@@ -170,6 +170,41 @@ class SourcePickerBatchETest {
     }
 
     @Test
+    fun `B2 a silent remembered pick cannot replace a matched row`() {
+        val context = EpisodeMatch.Context(runtimeMinutes = 45)
+        val silent = row("Show 1080p WEB-DL")
+        val matched = row("Show S03E12 1080p WEB-DL")
+        assertTrue(
+            "a silent remembered pick is still valid when no better row exists",
+            AutoplayPick.rememberedPickValid(silent, 3, 12, 45, context, "en", candidates = listOf(silent))
+        )
+        assertFalse(
+            "a MATCHES row in the list outranks the remembered silent pick",
+            AutoplayPick.rememberedPickValid(
+                silent, 3, 12, 45, context, "en", candidates = listOf(silent, matched)
+            )
+        )
+    }
+
+    @Test
+    fun `B2 bare and other-season rows are not matched`() {
+        val context = EpisodeMatch.Context(runtimeMinutes = 45)
+        val bareWrong = row("Show E05 1080p WEB-DL")
+        val otherSeason = row("Show S02E02 1080p WEB-DL")
+        val silent = row("Show 1080p WEB-DL")
+        assertFalse(
+            AutoplayPick.rememberedPickValid(
+                bareWrong, 1, 2, 45, context, "en", candidates = listOf(silent, bareWrong)
+            )
+        )
+        assertFalse(
+            AutoplayPick.rememberedPickValid(
+                otherSeason, 1, 2, 45, context, "en", candidates = listOf(silent, otherSeason)
+            )
+        )
+    }
+
+    @Test
     fun `E5 explain carries host failure and language demotion, and fence order is stable`() {
         val line = StreamRanker.explain(
             row("Some Film 2024 1080p WEB-DL"),

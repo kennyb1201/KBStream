@@ -3021,10 +3021,29 @@ fun AppRoot(
         // and the file the viewer actually pressed would never be attempted at
         // all. One resolve round-trip is the price, and it is the request that
         // was made.
+        val cacheGuardContext = com.kennyb1201.kbstream.data.player.episodeMatchContext(
+            context = context,
+            streamId = pending.target.streamId,
+            parentId = pending.parentId,
+            tmdbId = ImageOverrides.tmdbIdOf(pending.parentId),
+            runtimeMinutes = pending.target.runtimeMinutes,
+            season = pending.target.season,
+            seasonCount = pending.totalEpisodesInSeason ?: pending.target.totalEpisodesInSeason,
+            showTitle = pending.target.displayName,
+            showYear = pending.target.year,
+            episode = pending.target.episode
+        )
         val cachedRaw =
             if (pending.isNextEpisodeAdvance) null
             else if (pending.cloudMatch != null) null
-            else PlayedLinkCache.get(context, pending.streamKey)
+            else PlayedLinkCache.get(
+                context = context,
+                key = pending.streamKey,
+                season = pending.target.season,
+                episode = pending.target.episode,
+                runtimeMinutes = pending.target.runtimeMinutes,
+                matchContext = cacheGuardContext
+            )
         // Spec 2026-12-11, F5: an HTTP-only remembered set does not replay while
         // a debrid-capable add-on is installed. One HTTP play used to replay
         // HTTP for three hours with AIOStreams never asked - and no
@@ -6450,13 +6469,35 @@ fun AppRoot(
                             .copy(linkCacheKey = streamKey)
                         // Remember the manual pick too, so a replay of this
                         // episode within the link's lifetime skips the resolve.
-                        PlayedLinkCache.remember(
-                            context,
-                            streamKey,
-                            stream,
-                            allSources,
-                            sourceAddons
+                        // B3: a confirmed wrong-episode press never poisons the
+                        // played-link cache for the requested episode.
+                        val manualMismatch = EpisodeMatch.manualPickMismatch(
+                            stream = stream,
+                            season = current.target.season,
+                            episode = current.target.episode,
+                            context = com.kennyb1201.kbstream.data.player.episodeMatchContext(
+                                context = context,
+                                streamId = current.target.streamId,
+                                parentId = current.parentId,
+                                tmdbId = ImageOverrides.tmdbIdOf(current.parentId),
+                                runtimeMinutes = current.target.runtimeMinutes,
+                                season = current.target.season,
+                                seasonCount = current.target.totalEpisodesInSeason,
+                                streams = allSources,
+                                showTitle = current.target.displayName,
+                                showYear = current.target.year,
+                                episode = current.target.episode
+                            )
                         )
+                        if (!manualMismatch) {
+                            PlayedLinkCache.remember(
+                                context,
+                                streamKey,
+                                stream,
+                                allSources,
+                                sourceAddons
+                            )
+                        }
                         // ...and remember the binge identity this source
                         // started with, against the SHOW. A hand-picked source
                         // is exactly the case a cold Play press used to forget:

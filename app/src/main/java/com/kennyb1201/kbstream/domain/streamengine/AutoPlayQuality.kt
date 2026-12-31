@@ -126,9 +126,17 @@ internal object AutoPlayQuality {
         // source exists higher in some other sense.
         val pickRank = StreamRanker.resolutionRank(pick)
         if (pickRank in 1..limit) return pick
+        val pickTier = if (season != null && episode != null) {
+            EpisodeMatch.identityTier(pick, season, episode, effectiveContext)
+        } else {
+            2
+        }
         val eligible = candidates.filter { stream ->
             EpisodeMatch.isAutoplayCandidate(stream) &&
-                qualifiesForEpisode(stream, season, episode, runtimeMinutes, effectiveContext)
+                qualifiesForEpisode(stream, season, episode, runtimeMinutes, effectiveContext) &&
+                (season == null || episode == null ||
+                    EpisodeMatch.identityTier(stream, season, episode, effectiveContext) >=
+                    pickTier.coerceAtLeast(1))
         }
         // The ceiling may move the pick DOWN the ranked list, never into the
         // sink (spec 2026-12-08). Without this, an English-bearing 2160p above a

@@ -3785,6 +3785,8 @@
     <string name="streams_covers_range">Covers S%1$sE%2$s–S%3$sE%4$s</string>
     <string name="streams_episode_short">S%1$s · E%2$s</string>
     <string name="streams_wrong_episode_notice">None of these sources holds S%1$sE%2$s - each says it holds a different episode of this season.</string>
+    <string name="streams_wrong_episode_confirm_title">Play a different episode?</string>
+    <string name="streams_wrong_episode_confirm_body">This source declares %1$s. You asked for %2$s.</string>
     <string name="streams_ceiling_notice">No source for this %1$s fits your %2$s auto-play ceiling, so none was started. Sources above the limit, or with unknown size, are skipped. Pick one below, or raise Maximum auto-play quality in Settings.</string>
     <string name="streams_ceiling_subject_title">title</string>
     <string name="streams_ceiling_subject_episode">episode</string>

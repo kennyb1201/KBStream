@@ -54,6 +54,16 @@ internal data class TorBoxPendingCloudPlay(
     val selectedAddon: String?
 )
 
+/** B3: a manual press whose row declares another episode/show. */
+internal data class TorBoxPendingWrongEpisode(
+    val stream: Stream,
+    val allSources: List<Stream>,
+    val addons: List<String?>,
+    val selectedAddon: String?,
+    val declaredLabel: String,
+    val requestedLabel: String
+)
+
 /**
  * D2: the press-time offer for a globally cached row the account does not hold.
  * Create-off accepts add-then-play; create-on uses the same dialog to state the
@@ -173,6 +183,94 @@ private fun TorBoxAddDialogHost(
  * filename before playing. Exact identity matches skip this dialog. Copy reuses
  * the existing TorBox Cloud row title, Cancel and Play strings (zero strings).
  */
+@Composable
+internal fun WrongEpisodeConfirmDialog(
+    declaredLabel: String,
+    requestedLabel: String,
+    fileName: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    TorBoxAddDialogHost(onDismissRequest = onDismiss) {
+        val body: @Composable () -> Unit = {
+            Column {
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .heightIn(max = 540.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        text = stringResource(
+                            R.string.streams_wrong_episode_confirm_body,
+                            declaredLabel,
+                            requestedLabel
+                        ),
+                        color = KBTextHi,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    if (fileName.isNotBlank()) {
+                        Text(
+                            text = maskCredentialText(fileName),
+                            color = KBTextLo,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
+                    }
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(top = 10.dp)
+                ) {
+                    if (FormFactor.isTv) {
+                        KBCard(
+                            onClick = onDismiss,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.rating_cancel),
+                                color = KBTextHi,
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                            )
+                        }
+                        KBCard(
+                            onClick = onConfirm,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.picker_play),
+                                color = KBTextHi,
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                            )
+                        }
+                    } else {
+                        TouchKBButton(
+                            label = stringResource(R.string.rating_cancel),
+                            modifier = Modifier.weight(1f),
+                            onClick = onDismiss
+                        )
+                        TouchKBButton(
+                            label = stringResource(R.string.picker_play),
+                            modifier = Modifier.weight(1f),
+                            onClick = onConfirm
+                        )
+                    }
+                }
+            }
+        }
+        val title = stringResource(R.string.streams_wrong_episode_confirm_title)
+        if (FormFactor.isTv) {
+            TvKBDialogPanel(title = title) { body() }
+        } else {
+            TouchKBDialogPanel(title = title) { body() }
+        }
+    }
+}
+
 @Composable
 internal fun TorBoxCloudConfirmDialog(
     fileName: String,

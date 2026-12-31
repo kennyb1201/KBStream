@@ -94,6 +94,8 @@ import com.kennyb1201.kbstream.ui.streams.TorBoxAddOfferDialog
 import com.kennyb1201.kbstream.ui.streams.TorBoxCloudConfirmDialog
 import com.kennyb1201.kbstream.ui.streams.TorBoxPendingAddOffer
 import com.kennyb1201.kbstream.ui.streams.TorBoxPendingCloudPlay
+import com.kennyb1201.kbstream.ui.streams.TorBoxPendingWrongEpisode
+import com.kennyb1201.kbstream.ui.streams.WrongEpisodeConfirmDialog
 import com.kennyb1201.kbstream.ui.streams.PickerLanguageFilter
 import com.kennyb1201.kbstream.ui.streams.PickerQualityFilter
 import com.kennyb1201.kbstream.ui.streams.PickerReturnState
@@ -304,6 +306,10 @@ fun StreamsScreenMobile(
         var cloudConfirm by remember(loadedKey, pickerProfileId) {
             mutableStateOf<TorBoxPendingCloudPlay?>(null)
         }
+        // B3: manual press naming another episode/show waits for confirmation.
+        var wrongEpisodeConfirm by remember(loadedKey, pickerProfileId) {
+            mutableStateOf<TorBoxPendingWrongEpisode?>(null)
+        }
         val phoneIsLiveChannel = PlaybackContentKind.isLive(contentType)
 
         /**
@@ -323,7 +329,8 @@ fun StreamsScreenMobile(
             selected: Stream,
             allSources: List<Stream>,
             addons: List<String?>,
-            selectedAddon: String?
+            selectedAddon: String?,
+            confirmedWrongEpisode: Boolean = false
         ) {
             // Stamped before the TorBox mint below, which is part of the wait
             // the viewer is watching (see the TV picker's note, spec 2026-11-15
@@ -335,7 +342,11 @@ fun StreamsScreenMobile(
             // A cloud row needs the same preparation a hash row does (its link
             // is minted from the account on the press) - see TorBoxResolve.
             if (!TorBoxResolve.needsPreparation(selected)) {
-                rememberManualPick(selected)
+                if (confirmedWrongEpisode) {
+                    PlayedLinkCache.forget(context, routeKey)
+                } else {
+                    rememberManualPick(selected)
+                }
                 // SourcePicker Batch D6: normal row press clears cloud refs.
                 val handedSources = TorBoxCloudPicker.forPlayer(allSources)
                 onStreamSelected(selected, handedSources, addonsFor(handedSources), selectedAddon)
@@ -388,7 +399,11 @@ fun StreamsScreenMobile(
                         showPillToast(context, message)
                         return@launch
                     }
-                    rememberManualPick(selected)
+                    if (confirmedWrongEpisode) {
+                        PlayedLinkCache.forget(context, routeKey)
+                    } else {
+                        rememberManualPick(selected)
+                    }
                     val handedSources = TorBoxCloudPicker.forPlayer(
                         allSources.map { if (it === selected) resolved else it }
                     )
@@ -415,6 +430,19 @@ fun StreamsScreenMobile(
             // SourcePicker Batch I3: a second tap/OK while the mint is in
             // flight is the same press, never a second resolve.
             if (mintingRowKey != null) return
+            // B3: a manual press that declares another episode/show is labelled
+            // and confirmed before anything is minted or written.
+            if (EpisodeMatch.manualPickMismatch(selected, season, episode, matchContext)) {
+                wrongEpisodeConfirm = TorBoxPendingWrongEpisode(
+                    selected,
+                    allSources,
+                    addons,
+                    selectedAddon,
+                    declaredLabel = EpisodeMatch.declaredLabel(selected) ?: "?",
+                    requestedLabel = "S%02dE%02d".format(season ?: 0, episode ?: 0)
+                )
+                return
+            }
             // E6: a title-only/low-confidence cloud match confirms with its
             // matched filename before anything is minted or written.
             if (TorBoxCloudPicker.needsConfirm(selected)) {
@@ -1252,6 +1280,26 @@ fun StreamsScreenMobile(
                     }
                 }
             }
+        }
+
+        wrongEpisodeConfirm?.let { pending ->
+            WrongEpisodeConfirmDialog(
+                declaredLabel = pending.declaredLabel,
+                requestedLabel = pending.requestedLabel,
+                fileName = pending.stream.behaviorHints?.filename
+                    ?: pending.stream.title.orEmpty(),
+                onDismiss = { wrongEpisodeConfirm = null },
+                onConfirm = {
+                    wrongEpisodeConfirm = null
+                    startSelected(
+                        pending.stream,
+                        pending.allSources,
+                        pending.addons,
+                        pending.selectedAddon,
+                        confirmedWrongEpisode = true
+                    )
+                }
+            )
         }
 
         cloudConfirm?.let { pending ->

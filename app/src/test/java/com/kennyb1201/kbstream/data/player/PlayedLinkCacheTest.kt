@@ -237,6 +237,43 @@ class PlayedLinkCacheTest {
         assertNotNull(PlayedLinkCache.get(context, "b"))
     }
 
+    @Test
+    fun `poisoned episode link is evicted instead of replayed`() {
+        val poisoned = Stream(
+            name = "Provider",
+            title = "Best.Medicine.S01E05.2160p.WEB-DL-BlackTV.mkv",
+            url = "https://cdn.example/e5.mkv"
+        )
+        PlayedLinkCache.remember(context, "tt36885662:1:2", poisoned, listOf(poisoned))
+
+        assertNull(
+            "the E5 link must not replay under the requested E2",
+            PlayedLinkCache.get(
+                context = context,
+                key = "tt36885662:1:2",
+                season = 1,
+                episode = 2,
+                runtimeMinutes = 44
+            )
+        )
+        assertNull("the refused entry must be evicted", PlayedLinkCache.get(context, "tt36885662:1:2"))
+    }
+
+    @Test
+    fun `season pack entry is evicted instead of replayed`() {
+        val pack = Stream(
+            name = "Provider",
+            title = "Best Medicine S01 COMPLETE 1080p",
+            description = "20 GB",
+            url = "https://cdn.example/pack.zip"
+        )
+        PlayedLinkCache.remember(context, "tt-pack", pack, listOf(pack))
+        assertNull(
+            PlayedLinkCache.get(context, "tt-pack", season = 1, episode = 2, runtimeMinutes = 44)
+        )
+        assertNull("the pack entry must be evicted", PlayedLinkCache.get(context, "tt-pack"))
+    }
+
     /**
      * Writes an entry straight into the store so its timestamp can be forged —
      * the one thing the public API cannot express, because `remember` always
