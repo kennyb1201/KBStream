@@ -66,6 +66,7 @@ import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
 import com.kennyb1201.kbstream.data.player.AspectRatioRules
 import com.kennyb1201.kbstream.data.player.EpisodeScheme
 import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
+import com.kennyb1201.kbstream.data.player.SchemeKind
 import com.kennyb1201.kbstream.data.player.PlayerPanelData
 import com.kennyb1201.kbstream.data.player.PlayerPanelPersonCard
 import com.kennyb1201.kbstream.data.player.PlayerPanelRecommendation
@@ -7674,13 +7675,29 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             // row proved to be a film, or a bundle that starts at another
             // episode, is not evidence about this session's episode. The guard
             // SKIPS the commit and leaves the stored scheme alone.
+            val detected = EpisodeScheme.detect(fileMs, tmdbMs, fileName)
+            // A3: a full-length play that detects 1:1 clears a stored split
+            // scheme before the next source query can use it.
+            if (detected.kind == SchemeKind.ONE_TO_ONE) {
+                val stored = EpisodeSchemeStore.get(this@MpvPlayerActivity, schemeStoreKey)
+                if (stored.kind != SchemeKind.ONE_TO_ONE) {
+                    EpisodeSchemeStore.clear(this@MpvPlayerActivity, schemeStoreKey)
+                    com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                        "scheme cleared for $sid: full-length play detected 1:1"
+                    )
+                }
+            }
             val refusal = RowMediaType.schemeCommitRefusal(
                 stream = sources.firstOrNull { it.url == currentUrl },
                 contentType = parentType,
                 streamId = sid,
                 runtimeMinutes = tmdbMs.takeIf { it > 0L }?.let { (it / 60_000L).toInt() },
                 sessionEpisode = episode,
-                fileName = fileName
+                fileName = fileName,
+                sessionSeason = season,
+                detectedScheme = detected,
+                fileDurationMs = fileMs,
+                tmdbRuntimeMs = tmdbMs
             )
             // Marked detected either way: the answer cannot change while this
             // file plays, so the tick must not re-run the TMDB lookup every
@@ -7692,7 +7709,6 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 )
                 return@launch
             }
-            val detected = EpisodeScheme.detect(fileMs, tmdbMs, fileName)
             bingeScheme = detected
             EpisodeSchemeStore.put(this@MpvPlayerActivity, schemeStoreKey, detected)
             com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(

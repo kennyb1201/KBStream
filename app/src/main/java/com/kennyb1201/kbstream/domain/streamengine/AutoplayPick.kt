@@ -132,7 +132,8 @@ internal object AutoplayPick {
             seasonCount = seasonCount,
             streams = remaining,
             showTitle = showTitle,
-            showYear = showYear
+            showYear = showYear,
+            episode = episode
         ))
             .let {
                 if (!showTitle.isNullOrBlank() || showYear != null) {

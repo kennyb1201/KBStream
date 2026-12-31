@@ -2927,7 +2927,8 @@ class StreamsViewModel @Inject constructor(
                 seasonCount = request?.seasonCount,
                 streams = snapshot,
                 showTitle = request?.showTitle,
-                showYear = request?.showYear
+                showYear = request?.showYear,
+                episode = episode
             )
             val mismatchNotice = if (
                 season != null && episode != null &&

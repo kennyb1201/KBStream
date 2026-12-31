@@ -127,6 +127,7 @@ import com.kennyb1201.kbstream.data.history.PlaybackHistoryWriter
 import com.kennyb1201.kbstream.data.player.AspectRatioRules
 import com.kennyb1201.kbstream.data.player.EpisodeScheme
 import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
+import com.kennyb1201.kbstream.data.player.SchemeKind
 import com.kennyb1201.kbstream.data.player.PlayerPanelData
 import com.kennyb1201.kbstream.data.player.PlayerPanelPersonCard
 import com.kennyb1201.kbstream.data.player.PlayerPanelRecommendation
@@ -18553,13 +18554,30 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             // would have overwritten one wrong scheme with another. The guard
             // SKIPS the commit (and leaves the stored scheme and bingeScheme
             // alone); it never substitutes a scheme of its own.
+            val detected = EpisodeScheme.detect(fileMs, tmdbMs, fileName)
+            // A3: a full-length play that detects 1:1 clears a stored split
+            // scheme before the next source query can use it. Clearing is not
+            // subject to the commit guard: 1:1 is always safe.
+            if (detected.kind == SchemeKind.ONE_TO_ONE) {
+                val stored = EpisodeSchemeStore.get(this@NativePlayerActivity, schemeStoreKey)
+                if (stored.kind != SchemeKind.ONE_TO_ONE) {
+                    EpisodeSchemeStore.clear(this@NativePlayerActivity, schemeStoreKey)
+                    com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                        "scheme cleared for $sid: full-length play detected 1:1"
+                    )
+                }
+            }
             val refusal = RowMediaType.schemeCommitRefusal(
                 stream = sources.firstOrNull { it.url == currentUrl },
                 contentType = parentType,
                 streamId = sid,
                 runtimeMinutes = tmdbMs.takeIf { it > 0L }?.let { (it / 60_000L).toInt() },
                 sessionEpisode = episode,
-                fileName = fileName
+                fileName = fileName,
+                sessionSeason = season,
+                detectedScheme = detected,
+                fileDurationMs = fileMs,
+                tmdbRuntimeMs = tmdbMs
             )
             // Marked detected either way: the answer cannot change while this
             // file plays, so the tick must not re-run the TMDB lookup every
@@ -18571,7 +18589,6 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 )
                 return@launch
             }
-            val detected = EpisodeScheme.detect(fileMs, tmdbMs, fileName)
             bingeScheme = detected
             EpisodeSchemeStore.put(this@NativePlayerActivity, schemeStoreKey, detected)
             com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(

@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.domain.streamengine
 
 import com.kennyb1201.kbstream.data.addon.Stream
+import com.kennyb1201.kbstream.data.player.EpisodeScheme
 import com.kennyb1201.kbstream.data.player.bundledEpisodeNumbers
 
 /**
@@ -226,7 +227,11 @@ object RowMediaType {
         streamId: String?,
         runtimeMinutes: Int?,
         sessionEpisode: Int?,
-        fileName: String?
+        fileName: String?,
+        sessionSeason: Int? = null,
+        detectedScheme: EpisodeScheme? = null,
+        fileDurationMs: Long = 0L,
+        tmdbRuntimeMs: Long = 0L
     ): String? {
         if (stream != null && classify(stream, contentType, streamId, runtimeMinutes) == Kind.MOVIE) {
             return "playing row is movie-typed"
@@ -234,6 +239,42 @@ object RowMediaType {
         val bundle = bundledEpisodeNumbers(fileName)
         if (bundle != null && sessionEpisode != null && sessionEpisode !in bundle) {
             return "bundle holds E${bundle.first()}-E${bundle.last()}, session is E$sessionEpisode"
+        }
+        // A1: a row that plainly declares another episode is not evidence for
+        // this session. A bundle name is allowed through only when it contains
+        // the session's episode (Paw Patrol's second segment).
+        val declared = stream?.let { EpisodeMatch.declared(it) }
+            ?: EpisodeMatch.declaredIn(fileName)
+        if (declared != null && sessionEpisode != null) {
+            val season = sessionSeason ?: EpisodeMatch.requestedFrom(streamId)?.first
+            val coveredByBundle = bundle != null && sessionEpisode in bundle
+            if (!coveredByBundle) {
+                if (declared.episode != sessionEpisode) {
+                    return "declared S${declared.season ?: "?"}E${declared.episode} " +
+                        "differs from session E$sessionEpisode"
+                }
+                if (declared.season != null && season != null && declared.season != season) {
+                    return "declared S${declared.season}E${declared.episode} " +
+                        "differs from session S$season E$sessionEpisode"
+                }
+            }
+        }
+        // A2: a short file cannot teach fe2/fe3/fe4 even when the ratio rounds
+        // to one. The floor is relative to TMDB's runtime and sits below the
+        // valid four-part range, so legitimate segment shows still commit.
+        val effective = detectedScheme ?: if (fileDurationMs > 0L && tmdbRuntimeMs > 0L) {
+            EpisodeScheme.detect(fileDurationMs, tmdbRuntimeMs, fileName)
+        } else {
+            null
+        }
+        if (effective != null &&
+            !EpisodeScheme.isPlausibleCommit(effective, fileDurationMs, tmdbRuntimeMs)
+        ) {
+            val ratio = fileDurationMs.toDouble() / tmdbRuntimeMs.toDouble()
+            return "short file ratio=%.2f for %s".format(
+                ratio,
+                effective.encode() ?: "1:1"
+            )
         }
         return null
     }

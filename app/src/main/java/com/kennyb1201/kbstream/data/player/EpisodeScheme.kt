@@ -77,6 +77,31 @@ data class EpisodeScheme(val kind: SchemeKind, val factor: Int) {
         private const val MAX_FACTOR = 4
 
         /**
+         * Lowest file/runtime fraction a split-episode scheme may commit from.
+         *
+         * A valid four-part episode's files are about 1/4 of TMDB's runtime.
+         * This floor sits below that valid range but above preview clips and
+         * short wrong files, so a short file can never teach fe2/fe3/fe4.
+         */
+        const val MIN_PLAUSIBLE_FILE_FRACTION = 0.20
+
+        /**
+         * False when [detected] is a files-per-episode scheme read from a file
+         * shorter than any plausible split episode. Unknown durations pass:
+         * they cannot prove the file is short, and detection ignores them.
+         */
+        fun isPlausibleCommit(
+            detected: EpisodeScheme,
+            fileDurationMs: Long,
+            tmdbRuntimeMs: Long
+        ): Boolean {
+            if (detected.kind != SchemeKind.FILES_PER_EPISODE) return true
+            if (fileDurationMs <= 0L || tmdbRuntimeMs <= 0L) return true
+            val ratio = fileDurationMs.toDouble() / tmdbRuntimeMs.toDouble()
+            return ratio >= MIN_PLAUSIBLE_FILE_FRACTION
+        }
+
+        /**
          * Pure detection, from the file's name and its duration.
          *
          * The NAME is read first and answers on its own when it names a run of

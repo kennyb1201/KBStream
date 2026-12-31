@@ -54,6 +54,44 @@ internal object EpisodeSchemeStore {
     }
 
     /**
+     * A3: the stored scheme, revalidated BEFORE a source query uses it.
+     *
+     * A split-show scheme read from a short/wrong file (fe3/fe4) is not
+     * trusted to build a query until a valid play proves it, and any non-1:1
+     * scheme whose mapped query episode is past the aired season count is
+     * cleared. Clearing on read is what stops the wrong episode being queried
+     * before the play that would self-correct it.
+     */
+    fun getForQuery(
+        context: Context,
+        stableShowId: String?,
+        requestedEpisode: Int? = null,
+        seasonCount: Int? = null
+    ): EpisodeScheme {
+        val stored = get(context, stableShowId)
+        if (stored.kind == SchemeKind.ONE_TO_ONE) return stored
+        val mapped = requestedEpisode?.takeIf { it > 0 }
+            ?.let { stored.fileForTmdbEpisode(it) }
+        val exceedsAired = mapped != null && seasonCount != null &&
+            seasonCount > 0 && mapped > seasonCount
+        val unverifiedSplit = stored.kind == SchemeKind.FILES_PER_EPISODE &&
+            stored.factor >= 3
+        if (exceedsAired || unverifiedSplit) {
+            val reason = if (exceedsAired) {
+                "mapped query episode $mapped exceeds aired $seasonCount"
+            } else {
+                "unverified ${stored.encode() ?: "scheme"}"
+            }
+            put(context, stableShowId, EpisodeScheme.ONE_TO_ONE)
+            com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                "scheme cleared for ${stableShowId ?: "?"}: $reason"
+            )
+            return EpisodeScheme.ONE_TO_ONE
+        }
+        return stored
+    }
+
+    /**
      * Files [scheme] as this show's, overwriting whatever was there: the last
      * thing detected against a real file is the best evidence the app has.
      *
@@ -64,6 +102,11 @@ internal object EpisodeSchemeStore {
      * same way: the played file's ~1.0 duration ratio detects 1:1 and this
      * write removes the entry, restoring strict comparison on the next ask.
      */
+    /** Removes the stored scheme (1:1 is stored as absence). */
+    fun clear(context: Context, stableShowId: String?) {
+        put(context, stableShowId, EpisodeScheme.ONE_TO_ONE)
+    }
+
     fun put(context: Context, stableShowId: String?, scheme: EpisodeScheme) {
         val key = keyFor(stableShowId) ?: return
         runCatching {
@@ -97,7 +140,8 @@ internal fun episodeMatchContext(
     seasonCount: Int? = null,
     streams: List<Stream> = emptyList(),
     showTitle: String? = null,
-    showYear: Int? = null
+    showYear: Int? = null,
+    episode: Int? = null
 ): EpisodeMatch.Context {
     val root = EpisodeMatch.seriesRootFrom(streamId) ?: parentId ?: streamId
     val resolvedTmdbId = tmdbId ?: root
@@ -106,7 +150,14 @@ internal fun episodeMatchContext(
         ?.toIntOrNull()
     val stableShowId = root?.let { EpisodeSchemeStore.stableShowId(it, resolvedTmdbId) }
     val scheme = stableShowId
-        ?.let { EpisodeSchemeStore.get(context.applicationContext, it) }
+        ?.let {
+            EpisodeSchemeStore.getForQuery(
+                context = context.applicationContext,
+                stableShowId = it,
+                requestedEpisode = episode,
+                seasonCount = seasonCount
+            )
+        }
         ?.takeIf { it.kind != SchemeKind.ONE_TO_ONE }
     val orderActive = stableShowId != null &&
         TvdbOrderStore.chosen(context.applicationContext, stableShowId) != null
@@ -153,7 +204,11 @@ internal fun fileEpisodeStreamId(
     val fileEpisode = if (stableShowId.isNullOrBlank()) {
         tmdbEpisode
     } else {
-        EpisodeSchemeStore.get(context, stableShowId).fileForTmdbEpisode(tmdbEpisode)
+        EpisodeSchemeStore.getForQuery(
+            context = context,
+            stableShowId = stableShowId,
+            requestedEpisode = tmdbEpisode
+        ).fileForTmdbEpisode(tmdbEpisode)
     }
     return "$rootId:$season:$fileEpisode"
 }

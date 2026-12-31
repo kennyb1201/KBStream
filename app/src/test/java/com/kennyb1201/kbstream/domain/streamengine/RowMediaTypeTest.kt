@@ -3,6 +3,8 @@ package com.kennyb1201.kbstream.domain.streamengine
 import com.kennyb1201.kbstream.domain.streamengine.RowMediaType.Kind
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.addon.StreamBehaviorHints
+import com.kennyb1201.kbstream.data.player.EpisodeScheme
+import com.kennyb1201.kbstream.data.player.SchemeKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -226,21 +228,73 @@ class RowMediaTypeTest {
     }
 
     @Test
-    fun `an equivalent-declared file played in a bundle session may still commit`() {
-        // F5: S03E15 holds TMDB E30 as a factor-2 bundle, and its name carries no
-        // bundle suffix, so the bundle-start guard must not refuse the commit
-        // that teaches the show's scheme.
+    fun `a declared episode that differs from the session may not commit any scheme`() {
+        // Wrong-episode guard A1: S03E15 played in an E30 session is not
+        // evidence for the session's scheme. A bundle that contains E30 still
+        // commits (the previous test); a single other episode must not.
+        val refusal = RowMediaType.schemeCommitRefusal(
+            stream = null,
+            contentType = "series",
+            streamId = "tt1487921:3:30",
+            runtimeMinutes = 12,
+            sessionEpisode = 30,
+            fileName = "Paw.Patrol.S03E15.1080p.WEB-DL"
+        )
+        assertTrue("names the declared mismatch: $refusal", refusal.orEmpty().contains("S3E15"))
+    }
+
+    @Test
+    fun `the Best Medicine fixture refuses a declared E5 row in an E2 session`() {
+        val row = stream(title = "Best.Medicine.S01E05.2160p.WEB-DL-BlackTV.mkv")
+        val refusal = RowMediaType.schemeCommitRefusal(
+            stream = row,
+            contentType = "series",
+            streamId = "tt36885662:1:5",
+            runtimeMinutes = 44,
+            sessionEpisode = 2,
+            sessionSeason = 1,
+            fileName = row.title
+        )
+        assertTrue("declared S1E5 must block the commit: $refusal", refusal.orEmpty().contains("E5"))
+    }
+
+    @Test
+    fun `a short split-file preview cannot commit fe2 fe3 or fe4`() {
+        val short = EpisodeScheme.detect(minutes(2), minutes(44), null)
+        val refusal = RowMediaType.schemeCommitRefusal(
+            stream = null,
+            contentType = "series",
+            streamId = "tt1:1:5",
+            runtimeMinutes = 44,
+            sessionEpisode = 2,
+            sessionSeason = 1,
+            fileName = "Show.S01E02.mkv",
+            detectedScheme = short,
+            fileDurationMs = minutes(2),
+            tmdbRuntimeMs = minutes(44)
+        )
+        assertTrue("short file must be refused: $refusal", refusal.orEmpty().contains("short file"))
+    }
+
+    @Test
+    fun `a valid four-part file still commits fe4`() {
         assertNull(
             RowMediaType.schemeCommitRefusal(
                 stream = null,
                 contentType = "series",
-                streamId = "tt1487921:3:30",
-                runtimeMinutes = 12,
-                sessionEpisode = 30,
-                fileName = "Paw.Patrol.S03E15.1080p.WEB-DL"
+                streamId = "tt1:1:1",
+                runtimeMinutes = 44,
+                sessionEpisode = 1,
+                sessionSeason = 1,
+                fileName = "Show.S01E01.mkv",
+                detectedScheme = EpisodeScheme(SchemeKind.FILES_PER_EPISODE, 4),
+                fileDurationMs = minutes(11),
+                tmdbRuntimeMs = minutes(44)
             )
         )
     }
+
+    private fun minutes(value: Int) = value * 60_000L
 
     @Test
     fun `an ordinary episode row with no bundle is free to commit`() {

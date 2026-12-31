@@ -8,6 +8,8 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
+import com.kennyb1201.kbstream.data.addon.Stream
+import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
 
 /**
  * Files are not episodes.
@@ -133,6 +135,101 @@ class EpisodeSchemeTest {
             assertEquals(EpisodeScheme.ONE_TO_ONE, corrected)
             EpisodeSchemeStore.put(context, key, corrected)
             assertEquals(EpisodeScheme.ONE_TO_ONE, EpisodeSchemeStore.get(context, key))
+        } finally {
+            EpisodeSchemeStore.put(context, key, EpisodeScheme.ONE_TO_ONE)
+        }
+    }
+
+    @Test
+    fun `Best Medicine stored fe4 does not query or rank E5 as E2`() {
+        val key = "tt36885662"
+        try {
+            EpisodeSchemeStore.put(context, key, EpisodeScheme(SchemeKind.FILES_PER_EPISODE, 4))
+            val row = Stream(
+                title = "Best.Medicine.S01E05.2160p.WEB-DL-BlackTV.mkv",
+                url = "https://host/best-medicine-s01e05.mkv"
+            )
+            val match = episodeMatchContext(
+                context = context,
+                streamId = "$key:1:2",
+                parentId = key,
+                runtimeMinutes = 44,
+                season = 1,
+                seasonCount = 10,
+                streams = listOf(row),
+                showTitle = "Best Medicine",
+                episode = 2
+            )
+            assertEquals(null, match.scheme)
+            assertEquals(EpisodeMatch.Verdict.DIFFERENT, EpisodeMatch.verdict(row, 1, 2, match))
+            assertEquals(
+                null,
+                EpisodeMatch.autoplayPick(
+                    listOf(row), 1, 2, 44, context = match, showTitle = "Best Medicine"
+                )
+            )
+            assertEquals(
+                "the query id must use the requested episode, never the poisoned file tail",
+                "$key:1:2",
+                fileEpisodeStreamId(context, key, stableShowId = key, season = 1, tmdbEpisode = 2)
+            )
+        } finally {
+            EpisodeSchemeStore.put(context, key, EpisodeScheme.ONE_TO_ONE)
+        }
+    }
+
+    @Test
+    fun `short split files cannot commit but valid four-part files can`() {
+        val short = EpisodeScheme.detect(minutes(2), minutes(44), null)
+        assertEquals(SchemeKind.FILES_PER_EPISODE, short.kind)
+        assertEquals(false, EpisodeScheme.isPlausibleCommit(short, minutes(2), minutes(44)))
+
+        val validFe4 = EpisodeScheme.detect(minutes(11), minutes(44), null)
+        assertEquals(EpisodeScheme(SchemeKind.FILES_PER_EPISODE, 4), validFe4)
+        assertEquals(true, EpisodeScheme.isPlausibleCommit(validFe4, minutes(11), minutes(44)))
+
+        val validFe2 = EpisodeScheme(SchemeKind.FILES_PER_EPISODE, 2)
+        assertEquals(true, EpisodeScheme.isPlausibleCommit(validFe2, minutes(22), minutes(44)))
+    }
+
+    @Test
+    fun `stored fe3 and fe4 schemes clear before a source query but fe2 stays`() {
+        val key = "tt-wrong-episode-guard"
+        try {
+            EpisodeSchemeStore.put(context, key, EpisodeScheme(SchemeKind.FILES_PER_EPISODE, 4))
+            assertEquals(
+                EpisodeScheme.ONE_TO_ONE,
+                EpisodeSchemeStore.getForQuery(context, key, requestedEpisode = 2, seasonCount = 10)
+            )
+            assertEquals("clearing must persist", EpisodeScheme.ONE_TO_ONE, EpisodeSchemeStore.get(context, key))
+
+            val fe2 = EpisodeScheme(SchemeKind.FILES_PER_EPISODE, 2)
+            EpisodeSchemeStore.put(context, key, fe2)
+            assertEquals(
+                "a true fe2 split show must keep its scheme for the next query",
+                fe2,
+                EpisodeSchemeStore.getForQuery(context, key, requestedEpisode = 2, seasonCount = 10)
+            )
+
+            val sp2 = EpisodeScheme(SchemeKind.SEGMENTS_PER_FILE, 2)
+            EpisodeSchemeStore.put(context, key, sp2)
+            assertEquals(sp2, EpisodeSchemeStore.getForQuery(context, key, requestedEpisode = 5, seasonCount = 10))
+        } finally {
+            EpisodeSchemeStore.put(context, key, EpisodeScheme.ONE_TO_ONE)
+        }
+    }
+
+    @Test
+    fun `a mapped query past the aired episode count clears any stored scheme`() {
+        val key = "tt-past-aired"
+        try {
+            val fe2 = EpisodeScheme(SchemeKind.FILES_PER_EPISODE, 2)
+            EpisodeSchemeStore.put(context, key, fe2)
+            // E2 maps to file 3, which is past a 2-episode aired season.
+            assertEquals(
+                EpisodeScheme.ONE_TO_ONE,
+                EpisodeSchemeStore.getForQuery(context, key, requestedEpisode = 2, seasonCount = 2)
+            )
         } finally {
             EpisodeSchemeStore.put(context, key, EpisodeScheme.ONE_TO_ONE)
         }

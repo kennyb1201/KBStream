@@ -3119,7 +3119,8 @@ fun AppRoot(
                     seasonCount = pending.totalEpisodesInSeason ?: pending.target.totalEpisodesInSeason,
                     streams = cached.sources,
                     showTitle = pending.target.displayName,
-                    showYear = pending.target.year
+                    showYear = pending.target.year,
+                    episode = pending.target.episode
                 )
             )
             if (replay != null) {
@@ -3419,7 +3420,8 @@ fun AppRoot(
             seasonCount = pendingSeasonCount,
             streams = walkCandidates,
             showTitle = pending.target.displayName,
-            showYear = pending.target.year
+            showYear = pending.target.year,
+            episode = pending.target.episode
         )
         val autoplayPick: (List<Stream>) -> Stream? = { remaining ->
             // A tapped file is a press on ONE file, so it is picked ahead of
