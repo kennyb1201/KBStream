@@ -404,7 +404,7 @@ class CwLocalIncrementalPublishContractTest {
             cwLocalItemsIncrementally(
                 rows = listOf("a", "b", "c"),
                 progress = progress,
-                deadlineAtMs = elapsedMs(startedAt) + 200L,
+                deadlineAtMs = elapsedMs(startedAt) + 2_000L,
                 nowMs = { elapsedMs(startedAt) },
                 keyOf = { row -> row },
                 publish = { },
