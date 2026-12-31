@@ -1843,7 +1843,12 @@ fun DetailScreen(
             chipKey?.let { railFocusRequesters[it] }
         }
     }
-    var selectedReview by remember { mutableStateOf<TmdbReview?>(null) }
+    // B2: profile-scoped detail key and kids-blocked flag, declared before the
+    // overlay/composer state so a profile switch closes them with fresh state.
+    val activeProfileKey by viewModel.activeProfileKey.collectAsStateWithLifecycle()
+    val kidsBlocked by viewModel.kidsBlocked.collectAsStateWithLifecycle()
+    val profileDetailKey = "$activeProfileKey|$type:$id"
+    var selectedReview by remember(profileDetailKey) { mutableStateOf<TmdbReview?>(null) }
 
     // The review tile that raised the fullscreen ReviewOverlay. Same rule as the
     // long-press menus (see [dismissPosterMenu]): the overlay is a focus group
@@ -1871,9 +1876,10 @@ fun DetailScreen(
     // post in flight, and the outcome being explained inline. A successful post
     // closes the dialog - the review appearing at the head of the rail is the
     // success message.
-    var composeReview by remember { mutableStateOf(false) }
-    var composePending by remember { mutableStateOf(false) }
-    var composeError by remember { mutableStateOf<TraktCommentOutcome?>(null) }
+    var composeReview by remember(profileDetailKey) { mutableStateOf(false) }
+    var composePending by remember(profileDetailKey) { mutableStateOf(false) }
+    var composeError by remember(profileDetailKey) { mutableStateOf<TraktCommentOutcome?>(null) }
+    var composeSession by remember(profileDetailKey) { mutableStateOf(0) }
 
     // The "Write a review" tile that raised the composer. Same hand-back rule
     // as the review overlay above: a dialog is a focus group drawn OVER the
@@ -1885,8 +1891,11 @@ fun DetailScreen(
     }
 
     fun dismissReviewCompose() {
+        composeSession += 1
+        composePending = false
         composeReview = false
         composeError = null
+        ReviewDraftMemory.clear(profileDetailKey)
         handFocusBack("review compose", lastComposeTileFocusRequester) {
             railFocusRequesters[REVIEW_COMPOSE_KEY]
         }
@@ -2058,7 +2067,7 @@ fun DetailScreen(
     // content so a return from the player or a drill-down rebuilds with the
     // right tab's rows already in place (and its rail-restoring effect then
     // finds the rail it is looking for).
-    val detailKey = "$type:$id"
+    val detailKey = profileDetailKey
     // The title's own normalised type, read from the route before anything
     // loads: the strip (below) and the default tab are decided from it, so
     // neither can change when a payload arrives (spec 2026-11-21, rule 3).
@@ -2157,6 +2166,18 @@ fun DetailScreen(
     val reviewsTabListState = rememberIdleLazyListState()
     val mediaTabListState = rememberIdleLazyListState()
     val ratingsTabListState = rememberIdleLazyListState()
+    // B2: a profile/title change drains the old profile's remembered tab scroll
+    // and last-row focus instead of handing them to the new key.
+    LaunchedEffect(detailKey) {
+        tabLastRow.clear()
+        episodesTabListState.scrollToItem(0)
+        detailsTabListState.scrollToItem(0)
+        castTabListState.scrollToItem(0)
+        moreLikeThisTabListState.scrollToItem(0)
+        reviewsTabListState.scrollToItem(0)
+        mediaTabListState.scrollToItem(0)
+        ratingsTabListState.scrollToItem(0)
+    }
     val detailListState = when (activeTab) {
         DetailTab.EPISODES -> episodesTabListState
         DetailTab.DETAILS -> detailsTabListState
@@ -2236,6 +2257,7 @@ fun DetailScreen(
     // [railStateFor]): without one the rail could be entered by column only
     // while the card in that column happened to be composed already.
     val reviewsRowState = rememberIdleLazyListState()
+    LaunchedEffect(detailKey) { reviewsRowState.scrollToItem(0) }
     val episodeOrderRowState = rememberIdleLazyListState()
 
     /**
@@ -2249,7 +2271,7 @@ fun DetailScreen(
         itemIndex: Int
     ): DetailReturnTarget =
         DetailReturnTarget(
-            detailKey = "$type:$id",
+            detailKey = detailKey,
             targetKey = targetKey,
             rowKey = rowKey,
             rowIndex = detailListState.layoutInfo.visibleItemsInfo
@@ -2517,8 +2539,8 @@ fun DetailScreen(
     // The card a drill-down off this page was opened from, read once as the
     // page composes; null on an ordinary open (see [DetailReturnFocus]).
     var returnTarget by remember { mutableStateOf<DetailReturnTarget?>(null) }
-    LaunchedEffect(type, id) {
-        returnTarget = DetailReturnFocus.consume("$type:$id")
+    LaunchedEffect(detailKey) {
+        returnTarget = DetailReturnFocus.consume(detailKey)
     }
 
     // Set once a return has been honored, so the page's own auto-focus (the
@@ -6132,12 +6154,13 @@ fun DetailScreen(
             // row; both are read here - with the same expression that renders
             // them - so their presence in the chain means "on screen", exactly
             // like every other row's.
-            val reviews = remember(allReviews, tmdbDetail?.reviews) {
+            val rawReviews = remember(allReviews, tmdbDetail?.reviews) {
                 allReviews
                     .ifEmpty { tmdbDetail?.reviews?.results.orEmpty() }
                     .distinctBy { it.id }
                     .take(60)
             }
+            val reviews = if (kidsCeiling != null || kidsBlocked) emptyList() else rawReviews
             // Whether this profile can post a review (spec 2026-11-29, E2/F5).
             // Read once per page composition: the tile is honest either way, and
             // returning from the connect page rebuilds the page, which is what
@@ -6155,7 +6178,7 @@ fun DetailScreen(
             // The Media row is painted LAST, under More Like This (see the
             // LazyColumn below and [DetailRow.MEDIA]).
             val hasMediaRow = mediaTabs.isNotEmpty()
-            val ratingsColumns = remember(
+            val ratingsColumnsData = remember(
                 tmdbDetail?.seasons,
                 episodeRatings,
                 episodeMalRatings
@@ -6166,11 +6189,15 @@ fun DetailScreen(
                     malRatings = episodeMalRatings
                 )
             }
-            val ratingsSource = remember(episodeRatings, episodeMalRatings) {
+            val ratingsColumns = if (kidsBlocked) emptyList() else ratingsColumnsData
+            val ratingsSourceData = remember(episodeRatings, episodeMalRatings) {
                 ratingsSource(episodeRatings, episodeMalRatings)
             }
-            val ratingsHasScores = episodeRatings.values.any { it.isNotEmpty() } ||
-                episodeMalRatings.values.any { it.isNotEmpty() }
+            val ratingsSource = if (kidsBlocked) RatingsSource.IMDB else ratingsSourceData
+            val ratingsHasScores = !kidsBlocked && (
+                episodeRatings.values.any { it.isNotEmpty() } ||
+                    episodeMalRatings.values.any { it.isNotEmpty() }
+                )
             val ratingsEpisodesBySeason = remember(
                 episodes,
                 vmLoadedSeason,
@@ -9178,6 +9205,7 @@ fun DetailScreen(
                                 ?.voteAverage
                                 ?.takeIf { it > 0.0 }
                         if (activeTab == DetailTab.DETAILS &&
+                            !kidsBlocked &&
                             (mdbListRatings?.hasAny == true || tmdbScore != null || tvdbScore != null)
                         ) {
                             item(key = RATINGS_ROW_KEY, contentType = "section-row") {
@@ -11553,13 +11581,23 @@ fun DetailScreen(
                 // it is open, so a failed post keeps the dialog - and with it
                 // the viewer's text - on screen; success closes it, and the
                 // new review at the head of the rail is the confirmation.
-                if (composeReview) {
+                if (composeReview && kidsCeiling == null) {
+                    val draft = ReviewDraftMemory.read(profileDetailKey)
                     TraktReviewCompose(
                         phone = false,
                         pending = composePending,
                         error = composeError,
+                        draftKey = profileDetailKey,
+                        initialText = draft?.first.orEmpty(),
+                        initialSpoiler = draft?.second == true,
+                        onDraftChange = { text, spoiler ->
+                            ReviewDraftMemory.save(profileDetailKey, text, spoiler)
+                        },
                         onDismiss = { dismissReviewCompose() },
                         onPost = { text, spoiler ->
+                            val session = composeSession
+                            val requestKey = profileDetailKey
+                            val requestProfile = activeProfileKey
                             composePending = true
                             composeError = null
                             scope.launch {
@@ -11569,6 +11607,12 @@ fun DetailScreen(
                                     text = text,
                                     spoiler = spoiler
                                 )
+                                if (session != composeSession ||
+                                    requestKey != profileDetailKey ||
+                                    viewModel.currentProfileKey() != requestProfile
+                                ) {
+                                    return@launch
+                                }
                                 composePending = false
                                 if (outcome is TraktCommentOutcome.Landed) {
                                     dismissReviewCompose()
@@ -11581,6 +11625,8 @@ fun DetailScreen(
                             // The connect page owns the grant; leaving the
                             // composer is honest, because there is nothing
                             // this dialog can send until it lands.
+                            composeSession += 1
+                            composePending = false
                             composeReview = false
                             composeError = null
                             onOpenTrakt()

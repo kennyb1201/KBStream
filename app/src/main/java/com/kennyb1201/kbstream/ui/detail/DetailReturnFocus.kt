@@ -66,8 +66,9 @@ object DetailReturnFocus {
     fun record(target: DetailReturnTarget) {
         val now = System.currentTimeMillis()
         prune(now)
-        pending.remove(target.detailKey)
-        pending[target.detailKey] = Recorded(target, now)
+        val key = profileScopedDetailKey(target.detailKey)
+        pending.remove(key)
+        pending[key] = Recorded(target, now)
         while (pending.size > MAX_PENDING) {
             pending.remove(pending.keys.first())
         }
@@ -83,7 +84,7 @@ object DetailReturnFocus {
     @Synchronized
     fun consume(detailKey: String): DetailReturnTarget? {
         prune(System.currentTimeMillis())
-        return pending.remove(detailKey)?.target
+        return pending.remove(profileScopedDetailKey(detailKey))?.target
     }
 
     /** Drops every aged-out record: stale for the page that raised it too. */

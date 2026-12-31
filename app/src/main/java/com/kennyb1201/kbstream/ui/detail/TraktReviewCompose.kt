@@ -59,10 +59,18 @@ internal fun TraktReviewCompose(
     error: TraktCommentOutcome?,
     onDismiss: () -> Unit,
     onPost: (text: String, spoiler: Boolean) -> Unit,
-    onReconnect: () -> Unit
+    onReconnect: () -> Unit,
+    draftKey: String = "",
+    initialText: String = "",
+    initialSpoiler: Boolean = false,
+    onDraftChange: (text: String, spoiler: Boolean) -> Unit = { _, _ -> }
 ) {
-    var text by remember { mutableStateOf("") }
-    var spoiler by remember { mutableStateOf(false) }
+    var text by remember(draftKey) { mutableStateOf(initialText) }
+    var spoiler by remember(draftKey) { mutableStateOf(initialSpoiler) }
+
+    fun saveDraft() {
+        onDraftChange(text, spoiler)
+    }
     val fieldFocus = remember { FocusRequester() }
 
     // A dialog that opens onto a review should be ready to type into: focus the
@@ -95,7 +103,10 @@ internal fun TraktReviewCompose(
             AnimeDialogField(
                 phone = phone,
                 value = text,
-                onValueChange = { entered -> text = entered },
+                onValueChange = { entered ->
+                    text = entered
+                    saveDraft()
+                },
                 placeholder = stringResource(R.string.trakt_review_placeholder),
                 modifier = Modifier.fillMaxWidth(),
                 multiline = true,
@@ -155,7 +166,10 @@ internal fun TraktReviewCompose(
                         stringResource(R.string.trakt_review_spoiler_off)
                     },
                     enabled = !pending,
-                    onClick = { spoiler = !spoiler }
+                    onClick = {
+                        spoiler = !spoiler
+                        saveDraft()
+                    }
                 )
                 ComposeButton(
                     phone = phone,
@@ -175,6 +189,42 @@ internal fun TraktReviewCompose(
                 )
             }
         }
+    }
+}
+
+/**
+ * B2/A6: the composer's draft, keyed by profile-scoped title so navigating
+ * away keeps the viewer's words without one profile inheriting another's.
+ */
+internal object ReviewDraftMemory {
+    private val drafts = LinkedHashMap<String, Pair<String, Boolean>>()
+    private const val MAX_DRAFTS = 16
+
+    @Synchronized
+    fun read(key: String): Pair<String, Boolean>? {
+        return drafts[profileScopedDetailKey(key)]
+    }
+
+    @Synchronized
+    fun save(key: String, text: String, spoiler: Boolean) {
+        if (key.isBlank()) return
+        val scoped = profileScopedDetailKey(key)
+        drafts.remove(scoped)
+        if (text.isEmpty() && !spoiler) return
+        drafts[scoped] = text to spoiler
+        while (drafts.size > MAX_DRAFTS) {
+            drafts.remove(drafts.keys.first())
+        }
+    }
+
+    @Synchronized
+    fun clear(key: String) {
+        drafts.remove(profileScopedDetailKey(key))
+    }
+
+    @Synchronized
+    fun reset() {
+        drafts.clear()
     }
 }
 

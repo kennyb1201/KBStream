@@ -6,6 +6,7 @@ import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 
 /**
@@ -98,7 +99,12 @@ data class TasteRatingQueueEntry(
     /** The resolved entry's own episode total, used for COMPLETED. */
     val entryTotal: Int? = null,
     /** Explicit unmark: the one write allowed to lower progress or remove. */
-    val explicitUnmark: Boolean = false
+    val explicitUnmark: Boolean = false,
+    /**
+     * Stamped when queued (Batch A2). Completion settles only the exact version
+     * it sent, so a coalesced newer press cannot be deleted by a stale answer.
+     */
+    val version: Long = 0L
 ) {
     /** The tracker this entry names, or null when the blob outlived a rename. */
     val trackerOrNull: TasteRatingTracker? get() = TasteRatingTracker.from(tracker)
@@ -199,7 +205,12 @@ internal object TasteRatingQueueRules {
             // because the viewer has just asked for this write again - it is due
             // now rather than behind a 12 h wait earned by the signal it replaced,
             // and the old failure must not caption the new one.
-            val merged = incoming.copy(attempts = previous.attempts)
+            val merged = incoming.copy(
+                attempts = previous.attempts,
+                // A3: every identity spelling either row held survives on the
+                // one coalesced row, so a later clear can address every leg.
+                keys = (previous.keys + incoming.keys).distinct()
+            )
             this[index] = if (incoming.isProgress && previous.isProgress) {
                 when {
                     incoming.explicitUnmark -> merged
@@ -262,6 +273,21 @@ object TasteRatingQueue {
     /** The one blob this build reads and writes. */
     private const val KEY_QUEUE = "taste_rating_queue_v1"
 
+    /** Monotonic stamp for coalesced entries (Batch A2). */
+    private val versionCounter = AtomicLong(0L)
+
+    private fun nextVersion(pending: List<TasteRatingQueueEntry>): Long {
+        val maxPending = pending.maxOfOrNull { it.version } ?: 0L
+        val next = maxOf(maxPending, versionCounter.get()) + 1L
+        versionCounter.set(next)
+        return next
+    }
+
+    private fun sameQueuedVersion(
+        a: TasteRatingQueueEntry,
+        b: TasteRatingQueueEntry
+    ): Boolean = a.version == b.version && a.sameTargetAs(b)
+
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     /**
@@ -295,7 +321,9 @@ object TasteRatingQueue {
     @Serializable
     internal data class Store(
         val pending: List<TasteRatingQueueEntry> = emptyList(),
-        val failures: Map<String, LegFailure> = emptyMap()
+        val failures: Map<String, LegFailure> = emptyMap(),
+        /** B3: kids-profile writes dropped locally instead of sent. */
+        val kidsDropped: Int = 0
     )
 
     /** Every pending entry, oldest first (the blob's own order). */
@@ -346,7 +374,8 @@ object TasteRatingQueue {
                 ?: TasteRatingMapping.removalWireRating(lastRating, signal),
             removal = rating == null,
             signal = signal,
-            enqueuedAt = atMs
+            enqueuedAt = atMs,
+            version = nextVersion(current.pending)
         )
         write(app, current.copy(pending = TasteRatingQueueRules.coalesce(current.pending, entry)))
         Log.i(
@@ -403,7 +432,8 @@ object TasteRatingQueue {
             remoteId = remoteId,
             entryTotal = entryTotal,
             explicitUnmark = explicitUnmark,
-            enqueuedAt = atMs
+            enqueuedAt = atMs,
+            version = nextVersion(current.pending)
         )
         write(app, current.copy(pending = TasteRatingQueueRules.coalesce(current.pending, entry)))
         Log.i(
@@ -428,7 +458,7 @@ object TasteRatingQueue {
     fun removeEntry(context: Context, entry: TasteRatingQueueEntry): Boolean {
         val app = context.applicationContext
         val current = readOrNull(app) ?: return false
-        val kept = current.pending.filterNot { it == entry }
+        val kept = current.pending.filterNot { sameQueuedVersion(it, entry) }
         if (kept.size == current.pending.size) return false
         write(app, current.copy(pending = kept))
         return true
@@ -455,7 +485,7 @@ object TasteRatingQueue {
         if (updated == null) {
             // The cap: the exact entry goes, and the reason stays behind in the
             // failure record so COPY DIAGNOSTICS can still name it.
-            val kept = current.pending.filterNot { it == entry }
+            val kept = current.pending.filterNot { sameQueuedVersion(it, entry) }
             if (kept.size == current.pending.size) return false
             write(
                 app,
@@ -467,9 +497,14 @@ object TasteRatingQueue {
             )
             return false
         }
+        if (current.pending.none { sameQueuedVersion(it, entry) }) return false
         write(
             app,
-            current.copy(pending = current.pending.map { if (it == entry) updated else it })
+            current.copy(
+                pending = current.pending.map {
+                    if (sameQueuedVersion(it, entry)) updated else it
+                }
+            )
         )
         return true
     }
@@ -490,10 +525,12 @@ object TasteRatingQueue {
     ) {
         val app = context.applicationContext
         val current = readOrNull(app) ?: return
+        val kept = current.pending.filterNot { sameQueuedVersion(it, entry) }
+        if (kept.size == current.pending.size) return
         write(
             app,
             current.copy(
-                pending = current.pending.filterNot { it == entry },
+                pending = kept,
                 failures = current.failures +
                     (entry.tracker to LegFailure(atMs, message, cause))
             )
@@ -538,6 +575,32 @@ object TasteRatingQueue {
     }
 
     /**
+     * Drops every pending entry for this profile (Batch B3: a kids profile is
+     * local-only, so pre-existing queued writes must drain into nothing).
+     * Failure records stay behind for diagnostics. Returns how many went.
+     */
+    @Synchronized
+    fun clearPending(context: Context): Int {
+        val app = context.applicationContext
+        val current = readOrNull(app) ?: return 0
+        val dropped = current.pending.size
+        if (dropped > 0) write(app, current.copy(pending = emptyList()))
+        return dropped
+    }
+
+    /** Adds to this profile's kids local-only dropped count (Batch B3). */
+    @Synchronized
+    fun noteKidsDropped(context: Context, count: Int) {
+        if (count <= 0) return
+        val app = context.applicationContext
+        val current = readOrNull(app) ?: return
+        write(app, current.copy(kidsDropped = current.kidsDropped + count))
+    }
+
+    /** This profile's kids local-only dropped count (Batch B3 diagnostics). */
+    fun kidsDropped(context: Context): Int = read(context.applicationContext).kidsDropped
+
+    /**
      * The blob for a READ, falling back to the last copy that parsed so an
      * unreadable blob can never read as "nothing is pending".
      */
@@ -575,4 +638,52 @@ object TasteRatingQueue {
 
     private fun prefs(context: Context) =
         Prefs.file(context.applicationContext, ProfileStorage.prefsName(context.applicationContext, PREFS_BASE))
+}
+
+/**
+ * The per-profile, per-leg first-connect backfill choice (Batch A4 hook; C4
+ * owns the ask and copy). An unanswered or send-history leg accepts a merged
+ * signal; a profile that explicitly chose future-only does not replay one.
+ */
+enum class TrackerBackfillChoice { UNANSWERED, SEND_HISTORY, FUTURE_ONLY }
+
+object TrackerBackfillStore {
+    private const val PREFS_BASE = "kbstream_tracker_backfill"
+
+    private fun prefs(context: Context, profileId: String?) = Prefs.file(
+        context.applicationContext,
+        if (profileId == null) {
+            ProfileStorage.prefsName(context.applicationContext, PREFS_BASE)
+        } else {
+            ProfileStorage.prefsName(profileId, PREFS_BASE)
+        }
+    )
+
+    fun choice(
+        context: Context,
+        tracker: TasteRatingTracker,
+        profileId: String? = null
+    ): TrackerBackfillChoice {
+        val raw = prefs(context, profileId).getString("choice:${tracker.name}", null)
+        return TrackerBackfillChoice.entries.firstOrNull { it.name == raw }
+            ?: TrackerBackfillChoice.UNANSWERED
+    }
+
+    fun setChoice(
+        context: Context,
+        tracker: TasteRatingTracker,
+        choice: TrackerBackfillChoice,
+        profileId: String? = null
+    ) {
+        prefs(context, profileId).edit()
+            .putString("choice:${tracker.name}", choice.name)
+            .apply()
+    }
+
+    /** A merged signal is new history: future-only suppresses it. */
+    fun allowsSyncFanout(
+        context: Context,
+        tracker: TasteRatingTracker,
+        profileId: String? = null
+    ): Boolean = choice(context, tracker, profileId) != TrackerBackfillChoice.FUTURE_ONLY
 }

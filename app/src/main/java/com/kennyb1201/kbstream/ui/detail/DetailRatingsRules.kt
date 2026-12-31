@@ -364,10 +364,10 @@ internal object DetailRatingsMemory {
     private val states = mutableMapOf<String, RatingsGridFocusState>()
 
     fun read(detailKey: String): RatingsGridFocusState? =
-        synchronized(lock) { states[detailKey] }
+        synchronized(lock) { states[profileScopedDetailKey(detailKey)] }
 
     fun record(detailKey: String, state: RatingsGridFocusState) {
-        synchronized(lock) { states[detailKey] = state }
+        synchronized(lock) { states[profileScopedDetailKey(detailKey)] = state }
     }
 
     fun reset() {

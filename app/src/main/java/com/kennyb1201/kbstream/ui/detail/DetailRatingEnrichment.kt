@@ -46,6 +46,7 @@ internal object DetailRatingEnrichment {
     }.getOrDefault("")
 
     fun ratings(vm: DetailViewModel, normalizedType: String) {
+        if (vm.kidsBlocked.value) return
         val key = mdbListApiKey(vm)
         if (key.isBlank()) {
             Log.i(
@@ -54,7 +55,11 @@ internal object DetailRatingEnrichment {
             )
             return
         }
+        // A5: like every sibling leg, capture the title this request is for and
+        // never publish a slow answer onto a different (or kids-blocked) page.
+        val requestParentId = vm.imdbId
         vm.viewModelScope.launch {
+            if (vm.imdbId != requestParentId || vm.kidsBlocked.value) return@launch
             val meta = vm.meta.value
             val rawId = meta?.id ?: vm.imdbId
             val tmdbId = vm.tmdbDetail.value?.id?.takeIf { it > 0 }
@@ -81,22 +86,35 @@ internal object DetailRatingEnrichment {
             // used the route id; this covers a route id the fetch resolved to a
             // different spelling than the page opened with.
             MdbListRatingsCache.lookup(queryId, normalizedType)?.let { cached ->
-                vm.setMdbListRatings(cached)
+                if (vm.imdbId == requestParentId && !vm.kidsBlocked.value) {
+                    vm.setMdbListRatings(cached)
+                }
             }
             val ratings = MdbListClient.fetchRatings(queryId, normalizedType, key)
+            if (vm.imdbId != requestParentId || vm.kidsBlocked.value) return@launch
+            if (ratings == null) {
+                // A5: a failed request keeps the seeded/known strip instead of
+                // publishing a null over it and collapsing to TMDB fallback.
+                Log.i(
+                    "KBStream",
+                    "MDBList ratings failed for $queryId ($normalizedType) — keeping cached strip"
+                )
+                return@launch
+            }
             // Stored under both spellings the next visit can open with: the id
             // the fetch resolved and the one the card/route held. Either one then
             // hits on the first frame, whichever way the title is reached.
             MdbListRatingsCache.remember(queryId, normalizedType, ratings)
             MdbListRatingsCache.remember(rawId, normalizedType, ratings)
-            if (ratings?.hasAny != true) {
+            if (ratings.hasAny) {
+                vm.setMdbListRatings(ratings)
+            } else {
                 Log.i(
                     "KBStream",
                     "MDBList ratings empty for $queryId ($normalizedType) — " +
                         "title may not be rated on mdblist.com"
                 )
             }
-            vm.setMdbListRatings(ratings)
         }
     }
 
@@ -114,6 +132,7 @@ internal object DetailRatingEnrichment {
      * cached by the time this runs.
      */
     fun awards(vm: DetailViewModel, normalizedType: String) {
+        if (vm.kidsBlocked.value) return
         val rawId = vm.meta.value?.id ?: vm.imdbId
         val tmdbId = vm.tmdbDetail.value?.id?.takeIf { it > 0 }
         // Captured before the launch: a later load for a different title
@@ -129,7 +148,7 @@ internal object DetailRatingEnrichment {
             if (imdbId.isNullOrBlank()) return@launch
 
             val awards = vm.omdbRepository.awardsFor(imdbId)
-            if (vm.imdbId != requestParentId) return@launch
+            if (vm.imdbId != requestParentId || vm.kidsBlocked.value) return@launch
             vm.setAwards(awards)
         }
     }
@@ -143,6 +162,8 @@ internal object DetailRatingEnrichment {
      * directly; a TMDB-only title is resolved by the repository.
      */
     fun traktComments(vm: DetailViewModel, normalizedType: String) {
+        // B1: a kids profile issues zero review requests and spends no Trakt token.
+        if (vm.kidsCeiling.value != null || vm.kidsBlocked.value) return
         val rawId = vm.meta.value?.id ?: vm.imdbId
         val tmdbId = vm.tmdbDetail.value?.id?.takeIf { it > 0 }
         // Captured before the launch: a later load for a different title
@@ -180,6 +201,7 @@ internal object DetailRatingEnrichment {
                 vm.noteTraktReviewsEmpty("guard")
                 return@launch
             }
+            if (vm.kidsCeiling.value != null || vm.kidsBlocked.value) return@launch
             if (comments.isEmpty()) {
                 val reason = commentsResult.exceptionOrNull()?.let { error ->
                     // Redacted and capped: this line goes into a paste, and an
@@ -244,6 +266,13 @@ internal object DetailRatingEnrichment {
     ): TraktCommentOutcome {
         val rawId = vm.meta.value?.id ?: vm.imdbId
         val tmdbId = vm.tmdbDetail.value?.id?.takeIf { it > 0 }
+        val requestParentId = vm.imdbId
+        val requestProfileKey = vm.currentProfileKey()
+        // B1/B3: no public post door on a kids profile, and never from a
+        // kids-blocked page.
+        if (vm.kidsCeiling.value != null || vm.kidsBlocked.value) {
+            return TraktCommentOutcome.Rejected(null)
+        }
         // No IMDb resolution: POST takes the media object, and `idsFor` reads
         // every spelling the app holds (`tt…`, `tmdb:<n>`, a bare TMDB id).
         val parentId = rawId.trim().takeIf { it.isNotBlank() }
@@ -263,6 +292,16 @@ internal object DetailRatingEnrichment {
             return outcome
         }
 
+        // A6: completion acts only on the title it was sent from. A retargeted
+        // page never gets the optimistic row and never clears a kids state.
+        if (vm.imdbId != requestParentId ||
+            vm.currentProfileKey() != requestProfileKey ||
+            vm.kidsCeiling.value != null ||
+            vm.kidsBlocked.value
+        ) {
+            return outcome
+        }
+
         outcome.comment?.let { posted ->
             vm.prependTraktReview(
                 posted.toTmdbReview(fallbackAuthor = vm.traktRepository.accountSlug())
@@ -270,7 +309,7 @@ internal object DetailRatingEnrichment {
         }
 
         // Refresh the leg so the rail settles on the server's list and order.
-        traktComments(vm, normalizedType)
+        if (vm.imdbId == requestParentId) traktComments(vm, normalizedType)
         return outcome
     }
 
@@ -283,6 +322,8 @@ internal object DetailRatingEnrichment {
      * UI.
      */
     fun extraReviews(vm: DetailViewModel, normalizedType: String) {
+        // B1: a kids profile never spends network on review pages it hides.
+        if (vm.kidsCeiling.value != null || vm.kidsBlocked.value) return
         val detail = vm.tmdbDetail.value ?: return
         val tmdbId = detail.id.takeIf { it > 0 } ?: return
         val bundled = detail.reviews?.results.orEmpty()
@@ -336,6 +377,7 @@ internal object DetailRatingEnrichment {
             // Publish the pages so the row grows as fast as the network
             // allows - but only onto the title this read was started for.
             if (vm.imdbId != requestParentId) return@launch
+            if (vm.kidsCeiling.value != null || vm.kidsBlocked.value) return@launch
             vm.setAllReviews((bundled + extras).distinctBy { it.id })
         }
     }

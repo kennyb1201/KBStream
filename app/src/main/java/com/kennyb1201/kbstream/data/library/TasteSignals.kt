@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.data.library
 
 import android.content.Context
 import android.util.Log
+import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -82,6 +83,13 @@ object TasteSignals {
 
     /** The blob this build writes. */
     private const val KEY_ENTRIES = "entries_v2"
+
+    /**
+     * Removal tombstones, same file as the entries (Batch A1). A clear has no
+     * row to carry its timestamp, so without this record a sibling's older
+     * rating would be merged straight back in. Mirrors HiddenTitles.KEY_REMOVED.
+     */
+    private const val KEY_REMOVED = "removed_v1"
 
     /** The blob the thumbs-only build wrote; read once, then migrated on write. */
     private const val KEY_ENTRIES_V1 = "entries_v1"
@@ -167,6 +175,20 @@ object TasteSignals {
     @Serializable
     private data class Store(
         val entries: List<Entry> = emptyList()
+    )
+
+    /** One clear, as it travels to another device (Batch A1). */
+    @Serializable
+    private data class Removed(
+        val keys: List<String> = emptyList(),
+        val title: String = "",
+        val mediaType: String = "",
+        val at: Long = 0L
+    )
+
+    @Serializable
+    private data class RemovedStore(
+        val removed: List<Removed> = emptyList()
     )
 
     /**
@@ -331,17 +353,27 @@ object TasteSignals {
         if (keys.isEmpty()) return false
         val matchOn = matchKeys(mediaType, ids, title, year)
         val current = readOrNull(app) ?: return false
-        val existing = matching(current, matchOn, mediaType, title, year)
-        val kept = current.filterNot { entry -> entry.keys.any { it in matchOn } }
+        val matches = current.filter { entry ->
+            matchesSurface(entry, matchOn, mediaType, title, year)
+        }
+        val existing = matches.maxByOrNull { it.updatedAt }
+        val kept = current.filterNot { entry -> matches.any { it === entry } }
+        val stamp = nextWriteStamp(app, matches, matchOn, mediaType, title, year)
         val merged = Entry(
-            keys = (keys + existing?.keys.orEmpty()).distinct(),
-            title = title?.trim()?.takeIf { it.isNotBlank() } ?: existing?.title.orEmpty(),
+            keys = (keys + matches.flatMap { it.keys }).distinct(),
+            title = title?.trim()?.takeIf { it.isNotBlank() }
+                ?: existing?.title?.takeIf { it.isNotBlank() }
+                ?: matches.firstNotNullOfOrNull { it.title.takeIf(String::isNotBlank) }
+                ?: "",
             mediaType = HiddenTitles.normalizedType(mediaType),
-            posterUrl = posterUrl?.takeIf { it.isNotBlank() } ?: existing?.posterUrl,
+            posterUrl = posterUrl?.takeIf { it.isNotBlank() }
+                ?: existing?.posterUrl
+                ?: matches.firstNotNullOfOrNull { it.posterUrl },
             signal = deriveSignal(rating),
             rating = rating,
-            updatedAt = System.currentTimeMillis()
+            updatedAt = stamp
         )
+        pruneSupersededRemoved(app, merged)
         publish(app, Store(kept + merged))
         TasteProfileStore.markDirty(app)
         Log.i(TAG, "rating $rating (${merged.signal}): ${merged.title}")
@@ -390,8 +422,11 @@ object TasteSignals {
 
         // A blob this build cannot read is not an empty set to add to.
         val current = readOrNull(app) ?: return false
-        val existing = matching(current, matchOn, mediaType, title, year)
-        val kept = current.filterNot { entry -> entry.keys.any { it in matchOn } }
+        val matches = current.filter { entry ->
+            matchesSurface(entry, matchOn, mediaType, title, year)
+        }
+        val existing = matches.maxByOrNull { it.updatedAt }
+        val kept = current.filterNot { entry -> matches.any { it === entry } }
 
         // A rating and a thumb are one signal (the entry's own truth table).
         // With a number present the press edits it:
@@ -403,31 +438,23 @@ object TasteSignals {
         val existingRating = existing?.rating
         if (existingRating != null && existing != null) {
             if (deriveSignal(existingRating) == signal) {
-                publish(app, Store(kept))
-                TasteProfileStore.markDirty(app)
+                clearEntries(app, matches, kept)
                 Log.i(TAG, "signal cleared with its rating: ${existing.title}")
-                // A clear is the viewer taking their rating back: the tracker
-                // hears a REMOVE, not a low rating.
-                enqueueSubmission(
-                    app = app,
-                    keys = existing.keys,
-                    mediaType = existing.mediaType,
-                    title = existing.title,
-                    rating = null,
-                    lastRating = existingRating,
-                    signal = effectiveSignal(existing)
-                )
                 return true
             }
+            val stamp = nextWriteStamp(app, matches, matchOn, mediaType, title, year)
             val merged = Entry(
-                keys = (keys + existing.keys).distinct(),
+                keys = (keys + matches.flatMap { it.keys }).distinct(),
                 title = title?.trim()?.takeIf { it.isNotBlank() } ?: existing.title,
                 mediaType = HiddenTitles.normalizedType(mediaType),
-                posterUrl = posterUrl?.takeIf { it.isNotBlank() } ?: existing.posterUrl,
+                posterUrl = posterUrl?.takeIf { it.isNotBlank() }
+                    ?: existing.posterUrl
+                    ?: matches.firstNotNullOfOrNull { it.posterUrl },
                 signal = signal,
                 rating = null,
-                updatedAt = System.currentTimeMillis()
+                updatedAt = stamp
             )
+            pruneSupersededRemoved(app, merged)
             publish(app, Store(kept + merged))
             TasteProfileStore.markDirty(app)
             Log.i(TAG, "signal $signal drops the rating: ${merged.title}")
@@ -446,30 +473,25 @@ object TasteSignals {
         // Thumb-only: the v1 rule - the active thumb clears, the other flips.
         val next = nextSignal(effectiveSignalOrNull(existing), signal)
         if (next == null) {
-            publish(app, Store(kept))
-            TasteProfileStore.markDirty(app)
+            clearEntries(app, matches, kept)
             Log.i(TAG, "signal cleared: ${existing?.title}")
-            existing?.let { cleared ->
-                enqueueSubmission(
-                    app = app,
-                    keys = cleared.keys,
-                    mediaType = cleared.mediaType,
-                    title = cleared.title,
-                    rating = null,
-                    lastRating = cleared.rating,
-                    signal = effectiveSignal(cleared)
-                )
-            }
             return true
         }
+        val stamp = nextWriteStamp(app, matches, matchOn, mediaType, title, year)
         val merged = Entry(
-            keys = (keys + existing?.keys.orEmpty()).distinct(),
-            title = title?.trim()?.takeIf { it.isNotBlank() } ?: existing?.title.orEmpty(),
+            keys = (keys + matches.flatMap { it.keys }).distinct(),
+            title = title?.trim()?.takeIf { it.isNotBlank() }
+                ?: existing?.title?.takeIf { it.isNotBlank() }
+                ?: matches.firstNotNullOfOrNull { it.title.takeIf(String::isNotBlank) }
+                ?: "",
             mediaType = HiddenTitles.normalizedType(mediaType),
-            posterUrl = posterUrl?.takeIf { it.isNotBlank() } ?: existing?.posterUrl,
+            posterUrl = posterUrl?.takeIf { it.isNotBlank() }
+                ?: existing?.posterUrl
+                ?: matches.firstNotNullOfOrNull { it.posterUrl },
             signal = next,
-            updatedAt = System.currentTimeMillis()
+            updatedAt = stamp
         )
+        pruneSupersededRemoved(app, merged)
         publish(app, Store(kept + merged))
         // The affinity profile is built from these signals, so a press makes it
         // stale. Marked here rather than detected later: a flip keeps the count
@@ -510,27 +532,13 @@ object TasteSignals {
         if (keys.isEmpty()) return false
 
         val current = readOrNull(app) ?: return false
-        val kept = current.filterNot { entry ->
+        val removed = current.filter { entry ->
             entry.keys.any { it in keys } ||
-                matching(listOf(entry), emptySet(), mediaType, title, year) != null
+                matchesSurface(entry, keys, mediaType, title, year)
         }
-        if (kept.size != current.size) {
-            publish(app, Store(kept))
-            TasteProfileStore.markDirty(app)
-            // Whatever was cleared is taken back from the trackers too, with the
-            // entry's own keys so the removal supersedes any pending submit for
-            // this title (see TasteRatingQueueRules.coalesce).
-            current.firstOrNull { entry -> kept.none { it === entry } }?.let { cleared ->
-                enqueueSubmission(
-                    app = app,
-                    keys = cleared.keys,
-                    mediaType = cleared.mediaType,
-                    title = cleared.title,
-                    rating = null,
-                    lastRating = cleared.rating,
-                    signal = effectiveSignal(cleared)
-                )
-            }
+        if (removed.isNotEmpty()) {
+            val kept = current.filterNot { entry -> removed.any { it === entry } }
+            clearEntries(app, removed, kept)
         }
         return true
     }
@@ -562,19 +570,8 @@ object TasteSignals {
         val current = readOrNull(app) ?: return false
         val removed = current.filter { entry -> entry.keys.any { it in on } }
         if (removed.isEmpty()) return true
-        publish(app, Store(current.filterNot { entry -> entry.keys.any { it in on } }))
-        TasteProfileStore.markDirty(app)
-        removed.forEach { cleared ->
-            enqueueSubmission(
-                app = app,
-                keys = cleared.keys,
-                mediaType = cleared.mediaType,
-                title = cleared.title,
-                rating = null,
-                lastRating = cleared.rating,
-                signal = effectiveSignal(cleared)
-            )
-        }
+        val kept = current.filterNot { entry -> removed.any { it === entry } }
+        clearEntries(app, removed, kept)
         return true
     }
 
@@ -603,23 +600,21 @@ object TasteSignals {
         ensureLoaded(app)
         val current = readOrNull(app) ?: return CLEAR_ALL_REFUSED
         if (current.isEmpty()) return 0
+        val stamp = clearStamp(current)
+        recordRemoved(app, current, stamp)
         publish(app, Store(emptyList()))
         TasteProfileStore.markDirty(app)
-        // Each removed entry is a clear of its own title, so the trackers are
-        // told the same thing they are told by a per-title clear - with the
-        // entry's OWN keys, so a bulk clear supersedes any pending submit for
-        // each title (TasteRatingQueueRules.coalesce).
-        current.forEach { cleared ->
-            enqueueSubmission(
-                app = app,
-                keys = cleared.keys,
-                mediaType = cleared.mediaType,
-                title = cleared.title,
-                rating = null,
-                lastRating = cleared.rating,
-                signal = effectiveSignal(cleared)
-            )
+        // Each title is a clear of its own, so every tracker identity held is
+        // told the same thing a per-title clear tells it. Duplicate rows for
+        // one title are grouped so their spellings travel together.
+        val groups = mutableListOf<MutableList<Entry>>()
+        current.forEach { entry ->
+            val group = groups.firstOrNull { existing ->
+                existing.any { sameTitle(it, entry) }
+            }
+            if (group != null) group.add(entry) else groups.add(mutableListOf(entry))
         }
+        groups.forEach { group -> enqueueClears(app, group) }
         return current.size
     }
 
@@ -676,8 +671,27 @@ object TasteSignals {
         val store = storeFor(context.applicationContext, profileId)
         val raw = store.getString(KEY_ENTRIES, null)
         if (raw.isNullOrBlank()) return null
-        val parses = runCatching { json.decodeFromString(Store.serializer(), raw) }.isSuccess
+        val parses = parseEntriesOrNull(raw) != null
         return if (parses) raw else null
+    }
+
+    /**
+     * ONE profile's clearing tombstones, encoded, for the sync blob - or null
+     * when there are none. A damaged blob answers null, never a repair (A1).
+     */
+    internal fun removedEncodedForSync(context: Context, profileId: String? = null): String? {
+        val store = storeFor(context.applicationContext, profileId)
+        val raw = store.getString(KEY_REMOVED, null)
+        if (raw.isNullOrBlank()) return null
+        return if (parseRemovedOrNull(raw) != null) raw else null
+    }
+
+    /** True when this profile has a rating to share OR a clear tombstone to share. */
+    fun hasTasteSignalsToPublish(context: Context, profileId: String? = null): Boolean {
+        val store = storeFor(context.applicationContext, profileId)
+        val entries = parseEntriesOrNull(store.getString(KEY_ENTRIES, null)).orEmpty().size
+        val removals = parseRemovedOrNull(store.getString(KEY_REMOVED, null)).orEmpty().size
+        return HiddenTitlesRules.shouldPublish(entries, removals)
     }
 
     /**
@@ -702,58 +716,206 @@ object TasteSignals {
      * refuses the whole merge (see [readOrNull]) - the incoming blob is
      * recoverable from the account, the local one is not.
      */
-    fun mergeFromSync(context: Context, raw: String, profileId: String? = null): Int {
+    fun mergeFromSync(
+        context: Context,
+        raw: String,
+        removedRaw: String = "",
+        profileId: String? = null
+    ): Int {
         val app = context.applicationContext
-        val remote = runCatching {
-            json.decodeFromString(Store.serializer(), raw).entries
-        }.getOrNull()
-        if (remote.isNullOrEmpty()) {
-            Log.w(TAG, "sync blob will not parse or carries no entries; nothing merged")
+        val remote = parseEntriesOrNull(raw)
+        val remoteRemoved = parseRemovedOrNull(removedRaw)
+        if (remote == null || remoteRemoved == null) {
+            Log.w(TAG, "sync blob will not parse; nothing merged")
             return 0
         }
+        if (remote.isEmpty() && remoteRemoved.isEmpty()) {
+            Log.w(TAG, "sync blob carries no entries and no tombstones; nothing merged")
+            return 0
+        }
+        val storeKey = storeName(app, profileId)
         val store = storeFor(app, profileId)
-        val local = readOrNull(store, storeName(app, profileId)) ?: return 0
+        val local = readOrNull(store, storeKey) ?: return 0
+        val localRemoved = readRemovedOrNull(store) ?: return 0
+        val localBefore = local
         val merged = local.toMutableList()
         var changed = 0
+        val newRemoteCandidates = mutableListOf<Entry>()
         remote.forEach { incoming ->
-            val index = merged.indexOfFirst { sameTitle(it, incoming) }
-            if (index < 0) {
+            val matches = merged.withIndex().filter { sameTitle(it.value, incoming) }
+            val newToDevice = localBefore.none { sameTitle(it, incoming) }
+            if (matches.isEmpty()) {
                 merged.add(incoming)
+                changed += 1
+                if (newToDevice) newRemoteCandidates.add(incoming)
+                return@forEach
+            }
+            val base = matches.map { it.value }.maxByOrNull { it.updatedAt } ?: incoming
+            val winner = if (incoming.updatedAt > base.updatedAt) incoming else base
+            val all = matches.map { it.value } + incoming
+            val next = winner.copy(
+                keys = all.flatMap { it.keys }.distinct(),
+                title = winner.title.takeIf { it.isNotBlank() }
+                    ?: all.firstNotNullOfOrNull { it.title.takeIf(String::isNotBlank) }
+                    ?: "",
+                mediaType = winner.mediaType.ifBlank {
+                    HiddenTitles.normalizedType(winner.mediaType)
+                },
+                posterUrl = winner.posterUrl ?: all.firstNotNullOfOrNull { it.posterUrl }
+            )
+            val firstIndex = matches.first().index
+            matches.map { it.value }.forEach { matched ->
+                val at = merged.indexOfFirst { it === matched }
+                if (at >= 0) merged.removeAt(at)
+            }
+            merged.add(firstIndex.coerceIn(0, merged.size), next)
+            if (matches.size != 1 || matches.first().value != next) changed += 1
+        }
+
+        val removed = localRemoved.toMutableList()
+        remoteRemoved.forEach { incoming ->
+            val matches = removed.withIndex().filter { sameTitle(it.value, incoming) }
+            if (matches.isEmpty()) {
+                removed.add(incoming)
                 changed += 1
                 return@forEach
             }
-            val existing = merged[index]
-            val keys = (existing.keys + incoming.keys).distinct()
-            val winner = if (incoming.updatedAt > existing.updatedAt) incoming else existing
-            val next = winner.copy(keys = keys)
-            if (next != existing) {
-                merged[index] = next
-                changed += 1
+            val base = matches.map { it.value }.maxByOrNull { it.at } ?: incoming
+            val winner = if (incoming.at > base.at) incoming else base
+            val all = matches.map { it.value } + incoming
+            val next = winner.copy(
+                keys = all.flatMap { it.keys }.distinct(),
+                title = winner.title.takeIf { it.isNotBlank() }
+                    ?: all.firstNotNullOfOrNull { it.title.takeIf(String::isNotBlank) }
+                    ?: "",
+                mediaType = winner.mediaType.ifBlank {
+                    HiddenTitles.normalizedType(winner.mediaType)
+                }
+            )
+            val firstIndex = matches.first().index
+            matches.map { it.value }.forEach { matched ->
+                val at = removed.indexOfFirst { it === matched }
+                if (at >= 0) removed.removeAt(at)
+            }
+            removed.add(firstIndex.coerceIn(0, removed.size), next)
+            if (matches.size != 1 || matches.first().value != next) changed += 1
+        }
+
+        // A1: a clear at or after a rating takes the rating out, whichever
+        // device wrote it.
+        val kept = merged.filterNot { entry ->
+            removed.any { tomb ->
+                sameTitle(entry, tomb) && HiddenTitlesRules.tombstoneWins(entry.updatedAt, tomb.at)
             }
         }
-        if (changed == 0) return 0
-        store.edit().putString(KEY_ENTRIES, json.encodeToString(Store.serializer(), Store(merged)))
+        changed += merged.size - kept.size
+        // A rating newer than its tombstone supersedes it, so it is pruned.
+        val liveRemoved = removed.filterNot { tomb ->
+            kept.any { entry ->
+                sameTitle(entry, tomb) &&
+                    HiddenTitlesRules.hideSupersedesTombstone(entry.updatedAt, tomb.at)
+            }
+        }
+        val finalEntries = kept.sortedByDescending { it.updatedAt }
+        val finalRemoved = pruneRemoved(liveRemoved)
+        val encodedEntries = json.encodeToString(Store.serializer(), Store(finalEntries))
+        val encodedRemoved = json.encodeToString(RemovedStore.serializer(), RemovedStore(finalRemoved))
+        if (changed == 0 ||
+            (encodedEntries == store.getString(KEY_ENTRIES, null) &&
+                encodedRemoved == store.getString(KEY_REMOVED, null))
+        ) {
+            return 0
+        }
+        store.edit()
+            .putString(KEY_ENTRIES, encodedEntries)
+            .putString(KEY_REMOVED, encodedRemoved)
             .apply()
-        lastRaw.remove(storeName(app, profileId))
+        lastRaw.remove(storeKey)
         // The flows serve the ACTIVE profile. A merge into a sibling's file is
         // written and left there for that profile's next switch.
-        if (storeName(app, profileId) == ProfileStorage.prefsName(app, PREFS_BASE)) {
-            loadedFor = storeName(app, profileId)
-            _entries.value = merged.sortedByDescending { it.updatedAt }
+        val active = storeKey == ProfileStorage.prefsName(app, PREFS_BASE)
+        if (active) {
+            loadedFor = storeKey
+            _entries.value = finalEntries
             _version.value = _version.value + 1
             TasteProfileStore.markDirty(app)
+        }
+        // A4: signals new to this device are handed to this profile's connected
+        // legs, tombstone-aware and behind the backfill choice. A clear that
+        // arrived from a sibling takes the local rating back from those legs.
+        if (active && ProfileManager.activeProfile.value?.kidsMaxAge == null) {
+            newRemoteCandidates.mapNotNull { incoming ->
+                finalEntries.firstOrNull { sameTitle(it, incoming) }
+            }.distinctBy { it.mediaType + "|" + it.title.lowercase() }
+                .forEach { live ->
+                    TasteRatingSubmission.onSyncMergedSignal(
+                        context = app,
+                        keys = live.keys,
+                        mediaType = live.mediaType,
+                        title = live.title,
+                        rating = submissionValue(effectiveSignal(live), live.rating),
+                        lastRating = live.rating,
+                        signal = effectiveSignal(live)
+                    )
+                }
+            localBefore.filter { entry ->
+                remoteRemoved.any { tomb ->
+                    sameTitle(entry, tomb) &&
+                        HiddenTitlesRules.tombstoneWins(entry.updatedAt, tomb.at)
+                } && finalEntries.none { sameTitle(it, entry) }
+            }.distinctBy { it.mediaType + "|" + it.title.lowercase() }
+                .forEach { cleared ->
+                    TasteRatingSubmission.onSyncMergedSignal(
+                        context = app,
+                        keys = cleared.keys,
+                        mediaType = cleared.mediaType,
+                        title = cleared.title,
+                        rating = null,
+                        lastRating = cleared.rating,
+                        signal = effectiveSignal(cleared)
+                    )
+                }
         }
         return changed
     }
 
-    /** Two entries describe the same title (see [mergeFromSync]). */
-    private fun sameTitle(a: Entry, b: Entry): Boolean {
-        if (a.keys.any { it in b.keys }) return true
-        val nameA = HiddenTitles.normalizeTitle(a.title) ?: return false
-        val nameB = HiddenTitles.normalizeTitle(b.title) ?: return false
-        return nameA == nameB &&
-            HiddenTitles.normalizedType(a.mediaType) == HiddenTitles.normalizedType(b.mediaType)
+    private fun sameTitle(
+        keysA: List<String>,
+        titleA: String,
+        typeA: String,
+        keysB: List<String>,
+        titleB: String,
+        typeB: String
+    ): Boolean {
+        if (keysA.any { it in keysB }) return true
+        val nameA = HiddenTitles.normalizeTitle(titleA) ?: return false
+        val nameB = HiddenTitles.normalizeTitle(titleB) ?: return false
+        if (nameA != nameB) return false
+        val normalizedA = HiddenTitles.normalizedType(typeA)
+        val normalizedB = HiddenTitles.normalizedType(typeB)
+        if (normalizedA != normalizedB) return false
+        val yearsA = knownNameYears(keysA, normalizedA, nameA)
+        val yearsB = knownNameYears(keysB, normalizedB, nameB)
+        return yearsA.isEmpty() || yearsB.isEmpty() || yearsA.any { it in yearsB }
     }
+
+    private fun knownNameYears(keys: List<String>, normalizedType: String, name: String): Set<String> {
+        val prefix = "$TITLE_KEY_PREFIX$normalizedType::$name::"
+        return keys.filter { it.startsWith(prefix) }
+            .map { it.removePrefix(prefix) }
+            .filter { it != ANY_YEAR }
+            .toSet()
+    }
+
+    /** Two entries describe the same title (see [mergeFromSync]). */
+    private fun sameTitle(a: Entry, b: Entry): Boolean =
+        sameTitle(a.keys, a.title, a.mediaType, b.keys, b.title, b.mediaType)
+
+    private fun sameTitle(a: Entry, b: Removed): Boolean =
+        sameTitle(a.keys, a.title, a.mediaType, b.keys, b.title, b.mediaType)
+
+    private fun sameTitle(a: Removed, b: Removed): Boolean =
+        sameTitle(a.keys, a.title, a.mediaType, b.keys, b.title, b.mediaType)
 
     private fun storeName(context: Context, profileId: String?): String =
         if (profileId == null) {
@@ -817,6 +979,142 @@ object TasteSignals {
             lastRating = lastRating,
             signal = signal
         )
+    }
+
+    /** True when [entry] is one of the rows a press on the surface describes. */
+    private fun matchesSurface(
+        entry: Entry,
+        keys: Set<String>,
+        mediaType: String?,
+        title: String?,
+        year: Int?
+    ): Boolean {
+        if (entry.keys.any { it in keys }) return true
+        val name = HiddenTitles.normalizeTitle(title) ?: return false
+        val prefix = "$TITLE_KEY_PREFIX${HiddenTitles.normalizedType(mediaType)}::$name::"
+        val exact = nameMatchKeys(mediaType, title, year)
+        if (entry.keys.any { it in exact }) return true
+        return year == null && entry.keys.any { it.startsWith(prefix) }
+    }
+
+    private fun tombstoneMatchesSurface(
+        tomb: Removed,
+        matchOn: Set<String>,
+        mediaType: String?,
+        title: String?,
+        year: Int?
+    ): Boolean {
+        if (tomb.keys.any { it in matchOn }) return true
+        val name = HiddenTitles.normalizeTitle(title) ?: return false
+        val prefix = "$TITLE_KEY_PREFIX${HiddenTitles.normalizedType(mediaType)}::$name::"
+        val exact = nameMatchKeys(mediaType, title, year)
+        if (tomb.keys.any { it in exact }) return true
+        return year == null && tomb.keys.any { it.startsWith(prefix) }
+    }
+
+    /** A new write must be strictly newer than any clear it supersedes. */
+    private fun nextWriteStamp(
+        app: Context,
+        matches: List<Entry>,
+        matchOn: Set<String>,
+        mediaType: String?,
+        title: String?,
+        year: Int?
+    ): Long {
+        val tombMax = readRemovedOrNull(prefs(app)).orEmpty()
+            .filter { tomb ->
+                matches.any { sameTitle(it, tomb) } ||
+                    tombstoneMatchesSurface(tomb, matchOn, mediaType, title, year)
+            }
+            .maxOfOrNull { it.at } ?: 0L
+        val entryMax = matches.maxOfOrNull { it.updatedAt } ?: 0L
+        return maxOf(System.currentTimeMillis(), entryMax, tombMax + 1)
+    }
+
+    /** A clear beats every row it removes, even against clock skew. */
+    private fun clearStamp(removed: List<Entry>): Long =
+        maxOf(
+            System.currentTimeMillis(),
+            (removed.maxOfOrNull { it.updatedAt } ?: 0L) + 1
+        )
+
+    /** Records tombstones, publishes the surviving rows and tells the legs. */
+    private fun clearEntries(app: Context, removed: List<Entry>, kept: List<Entry>) {
+        if (removed.isEmpty()) return
+        val stamp = clearStamp(removed)
+        recordRemoved(app, removed, stamp)
+        publish(app, Store(kept))
+        TasteProfileStore.markDirty(app)
+        enqueueClears(app, removed)
+    }
+
+    /** One removal per title, carrying every identity spelling it held. */
+    private fun enqueueClears(app: Context, removed: List<Entry>) {
+        if (removed.isEmpty()) return
+        val representative = removed.maxByOrNull { it.updatedAt } ?: removed.first()
+        val keys = removed.flatMap { it.keys }.distinct()
+        val lastRating = representative.rating
+            ?: removed.firstNotNullOfOrNull { it.rating }
+        enqueueSubmission(
+            app = app,
+            keys = keys,
+            mediaType = representative.mediaType,
+            title = representative.title,
+            rating = null,
+            lastRating = lastRating,
+            signal = effectiveSignal(representative)
+        )
+    }
+
+    private fun recordRemoved(context: Context, gone: List<Entry>, at: Long) {
+        if (gone.isEmpty()) return
+        val prefs = prefs(context)
+        val current = readRemovedOrNull(prefs) ?: emptyList()
+        val next = pruneRemoved(
+            current + gone.map { entry ->
+                Removed(
+                    keys = entry.keys,
+                    title = entry.title,
+                    mediaType = entry.mediaType,
+                    at = at
+                )
+            }
+        )
+        prefs.edit()
+            .putString(KEY_REMOVED, json.encodeToString(RemovedStore.serializer(), RemovedStore(next)))
+            .apply()
+    }
+
+    private fun pruneSupersededRemoved(context: Context, entry: Entry) {
+        val prefs = prefs(context)
+        val parsed = readRemovedOrNull(prefs)
+        val current = parsed ?: emptyList()
+        val kept = current.filterNot { tomb ->
+            sameTitle(entry, tomb) &&
+                HiddenTitlesRules.hideSupersedesTombstone(entry.updatedAt, tomb.at)
+        }
+        if (parsed != null && kept.size == current.size) return
+        prefs.edit()
+            .putString(KEY_REMOVED, json.encodeToString(RemovedStore.serializer(), RemovedStore(kept)))
+            .apply()
+    }
+
+    private fun pruneRemoved(removed: List<Removed>): List<Removed> =
+        removed.sortedByDescending { it.at }.take(HiddenTitlesRules.MAX_REMOVED)
+
+    private fun readRemovedOrNull(prefs: android.content.SharedPreferences): List<Removed>? =
+        parseRemovedOrNull(prefs.getString(KEY_REMOVED, null))
+
+    private fun parseEntriesOrNull(raw: String?): List<Entry>? {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching { json.decodeFromString(Store.serializer(), raw).entries }.getOrNull()
+    }
+
+    private fun parseRemovedOrNull(raw: String?): List<Removed>? {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            json.decodeFromString(RemovedStore.serializer(), raw).removed
+        }.getOrNull()
     }
 
     /** The name key a surface STORES: its year, or the `*` form when it had none. */
@@ -954,7 +1252,11 @@ object TasteSignals {
      * pressed; the next full sync carries the same state.
      */
     private fun publishToAccount(context: Context, store: Store) {
-        if (store.entries.isEmpty()) return
+        if (store.entries.isEmpty() &&
+            readRemovedOrNull(prefs(context)).orEmpty().isEmpty()
+        ) {
+            return
+        }
         runCatching {
             com.kennyb1201.kbstream.data.sync.SupabaseSync.enqueuePrefs(
                 context,

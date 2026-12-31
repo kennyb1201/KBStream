@@ -167,6 +167,7 @@ object TasteRatingSubmission {
         signal: String,
         atMs: Long = System.currentTimeMillis()
     ) {
+        if (activeProfileIsKids()) return
         if (!anyEnabled()) return
         val app = context.applicationContext
         var queued = false
@@ -201,8 +202,49 @@ object TasteRatingSubmission {
      * the profile is up and the network is likely there.
      */
     fun requestDrain(context: Context) {
-        if (!anyEnabled()) return
+        if (!anyEnabled() && !activeProfileIsKids()) return
         drainSoon(context.applicationContext)
+    }
+
+    /**
+     * A4: a signal that arrived through account sync is new to this device and
+     * fans out ONLY to the active profile's connected legs, behind the C4
+     * backfill choice. A clear tombstone travels the same door with rating=null.
+     */
+    internal fun onSyncMergedSignal(
+        context: Context,
+        keys: List<String>,
+        mediaType: String,
+        title: String,
+        rating: Int?,
+        lastRating: Int?,
+        signal: String,
+        atMs: Long = System.currentTimeMillis()
+    ) {
+        if (activeProfileIsKids()) return
+        if (!anyEnabled()) return
+        val app = context.applicationContext
+        val profileId = activeProfileId().takeIf { it.isNotBlank() }
+        var queued = false
+        TasteRatingTracker.entries
+            .filter(::enabled)
+            .filter { tracker -> isConnectedForFanout(app, tracker) && !isLegClosed(app, tracker) }
+            .filter { tracker -> TrackerBackfillStore.allowsSyncFanout(app, tracker, profileId) }
+            .forEach { tracker ->
+                val wrote = TasteRatingQueue.enqueue(
+                    context = app,
+                    tracker = tracker,
+                    keys = keys,
+                    mediaType = mediaType,
+                    title = title,
+                    rating = rating,
+                    lastRating = lastRating,
+                    signal = signal,
+                    atMs = atMs
+                )
+                queued = queued || wrote
+            }
+        if (queued) drainSoon(app)
     }
 
     /**
@@ -261,6 +303,7 @@ object TasteRatingSubmission {
         entryTotal: Int? = null,
         explicitUnmark: Boolean = false
     ): Boolean {
+        if (activeProfileIsKids()) return false
         val app = context.applicationContext
         if (!enabled(tracker)) return false
         val queued = TasteRatingQueue.enqueueProgress(
@@ -291,7 +334,7 @@ object TasteRatingSubmission {
      */
     suspend fun drain(context: Context) {
         val app = context.applicationContext
-        if (!anyEnabled()) return
+        if (!anyEnabled() && !activeProfileIsKids()) return
         if (!drainMutex.tryLock()) {
             // A drain is already running: ask it for ONE more pass when it ends
             // instead of dropping this trigger (spec audit 2026-11-18, Data H3).
@@ -314,8 +357,34 @@ object TasteRatingSubmission {
         }
     }
 
+    /**
+     * A2: settles the exact version that landed. If a newer coalesced press is
+     * still queued for the same target, ask for one more pass so it drains now
+     * instead of waiting for an unrelated trigger.
+     */
+    private fun settleLanded(app: Context, entry: TasteRatingQueueEntry) {
+        val removed = TasteRatingQueue.removeEntry(app, entry)
+        if (!removed && TasteRatingQueue.entries(app).any {
+                it.sameTargetAs(entry) && it.version != entry.version
+            }
+        ) {
+            drainAgain.set(true)
+        }
+    }
+
     /** One full pass over the queue; the caller holds [drainMutex]. */
     private suspend fun drainOnce(app: Context) = run {
+            if (activeProfileIsKids()) {
+                val dropped = TasteRatingQueue.clearPending(app)
+                if (dropped > 0) {
+                    TasteRatingQueue.noteKidsDropped(app, dropped)
+                    Log.i(
+                        TAG,
+                        "kids profile: dropped $dropped pending write(s) locally, never sent"
+                    )
+                }
+                return
+            }
             val profileAtStart = activeProfileId()
             // The earliest moment this pass needs waking again for, or MAX when
             // nothing in it does (spec 2026-11-18, taste drain F3). Collected
@@ -324,6 +393,7 @@ object TasteRatingSubmission {
             var wakeAtMs = Long.MAX_VALUE
             for (entry in TasteRatingQueue.entries(app)) {
                 if (activeProfileId() != profileAtStart) return
+                if (activeProfileIsKids()) return
                 val tracker = entry.trackerOrNull ?: continue
                 if (!enabled(tracker)) continue
                 // A closed leg needs no wake: it re-opens on a grant change, and
@@ -498,7 +568,7 @@ object TasteRatingSubmission {
             ratedAtIso = TasteRatingMapping.ratedAtIso(entry.enqueuedAt)
         )
         when (outcome) {
-            TraktRatingOutcome.LANDED -> TasteRatingQueue.removeEntry(app, entry)
+            TraktRatingOutcome.LANDED -> settleLanded(app, entry)
             TraktRatingOutcome.NOT_FOUND -> {
                 Log.w(TAG, "Trakt could not match ${entry.title.ifBlank { "a title" }}")
                 TasteRatingQueue.dropEntry(
@@ -552,7 +622,7 @@ object TasteRatingSubmission {
             ratedAtIso = TasteRatingMapping.ratedAtIso(entry.enqueuedAt)
         )
         when (outcome) {
-            SimklRatingOutcome.LANDED -> TasteRatingQueue.removeEntry(app, entry)
+            SimklRatingOutcome.LANDED -> settleLanded(app, entry)
             SimklRatingOutcome.NOT_FOUND -> {
                 Log.w(TAG, "Simkl could not match ${entry.title.ifBlank { "a title" }}")
                 TasteRatingQueue.dropEntry(
@@ -608,7 +678,7 @@ object TasteRatingSubmission {
             ratedAtIso = TasteRatingMapping.ratedAtIso(entry.enqueuedAt)
         )
         when (outcome) {
-            MdbListRatingOutcome.LANDED -> TasteRatingQueue.removeEntry(app, entry)
+            MdbListRatingOutcome.LANDED -> settleLanded(app, entry)
             MdbListRatingOutcome.NOT_FOUND -> {
                 Log.w(TAG, "MDBList could not match ${entry.title.ifBlank { "a title" }}")
                 TasteRatingQueue.dropEntry(
@@ -662,7 +732,7 @@ object TasteRatingSubmission {
             removal = entry.removal
         )
         when (outcome) {
-            KitsuRatingOutcome.LANDED -> TasteRatingQueue.removeEntry(app, entry)
+            KitsuRatingOutcome.LANDED -> settleLanded(app, entry)
             KitsuRatingOutcome.NO_IDS -> TasteRatingQueue.dropEntry(
                 app,
                 entry,
@@ -712,7 +782,7 @@ object TasteRatingSubmission {
             removal = entry.removal
         )
         when (outcome) {
-            AniListRatingOutcome.LANDED -> TasteRatingQueue.removeEntry(app, entry)
+            AniListRatingOutcome.LANDED -> settleLanded(app, entry)
             AniListRatingOutcome.NO_IDS -> TasteRatingQueue.dropEntry(
                 app,
                 entry,
@@ -801,7 +871,7 @@ object TasteRatingSubmission {
             explicitUnmark = entry.explicitUnmark
         )
         when (outcome) {
-            KitsuRatingOutcome.LANDED -> TasteRatingQueue.removeEntry(app, entry)
+            KitsuRatingOutcome.LANDED -> settleLanded(app, entry)
             KitsuRatingOutcome.NO_IDS -> TasteRatingQueue.dropEntry(
                 app,
                 entry,
@@ -853,7 +923,7 @@ object TasteRatingSubmission {
             explicitUnmark = entry.explicitUnmark
         )
         when (outcome) {
-            AniListRatingOutcome.LANDED -> TasteRatingQueue.removeEntry(app, entry)
+            AniListRatingOutcome.LANDED -> settleLanded(app, entry)
             AniListRatingOutcome.NO_IDS -> TasteRatingQueue.dropEntry(
                 app,
                 entry,
@@ -904,7 +974,7 @@ object TasteRatingSubmission {
             removal = entry.removal
         )
         when (outcome) {
-            MalRatingOutcome.LANDED -> TasteRatingQueue.removeEntry(app, entry)
+            MalRatingOutcome.LANDED -> settleLanded(app, entry)
             MalRatingOutcome.NO_IDS -> TasteRatingQueue.dropEntry(
                 app,
                 entry,
@@ -962,7 +1032,7 @@ object TasteRatingSubmission {
             explicitUnmark = entry.explicitUnmark
         )
         when (outcome) {
-            MalRatingOutcome.LANDED -> TasteRatingQueue.removeEntry(app, entry)
+            MalRatingOutcome.LANDED -> settleLanded(app, entry)
             MalRatingOutcome.NO_IDS -> TasteRatingQueue.dropEntry(
                 app,
                 entry,
@@ -1135,6 +1205,25 @@ object TasteRatingSubmission {
 
     private fun activeProfileId(): String = ProfileManager.activeProfile.value?.id ?: ""
 
+    private fun activeProfileIsKids(): Boolean =
+        ProfileManager.activeProfile.value?.kidsMaxAge != null
+
+    /** True when the active profile holds a live account for [tracker]. */
+    private fun isConnectedForFanout(app: Context, tracker: TasteRatingTracker): Boolean =
+        when (tracker) {
+            TasteRatingTracker.TRAKT -> TraktRepository.getInstance(app).let {
+                it.isConfigured() && it.hasToken()
+            }
+            TasteRatingTracker.SIMKL ->
+                !SimklRepository.getInstance(app).getSavedAccessToken().isNullOrBlank()
+            TasteRatingTracker.MDBLIST -> runCatching {
+                MdbListClient.apiKey(app).isNotBlank()
+            }.getOrDefault(false)
+            TasteRatingTracker.KITSU -> !KitsuAuth.accessTokenSnapshot(app).isNullOrBlank()
+            TasteRatingTracker.ANILIST -> !AniListAuth.accessTokenSnapshot(app).isNullOrBlank()
+            TasteRatingTracker.MAL -> !MalAuth.accessTokenSnapshot(app).isNullOrBlank()
+        }
+
     /**
      * A stored cause, made safe for one paste line.
      *
@@ -1171,8 +1260,11 @@ object TasteRatingSubmission {
         val app = context.applicationContext
         val pending = TasteRatingQueue.entries(app)
         val failures = TasteRatingQueue.failures(app)
+        val kidsDropped = TasteRatingQueue.kidsDropped(app)
         val anyClosed = TasteRatingTracker.entries.any(::enabled).not()
-        if (pending.isEmpty() && failures.isEmpty() && !anyClosed) return emptyList()
+        if (pending.isEmpty() && failures.isEmpty() && !anyClosed && kidsDropped == 0) {
+            return emptyList()
+        }
 
         val parts = mutableListOf("pending=${pending.size}")
         TasteRatingTracker.entries.forEach { tracker ->
@@ -1200,6 +1292,13 @@ object TasteRatingSubmission {
                 }
             }
         }
-        return listOf("taste ratings: " + parts.joinToString(" \u00b7 "))
+        val line = "taste ratings: " + parts.joinToString(" \u00b7 ")
+        return listOf(
+            if (kidsDropped > 0) {
+                "$line \u00b7 kids local-only dropped=$kidsDropped"
+            } else {
+                line
+            }
+        )
     }
 }

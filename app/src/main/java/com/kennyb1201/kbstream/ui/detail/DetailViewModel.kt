@@ -1150,6 +1150,36 @@ class DetailViewModel @Inject constructor(
             initialValue = ProfileManager.activeProfile.value?.kidsMaxAge
         )
 
+    /**
+     * B2: the profile identity detail UI state is keyed by. A profile switch
+     * closes overlays/composer and stops one profile inheriting another's
+     * remembered tab, scroll or draft.
+     */
+    val activeProfileKey: StateFlow<String> = ProfileManager.activeProfile
+        .map { profile -> profile?.id?.takeIf { it.isNotBlank() } ?: "default" }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = ProfileManager.activeProfile.value?.id?.takeIf { it.isNotBlank() }
+                ?: "default"
+        )
+
+    /** The active profile key read directly (no flow subscription required). */
+    internal fun currentProfileKey(): String =
+        ProfileManager.activeProfile.value?.id?.takeIf { it.isNotBlank() } ?: "default"
+
+    /** True only when the kids gate actually blocked THIS page (Batch B4). */
+    private val _kidsBlocked = MutableStateFlow(false)
+    val kidsBlocked: StateFlow<Boolean> = _kidsBlocked.asStateFlow()
+
+    /** B1: a kids profile retains zero bundled review bodies in the VM. */
+    private fun sanitizedDetailForProfile(detail: TmdbDetail?): TmdbDetail? =
+        if (detail != null && tmdbRepository.kidsMaxAge() != null) {
+            detail.copy(reviews = null)
+        } else {
+            detail
+        }
+
     fun watchedKey(id: String, type: String): String = "${type.lowercase()}::$id"
 
     fun posterLookupKey(tmdbId: Int, mediaType: String): String = "${mediaType.lowercase()}::$tmdbId"
@@ -1508,9 +1538,10 @@ class DetailViewModel @Inject constructor(
             if (fresh == shown) return@launch
             if (loadedDetailKey != detailKey) return@launch
             if (_tmdbDetail.value?.id != shown.id) return@launch
-            _tmdbDetail.value = fresh
-            EpisodePanelStore.publishDetail(id, fresh)
-            refreshGenreTags(fresh, _meta.value)
+            val safeFresh = sanitizedDetailForProfile(fresh) ?: return@launch
+            _tmdbDetail.value = safeFresh
+            EpisodePanelStore.publishDetail(id, safeFresh)
+            refreshGenreTags(safeFresh, _meta.value)
             refreshPosterWatchedStatus(normalizedType)
         }
     }
@@ -2578,6 +2609,23 @@ class DetailViewModel @Inject constructor(
         _playButtonResumes.value = false
         watchedKeyAddsInFlight.clear()
         watchedKeyRemovalsInFlight.clear()
+        // B1/B2/B4: a profile switch takes the outgoing profile's reviews,
+        // strip/grid scores and blocked flag with it; the new profile never
+        // inherits them, and a kids profile retains no bundled review bodies.
+        tmdbReviewsSource = emptyList()
+        traktReviewsSource = emptyList()
+        _allReviews.value = emptyList()
+        _mdbListRatings.value = null
+        _tvdbScore.value = null
+        _awards.value = null
+        _episodeRatings.value = emptyMap()
+        _episodeMalRatings.value = emptyMap()
+        _ratingsSeasonEpisodes.value = emptyMap()
+        deferredReviewsRequested = false
+        ratingsTabRequested = false
+        ratingsSeasonEpisodesRequested.clear()
+        _kidsBlocked.value = false
+        _tmdbDetail.value = sanitizedDetailForProfile(_tmdbDetail.value)
     }
 
     /** Records a local mark made while a rebuild may be in flight (F2). */
@@ -2744,6 +2792,7 @@ class DetailViewModel @Inject constructor(
         }
 
         imdbId = id
+        _kidsBlocked.value = false
         _streamRootId.value = ""
         // m6 (audit): the caller's poster/title/blurb is published only when the
         // profile has no ceiling. On a kids profile this pre-gate publish was a
@@ -3030,8 +3079,9 @@ class DetailViewModel @Inject constructor(
                         _tmdbDetail.value == null &&
                         ceilingAtLoad == null
                     ) {
-                        _tmdbDetail.value = earlyDetail
-                        EpisodePanelStore.publishDetail(id, earlyDetail)
+                        val safeEarly = sanitizedDetailForProfile(earlyDetail) ?: earlyDetail
+                        _tmdbDetail.value = safeEarly
+                        EpisodePanelStore.publishDetail(id, safeEarly)
                     }
                 }
                 recordDetailTagsDiagnostics()
@@ -3111,6 +3161,8 @@ class DetailViewModel @Inject constructor(
                         )
                     )?.rating ?: tmdbCert
                     if (!KidsMode.allowed(ceiling, effectiveCert)) {
+                        _kidsBlocked.value = true
+                        clearKidsBlockedRatingsSurface()
                         _meta.value = null
                         _tmdbDetail.value = null
                         lastDetailSource = "none"
@@ -3648,9 +3700,10 @@ for ((metaAddon, response, error) in probeResults) {
                     // the trimmed rail rides its own flow, so cast, media,
                     // seasons, keywords and the meta line are not invalidated by
                     // a change to one rail.
-                    _tmdbDetail.value = detail
-                    EpisodePanelStore.publishDetail(id, detail)
-                    refreshGenreTags(detail, _meta.value)
+                    val safeDetail = sanitizedDetailForProfile(detail)
+                    _tmdbDetail.value = safeDetail
+                    EpisodePanelStore.publishDetail(id, safeDetail)
+                    refreshGenreTags(safeDetail, _meta.value)
                     recordDetailTagsDiagnostics()
                     _recommendations.value = shownRecommendations
                     if (
@@ -4007,11 +4060,28 @@ for ((metaAddon, response, error) in probeResults) {
         DetailRatingEnrichment.traktComments(this, normalizedType)
 
     internal fun setMdbListRatings(value: MdbListRatings?) {
+        if (_kidsBlocked.value) return
         _mdbListRatings.value = value
     }
 
     internal fun setAwards(value: String?) {
+        if (_kidsBlocked.value) return
         _awards.value = value
+    }
+
+    /** B4: a kids-blocked page keeps no strip, grid scores or review bodies. */
+    private fun clearKidsBlockedRatingsSurface() {
+        _mdbListRatings.value = null
+        _tvdbScore.value = null
+        _awards.value = null
+        tmdbReviewsSource = emptyList()
+        traktReviewsSource = emptyList()
+        _allReviews.value = emptyList()
+        _episodeRatings.value = emptyMap()
+        _episodeMalRatings.value = emptyMap()
+        _ratingsSeasonEpisodes.value = emptyMap()
+        ratingsSeasonEpisodesRequested.clear()
+        ratingsTabRequested = false
     }
 
     /**
@@ -4034,6 +4104,7 @@ for ((metaAddon, response, error) in probeResults) {
     /** Reviews + Trakt comments are fetched when the Reviews tab first opens. */
     fun loadDeferredReviews() {
         if (deferredReviewsRequested) return
+        if (kidsCeiling.value != null || _kidsBlocked.value) return
         deferredReviewsRequested = true
         fetchExtraReviews(loadedDetailType)
         fetchTraktComments(loadedDetailType)
@@ -4041,6 +4112,11 @@ for ((metaAddon, response, error) in probeResults) {
 
     /** The TMDB leg published: its pages, or the bundled page when it has none. */
     internal fun setAllReviews(value: List<TmdbReview>) {
+        if (_kidsBlocked.value || kidsCeiling.value != null) {
+            tmdbReviewsSource = emptyList()
+            publishReviews()
+            return
+        }
         tmdbReviewsSource = value
         publishReviews()
         ReviewsTrace.noteTmdb(value.size)
@@ -4055,6 +4131,11 @@ for ((metaAddon, response, error) in probeResults) {
      * load cannot double the row.
      */
     internal fun addAllReviews(extra: List<TmdbReview>) {
+        if (_kidsBlocked.value || kidsCeiling.value != null) {
+            traktReviewsSource = emptyList()
+            publishReviews()
+            return
+        }
         if (extra.isEmpty()) return
         traktReviewsSource = extra
         publishReviews()
@@ -4076,6 +4157,11 @@ for ((metaAddon, response, error) in probeResults) {
      * de-duped here too, so a second prepend of the same comment cannot stack.
      */
     internal fun prependTraktReview(review: TmdbReview) {
+        if (_kidsBlocked.value || kidsCeiling.value != null) {
+            traktReviewsSource = emptyList()
+            publishReviews()
+            return
+        }
         traktReviewsSource = (listOf(review) + traktReviewsSource).distinctBy { it.id }
         publishReviews()
         ReviewsTrace.noteTrakt(traktReviewsSource.size)
@@ -4090,6 +4176,10 @@ for ((metaAddon, response, error) in probeResults) {
      * Trakt-only.
      */
     private fun publishReviews() {
+        if (_kidsBlocked.value || kidsCeiling.value != null) {
+            _allReviews.value = emptyList()
+            return
+        }
         val bundled = _tmdbDetail.value?.reviews?.results.orEmpty()
         _allReviews.value = mergeReviewSources(
             tmdb = tmdbReviewsSource.ifEmpty { bundled },
@@ -4461,9 +4551,10 @@ for ((metaAddon, response, error) in probeResults) {
             }.getOrNull() ?: return@launch
             if (generation != detailRepairGeneration || imdbId != routeId) return@launch
             if (seedId > 0 && _tmdbDetail.value?.id != seedId) return@launch
-            _tmdbDetail.value = repaired
-            EpisodePanelStore.publishDetail(imdbId, repaired)
-            refreshGenreTags(repaired, _meta.value)
+            val safeRepaired = sanitizedDetailForProfile(repaired) ?: return@launch
+            _tmdbDetail.value = safeRepaired
+            EpisodePanelStore.publishDetail(imdbId, safeRepaired)
+            refreshGenreTags(safeRepaired, _meta.value)
             recordDetailTagsDiagnostics()
         }
     }
@@ -4551,9 +4642,10 @@ for ((metaAddon, response, error) in probeResults) {
                 isMovie = mediaType == "movie",
                 region = AppRegion.selected(app)
             )
-            if (filled != current) _tmdbDetail.value = filled
-            if (filled != current) refreshGenreTags(filled, _meta.value)
-            if (filled != current) recordDetailTagsDiagnostics()
+            val safeFilled = sanitizedDetailForProfile(filled) ?: filled
+            if (safeFilled != current) _tmdbDetail.value = safeFilled
+            if (safeFilled != current) refreshGenreTags(safeFilled, _meta.value)
+            if (safeFilled != current) recordDetailTagsDiagnostics()
             if (filled != current || tvdbDetailScore(extras) != null || extras.seasonImages.isNotEmpty()) {
                 _tvdbAttribution.value = true
             }
@@ -5116,7 +5208,7 @@ for ((metaAddon, response, error) in probeResults) {
      * OMDb out across seasons: the leg itself only gap-fills the season asked.
      */
     fun ensureRatingsLoaded() {
-        if (ratingsTabRequested) return
+        if (ratingsTabRequested || _kidsBlocked.value) return
         val detail = _tmdbDetail.value ?: return
         val season = _loadedSeason.value
             ?: detail.seasons.map { it.seasonNumber }.filter { it > 0 }.minOrNull()
@@ -5131,6 +5223,7 @@ for ((metaAddon, response, error) in probeResults) {
      * slow answer for a title already left is dropped.
      */
     fun loadRatingsSeasonEpisodes(season: Int) {
+        if (_kidsBlocked.value) return
         if (!ratingsSeasonEpisodesRequested.add(season)) return
         val requestedFor = imdbId
         val synthetic = _isSyntheticDetail.value
@@ -5165,7 +5258,7 @@ for ((metaAddon, response, error) in probeResults) {
                     tmdbRepository.getSeasonEpisodes(tvId, season, imdbId)
                 }.getOrNull() ?: return@launch
             }
-            if (imdbId != requestedFor) return@launch
+            if (imdbId != requestedFor || _kidsBlocked.value) return@launch
             val resolvedSeason = applyAirDateCorrections(resolved, season)
             EpisodePanelStore.publishSeason(imdbId, season, resolvedSeason)
             _ratingsSeasonEpisodes.value = _ratingsSeasonEpisodes.value +
@@ -5174,6 +5267,7 @@ for ((metaAddon, response, error) in probeResults) {
     }
 
     private fun loadEpisodeRatings(season: Int, parentId: String) {
+        if (_kidsBlocked.value) return
         val requestedFor = imdbId
         viewModelScope.launch {
             val tmdbId = _tmdbDetail.value?.id?.takeIf { it > 0 }
@@ -5185,7 +5279,7 @@ for ((metaAddon, response, error) in probeResults) {
                 val scores = runCatchingCancellable {
                     seriesGraphRepository.scoresForShow(tmdbId)
                 }.getOrDefault(SeriesGraphScores(emptyMap(), emptyMap()))
-                if (imdbId != requestedFor) return@launch
+                if (imdbId != requestedFor || _kidsBlocked.value) return@launch
                 if (!scores.isEmpty) {
                     val mergedImdb = _episodeRatings.value.toMutableMap()
                     for ((s, map) in scores.imdb) {
@@ -5214,11 +5308,11 @@ for ((metaAddon, response, error) in probeResults) {
                         tmdbRepository.resolveImdbId(id, "tv")
                     }.getOrNull()
                 }
-            if (imdb.isNullOrBlank() || imdbId != requestedFor) return@launch
+            if (imdb.isNullOrBlank() || imdbId != requestedFor || _kidsBlocked.value) return@launch
             val ratings = runCatchingCancellable {
                 omdbRepository.episodeRatingsFor(imdb, season)
             }.getOrDefault(emptyMap())
-            if (ratings.isEmpty() || imdbId != requestedFor) return@launch
+            if (ratings.isEmpty() || imdbId != requestedFor || _kidsBlocked.value) return@launch
             // SeriesGraph's answer for an episode wins; OMDb fills the blanks,
             // and scores already held outside both maps are kept.
             val existing = _episodeRatings.value[season].orEmpty()

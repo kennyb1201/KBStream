@@ -222,6 +222,41 @@ class TasteRatingQueueStoreTest {
     }
 
     @Test
+    fun `a stale rating completion cannot delete a coalesced newer rating`() {
+        assertTrue(enqueue(rating = 8, signal = TasteSignals.LIKE, atMs = 1_000L))
+        val sent = TasteRatingQueue.entries(context).single()
+        assertTrue("every queued row carries a stamp", sent.version > 0L)
+
+        assertTrue(enqueue(rating = 2, signal = TasteSignals.DISLIKE, atMs = 2_000L))
+        val newer = TasteRatingQueue.entries(context).single()
+        assertTrue("the newer press gets a newer version", newer.version > sent.version)
+
+        // The 8's send lands and tries to settle itself.
+        assertFalse(TasteRatingQueue.removeEntry(context, sent))
+        TasteRatingQueue.markAttempt(context, sent, 3_000L, "network")
+        TasteRatingQueue.dropEntry(context, sent, 4_000L, "remote refusal")
+
+        val remaining = TasteRatingQueue.entries(context).single()
+        assertEquals("the newer press survives", 2, remaining.rating)
+        assertEquals(0, remaining.attempts)
+        assertTrue("and still drains normally", TasteRatingQueue.removeEntry(context, remaining))
+        assertTrue(TasteRatingQueue.entries(context).isEmpty())
+    }
+
+    @Test
+    fun `a clear during submit settles the submit without resurrecting it`() {
+        assertTrue(enqueue(rating = 8, signal = TasteSignals.LIKE, atMs = 1_000L))
+        val sent = TasteRatingQueue.entries(context).single()
+
+        assertTrue(enqueue(rating = null, lastRating = 8, signal = TasteSignals.NONE, atMs = 2_000L))
+        assertFalse(TasteRatingQueue.removeEntry(context, sent))
+
+        val remaining = TasteRatingQueue.entries(context).single()
+        assertTrue(remaining.removal)
+        assertTrue(remaining.version > sent.version)
+    }
+
+    @Test
     fun `an unreadable blob is served from the last good copy, and cannot be written over`() {
         enqueue()
         assertEquals(1, TasteRatingQueue.entries(context).size)

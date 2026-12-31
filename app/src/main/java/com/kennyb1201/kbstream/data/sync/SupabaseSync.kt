@@ -4465,9 +4465,8 @@ object SupabaseSync {
             // And the taste signals, on the same rule for the same reason: a
             // profile that has never thumbed anything would publish an empty
             // set, and an empty set is what the applier refuses anyway - so
-            // publishing it is pure noise. Unlike the auth blobs there is no
-            // tombstone half: clearing every signal is a local intent that
-            // does not have to win on a sibling (see TasteSignals.clearAll).
+            // publishing it is pure noise. Batch A1 adds the tombstone half:
+            // clear-all still publishes its removals so a sibling clears too.
             if (key == PrefsPayloadBuilder.KEY_TASTE_SIGNALS &&
                 !PrefsPayloadBuilder.hasTasteSignalsToPublish(context)
             ) {

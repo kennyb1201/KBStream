@@ -195,9 +195,11 @@ import com.kennyb1201.kbstream.ui.detail.DetailTabMemory
 import com.kennyb1201.kbstream.ui.detail.DetailTab
 import com.kennyb1201.kbstream.ui.detail.ratingSeasonColumns
 import com.kennyb1201.kbstream.ui.detail.recordDetailRatingsDiagnostics
+import com.kennyb1201.kbstream.ui.detail.RatingsSource
 import com.kennyb1201.kbstream.ui.detail.ratingsSource
 import com.kennyb1201.kbstream.ui.detail.EpisodeOrderSection
 import com.kennyb1201.kbstream.ui.detail.TvdbAttributionLine
+import com.kennyb1201.kbstream.ui.detail.ReviewDraftMemory
 import com.kennyb1201.kbstream.ui.detail.TraktReviewCompose
 import com.kennyb1201.kbstream.ui.detail.TraktReviewTile
 import com.kennyb1201.kbstream.ui.detail.SeasonPosterArt
@@ -416,6 +418,8 @@ fun DetailScreenMobile(
         // keyword chips below are dropped while it is set, exactly as on the TV
         // page.
         val kidsCeiling by viewModel.kidsCeiling.collectAsStateWithLifecycle()
+        val kidsBlocked by viewModel.kidsBlocked.collectAsStateWithLifecycle()
+        val activeProfileKey by viewModel.activeProfileKey.collectAsStateWithLifecycle()
         // PLAY ON TV exists only while a TV is connected (spec 2026-11-16, F2):
         // the button used to render on every title and answer a tap with "connect
         // first", which is a promise the screen had no business making. The same
@@ -832,7 +836,7 @@ fun DetailScreenMobile(
 
         // Phone tab parity (Batch B): same order/labels as TV, series-only,
         // remembered per title, never defaulting to Ratings.
-        val detailKey = "$type:$id"
+        val detailKey = "$activeProfileKey|$type:$id"
         val isSeriesTitle = normalizedType == "series"
         val availableTabs = remember(isSeriesTitle, kidsCeiling) {
             DetailTabChain.stableTabs(isSeriesTitle, kidsProfile = kidsCeiling != null)
@@ -903,7 +907,7 @@ fun DetailScreenMobile(
             viewModel.loadEpisodesForSeason(targetSeason)
         }
 
-        val ratingsColumns = remember(
+        val ratingsColumnsData = remember(
             tmdbDetail?.seasons,
             episodeRatings,
             episodeMalRatings
@@ -914,11 +918,15 @@ fun DetailScreenMobile(
                 malRatings = episodeMalRatings
             )
         }
-        val ratingsSource = remember(episodeRatings, episodeMalRatings) {
+        val ratingsColumns = if (kidsBlocked) emptyList() else ratingsColumnsData
+        val ratingsSourceData = remember(episodeRatings, episodeMalRatings) {
             ratingsSource(episodeRatings, episodeMalRatings)
         }
-        val ratingsHasScores = episodeRatings.values.any { it.isNotEmpty() } ||
-            episodeMalRatings.values.any { it.isNotEmpty() }
+        val ratingsSource = if (kidsBlocked) RatingsSource.IMDB else ratingsSourceData
+        val ratingsHasScores = !kidsBlocked && (
+            episodeRatings.values.any { it.isNotEmpty() } ||
+                episodeMalRatings.values.any { it.isNotEmpty() }
+            )
         val ratingsEpisodesBySeason = remember(
             episodes,
             loadedSeason,
@@ -1863,22 +1871,24 @@ fun DetailScreenMobile(
         var mediaImageMenu by remember { mutableStateOf<MediaCardItem?>(null) }
         var viewerPages by remember { mutableStateOf<List<Pair<String, Boolean>>>(emptyList()) }
         var viewerPage by remember { mutableStateOf(0) }
-        var selectedReview by remember { mutableStateOf<TmdbReview?>(null) }
+        var selectedReview by remember(detailKey) { mutableStateOf<TmdbReview?>(null) }
         // The review composer, exactly as the TV page keeps it: the dialog owns
         // its text, this body owns open/in-flight/outcome, so a failed post
         // leaves the text where the viewer left it (E2/F4).
-        var composeReview by remember { mutableStateOf(false) }
-        var composePending by remember { mutableStateOf(false) }
-        var composeError by remember { mutableStateOf<TraktCommentOutcome?>(null) }
+        var composeReview by remember(detailKey) { mutableStateOf(false) }
+        var composePending by remember(detailKey) { mutableStateOf(false) }
+        var composeError by remember(detailKey) { mutableStateOf<TraktCommentOutcome?>(null) }
+        var composeSession by remember(detailKey) { mutableStateOf(0) }
         // Same keying rule as `season`: the media row's selected tab belongs to
         // a title, and an unkeyed remember carried title A's tab onto title B.
         var mediaTab by remember(type, id) { mutableStateOf<MediaTab?>(null) }
 
         // The TV's page-1 reviews plus every extra page the ViewModel fetched
         // in the background, in the same order.
-        val reviews = remember(allReviews, tmdbDetail?.reviews) {
+        val rawReviews = remember(allReviews, tmdbDetail?.reviews) {
             allReviews.ifEmpty { tmdbDetail?.reviews?.results.orEmpty() }
         }
+        val reviews = if (kidsCeiling != null || kidsBlocked) emptyList() else rawReviews
         // Whether this profile can post a review (E2/F5). Read once per page
         // composition; returning from the connect page rebuilds the page, which
         // is what re-reads the token it just wrote.
@@ -2024,12 +2034,13 @@ fun DetailScreenMobile(
         }
         // The same strip the TV page draws under the overview: MDBList's
         // sources when it answered, TMDB's own score as the fallback chip.
-        val ratingSources = remember(mdbListRatings, tmdbDetail?.voteAverage) {
+        val ratingSourcesData = remember(mdbListRatings, tmdbDetail?.voteAverage) {
             mdbListRatingSources(
                 ratings = mdbListRatings,
                 tmdbFallback = tmdbDetail?.voteAverage?.takeIf { it > 0.0 }
             )
         }
+        val ratingSources = if (kidsBlocked) emptyList() else ratingSourcesData
         // The TV page's NETWORK and PRODUCTION rails: the companies behind the
         // title, each chip opening that company's Studio page. The phone had
         // neither, so a show's channel and a film's studios were unreachable
@@ -2668,6 +2679,7 @@ fun DetailScreenMobile(
             // the same index lands one section below where it was - the spec asks
             // for an approximate position, not a jump back to the top.
             val leftPaneState = rememberIdleLazyListState()
+            LaunchedEffect(detailKey) { leftPaneState.scrollToItem(0) }
             // One scroll state per tab, keyed by detail, so switching tabs and
             // returning restores each tab's own scroll position.
             val sectionListStates = remember(detailKey) {
@@ -2996,6 +3008,7 @@ fun DetailScreenMobile(
                 // MDBList account's ratings were missing here while the TV
                 // showed them.
                 if (activeTab == DetailTab.DETAILS &&
+                    !kidsBlocked &&
                     (ratingSources.isNotEmpty() || tvdbScore != null)
                 ) {
                     item(key = "ratings") {
@@ -3744,6 +3757,7 @@ fun DetailScreenMobile(
                                 modifier = Modifier.padding(horizontal = 16.dp)
                             )
                         } else {
+                            key(detailKey) {
                             LazyRow(
                                 state = rememberIdleLazyListState(),
                                 contentPadding = PaddingValues(horizontal = 16.dp),
@@ -3759,6 +3773,7 @@ fun DetailScreenMobile(
                                         onClick = { selectedReview = review }
                                     )
                                 }
+                            }
                             }
                         }
                     }
@@ -3973,16 +3988,29 @@ fun DetailScreenMobile(
             // The composer (spec 2026-11-29, E2/F4). Composed while it is open,
             // so a failed post keeps the dialog and its text; success closes it
             // and the new review at the head of the rail is the confirmation.
-            if (composeReview) {
+            if (composeReview && kidsCeiling == null) {
+                val draft = ReviewDraftMemory.read(detailKey)
                 TraktReviewCompose(
                     phone = true,
                     pending = composePending,
                     error = composeError,
+                    draftKey = detailKey,
+                    initialText = draft?.first.orEmpty(),
+                    initialSpoiler = draft?.second == true,
+                    onDraftChange = { text, spoiler ->
+                        ReviewDraftMemory.save(detailKey, text, spoiler)
+                    },
                     onDismiss = {
+                        composeSession += 1
+                        composePending = false
                         composeReview = false
                         composeError = null
+                        ReviewDraftMemory.clear(detailKey)
                     },
                     onPost = { text, spoiler ->
+                        val session = composeSession
+                        val requestKey = detailKey
+                        val requestProfile = activeProfileKey
                         composePending = true
                         composeError = null
                         scope.launch {
@@ -3992,15 +4020,25 @@ fun DetailScreenMobile(
                                 text = text,
                                 spoiler = spoiler
                             )
+                            if (session != composeSession ||
+                                requestKey != detailKey ||
+                                viewModel.currentProfileKey() != requestProfile
+                            ) {
+                                return@launch
+                            }
                             composePending = false
                             if (outcome is TraktCommentOutcome.Landed) {
+                                composeSession += 1
                                 composeReview = false
+                                ReviewDraftMemory.clear(requestKey)
                             } else {
                                 composeError = outcome
                             }
                         }
                     },
                     onReconnect = {
+                        composeSession += 1
+                        composePending = false
                         composeReview = false
                         composeError = null
                         onOpenTrakt()

@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.ui.detail
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.kennyb1201.kbstream.R
+import com.kennyb1201.kbstream.data.sync.ProfileManager
 
 /**
  * The detail page's tabs, in the order the strip paints them.
@@ -516,6 +517,19 @@ internal enum class DetailTabEntryKind { FRESH, RETURN }
  * once on the way back (Batch A): a remembered tab on a fresh open is not a
  * return and must not override the NONE-history default.
  */
+/**
+ * B2: every remembered detail key carries the active profile identity. Screen
+ * keys already include it; callers that pass a raw "type:id" key (for example
+ * MainActivity's return marker) get the same profile prefix so one profile can
+ * never inherit another's tab, scroll or draft.
+ */
+internal fun profileScopedDetailKey(detailKey: String): String {
+    val profile = ProfileManager.activeProfile.value?.id
+        ?.takeIf { it.isNotBlank() } ?: "default"
+    val prefix = "$profile|"
+    return if (detailKey.startsWith(prefix)) detailKey else "$prefix$detailKey"
+}
+
 internal object DetailTabMemory {
 
     private class Recorded(val tab: DetailTab, val recordedAtMs: Long)
@@ -532,16 +546,17 @@ internal object DetailTabMemory {
     @Synchronized
     fun read(detailKey: String): DetailTab? {
         prune(System.currentTimeMillis())
-        return pending[detailKey]?.tab
+        return pending[profileScopedDetailKey(detailKey)]?.tab
     }
 
     /** Records [tab] as the tab [detailKey] should reopen on. */
     @Synchronized
     fun record(detailKey: String, tab: DetailTab) {
+        val key = profileScopedDetailKey(detailKey)
         val now = System.currentTimeMillis()
         prune(now)
-        pending.remove(detailKey)
-        pending[detailKey] = Recorded(tab, now)
+        pending.remove(key)
+        pending[key] = Recorded(tab, now)
         while (pending.size > MAX_PENDING) {
             pending.remove(pending.keys.first())
         }
@@ -550,10 +565,11 @@ internal object DetailTabMemory {
     /** Marks that the next composition of [detailKey] is a return, not a fresh open. */
     @Synchronized
     fun markReturn(detailKey: String) {
+        val key = profileScopedDetailKey(detailKey)
         val now = System.currentTimeMillis()
         prune(now)
-        returns.remove(detailKey)
-        returns[detailKey] = now
+        returns.remove(key)
+        returns[key] = now
         while (returns.size > MAX_PENDING) {
             returns.remove(returns.keys.first())
         }
@@ -563,7 +579,7 @@ internal object DetailTabMemory {
     @Synchronized
     fun consumeEntryKind(detailKey: String): DetailTabEntryKind {
         prune(System.currentTimeMillis())
-        return if (returns.remove(detailKey) != null) {
+        return if (returns.remove(profileScopedDetailKey(detailKey)) != null) {
             DetailTabEntryKind.RETURN
         } else {
             DetailTabEntryKind.FRESH

@@ -249,6 +249,69 @@ class TasteSignalsSyncTest {
         assertEquals("the local signal is still there", TasteSignals.LIKE, signal())
     }
 
+    // ── clears travel as tombstones (Batch A1) ────────────────────────────
+
+    @Test
+    fun `a cleared rating is not resurrected by an older sibling rating`() {
+        TasteSignals.setSignal(context, TYPE, TITLE, null, YEAR, TMDB_IDS, TasteSignals.LIKE)
+        TasteSignals.clearSignal(context, TYPE, TITLE, YEAR, TMDB_IDS)
+        assertNotNull(
+            "the clear leaves a tombstone to travel",
+            TasteSignals.removedEncodedForSync(context)
+        )
+        assertTrue(TasteSignals.hasTasteSignalsToPublish(context))
+
+        TasteSignals.mergeFromSync(context, blobOf(entry(updatedAt = 1L)))
+
+        assertNull("the older rating cannot come back", signal())
+        assertEquals(0, storedEntryCount())
+    }
+
+    @Test
+    fun `clear-all propagates as tombstones to a fresh sibling`() {
+        TasteSignals.setSignal(context, TYPE, TITLE, null, YEAR, TMDB_IDS, TasteSignals.LIKE)
+        assertEquals(1, TasteSignals.clearAll(context))
+        assertTrue(
+            "an empty store with tombstones still has something to publish",
+            TasteSignals.hasTasteSignalsToPublish(context)
+        )
+        val removed = TasteSignals.removedEncodedForSync(context)
+        assertNotNull(removed)
+
+        // A sibling that still holds the old rating receives the tombstone.
+        prefs().edit().clear().commit()
+        TasteSignals.mergeFromSync(context, blobOf(entry(updatedAt = 1L)), removed!!)
+
+        assertNull(TasteSignals.signalFor(context, TYPE, TITLE, YEAR, TMDB_IDS))
+        assertEquals(0, storedEntryCount())
+    }
+
+    // ── one canonical row (Batch A3) ───────────────────────────────────────
+
+    @Test
+    fun `year-null and year-known spellings merge into one canonical row`() {
+        assertTrue(
+            TasteSignals.setSignal(
+                context, TYPE, TITLE, null, null, TMDB_IDS, TasteSignals.LIKE
+            )
+        )
+        assertTrue(
+            TasteSignals.setRating(
+                context, TYPE, TITLE, null, YEAR, IMDB_IDS, 8
+            )
+        )
+
+        assertEquals("one title is one row", 1, storedEntryCount())
+        assertEquals(
+            8,
+            TasteSignals.ratingFor(context, TYPE, TITLE, YEAR, TMDB_IDS)
+        )
+        assertEquals(
+            8,
+            TasteSignals.ratingFor(context, TYPE, TITLE, null, IMDB_IDS)
+        )
+    }
+
     // ── the payload's export half ──────────────────────────────────────────
 
     @Test

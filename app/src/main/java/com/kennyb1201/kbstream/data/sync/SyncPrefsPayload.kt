@@ -2134,9 +2134,8 @@ object PrefsPayloadBuilder {
      * set over the account's real one.
      */
     fun hasTasteSignalsToPublish(context: Context): Boolean =
-        !com.kennyb1201.kbstream.data.library.TasteSignals
-            .encodedForSync(context)
-            .isNullOrBlank()
+        com.kennyb1201.kbstream.data.library.TasteSignals
+            .hasTasteSignalsToPublish(context)
 
     /**
      * The profile's taste signals, as the store's own encoded text (see
@@ -2156,6 +2155,12 @@ object PrefsPayloadBuilder {
                 "entries",
                 com.kennyb1201.kbstream.data.library.TasteSignals
                     .encodedForSync(context)
+                    .orEmpty()
+            )
+            put(
+                "removed",
+                com.kennyb1201.kbstream.data.library.TasteSignals
+                    .removedEncodedForSync(context)
                     .orEmpty()
             )
         }
@@ -2282,7 +2287,7 @@ object PrefsPayloadBuilder {
         }
 
         if (com.kennyb1201.kbstream.data.library.TasteSignals
-                .encodedForSync(context, profileId) != null
+                .hasTasteSignalsToPublish(context, profileId)
         ) {
             keys += KEY_TASTE_SIGNALS
         }
@@ -3284,9 +3289,12 @@ object PrefsPayloadApplier {
      */
     private fun applyTasteSignals(context: Context, payload: JsonObject, profileId: String?) {
         val raw = (payload["entries"] as? kotlinx.serialization.json.JsonPrimitive)?.content
-            ?.takeIf { it.isNotBlank() } ?: return
+            ?.takeIf { it.isNotBlank() }.orEmpty()
+        val removedRaw = (payload["removed"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+            ?.takeIf { it.isNotBlank() }.orEmpty()
+        if (raw.isBlank() && removedRaw.isBlank()) return
         val changed = com.kennyb1201.kbstream.data.library.TasteSignals
-            .mergeFromSync(context, raw, profileId)
+            .mergeFromSync(context, raw, removedRaw, profileId)
         if (changed > 0) {
             android.util.Log.i(TAG, "taste signals: merged $changed entr(y/ies) from the account")
         }
