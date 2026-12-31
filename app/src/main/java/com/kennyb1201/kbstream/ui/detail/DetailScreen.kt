@@ -1025,6 +1025,201 @@ private data class SeasonMenuTarget(
     val episodeNumbers: List<Int>
 )
 
+/** E2: ratings grid bindings, kept out of the giant DetailScreen method. */
+private data class RatingsGridBindings(
+    val episodesBySeason: Map<Int, List<ResolvedEpisode>>,
+    val columns: List<RatingSeasonColumn>,
+    val source: RatingsSource,
+    val hasScores: Boolean
+)
+
+@Composable
+private fun rememberRatingsGridBindings(
+    detailKey: String,
+    summaries: List<TmdbSeasonSummary>,
+    episodeRatings: Map<Int, Map<Int, Double>>,
+    episodeMalRatings: Map<Int, Map<Int, Double>>,
+    episodes: List<ResolvedEpisode>,
+    vmLoadedSeason: Int?,
+    ratingsSeasonEpisodes: Map<Int, List<ResolvedEpisode>>,
+    ratingsSeasonLoading: Set<Int>,
+    ratingsSeasonFailed: Set<Int>,
+    ratingsSeasonLoaded: Set<Int>,
+    today: LocalDate,
+    kidsBlocked: Boolean
+): RatingsGridBindings {
+    val ratingsEpisodesBySeason = remember(
+        episodes,
+        vmLoadedSeason,
+        ratingsSeasonEpisodes
+    ) {
+        buildMap {
+            putAll(ratingsSeasonEpisodes)
+            vmLoadedSeason?.let { season -> put(season, episodes) }
+        }
+    }
+    val ratingsIncludeSpecials = remember(summaries) {
+        summaries.any {
+            it.seasonNumber == 0 && (it.episodeCount ?: 0) > 0
+        }
+    }
+    val ratingsColumnsData = remember(
+        summaries,
+        episodeRatings,
+        episodeMalRatings,
+        ratingsEpisodesBySeason,
+        ratingsIncludeSpecials
+    ) {
+        ratingSeasonColumns(
+            summaries = summaries,
+            imdbRatings = episodeRatings,
+            malRatings = episodeMalRatings,
+            episodesBySeason = ratingsEpisodesBySeason,
+            includeSpecials = ratingsIncludeSpecials
+        )
+    }
+    val ratingsColumns = if (kidsBlocked) emptyList() else ratingsColumnsData
+    val ratingsSourceData = remember(
+        episodeRatings,
+        episodeMalRatings,
+        ratingsColumnsData,
+        ratingsEpisodesBySeason,
+        today
+    ) {
+        ratingsSource(
+            episodeRatings,
+            episodeMalRatings,
+            ratingsColumnsData,
+            ratingsEpisodesBySeason,
+            today
+        )
+    }
+    var ratingsSourceChosen by remember(detailKey) {
+        mutableStateOf<RatingsSource?>(null)
+    }
+    LaunchedEffect(
+        detailKey,
+        ratingsColumnsData,
+        ratingsEpisodesBySeason,
+        episodeRatings,
+        episodeMalRatings,
+        ratingsSeasonLoading,
+        ratingsSeasonFailed,
+        ratingsSeasonLoaded,
+        kidsBlocked
+    ) {
+        if (kidsBlocked) {
+            ratingsSourceChosen = RatingsSource.IMDB
+        } else if (ratingsSourceChosen == null &&
+            ratingsColumnsData.isNotEmpty() &&
+            ratingsSeasonLoading.isEmpty() &&
+            ratingsColumnsData.all {
+                it.seasonNumber in ratingsSeasonLoaded ||
+                    it.seasonNumber in ratingsSeasonFailed
+            }
+        ) {
+            ratingsSourceChosen = ratingsSourceData
+        }
+    }
+    val source = if (kidsBlocked) {
+        RatingsSource.IMDB
+    } else {
+        ratingsSourceChosen ?: ratingsSourceData
+    }
+    val hasScores = !kidsBlocked && (
+        episodeRatings.values.any { it.isNotEmpty() } ||
+            episodeMalRatings.values.any { it.isNotEmpty() }
+        )
+    return RatingsGridBindings(
+        episodesBySeason = ratingsEpisodesBySeason,
+        columns = ratingsColumns,
+        source = source,
+        hasScores = hasScores
+    )
+}
+
+/** H4: the TV season half-star dialog, kept out of the giant DetailScreen method. */
+@Composable
+private fun SeasonRateDialogHost(
+    target: Pair<Int, String>?,
+    mediaType: String,
+    ids: List<String?>,
+    title: String,
+    year: Int?,
+    onDismiss: () -> Unit
+) {
+    val active = target ?: return
+    val seasonNumber = active.first
+    val context = LocalContext.current
+    var revision by remember { mutableStateOf(0) }
+    val current = remember(revision, seasonNumber) {
+        EpisodeRatingStore.ratingFor(
+            context = context,
+            mediaType = mediaType,
+            ids = ids,
+            title = title,
+            year = year,
+            season = seasonNumber,
+            episode = null
+        )
+    }
+    val feedback = rememberKBFeedback()
+    val kidsOnly = com.kennyb1201.kbstream.data.sync.ProfileManager
+        .activeProfile.value?.kidsMaxAge != null
+    fun finish(stored: Boolean, value: Double?) {
+        revision++
+        onDismiss()
+        feedback.show(
+            text = if (stored) {
+                if (value == null) {
+                    context.getString(R.string.detail_rating_removed)
+                } else {
+                    context.getString(
+                        R.string.detail_rating_rated,
+                        EpisodeRatingStore.formatRating(value)
+                    )
+                }
+            } else {
+                context.getString(R.string.detail_rating_save_failed)
+            },
+            isError = !stored
+        )
+    }
+    HalfStarRatingDialog(
+        title = stringResource(R.string.season_rate_title),
+        subtitle = stringResource(R.string.ratings_grid_season, seasonNumber),
+        current = current,
+        kidsLocalOnly = kidsOnly,
+        onPick = { value ->
+            val stored = EpisodeRatingStore.setRating(
+                context = context,
+                mediaType = mediaType,
+                ids = ids,
+                title = title,
+                year = year,
+                season = seasonNumber,
+                episode = null,
+                rating = value
+            )
+            finish(stored, value)
+        },
+        onRemove = {
+            val stored = EpisodeRatingStore.setRating(
+                context = context,
+                mediaType = mediaType,
+                ids = ids,
+                title = title,
+                year = year,
+                season = seasonNumber,
+                episode = null,
+                rating = null
+            )
+            finish(stored, null)
+        },
+        onCancel = onDismiss
+    )
+}
+
 internal data class EpisodeMenuTarget(
     val season: Int,
     val episode: Int,
@@ -1973,7 +2168,6 @@ fun DetailScreen(
     }
     // H4: season rating dialog (half-stars, local-only store, title untouched).
     var seasonRateTarget by remember { mutableStateOf<Pair<Int, String>?>(null) }
-    var seasonRatingRevision by remember { mutableStateOf(0) }
 
     var lastEpisodeFocusRequester by remember {
         mutableStateOf<FocusRequester?>(
@@ -6210,91 +6404,24 @@ fun DetailScreen(
             // The Media row is painted LAST, under More Like This (see the
             // LazyColumn below and [DetailRow.MEDIA]).
             val hasMediaRow = mediaTabs.isNotEmpty()
-            val ratingsEpisodesBySeason = remember(
-                episodes,
-                vmLoadedSeason,
-                ratingsSeasonEpisodes
-            ) {
-                buildMap {
-                    putAll(ratingsSeasonEpisodes)
-                    vmLoadedSeason?.let { season -> put(season, episodes) }
-                }
-            }
-            val ratingsIncludeSpecials = remember(tmdbDetail?.seasons) {
-                tmdbDetail?.seasons.orEmpty().any {
-                    it.seasonNumber == 0 && (it.episodeCount ?: 0) > 0
-                }
-            }
-            val ratingsColumnsData = remember(
-                tmdbDetail?.seasons,
-                episodeRatings,
-                episodeMalRatings,
-                ratingsEpisodesBySeason,
-                ratingsIncludeSpecials
-            ) {
-                ratingSeasonColumns(
-                    summaries = tmdbDetail?.seasons.orEmpty(),
-                    imdbRatings = episodeRatings,
-                    malRatings = episodeMalRatings,
-                    episodesBySeason = ratingsEpisodesBySeason,
-                    includeSpecials = ratingsIncludeSpecials
-                )
-            }
-            val ratingsColumns = if (kidsBlocked) emptyList() else ratingsColumnsData
-            val ratingsSourceData = remember(
-                episodeRatings,
-                episodeMalRatings,
-                ratingsColumnsData,
-                ratingsEpisodesBySeason,
-                today
-            ) {
-                ratingsSource(
-                    episodeRatings,
-                    episodeMalRatings,
-                    ratingsColumnsData,
-                    ratingsEpisodesBySeason,
-                    today
-                )
-            }
-            // E2: source chosen once per title visit, stable under focus.
-            var ratingsSourceChosen by remember(detailKey) {
-                mutableStateOf<RatingsSource?>(null)
-            }
-            LaunchedEffect(
-                detailKey,
-                ratingsColumnsData,
-                ratingsEpisodesBySeason,
-                episodeRatings,
-                episodeMalRatings,
-                ratingsSeasonLoading,
-                ratingsSeasonFailed,
-                ratingsSeasonLoaded,
-                kidsBlocked
-            ) {
-                if (kidsBlocked) {
-                    ratingsSourceChosen = RatingsSource.IMDB
-                } else if (ratingsSourceChosen == null &&
-                    ratingsColumnsData.isNotEmpty() &&
-                    ratingsSeasonLoading.isEmpty() &&
-                    ratingsColumnsData.all {
-                        it.seasonNumber in ratingsSeasonLoaded ||
-                            it.seasonNumber in ratingsSeasonFailed
-                    }
-                ) {
-                    // E2: decided once after every aired season answered, then
-                    // held stable for the rest of this title visit.
-                    ratingsSourceChosen = ratingsSourceData
-                }
-            }
-            val ratingsSource = if (kidsBlocked) {
-                RatingsSource.IMDB
-            } else {
-                ratingsSourceChosen ?: ratingsSourceData
-            }
-            val ratingsHasScores = !kidsBlocked && (
-                episodeRatings.values.any { it.isNotEmpty() } ||
-                    episodeMalRatings.values.any { it.isNotEmpty() }
-                )
+            val ratingsBindings = rememberRatingsGridBindings(
+                detailKey = detailKey,
+                summaries = tmdbDetail?.seasons.orEmpty(),
+                episodeRatings = episodeRatings,
+                episodeMalRatings = episodeMalRatings,
+                episodes = episodes,
+                vmLoadedSeason = vmLoadedSeason,
+                ratingsSeasonEpisodes = ratingsSeasonEpisodes,
+                ratingsSeasonLoading = ratingsSeasonLoading,
+                ratingsSeasonFailed = ratingsSeasonFailed,
+                ratingsSeasonLoaded = ratingsSeasonLoaded,
+                today = today,
+                kidsBlocked = kidsBlocked
+            )
+            val ratingsEpisodesBySeason = ratingsBindings.episodesBySeason
+            val ratingsColumns = ratingsBindings.columns
+            val ratingsSource = ratingsBindings.source
+            val ratingsHasScores = ratingsBindings.hasScores
             val startedStreamIds = remember(inProgressByStreamId, resumeInfo) {
                 buildSet {
                     addAll(inProgressByStreamId.keys)
@@ -12158,78 +12285,15 @@ fun DetailScreen(
                     )
                 }
 
-                seasonRateTarget?.let { rateTarget ->
-                    val (seasonNumber, seasonName) = rateTarget
-                    val rateContext = LocalContext.current
-                    val rateYear = (tmdbDetail?.releaseDate ?: tmdbDetail?.firstAirDate)
-                        ?.take(4)?.toIntOrNull()
-                    val seasonCurrent = remember(seasonRatingRevision, seasonNumber) {
-                        EpisodeRatingStore.ratingFor(
-                            context = rateContext,
-                            mediaType = type,
-                            ids = listOf(id),
-                            title = displayName,
-                            year = rateYear,
-                            season = seasonNumber,
-                            episode = null
-                        )
-                    }
-                    val seasonFeedback = rememberKBFeedback()
-                    val kidsOnly = com.kennyb1201.kbstream.data.sync.ProfileManager
-                        .activeProfile.value?.kidsMaxAge != null
-                    fun finishSeasonRating(stored: Boolean, value: Double?) {
-                        seasonRatingRevision++
-                        seasonRateTarget = null
-                        seasonFeedback.show(
-                            text = if (stored) {
-                                if (value == null) {
-                                    rateContext.getString(R.string.detail_rating_removed)
-                                } else {
-                                    rateContext.getString(
-                                        R.string.detail_rating_rated,
-                                        EpisodeRatingStore.formatRating(value)
-                                    )
-                                }
-                            } else {
-                                rateContext.getString(R.string.detail_rating_save_failed)
-                            },
-                            isError = !stored
-                        )
-                    }
-                    HalfStarRatingDialog(
-                        title = stringResource(R.string.season_rate_title),
-                        subtitle = stringResource(R.string.ratings_grid_season, seasonNumber),
-                        current = seasonCurrent,
-                        kidsLocalOnly = kidsOnly,
-                        onPick = { value ->
-                            val stored = EpisodeRatingStore.setRating(
-                                context = rateContext,
-                                mediaType = type,
-                                ids = listOf(id),
-                                title = displayName,
-                                year = rateYear,
-                                season = seasonNumber,
-                                episode = null,
-                                rating = value
-                            )
-                            finishSeasonRating(stored, value)
-                        },
-                        onRemove = {
-                            val stored = EpisodeRatingStore.setRating(
-                                context = rateContext,
-                                mediaType = type,
-                                ids = listOf(id),
-                                title = displayName,
-                                year = rateYear,
-                                season = seasonNumber,
-                                episode = null,
-                                rating = null
-                            )
-                            finishSeasonRating(stored, null)
-                        },
-                        onCancel = { seasonRateTarget = null }
-                    )
-                }
+                SeasonRateDialogHost(
+                    target = seasonRateTarget,
+                    mediaType = type,
+                    ids = listOf(id),
+                    title = displayName,
+                    year = (tmdbDetail?.releaseDate ?: tmdbDetail?.firstAirDate)
+                        ?.take(4)?.toIntOrNull(),
+                    onDismiss = { seasonRateTarget = null }
+                )
 
                 episodeMenu?.let { target ->
                     DetailEpisodeMenuOverlay(
