@@ -160,12 +160,14 @@ internal object KitsuLibrary {
         score: Int
     ): KitsuWriteOutcome {
         val rating = KitsuWriteRules.ratingTwenty(score) ?: return KitsuWriteOutcome.Success
+        // C2: rating writes only to an existing entry; never create one.
         return write(
             context = context,
             kitsuAnimeId = kitsuAnimeId,
             status = null,
             progress = null,
-            ratingTwenty = rating
+            ratingTwenty = rating,
+            allowCreate = false
         )
     }
 
@@ -193,11 +195,16 @@ internal object KitsuLibrary {
      * [KitsuWriteRules.clearRatingBody]). Clearing a title the viewer never
      * tracked is nothing to do - there is no entry to clear.
      */
-    suspend fun clearRating(context: Context, kitsuAnimeId: String): KitsuWriteOutcome {
+    suspend fun clearRating(
+        context: Context,
+        kitsuAnimeId: String,
+        removeIfCreatedByRating: Boolean = false
+    ): KitsuWriteOutcome {
+        if (removeIfCreatedByRating) return remove(context, kitsuAnimeId)
         val userId = KitsuAuth.viewerId(context) ?: return KitsuWriteOutcome.NeedsReconnect
         val token = KitsuAuth.accessToken(context) ?: return KitsuWriteOutcome.NeedsReconnect
         val entryId = resolveEntryId(context, token, userId, kitsuAnimeId)
-            ?: return KitsuWriteOutcome.Success
+            ?: return KitsuWriteOutcome.NotTracked
         val outcome = request(
             context = context,
             token = token,
@@ -209,6 +216,37 @@ internal object KitsuLibrary {
             entryIds.remove(entryKey(context, token, userId, kitsuAnimeId))
         }
         return outcome
+    }
+
+    /** C5: reads back this profile's score and stamp for one Kitsu anime id. */
+    suspend fun readRating(
+        context: Context,
+        kitsuAnimeId: String
+    ): com.kennyb1201.kbstream.data.library.RemoteRating? {
+        if (kitsuAnimeId.isBlank()) return null
+        ensureLoaded()
+        if (parkedUntilMs > System.currentTimeMillis()) return null
+        val userId = KitsuAuth.viewerId(context) ?: return null
+        val token = KitsuAuth.accessToken(context) ?: return null
+        val body = requestBody(
+            context = context,
+            token = token,
+            method = "GET",
+            url = KitsuWriteRules.entryLookupUrl(userId, kitsuAnimeId),
+            body = null
+        ) ?: return null
+        val json = runCatching { JSONObject(body) }.getOrNull() ?: return null
+        val entry = json.optJSONArray("data")?.optJSONObject(0) ?: return null
+        val attributes = entry.optJSONObject("attributes") ?: return null
+        val twenty = attributes.optInt("ratingTwenty", 0)
+        val score = if (twenty > 0) (twenty / 2).coerceIn(1, 10) else null
+        val updated = attributes.optString("updatedAt").takeIf { it.isNotBlank() }
+            ?.let { raw ->
+                runCatching {
+                    java.time.OffsetDateTime.parse(raw).toInstant().toEpochMilli()
+                }.getOrNull()
+            }
+        return com.kennyb1201.kbstream.data.library.RemoteRating(score, updated)
     }
 
     /**
@@ -248,7 +286,8 @@ internal object KitsuLibrary {
         kitsuAnimeId: String,
         status: String?,
         progress: Int?,
-        ratingTwenty: Int?
+        ratingTwenty: Int?,
+        allowCreate: Boolean = true
     ): KitsuWriteOutcome {
         if (kitsuAnimeId.isBlank()) return KitsuWriteOutcome.Success
         ensureLoaded()
@@ -274,6 +313,7 @@ internal object KitsuLibrary {
                 is KitsuWriteOutcome.Success -> return patched
                 is KitsuWriteOutcome.EntryGone -> {
                     entryIds.remove(key)
+                    if (!allowCreate) return KitsuWriteOutcome.NotTracked
                     Log.i(TAG, "cached library entry for $kitsuAnimeId is gone; re-creating")
                     return create(context, token, userId, kitsuAnimeId, status, progress, ratingTwenty)
                 }
@@ -284,6 +324,11 @@ internal object KitsuLibrary {
         val resolved = resolveEntryId(context, token, userId, kitsuAnimeId)
         if (resolved == null) {
             if (needsReconnectNow(context)) return KitsuWriteOutcome.NeedsReconnect
+            ensureLoaded()
+            if (parkedUntilMs > System.currentTimeMillis()) {
+                return KitsuWriteOutcome.RateLimited(parkedUntilMs)
+            }
+            if (!allowCreate) return KitsuWriteOutcome.NotTracked
             return create(context, token, userId, kitsuAnimeId, status, progress, ratingTwenty)
         }
 

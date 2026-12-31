@@ -79,23 +79,26 @@ internal object AnimeIdHub {
         showTitle: String?,
         season: Int = 1,
         seasonYear: Int? = null,
-        seasonEpisodeCount: Int? = null
+        seasonEpisodeCount: Int? = null,
+        mediaType: String? = null,
+        year: Int? = null
     ): AnimeIdentity {
         val normalized = normalizeAnimeTitle(showTitle)
         if (normalized.isEmpty()) return AnimeIdentity()
         val wantedSeason = season.coerceAtLeast(1)
+        val identityYear = year ?: seasonYear
         val cacheKey = AnimeSeasonRules.cacheKey(
             normalizedTitle = normalized,
             season = wantedSeason,
-            seasonYear = seasonYear,
+            seasonYear = identityYear,
             seasonEpisodeCount = seasonEpisodeCount
-        )
+        ) + "|" + mediaType.orEmpty().lowercase()
 
         identities[cacheKey]?.let { (_, cached) -> return cached }
 
         val identity = runCatching {
             if (wantedSeason <= 1) {
-                resolveFresh(showTitle.orEmpty())
+                resolveFresh(showTitle.orEmpty(), year = identityYear, mediaType = mediaType)
             } else {
                 resolveSeasonFresh(
                     showTitle = showTitle.orEmpty(),
@@ -106,8 +109,8 @@ internal object AnimeIdHub {
             }
         }.getOrElse {
             // A failure is NOT remembered: the next reader may succeed, and a
-            // transient outage must not become this session's verdict.
-            return AnimeIdentity()
+            // transient outage must not become this session's verdict (C6).
+            return AnimeIdentity(resolutionFailed = true)
         }
 
         identities[cacheKey] = System.currentTimeMillis() to identity
@@ -329,7 +332,11 @@ internal object AnimeIdHub {
         identities.clear()
     }
 
-    private suspend fun resolveFresh(showTitle: String): AnimeIdentity {
+    private suspend fun resolveFresh(
+        showTitle: String,
+        year: Int? = null,
+        mediaType: String? = null
+    ): AnimeIdentity {
         var anilistId: Int? = null
         var malId: Int? = null
         var kitsuId: String? = null
@@ -414,10 +421,17 @@ internal object AnimeIdHub {
             malId = resolveMalIdViaJikan(showTitle)
         }
 
+        // C1: a year-bearing identity must not silently resolve to a different
+        // year's title when the hub knows one; the caller gets no id instead of
+        // a guess. Localized titles still resolve through the hub's own title
+        // matcher (romaji/english/native + synonyms).
+        val yearMismatch = year != null && seasonYear != null && year > 0 && year != seasonYear
+        val isMovie = mediaType.equals("movie", ignoreCase = true)
+        val typeMismatch = isMovie && mediaType != null && seasonYear == null && episodes != null && episodes > 1
         return AnimeIdentity(
-            anilistId = anilistId,
-            malId = malId,
-            kitsuId = kitsuId,
+            anilistId = if (yearMismatch || typeMismatch) null else anilistId,
+            malId = if (yearMismatch || typeMismatch) null else malId,
+            kitsuId = if (yearMismatch || typeMismatch) null else kitsuId,
             averageScore = averageScore,
             nextAiringEpisode = nextEpisode,
             nextAiringAtSeconds = nextAt,

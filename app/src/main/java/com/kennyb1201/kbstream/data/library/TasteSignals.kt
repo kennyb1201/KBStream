@@ -134,7 +134,11 @@ object TasteSignals {
          * rating always means the viewer chose it.
          */
         val rating: Int? = null,
-        val updatedAt: Long = 0L
+        val updatedAt: Long = 0L,
+        /** C1: AnimeDetect's verdict for this title, persisted for fan-out. */
+        val isAnime: Boolean = false,
+        /** C1: release year carried into tracker identity resolution. */
+        val year: Int? = null
     )
 
     /**
@@ -343,7 +347,8 @@ object TasteSignals {
         posterUrl: String?,
         year: Int?,
         ids: List<String?>,
-        rating: Int
+        rating: Int,
+        isAnime: Boolean? = null
     ): Boolean {
         if (rating !in RATING_MIN..RATING_MAX) return false
         val app = context.applicationContext
@@ -371,7 +376,9 @@ object TasteSignals {
                 ?: matches.firstNotNullOfOrNull { it.posterUrl },
             signal = deriveSignal(rating),
             rating = rating,
-            updatedAt = stamp
+            updatedAt = stamp,
+            isAnime = isAnime ?: existing?.isAnime ?: matches.any { it.isAnime },
+            year = year ?: existing?.year ?: matches.firstNotNullOfOrNull { it.year }
         )
         pruneSupersededRemoved(app, merged)
         publish(app, Store(kept + merged))
@@ -387,7 +394,18 @@ object TasteSignals {
             title = merged.title,
             rating = rating,
             lastRating = null,
-            signal = merged.signal
+            signal = merged.signal,
+            isAnime = merged.isAnime,
+            year = merged.year
+        )
+        // C3: the numeric rating drives the BingeCat favorites leg (>=7 fav,
+        // <=3 unfav) with the same provenance rule the thumbs use.
+        com.kennyb1201.kbstream.data.bingecat.BingeCatRatingLeg.onRating(
+            context = app,
+            mediaType = mediaType,
+            title = merged.title,
+            ids = ids,
+            rating = rating
         )
         return true
     }
@@ -406,7 +424,8 @@ object TasteSignals {
         posterUrl: String?,
         year: Int?,
         ids: List<String?>,
-        signal: String
+        signal: String,
+        isAnime: Boolean? = null
     ): Boolean {
         if (signal != LIKE && signal != DISLIKE) return false
         val app = context.applicationContext
@@ -452,7 +471,9 @@ object TasteSignals {
                     ?: matches.firstNotNullOfOrNull { it.posterUrl },
                 signal = signal,
                 rating = null,
-                updatedAt = stamp
+                updatedAt = stamp,
+                isAnime = isAnime ?: existing.isAnime,
+                year = year ?: existing.year
             )
             pruneSupersededRemoved(app, merged)
             publish(app, Store(kept + merged))
@@ -465,7 +486,9 @@ object TasteSignals {
                 title = merged.title,
                 rating = TasteRatingMapping.thumbToRating(signal),
                 lastRating = existingRating,
-                signal = signal
+                signal = signal,
+                isAnime = merged.isAnime,
+                year = merged.year
             )
             return true
         }
@@ -489,7 +512,9 @@ object TasteSignals {
                 ?: existing?.posterUrl
                 ?: matches.firstNotNullOfOrNull { it.posterUrl },
             signal = next,
-            updatedAt = stamp
+            updatedAt = stamp,
+            isAnime = isAnime ?: existing?.isAnime ?: matches.any { it.isAnime },
+            year = year ?: existing?.year ?: matches.firstNotNullOfOrNull { it.year }
         )
         pruneSupersededRemoved(app, merged)
         publish(app, Store(kept + merged))
@@ -508,7 +533,9 @@ object TasteSignals {
             title = merged.title,
             rating = TasteRatingMapping.thumbToRating(next),
             lastRating = null,
-            signal = next
+            signal = next,
+            isAnime = merged.isAnime,
+            year = merged.year
         )
         return true
     }
@@ -855,7 +882,9 @@ object TasteSignals {
                         title = live.title,
                         rating = submissionValue(effectiveSignal(live), live.rating),
                         lastRating = live.rating,
-                        signal = effectiveSignal(live)
+                        signal = effectiveSignal(live),
+                        isAnime = live.isAnime,
+                        year = live.year
                     )
                 }
             localBefore.filter { entry ->
@@ -872,11 +901,85 @@ object TasteSignals {
                         title = cleared.title,
                         rating = null,
                         lastRating = cleared.rating,
-                        signal = effectiveSignal(cleared)
+                        signal = effectiveSignal(cleared),
+                        isAnime = cleared.isAnime,
+                        year = cleared.year
                     )
                 }
         }
         return changed
+    }
+
+    /**
+     * C5: applies one tracker read-back answer to the local store by STAMP.
+     *
+     * A newer tracker stamp wins over a stale local row; a newer local row and
+     * every A1 tombstone stand. Nothing here enqueues a fan-out: reconciliation
+     * is pulling the local store into line, not a press.
+     */
+    @Synchronized
+    internal fun applyReconciledRating(
+        context: Context,
+        mediaType: String,
+        title: String,
+        year: Int?,
+        ids: List<String>,
+        remote: RemoteRating
+    ): Boolean {
+        val app = context.applicationContext
+        ensureLoaded(app)
+        val current = readOrNull(app) ?: return false
+        val matchOn = if (ids.isNotEmpty()) ids.toSet() else matchKeys(mediaType, emptyList(), title, year)
+        val matches = current.filter { entry ->
+            entry.keys.any { it in matchOn } ||
+                matchesSurface(entry, matchOn, mediaType, title, year)
+        }
+        val local = matches.maxByOrNull { it.updatedAt }
+        val tombstones = readRemovedOrNull(prefs(app)).orEmpty()
+        val tombstoneStamp = tombstones.filter { tomb ->
+            matches.any { sameTitle(it, tomb) } ||
+                tombstoneMatchesSurface(tomb, matchOn, mediaType, title, year)
+        }.maxOfOrNull { it.at } ?: 0L
+        return when (
+            RatingReconcileRules.reconcile(
+                localScore = local?.rating,
+                localStampMs = local?.updatedAt ?: 0L,
+                remote = remote,
+                tombstoneStampMs = tombstoneStamp
+            )
+        ) {
+            RatingReconcile.KeepLocal -> false
+            RatingReconcile.TombstoneWins -> {
+                if (local == null) return false
+                val kept = current.filterNot { entry -> matches.any { it === entry } }
+                publish(app, Store(kept))
+                true
+            }
+            is RatingReconcile.RemoteWins -> {
+                val remoteStamp = remote.updatedAtMs ?: return false
+                val kept = current.filterNot { entry -> matches.any { it === entry } }
+                if (remote.score == null) {
+                    recordRemoved(app, matches, maxOf(remoteStamp, (local?.updatedAt ?: 0L) + 1L))
+                    publish(app, Store(kept))
+                    true
+                } else {
+                    val merged = Entry(
+                        keys = (matchOn + matches.flatMap { it.keys } +
+                            keysFor(mediaType, ids, title, year)).distinct(),
+                        title = local?.title?.takeIf { it.isNotBlank() } ?: title,
+                        mediaType = HiddenTitles.normalizedType(mediaType),
+                        posterUrl = local?.posterUrl,
+                        signal = deriveSignal(remote.score),
+                        rating = remote.score,
+                        updatedAt = remoteStamp,
+                        isAnime = local?.isAnime ?: false,
+                        year = year ?: local?.year
+                    )
+                    publish(app, Store(kept + merged))
+                    true
+                }
+            }
+        }
     }
 
     private fun sameTitle(
@@ -968,7 +1071,9 @@ object TasteSignals {
         title: String?,
         rating: Int?,
         lastRating: Int?,
-        signal: String
+        signal: String,
+        isAnime: Boolean = false,
+        year: Int? = null
     ) {
         TasteRatingSubmission.onSignalWritten(
             context = app,
@@ -977,7 +1082,9 @@ object TasteSignals {
             title = title.orEmpty(),
             rating = rating,
             lastRating = lastRating,
-            signal = signal
+            signal = signal,
+            isAnime = isAnime,
+            year = year
         )
     }
 
@@ -1046,6 +1153,8 @@ object TasteSignals {
         publish(app, Store(kept))
         TasteProfileStore.markDirty(app)
         enqueueClears(app, removed)
+        // C3: clear unfavorites only the favorites this app set (provenance).
+        com.kennyb1201.kbstream.data.bingecat.BingeCatRatingLeg.onSignalsCleared(app, removed)
     }
 
     /** One removal per title, carrying every identity spelling it held. */
@@ -1062,7 +1171,9 @@ object TasteSignals {
             title = representative.title,
             rating = null,
             lastRating = lastRating,
-            signal = effectiveSignal(representative)
+            signal = effectiveSignal(representative),
+            isAnime = removed.any { it.isAnime },
+            year = representative.year ?: removed.firstNotNullOfOrNull { it.year }
         )
     }
 

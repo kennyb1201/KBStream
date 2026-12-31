@@ -175,7 +175,8 @@ internal object AniListWrites {
             is AniListWriteOutcome.Success -> Log.d(TAG, "AniList $what ok for $mediaId")
             is AniListWriteOutcome.NeedsReconnect ->
                 Log.w(TAG, "AniList $what stopped: reconnect needed")
-            is AniListWriteOutcome.EntryGone ->
+            is AniListWriteOutcome.EntryGone,
+            is AniListWriteOutcome.NotTracked ->
                 Log.i(TAG, "AniList $what: entry gone, will re-resolve")
             is AniListWriteOutcome.RateLimited ->
                 Log.i(TAG, "AniList $what parked until ${outcome.parkedUntilMs}")

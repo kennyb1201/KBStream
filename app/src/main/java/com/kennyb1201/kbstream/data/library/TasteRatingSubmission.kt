@@ -165,13 +165,17 @@ object TasteRatingSubmission {
         rating: Int?,
         lastRating: Int?,
         signal: String,
-        atMs: Long = System.currentTimeMillis()
+        atMs: Long = System.currentTimeMillis(),
+        isAnime: Boolean = false,
+        year: Int? = null
     ) {
         if (activeProfileIsKids()) return
         if (!anyEnabled()) return
         val app = context.applicationContext
         var queued = false
         TasteRatingTracker.entries.filter(::enabled).forEach { tracker ->
+            // C1: the anime legs only receive known-anime titles.
+            if (isAnimeLeg(tracker) && !isAnime) return@forEach
             val wrote = TasteRatingQueue.enqueue(
                 context = app,
                 tracker = tracker,
@@ -181,12 +185,20 @@ object TasteRatingSubmission {
                 rating = rating,
                 lastRating = lastRating,
                 signal = signal,
-                atMs = atMs
+                atMs = atMs,
+                year = year,
+                isAnime = isAnime
             )
             queued = queued || wrote
         }
         if (queued) drainSoon(app)
     }
+
+    /** C1: the three anime legs, gated on known-anime detection. */
+    private fun isAnimeLeg(tracker: TasteRatingTracker): Boolean =
+        tracker == TasteRatingTracker.KITSU ||
+            tracker == TasteRatingTracker.ANILIST ||
+            tracker == TasteRatingTracker.MAL
 
     /**
      * Ask for a drain because the app has WORK worth doing, not because a signal
@@ -219,7 +231,9 @@ object TasteRatingSubmission {
         rating: Int?,
         lastRating: Int?,
         signal: String,
-        atMs: Long = System.currentTimeMillis()
+        atMs: Long = System.currentTimeMillis(),
+        isAnime: Boolean = false,
+        year: Int? = null
     ) {
         if (activeProfileIsKids()) return
         if (!anyEnabled()) return
@@ -228,6 +242,7 @@ object TasteRatingSubmission {
         var queued = false
         TasteRatingTracker.entries
             .filter(::enabled)
+            .filter { tracker -> !isAnimeLeg(tracker) || isAnime }
             .filter { tracker -> isConnectedForFanout(app, tracker) && !isLegClosed(app, tracker) }
             .filter { tracker -> TrackerBackfillStore.allowsSyncFanout(app, tracker, profileId) }
             .forEach { tracker ->
@@ -240,7 +255,9 @@ object TasteRatingSubmission {
                     rating = rating,
                     lastRating = lastRating,
                     signal = signal,
-                    atMs = atMs
+                    atMs = atMs,
+                    year = year,
+                    isAnime = isAnime
                 )
                 queued = queued || wrote
             }
@@ -254,7 +271,36 @@ object TasteRatingSubmission {
     fun onTrackerConnected(context: Context, tracker: TasteRatingTracker) {
         closedGrants.remove(tracker)
         if (!enabled(tracker)) return
-        drainSoon(context.applicationContext)
+        val app = context.applicationContext
+        val profileId = activeProfileId().takeIf { it.isNotBlank() }
+        // C4: first connect asks send-history vs future-only. Until answered
+        // nothing queued dumps; presses keep queueing bounded.
+        if (TrackerBackfillStore.choice(app, tracker, profileId) == TrackerBackfillChoice.UNANSWERED) {
+            TrackerBackfillStore.markFirstConnect(app, tracker, profileId)
+        }
+        // C5: reconcile this title/account on connect (bounded, cached).
+        TrackerRatingReadBack.reconcileOnConnect(app, tracker)
+        if (TrackerBackfillStore.allowsDrain(app, tracker, profileId)) drainSoon(app)
+    }
+
+    /** C4: answers the first-connect ask and applies the chosen fate. */
+    fun answerBackfillAsk(
+        context: Context,
+        tracker: TasteRatingTracker,
+        choice: TrackerBackfillChoice,
+        profileId: String? = null
+    ) {
+        val app = context.applicationContext
+        val resolvedProfile = profileId ?: activeProfileId().takeIf { it.isNotBlank() }
+        TrackerBackfillStore.answer(app, tracker, choice, resolvedProfile)
+        if (choice == TrackerBackfillChoice.FUTURE_ONLY) {
+            // Future-only drops what was waiting before the answer; later
+            // presses are new history and drain normally.
+            TasteRatingQueue.clearTracker(app, tracker)
+        }
+        // C5: connect read-back runs once the ask is answered (C4 gates it).
+        TrackerRatingReadBack.reconcileOnConnect(app, tracker)
+        drainSoon(app)
     }
 
     /**
@@ -399,37 +445,15 @@ object TasteRatingSubmission {
                 // A closed leg needs no wake: it re-opens on a grant change, and
                 // that path drains (see the adopted-session callers).
                 if (isLegClosed(app, tracker)) continue
+                // C4: an unanswered first-connect ask holds the leg's queue
+                // (bounded) and dumps nothing until the viewer chooses.
+                val profileId = profileAtStart.takeIf { it.isNotBlank() }
+                if (!TrackerBackfillStore.allowsDrain(app, tracker, profileId)) continue
 
                 val now = System.currentTimeMillis()
-                if (TasteRatingQueueRules.isSpent(entry)) {
-                    // The cap: dropped rather than tried a sixth time, with the
-                    // reason left behind for diagnostics.
-                    Log.w(
-                        TAG,
-                        "${tracker.label}: giving up on ${entry.title.ifBlank { "a title" }} " +
-                            "after ${entry.attempts} attempts (${entry.lastError ?: "no detail"})"
-                    )
-                    TasteRatingQueue.dropEntry(
-                        app,
-                        entry,
-                        now,
-                        "gave up after ${entry.attempts} attempts",
-                        // The CAUSE, captured before the drop: `dropEntry`
-                        // deletes the entry, and `lastError` is the only place
-                        // the attempt's real error (HTTP code, timeout, no
-                        // network) ever existed. Without this the paste could
-                        // only say THAT the leg gave up, never why - and both
-                        // legs failing on the same second is a shared cause
-                        // nobody could name (spec 2026-11-12).
-                        cause = entry.lastError.orEmpty()
-                    )
-                    continue
-                }
+                // C6: transient failures never drop; only proven-permanent
+                // outcomes close an entry (handled in the leg branches).
                 if (!TasteRatingQueueRules.isDue(entry, now)) {
-                    // Not due: the backoff runs on its own clock (1/5/30/120/720
-                    // min) and no trigger may come before it expires - a TV left
-                    // on Home is the field case. Spent entries never reach here
-                    // (dropped above), so this is always a real future attempt.
                     wakeAtMs = minOf(wakeAtMs, TasteRatingQueueRules.dueAt(entry))
                     continue
                 }
@@ -483,6 +507,16 @@ object TasteRatingSubmission {
                         }
                     )
                     if (waitMs in 1..FOLLOW_UP_MAX_WAIT_MS) scheduleFollowUp(app, waitMs)
+                } else {
+                    // A transient failure parked the entry at a future due time;
+                    // schedule its wake even when the backoff is longer than the
+                    // short follow-up.
+                    val parked = TasteRatingQueue.entries(app).firstOrNull {
+                        it.version == entry.version && it.sameTargetAs(entry)
+                    }
+                    if (parked != null && parked.attempts > entry.attempts) {
+                        wakeAtMs = minOf(wakeAtMs, TasteRatingQueueRules.dueAt(parked))
+                    }
                 }
             }
             // Only when something actually needs it: an empty queue, all-closed
@@ -551,6 +585,20 @@ object TasteRatingSubmission {
         )
     }
 
+    /** C6: a proven-permanent outcome closes the entry and is COUNTED. */
+    private fun closePermanent(
+        app: Context,
+        tracker: TasteRatingTracker,
+        entry: TasteRatingQueueEntry,
+        now: Long,
+        reason: String,
+        message: String
+    ) {
+        Log.w(TAG, "${tracker.label} closed ${entry.title.ifBlank { "a title" }}: $message")
+        TasteRatingQueue.noteClosure(app, tracker, reason, now, message)
+        TasteRatingQueue.dropEntry(app, entry, now, message)
+    }
+
     /** One Trakt attempt. True when the leg asked to be tried again shortly. */
     private suspend fun drainTrakt(
         app: Context,
@@ -569,19 +617,12 @@ object TasteRatingSubmission {
         )
         when (outcome) {
             TraktRatingOutcome.LANDED -> settleLanded(app, entry)
-            TraktRatingOutcome.NOT_FOUND -> {
-                Log.w(TAG, "Trakt could not match ${entry.title.ifBlank { "a title" }}")
-                TasteRatingQueue.dropEntry(
-                    app,
-                    entry,
-                    now,
-                    "trakt.tv could not match the title"
-                )
-            }
-            TraktRatingOutcome.NO_IDS -> TasteRatingQueue.dropEntry(
-                app,
-                entry,
-                now,
+            TraktRatingOutcome.NOT_FOUND -> closePermanent(
+                app, TasteRatingTracker.TRAKT, entry, now, "not-tracked",
+                "trakt.tv could not match the title"
+            )
+            TraktRatingOutcome.NO_IDS -> closePermanent(
+                app, TasteRatingTracker.TRAKT, entry, now, "not-tracked",
                 "no id Trakt can be addressed with"
             )
             TraktRatingOutcome.AUTH -> {
@@ -623,19 +664,12 @@ object TasteRatingSubmission {
         )
         when (outcome) {
             SimklRatingOutcome.LANDED -> settleLanded(app, entry)
-            SimklRatingOutcome.NOT_FOUND -> {
-                Log.w(TAG, "Simkl could not match ${entry.title.ifBlank { "a title" }}")
-                TasteRatingQueue.dropEntry(
-                    app,
-                    entry,
-                    now,
-                    "simkl.com could not match the title"
-                )
-            }
-            SimklRatingOutcome.NO_IDS -> TasteRatingQueue.dropEntry(
-                app,
-                entry,
-                now,
+            SimklRatingOutcome.NOT_FOUND -> closePermanent(
+                app, TasteRatingTracker.SIMKL, entry, now, "not-tracked",
+                "simkl.com could not match the title"
+            )
+            SimklRatingOutcome.NO_IDS -> closePermanent(
+                app, TasteRatingTracker.SIMKL, entry, now, "not-tracked",
                 "no id Simkl can be addressed with"
             )
             SimklRatingOutcome.AUTH -> {
@@ -679,19 +713,12 @@ object TasteRatingSubmission {
         )
         when (outcome) {
             MdbListRatingOutcome.LANDED -> settleLanded(app, entry)
-            MdbListRatingOutcome.NOT_FOUND -> {
-                Log.w(TAG, "MDBList could not match ${entry.title.ifBlank { "a title" }}")
-                TasteRatingQueue.dropEntry(
-                    app,
-                    entry,
-                    now,
-                    "mdblist.com could not match the title"
-                )
-            }
-            MdbListRatingOutcome.NO_IDS -> TasteRatingQueue.dropEntry(
-                app,
-                entry,
-                now,
+            MdbListRatingOutcome.NOT_FOUND -> closePermanent(
+                app, TasteRatingTracker.MDBLIST, entry, now, "not-tracked",
+                "mdblist.com could not match the title"
+            )
+            MdbListRatingOutcome.NO_IDS -> closePermanent(
+                app, TasteRatingTracker.MDBLIST, entry, now, "not-tracked",
                 "no id MDBList can be addressed with"
             )
             MdbListRatingOutcome.AUTH -> {
@@ -729,25 +756,22 @@ object TasteRatingSubmission {
             context = app,
             title = entry.title,
             rating = entry.rating,
-            removal = entry.removal
+            removal = entry.removal,
+            mediaType = entry.mediaType,
+            year = entry.year,
+            createdByRating = entry.createdByRating
         )
         when (outcome) {
             KitsuRatingOutcome.LANDED -> settleLanded(app, entry)
-            KitsuRatingOutcome.NO_IDS -> TasteRatingQueue.dropEntry(
-                app,
-                entry,
-                now,
-                "no Kitsu id or session for the title"
+            KitsuRatingOutcome.NO_IDS -> Unit
+            KitsuRatingOutcome.NOT_TRACKED -> closePermanent(
+                app, TasteRatingTracker.KITSU, entry, now, "not-tracked",
+                "kitsu.app has no tracked entry for the title"
             )
-            KitsuRatingOutcome.NOT_FOUND -> {
-                Log.w(TAG, "Kitsu could not match ${entry.title.ifBlank { "a title" }}")
-                TasteRatingQueue.dropEntry(
-                    app,
-                    entry,
-                    now,
-                    "kitsu.app could not match the title"
-                )
-            }
+            KitsuRatingOutcome.NOT_FOUND -> closePermanent(
+                app, TasteRatingTracker.KITSU, entry, now, "not-tracked",
+                "kitsu.app could not match the title"
+            )
             KitsuRatingOutcome.AUTH -> {
                 TasteRatingQueue.dropEntry(app, entry, now, "the Kitsu session was refused")
                 closeLeg(app, TasteRatingTracker.KITSU)
@@ -779,25 +803,22 @@ object TasteRatingSubmission {
             context = app,
             title = entry.title,
             rating = entry.rating,
-            removal = entry.removal
+            removal = entry.removal,
+            mediaType = entry.mediaType,
+            year = entry.year,
+            createdByRating = entry.createdByRating
         )
         when (outcome) {
             AniListRatingOutcome.LANDED -> settleLanded(app, entry)
-            AniListRatingOutcome.NO_IDS -> TasteRatingQueue.dropEntry(
-                app,
-                entry,
-                now,
-                "no AniList id or session for the title"
+            AniListRatingOutcome.NO_IDS -> Unit
+            AniListRatingOutcome.NOT_TRACKED -> closePermanent(
+                app, TasteRatingTracker.ANILIST, entry, now, "not-tracked",
+                "anilist.co has no tracked entry for the title"
             )
-            AniListRatingOutcome.NOT_FOUND -> {
-                Log.w(TAG, "AniList could not match ${entry.title.ifBlank { "a title" }}")
-                TasteRatingQueue.dropEntry(
-                    app,
-                    entry,
-                    now,
-                    "anilist.co could not match the title"
-                )
-            }
+            AniListRatingOutcome.NOT_FOUND -> closePermanent(
+                app, TasteRatingTracker.ANILIST, entry, now, "not-tracked",
+                "anilist.co could not match the title"
+            )
             AniListRatingOutcome.AUTH -> {
                 TasteRatingQueue.dropEntry(app, entry, now, "the AniList session was refused")
                 closeLeg(app, TasteRatingTracker.ANILIST)
@@ -872,12 +893,8 @@ object TasteRatingSubmission {
         )
         when (outcome) {
             KitsuRatingOutcome.LANDED -> settleLanded(app, entry)
-            KitsuRatingOutcome.NO_IDS -> TasteRatingQueue.dropEntry(
-                app,
-                entry,
-                now,
-                "no Kitsu id or session for the title"
-            )
+            KitsuRatingOutcome.NO_IDS -> Unit
+            KitsuRatingOutcome.NOT_TRACKED,
             KitsuRatingOutcome.NOT_FOUND -> {
                 Log.w(TAG, "Kitsu could not match ${entry.title.ifBlank { "a title" }}")
                 TasteRatingQueue.dropEntry(
@@ -924,12 +941,8 @@ object TasteRatingSubmission {
         )
         when (outcome) {
             AniListRatingOutcome.LANDED -> settleLanded(app, entry)
-            AniListRatingOutcome.NO_IDS -> TasteRatingQueue.dropEntry(
-                app,
-                entry,
-                now,
-                "no AniList id or session for the title"
-            )
+            AniListRatingOutcome.NO_IDS -> Unit
+            AniListRatingOutcome.NOT_TRACKED,
             AniListRatingOutcome.NOT_FOUND -> {
                 Log.w(TAG, "AniList could not match ${entry.title.ifBlank { "a title" }}")
                 TasteRatingQueue.dropEntry(
@@ -971,25 +984,22 @@ object TasteRatingSubmission {
             context = app,
             title = entry.title,
             rating = entry.rating,
-            removal = entry.removal
+            removal = entry.removal,
+            mediaType = entry.mediaType,
+            year = entry.year,
+            createdByRating = entry.createdByRating
         )
         when (outcome) {
             MalRatingOutcome.LANDED -> settleLanded(app, entry)
-            MalRatingOutcome.NO_IDS -> TasteRatingQueue.dropEntry(
-                app,
-                entry,
-                now,
-                "no MAL id or session for the title"
+            MalRatingOutcome.NO_IDS -> Unit
+            MalRatingOutcome.NOT_TRACKED -> closePermanent(
+                app, TasteRatingTracker.MAL, entry, now, "not-tracked",
+                "myanimelist.net has no tracked entry for the title"
             )
-            MalRatingOutcome.NOT_FOUND -> {
-                Log.w(TAG, "MAL could not match ${entry.title.ifBlank { "a title" }}")
-                TasteRatingQueue.dropEntry(
-                    app,
-                    entry,
-                    now,
-                    "myanimelist.net could not match the title"
-                )
-            }
+            MalRatingOutcome.NOT_FOUND -> closePermanent(
+                app, TasteRatingTracker.MAL, entry, now, "not-tracked",
+                "myanimelist.net could not match the title"
+            )
             MalRatingOutcome.AUTH -> {
                 TasteRatingQueue.dropEntry(app, entry, now, "the MAL session was refused")
                 closeLeg(app, TasteRatingTracker.MAL)
@@ -1033,12 +1043,8 @@ object TasteRatingSubmission {
         )
         when (outcome) {
             MalRatingOutcome.LANDED -> settleLanded(app, entry)
-            MalRatingOutcome.NO_IDS -> TasteRatingQueue.dropEntry(
-                app,
-                entry,
-                now,
-                "no MAL id or session for the title"
-            )
+            MalRatingOutcome.NO_IDS -> Unit
+            MalRatingOutcome.NOT_TRACKED,
             MalRatingOutcome.NOT_FOUND -> {
                 Log.w(TAG, "MAL could not match ${entry.title.ifBlank { "a title" }}")
                 TasteRatingQueue.dropEntry(
@@ -1112,9 +1118,11 @@ object TasteRatingSubmission {
             } else {
                 "reconnect"
             }
-            TasteRatingQueue.noteFailure(
+            // C6: an auth-dead closure is counted, not silent.
+            TasteRatingQueue.noteClosure(
                 app,
                 tracker,
+                "auth",
                 System.currentTimeMillis(),
                 "${tracker.label} refused the session ($remedy to resume)"
             )
@@ -1261,8 +1269,11 @@ object TasteRatingSubmission {
         val pending = TasteRatingQueue.entries(app)
         val failures = TasteRatingQueue.failures(app)
         val kidsDropped = TasteRatingQueue.kidsDropped(app)
+        val closures = TasteRatingQueue.closures(app)
         val anyClosed = TasteRatingTracker.entries.any(::enabled).not()
-        if (pending.isEmpty() && failures.isEmpty() && !anyClosed && kidsDropped == 0) {
+        if (pending.isEmpty() && failures.isEmpty() && !anyClosed &&
+            kidsDropped == 0 && closures.isEmpty()
+        ) {
             return emptyList()
         }
 
@@ -1293,11 +1304,18 @@ object TasteRatingSubmission {
             }
         }
         val line = "taste ratings: " + parts.joinToString(" \u00b7 ")
+        val closureText = if (closures.isEmpty()) {
+            ""
+        } else {
+            " \u00b7 closed " + closures.entries.joinToString(" ") { (key, count) ->
+                "$key=$count"
+            }
+        }
         return listOf(
-            if (kidsDropped > 0) {
-                "$line \u00b7 kids local-only dropped=$kidsDropped"
-            } else {
-                line
+            buildString {
+                append(line)
+                if (kidsDropped > 0) append(" \u00b7 kids local-only dropped=").append(kidsDropped)
+                append(closureText)
             }
         )
     }

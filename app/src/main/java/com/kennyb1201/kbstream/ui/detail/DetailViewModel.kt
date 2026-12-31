@@ -58,6 +58,7 @@ import com.kennyb1201.kbstream.data.tmdb.WatchProviders
 import com.kennyb1201.kbstream.data.tmdb.WatchProvidersTelemetry
 import com.kennyb1201.kbstream.data.library.TasteProfileStore
 import com.kennyb1201.kbstream.data.library.TasteSignals
+import com.kennyb1201.kbstream.data.library.TrackerRatingReadBack
 import com.kennyb1201.kbstream.data.tmdb.BlendParams
 import com.kennyb1201.kbstream.data.tmdb.BlendWatchedMode
 import com.kennyb1201.kbstream.data.settings.AppLanguage
@@ -317,6 +318,15 @@ private const val EPISODE_STILL_HEIGHT_DP = 170f
 /** Batch 3: stills warmed on each side of the aimed episode. */
 private const val EPISODE_STILL_WARM_RADIUS = 6
 
+internal const val REVIEW_PAGE_SIZE = 20
+
+/** D2: one review source's loading/loaded/failed state. */
+data class ReviewLegState(
+    val loading: Boolean = false,
+    val loaded: Boolean = false,
+    val failed: Boolean = false
+)
+
 @HiltViewModel
 class DetailViewModel @Inject constructor(
     private val app: Application,
@@ -506,6 +516,20 @@ class DetailViewModel @Inject constructor(
     private val _allReviews = MutableStateFlow<List<TmdbReview>>(emptyList())
     val allReviews: StateFlow<List<TmdbReview>> = _allReviews.asStateFlow()
 
+    // D1: sort, paging cap and count for the reviews rail.
+    private val _reviewSort = MutableStateFlow(ReviewSort.NEWEST)
+    val reviewSort: StateFlow<ReviewSort> = _reviewSort.asStateFlow()
+    private val _reviewVisibleLimit = MutableStateFlow(60)
+    val reviewVisibleLimit: StateFlow<Int> = _reviewVisibleLimit.asStateFlow()
+    private val _reviewTotalCount = MutableStateFlow(0)
+    val reviewTotalCount: StateFlow<Int> = _reviewTotalCount.asStateFlow()
+
+    // D2: per-leg loading/loaded/failed state (Detail A5-style retarget safe).
+    private val _tmdbReviewLeg = MutableStateFlow(ReviewLegState())
+    val tmdbReviewLeg: StateFlow<ReviewLegState> = _tmdbReviewLeg.asStateFlow()
+    private val _traktReviewLeg = MutableStateFlow(ReviewLegState())
+    val traktReviewLeg: StateFlow<ReviewLegState> = _traktReviewLeg.asStateFlow()
+
     /**
      * True when [_tmdbDetail] is a synthetic stand-in built from the addon's
      * Meta.videos list (TVDB/anime titles with no TMDB match) rather than a
@@ -540,6 +564,21 @@ class DetailViewModel @Inject constructor(
      */
     private val _animeIdentity = MutableStateFlow(AnimeIdentity())
     internal val animeIdentity: StateFlow<AnimeIdentity> = _animeIdentity.asStateFlow()
+
+    /**
+     * C1: the same known-anime detection truth the anime spec consumes
+     * (AnimeDetect). Used to gate the Kitsu/AniList/MAL rating legs.
+     */
+    fun knownAnimeTitle(): Boolean {
+        val detail = _tmdbDetail.value ?: return false
+        return com.kennyb1201.kbstream.data.player.AnimeDetect.isAnime(
+            parentType = _meta.value?.type ?: loadedDetailType,
+            genreIds = detail.genres.map { genre -> genre.id },
+            originalLanguage = detail.originalLanguage,
+            keywordNames = (detail.keywords?.keywords.orEmpty() + detail.keywords?.results.orEmpty())
+                .map { keyword -> keyword.name }
+        )
+    }
 
     /** Season-entry progress read from the connected anime legs (F2.5). */
     private val _animeWatchedEpisodes = MutableStateFlow<Set<Pair<Int, Int>>>(emptySet())
@@ -578,6 +617,32 @@ class DetailViewModel @Inject constructor(
     fun loadAnimeThemes() {
         if (animeThemesRequested) return
         val detail = _tmdbDetail.value ?: return
+        // C5: reconcile this title's score with connected legs on Detail open
+        // (bounded, cached, stamp-ordered).
+        val reconcileTitle = listOfNotNull(detail.name, detail.title, _meta.value?.name)
+            .firstOrNull { it.isNotBlank() }
+        if (!reconcileTitle.isNullOrBlank()) {
+            val year = (detail.releaseDate ?: detail.firstAirDate)
+                ?.take(4)?.toIntOrNull()
+            val ids = listOfNotNull(
+                imdbId.takeIf { it.startsWith("tt") },
+                detail.id.takeIf { it > 0 }?.let { "tmdb:$it" }
+            )
+            val anime = knownAnimeTitle()
+            val mediaType = loadedDetailType
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching {
+                    TrackerRatingReadBack.reconcileTitle(
+                        context = getApplication(),
+                        title = reconcileTitle,
+                        mediaType = mediaType,
+                        year = year,
+                        ids = ids,
+                        isAnime = anime
+                    )
+                }
+            }
+        }
 
         // A title that is not animation has nothing to ask for, and saying so
         // once is what keeps a viewer walking in and out of a live-action page
@@ -2614,7 +2679,7 @@ class DetailViewModel @Inject constructor(
         // inherits them, and a kids profile retains no bundled review bodies.
         tmdbReviewsSource = emptyList()
         traktReviewsSource = emptyList()
-        _allReviews.value = emptyList()
+        _allReviews.value = emptyList(); _reviewVisibleLimit.value = 60; _reviewTotalCount.value = 0; _tmdbReviewLeg.value = ReviewLegState(); _traktReviewLeg.value = ReviewLegState()
         _mdbListRatings.value = null
         _tvdbScore.value = null
         _awards.value = null
@@ -2862,7 +2927,7 @@ class DetailViewModel @Inject constructor(
         // loaded for the same reason the review legs do.
         WatchedKeysTrace.beginLoad()
         DetailPresenceTrace.beginLoad()
-        _allReviews.value = emptyList()
+        _allReviews.value = emptyList(); _reviewVisibleLimit.value = 60; _reviewTotalCount.value = 0; _tmdbReviewLeg.value = ReviewLegState(); _traktReviewLeg.value = ReviewLegState()
         _simklSeriesWatched.value = false
         _simklPageUrl.value = null
         _resolvedPosterIds.value = emptyMap()
@@ -4076,7 +4141,7 @@ for ((metaAddon, response, error) in probeResults) {
         _awards.value = null
         tmdbReviewsSource = emptyList()
         traktReviewsSource = emptyList()
-        _allReviews.value = emptyList()
+        _allReviews.value = emptyList(); _reviewVisibleLimit.value = 60; _reviewTotalCount.value = 0; _tmdbReviewLeg.value = ReviewLegState(); _traktReviewLeg.value = ReviewLegState()
         _episodeRatings.value = emptyMap()
         _episodeMalRatings.value = emptyMap()
         _ratingsSeasonEpisodes.value = emptyMap()
@@ -4100,26 +4165,110 @@ for ((metaAddon, response, error) in probeResults) {
     private var traktReviewsSource: List<TmdbReview> = emptyList()
     private var loadedDetailType: String = "movie"
     private var deferredReviewsRequested: Boolean = false
+    private var tmdbReviewsTotalKnown: Int? = null
+    private var tmdbReviewsPagesLoaded: Int = 1
+    private var tmdbReviewsTotalPages: Int = 1
 
     /** Reviews + Trakt comments are fetched when the Reviews tab first opens. */
     fun loadDeferredReviews() {
-        if (deferredReviewsRequested) return
         if (kidsCeiling.value != null || _kidsBlocked.value) return
-        deferredReviewsRequested = true
-        fetchExtraReviews(loadedDetailType)
-        fetchTraktComments(loadedDetailType)
+        if (!deferredReviewsRequested) {
+            deferredReviewsRequested = true
+            fetchExtraReviews(loadedDetailType)
+            fetchTraktComments(loadedDetailType)
+            return
+        }
+        // D2: failed legs re-fire on tab re-entry regardless of the revisit
+        // gate; loaded legs are not re-fetched.
+        if (_tmdbReviewLeg.value.failed) fetchExtraReviews(loadedDetailType)
+        if (_traktReviewLeg.value.failed) fetchTraktComments(loadedDetailType)
     }
 
+    /** D2: explicit retry from the failed rail state. */
+    fun retryReviews() {
+        if (kidsCeiling.value != null || _kidsBlocked.value) return
+        if (_tmdbReviewLeg.value.failed || !_tmdbReviewLeg.value.loaded) {
+            _tmdbReviewLeg.value = ReviewLegState(loading = true)
+            fetchExtraReviews(loadedDetailType)
+        }
+        if (_traktReviewLeg.value.failed || !_traktReviewLeg.value.loaded) {
+            _traktReviewLeg.value = ReviewLegState(loading = true)
+            fetchTraktComments(loadedDetailType)
+        }
+    }
+
+    internal fun tmdbReviewLoading() {
+        _tmdbReviewLeg.value = _tmdbReviewLeg.value.copy(loading = true, failed = false)
+    }
+
+    internal fun tmdbReviewLoaded(empty: Boolean = false) {
+        _tmdbReviewLeg.value = ReviewLegState(loading = false, loaded = true, failed = false)
+    }
+
+    internal fun tmdbReviewFailed() {
+        _tmdbReviewLeg.value = _tmdbReviewLeg.value.copy(loading = false, failed = true)
+    }
+
+    internal fun traktReviewLoading() {
+        _traktReviewLeg.value = _traktReviewLeg.value.copy(loading = true, failed = false)
+    }
+
+    internal fun traktReviewLoaded() {
+        _traktReviewLeg.value = ReviewLegState(loading = false, loaded = true, failed = false)
+    }
+
+    internal fun traktReviewFailed() {
+        _traktReviewLeg.value = _traktReviewLeg.value.copy(loading = false, failed = true)
+    }
+
+    /** D1: the sort control changes order without dropping loaded pages. */
+    fun setReviewSort(sort: ReviewSort) {
+        if (_reviewSort.value == sort) return
+        _reviewSort.value = sort
+        publishReviews()
+    }
+
+    /** D1: load-more advances the TMDB cursor and the visible window. */
+    fun loadMoreReviews() {
+        val limit = _reviewVisibleLimit.value + REVIEW_PAGE_SIZE
+        _reviewVisibleLimit.value = limit
+        if (tmdbReviewsPagesLoaded < tmdbReviewsTotalPages) {
+            DetailRatingEnrichment.moreReviews(this, loadedDetailType, tmdbReviewsPagesLoaded + 1)
+        }
+    }
+
+    /** D2: true only when every leg loaded and every loaded leg is empty. */
+    fun reviewsSettledEmpty(): Boolean =
+        _tmdbReviewLeg.value.loaded && !_tmdbReviewLeg.value.failed &&
+            _traktReviewLeg.value.loaded && !_traktReviewLeg.value.failed &&
+            _allReviews.value.isEmpty()
+
     /** The TMDB leg published: its pages, or the bundled page when it has none. */
-    internal fun setAllReviews(value: List<TmdbReview>) {
+    internal fun setAllReviews(value: List<TmdbReview>, totalResults: Int? = null) {
         if (_kidsBlocked.value || kidsCeiling.value != null) {
             tmdbReviewsSource = emptyList()
             publishReviews()
             return
         }
         tmdbReviewsSource = value
+        if (totalResults != null) tmdbReviewsTotalKnown = totalResults
+        tmdbReviewLoaded(empty = value.isEmpty())
         publishReviews()
         ReviewsTrace.noteTmdb(value.size)
+    }
+
+    internal fun setTmdbReviewPageInfo(page: Int, totalPages: Int, totalResults: Int?) {
+        tmdbReviewsPagesLoaded = maxOf(tmdbReviewsPagesLoaded, page)
+        tmdbReviewsTotalPages = maxOf(tmdbReviewsTotalPages, totalPages)
+        if (totalResults != null) tmdbReviewsTotalKnown = totalResults
+    }
+
+    internal fun appendTmdbReviews(extra: List<TmdbReview>) {
+        if (_kidsBlocked.value || kidsCeiling.value != null) return
+        if (extra.isEmpty()) return
+        tmdbReviewsSource = (tmdbReviewsSource + extra).distinctBy { it.id }
+        tmdbReviewLoaded(empty = tmdbReviewsSource.isEmpty())
+        publishReviews()
     }
 
     /**
@@ -4136,8 +4285,8 @@ for ((metaAddon, response, error) in probeResults) {
             publishReviews()
             return
         }
-        if (extra.isEmpty()) return
         traktReviewsSource = extra
+        traktReviewLoaded()
         publishReviews()
         ReviewsTrace.noteTrakt(extra.size)
     }
@@ -4162,7 +4311,11 @@ for ((metaAddon, response, error) in probeResults) {
             publishReviews()
             return
         }
-        traktReviewsSource = (listOf(review) + traktReviewsSource).distinctBy { it.id }
+        val own = review.copy(
+            own = true,
+            sources = (review.sources + "Trakt").distinct()
+        )
+        traktReviewsSource = (listOf(own) + traktReviewsSource).distinctBy { it.id }
         publishReviews()
         ReviewsTrace.noteTrakt(traktReviewsSource.size)
     }
@@ -4177,15 +4330,26 @@ for ((metaAddon, response, error) in probeResults) {
      */
     private fun publishReviews() {
         if (_kidsBlocked.value || kidsCeiling.value != null) {
-            _allReviews.value = emptyList()
+            _allReviews.value = emptyList(); _reviewVisibleLimit.value = 60; _reviewTotalCount.value = 0; _tmdbReviewLeg.value = ReviewLegState(); _traktReviewLeg.value = ReviewLegState()
+            _reviewTotalCount.value = 0
             return
         }
         val bundled = _tmdbDetail.value?.reviews?.results.orEmpty()
-        _allReviews.value = mergeReviewSources(
+        val merged = ReviewRailRules.mergeReviews(
             tmdb = tmdbReviewsSource.ifEmpty { bundled },
             trakt = traktReviewsSource,
-            id = { review -> review.id }
+            sort = _reviewSort.value
         )
+        _allReviews.value = merged
+        val knownTotal = tmdbReviewsTotalKnown
+        val estimated = if (knownTotal != null) {
+            maxOf(0, knownTotal - tmdbReviewsSource.size) +
+                (if (tmdbReviewsSource.isNotEmpty()) merged.size else 0) +
+                if (tmdbReviewsSource.isEmpty()) traktReviewsSource.size else 0
+        } else {
+            merged.size
+        }
+        _reviewTotalCount.value = maxOf(merged.size, estimated)
     }
 
     /**

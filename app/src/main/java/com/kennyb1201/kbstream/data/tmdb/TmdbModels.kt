@@ -212,7 +212,12 @@ data class TmdbReview(
     // Lets a review source flag a write-up as spoiler-bearing; TMDB reviews
     // never do, so it defaults false there. Spoiler-flagged reviews render a
     // click-to-reveal gate instead of their text until the user opts in.
-    val spoiler: Boolean = false
+    val spoiler: Boolean = false,
+    // D1/D5: helpful signal (Trakt likes) and the sources that carry the card.
+    val likes: Int = 0,
+    val replies: Int = 0,
+    val sources: List<String> = emptyList(),
+    val own: Boolean = false
 )
 
 @JsonClass(generateAdapter = true)
@@ -222,7 +227,8 @@ data class TmdbReviews(
     // payload only ever bundles page 1, so fetching pages 2..totalPages
     // yields every remaining user review for popular titles.
     val page: Int? = null,
-    @Json(name = "total_pages") val totalPages: Int? = null
+    @Json(name = "total_pages") val totalPages: Int? = null,
+    @Json(name = "total_results") val totalResults: Int? = null
 )
 
 @JsonClass(generateAdapter = true)

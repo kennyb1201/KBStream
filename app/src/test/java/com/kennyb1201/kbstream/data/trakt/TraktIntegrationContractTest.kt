@@ -285,7 +285,7 @@ class TraktIntegrationContractTest {
         assertTrue("the prepend exists", src.contains("internal fun prependTraktReview("))
         assertTrue(
             "it prepends to the Trakt source instead of replacing it",
-            src.contains("traktReviewsSource = (listOf(review) + traktReviewsSource)")
+            src.contains("traktReviewsSource = (listOf(own) + traktReviewsSource)")
         )
         assertTrue(
             "reading the leg replaces its own answer",
@@ -294,7 +294,7 @@ class TraktIntegrationContractTest {
         assertEquals(
             "and the combined list stays the flow's only writer",
             1,
-            src.replace(Regex("\\s+"), "").split("_allReviews.value=mergeReviewSources(").size - 1
+            src.replace(Regex("\\s+"), "").split("_allReviews.value=merged").size - 1
         )
         assertFalse(
             "E1's read-only posture is retired for comments, kept for the watched union",

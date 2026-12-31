@@ -36,6 +36,9 @@ internal enum class AniListRatingOutcome {
     /** The title exists on AniList but the write could not be matched to it. */
     NOT_FOUND,
 
+    /** C2: the account has no tracked entry; rating never creates one. */
+    NOT_TRACKED,
+
     /** The grant is dead: drop the entry and close the leg until reconnect. */
     AUTH,
 
@@ -56,30 +59,54 @@ internal suspend fun submitAniListRating(
     context: Context,
     title: String?,
     rating: Int?,
-    removal: Boolean
+    removal: Boolean,
+    mediaType: String = "",
+    year: Int? = null,
+    createdByRating: Boolean = false
 ): AniListRatingOutcome {
     if (!ANILIST_WRITES_ENABLED) return AniListRatingOutcome.NO_IDS
     if (!AniListWrites.connected(context)) return AniListRatingOutcome.NO_IDS
 
-    val mediaId = runCatching { AnimeIdHub.resolve(title).anilistId }
-        .getOrNull()
-        ?.takeIf { it > 0 }
-        ?: return AniListRatingOutcome.NO_IDS
+    val identity = runCatching {
+        AnimeIdHub.resolve(
+            showTitle = title,
+            mediaType = mediaType.takeIf { it.isNotBlank() },
+            year = year
+        )
+    }.getOrNull()
+    val mediaId = identity?.anilistId?.takeIf { it > 0 }
+    if (mediaId == null) {
+        // C6: a resolution failure is transient; a proven-absent id is
+        // permanent not-tracked.
+        return if (identity?.resolutionFailed == true) {
+            AniListRatingOutcome.NO_ANSWER
+        } else {
+            AniListRatingOutcome.NOT_TRACKED
+        }
+    }
 
     if (removal) {
-        return when (AniListLibrary.clearRating(context, mediaId)) {
+        return when (
+            AniListLibrary.clearRating(
+                context,
+                mediaId,
+                removeIfCreatedByRating = createdByRating
+            )
+        ) {
             is AniListWriteOutcome.Success -> AniListRatingOutcome.LANDED
             is AniListWriteOutcome.NeedsReconnect -> AniListRatingOutcome.AUTH
+            is AniListWriteOutcome.NotTracked -> AniListRatingOutcome.NOT_TRACKED
             is AniListWriteOutcome.EntryGone -> AniListRatingOutcome.LANDED
             is AniListWriteOutcome.RateLimited -> AniListRatingOutcome.PAUSED
             is AniListWriteOutcome.Failed -> AniListRatingOutcome.NO_ANSWER
         }
     }
 
-    val score = rating ?: return AniListRatingOutcome.NO_IDS
+    val score = rating ?: return AniListRatingOutcome.NOT_TRACKED
     return when (AniListLibrary.pushRating(context, mediaId, score)) {
         is AniListWriteOutcome.Success -> AniListRatingOutcome.LANDED
         is AniListWriteOutcome.NeedsReconnect -> AniListRatingOutcome.AUTH
+        is AniListWriteOutcome.NotTracked -> AniListRatingOutcome.NOT_TRACKED
         is AniListWriteOutcome.EntryGone -> AniListRatingOutcome.NOT_FOUND
         is AniListWriteOutcome.RateLimited -> AniListRatingOutcome.PAUSED
         is AniListWriteOutcome.Failed -> AniListRatingOutcome.NO_ANSWER
@@ -123,6 +150,7 @@ internal suspend fun submitAniListProgress(
                 AniListRatingOutcome.LANDED
             }
             is AniListWriteOutcome.NeedsReconnect -> AniListRatingOutcome.AUTH
+            is AniListWriteOutcome.NotTracked -> AniListRatingOutcome.LANDED
             is AniListWriteOutcome.EntryGone -> AniListRatingOutcome.LANDED
             is AniListWriteOutcome.RateLimited -> AniListRatingOutcome.PAUSED
             is AniListWriteOutcome.Failed -> AniListRatingOutcome.NO_ANSWER
@@ -152,6 +180,7 @@ internal suspend fun submitAniListProgress(
             AniListRatingOutcome.LANDED
         }
         is AniListWriteOutcome.NeedsReconnect -> AniListRatingOutcome.AUTH
+        is AniListWriteOutcome.NotTracked,
         is AniListWriteOutcome.EntryGone -> AniListRatingOutcome.NOT_FOUND
         is AniListWriteOutcome.RateLimited -> AniListRatingOutcome.PAUSED
         is AniListWriteOutcome.Failed -> AniListRatingOutcome.NO_ANSWER

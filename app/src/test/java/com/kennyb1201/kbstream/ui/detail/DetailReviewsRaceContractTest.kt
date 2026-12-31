@@ -62,14 +62,14 @@ class DetailReviewsRaceContractTest {
 
         val publish = block(vm, "private fun publishReviews()")
         assertTrue(
-            "one combined publish, TMDB first then Trakt",
-            publish.contains("mergeReviewSources(") &&
+            "one combined publish, TMDB and Trakt through D1's interleaving rule",
+            publish.contains("ReviewRailRules.mergeReviews(") &&
                 publish.indexOf("tmdb =") in 0 until publish.indexOf("trakt =")
         )
         assertEquals(
             "the combined list is the rail's only writer",
             1,
-            squash(vm).split("_allReviews.value=mergeReviewSources(").size - 1
+            squash(vm).split("_allReviews.value=merged").size - 1
         )
     }
 

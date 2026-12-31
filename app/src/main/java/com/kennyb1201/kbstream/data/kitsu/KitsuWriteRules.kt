@@ -47,6 +47,9 @@ internal sealed interface KitsuWriteOutcome {
     /** The cached library entry no longer exists; re-resolve on the next write. */
     data object EntryGone : KitsuWriteOutcome
 
+    /** C2: no tracked entry exists and rating may not create one. */
+    data object NotTracked : KitsuWriteOutcome
+
     data class RateLimited(val parkedUntilMs: Long) : KitsuWriteOutcome
 
     /** A transport error, a 5xx or an unreadable body. Nothing to act on. */

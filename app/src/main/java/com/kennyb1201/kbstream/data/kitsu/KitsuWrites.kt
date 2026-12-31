@@ -150,7 +150,8 @@ internal object KitsuWrites {
             is KitsuWriteOutcome.Success -> Log.d(TAG, "Kitsu $what ok for $kitsuId")
             is KitsuWriteOutcome.NeedsReconnect ->
                 Log.w(TAG, "Kitsu $what stopped: reconnect needed")
-            is KitsuWriteOutcome.EntryGone ->
+            is KitsuWriteOutcome.EntryGone,
+            is KitsuWriteOutcome.NotTracked ->
                 Log.i(TAG, "Kitsu $what: entry gone, will re-create")
             is KitsuWriteOutcome.RateLimited ->
                 Log.i(TAG, "Kitsu $what parked until ${outcome.parkedUntilMs}")

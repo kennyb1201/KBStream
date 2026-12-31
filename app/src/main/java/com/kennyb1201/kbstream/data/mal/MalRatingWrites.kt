@@ -36,6 +36,9 @@ internal enum class MalRatingOutcome {
     /** The title exists on MAL but the write could not be matched to it. */
     NOT_FOUND,
 
+    /** C2: the account has no tracked entry; rating never creates one. */
+    NOT_TRACKED,
+
     /** The grant is dead: drop the entry and close the leg until reconnect. */
     AUTH,
 
@@ -56,21 +59,61 @@ internal suspend fun submitMalRating(
     context: Context,
     title: String?,
     rating: Int?,
-    removal: Boolean
+    removal: Boolean,
+    mediaType: String = "",
+    year: Int? = null,
+    createdByRating: Boolean = false
 ): MalRatingOutcome {
     if (!MalWrites.connected(context)) return MalRatingOutcome.NO_IDS
 
-    val malId = runCatching { AnimeIdHub.resolve(title).malId }
-        .getOrNull()
-        ?.takeIf { it > 0 }
-        ?: return MalRatingOutcome.NO_IDS
+    val identity = runCatching {
+        AnimeIdHub.resolve(
+            showTitle = title,
+            mediaType = mediaType.takeIf { it.isNotBlank() },
+            year = year
+        )
+    }.getOrNull()
+    val malId = identity?.malId?.takeIf { it > 0 }
+    if (malId == null) {
+        return if (identity?.resolutionFailed == true) {
+            MalRatingOutcome.NO_ANSWER
+        } else {
+            MalRatingOutcome.NOT_TRACKED
+        }
+    }
+
+    // C2: only an existing tracked entry can receive a rating. MAL's PATCH
+    // creates an entry, so the read-back proves existence first.
+    when (val status = runCatching { MalApiClient.listStatus(context, malId) }.getOrNull()) {
+        is MalStatusRead.Found -> Unit
+        is MalStatusRead.Absent -> return MalRatingOutcome.NOT_TRACKED
+        is MalStatusRead.Unauthorized -> return MalRatingOutcome.AUTH
+        is MalStatusRead.Failed -> when (status.statusCode) {
+            429 -> return MalRatingOutcome.PAUSED
+            else -> return MalRatingOutcome.NO_ANSWER
+        }
+        null -> return MalRatingOutcome.NO_ANSWER
+    }
+
+    if (removal && createdByRating) {
+        return when (val removed = MalApiClient.deleteListStatus(context, malId)) {
+            is MalWriteResult.Written -> MalRatingOutcome.LANDED
+            is MalWriteResult.Skipped -> MalRatingOutcome.NO_IDS
+            is MalWriteResult.Failed -> when (removed.statusCode) {
+                401 -> MalRatingOutcome.AUTH
+                429 -> MalRatingOutcome.PAUSED
+                404 -> MalRatingOutcome.LANDED
+                else -> MalRatingOutcome.NO_ANSWER
+            }
+        }
+    }
 
     // A cleared signal sends MAL's own "no score"; a set one goes 1-10 as-is.
     val params =
         if (removal) {
             mapOf("score" to "0")
         } else {
-            val score = rating ?: return MalRatingOutcome.NO_IDS
+            val score = rating ?: return MalRatingOutcome.NOT_TRACKED
             mapOf("score" to score.toString())
         }
 

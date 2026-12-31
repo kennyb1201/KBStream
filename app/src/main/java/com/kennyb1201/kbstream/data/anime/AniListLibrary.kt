@@ -93,12 +93,14 @@ internal object AniListLibrary {
         score: Int
     ): AniListWriteOutcome {
         val raw = AniListWriteRules.scoreRaw(score) ?: return AniListWriteOutcome.Success
+        // C2: rating writes only to an existing entry; never create one.
         return write(
             context = context,
             mediaId = mediaId,
             status = null,
             progress = null,
-            scoreRaw = raw
+            scoreRaw = raw,
+            allowCreate = false
         )
     }
 
@@ -109,13 +111,47 @@ internal object AniListLibrary {
      * unscored value - so a cleared KBStream signal removes the score instead of
      * leaving the old one standing under a title the viewer just un-rated.
      */
-    suspend fun clearRating(context: Context, mediaId: Int): AniListWriteOutcome = write(
-        context = context,
-        mediaId = mediaId,
-        status = null,
-        progress = null,
-        scoreRaw = 0
-    )
+    suspend fun clearRating(
+        context: Context,
+        mediaId: Int,
+        removeIfCreatedByRating: Boolean = false
+    ): AniListWriteOutcome {
+        if (removeIfCreatedByRating) {
+            return remove(context, mediaId)
+        }
+        return write(
+            context = context,
+            mediaId = mediaId,
+            status = null,
+            progress = null,
+            scoreRaw = 0,
+            allowCreate = false
+        )
+    }
+
+    /** C5: reads back this profile's score and stamp for one media id. */
+    suspend fun readRating(context: Context, mediaId: Int): com.kennyb1201.kbstream.data.library.RemoteRating? {
+        if (mediaId <= 0) return null
+        if (parked()) return null
+        val token = AniListAuth.accessToken(context) ?: return null
+        val query = "query (\$id: Int) { Media(id: \$id, type: ANIME) " +
+            "{ mediaListEntry { scoreRaw updatedAt } } }"
+        val variables = JSONObject().put("id", mediaId)
+        val answer = AniListClient.authed(
+            query = query,
+            variables = variables,
+            accessToken = token
+        )
+        if (answer !is AniListAnswer.Ok) return null
+        val entry = answer.json.optJSONObject("data")
+            ?.optJSONObject("Media")
+            ?.optJSONObject("mediaListEntry")
+            ?: return com.kennyb1201.kbstream.data.library.RemoteRating(null, null)
+        val raw = entry.optInt("scoreRaw", 0)
+        val score = if (raw > 0) (raw / 10).coerceIn(1, 10) else null
+        val updated = entry.optLong("updatedAt", 0L).takeIf { it > 0L }?.times(1_000L)
+        return com.kennyb1201.kbstream.data.library.RemoteRating(score, updated)
+    }
 
     /** A title status change, by KBStream's own spelling. */
     suspend fun pushStatus(
@@ -193,7 +229,8 @@ internal object AniListLibrary {
         mediaId: Int,
         status: String?,
         progress: Int?,
-        scoreRaw: Int?
+        scoreRaw: Int?,
+        allowCreate: Boolean = true
     ): AniListWriteOutcome {
         if (mediaId <= 0) return AniListWriteOutcome.Success
         AniListClient.parkedUntil()?.takeIf { it > 0L }?.let {
@@ -208,7 +245,10 @@ internal object AniListLibrary {
         if (entryIds[key] == null) {
             when (val lookup = lookupEntryId(context, mediaId, token)) {
                 is Lookup.Found -> entryIds[key] = lookup.id
-                is Lookup.Absent -> creating = true
+                is Lookup.Absent -> {
+                    if (!allowCreate) return AniListWriteOutcome.NotTracked
+                    creating = true
+                }
                 is Lookup.Unauthorized -> return AniListWriteOutcome.NeedsReconnect
                 is Lookup.Parked -> return AniListWriteOutcome.RateLimited(lookup.untilMs)
                 is Lookup.Failed -> return AniListWriteOutcome.Failed(lookup.reason)

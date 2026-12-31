@@ -1849,6 +1849,8 @@ fun DetailScreen(
     val kidsBlocked by viewModel.kidsBlocked.collectAsStateWithLifecycle()
     val profileDetailKey = "$activeProfileKey|$type:$id"
     var selectedReview by remember(profileDetailKey) { mutableStateOf<TmdbReview?>(null) }
+    // D4: spoiler-free profiles gate every preview per card until explicit reveal.
+    var revealedReviewIds by remember(profileDetailKey) { mutableStateOf(setOf<String>()) }
 
     // The review tile that raised the fullscreen ReviewOverlay. Same rule as the
     // long-press menus (see [dismissPosterMenu]): the overlay is a focus group
@@ -2258,6 +2260,8 @@ fun DetailScreen(
     // while the card in that column happened to be composed already.
     val reviewsRowState = rememberIdleLazyListState()
     LaunchedEffect(detailKey) { reviewsRowState.scrollToItem(0) }
+    // D6: page/sort changes preserve the reading anchor by review identity.
+    var reviewAnchorId by remember(profileDetailKey) { mutableStateOf<String?>(null) }
     val episodeOrderRowState = rememberIdleLazyListState()
 
     /**
@@ -2596,6 +2600,11 @@ fun DetailScreen(
     val mdbListRatings by viewModel.mdbListRatings.collectAsStateWithLifecycle()
     val awards by viewModel.awards.collectAsStateWithLifecycle()
     val allReviews by viewModel.allReviews.collectAsStateWithLifecycle()
+    val reviewSort by viewModel.reviewSort.collectAsStateWithLifecycle()
+    val reviewVisibleLimit by viewModel.reviewVisibleLimit.collectAsStateWithLifecycle()
+    val reviewTotalCount by viewModel.reviewTotalCount.collectAsStateWithLifecycle()
+    val tmdbReviewLeg by viewModel.tmdbReviewLeg.collectAsStateWithLifecycle()
+    val traktReviewLeg by viewModel.traktReviewLeg.collectAsStateWithLifecycle()
     val tmdbDetail by viewModel.tmdbDetail.collectAsStateWithLifecycle()
     val genreChips by viewModel.genreTags.collectAsStateWithLifecycle()
     // TVDB artwork (F4/F16) is read before the clearlogo ladder below.
@@ -6157,10 +6166,25 @@ fun DetailScreen(
             val rawReviews = remember(allReviews, tmdbDetail?.reviews) {
                 allReviews
                     .ifEmpty { tmdbDetail?.reviews?.results.orEmpty() }
+                    .filter { review -> review.content.isNotBlank() }
                     .distinctBy { it.id }
-                    .take(60)
             }
-            val reviews = if (kidsCeiling != null || kidsBlocked) emptyList() else rawReviews
+            val reviews = if (kidsCeiling != null || kidsBlocked) {
+                emptyList()
+            } else {
+                rawReviews.take(reviewVisibleLimit)
+            }
+            val reviewCountTotal = maxOf(reviewTotalCount, rawReviews.size)
+            val anyReviewLoading = tmdbReviewLeg.loading || traktReviewLeg.loading
+            val anyReviewFailed = tmdbReviewLeg.failed || traktReviewLeg.failed
+            val reviewLegsPending =
+                (!tmdbReviewLeg.loaded && !tmdbReviewLeg.failed) ||
+                    (!traktReviewLeg.loaded && !traktReviewLeg.failed)
+            LaunchedEffect(reviews.map { it.id }, reviewSort, reviewVisibleLimit) {
+                val anchor = reviewAnchorId ?: return@LaunchedEffect
+                val index = reviews.indexOfFirst { it.id == anchor }
+                if (index >= 0) reviewsRowState.scrollToItem(index)
+            }
             // Whether this profile can post a review (spec 2026-11-29, E2/F5).
             // Read once per page composition: the tile is honest either way, and
             // returning from the connect page rebuilds the page, which is what
@@ -6633,7 +6657,8 @@ fun DetailScreen(
                     posterUrl = viewModel.currentPosterUrl(),
                     year = tasteYear,
                     ids = tasteIds,
-                    signal = signal
+                    signal = signal,
+                    isAnime = viewModel.knownAnimeTitle()
                 )
                 feedback.show(
                     text = when {
@@ -6657,7 +6682,8 @@ fun DetailScreen(
                     posterUrl = viewModel.currentPosterUrl(),
                     year = tasteYear,
                     ids = tasteIds,
-                    rating = number
+                    rating = number,
+                    isAnime = viewModel.knownAnimeTitle()
                 )
                 ratingDialog = false
                 feedback.show(
@@ -10973,22 +10999,52 @@ fun DetailScreen(
                             // in the tab's own words, once - this tab's trailing
                             // placeholder is now null, so the section is the only
                             // place it is said.
+                            item(key = "reviews-header", contentType = "status") {
+                                Column(
+                                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "Showing ${reviews.size} of ${reviewCountTotal}",
+                                        color = KBTextLo,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        ReviewRailControl("Newest", reviewSort == ReviewSort.NEWEST) { viewModel.setReviewSort(ReviewSort.NEWEST) }
+                                        ReviewRailControl("Oldest", reviewSort == ReviewSort.OLDEST) { viewModel.setReviewSort(ReviewSort.OLDEST) }
+                                        ReviewRailControl("Helpful", reviewSort == ReviewSort.HELPFUL) { viewModel.setReviewSort(ReviewSort.HELPFUL) }
+                                        if (anyReviewFailed) {
+                                            ReviewRailControl("Retry") { viewModel.retryReviews() }
+                                        }
+                                        if (reviews.isNotEmpty() && reviews.size < maxOf(reviewCountTotal, rawReviews.size)) {
+                                            ReviewRailControl("Load more") { viewModel.loadMoreReviews() }
+                                        }
+                                    }
+                                }
+                            }
                             if (reviews.isEmpty()) {
                                 item(key = "reviews-empty", contentType = "status") {
-                                    Text(
-                                        text = DetailTabChain
-                                            .placeholder(
-                                                DetailTab.REVIEWS,
-                                                rowsStillArriving()
-                                            )
-                                            .orEmpty(),
-                                        color = KBTextLo,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        modifier = Modifier.padding(
-                                            start = 24.dp,
-                                            top = 10.dp
+                                    if (anyReviewFailed) {
+                                        ReviewRailControl(
+                                            "Couldn't load reviews. Retry",
+                                            onClick = { viewModel.retryReviews() },
+                                            modifier = Modifier.padding(start = 24.dp, top = 6.dp)
                                         )
-                                    )
+                                    } else {
+                                        Text(
+                                            text = if (anyReviewLoading || reviewLegsPending || rowsStillArriving()) {
+                                                DetailTabChain.placeholder(DetailTab.REVIEWS, true).orEmpty()
+                                            } else {
+                                                DetailTabChain.placeholder(DetailTab.REVIEWS, false).orEmpty()
+                                            },
+                                            color = KBTextLo,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            modifier = Modifier.padding(
+                                                start = 24.dp,
+                                                top = 10.dp
+                                            )
+                                        )
+                                    }
                                 }
                             }
                             item(key = REVIEWS_ROW_KEY, contentType = "section-row") {
@@ -11056,14 +11112,23 @@ fun DetailScreen(
                                             reviewFocusRequester
                                         )
 
+                                        val previewGated = spoilerFreeEnabled &&
+                                            review.id !in revealedReviewIds
                                         ReviewCard(
                                             review = review,
+                                            previewGated = previewGated,
+                                            onReveal = {
+                                                revealedReviewIds = revealedReviewIds + review.id
+                                            },
                                             onClick = {
                                                 lastReviewTileFocusRequester =
                                                     reviewFocusRequester
                                                 selectedReview = it
                                             },
                                             modifier = Modifier
+                                                .onFocusChanged { focusState ->
+                                                    if (focusState.isFocused) reviewAnchorId = review.id
+                                                }
                                                 .focusRequester(
                                                     reviewFocusRequester
                                                 )
@@ -13289,11 +13354,13 @@ private fun Modifier.scrollToTopOnFocus(
 private fun ReviewCard(
     review: TmdbReview,
     onClick: (TmdbReview) -> Unit,
+    previewGated: Boolean = false,
+    onReveal: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     KBCard(
         onClick = {
-            onClick(review)
+            if (previewGated) onReveal() else onClick(review)
         },
         modifier = modifier
             .width(240.dp)
@@ -13336,12 +13403,15 @@ private fun ReviewCard(
                 )
             }
 
-            // Spoiler-flagged reviews never leak text on the card: the
-            // preview shows a fixed gate notice (no excerpt), and the full
-            // text is only revealed inside the overlay after opt-in.
-            if (review.spoiler) {
+            // D4/D3: spoiler-flagged reviews and spoiler-free profiles never
+            // leak preview text; each card is an explicit reveal stop.
+            if (previewGated || review.spoiler) {
                 Text(
-                    text = stringResource(R.string.detail_spoiler_click_to_reveal),
+                    text = if (previewGated) {
+                        "Spoiler-free: tap to reveal review"
+                    } else {
+                        stringResource(R.string.detail_spoiler_click_to_reveal)
+                    },
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodyMedium,
                     fontStyle = FontStyle.Italic,
@@ -13357,8 +13427,45 @@ private fun ReviewCard(
                         top = 6.dp
                     )
                 )
+                Text(
+                    text = ReviewRailRules.sourcesOf(review).joinToString(" · ")
+                        + if (review.likes > 0) "  ♥ ${review.likes}" else "",
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
             }
         }
+    }
+}
+
+/** D1: focusable rail control (sort / retry / load-more) for the TV rail. */
+@Composable
+private fun ReviewRailControl(
+    text: String,
+    selected: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier = modifier
+            .clip(KBShapePill)
+            .background(if (selected) KBSurfaceRaised else KBSurface)
+            .border(
+                1.dp,
+                if (selected || focused) KBAccent else KBHairline,
+                KBShapePill
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp)
+    ) {
+        Text(
+            text = text,
+            color = if (selected) KBAccentText else KBTextHi,
+            style = MaterialTheme.typography.labelMedium
+        )
     }
 }
 
@@ -13369,12 +13476,20 @@ private fun ReviewOverlay(
 ) {
     val scrollFocusRequester =
         remember { FocusRequester() }
+    val revealFocusRequester = remember(review.id) { FocusRequester() }
+    var revealFocused by remember(review.id) { mutableStateOf(false) }
 
-    val scrollState = ScrollState(0)
+    // D3: scroll position is remembered per review, so revealing keeps it.
+    val scrollState = remember(review.id) { ScrollState(0) }
     val scope = rememberCoroutineScope()
+    var spoilerRevealed by remember(review.id) { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        scrollFocusRequester.requestFocus()
+    LaunchedEffect(review.id, spoilerRevealed) {
+        if (review.spoiler && !spoilerRevealed) {
+            revealFocusRequester.requestFocus()
+        } else {
+            scrollFocusRequester.requestFocus()
+        }
     }
 
     Box(
@@ -13451,7 +13566,10 @@ private fun ReviewOverlay(
                         Text(
                             text = review.author,
                             style =
-                                MaterialTheme.typography.headlineMedium
+                                MaterialTheme.typography.headlineMedium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 540.dp)
                         )
 
                         review.authorDetails?.rating?.let {
@@ -13485,61 +13603,78 @@ private fun ReviewOverlay(
                     }
                 }
 
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(top = 20.dp)
-                        .focusRequester(
-                            scrollFocusRequester
-                        )
-                        .focusable()
-                ) {
-                    // Spoiler gate inside the overlay: the review body stays
-                    // blurred out until the user clicks (D-pad OK/enter).
-                    // Revealing is per-session local state, never persisted.
-                    var spoilerRevealed by remember(review.id) {
-                        mutableStateOf(false)
-                    }
-                    Column(
+                // D3: the reveal control is a named focus stop BEFORE the
+                // scroll body, so TV remote and TalkBack can reach it; the
+                // scroll Box no longer eats the first focus.
+                if (review.spoiler && !spoilerRevealed) {
+                    Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(
-                                scrollState
+                            .padding(top = 20.dp)
+                            .fillMaxWidth()
+                            .clip(KBShapeCard)
+                            .background(KBSurface)
+                            .border(
+                                if (revealFocused) 2.dp else 1.dp,
+                                if (revealFocused) KBAccent else KBAccent.copy(alpha = 0.45f),
+                                KBShapeCard
                             )
+                            .onFocusChanged { revealFocused = it.isFocused }
+                            .focusRequester(revealFocusRequester)
+                            .clickable { spoilerRevealed = true }
+                            .padding(horizontal = 18.dp, vertical = 22.dp)
                     ) {
-                        if (review.spoiler && !spoilerRevealed) {
-                            Box(
+                        Text(
+                            text = stringResource(R.string.detail_this_review_contains_spoilers_click_to_reveal),
+                            color = KBTextHi,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(top = 20.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .focusRequester(scrollFocusRequester)
+                                .focusable()
+                        ) {
+                            Column(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(KBShapeCard)
-                                    .background(KBSurface)
-                                    .border(
-                                        1.dp,
-                                        KBAccent.copy(alpha = 0.45f),
-                                        KBShapeCard
-                                    )
-                                    .clickable { spoilerRevealed = true }
-                                    .padding(horizontal = 18.dp, vertical = 22.dp)
+                                    .fillMaxSize()
+                                    .verticalScroll(scrollState)
                             ) {
                                 Text(
-                                    text = stringResource(R.string.detail_this_review_contains_spoilers_click_to_reveal),
-                                    color = KBTextHi,
+                                    text = review.content,
+                                    color = KBTextLo,
                                     style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.SemiBold
+                                    modifier = Modifier.padding(bottom = 32.dp)
                                 )
                             }
-                        } else {
-                        Text(
-                            text = review.content,
-                            color = KBTextLo,
-                            style =
-                                MaterialTheme.typography.bodyLarge,
-                            modifier =
-                                Modifier.padding(
-                                    bottom = 32.dp
+                        }
+                        // D3: scrollbar paint on the overlay's scroll body.
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .fillMaxHeight()
+                                .width(4.dp)
+                                .background(KBHairline)
+                        ) {
+                            val maxScroll = scrollState.maxValue
+                            if (maxScroll > 0) {
+                                val fraction = (scrollState.value.toFloat() / maxScroll)
+                                    .coerceIn(0f, 1f)
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .fillMaxHeight(fraction.coerceAtLeast(0.08f))
+                                        .background(KBAccent)
                                 )
-                        )
+                            }
                         }
                     }
                 }

@@ -170,10 +170,12 @@ internal object DetailRatingEnrichment {
         // retargets vm.imdbId, and this answer must not land under it.
         val requestParentId = vm.imdbId
         val isMovie = normalizedType.lowercase() == "movie"
+        vm.traktReviewLoading()
 
         vm.viewModelScope.launch {
             if (!vm.traktRepository.isConfigured() || !vm.traktRepository.hasToken()) {
                 vm.noteTraktReviewsEmpty("no-token")
+                if (vm.imdbId == requestParentId) vm.traktReviewLoaded()
                 return@launch
             }
             val imdbId = rawId.takeIf { it.startsWith("tt") }
@@ -202,6 +204,9 @@ internal object DetailRatingEnrichment {
                 return@launch
             }
             if (vm.kidsCeiling.value != null || vm.kidsBlocked.value) return@launch
+            if (commentsResult.isFailure) {
+                vm.traktReviewFailed()
+            }
             if (comments.isEmpty()) {
                 val reason = commentsResult.exceptionOrNull()?.let { error ->
                     // Redacted and capped: this line goes into a paste, and an
@@ -211,9 +216,13 @@ internal object DetailRatingEnrichment {
                         .take(60)
                 } ?: "none"
                 vm.noteTraktReviewsEmpty(reason)
+                if (commentsResult.isSuccess) vm.traktReviewLoaded()
                 return@launch
             }
-            vm.addAllReviews(comments.map { comment -> comment.toTmdbReview() })
+            val ownSlug = runCatching { vm.traktRepository.accountSlug() }.getOrNull()
+            vm.addAllReviews(comments.map { comment ->
+                comment.toTmdbReview(ownSlug = ownSlug)
+            })
         }
     }
 
@@ -226,17 +235,31 @@ internal object DetailRatingEnrichment {
      * their account than "Trakt user" until the re-read returns the server's
      * copy. The read leg passes nothing, so its rows are untouched.
      */
-    private fun TraktComment.toTmdbReview(fallbackAuthor: String? = null): TmdbReview =
-        TmdbReview(
+    private fun TraktComment.toTmdbReview(
+        fallbackAuthor: String? = null,
+        ownSlug: String? = null
+    ): TmdbReview {
+        val authorName = user?.name?.takeIf { it.isNotBlank() }
+            ?: user?.username?.takeIf { it.isNotBlank() }
+            ?: fallbackAuthor?.takeIf { it.isNotBlank() }
+            ?: "Trakt user"
+        val username = user?.username?.takeIf { it.isNotBlank() }
+        val own = ownSlug?.let { slug ->
+            slug.equals(username, ignoreCase = true) ||
+                slug.equals(authorName, ignoreCase = true)
+        } == true
+        return TmdbReview(
             id = "trakt:$id",
-            author = user?.name?.takeIf { it.isNotBlank() }
-                ?: user?.username?.takeIf { it.isNotBlank() }
-                ?: fallbackAuthor?.takeIf { it.isNotBlank() }
-                ?: "Trakt user",
+            author = authorName,
             content = comment.orEmpty(),
             createdAt = createdAt,
-            spoiler = spoiler
+            spoiler = spoiler,
+            likes = likes,
+            replies = replies,
+            sources = listOf("Trakt"),
+            own = own
         )
+    }
 
     /**
      * The viewer's review, posted to Trakt (spec 2026-11-29, E2).
@@ -324,38 +347,42 @@ internal object DetailRatingEnrichment {
     fun extraReviews(vm: DetailViewModel, normalizedType: String) {
         // B1: a kids profile never spends network on review pages it hides.
         if (vm.kidsCeiling.value != null || vm.kidsBlocked.value) return
-        val detail = vm.tmdbDetail.value ?: return
-        val tmdbId = detail.id.takeIf { it > 0 } ?: return
+        val detail = vm.tmdbDetail.value
+        val tmdbId = detail?.id?.takeIf { it > 0 }
+        if (detail == null || tmdbId == null) {
+            vm.tmdbReviewLoaded(empty = true)
+            return
+        }
         val bundled = detail.reviews?.results.orEmpty()
         // F2 (spec 2026-11-22): the same retarget guard [traktComments] already
         // carries. Without it a slow page fetch for the title the viewer just
         // left published its pages under whatever title is on screen now.
         val requestParentId = vm.imdbId
+        vm.tmdbReviewLoading()
 
         vm.viewModelScope.launch {
             val extras = mutableListOf<TmdbReview>()
-            var lastPage = 1
+            var lastPage = detail.reviews?.totalPages ?: 1
+            var totalResults = detail.reviews?.totalResults
 
             // Probe page 2 for the total; short-circuit when the title only
             // has one page (the common case).
             val second = vm.tmdbRepository.getReviews(tmdbId, normalizedType, 2)
             if (second == null || second.results.isEmpty()) {
-                if (second?.results != null) lastPage = second.totalPages ?: 1
+                if (second?.results != null) {
+                    lastPage = second.totalPages ?: 1
+                    totalResults = second.totalResults ?: totalResults
+                }
             } else {
                 lastPage = second.totalPages ?: 2
+                totalResults = second.totalResults ?: totalResults
                 extras += second.results
             }
 
             if (lastPage > 2) {
-                // The rail can show 60 reviews (20 per page), so page 3 is the
-                // last one that can ever reach the screen. Fetching pages
-                // 3..31 spent up to 29 extra TMDB requests on a title browsed
-                // for a few seconds, for reviews the `take(60)` discards.
+                // D1: first paint loads up to 60 TMDB reviews (pages 1-3);
+                // load-more fetches past this with per-source cursors.
                 val maxPage = minOf(lastPage, REVIEW_RAIL_MAX_PAGE)
-                // Fetched in bounded parallel rather than one page at a time:
-                // the pages are independent reads, and serializing them made a
-                // cold open of a heavily-reviewed title wait on one round trip
-                // per page before the row could settle.
                 val pages = coroutineScope {
                     (3..maxPage).map { page ->
                         async {
@@ -378,7 +405,42 @@ internal object DetailRatingEnrichment {
             // allows - but only onto the title this read was started for.
             if (vm.imdbId != requestParentId) return@launch
             if (vm.kidsCeiling.value != null || vm.kidsBlocked.value) return@launch
-            vm.setAllReviews((bundled + extras).distinctBy { it.id })
+            if (second == null && bundled.isEmpty()) {
+                vm.tmdbReviewFailed()
+                vm.setAllReviews(emptyList(), totalResults)
+                return@launch
+            }
+            vm.setTmdbReviewPageInfo(
+                page = minOf(lastPage, REVIEW_RAIL_MAX_PAGE),
+                totalPages = lastPage,
+                totalResults = totalResults
+            )
+            vm.setAllReviews((bundled + extras).distinctBy { it.id }, totalResults)
+        }
+    }
+
+    /** D1: one more TMDB page past the first 60, cursor-addressable. */
+    fun moreReviews(vm: DetailViewModel, normalizedType: String, page: Int) {
+        if (vm.kidsCeiling.value != null || vm.kidsBlocked.value) return
+        val detail = vm.tmdbDetail.value ?: return
+        val tmdbId = detail.id.takeIf { it > 0 } ?: return
+        val requestParentId = vm.imdbId
+        vm.viewModelScope.launch {
+            val result = reviewPagesSemaphore.withPermit {
+                vm.tmdbRepository.getReviews(tmdbId, normalizedType, page)
+            }
+            if (vm.imdbId != requestParentId) return@launch
+            if (vm.kidsCeiling.value != null || vm.kidsBlocked.value) return@launch
+            if (result == null) {
+                vm.tmdbReviewFailed()
+                return@launch
+            }
+            vm.setTmdbReviewPageInfo(
+                page = page,
+                totalPages = result.totalPages ?: page,
+                totalResults = result.totalResults
+            )
+            vm.appendTmdbReviews(result.results)
         }
     }
 

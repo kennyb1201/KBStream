@@ -36,6 +36,9 @@ internal sealed interface AniListWriteOutcome {
     /** The cached list entry no longer exists; re-resolve before the next delete. */
     data object EntryGone : AniListWriteOutcome
 
+    /** C2: no tracked entry exists and rating may not create one. */
+    data object NotTracked : AniListWriteOutcome
+
     data class RateLimited(val parkedUntilMs: Long) : AniListWriteOutcome
 
     /** A transport error, a 5xx or a GraphQL `errors` envelope. */

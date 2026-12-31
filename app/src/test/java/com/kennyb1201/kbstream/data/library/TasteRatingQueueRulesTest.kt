@@ -88,7 +88,7 @@ class TasteRatingQueueRulesTest {
     }
 
     @Test
-    fun `the cap is spent at five and the fifth failure drops the entry`() {
+    fun `transient failures park with backoff forever - closure needs a permanent outcome`() {
         assertFalse(TasteRatingQueueRules.isSpent(entry(attempts = 4)))
         assertTrue(TasteRatingQueueRules.isSpent(entry(attempts = 5)))
 
@@ -98,10 +98,10 @@ class TasteRatingQueueRulesTest {
         assertEquals(50_000L, updated.lastAttemptAt)
         assertEquals("did not answer", updated.lastError)
 
-        assertNull(
-            "a spent entry is dropped, never tried a sixth time",
-            TasteRatingQueueRules.afterFailure(entry(attempts = 5), 50_000L, "did not answer")
-        )
+        val sixth = TasteRatingQueueRules.afterFailure(entry(attempts = 5), 50_000L, "did not answer")
+        assertNotNull("C6: a transient failure never silently drops the entry", sixth)
+        assertEquals(6, sixth!!.attempts)
+        assertEquals("the last backoff step stands past the cap", 43_200_000L, TasteRatingQueueRules.backoffFor(6))
     }
 
     // ── coalescing ───────────────────────────────────────────────────

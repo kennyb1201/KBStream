@@ -167,13 +167,13 @@ class TasteRatingQueueStoreTest {
         assertEquals(5, spent.attempts)
         assertEquals("did not answer", spent.lastError)
 
-        // The cap: dropped rather than tried a sixth time, with the reason left
-        // behind so COPY DIAGNOSTICS can still name it.
-        assertFalse(TasteRatingQueue.markAttempt(context, spent, 99_000L, "did not answer"))
-        assertTrue(TasteRatingQueue.entries(context).isEmpty())
-        val failure = TasteRatingQueue.failures(context)[TasteRatingTracker.TRAKT.name]
-        assertNotNull(failure)
-        assertEquals(99_000L, failure!!.at)
+        // C6: a transient failure parks with backoff; only a proven-permanent
+        // outcome closes the entry, so the sixth attempt marks and keeps it.
+        assertTrue(TasteRatingQueue.markAttempt(context, spent, 99_000L, "did not answer"))
+        val parked = TasteRatingQueue.entries(context).single()
+        assertEquals(6, parked.attempts)
+        assertEquals(99_000L, parked.lastAttemptAt)
+        assertEquals("did not answer", parked.lastError)
     }
 
     @Test

@@ -497,6 +497,11 @@ class BingeCatRepository private constructor(private val context: Context?) {
      * the walked timeline may survive it (spec F2's Mom trap, one layer further
      * down than the memory copy the guards already covered).
      */
+    /** C3: the favorites membership cache is stale after a rating-driven write. */
+    internal fun invalidateFavoritesRead() {
+        forgetCache()
+    }
+
     private fun forgetCache() {
         cached = null
         cachedWatchedHistory = null

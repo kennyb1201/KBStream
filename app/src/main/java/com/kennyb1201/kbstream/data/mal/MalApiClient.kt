@@ -311,6 +311,49 @@ internal object MalApiClient {
         }
     }
 
+    /**
+     * C5/C2: this profile's entry for one anime, read back from MAL.
+     *
+     * `GET /anime/{id}/my_list_status` answers 404 when the title is not on the
+     * list - the proof that a rating write must stop instead of creating one.
+     */
+    suspend fun listStatus(context: Context, malId: Int): MalStatusRead {
+        if (!MalConfig.isConfigured) return MalStatusRead.Failed(0, "not configured")
+        val id = malId.takeIf { it > 0 } ?: return MalStatusRead.Absent
+        val token = MalAuth.accessToken(context) ?: return MalStatusRead.Unauthorized
+        return withContext(Dispatchers.IO) {
+            val request =
+                Request.Builder()
+                    .url("$API_BASE/anime/$id/my_list_status")
+                    .header("User-Agent", MalConfig.USER_AGENT)
+                    .header("Authorization", "Bearer $token")
+                    .get()
+                    .build()
+            runCatching {
+                httpClient.newCall(request).execute().use { response ->
+                    when {
+                        response.isSuccessful -> {
+                            val json = runCatching {
+                                JSONObject(response.body?.string().orEmpty())
+                            }.getOrNull() ?: return@use MalStatusRead.Failed(0, "unreadable")
+                            MalStatusRead.Found(
+                                score = json.optInt("score", 0).takeIf { it > 0 },
+                                updatedAt = json.optString("updated_at").takeIf { it.isNotBlank() }
+                            )
+                        }
+                        response.code == 404 -> MalStatusRead.Absent
+                        malNeedsRefresh(response.code) -> MalStatusRead.Unauthorized
+                        response.code == 429 -> {
+                            malRateGuard.noteRetryAfter(response.header("Retry-After"))
+                            MalStatusRead.Failed(429, "rate limited")
+                        }
+                        else -> MalStatusRead.Failed(response.code, "read refused")
+                    }
+                }
+            }.getOrElse { error -> MalStatusRead.Failed(0, error.javaClass.simpleName) }
+        }
+    }
+
     private suspend fun sendStatusWrite(
         context: Context,
         malId: Int,
@@ -477,6 +520,14 @@ internal sealed interface MalListRead {
 
     /** The read itself failed (transport, 429, unreadable). Previous cards stand. */
     data object Failed : MalListRead
+}
+
+/** C5: one tracked-entry read-back from MAL. */
+internal sealed interface MalStatusRead {
+    data class Found(val score: Int?, val updatedAt: String?) : MalStatusRead
+    data object Absent : MalStatusRead
+    data object Unauthorized : MalStatusRead
+    data class Failed(val statusCode: Int, val reason: String) : MalStatusRead
 }
 
 /** What one write produced. */

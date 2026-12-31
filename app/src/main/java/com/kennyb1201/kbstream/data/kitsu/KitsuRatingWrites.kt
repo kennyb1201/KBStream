@@ -37,6 +37,9 @@ internal enum class KitsuRatingOutcome {
     /** The title exists on Kitsu but the write could not be matched to it. */
     NOT_FOUND,
 
+    /** C2: the account has no tracked entry; rating never creates one. */
+    NOT_TRACKED,
+
     /** The grant is dead: drop the entry and close the leg until reconnect. */
     AUTH,
 
@@ -57,29 +60,51 @@ internal suspend fun submitKitsuRating(
     context: Context,
     title: String?,
     rating: Int?,
-    removal: Boolean
+    removal: Boolean,
+    mediaType: String = "",
+    year: Int? = null,
+    createdByRating: Boolean = false
 ): KitsuRatingOutcome {
     if (!KitsuWrites.connected(context)) return KitsuRatingOutcome.NO_IDS
 
-    val kitsuId = runCatching { AnimeIdHub.resolve(title).kitsuId }
-        .getOrNull()
-        ?.takeIf { it.isNotBlank() }
-        ?: return KitsuRatingOutcome.NO_IDS
+    val identity = runCatching {
+        AnimeIdHub.resolve(
+            showTitle = title,
+            mediaType = mediaType.takeIf { it.isNotBlank() },
+            year = year
+        )
+    }.getOrNull()
+    val kitsuId = identity?.kitsuId?.takeIf { it.isNotBlank() }
+    if (kitsuId == null) {
+        return if (identity?.resolutionFailed == true) {
+            KitsuRatingOutcome.NO_ANSWER
+        } else {
+            KitsuRatingOutcome.NOT_TRACKED
+        }
+    }
 
     if (removal) {
-        return when (val outcome = KitsuLibrary.clearRating(context, kitsuId)) {
+        return when (
+            val outcome = KitsuLibrary.clearRating(
+                context,
+                kitsuId,
+                removeIfCreatedByRating = createdByRating
+            )
+        ) {
             is KitsuWriteOutcome.Success -> KitsuRatingOutcome.LANDED
             is KitsuWriteOutcome.NeedsReconnect -> KitsuRatingOutcome.AUTH
+            is KitsuWriteOutcome.NotTracked -> KitsuRatingOutcome.NOT_TRACKED
             is KitsuWriteOutcome.EntryGone -> KitsuRatingOutcome.LANDED
             is KitsuWriteOutcome.RateLimited -> KitsuRatingOutcome.PAUSED
             is KitsuWriteOutcome.Failed -> KitsuRatingOutcome.NO_ANSWER
         }
     }
 
-    val score = rating ?: return KitsuRatingOutcome.NO_IDS
+    val score = rating ?: return KitsuRatingOutcome.NOT_TRACKED
     return when (val outcome = KitsuLibrary.pushRating(context, kitsuId, score)) {
         is KitsuWriteOutcome.Success -> KitsuRatingOutcome.LANDED
         is KitsuWriteOutcome.NeedsReconnect -> KitsuRatingOutcome.AUTH
+        is KitsuWriteOutcome.NotTracked -> KitsuRatingOutcome.NOT_TRACKED
         is KitsuWriteOutcome.EntryGone -> KitsuRatingOutcome.NOT_FOUND
         is KitsuWriteOutcome.RateLimited -> KitsuRatingOutcome.PAUSED
         is KitsuWriteOutcome.Failed -> KitsuRatingOutcome.NO_ANSWER
@@ -122,6 +147,7 @@ internal suspend fun submitKitsuProgress(
                 KitsuRatingOutcome.LANDED
             }
             is KitsuWriteOutcome.NeedsReconnect -> KitsuRatingOutcome.AUTH
+            is KitsuWriteOutcome.NotTracked -> KitsuRatingOutcome.LANDED
             is KitsuWriteOutcome.EntryGone -> KitsuRatingOutcome.LANDED
             is KitsuWriteOutcome.RateLimited -> KitsuRatingOutcome.PAUSED
             is KitsuWriteOutcome.Failed -> KitsuRatingOutcome.NO_ANSWER
@@ -145,6 +171,7 @@ internal suspend fun submitKitsuProgress(
             KitsuRatingOutcome.LANDED
         }
         is KitsuWriteOutcome.NeedsReconnect -> KitsuRatingOutcome.AUTH
+        is KitsuWriteOutcome.NotTracked,
         is KitsuWriteOutcome.EntryGone -> KitsuRatingOutcome.NOT_FOUND
         is KitsuWriteOutcome.RateLimited -> KitsuRatingOutcome.PAUSED
         is KitsuWriteOutcome.Failed -> KitsuRatingOutcome.NO_ANSWER

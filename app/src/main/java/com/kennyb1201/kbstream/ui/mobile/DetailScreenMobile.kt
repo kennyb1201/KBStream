@@ -41,6 +41,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -200,6 +201,8 @@ import com.kennyb1201.kbstream.ui.detail.ratingsSource
 import com.kennyb1201.kbstream.ui.detail.EpisodeOrderSection
 import com.kennyb1201.kbstream.ui.detail.TvdbAttributionLine
 import com.kennyb1201.kbstream.ui.detail.ReviewDraftMemory
+import com.kennyb1201.kbstream.ui.detail.ReviewRailRules
+import com.kennyb1201.kbstream.ui.detail.ReviewSort
 import com.kennyb1201.kbstream.ui.detail.TraktReviewCompose
 import com.kennyb1201.kbstream.ui.detail.TraktReviewTile
 import com.kennyb1201.kbstream.ui.detail.SeasonPosterArt
@@ -504,6 +507,11 @@ fun DetailScreenMobile(
         // facts block rather than something the block waits for.
         val awards by viewModel.awards.collectAsStateWithLifecycle()
         val allReviews by viewModel.allReviews.collectAsStateWithLifecycle()
+        val reviewSort by viewModel.reviewSort.collectAsStateWithLifecycle()
+        val reviewVisibleLimit by viewModel.reviewVisibleLimit.collectAsStateWithLifecycle()
+        val reviewTotalCount by viewModel.reviewTotalCount.collectAsStateWithLifecycle()
+        val tmdbReviewLeg by viewModel.tmdbReviewLeg.collectAsStateWithLifecycle()
+        val traktReviewLeg by viewModel.traktReviewLeg.collectAsStateWithLifecycle()
         // The rail, on its own flow (perf spec 2026-11-22, item 7a) - see the TV
         // screen; the fallback keeps a cached detail's own list drawable.
         val recommendationsFlow by viewModel.recommendations.collectAsStateWithLifecycle()
@@ -637,7 +645,8 @@ fun DetailScreenMobile(
                 posterUrl = posterUrl,
                 year = tasteYear,
                 ids = tasteIds,
-                signal = signal
+                signal = signal,
+                isAnime = viewModel.knownAnimeTitle()
             )
             showPillToast(
                 context,
@@ -658,7 +667,8 @@ fun DetailScreenMobile(
                 posterUrl = posterUrl,
                 year = tasteYear,
                 ids = tasteIds,
-                rating = number
+                rating = number,
+                isAnime = viewModel.knownAnimeTitle()
             )
             ratingDialog = false
             showPillToast(
@@ -1872,6 +1882,10 @@ fun DetailScreenMobile(
         var viewerPages by remember { mutableStateOf<List<Pair<String, Boolean>>>(emptyList()) }
         var viewerPage by remember { mutableStateOf(0) }
         var selectedReview by remember(detailKey) { mutableStateOf<TmdbReview?>(null) }
+        // D4: spoiler-free profiles gate every review preview per card.
+        var revealedReviewIds by remember(detailKey) { mutableStateOf(setOf<String>()) }
+        val reviewRowState = rememberIdleLazyListState()
+        var reviewAnchorId by remember(detailKey) { mutableStateOf<String?>(null) }
         // The review composer, exactly as the TV page keeps it: the dialog owns
         // its text, this body owns open/in-flight/outcome, so a failed post
         // leaves the text where the viewer left it (E2/F4).
@@ -1887,8 +1901,31 @@ fun DetailScreenMobile(
         // in the background, in the same order.
         val rawReviews = remember(allReviews, tmdbDetail?.reviews) {
             allReviews.ifEmpty { tmdbDetail?.reviews?.results.orEmpty() }
+                .filter { review -> review.content.isNotBlank() }
+                .distinctBy { it.id }
         }
-        val reviews = if (kidsCeiling != null || kidsBlocked) emptyList() else rawReviews
+        val reviews = if (kidsCeiling != null || kidsBlocked) {
+            emptyList()
+        } else {
+            rawReviews.take(reviewVisibleLimit)
+        }
+        val reviewCountTotal = maxOf(reviewTotalCount, rawReviews.size)
+        val anyReviewLoading = tmdbReviewLeg.loading || traktReviewLeg.loading
+        val anyReviewFailed = tmdbReviewLeg.failed || traktReviewLeg.failed
+        val reviewLegsPending =
+            (!tmdbReviewLeg.loaded && !tmdbReviewLeg.failed) ||
+                (!traktReviewLeg.loaded && !traktReviewLeg.failed)
+        val latestReviews by rememberUpdatedState(reviews)
+        LaunchedEffect(reviewRowState) {
+            snapshotFlow { reviewRowState.firstVisibleItemIndex }.collect { index ->
+                latestReviews.getOrNull(index)?.let { reviewAnchorId = it.id }
+            }
+        }
+        LaunchedEffect(reviews.map { it.id }, reviewSort, reviewVisibleLimit) {
+            val anchor = reviewAnchorId ?: return@LaunchedEffect
+            val index = reviews.indexOfFirst { it.id == anchor }
+            if (index >= 0) reviewRowState.scrollToItem(index)
+        }
         // Whether this profile can post a review (E2/F5). Read once per page
         // composition; returning from the connect page rebuilds the page, which
         // is what re-reads the token it just wrote.
@@ -3735,41 +3772,92 @@ fun DetailScreenMobile(
                                 }
                             }
                         )
-                        if (reviews.isEmpty()) {
-                            Text(
-                                // The real loading state, not a literal `false`
-                                // (spec 2026-11-30): this empty branch is taken on
-                                // every open until a review leg publishes, so
-                                // `false` asserted "No reviews for this title."
-                                // while the legs were still in flight. TV passes
-                                // this same expression (its rowsStillArriving), so
-                                // both surfaces now print the same sentence in the
-                                // same window, and a genuinely unreviewed title
-                                // still settles into the empty one.
-                                text = DetailTabChain
-                                    .placeholder(
-                                        DetailTab.REVIEWS,
-                                        isLoading || episodesLoading
-                                    )
-                                    .orEmpty(),
-                                color = KBTextLo,
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.padding(horizontal = 16.dp)
+                        Text(
+                            text = "Showing ${reviews.size} of ${reviewCountTotal}",
+                            color = KBTextLo,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+                        Row(
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            TouchChoiceChip(
+                                label = "Newest",
+                                selected = reviewSort == ReviewSort.NEWEST,
+                                onClick = { viewModel.setReviewSort(ReviewSort.NEWEST) }
                             )
+                            TouchChoiceChip(
+                                label = "Oldest",
+                                selected = reviewSort == ReviewSort.OLDEST,
+                                onClick = { viewModel.setReviewSort(ReviewSort.OLDEST) }
+                            )
+                            TouchChoiceChip(
+                                label = "Helpful",
+                                selected = reviewSort == ReviewSort.HELPFUL,
+                                onClick = { viewModel.setReviewSort(ReviewSort.HELPFUL) }
+                            )
+                            if (anyReviewFailed) {
+                                TouchChoiceChip(
+                                    label = "Retry",
+                                    selected = false,
+                                    onClick = { viewModel.retryReviews() }
+                                )
+                            }
+                            if (reviews.isNotEmpty() &&
+                                reviews.size < maxOf(reviewCountTotal, rawReviews.size)
+                            ) {
+                                TouchChoiceChip(
+                                    label = "Load more",
+                                    selected = false,
+                                    onClick = { viewModel.loadMoreReviews() }
+                                )
+                            }
+                        }
+                        if (reviews.isEmpty()) {
+                            if (anyReviewFailed) {
+                                TouchChoiceChip(
+                                    label = "Couldn't load reviews. Retry",
+                                    selected = false,
+                                    onClick = { viewModel.retryReviews() },
+                                    modifier = Modifier.padding(horizontal = 16.dp)
+                                )
+                            } else {
+                                Text(
+                                    text = if (anyReviewLoading || reviewLegsPending) {
+                                        DetailTabChain.placeholder(DetailTab.REVIEWS, true).orEmpty()
+                                    } else {
+                                        DetailTabChain.placeholder(
+                                            DetailTab.REVIEWS,
+                                            isLoading || episodesLoading
+                                        ).orEmpty()
+                                    },
+                                    color = KBTextLo,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.padding(horizontal = 16.dp)
+                                )
+                            }
                         } else {
                             key(detailKey) {
                             LazyRow(
-                                state = rememberIdleLazyListState(),
+                                state = reviewRowState,
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 items(
-                                    reviews.take(60),
+                                    reviews,
                                     key = { it.id },
                                     contentType = { "review" }
                                 ) { review ->
                                     ReviewTile(
                                         review = review,
+                                        previewGated = spoilerFreeEnabled &&
+                                            review.id !in revealedReviewIds,
+                                        onReveal = {
+                                            revealedReviewIds = revealedReviewIds + review.id
+                                        },
                                         onClick = { selectedReview = review }
                                     )
                                 }
@@ -3981,7 +4069,8 @@ fun DetailScreenMobile(
             selectedReview?.let { review ->
                 ReviewDialog(
                     review = review,
-                    onDismiss = { selectedReview = null }
+                    onDismiss = { selectedReview = null },
+                    spoilerFree = spoilerFreeEnabled && review.id !in revealedReviewIds
                 )
             }
 
@@ -5101,10 +5190,12 @@ private fun RecommendationTile(
 @Composable
 private fun ReviewTile(
     review: TmdbReview,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    previewGated: Boolean = false,
+    onReveal: () -> Unit = {}
 ) {
     Surface(
-        onClick = onClick,
+        onClick = { if (previewGated) onReveal() else onClick() },
         shape = KBShapeCard,
         color = KBSurface,
         contentColor = KBTextHi,
@@ -5145,9 +5236,13 @@ private fun ReviewTile(
                     maxLines = 1
                 )
             }
-            if (review.spoiler) {
+            if (previewGated || review.spoiler) {
                 Text(
-                    text = stringResource(R.string.detail_spoiler_tap_to_reveal),
+                    text = if (previewGated) {
+                        "Spoiler-free: tap to reveal review"
+                    } else {
+                        stringResource(R.string.detail_spoiler_tap_to_reveal)
+                    },
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodyMedium,
                     fontStyle = FontStyle.Italic
@@ -5159,6 +5254,12 @@ private fun ReviewTile(
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 5,
                     overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = ReviewRailRules.sourcesOf(review).joinToString(" · ")
+                        + if (review.likes > 0) "  ♥ ${review.likes}" else "",
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.labelSmall
                 )
             }
         }
@@ -5172,9 +5273,10 @@ private fun ReviewTile(
 @Composable
 private fun ReviewDialog(
     review: TmdbReview,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    spoilerFree: Boolean = false
 ) {
-    var revealed by remember(review.id) { mutableStateOf(!review.spoiler) }
+    var revealed by remember(review.id) { mutableStateOf(!review.spoiler && !spoilerFree) }
 
     // The app's dialog plate, not a hand-built Surface: this one had grown its
     // own inset, corner and close row, which made it the only dialog on a phone

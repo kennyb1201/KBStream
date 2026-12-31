@@ -32,7 +32,9 @@ internal data class AnimeIdentity(
     /** The resolved season entry's premiere year, when known. */
     val seasonYear: Int? = null,
     /** The season these ids name (1 by default). */
-    val season: Int = 1
+    val season: Int = 1,
+    /** C6: true when resolution failed (transient), not when it proved absent. */
+    val resolutionFailed: Boolean = false
 ) {
     val hasAnyId: Boolean
         get() = anilistId != null || malId != null || kitsuId != null

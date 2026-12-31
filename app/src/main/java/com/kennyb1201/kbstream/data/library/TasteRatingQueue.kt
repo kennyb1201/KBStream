@@ -2,9 +2,11 @@ package com.kennyb1201.kbstream.data.library
 
 import android.content.Context
 import android.util.Log
+import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
@@ -104,7 +106,13 @@ data class TasteRatingQueueEntry(
      * Stamped when queued (Batch A2). Completion settles only the exact version
      * it sent, so a coalesced newer press cannot be deleted by a stale answer.
      */
-    val version: Long = 0L
+    val version: Long = 0L,
+    /** C1: the title's release year, carried for identity resolution. */
+    val year: Int? = null,
+    /** C1: the detection verdict; only known anime reaches the anime legs. */
+    val isAnime: Boolean = false,
+    /** C2: true while the entry was created by this app from a rating press. */
+    val createdByRating: Boolean = false
 ) {
     /** The tracker this entry names, or null when the blob outlived a rename. */
     val trackerOrNull: TasteRatingTracker? get() = TasteRatingTracker.from(tracker)
@@ -209,7 +217,11 @@ internal object TasteRatingQueueRules {
                 attempts = previous.attempts,
                 // A3: every identity spelling either row held survives on the
                 // one coalesced row, so a later clear can address every leg.
-                keys = (previous.keys + incoming.keys).distinct()
+                keys = (previous.keys + incoming.keys).distinct(),
+                // C1/C2: identity and provenance survive a newer clear press.
+                year = incoming.year ?: previous.year,
+                isAnime = incoming.isAnime || previous.isAnime,
+                createdByRating = incoming.createdByRating || previous.createdByRating
             )
             this[index] = if (incoming.isProgress && previous.isProgress) {
                 when {
@@ -235,18 +247,38 @@ internal object TasteRatingQueueRules {
         return a.any { it in set }
     }
 
-    /** [entry] after a failed attempt, or null when the cap drops it instead. */
+    /**
+     * [entry] after a transient failure (C6). Transient failures NEVER drop:
+     * the attempt count keeps rising and the backoff saturates at the last step,
+     * while the entry stays queued until a later attempt proves permanent
+     * closure (not-tracked/auth-dead).
+     */
     fun afterFailure(
         entry: TasteRatingQueueEntry,
         nowMs: Long,
         message: String?
-    ): TasteRatingQueueEntry? =
-        if (isSpent(entry)) null
-        else entry.copy(
+    ): TasteRatingQueueEntry? = entry.copy(
             attempts = entry.attempts + 1,
             lastAttemptAt = nowMs,
             lastError = message
         )
+
+    /** C4: while a first-connect ask is unanswered, presses queue bounded. */
+    const val MAX_PENDING_ENTRIES = 200
+
+    /** C4: oldest pending writes fall away after this long. */
+    const val MAX_PENDING_AGE_MS = 30L * 24L * 60L * 60L * 1_000L
+
+    /** Keeps an unanswered backfill queue bounded (newest entries kept). */
+    fun bound(
+        pending: List<TasteRatingQueueEntry>,
+        nowMs: Long
+    ): List<TasteRatingQueueEntry> {
+        val fresh = pending.filter { entry ->
+            entry.enqueuedAt <= 0L || nowMs - entry.enqueuedAt <= MAX_PENDING_AGE_MS
+        }
+        return if (fresh.size <= MAX_PENDING_ENTRIES) fresh else fresh.takeLast(MAX_PENDING_ENTRIES)
+    }
 }
 
 /**
@@ -323,7 +355,9 @@ object TasteRatingQueue {
         val pending: List<TasteRatingQueueEntry> = emptyList(),
         val failures: Map<String, LegFailure> = emptyMap(),
         /** B3: kids-profile writes dropped locally instead of sent. */
-        val kidsDropped: Int = 0
+        val kidsDropped: Int = 0,
+        /** C6: counted closures per tracker and reason ("TRACKER:reason"). */
+        val closures: Map<String, Int> = emptyMap()
     )
 
     /** Every pending entry, oldest first (the blob's own order). */
@@ -336,6 +370,33 @@ object TasteRatingQueue {
     fun failures(context: Context): Map<String, LegFailure> {
         val app = context.applicationContext
         return read(app).failures
+    }
+
+    /** C6: counted permanent closures, keyed "TRACKER:not-tracked" / "TRACKER:auth". */
+    fun closures(context: Context): Map<String, Int> {
+        val app = context.applicationContext
+        return read(app).closures
+    }
+
+    /** C6: records one proven-permanent closure so it is counted, not silent. */
+    @Synchronized
+    fun noteClosure(
+        context: Context,
+        tracker: TasteRatingTracker,
+        reason: String,
+        atMs: Long,
+        message: String
+    ) {
+        val app = context.applicationContext
+        val current = readOrNull(app) ?: return
+        val key = "${tracker.name}:$reason"
+        write(
+            app,
+            current.copy(
+                closures = current.closures + (key to ((current.closures[key] ?: 0) + 1)),
+                failures = current.failures + (tracker.name to LegFailure(atMs, message))
+            )
+        )
     }
 
     /**
@@ -359,7 +420,10 @@ object TasteRatingQueue {
         rating: Int?,
         lastRating: Int?,
         signal: String,
-        atMs: Long
+        atMs: Long,
+        year: Int? = null,
+        isAnime: Boolean = false,
+        createdByRating: Boolean = false
     ): Boolean {
         val app = context.applicationContext
         if (keys.isEmpty()) return false
@@ -375,9 +439,27 @@ object TasteRatingQueue {
             removal = rating == null,
             signal = signal,
             enqueuedAt = atMs,
-            version = nextVersion(current.pending)
+            version = nextVersion(current.pending),
+            year = year,
+            isAnime = isAnime,
+            createdByRating = createdByRating
         )
-        write(app, current.copy(pending = TasteRatingQueueRules.coalesce(current.pending, entry)))
+        val coalesced = TasteRatingQueueRules.coalesce(current.pending, entry).let { list ->
+            // C1/A3 fields survive coalescing even when the newer row did not
+            // carry them (a clear from a year-less surface).
+            list.map { row ->
+                if (row.sameTargetAs(entry) && row.version == entry.version) row else row
+            }
+        }
+        // C4: only an unanswered first-connect ask bounds the queue. Once the
+        // profile answers, C6's park-forever rule applies instead.
+        val profileId = runCatching { ProfileManager.activeProfile.value?.id }.getOrNull()
+        val bounded = if (!TrackerBackfillStore.allowsDrain(app, tracker, profileId)) {
+            TasteRatingQueueRules.bound(coalesced, atMs)
+        } else {
+            coalesced
+        }
+        write(app, current.copy(pending = bounded))
         Log.i(
             TAG,
             "${tracker.label}: queued ${if (entry.removal) "removal" else "rating ${entry.rating}"} " +
@@ -686,4 +768,44 @@ object TrackerBackfillStore {
         tracker: TasteRatingTracker,
         profileId: String? = null
     ): Boolean = choice(context, tracker, profileId) != TrackerBackfillChoice.FUTURE_ONLY
+
+    /** C4: first connect asked but not answered yet. */
+    fun pendingAsk(
+        context: Context,
+        tracker: TasteRatingTracker,
+        profileId: String? = null
+    ): Boolean = prefs(context, profileId).getBoolean("ask:${tracker.name}", false)
+
+    /** C4: marks the first-connect ask pending (no drain until answered). */
+    fun markFirstConnect(
+        context: Context,
+        tracker: TasteRatingTracker,
+        profileId: String? = null
+    ) {
+        if (choice(context, tracker, profileId) != TrackerBackfillChoice.UNANSWERED) return
+        prefs(context, profileId).edit().putBoolean("ask:${tracker.name}", true).apply()
+        askRevision.value = askRevision.value + 1
+    }
+
+    /** C4: answers the ask and clears the pending flag. */
+    fun answer(
+        context: Context,
+        tracker: TasteRatingTracker,
+        choice: TrackerBackfillChoice,
+        profileId: String? = null
+    ) {
+        setChoice(context, tracker, choice, profileId)
+        prefs(context, profileId).edit().putBoolean("ask:${tracker.name}", false).apply()
+        askRevision.value = askRevision.value + 1
+    }
+
+    /** C4: true only once the profile answered this leg's first-connect ask. */
+    fun allowsDrain(
+        context: Context,
+        tracker: TasteRatingTracker,
+        profileId: String? = null
+    ): Boolean = choice(context, tracker, profileId) != TrackerBackfillChoice.UNANSWERED
+
+    /** UI observes this to show the ask without a new store. */
+    val askRevision = MutableStateFlow(0)
 }

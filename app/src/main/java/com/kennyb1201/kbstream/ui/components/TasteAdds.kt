@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import com.kennyb1201.kbstream.data.bingecat.BingeCatFavoriteDirection
+import com.kennyb1201.kbstream.data.bingecat.BingeCatFavoriteProvenance
 import com.kennyb1201.kbstream.data.bingecat.BingeCatFavoriteRules
 import com.kennyb1201.kbstream.data.bingecat.BingeCatFavoriteRules.Leg
 import com.kennyb1201.kbstream.data.bingecat.BingeCatFavoritesQueue
@@ -90,7 +91,8 @@ internal object TasteAdds {
         posterUrl: String?,
         year: Int?,
         ids: List<String?>,
-        signal: String
+        signal: String,
+        isAnime: Boolean? = null
     ): Press {
         // The signal the thumb was PAINTING, which is the local one or BingeCat
         // membership (F3) - not the local one alone. A title favorited on the
@@ -115,7 +117,8 @@ internal object TasteAdds {
                 posterUrl = posterUrl,
                 year = year,
                 ids = ids,
-                signal = next
+                signal = next,
+                isAnime = isAnime
             )
         }
         if (stored) launchFavoritesLeg(context, mediaType, title, ids, current, next)
@@ -207,20 +210,37 @@ internal object TasteAdds {
             // already stored and the thumb keeps painting it. The queue is
             // silent too - no pending marker, no third state - because the
             // failure a marker would advertise is invisible by design.
+            val mapped = repository.mappedProfileId() ?: return@launch
             val landed = when (leg) {
                 Leg.ADD -> repository.addToFavorites(
                     isMovie = identity.isMovie,
                     imdbId = identity.imdbId,
                     tmdbId = identity.tmdbId,
                     title = title
-                )
+                ).also { ok ->
+                    if (ok) BingeCatFavoriteProvenance.markAppSet(
+                        context = app,
+                        mappedProfileId = mapped,
+                        mediaType = identity.mediaType,
+                        imdbId = identity.imdbId,
+                        tmdbId = identity.tmdbId
+                    )
+                }
 
                 Leg.REMOVE -> repository.removeFromFavorites(
                     isMovie = identity.isMovie,
                     imdbId = identity.imdbId,
                     tmdbId = identity.tmdbId,
                     title = title
-                )
+                ).also { ok ->
+                    if (ok) BingeCatFavoriteProvenance.clear(
+                        context = app,
+                        mappedProfileId = mapped,
+                        mediaType = identity.mediaType,
+                        imdbId = identity.imdbId,
+                        tmdbId = identity.tmdbId
+                    )
+                }
 
                 Leg.NONE -> true
             }

@@ -1707,6 +1707,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         }
+                        com.kennyb1201.kbstream.ui.settings.TrackerBackfillAskHost()
                         KBFeedbackHost(state = kbFeedback)
                         if (notificationRationale) {
                             NotificationRationaleDialog(
