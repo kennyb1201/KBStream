@@ -135,11 +135,10 @@ class HeroLoadSpeedContractTest {
     fun `a landscape rail card never draws a hole`() {
         val screen = source(SCREEN)
         val helper = source("com/kennyb1201/kbstream/ui/components/ImageOverrideArt.kt")
-        val start = screen.indexOf("val cardArt = landscapeCardArt(")
-        assertTrue("the landscape card's verdict chain must exist", start >= 0)
-        val chain = screen.substring(start, screen.indexOf("LandscapeCard(", start))
-        assertTrue(chain.contains("posterUrl = meta.poster,"))
-        assertTrue(chain.contains("addonBackdrop = meta.background"))
+        val match = Regex(
+            "val cardArt = landscapeCardArt\\((?s).*?posterUrl = meta\\.poster,.*?addonBackdrop = meta\\.background"
+        ).find(screen)
+        assertTrue("the landscape card's verdict chain must exist", match != null)
         assertTrue(helper.contains("if (resolved.backdropUrl.isNullOrBlank())"))
         assertTrue(helper.contains("val poster = posterUrl?.takeIf { it.isNotBlank() }"))
     }

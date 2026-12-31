@@ -68,6 +68,7 @@ class LandscapeBannerChainTest {
     fun `fanart clean background joins the chain and pairs with a corner logo`() {
         val art = decision(
             clean = null,
+            tmdbLogo = null,
             fanartBackground = background,
             fanartLogo = fanartLogo,
             fanartThumb = thumb

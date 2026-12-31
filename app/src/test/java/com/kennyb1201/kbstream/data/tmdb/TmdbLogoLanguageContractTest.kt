@@ -169,8 +169,9 @@ class TmdbLogoLanguageContractTest {
             landscape.contains("addonLogo")
         )
         assertTrue(
-            "and the merge must take TMDB's English wordmark as the card's logo",
-            landscape.contains("return (tmdbArt.first ?: addonBackdrop) to tmdbArt.second")
+            "and the verdict must take TMDB's English wordmark as the card's logo",
+            landscape.contains("decideLandscapeArt(") &&
+                landscape.contains("sources.tmdbLogo")
         )
     }
 

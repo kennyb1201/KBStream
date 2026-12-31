@@ -142,7 +142,7 @@ class CwLoadBoundsContractTest {
             "the misses still have to be re-asked (the Wi-Fi-coming-up case)",
             squash(build).contains(
                 "landscapeLookupMemo.entries.removeAll { entry -> " +
-                    "entry.value.first == null && entry.value.second == null }"
+                    "entry.value.isEmpty }"
             )
         )
     }

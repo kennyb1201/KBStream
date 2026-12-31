@@ -212,8 +212,8 @@ class LandscapeArtTest {
         // how a foreign clearlogo reached the cards even after the TMDB pick was
         // made English-only. There is nothing to test the language against, so
         // the untestable source is not drawn.
-        assertEquals(
-            "tmdb-logo",
+        assertNull(
+            "a logo with no clean art fallback is never paired with baked art",
             landscapeArtEntry(
                 tmdbArt = null to "tmdb-logo",
                 request = request()

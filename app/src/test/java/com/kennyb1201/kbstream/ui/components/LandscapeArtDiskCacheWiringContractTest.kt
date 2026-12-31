@@ -49,7 +49,7 @@ class LandscapeArtDiskCacheWiringContractTest {
         val resolve = resolve()
         assertTrue(resolve.contains("readDiskArt(repository, request, language)"))
         assertTrue(resolve.contains("val art = decideLandscapeArt(sources, request)"))
-        assertTrue("disk hit reads sources", resolve.contains("entry.toSources()"))
+        assertTrue("disk hit reads sources", readDisk().contains("entry.toSources()"))
         assertTrue("disk key carries language", readDisk().contains("landscapeArtDiskKey(request.key, language)"))
     }
 

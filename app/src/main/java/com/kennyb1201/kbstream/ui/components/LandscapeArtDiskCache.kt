@@ -37,7 +37,7 @@ import java.util.Locale
 internal const val LANDSCAPE_ART_DISK_PREFIX = "landscape_art_v3:"
 
 /** Default language segment when no explicit artwork language is supplied. */
-internal const val LANDSCAPE_ART_DEFAULT_LANGUAGE = "en,null"
+internal const val LANDSCAPE_ART_DEFAULT_LANGUAGE = TmdbLanguage.ENGLISH_IMAGE_LANGUAGE
 
 /**
  * How long an entry WITH artwork is trusted: 30 days, the hero artwork cache's
