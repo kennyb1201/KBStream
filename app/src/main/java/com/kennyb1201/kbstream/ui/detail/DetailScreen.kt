@@ -1151,6 +1151,9 @@ private fun SeasonRateDialogHost(
     val active = target ?: return
     val seasonNumber = active.first
     val context = LocalContext.current
+    val kbResources = androidx.compose.ui.platform.LocalResources.current
+    val activeProfile by com.kennyb1201.kbstream.data.sync.ProfileManager
+        .activeProfile.collectAsStateWithLifecycle()
     var revision by remember { mutableStateOf(0) }
     val current = remember(revision, seasonNumber) {
         EpisodeRatingStore.ratingFor(
@@ -1164,23 +1167,22 @@ private fun SeasonRateDialogHost(
         )
     }
     val feedback = rememberKBFeedback()
-    val kidsOnly = com.kennyb1201.kbstream.data.sync.ProfileManager
-        .activeProfile.value?.kidsMaxAge != null
+    val kidsOnly = activeProfile?.kidsMaxAge != null
     fun finish(stored: Boolean, value: Double?) {
         revision++
         onDismiss()
         feedback.show(
             text = if (stored) {
                 if (value == null) {
-                    context.getString(R.string.detail_rating_removed)
+                    kbResources.getString(R.string.detail_rating_removed)
                 } else {
-                    context.getString(
+                    kbResources.getString(
                         R.string.detail_rating_rated,
                         EpisodeRatingStore.formatRating(value)
                     )
                 }
             } else {
-                context.getString(R.string.detail_rating_save_failed)
+                kbResources.getString(R.string.detail_rating_save_failed)
             },
             isError = !stored
         )
@@ -6839,6 +6841,7 @@ fun DetailScreen(
             // not persist. One write path for the whole app, so the BingeCat
             // favorites leg (see TasteAdds) rides along here and on every other
             // thumb without a second copy.
+            val detailResources = androidx.compose.ui.platform.LocalResources.current
             fun pressTaste(signal: String) {
                 // H1: press off the main thread; feedback lands when the write does.
                 TasteAdds.pressAsync(
@@ -6853,16 +6856,16 @@ fun DetailScreen(
                 ) { result ->
                     feedback.show(
                         text = when {
-                            !result.stored -> context.getString(R.string.detail_rating_save_failed)
-                            result.next == null -> context.getString(
+                            !result.stored -> detailResources.getString(R.string.detail_rating_save_failed)
+                            result.next == null -> detailResources.getString(
                                 R.string.detail_rating_removed_title,
                                 libraryButtonTarget.title
                             )
-                            result.next == TasteSignals.LIKE -> context.getString(
+                            result.next == TasteSignals.LIKE -> detailResources.getString(
                                 R.string.detail_rating_liked_title,
                                 libraryButtonTarget.title
                             )
-                            else -> context.getString(
+                            else -> detailResources.getString(
                                 R.string.detail_rating_disliked_title,
                                 libraryButtonTarget.title
                             )
@@ -6889,13 +6892,13 @@ fun DetailScreen(
                 ) { stored ->
                     feedback.show(
                         text = if (stored) {
-                            context.getString(
+                            detailResources.getString(
                                 R.string.detail_rating_rated_title,
-                                number,
+                                EpisodeRatingStore.formatRating(number.toDouble()),
                                 libraryButtonTarget.title
                             )
                         } else {
-                            context.getString(R.string.detail_rating_save_failed)
+                            detailResources.getString(R.string.detail_rating_save_failed)
                         },
                         isError = !stored
                     )
@@ -6913,12 +6916,12 @@ fun DetailScreen(
                 ) { cleared ->
                     feedback.show(
                         text = if (cleared) {
-                            context.getString(
+                            detailResources.getString(
                                 R.string.detail_rating_removed_title,
                                 libraryButtonTarget.title
                             )
                         } else {
-                            context.getString(R.string.detail_rating_save_failed)
+                            detailResources.getString(R.string.detail_rating_save_failed)
                         },
                         isError = !cleared
                     )

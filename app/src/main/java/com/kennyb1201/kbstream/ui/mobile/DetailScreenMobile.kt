@@ -644,6 +644,7 @@ fun DetailScreenMobile(
             ids = tasteIds
         )
         var ratingDialog by remember { mutableStateOf(false) }
+        val detailResources = androidx.compose.ui.platform.LocalResources.current
         // Same action as the TV row and the poster menus' rows, on the same one
         // write path (TasteAdds: local signal first, BingeCat favorites leg
         // beside it), reported through this surface's channel: a toast, because
@@ -663,10 +664,10 @@ fun DetailScreenMobile(
                 showPillToast(
                     context,
                     when {
-                        !result.stored -> context.getString(R.string.detail_rating_save_failed)
-                        result.next == null -> context.getString(R.string.detail_rating_removed)
-                        result.next == TasteSignals.LIKE -> context.getString(R.string.rating_caption_liked)
-                        else -> context.getString(R.string.rating_caption_disliked)
+                        !result.stored -> detailResources.getString(R.string.detail_rating_save_failed)
+                        result.next == null -> detailResources.getString(R.string.detail_rating_removed)
+                        result.next == TasteSignals.LIKE -> detailResources.getString(R.string.rating_caption_liked)
+                        else -> detailResources.getString(R.string.rating_caption_disliked)
                     }
                 )
             }
@@ -687,9 +688,12 @@ fun DetailScreenMobile(
                 showPillToast(
                     context,
                     if (stored) {
-                        context.getString(R.string.detail_rating_rated, number)
+                        detailResources.getString(
+                            R.string.detail_rating_rated,
+                            EpisodeRatingStore.formatRating(number.toDouble())
+                        )
                     } else {
-                        context.getString(R.string.detail_rating_save_failed)
+                        detailResources.getString(R.string.detail_rating_save_failed)
                     }
                 )
             }
@@ -707,9 +711,9 @@ fun DetailScreenMobile(
                 showPillToast(
                     context,
                     if (cleared) {
-                        context.getString(R.string.detail_rating_removed)
+                        detailResources.getString(R.string.detail_rating_removed)
                     } else {
-                        context.getString(R.string.detail_rating_save_failed)
+                        detailResources.getString(R.string.detail_rating_save_failed)
                     }
                 )
             }
@@ -4643,23 +4647,25 @@ fun DetailScreenMobile(
                     )
                 }
                 val rateFeedback = rememberKBFeedback()
-                val kidsOnly = com.kennyb1201.kbstream.data.sync.ProfileManager
-                    .activeProfile.value?.kidsMaxAge != null
+                val rateResources = androidx.compose.ui.platform.LocalResources.current
+                val rateProfile by com.kennyb1201.kbstream.data.sync.ProfileManager
+                    .activeProfile.collectAsStateWithLifecycle()
+                val kidsOnly = rateProfile?.kidsMaxAge != null
                 fun finishEpisodeRate(stored: Boolean, value: Double?) {
                     ratingRevision++
                     episodeRateTarget = null
                     rateFeedback.show(
                         text = if (stored) {
                             if (value == null) {
-                                context.getString(R.string.detail_rating_removed)
+                                rateResources.getString(R.string.detail_rating_removed)
                             } else {
-                                context.getString(
+                                rateResources.getString(
                                     R.string.detail_rating_rated,
                                     EpisodeRatingStore.formatRating(value)
                                 )
                             }
                         } else {
-                            context.getString(R.string.detail_rating_save_failed)
+                            rateResources.getString(R.string.detail_rating_save_failed)
                         },
                         isError = !stored
                     )
@@ -4719,23 +4725,25 @@ fun DetailScreenMobile(
                     )
                 }
                 val rateFeedback = rememberKBFeedback()
-                val kidsOnly = com.kennyb1201.kbstream.data.sync.ProfileManager
-                    .activeProfile.value?.kidsMaxAge != null
+                val rateResources = androidx.compose.ui.platform.LocalResources.current
+                val rateProfile by com.kennyb1201.kbstream.data.sync.ProfileManager
+                    .activeProfile.collectAsStateWithLifecycle()
+                val kidsOnly = rateProfile?.kidsMaxAge != null
                 fun finishSeasonRate(stored: Boolean, value: Double?) {
                     ratingRevision++
                     seasonRateTarget = null
                     rateFeedback.show(
                         text = if (stored) {
                             if (value == null) {
-                                context.getString(R.string.detail_rating_removed)
+                                rateResources.getString(R.string.detail_rating_removed)
                             } else {
-                                context.getString(
+                                rateResources.getString(
                                     R.string.detail_rating_rated,
                                     EpisodeRatingStore.formatRating(value)
                                 )
                             }
                         } else {
-                            context.getString(R.string.detail_rating_save_failed)
+                            rateResources.getString(R.string.detail_rating_save_failed)
                         },
                         isError = !stored
                     )

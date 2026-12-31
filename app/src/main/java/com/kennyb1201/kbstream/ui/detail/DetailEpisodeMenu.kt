@@ -10,6 +10,7 @@ import com.kennyb1201.kbstream.ui.components.KBCustomAction
 import com.kennyb1201.kbstream.ui.components.kbCustomActions
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -171,8 +172,9 @@ internal fun DetailEpisodeMenuOverlay(
     var showSeasonRate by remember(target.season) { mutableStateOf(false) }
     var ratingRevision by remember(target.season, target.episode) { mutableStateOf(0) }
     val ratingIds = remember(id) { listOf(id) }
-    val kidsLocalOnly = com.kennyb1201.kbstream.data.sync.ProfileManager
-        .activeProfile.value?.kidsMaxAge != null
+    val activeProfile by com.kennyb1201.kbstream.data.sync.ProfileManager
+        .activeProfile.collectAsState()
+    val kidsLocalOnly = activeProfile?.kidsMaxAge != null
     val currentEpisodeRating = remember(ratingRevision, target.season, target.episode) {
         EpisodeRatingStore.ratingFor(
             context = context,
@@ -199,15 +201,15 @@ internal fun DetailEpisodeMenuOverlay(
         feedback.show(
             text = if (stored) {
                 if (value == null) {
-                    context.getString(R.string.detail_rating_removed)
+                    kbResources.getString(R.string.detail_rating_removed)
                 } else {
-                    context.getString(
+                    kbResources.getString(
                         R.string.detail_rating_rated,
                         EpisodeRatingStore.formatRating(value)
                     )
                 }
             } else {
-                context.getString(R.string.detail_rating_save_failed)
+                kbResources.getString(R.string.detail_rating_save_failed)
             },
             isError = !stored
         )

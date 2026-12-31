@@ -27,8 +27,15 @@ class EpisodeMatchTest {
         title: String? = null,
         description: String? = null,
         name: String? = null,
-        url: String? = null
-    ) = Stream(name = name, title = title, description = description, url = url)
+        url: String? = null,
+        filename: String? = null
+    ) = Stream(
+        name = name,
+        title = title,
+        description = description,
+        url = url,
+        behaviorHints = filename?.let { StreamBehaviorHints(filename = it) }
+    )
 
     // ── reading the source's own text ────────────────────────────────────────
 
