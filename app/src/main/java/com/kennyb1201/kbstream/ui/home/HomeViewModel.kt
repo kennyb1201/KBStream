@@ -121,6 +121,7 @@ import com.kennyb1201.kbstream.data.tvdb.TvdbArtworkRepository
 import com.kennyb1201.kbstream.data.network.TmdbLane
 import com.kennyb1201.kbstream.ui.components.walkQuiet
 import com.kennyb1201.kbstream.ui.components.yieldToWalk
+import com.kennyb1201.kbstream.ui.screensaver.ScreensaverProviderStore
 import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
@@ -2557,6 +2558,19 @@ class HomeViewModel @Inject constructor(
                 key,
                 screensaverGenre(detail?.genres?.map { it.name })
             )
+
+            // Provider piggyback: the detail resolve above already knows the
+            // TMDB id. The store gates on the per-profile toggle before any
+            // repository call, so OFF costs zero requests; a failure is hidden
+            // and never blocks or delays a slide.
+            safeSuspend {
+                ScreensaverProviderStore.warm(
+                    context = getApplication(),
+                    item = item,
+                    tmdbId = tmdbId,
+                    repository = tmdbRepository
+                )
+            }
         }
 
         // Diagnostics, not UI: a page whose art did not resolve is a network or

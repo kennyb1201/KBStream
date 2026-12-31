@@ -6,11 +6,15 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -19,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,11 +51,17 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.addon.MetaPreview
+import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.data.tmdb.tmdbImage
 import com.kennyb1201.kbstream.ui.components.logoRequest
+import com.kennyb1201.kbstream.ui.components.rememberLogoRequest
 import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
+import com.kennyb1201.kbstream.ui.screensaver.ScreensaverProviderBadge
+import com.kennyb1201.kbstream.ui.screensaver.ScreensaverProviderStore
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * The TV Home screensaver: Home's own artwork, full screen, when nobody is
@@ -229,6 +240,21 @@ internal fun HomeScreensaver(
             LaunchedEffect(shownCycle, slide.id, slide.type, genreLine) {
                 if (genreLine == null) onMissingGenre(slide)
             }
+            // The provider is lazy and display-only: OFF costs zero requests,
+            // ON reads the warm memo immediately and otherwise asks in the
+            // slide's own scope. Nothing here gates or delays the slide.
+            val slideContext = LocalContext.current
+            val providersEnabled = AppPreferences.getWatchProvidersEnabled(slideContext)
+            val providerBadge =
+                if (providersEnabled) ScreensaverProviderStore.badge(slideContext, slide) else null
+            val providerScope = rememberCoroutineScope()
+            LaunchedEffect(shownCycle, slide.id, slide.type, providersEnabled) {
+                if (providersEnabled) {
+                    providerScope.launch {
+                        ScreensaverProviderStore.warm(slideContext, slide)
+                    }
+                }
+            }
 
             Box(modifier = Modifier.fillMaxSize()) {
                 AsyncImage(
@@ -313,17 +339,42 @@ internal fun HomeScreensaver(
                     // the same warm off-white the title text uses everywhere
                     // else, so it is white on the dark art without being a
                     // colder white than the rest of the app.
-                    genre?.let { line ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        providerBadge?.let { badge ->
+                            ScreensaverProviderTile(badge)
+                            Spacer(Modifier.width(ScreensaverProviderGap))
+                        }
+                        genre?.let { line ->
+                            Text(
+                                text = line.uppercase(),
+                                color = KBTextHi,
+                                style = MaterialTheme.typography.bodySmall,
+                                letterSpacing = ScreensaverGenreTracking,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .padding(top = ScreensaverGenreGap)
+                                    .width(ScreensaverLogoWidth)
+                            )
+                        }
+                    }
+                    providerBadge?.let { badge ->
                         Text(
-                            text = line.uppercase(),
-                            color = KBTextHi,
-                            style = MaterialTheme.typography.bodySmall,
-                            letterSpacing = ScreensaverGenreTracking,
+                            text = stringResource(
+                                R.string.watch_providers_attribution,
+                                badge.region
+                            ),
+                            color = KBTextHi.copy(alpha = 0.72f),
+                            style = MaterialTheme.typography.labelSmall,
                             textAlign = TextAlign.Center,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
-                                .padding(top = ScreensaverGenreGap)
+                                .padding(top = ScreensaverProviderAttributionGap)
                                 .width(ScreensaverLogoWidth)
                         )
                     }
@@ -342,6 +393,34 @@ private val ScreensaverLogoHeight = 104.dp
 
 /** Between the wordmark and the genre line under it, as the hero sets them. */
 private val ScreensaverGenreGap = 10.dp
+
+/**
+ * The primary provider's logo tile, a logo only: no provider name text, no
+ * press, no container box, and no initial-letter fallback when logoPath is
+ * absent (such a provider is never stored by the badge memo).
+ */
+@Composable
+private fun ScreensaverProviderTile(badge: ScreensaverProviderBadge) {
+    val logoUrl = tmdbImage(badge.provider.logoPath, "w92") ?: return
+    val context = LocalContext.current
+    AsyncImage(
+        model = rememberLogoRequest(
+            context = context,
+            url = logoUrl,
+            slotWidthDp = ScreensaverProviderLogoSize.value,
+            slotHeightDp = ScreensaverProviderLogoSize.value,
+            crossfadeMs = 180
+        ),
+        contentDescription = null,
+        contentScale = ContentScale.Fit,
+        modifier = Modifier.size(ScreensaverProviderLogoSize)
+    )
+}
+
+/** The provider tile beside the eyebrow. */
+private val ScreensaverProviderLogoSize = 28.dp
+private val ScreensaverProviderGap = 8.dp
+private val ScreensaverProviderAttributionGap = 3.dp
 
 /**
  * Tracking on the genre label: tracked capitals are what make a small line read
