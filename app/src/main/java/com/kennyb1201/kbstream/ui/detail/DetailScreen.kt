@@ -2814,6 +2814,9 @@ fun DetailScreen(
     val vmTargetEpisode by viewModel.targetEpisode.collectAsStateWithLifecycle()
     val vmLoadedSeason by viewModel.loadedSeason.collectAsStateWithLifecycle()
     val ratingsSeasonEpisodes by viewModel.ratingsSeasonEpisodes.collectAsStateWithLifecycle()
+    val ratingsSeasonLoading by viewModel.ratingsSeasonLoading.collectAsStateWithLifecycle()
+    val ratingsSeasonFailed by viewModel.ratingsSeasonFailed.collectAsStateWithLifecycle()
+    val ratingsSeasonLoaded by viewModel.ratingsSeasonLoaded.collectAsStateWithLifecycle()
     val vmPlayButtonText by viewModel.playButtonText.collectAsStateWithLifecycle()
     val vmPlayButtonResumes by viewModel.playButtonResumes.collectAsStateWithLifecycle()
     // The alternate episode order (spec 2026-11-13): empty until TVDB confirms
@@ -6202,26 +6205,6 @@ fun DetailScreen(
             // The Media row is painted LAST, under More Like This (see the
             // LazyColumn below and [DetailRow.MEDIA]).
             val hasMediaRow = mediaTabs.isNotEmpty()
-            val ratingsColumnsData = remember(
-                tmdbDetail?.seasons,
-                episodeRatings,
-                episodeMalRatings
-            ) {
-                ratingSeasonColumns(
-                    summaries = tmdbDetail?.seasons.orEmpty(),
-                    imdbRatings = episodeRatings,
-                    malRatings = episodeMalRatings
-                )
-            }
-            val ratingsColumns = if (kidsBlocked) emptyList() else ratingsColumnsData
-            val ratingsSourceData = remember(episodeRatings, episodeMalRatings) {
-                ratingsSource(episodeRatings, episodeMalRatings)
-            }
-            val ratingsSource = if (kidsBlocked) RatingsSource.IMDB else ratingsSourceData
-            val ratingsHasScores = !kidsBlocked && (
-                episodeRatings.values.any { it.isNotEmpty() } ||
-                    episodeMalRatings.values.any { it.isNotEmpty() }
-                )
             val ratingsEpisodesBySeason = remember(
                 episodes,
                 vmLoadedSeason,
@@ -6232,6 +6215,81 @@ fun DetailScreen(
                     vmLoadedSeason?.let { season -> put(season, episodes) }
                 }
             }
+            val ratingsIncludeSpecials = remember(tmdbDetail?.seasons) {
+                tmdbDetail?.seasons.orEmpty().any {
+                    it.seasonNumber == 0 && (it.episodeCount ?: 0) > 0
+                }
+            }
+            val ratingsColumnsData = remember(
+                tmdbDetail?.seasons,
+                episodeRatings,
+                episodeMalRatings,
+                ratingsEpisodesBySeason,
+                ratingsIncludeSpecials
+            ) {
+                ratingSeasonColumns(
+                    summaries = tmdbDetail?.seasons.orEmpty(),
+                    imdbRatings = episodeRatings,
+                    malRatings = episodeMalRatings,
+                    episodesBySeason = ratingsEpisodesBySeason,
+                    includeSpecials = ratingsIncludeSpecials
+                )
+            }
+            val ratingsColumns = if (kidsBlocked) emptyList() else ratingsColumnsData
+            val ratingsSourceData = remember(
+                episodeRatings,
+                episodeMalRatings,
+                ratingsColumnsData,
+                ratingsEpisodesBySeason,
+                today
+            ) {
+                ratingsSource(
+                    episodeRatings,
+                    episodeMalRatings,
+                    ratingsColumnsData,
+                    ratingsEpisodesBySeason,
+                    today
+                )
+            }
+            // E2: source chosen once per title visit, stable under focus.
+            var ratingsSourceChosen by remember(detailKey) {
+                mutableStateOf<RatingsSource?>(null)
+            }
+            LaunchedEffect(
+                detailKey,
+                ratingsColumnsData,
+                ratingsEpisodesBySeason,
+                episodeRatings,
+                episodeMalRatings,
+                ratingsSeasonLoading,
+                ratingsSeasonFailed,
+                ratingsSeasonLoaded,
+                kidsBlocked
+            ) {
+                if (kidsBlocked) {
+                    ratingsSourceChosen = RatingsSource.IMDB
+                } else if (ratingsSourceChosen == null &&
+                    ratingsColumnsData.isNotEmpty() &&
+                    ratingsSeasonLoading.isEmpty() &&
+                    ratingsColumnsData.all {
+                        it.seasonNumber in ratingsSeasonLoaded ||
+                            it.seasonNumber in ratingsSeasonFailed
+                    }
+                ) {
+                    // E2: decided once after every aired season answered, then
+                    // held stable for the rest of this title visit.
+                    ratingsSourceChosen = ratingsSourceData
+                }
+            }
+            val ratingsSource = if (kidsBlocked) {
+                RatingsSource.IMDB
+            } else {
+                ratingsSourceChosen ?: ratingsSourceData
+            }
+            val ratingsHasScores = !kidsBlocked && (
+                episodeRatings.values.any { it.isNotEmpty() } ||
+                    episodeMalRatings.values.any { it.isNotEmpty() }
+                )
             val startedStreamIds = remember(inProgressByStreamId, resumeInfo) {
                 buildSet {
                     addAll(inProgressByStreamId.keys)
@@ -8953,6 +9011,32 @@ fun DetailScreen(
                         )
                     ) {
                         if (activeTab == DetailTab.RATINGS) {
+                            // E6: the empty explanation paints first; the dash
+                            // grid follows below, never after the reason.
+                            if (!ratingsHasScores && !kidsBlocked) {
+                                item(
+                                    key = "ratings-empty-first",
+                                    contentType = "status"
+                                ) {
+                                    Text(
+                                        text = stringResource(
+                                            DetailTabChain.placeholderRes(
+                                                DetailTab.RATINGS,
+                                                rowsStillArriving() ||
+                                                    ratingsSeasonLoading.isNotEmpty()
+                                            )
+                                        ),
+                                        color = KBTextLo,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.padding(
+                                            start = 24.dp,
+                                            end = 24.dp,
+                                            top = 12.dp,
+                                            bottom = 8.dp
+                                        )
+                                    )
+                                }
+                            }
                             item(
                                 key = RATINGS_GRID_ROW_KEY,
                                 contentType = "ratings-grid"
@@ -8983,6 +9067,7 @@ fun DetailScreen(
                                         scope.launch { focusTabStrip() }
                                     },
                                     gridFocusRequester = ratingsGridFocusRequester,
+                                    loadingSeasons = ratingsSeasonLoading,
                                     // The grid takes the list viewport's height
                                     // (content padding is 0 on this tab), so
                                     // the inner rows scroll against the real
@@ -11562,7 +11647,7 @@ fun DetailScreen(
                                     null
                                 }
                         }
-                        if (emptyTabRes != null) {
+                        if (emptyTabRes != null && activeTab != DetailTab.RATINGS) {
                             item(
                                 key = "tabplaceholder:${activeTab.name}",
                                 contentType = "status"

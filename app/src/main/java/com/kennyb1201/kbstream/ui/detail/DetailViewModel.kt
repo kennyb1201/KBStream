@@ -75,6 +75,7 @@ import com.kennyb1201.kbstream.data.trakt.TraktRepository
 import com.kennyb1201.kbstream.data.mdblist.MdbListRatings
 import com.kennyb1201.kbstream.data.mdblist.MdbListRatingsCache
 import com.kennyb1201.kbstream.data.omdb.OmdbRepository
+import com.kennyb1201.kbstream.data.omdb.alignOmdbRatingsToEpisodes
 import com.kennyb1201.kbstream.data.seriesgraph.SeriesGraphRepository
 import com.kennyb1201.kbstream.data.seriesgraph.SeriesGraphScores
 import com.kennyb1201.kbstream.data.tmdb.TmdbSeasonSummary
@@ -773,6 +774,26 @@ class DetailViewModel @Inject constructor(
         MutableStateFlow<Map<Int, List<ResolvedEpisode>>>(emptyMap())
     val ratingsSeasonEpisodes: StateFlow<Map<Int, List<ResolvedEpisode>>> =
         _ratingsSeasonEpisodes.asStateFlow()
+
+    /** E1: per-season score loading and retry state for the Ratings tab. */
+    private val _ratingsSeasonLoading = MutableStateFlow<Set<Int>>(emptySet())
+    val ratingsSeasonLoading: StateFlow<Set<Int>> =
+        _ratingsSeasonLoading.asStateFlow()
+    private val _ratingsSeasonFailed = MutableStateFlow<Set<Int>>(emptySet())
+    val ratingsSeasonFailed: StateFlow<Set<Int>> =
+        _ratingsSeasonFailed.asStateFlow()
+    private val _ratingsSeasonLoaded = MutableStateFlow<Set<Int>>(emptySet())
+    val ratingsSeasonLoaded: StateFlow<Set<Int>> =
+        _ratingsSeasonLoaded.asStateFlow()
+    private val _ratingsSeasonEpisodesLoading = MutableStateFlow<Set<Int>>(emptySet())
+    val ratingsSeasonEpisodesLoading: StateFlow<Set<Int>> =
+        _ratingsSeasonEpisodesLoading.asStateFlow()
+    private val _ratingsSeasonEpisodesFailed = MutableStateFlow<Set<Int>>(emptySet())
+    val ratingsSeasonEpisodesFailed: StateFlow<Set<Int>> =
+        _ratingsSeasonEpisodesFailed.asStateFlow()
+    private val _ratingsDroppedScores = MutableStateFlow(0)
+    val ratingsDroppedScores: StateFlow<Int> =
+        _ratingsDroppedScores.asStateFlow()
 
     private val _episodesLoading = MutableStateFlow(false)
     val episodesLoading: StateFlow<Boolean> = _episodesLoading.asStateFlow()
@@ -2686,6 +2707,12 @@ class DetailViewModel @Inject constructor(
         _episodeRatings.value = emptyMap()
         _episodeMalRatings.value = emptyMap()
         _ratingsSeasonEpisodes.value = emptyMap()
+        _ratingsSeasonLoading.value = emptySet()
+        _ratingsSeasonFailed.value = emptySet()
+        _ratingsSeasonLoaded.value = emptySet()
+        _ratingsSeasonEpisodesLoading.value = emptySet()
+        _ratingsSeasonEpisodesFailed.value = emptySet()
+        _ratingsDroppedScores.value = 0
         deferredReviewsRequested = false
         ratingsTabRequested = false
         ratingsSeasonEpisodesRequested.clear()
@@ -2891,6 +2918,12 @@ class DetailViewModel @Inject constructor(
         _episodeRatings.value = emptyMap()
         _episodeMalRatings.value = emptyMap()
         _ratingsSeasonEpisodes.value = emptyMap()
+        _ratingsSeasonLoading.value = emptySet()
+        _ratingsSeasonFailed.value = emptySet()
+        _ratingsSeasonLoaded.value = emptySet()
+        _ratingsSeasonEpisodesLoading.value = emptySet()
+        _ratingsSeasonEpisodesFailed.value = emptySet()
+        _ratingsDroppedScores.value = 0
         ratingsSeasonEpisodesRequested.clear()
         ratingsTabRequested = false
         _episodeError.value = null
@@ -4145,6 +4178,12 @@ for ((metaAddon, response, error) in probeResults) {
         _episodeRatings.value = emptyMap()
         _episodeMalRatings.value = emptyMap()
         _ratingsSeasonEpisodes.value = emptyMap()
+        _ratingsSeasonLoading.value = emptySet()
+        _ratingsSeasonFailed.value = emptySet()
+        _ratingsSeasonLoaded.value = emptySet()
+        _ratingsSeasonEpisodesLoading.value = emptySet()
+        _ratingsSeasonEpisodesFailed.value = emptySet()
+        _ratingsDroppedScores.value = 0
         ratingsSeasonEpisodesRequested.clear()
         ratingsTabRequested = false
     }
@@ -5372,13 +5411,52 @@ for ((metaAddon, response, error) in probeResults) {
      * OMDb out across seasons: the leg itself only gap-fills the season asked.
      */
     fun ensureRatingsLoaded() {
-        if (ratingsTabRequested || _kidsBlocked.value) return
+        if (_kidsBlocked.value) return
         val detail = _tmdbDetail.value ?: return
+        val seasons = detail.seasons
+            .filter { (it.episodeCount ?: 0) > 0 }
+            .map { it.seasonNumber }
+            .distinct()
+            .sortedWith(compareBy({ it != 0 }, { it }))
+        if (seasons.isEmpty()) return
         val season = _loadedSeason.value
-            ?: detail.seasons.map { it.seasonNumber }.filter { it > 0 }.minOrNull()
-            ?: return
-        ratingsTabRequested = true
-        loadEpisodeRatings(season = season, parentId = imdbId)
+            ?: seasons.firstOrNull { it > 0 }
+            ?: seasons.first()
+        if (!ratingsTabRequested) {
+            ratingsTabRequested = true
+            loadEpisodeRatings(season = season, parentId = imdbId)
+            // E1: fetch every aired season's scores. Only the season on screen
+            // may spend OMDb; other seasons wait for SeriesGraph or a visit.
+            seasons.filter { it != season }.forEach { other ->
+                if (other !in _ratingsSeasonLoaded.value &&
+                    other !in _ratingsSeasonLoading.value &&
+                    other !in _ratingsSeasonFailed.value
+                ) {
+                    loadRatingsScoresForSeason(
+                        season = other,
+                        parentId = imdbId,
+                        allowOmdbFallback = false
+                    )
+                }
+            }
+        } else {
+            // E1: failed seasons retry on tab re-entry, over the revisit gate.
+            val retry = seasons.filter { s ->
+                s in _ratingsSeasonFailed.value ||
+                    (s !in _ratingsSeasonLoaded.value &&
+                        s !in _ratingsSeasonLoading.value)
+            }
+            if (retry.isNotEmpty()) {
+                _ratingsSeasonFailed.value = _ratingsSeasonFailed.value - retry.toSet()
+                retry.forEach { s ->
+                    loadRatingsScoresForSeason(
+                        season = s,
+                        parentId = imdbId,
+                        allowOmdbFallback = s == season || s == _loadedSeason.value
+                    )
+                }
+            }
+        }
     }
 
     /**
@@ -5391,6 +5469,8 @@ for ((metaAddon, response, error) in probeResults) {
         if (!ratingsSeasonEpisodesRequested.add(season)) return
         val requestedFor = imdbId
         val synthetic = _isSyntheticDetail.value
+        _ratingsSeasonEpisodesLoading.value = _ratingsSeasonEpisodesLoading.value + season
+        _ratingsSeasonEpisodesFailed.value = _ratingsSeasonEpisodesFailed.value - season
         viewModelScope.launch {
             val resolved = if (synthetic) {
                 val parentId = imdbId
@@ -5417,53 +5497,116 @@ for ((metaAddon, response, error) in probeResults) {
                         )
                     }
             } else {
-                val tvId = _tmdbDetail.value?.id?.takeIf { it > 0 } ?: return@launch
+                val tvId = _tmdbDetail.value?.id?.takeIf { it > 0 } ?: run {
+                    ratingsSeasonEpisodesRequested.remove(season)
+                    _ratingsSeasonEpisodesLoading.value =
+                        _ratingsSeasonEpisodesLoading.value - season
+                    _ratingsSeasonEpisodesFailed.value =
+                        _ratingsSeasonEpisodesFailed.value + season
+                    return@launch
+                }
                 runCatchingCancellable {
                     tmdbRepository.getSeasonEpisodes(tvId, season, imdbId)
-                }.getOrNull() ?: return@launch
+                }.getOrNull() ?: run {
+                    // E1: failed listing is retryable on the next press.
+                    ratingsSeasonEpisodesRequested.remove(season)
+                    _ratingsSeasonEpisodesLoading.value =
+                        _ratingsSeasonEpisodesLoading.value - season
+                    _ratingsSeasonEpisodesFailed.value =
+                        _ratingsSeasonEpisodesFailed.value + season
+                    return@launch
+                }
             }
             if (imdbId != requestedFor || _kidsBlocked.value) return@launch
             val resolvedSeason = applyAirDateCorrections(resolved, season)
             EpisodePanelStore.publishSeason(imdbId, season, resolvedSeason)
             _ratingsSeasonEpisodes.value = _ratingsSeasonEpisodes.value +
                 (season to resolvedSeason)
+            _ratingsSeasonEpisodesLoading.value = _ratingsSeasonEpisodesLoading.value - season
+            _ratingsSeasonEpisodesFailed.value = _ratingsSeasonEpisodesFailed.value - season
         }
     }
 
+    private fun markRatingsSeasonLoaded(season: Int) {
+        _ratingsSeasonLoading.value = _ratingsSeasonLoading.value - season
+        _ratingsSeasonFailed.value = _ratingsSeasonFailed.value - season
+        _ratingsSeasonLoaded.value = _ratingsSeasonLoaded.value + season
+    }
+
+    private fun markRatingsSeasonFailed(season: Int) {
+        _ratingsSeasonLoading.value = _ratingsSeasonLoading.value - season
+        _ratingsSeasonFailed.value = _ratingsSeasonFailed.value + season
+    }
+
     private fun loadEpisodeRatings(season: Int, parentId: String) {
+        loadRatingsScoresForSeason(season, parentId, allowOmdbFallback = true)
+    }
+
+    private fun loadRatingsScoresForSeason(
+        season: Int,
+        parentId: String,
+        allowOmdbFallback: Boolean
+    ) {
         if (_kidsBlocked.value) return
+        if (season in _ratingsSeasonLoading.value) return
+        _ratingsSeasonLoading.value = _ratingsSeasonLoading.value + season
+        _ratingsSeasonFailed.value = _ratingsSeasonFailed.value - season
         val requestedFor = imdbId
         viewModelScope.launch {
             val tmdbId = _tmdbDetail.value?.id?.takeIf { it > 0 }
             val routeImdb = parentId.takeIf { it.startsWith("tt") }
-            if (tmdbId == null && routeImdb == null) return@launch
+            if (tmdbId == null && routeImdb == null) {
+                markRatingsSeasonFailed(season)
+                return@launch
+            }
 
             var seriesGraphSeason: Map<Int, Double> = emptyMap()
+            var seriesGraphFailed = false
+            var seriesGraphAnswered = false
             if (tmdbId != null) {
-                val scores = runCatchingCancellable {
+                val graphOutcome = runCatchingCancellable {
                     seriesGraphRepository.scoresForShow(tmdbId)
-                }.getOrDefault(SeriesGraphScores(emptyMap(), emptyMap()))
-                if (imdbId != requestedFor || _kidsBlocked.value) return@launch
-                if (!scores.isEmpty) {
-                    val mergedImdb = _episodeRatings.value.toMutableMap()
-                    for ((s, map) in scores.imdb) {
-                        mergedImdb[s] = mergedImdb[s].orEmpty() + map
-                    }
-                    _episodeRatings.value = mergedImdb
-                    // The MAL plates are filed with the same answer: they are
-                    // not a fallback, so nothing downstream asks for them.
-                    val mergedMal = _episodeMalRatings.value.toMutableMap()
-                    for ((s, map) in scores.mal) {
-                        mergedMal[s] = mergedMal[s].orEmpty() + map
-                    }
-                    _episodeMalRatings.value = mergedMal
-                    seriesGraphSeason = scores.imdb[season].orEmpty()
-                    // A season with no episode left blank needs no second leg.
-                    val hasGap = _episodes.value.any {
-                        it.episodeNumber !in seriesGraphSeason
-                    }
-                    if (seriesGraphSeason.isNotEmpty() && !hasGap) return@launch
                 }
+                if (imdbId != requestedFor || _kidsBlocked.value) return@launch
+                val scores = graphOutcome.getOrNull()
+                if (scores == null) {
+                    seriesGraphFailed = graphOutcome.isFailure
+                } else {
+                    seriesGraphAnswered = true
+                    if (!scores.isEmpty) {
+                        val mergedImdb = _episodeRatings.value.toMutableMap()
+                        for ((s, map) in scores.imdb) {
+                            mergedImdb[s] = mergedImdb[s].orEmpty() + map
+                            markRatingsSeasonLoaded(s)
+                        }
+                        _episodeRatings.value = mergedImdb
+                        val mergedMal = _episodeMalRatings.value.toMutableMap()
+                        for ((s, map) in scores.mal) {
+                            mergedMal[s] = mergedMal[s].orEmpty() + map
+                            markRatingsSeasonLoaded(s)
+                        }
+                        _episodeMalRatings.value = mergedMal
+                        seriesGraphSeason = scores.imdb[season].orEmpty()
+                    }
+                }
+                // A season with no episode left blank needs no second leg.
+                val seasonEpisodes = _ratingsSeasonEpisodes.value[season]
+                    ?: _episodes.value.takeIf { _loadedSeason.value == season }
+                    ?: emptyList()
+                val hasGap = seasonEpisodes.any {
+                    it.episodeNumber !in seriesGraphSeason
+                }
+                if (seriesGraphSeason.isNotEmpty() && !hasGap) {
+                    markRatingsSeasonLoaded(season)
+                    return@launch
+                }
+            }
+            if (!allowOmdbFallback) {
+                // Other aired seasons load from SeriesGraph only; OMDb stays
+                // scoped to the visited/on-screen season (E1).
+                if (seriesGraphFailed) markRatingsSeasonFailed(season)
+                else markRatingsSeasonLoaded(season)
+                return@launch
             }
 
             val imdb = routeImdb
@@ -5472,16 +5615,42 @@ for ((metaAddon, response, error) in probeResults) {
                         tmdbRepository.resolveImdbId(id, "tv")
                     }.getOrNull()
                 }
-            if (imdb.isNullOrBlank() || imdbId != requestedFor || _kidsBlocked.value) return@launch
-            val ratings = runCatchingCancellable {
+            if (imdb.isNullOrBlank() || imdbId != requestedFor || _kidsBlocked.value) {
+                if (imdbId == requestedFor && !_kidsBlocked.value) {
+                    markRatingsSeasonFailed(season)
+                }
+                return@launch
+            }
+            val omdbOutcome = runCatchingCancellable {
                 omdbRepository.episodeRatingsFor(imdb, season)
-            }.getOrDefault(emptyMap())
-            if (ratings.isEmpty() || imdbId != requestedFor || _kidsBlocked.value) return@launch
+            }
+            val ratings = omdbOutcome.getOrDefault(emptyMap())
+            if (ratings.isEmpty() || imdbId != requestedFor || _kidsBlocked.value) {
+                if (imdbId == requestedFor && !_kidsBlocked.value &&
+                    (omdbOutcome.isFailure || seriesGraphFailed)
+                ) {
+                    markRatingsSeasonFailed(season)
+                } else if (imdbId == requestedFor && !_kidsBlocked.value) {
+                    markRatingsSeasonLoaded(season)
+                }
+                return@launch
+            }
+            // E3: align OMDb's sequential numbers to the TMDB episode identity
+            // the Episodes tab paints. Unmappable scores are dropped and counted.
+            val seasonEpisodes = _ratingsSeasonEpisodes.value[season]
+                ?: _episodes.value.takeIf { _loadedSeason.value == season }
+                ?: emptyList()
+            val aligned = alignOmdbRatingsToEpisodes(ratings, seasonEpisodes)
+            if (aligned.dropped > 0) {
+                _ratingsDroppedScores.value =
+                    _ratingsDroppedScores.value + aligned.dropped
+            }
             // SeriesGraph's answer for an episode wins; OMDb fills the blanks,
             // and scores already held outside both maps are kept.
             val existing = _episodeRatings.value[season].orEmpty()
             _episodeRatings.value = _episodeRatings.value +
-                (season to (existing + ratings + seriesGraphSeason))
+                (season to (existing + aligned.byEpisode + seriesGraphSeason))
+            markRatingsSeasonLoaded(season)
         }
     }
 

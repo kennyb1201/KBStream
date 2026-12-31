@@ -78,14 +78,44 @@ internal enum class RatingsSource(val label: String) {
 }
 
 /**
- * Anime (MAL map non-empty) uses the MAL grid; everything else uses IMDb.
- * TMDB vote_average is deliberately never a grid source.
+ * Legacy source rule kept for callers that have no episode coverage.
+ * The live grid uses the majority-of-aired-episodes overload below (E2).
  */
 internal fun ratingsSource(
     imdbRatings: Map<Int, Map<Int, Double>>,
     malRatings: Map<Int, Map<Int, Double>>
 ): RatingsSource =
     if (malRatings.values.any { it.isNotEmpty() }) RatingsSource.MAL else RatingsSource.IMDB
+
+/**
+ * E2: MAL is the grid source only when it scores a strict majority of the
+ * aired episodes. One stray MAL cell must never flip the whole grid.
+ */
+internal fun ratingsSource(
+    imdbRatings: Map<Int, Map<Int, Double>>,
+    malRatings: Map<Int, Map<Int, Double>>,
+    columns: List<RatingSeasonColumn>,
+    episodesBySeason: Map<Int, List<ResolvedEpisode>>,
+    today: LocalDate
+): RatingsSource {
+    var aired = 0
+    var malScored = 0
+    columns.forEach { column ->
+        val episodes = episodesBySeason[column.seasonNumber]
+        for (episode in 1..column.episodeCount) {
+            val row = episodes?.firstOrNull { it.episodeNumber == episode }
+            val airDate = row?.airDate
+            if (isRatingCellUnaired(column.airDate, airDate, today)) continue
+            if (row != null && row.airDate.isNullOrBlank()) continue
+            aired++
+            val score = malRatings[column.seasonNumber]?.get(episode)
+            if (score != null && score.isFinite() && score > 0.0 && score <= 10.0) {
+                malScored++
+            }
+        }
+    }
+    return if (aired > 0 && malScored * 2 > aired) RatingsSource.MAL else RatingsSource.IMDB
+}
 
 internal fun ratingsMapFor(
     source: RatingsSource,
@@ -109,9 +139,12 @@ internal data class RatingSeasonColumn(
 internal fun ratingSeasonColumns(
     summaries: List<TmdbSeasonSummary>,
     imdbRatings: Map<Int, Map<Int, Double>>,
-    malRatings: Map<Int, Map<Int, Double>>
+    malRatings: Map<Int, Map<Int, Double>>,
+    episodesBySeason: Map<Int, List<ResolvedEpisode>>? = null,
+    includeSpecials: Boolean = false
 ): List<RatingSeasonColumn> {
-    val s0InHand = !imdbRatings[0].isNullOrEmpty() || !malRatings[0].isNullOrEmpty()
+    val s0InHand = !imdbRatings[0].isNullOrEmpty() || !malRatings[0].isNullOrEmpty() ||
+        includeSpecials || !episodesBySeason?.get(0).isNullOrEmpty()
     return summaries
         .distinctBy { it.seasonNumber }
         .mapNotNull { summary ->
@@ -156,13 +189,52 @@ internal fun ratingCellScore(
     episode: Int,
     ratings: Map<Int, Map<Int, Double>>,
     episodeAirDate: String?,
-    today: LocalDate
+    today: LocalDate,
+    placeholder: Boolean = false
 ): Double? {
     if (episode < 1 || episode > column.episodeCount) return null
+    if (placeholder) return null
     if (isRatingCellUnaired(column.airDate, episodeAirDate, today)) return null
     val score = ratings[column.seasonNumber]?.get(episode) ?: return null
     return score.takeIf { it.isFinite() && it > 0.0 }
 }
+
+/**
+ * E4: a declared cell is a placeholder when the listing says it is undated or
+ * unaired, and a future-dated season suppresses its whole column even before a
+ * listing arrives. Placeholders never focus, click or paint a score.
+ */
+internal fun isRatingCellPlaceholder(
+    column: RatingSeasonColumn,
+    episode: Int,
+    episodesBySeason: Map<Int, List<ResolvedEpisode>>,
+    today: LocalDate
+): Boolean {
+    if (episode < 1 || episode > column.episodeCount) return true
+    val row = episodesBySeason[column.seasonNumber]
+        ?.firstOrNull { it.episodeNumber == episode }
+    if (row != null) {
+        if (row.airDate.isNullOrBlank()) return true
+        return isRatingCellUnaired(column.airDate, row.airDate, today)
+    }
+    // No listing yet: a future season is still known unaired; an absent listing
+    // must not become focusable until it proves the cell is real.
+    return isRatingCellUnaired(column.airDate, null, today)
+}
+
+/** E5: spoiler-free hides both score and watched mark until watched or reveal. */
+internal fun spoilerGridCellHidden(
+    spoilerFree: Boolean,
+    watched: Boolean,
+    revealed: Boolean
+): Boolean = spoilerFree && !watched && !revealed
+
+/** E5: heat colour and number use the hidden answer, never a leaked band. */
+internal fun shownGridScore(
+    score: Double?,
+    hidden: Boolean
+): Double? = if (hidden) null else score
+
 
 /** The focused cell inside the grid, plus the row remembered per column. */
 internal data class RatingsGridFocusState(
@@ -189,22 +261,41 @@ internal data class RatingsGridMove(
 internal fun moveRatingsGridFocus(
     current: RatingsGridFocusState,
     direction: RatingsGridDirection,
-    episodeCounts: List<Int>
+    episodeCounts: List<Int>,
+    selectable: (seasonIndex: Int, episode: Int) -> Boolean = { _, _ -> true }
 ): RatingsGridMove {
     if (episodeCounts.isEmpty()) return RatingsGridMove(current, false)
     val index = current.seasonIndex.coerceIn(0, episodeCounts.lastIndex)
     val count = episodeCounts[index]
     val episode = current.episode.coerceIn(1, count.coerceAtLeast(1))
+    fun allowed(seasonIndex: Int, ep: Int): Boolean =
+        ep in 1..episodeCounts[seasonIndex].coerceAtLeast(1) &&
+            selectable(seasonIndex, ep)
     return when (direction) {
         RatingsGridDirection.LEFT,
         RatingsGridDirection.RIGHT -> {
-            val targetIndex = index + if (direction == RatingsGridDirection.LEFT) -1 else 1
-            if (targetIndex !in episodeCounts.indices) {
+            val step = if (direction == RatingsGridDirection.LEFT) -1 else 1
+            var targetIndex = index + step
+            var carried = current.remembered + (index to episode)
+            var targetEpisode: Int? = null
+            while (targetIndex in episodeCounts.indices) {
+                val desired = carried[targetIndex] ?: episode
+                var candidate = desired.coerceIn(1, episodeCounts[targetIndex].coerceAtLeast(1))
+                // E4: walk past placeholder rows in the direction of travel.
+                val scanStep = if (desired > episode) 1 else -1
+                while (candidate in 1..episodeCounts[targetIndex]) {
+                    if (allowed(targetIndex, candidate)) {
+                        targetEpisode = candidate
+                        break
+                    }
+                    candidate += scanStep
+                }
+                if (targetEpisode != null) break
+                targetIndex += step
+            }
+            if (targetIndex !in episodeCounts.indices || targetEpisode == null) {
                 RatingsGridMove(current, false)
             } else {
-                val carried = current.remembered + (index to episode)
-                val desired = carried[targetIndex] ?: episode
-                val targetEpisode = desired.coerceIn(1, episodeCounts[targetIndex].coerceAtLeast(1))
                 RatingsGridMove(
                     RatingsGridFocusState(
                         seasonIndex = targetIndex,
@@ -216,10 +307,11 @@ internal fun moveRatingsGridFocus(
             }
         }
         RatingsGridDirection.UP -> {
-            if (episode <= 1) {
+            var next = episode - 1
+            while (next >= 1 && !allowed(index, next)) next--
+            if (next < 1) {
                 RatingsGridMove(current, false)
             } else {
-                val next = episode - 1
                 RatingsGridMove(
                     RatingsGridFocusState(
                         seasonIndex = index,
@@ -231,10 +323,11 @@ internal fun moveRatingsGridFocus(
             }
         }
         RatingsGridDirection.DOWN -> {
-            if (episode >= count) {
+            var next = episode + 1
+            while (next <= count && !allowed(index, next)) next++
+            if (next > count) {
                 RatingsGridMove(current, false)
             } else {
-                val next = episode + 1
                 RatingsGridMove(
                     RatingsGridFocusState(
                         seasonIndex = index,
@@ -258,16 +351,25 @@ internal fun initialRatingsGridFocus(
     source: RatingsSource,
     imdbRatings: Map<Int, Map<Int, Double>>,
     malRatings: Map<Int, Map<Int, Double>>,
-    today: LocalDate
+    today: LocalDate,
+    selectable: (seasonIndex: Int, episode: Int) -> Boolean = { _, _ -> true }
 ): RatingsGridFocusState? {
     if (columns.isEmpty()) return null
     val s1Index = columns.indexOfFirst { it.seasonNumber == 1 }
     if (s1Index >= 0) {
-        return RatingsGridFocusState(seasonIndex = s1Index, episode = 1)
+        if (selectable(s1Index, 1)) {
+            return RatingsGridFocusState(seasonIndex = s1Index, episode = 1)
+        }
+        for (episode in 2..columns[s1Index].episodeCount) {
+            if (selectable(s1Index, episode)) {
+                return RatingsGridFocusState(seasonIndex = s1Index, episode = episode)
+            }
+        }
     }
     val ratings = ratingsMapFor(source, imdbRatings, malRatings)
     columns.forEachIndexed { index, column ->
         for (episode in 1..column.episodeCount) {
+            if (!selectable(index, episode)) continue
             if (
                 ratingCellScore(
                     column = column,
@@ -277,6 +379,13 @@ internal fun initialRatingsGridFocus(
                     today = today
                 ) != null
             ) {
+                return RatingsGridFocusState(seasonIndex = index, episode = episode)
+            }
+        }
+    }
+    columns.forEachIndexed { index, column ->
+        for (episode in 1..column.episodeCount) {
+            if (selectable(index, episode)) {
                 return RatingsGridFocusState(seasonIndex = index, episode = episode)
             }
         }
@@ -304,10 +413,14 @@ internal fun ratingsGridCounts(
         val episodes = episodesBySeason[column.seasonNumber].orEmpty()
         for (episode in 1..column.episodeCount) {
             cells++
-            val airDate = episodes
-                .firstOrNull { it.episodeNumber == episode }
-                ?.airDate
-            if (ratingCellScore(column, episode, ratings, airDate, today) != null) {
+            val row = episodes.firstOrNull { it.episodeNumber == episode }
+            val placeholder = isRatingCellPlaceholder(
+                column,
+                episode,
+                episodesBySeason,
+                today
+            )
+            if (ratingCellScore(column, episode, ratings, row?.airDate, today, placeholder) != null) {
                 scored++
             }
         }

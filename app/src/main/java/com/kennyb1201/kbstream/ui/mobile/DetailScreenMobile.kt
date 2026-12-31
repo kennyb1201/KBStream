@@ -16,6 +16,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -447,6 +448,12 @@ fun DetailScreenMobile(
         val episodeMalRatings by viewModel.episodeMalRatings.collectAsStateWithLifecycle()
         val ratingsSeasonEpisodes by
             viewModel.ratingsSeasonEpisodes.collectAsStateWithLifecycle()
+        val ratingsSeasonLoading by
+            viewModel.ratingsSeasonLoading.collectAsStateWithLifecycle()
+        val ratingsSeasonFailed by
+            viewModel.ratingsSeasonFailed.collectAsStateWithLifecycle()
+        val ratingsSeasonLoaded by
+            viewModel.ratingsSeasonLoaded.collectAsStateWithLifecycle()
         val historyPresence by viewModel.historyPresence.collectAsStateWithLifecycle()
         // The same episode-still warm the TV page runs (dig four §2a): the phone
         // scrolls this row with a finger, so the stills that arrive a flick early
@@ -917,26 +924,6 @@ fun DetailScreenMobile(
             viewModel.loadEpisodesForSeason(targetSeason)
         }
 
-        val ratingsColumnsData = remember(
-            tmdbDetail?.seasons,
-            episodeRatings,
-            episodeMalRatings
-        ) {
-            ratingSeasonColumns(
-                summaries = tmdbDetail?.seasons.orEmpty(),
-                imdbRatings = episodeRatings,
-                malRatings = episodeMalRatings
-            )
-        }
-        val ratingsColumns = if (kidsBlocked) emptyList() else ratingsColumnsData
-        val ratingsSourceData = remember(episodeRatings, episodeMalRatings) {
-            ratingsSource(episodeRatings, episodeMalRatings)
-        }
-        val ratingsSource = if (kidsBlocked) RatingsSource.IMDB else ratingsSourceData
-        val ratingsHasScores = !kidsBlocked && (
-            episodeRatings.values.any { it.isNotEmpty() } ||
-                episodeMalRatings.values.any { it.isNotEmpty() }
-            )
         val ratingsEpisodesBySeason = remember(
             episodes,
             loadedSeason,
@@ -947,6 +934,80 @@ fun DetailScreenMobile(
                 loadedSeason?.let { season -> put(season, episodes) }
             }
         }
+        val ratingsIncludeSpecials = remember(tmdbDetail?.seasons) {
+            tmdbDetail?.seasons.orEmpty().any {
+                it.seasonNumber == 0 && (it.episodeCount ?: 0) > 0
+            }
+        }
+        val ratingsColumnsData = remember(
+            tmdbDetail?.seasons,
+            episodeRatings,
+            episodeMalRatings,
+            ratingsEpisodesBySeason,
+            ratingsIncludeSpecials
+        ) {
+            ratingSeasonColumns(
+                summaries = tmdbDetail?.seasons.orEmpty(),
+                imdbRatings = episodeRatings,
+                malRatings = episodeMalRatings,
+                episodesBySeason = ratingsEpisodesBySeason,
+                includeSpecials = ratingsIncludeSpecials
+            )
+        }
+        val ratingsColumns = if (kidsBlocked) emptyList() else ratingsColumnsData
+        val ratingsSourceData = remember(
+            episodeRatings,
+            episodeMalRatings,
+            ratingsColumnsData,
+            ratingsEpisodesBySeason,
+            today
+        ) {
+            ratingsSource(
+                episodeRatings,
+                episodeMalRatings,
+                ratingsColumnsData,
+                ratingsEpisodesBySeason,
+                today
+            )
+        }
+        var ratingsSourceChosen by remember(detailKey) {
+            mutableStateOf<RatingsSource?>(null)
+        }
+        LaunchedEffect(
+            detailKey,
+            ratingsColumnsData,
+            ratingsEpisodesBySeason,
+            episodeRatings,
+            episodeMalRatings,
+            ratingsSeasonLoading,
+            ratingsSeasonFailed,
+            ratingsSeasonLoaded,
+            kidsBlocked
+        ) {
+            if (kidsBlocked) {
+                ratingsSourceChosen = RatingsSource.IMDB
+            } else if (ratingsSourceChosen == null &&
+                ratingsColumnsData.isNotEmpty() &&
+                ratingsSeasonLoading.isEmpty() &&
+                ratingsColumnsData.all {
+                    it.seasonNumber in ratingsSeasonLoaded ||
+                        it.seasonNumber in ratingsSeasonFailed
+                }
+            ) {
+                // E2: decided once after every aired season answered, then held
+                // stable for the rest of this title visit.
+                ratingsSourceChosen = ratingsSourceData
+            }
+        }
+        val ratingsSource = if (kidsBlocked) {
+            RatingsSource.IMDB
+        } else {
+            ratingsSourceChosen ?: ratingsSourceData
+        }
+        val ratingsHasScores = !kidsBlocked && (
+            episodeRatings.values.any { it.isNotEmpty() } ||
+                episodeMalRatings.values.any { it.isNotEmpty() }
+            )
         val startedStreamIds = remember(inProgressByStreamId, resumeInfo) {
             buildSet {
                 addAll(inProgressByStreamId.keys)
@@ -2935,6 +2996,20 @@ fun DetailScreenMobile(
                 }
 
                 if (activeTab == DetailTab.RATINGS) {
+                    if (!ratingsHasScores) {
+                        item(key = "ratings-empty-first") {
+                            Text(
+                                text = DetailTabChain.placeholder(
+                                    DetailTab.RATINGS,
+                                    isLoading || episodesLoading ||
+                                        ratingsSeasonLoading.isNotEmpty()
+                                ).orEmpty(),
+                                color = KBTextLo,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                        }
+                    }
                     item(key = "ratings-grid") {
                         DetailRatingsPhone(
                             detailKey = detailKey,
@@ -2986,21 +3061,9 @@ fun DetailScreenMobile(
                             },
                             onGoToEpisode = { seasonNumber, episodeNumber ->
                                 jumpToRatingEpisode(seasonNumber, episodeNumber)
-                            }
+                            },
+                            loadingSeasons = ratingsSeasonLoading
                         )
-                    }
-                    if (!ratingsHasScores) {
-                        item(key = "ratings-empty") {
-                            Text(
-                                text = DetailTabChain.placeholder(
-                                    DetailTab.RATINGS,
-                                    isLoading || episodesLoading
-                                ).orEmpty(),
-                                color = KBTextLo,
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.padding(horizontal = 16.dp)
-                            )
-                        }
                     }
                 }
 

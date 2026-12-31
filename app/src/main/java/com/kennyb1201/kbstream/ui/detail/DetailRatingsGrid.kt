@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
@@ -53,6 +54,8 @@ import coil3.compose.AsyncImage
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
+import com.kennyb1201.kbstream.data.tvdb.shownEpisode
+import com.kennyb1201.kbstream.data.tvdb.shownSeason
 import com.kennyb1201.kbstream.ui.components.formatRuntimeMinutes
 import com.kennyb1201.kbstream.ui.theme.KBAccentFocus
 import com.kennyb1201.kbstream.ui.theme.KBAccentText
@@ -97,6 +100,7 @@ internal fun DetailRatingsTab(
     onFocusMoved: () -> Unit,
     onExitToStrip: () -> Unit,
     gridFocusRequester: FocusRequester,
+    loadingSeasons: Set<Int> = emptySet(),
     modifier: Modifier = Modifier
 ) {
     val ratings = remember(source, imdbRatings, malRatings) {
@@ -104,6 +108,14 @@ internal fun DetailRatingsTab(
     }
     val counts = remember(columns) { columns.map { it.episodeCount } }
     val rowCount = remember(columns) { maxRatingEpisodeCount(columns) }
+    fun placeholderAt(seasonIndex: Int, episode: Int): Boolean {
+        val column = columns.getOrNull(seasonIndex) ?: return true
+        return isRatingCellPlaceholder(column, episode, episodesBySeason, today)
+    }
+    val selectable: (Int, Int) -> Boolean = { seasonIndex, episode ->
+        !placeholderAt(seasonIndex, episode)
+    }
+    var gridRevealed by remember(detailKey) { mutableStateOf(false) }
     val watchedCells = remember(
         parentId,
         columns,
@@ -130,7 +142,14 @@ internal fun DetailRatingsTab(
             DetailRatingsMemory.read(detailKey)?.takeIf {
                 columns.isEmpty() || validForColumns(it)
             }
-                ?: initialRatingsGridFocus(columns, source, imdbRatings, malRatings, today)
+                ?: initialRatingsGridFocus(
+                    columns,
+                    source,
+                    imdbRatings,
+                    malRatings,
+                    today,
+                    selectable
+                )
                 ?: RatingsGridFocusState(0, 1)
         )
     }
@@ -155,7 +174,14 @@ internal fun DetailRatingsTab(
         if (!focusInitialized || !validForColumns(focus)) {
             val next = DetailRatingsMemory.read(detailKey)
                 ?.takeIf(::validForColumns)
-                ?: initialRatingsGridFocus(columns, source, imdbRatings, malRatings, today)
+                ?: initialRatingsGridFocus(
+                    columns,
+                    source,
+                    imdbRatings,
+                    malRatings,
+                    today,
+                    selectable
+                )
             if (next != null) {
                 record(next)
                 settled = next
@@ -211,7 +237,7 @@ internal fun DetailRatingsTab(
     }
 
     fun move(direction: RatingsGridDirection) {
-        val result = moveRatingsGridFocus(focus, direction, counts)
+        val result = moveRatingsGridFocus(focus, direction, counts, selectable)
         if (result.moved) {
             onFocusMoved()
             record(result.state)
@@ -244,7 +270,9 @@ internal fun DetailRatingsTab(
             }
             Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
                 val column = columns.getOrNull(focus.seasonIndex)
-                if (column != null && focus.episode in 1..column.episodeCount) {
+                if (column != null && focus.episode in 1..column.episodeCount &&
+                    !placeholderAt(focus.seasonIndex, focus.episode)
+                ) {
                     onCellPress(column.seasonNumber, focus.episode)
                 }
                 true
@@ -280,21 +308,31 @@ internal fun DetailRatingsTab(
                     val episodeNumber = settled.episode.coerceIn(1, column.episodeCount)
                     val episode = episodesBySeason[column.seasonNumber]
                         ?.firstOrNull { it.episodeNumber == episodeNumber }
-                    val score = ratingCellScore(
+                    val placeholder = placeholderAt(settled.seasonIndex, episodeNumber)
+                    val rawScore = ratingCellScore(
                         column = column,
                         episode = episodeNumber,
                         ratings = ratings,
                         episodeAirDate = episode?.airDate,
-                        today = today
+                        today = today,
+                        placeholder = placeholder
                     )
                     val watched = watchedCells[column.seasonNumber to episodeNumber] == true
+                    val score = shownGridScore(
+                        rawScore,
+                        spoilerGridCellHidden(spoilerFree, watched, gridRevealed)
+                    )
                     val started = episode?.streamId?.let { it in startedStreamIds } == true
-                    val hideSpoilers = spoilerFree &&
+                    val hideSpoilers = !gridRevealed && spoilerFree &&
                         SpoilerFree.hidesIdentity(
                             enabled = true,
                             watched = watched,
                             started = started
                         )
+                    val shownSeason = episode?.shownSeason(column.seasonNumber)
+                        ?: column.seasonNumber
+                    val shownEpisode = episode?.shownEpisode(column.seasonNumber)
+                        ?: episodeNumber
                     val scoreText = if (score != null) {
                         stringResource(
                             R.string.ratings_grid_dot_join,
@@ -305,8 +343,15 @@ internal fun DetailRatingsTab(
                         ratingCellDisplay(score)
                     }
                     val episodeTitle = episode?.name?.takeIf { it.isNotBlank() }
-                        ?: stringResource(R.string.ratings_grid_episode_fallback, episodeNumber)
+                        ?: stringResource(R.string.ratings_grid_episode_fallback, shownEpisode)
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (episode == null && column.seasonNumber in loadingSeasons) {
+                            Text(
+                                text = stringResource(R.string.detail_placeholder_ratings_loading),
+                                color = KBTextLo,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -314,8 +359,8 @@ internal fun DetailRatingsTab(
                             Text(
                                 text = stringResource(
                                     R.string.ratings_grid_season_episode,
-                                    column.seasonNumber,
-                                    episodeNumber
+                                    shownSeason,
+                                    shownEpisode
                                 ),
                                 color = KBTextHi,
                                 style = MaterialTheme.typography.titleMedium,
@@ -329,6 +374,17 @@ internal fun DetailRatingsTab(
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (spoilerFree && !gridRevealed) {
+                            Text(
+                                text = stringResource(R.string.detail_reveal_spoiler),
+                                color = KBAccentText,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .focusable()
+                                    .clickable { gridRevealed = true }
                             )
                         }
                         if (episode != null) {
@@ -492,22 +548,32 @@ internal fun DetailRatingsTab(
                                     if (episodeNumber <= column.episodeCount) {
                                         val episode = episodesBySeason[column.seasonNumber]
                                             ?.firstOrNull { it.episodeNumber == episodeNumber }
-                                        val score = ratingCellScore(
+                                        val placeholder =
+                                            placeholderAt(columnIndex, episodeNumber)
+                                        val rawScore = ratingCellScore(
                                             column = column,
                                             episode = episodeNumber,
                                             ratings = ratings,
                                             episodeAirDate = episode?.airDate,
-                                            today = today
+                                            today = today,
+                                            placeholder = placeholder
+                                        )
+                                        val cellWatched = watchedCells[
+                                            column.seasonNumber to episodeNumber
+                                        ] == true
+                                        val hidden = spoilerGridCellHidden(
+                                            spoilerFree,
+                                            cellWatched,
+                                            gridRevealed
                                         )
                                         val cellFocused =
-                                            columnIndex == focus.seasonIndex &&
+                                            !placeholder &&
+                                                columnIndex == focus.seasonIndex &&
                                                 episodeNumber == focus.episode
                                         RatingHeatCell(
-                                            score = score,
+                                            score = shownGridScore(rawScore, hidden),
                                             focused = cellFocused && focused,
-                                            watched = watchedCells[
-                                                column.seasonNumber to episodeNumber
-                                            ] == true
+                                            watched = cellWatched && !hidden
                                         )
                                     } else {
                                         // A non-existent episode is blank space,

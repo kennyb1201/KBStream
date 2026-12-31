@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.detail
 
+import com.kennyb1201.kbstream.data.omdb.alignOmdbRatingsToEpisodes
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
 import com.kennyb1201.kbstream.data.tmdb.TmdbSeasonSummary
 import com.kennyb1201.kbstream.data.watched.WatchedEpisodeState
@@ -327,6 +328,101 @@ class DetailRatingsRulesTest {
         )
         assertEquals(2, cells)
         assertEquals(1, scored)
+    }
+
+    private fun ep(number: Int, airDate: String? = "2026-01-01") = ResolvedEpisode(
+        streamId = "s1e$number",
+        episodeNumber = number,
+        name = null,
+        overview = null,
+        thumbnail = null,
+        runtimeMinutes = null,
+        airDate = airDate,
+        voteAverage = null
+    )
+
+    @Test
+    fun `E2 MAL wins only with a strict majority of aired episodes`() {
+        val columns = listOf(RatingSeasonColumn(1, 4, "2026-01-01"))
+        val episodes = mapOf(1 to (1..4).map { ep(it) })
+        val imdb = mapOf(1 to mapOf(1 to 8.0, 2 to 8.0, 3 to 8.0, 4 to 8.0))
+        val oneMal = mapOf(1 to mapOf(1 to 9.0))
+        val twoMal = mapOf(1 to mapOf(1 to 9.0, 2 to 9.0))
+        val threeMal = mapOf(1 to mapOf(1 to 9.0, 2 to 9.0, 3 to 9.0))
+        assertEquals(
+            RatingsSource.IMDB,
+            ratingsSource(imdb, oneMal, columns, episodes, today)
+        )
+        assertEquals(
+            RatingsSource.IMDB,
+            ratingsSource(imdb, twoMal, columns, episodes, today)
+        )
+        assertEquals(
+            RatingsSource.MAL,
+            ratingsSource(imdb, threeMal, columns, episodes, today)
+        )
+    }
+
+    @Test
+    fun `E3 S0 includes when episodes shows it and OMDb alignment drops extras`() {
+        val summaries = listOf(
+            TmdbSeasonSummary(seasonNumber = 0, episodeCount = 2, airDate = "2025-01-01"),
+            TmdbSeasonSummary(seasonNumber = 1, episodeCount = 2, airDate = "2026-01-01")
+        )
+        val episodes = mapOf(0 to listOf(ep(1), ep(2)))
+        val columns = ratingSeasonColumns(
+            summaries = summaries,
+            imdbRatings = emptyMap(),
+            malRatings = emptyMap(),
+            episodesBySeason = episodes,
+            includeSpecials = true
+        )
+        assertEquals(listOf(0, 1), columns.map { it.seasonNumber })
+        val aligned = alignOmdbRatingsToEpisodes(
+            ratings = mapOf(1 to 8.1, 3 to 7.0),
+            episodes = listOf(ep(101), ep(102))
+        )
+        assertEquals(mapOf(101 to 8.1), aligned.byEpisode)
+        assertEquals(1, aligned.dropped)
+    }
+
+    @Test
+    fun `E4 placeholders are skipped by focus and paint no score`() {
+        val columns = listOf(RatingSeasonColumn(1, 3, "2026-01-01"))
+        val episodes = mapOf(1 to listOf(ep(1, "2026-01-01"), ep(2, null), ep(3, "2026-01-03")))
+        assertTrue(isRatingCellPlaceholder(columns[0], 2, episodes, today))
+        val ratings = mapOf(1 to mapOf(2 to 9.5))
+        assertNull(
+            ratingCellScore(
+                columns[0], 2, ratings, null, today,
+                placeholder = isRatingCellPlaceholder(columns[0], 2, episodes, today)
+            )
+        )
+        val selectable: (Int, Int) -> Boolean = { si, e ->
+            !isRatingCellPlaceholder(columns[si], e, episodes, today)
+        }
+        val first = initialRatingsGridFocus(
+            columns, RatingsSource.IMDB, ratings, emptyMap(), today, selectable
+        )
+        assertEquals(RatingsGridFocusState(0, 1), first)
+        val moved = moveRatingsGridFocus(
+            RatingsGridFocusState(0, 1),
+            RatingsGridDirection.DOWN,
+            listOf(3),
+            selectable
+        )
+        assertTrue(moved.moved)
+        assertEquals(3, moved.state.episode)
+    }
+
+    @Test
+    fun `E5 spoiler-free hides scores and watched until reveal or watched`() {
+        assertTrue(spoilerGridCellHidden(spoilerFree = true, watched = false, revealed = false))
+        assertFalse(spoilerGridCellHidden(spoilerFree = true, watched = true, revealed = false))
+        assertFalse(spoilerGridCellHidden(spoilerFree = true, watched = false, revealed = true))
+        assertFalse(spoilerGridCellHidden(spoilerFree = false, watched = false, revealed = false))
+        assertNull(shownGridScore(8.4, hidden = true))
+        assertEquals(8.4, shownGridScore(8.4, hidden = false))
     }
 
     @Test

@@ -1,5 +1,7 @@
 package com.kennyb1201.kbstream.data.omdb
 
+import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
+
 /**
  * The episode scores in a `Season=<n>` answer (2026-12-06).
  *
@@ -18,6 +20,37 @@ package com.kennyb1201.kbstream.data.omdb
  *  - `imdbRating` absent, blank, the literal `"N/A"`, or out of the 0..10 range
  *    IMDb uses (a parse that produced 79 from `"7.9"` must not print).
  */
+internal data class AlignedOmdbRatings(
+    val byEpisode: Map<Int, Double>,
+    val dropped: Int
+)
+
+/**
+ * E3: key OMDb's season scores to the TMDB episode identity the Episodes tab
+ * paints. OMDb numbers its season sequentially; the loaded TMDB listing is the
+ * same order. Scores with no listing slot are dropped and counted, never
+ * shifted onto a neighbouring episode. With no listing the raw map is kept.
+ */
+internal fun alignOmdbRatingsToEpisodes(
+    ratings: Map<Int, Double>,
+    episodes: List<ResolvedEpisode>
+): AlignedOmdbRatings {
+    if (ratings.isEmpty()) return AlignedOmdbRatings(emptyMap(), 0)
+    if (episodes.isEmpty()) return AlignedOmdbRatings(ratings, 0)
+    val ordered = episodes.sortedBy { it.episodeNumber }
+    val out = LinkedHashMap<Int, Double>()
+    var dropped = 0
+    ratings.forEach { (omdbNumber, score) ->
+        val target = ordered.getOrNull(omdbNumber - 1)
+        if (target == null || target.episodeNumber <= 0) {
+            dropped++
+        } else {
+            out.putIfAbsent(target.episodeNumber, score)
+        }
+    }
+    return AlignedOmdbRatings(out, dropped)
+}
+
 internal fun omdbEpisodeRatingsOrEmpty(response: OmdbSeasonResponse?): Map<Int, Double> {
     if (response == null) return emptyMap()
     if (response.response?.trim().equals("False", ignoreCase = true)) return emptyMap()
