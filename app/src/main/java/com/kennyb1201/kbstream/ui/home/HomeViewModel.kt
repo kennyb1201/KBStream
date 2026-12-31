@@ -2389,6 +2389,17 @@ class HomeViewModel @Inject constructor(
             putAll(AppPreferences.getScreensaverBackdrops(getApplication()))
         }
 
+    /** Titles that failed to warm, skipped until their TTL expires (Batch C2). */
+    private val screensaverWarmNegativeCache = ScreensaverWarmNegativeCache()
+
+    /**
+     * The warm pass's remaining batch, kept across pool republishes (Batch C4).
+     * A republished pool prunes what left and appends eligible new titles behind
+     * what is still queued instead of restarting from a fresh shuffle.
+     */
+    private val screensaverWarmQueue = mutableListOf<MetaPreview>()
+    private val screensaverWarmQueueKeys = mutableSetOf<String>()
+
     /**
      * The genre the hero resolved for this title, or null when it has not.
      *
@@ -2512,23 +2523,59 @@ class HomeViewModel @Inject constructor(
         // titles are now skipped by the same rule that counts the budget, so a
         // wait buys up to thirty NEW slides every time, until the pool is
         // exhausted.
-        val batch = screensaverWarmCandidates(
-            items = items.shuffled(),
-            isWarm = { item ->
-                val key = "${item.id}:${item.type}"
-                screensaverCleanBackdrops[key] != null && resolvedHeroGenres[key] != null
-            }
-        )
+        val nowMs = System.currentTimeMillis()
+        val poolKeys = items.mapTo(HashSet()) { item -> "${item.id}:${item.type}" }
 
-        batch.forEach { item ->
+        // C4: keep the batch's remaining position across a pool republish. The
+        // old pass restarted its whole batch from a fresh shuffle every time the
+        // pool identity changed, losing every title it had already reached.
+        // Prune titles that left or are now warm/negative, keep the rest in
+        // order, then append eligible new titles behind them.
+        screensaverWarmQueue.removeAll { item ->
+            val key = "${item.id}:${item.type}"
+            key !in poolKeys ||
+                screensaverCleanBackdrops[key] != null ||
+                screensaverWarmNegativeCache.isBlocked(key, nowMs)
+        }
+        screensaverWarmQueueKeys.clear()
+        screensaverWarmQueue.mapTo(screensaverWarmQueueKeys) { item -> "${item.id}:${item.type}" }
+
+        val room = (SCREENSAVER_PRERESOLVE_LIMIT - screensaverWarmQueue.size).coerceAtLeast(0)
+        if (room > 0) {
+            val queuedKeys = screensaverWarmQueueKeys
+            val batch = screensaverWarmCandidates(
+                items = items.shuffled(),
+                // C3: warm is backdrop-only; a missing genre is optional and
+                // never sends a title back through the warm batch. C2: a title
+                // negative-cached in its TTL also stays out so it cannot burn
+                // a warm slot every wait.
+                isWarm = { item ->
+                    val key = "${item.id}:${item.type}"
+                    screensaverCleanBackdrops[key] != null ||
+                        screensaverWarmNegativeCache.isBlocked(key, nowMs) ||
+                        key in queuedKeys
+                },
+                limit = room
+            )
+            batch.forEach { item ->
+                val key = "${item.id}:${item.type}"
+                if (screensaverWarmQueueKeys.add(key)) {
+                    screensaverWarmQueue.add(item)
+                }
+            }
+        }
+
+        val batchSize = screensaverWarmQueue.size
+        while (screensaverWarmQueue.isNotEmpty()) {
+            val item = screensaverWarmQueue.first()
             val key = "${item.id}:${item.type}"
 
-            // The detail answers both questions: the TMDB id the images route
-            // needs (for ids that carry none of their own) and the genre list.
+            // The detail answers the TMDB id the images route needs (for ids
+            // that carry none of their own) and the genre list.
             val detail = safeSuspend { screensaverDetailOf(item) }
             val tmdbId = screensaverTmdbIdOf(item.id) ?: detail?.id
 
-            val cleanBackdrop = if (tmdbId != null && tmdbId > 0) {
+            val cleanBackdrop = if (detail != null && tmdbId != null && tmdbId > 0) {
                 safeSuspend {
                     tmdbHeroArtworkRepository.resolve(
                         id = "tmdb:$tmdbId",
@@ -2540,7 +2587,7 @@ class HomeViewModel @Inject constructor(
                 null
             }
 
-            if (cleanBackdrop != null) {
+            if (detail != null && cleanBackdrop != null) {
                 screensaverCleanBackdrops[key] = cleanBackdrop
                 // Write-through, per profile (spec 2026-11-30, screensaver
                 // rotation F3): a backdrop resolved once is known on every later
@@ -2549,7 +2596,11 @@ class HomeViewModel @Inject constructor(
                 AppPreferences.setScreensaverBackdrop(getApplication(), key, cleanBackdrop)
                 resolved++
             } else {
+                // C2: no TMDB id, a detail failure or no clean backdrop is
+                // negative-cached with a TTL so the title stops consuming a
+                // warm slot every wait and is retried after the TTL.
                 skipped++
+                screensaverWarmNegativeCache.markUnresolvable(key, System.currentTimeMillis())
             }
 
             // The overlay's own rule, so the caption cannot be spelled one way
@@ -2563,14 +2614,24 @@ class HomeViewModel @Inject constructor(
             // TMDB id. The store gates on the per-profile toggle before any
             // repository call, so OFF costs zero requests; a failure is hidden
             // and never blocks or delays a slide.
-            safeSuspend {
-                ScreensaverProviderStore.warm(
-                    context = getApplication(),
-                    item = item,
-                    tmdbId = tmdbId,
-                    repository = tmdbRepository
-                )
+            if (cleanBackdrop != null) {
+                safeSuspend {
+                    ScreensaverProviderStore.warm(
+                        context = getApplication(),
+                        item = item,
+                        tmdbId = tmdbId,
+                        repository = tmdbRepository
+                    )
+                }
             }
+
+            // Remove only after the work completes: a pool republish cancels
+            // this coroutine mid-item, and the next call resumes here.
+            val index = screensaverWarmQueue.indexOfFirst { queued ->
+                "${queued.id}:${queued.type}" == key
+            }
+            if (index >= 0) screensaverWarmQueue.removeAt(index)
+            screensaverWarmQueueKeys.remove(key)
         }
 
         // Diagnostics, not UI: a page whose art did not resolve is a network or
@@ -2578,7 +2639,7 @@ class HomeViewModel @Inject constructor(
         Log.d(
             "HOME_SAVER",
             "Screensaver pre-resolve: $resolved resolved, $skipped skipped, " +
-                "${batch.size} of ${items.size} candidates unwarm"
+                "$batchSize of ${items.size} candidates queued"
         )
     }
 
@@ -5713,6 +5774,9 @@ Log.d(
                         AppPreferences.getScreensaverGenres(getApplication())
                     )
                     screensaverGenreLookupKey = null
+                    screensaverWarmQueue.clear()
+                    screensaverWarmQueueKeys.clear()
+                    screensaverWarmNegativeCache.clear()
 
                     dismissedContinueWatching.clear()
                     dismissedContinueWatching.putAll(loadDismissedContinueWatching())

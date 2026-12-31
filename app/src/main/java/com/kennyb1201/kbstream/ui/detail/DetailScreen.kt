@@ -198,6 +198,7 @@ import com.kennyb1201.kbstream.data.youtube.TrailerPlayerLauncher
 import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
 import com.kennyb1201.kbstream.ui.browse.BROWSE_RETURN_WAIT_MS
 import com.kennyb1201.kbstream.ui.browse.landFocusOn
+import com.kennyb1201.kbstream.ui.home.ScreensaverWarmNegativeCache
 import com.kennyb1201.kbstream.ui.home.screensaverGenre
 import com.kennyb1201.kbstream.ui.screensaver.ScreensaverRelated
 import com.kennyb1201.kbstream.ui.screensaver.detailScreensaverCandidates
@@ -7616,14 +7617,21 @@ fun DetailScreen(
             // card backdrop and a clearlogo, or the title is not a slide. The
             // shared landscape resolver is what the page's own cards use, so a
             // slide's picture is the same artwork its card shows.
+            val screensaverNegativeCache = remember { ScreensaverWarmNegativeCache() }
             suspend fun screensaverSlideOf(item: MetaPreview): MetaPreview? {
+                val key = "${item.id}:${item.type}"
+                val nowMs = System.currentTimeMillis()
+                if (screensaverNegativeCache.isBlocked(key, nowMs)) return null
                 val art = GlobalLandscapeArtCache.resolve(
                     context = screensaverContext,
                     request = LandscapeArtRequest(id = item.id, type = item.type, tmdbOnly = true)
                 )
                 val backdrop = art.first?.takeIf { it.isNotBlank() }
                 val logo = art.second?.takeIf { it.isNotBlank() }
-                if (backdrop == null || logo == null) return null
+                if (backdrop == null || logo == null) {
+                    screensaverNegativeCache.markUnresolvable(key, nowMs)
+                    return null
+                }
                 return item.copy(background = backdrop, logo = logo)
             }
 

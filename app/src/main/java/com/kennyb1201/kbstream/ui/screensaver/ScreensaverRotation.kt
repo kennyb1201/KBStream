@@ -23,7 +23,9 @@ internal const val SCREENSAVER_SHOW_LIMIT = 30
  */
 internal data class ScreensaverRotation(
     val slides: List<MetaPreview>,
-    val shown: List<String>
+    val shown: List<String>,
+    /** How many of [slides] are oldest-shown titles topped up behind the unseen ones. */
+    val toppedUp: Int = 0
 )
 
 /** The identity a shown-set records - one entry per TITLE, like the pool's. */
@@ -67,7 +69,7 @@ internal fun screensaverRotation(
 ): ScreensaverRotation {
 
     if (arming.isEmpty() || limit <= 0) {
-        return ScreensaverRotation(slides = emptyList(), shown = shown.toList())
+        return ScreensaverRotation(slides = emptyList(), shown = shown.toList(), toppedUp = 0)
     }
 
     // One slide per title, the same identity the pool dedupes on.
@@ -87,12 +89,30 @@ internal fun screensaverRotation(
         unseen = warmed
     }
 
-    val slides = unseen.take(limit)
+    // C1: draw unseen first, then top up the rest of the show from the oldest
+    // shown titles so a 35-warmed / 30-shown pool still shows 30 slides with
+    // the 5 unseen ones leading. The remainder-only show (the exact "sometimes
+    // shows few items" report) is impossible while warmed > drawn.
+    val byKey = warmed.associateBy(::screensaverRotationKey)
+    val fresh = unseen.take(limit)
+    val freshKeys = fresh.mapTo(HashSet()) { screensaverRotationKey(it) }
+    val remainingSlots = (limit - fresh.size).coerceAtLeast(0)
+    val toppedUp = if (remainingSlots > 0) {
+        base.asSequence()
+            .filterNot { it in freshKeys }
+            .mapNotNull { byKey[it] }
+            .take(remainingSlots)
+            .toList()
+    } else {
+        emptyList()
+    }
+    val slides = fresh + toppedUp
     val shownNow = LinkedHashSet(base)
     slides.forEach { shownNow += screensaverRotationKey(it) }
 
     return ScreensaverRotation(
         slides = slides,
-        shown = shownNow.toList()
+        shown = shownNow.toList(),
+        toppedUp = toppedUp.size
     )
 }

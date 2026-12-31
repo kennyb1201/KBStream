@@ -5,7 +5,9 @@ import com.kennyb1201.kbstream.data.addon.MetaPreview
 import com.kennyb1201.kbstream.data.tmdb.StudioSection
 import com.kennyb1201.kbstream.ui.components.GlobalLandscapeArtCache
 import com.kennyb1201.kbstream.ui.components.LandscapeArtRequest
+import com.kennyb1201.kbstream.ui.home.ScreensaverWarmNegativeCache
 import com.kennyb1201.kbstream.ui.home.screensaverWarmCandidates
+import java.util.Locale
 
 /*
  * The art pass the Browse-shaped TV screens share (spec 2026-11-29, F1/F3).
@@ -41,8 +43,14 @@ internal fun browseScreensaverPool(items: List<MetaPreview>): List<MetaPreview> 
  * title is looked up under the id it already resolved art with.
  */
 internal fun screensaverTitleType(mediaType: String?): String {
-    val normalized = mediaType?.lowercase()
-    return if (normalized == "tv" || normalized == "series") "series" else "movie"
+    val normalized = mediaType?.trim()?.lowercase(Locale.ROOT)
+    return when (normalized) {
+        "tv", "series", "show" -> "series"
+        "movie" -> "movie"
+        // Never default unknown to movie: the type label must have no guess to
+        // read when the page did not say what the title is.
+        else -> normalized?.takeIf { it.isNotBlank() } ?: "unknown"
+    }
 }
 
 /**
@@ -71,6 +79,8 @@ internal fun studioScreensaverPool(sections: List<StudioSection>): List<MetaPrev
  * The wait's pass: warms the clean backdrop + clearlogo of a sampled prefix of
  * [items], shuffled, through the same memo the pages' cards read.
  */
+private val screensaverBrowseNegativeCache = ScreensaverWarmNegativeCache()
+
 internal suspend fun screensaverWarmBrowseTitles(
     context: Context,
     items: List<MetaPreview>
@@ -78,12 +88,16 @@ internal suspend fun screensaverWarmBrowseTitles(
     // "Warm" here is the same gate the arm-time read applies: a memo pair with
     // both a backdrop and a clearlogo. A title with half a pair is not drawable
     // and not finished either, so the budget may spend a slot finishing it.
+    // A title that already failed is negative-cached until its TTL expires, so
+    // it stops consuming a warm slot on every idle wait (Batch C2).
+    val nowMs = System.currentTimeMillis()
     val batch = screensaverWarmCandidates(
         items = items.shuffled(),
         isWarm = { item ->
             val request = LandscapeArtRequest(id = item.id, type = item.type, tmdbOnly = true)
             val art = GlobalLandscapeArtCache.peek(request)
-            art?.first?.isNotBlank() == true && art.second?.isNotBlank() == true
+            val pair = art?.first?.isNotBlank() == true && art.second?.isNotBlank() == true
+            pair || screensaverBrowseNegativeCache.isBlocked("${item.id}:${item.type}", nowMs)
         }
     )
     GlobalLandscapeArtCache.prefetch(
@@ -92,6 +106,15 @@ internal suspend fun screensaverWarmBrowseTitles(
             LandscapeArtRequest(id = item.id, type = item.type, tmdbOnly = true)
         }
     )
+    val afterMs = System.currentTimeMillis()
+    batch.forEach { item ->
+        val request = LandscapeArtRequest(id = item.id, type = item.type, tmdbOnly = true)
+        val art = GlobalLandscapeArtCache.peek(request)
+        val pair = art?.first?.isNotBlank() == true && art.second?.isNotBlank() == true
+        if (!pair) {
+            screensaverBrowseNegativeCache.markUnresolvable("${item.id}:${item.type}", afterMs)
+        }
+    }
 }
 
 /**
