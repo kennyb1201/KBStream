@@ -4,6 +4,7 @@ import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
+import com.kennyb1201.kbstream.data.reporting.InputLatency
 import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -40,10 +41,7 @@ fun TrackScrollFrames(label: String, state: ScrollableState) {
                 // is still running (the walk label is its own), and that walk's
                 // sample must not be cut short by the scroll stopping.
                 if (scrolling) UiFrameTrace.begin(label) else UiFrameTrace.endIf(label)
-                com.kennyb1201.kbstream.data.reporting.InputLatency.scrollNote(
-                    scrolling,
-                    System.nanoTime()
-                )
+                InputLatency.scrollNote(scrolling, System.nanoTime())
             }
     }
 }

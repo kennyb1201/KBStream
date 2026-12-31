@@ -1724,7 +1724,11 @@ internal fun HeroClearLogo(
     boxWidth: Dp = HeroLogoWidth,
     boxHeight: Dp = HeroLogoHeight
 ) {
-    var logoIsDark by remember(url) { mutableStateOf(false) }
+    val context = LocalContext.current
+    val logoPaintedBefore = remember(url, context) {
+        HeroLogoWarm.wasPainted(context, url)
+    }
+    var logoIsDark by remember(url) { mutableStateOf(HeroLogoWarm.peekDark(url) ?: false) }
     // The box in the pixels it is drawn at: dp rounded by the same density the
     // box lays out with, so this holds at every TV and phone density.
     val density = LocalDensity.current
@@ -1734,6 +1738,7 @@ internal fun HeroClearLogo(
     val decodeHeightPx = remember(density, boxHeight) {
         with(density) { boxHeight.roundToPx() }.coerceAtLeast(1)
     }
+    HeroDrawSize.updateLogo(decodeWidthPx, decodeHeightPx)
     val scope = rememberCoroutineScope()
     // The file this draw is about, masked the way the player's `LOGO:` lines
     // mask it (host + bounded path, no query): the shape IS the identity, and a
@@ -1746,8 +1751,8 @@ internal fun HeroClearLogo(
     // every focus step; rebuilding the request re-executed Coil's request and
     // reset the painter's state each time (a memory hit, but churn on the
     // surface that also drives the crossfade).
-    val context = LocalContext.current
-    val heroLogoFadeMs = rememberMotionMs(KB_HERO_FADE_MS)
+    val baseLogoFadeMs = rememberMotionMs(KB_HERO_FADE_MS)
+    val heroLogoFadeMs = if (logoPaintedBefore) 0 else baseLogoFadeMs
     // Has the art actually PAINTED? A logo URL that exists is not a logo on
     // screen: the fetch takes a moment, and it is a fetch again whenever Coil's
     // decoded-bitmap cache has been dropped (which is this device's normal
@@ -1756,7 +1761,7 @@ internal fun HeroClearLogo(
     // blank box that left is the same one the 404 case below was fixed for, and
     // the same bug the pre-playback splash had: a title that is missing and
     // then there on the next load, because that one is a cache hit.
-    var artPainted by remember(url) { mutableStateOf(false) }
+    var artPainted by remember(url) { mutableStateOf(logoPaintedBefore) }
 
     // The caller hands this a fixed box (see heroLogoWidth/heroLogoHeight), so
     // the name can stand in the space the logo will take and nothing under it
@@ -1792,6 +1797,7 @@ internal fun HeroClearLogo(
             contentDescription = name,
             contentScale = ContentScale.Fit,
             onSuccess = { state ->
+                HeroLogoWarm.markPainted(url)
                 artPainted = true
                 onPainted(true)
                 // Downscale, sample and luminance-sum the bitmap OFF the main
@@ -5276,11 +5282,7 @@ private fun BuiltinContinueWatchingRail(
                 horizontalArrangement = Arrangement.spacedBy(0.dp),
                 // What the landing above is gated on: focus anywhere inside
                 // this row (see [continueWatchingLandsOnHead]).
-                modifier = Modifier
-                    .onFocusChanged {
-                        railHasFocus = it.hasFocus
-                    }
-                    .focusGroup()
+                modifier = Modifier.onFocusChanged { railHasFocus = it.hasFocus }.focusGroup()
             ) {
                 // Indexed, so a card knows its own position: the head card is
                 // the one the rail can focus, and a focus landing anywhere else

@@ -31,7 +31,7 @@ class ArtWarmAheadContractTest {
             "one warm per (url, size) even if the grid wiggles, and the gate skip is traced",
             warm.contains("if (!inFlight.add(key)) {") &&
                 warm.contains("traceGateSkips += 1") &&
-                warm.contains("ArtWarm.line()")
+                warm.contains("internal fun line(): String?")
         )
         assertTrue(
             "and a failed warm is not an error - the card still decodes on first sight",

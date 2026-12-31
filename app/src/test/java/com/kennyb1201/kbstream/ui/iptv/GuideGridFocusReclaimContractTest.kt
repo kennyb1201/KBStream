@@ -167,9 +167,8 @@ class GuideGridFocusReclaimContractTest {
         assertTrue(
             "C3b: and the ask is retried across frames instead of dying on the " +
                 "first miss",
-            grid.countOccurrences(
-                "while (!landed && attempts < PENDING_FOCUS_ATTEMPTS)"
-            ) == 1
+            grid.slice("LaunchedEffect(headerFocusAsks)", "grid header focus asks=")
+                .countOccurrences("while (!landed && attempts < PENDING_FOCUS_ATTEMPTS)") == 1
         )
         assertTrue(
             "C3b2: an ask that never lands clears the handoff, so it cannot " +

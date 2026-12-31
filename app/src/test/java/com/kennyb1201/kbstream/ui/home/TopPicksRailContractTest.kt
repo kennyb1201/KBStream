@@ -209,8 +209,9 @@ class TopPicksRailContractTest {
         )
         assertTrue(
             "every card is told whether it is finished and whether it was started",
-            home.contains("isWatched = isWatched(meta),") &&
-                home.contains("isPartiallyWatched = isPartiallyWatched(meta),")
+            home.contains("val watched by remember(meta.id, meta.type)") &&
+                home.contains("isWatched = watched,") &&
+                home.contains("isPartiallyWatched = partiallyWatched,")
         )
         // Both markers are read off the watched sets, so the picks have to be in
         // the preload that fills them; otherwise the two flags above are always

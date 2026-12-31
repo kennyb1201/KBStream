@@ -677,8 +677,7 @@ internal fun GuideGridView(
             .distinctUntilChanged()
             .collectLatest { (first, visible) ->
                 val start = (first - 1).coerceAtLeast(0)
-                val end = (first + visible + GuideGrid.LOOKAHEAD_ROWS)
-                    .coerceAtMost(rows.size)
+                val end = (first + visible + GuideGrid.LOOKAHEAD_ROWS).coerceAtMost(rows.size)
                 val ids = rows.subList(start, end).map { it.item.channel.id }
                 if (ids.isNotEmpty()) onRequestWindow(ids, window.startUtcMillis, window.endUtcMillis)
             }

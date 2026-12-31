@@ -106,11 +106,20 @@ internal data class HeroArtWarmTarget(
 internal object HeroDrawSize {
     @Volatile var widthPx: Int = 1280
     @Volatile var heightPx: Int = 720
+    @Volatile var logoWidthPx: Int = 0
+    @Volatile var logoHeightPx: Int = 0
 
     fun update(width: Int, height: Int) {
         if (width > 0 && height > 0) {
             widthPx = width
             heightPx = height
+        }
+    }
+
+    fun updateLogo(width: Int, height: Int) {
+        if (width > 0 && height > 0) {
+            logoWidthPx = width
+            logoHeightPx = height
         }
     }
 }
@@ -127,6 +136,8 @@ internal const val HERO_LOGO_BOX_HEIGHT_DP = 82f
 internal object HeroLogoWarm {
     private val darkVerdicts = ConcurrentHashMap<String, Boolean>()
     private val inFlight = ConcurrentHashMap.newKeySet<String>()
+    private val paintedUrls = ConcurrentHashMap.newKeySet<String>()
+    @Volatile private var paintedEpoch: Long = -1L
     private val executor = Executors.newFixedThreadPool(8) { runnable ->
         Thread(runnable, "hero-logo-warm").apply { isDaemon = true }
     }
@@ -138,22 +149,43 @@ internal object HeroLogoWarm {
         if (url.isNotBlank()) darkVerdicts[url] = dark
     }
 
+    /** True while the exact logo is still resident in the image memory cache. */
+    fun wasPainted(context: android.content.Context, url: String): Boolean {
+        if (url.isBlank()) return false
+        val revision = com.kennyb1201.kbstream.data.memory.MemoryPressure.imageCacheRevision()
+        if (revision != paintedEpoch) return false
+        val loader = coil3.SingletonImageLoader.get(context.applicationContext)
+        return paintedUrls.contains(url) && loader.memoryCache != null
+    }
+
+    fun markPainted(url: String) {
+        if (url.isBlank()) return
+        val revision = com.kennyb1201.kbstream.data.memory.MemoryPressure.imageCacheRevision()
+        synchronized(paintedUrls) {
+            if (revision != paintedEpoch) {
+                paintedUrls.clear()
+                paintedEpoch = revision
+            }
+            paintedUrls.add(url)
+        }
+    }
+
     fun warm(context: android.content.Context, url: String, widthPx: Int, heightPx: Int) {
         if (url.isBlank() || widthPx <= 0 || heightPx <= 0) return
-        if (peekDark(url) != null) return
         val key = "$url|$widthPx|$heightPx"
         if (!inFlight.add(key)) return
         val app = context.applicationContext
         scope.launch {
             try {
                 runCatching {
-                    coil3.SingletonImageLoader.get(app).execute(
+                    val result = coil3.SingletonImageLoader.get(app).execute(
                         coil3.request.ImageRequest.Builder(app)
                             .data(url)
                             .size(widthPx, heightPx)
                             .allowRgb565(false)
                             .build()
                     )
+                    if (result is coil3.request.SuccessResult) markPainted(url)
                 }
             } finally {
                 inFlight.remove(key)
@@ -164,6 +196,8 @@ internal object HeroLogoWarm {
     internal fun resetForTest() {
         darkVerdicts.clear()
         inFlight.clear()
+        paintedUrls.clear()
+        paintedEpoch = -1L
     }
 }
 

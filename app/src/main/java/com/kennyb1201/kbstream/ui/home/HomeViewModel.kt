@@ -4350,8 +4350,8 @@ Log.d(
     private val heroNextBitmapInFlight =
         java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
 
-    /** Batch 4: the single reserved speculation slot. */
-    private val heroSpeculationSlot = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** Batch 4/A1: the single reserved speculation slot, owned by one card key. */
+    private val heroSpeculationSlot = java.util.concurrent.atomic.AtomicReference<String?>(null)
 
     // The bitmap-decode ceiling: two 1280x720 decodes (~3.5MB each) at a time.
     // Resolution does not spend these permits (see [heroUrlWarmSemaphore]), so a
@@ -4716,7 +4716,8 @@ Log.d(
         val serial = heroFocusSerial
         heroFocusWarmJob?.cancel()
         heroFocusWarmJob = viewModelScope.launch(Dispatchers.Default) {
-            delay(HERO_FOCUS_WARM_DWELL_MS)
+            // A1: no 120 ms dwell. The arrival starts its own warm now, so the
+            // art of the focused card is already on its way before the settle.
             if (serial != heroFocusSerial) return@launch
             val slot = warmSlotOf(_rails.value, item)
             val forward = slot != null && (
@@ -4733,21 +4734,22 @@ Log.d(
             // showed on (spec 2026-11-18, Warm-ahead F1).
             if (warmEpisodeRowNeighbours(item)) return@launch
             warmRailTiles(item)
-            // Batch 4: direction-gated single speculation. Only a forward step
-            // speculates on the immediate next card; a backward walk keeps the
-            // settled lookahead and the focused card's own URL warm.
-            if (forward) warmHeroWalkAhead(item)
+            // A4: back-step and forward parity. Both directions speculate on the
+            // immediate next card the walk is heading toward.
+            warmHeroWalkAhead(item, forward)
             warmHeroLookahead(item)
         }
     }
 
-    /** Batch 4: hero logo exact-size warm; the dispatcher is bounded to 8. */
+    /** Batch 4/A4: hero logo exact-size warm, using the draw site's measured box. */
     private fun warmHeroLogo(url: String?) {
         val logo = url?.takeIf { it.isNotBlank() } ?: return
         val application = getApplication<Application>()
         val density = application.resources.displayMetrics.density
-        val widthPx = (HERO_LOGO_BOX_WIDTH_DP * density).roundToInt()
-        val heightPx = (HERO_LOGO_BOX_HEIGHT_DP * density).roundToInt()
+        val widthPx = HeroDrawSize.logoWidthPx.takeIf { it > 0 }
+            ?: (HERO_LOGO_BOX_WIDTH_DP * density).roundToInt()
+        val heightPx = HeroDrawSize.logoHeightPx.takeIf { it > 0 }
+            ?: (HERO_LOGO_BOX_HEIGHT_DP * density).roundToInt()
         HeroLogoWarm.warm(application, logo, widthPx, heightPx)
     }
 
@@ -5030,17 +5032,21 @@ Log.d(
      * the focus event so the next card has the whole step plus its own dwell to
      * resolve and decode before it is drawn.
      */
-    private fun warmHeroWalkAhead(item: MetaPreview) {
+    private fun warmHeroWalkAhead(item: MetaPreview, forwardDirection: Boolean) {
         if (item.id.isBlank()) return
         val slot = warmSlotOf(_rails.value, item) ?: return
-        val forward = slot.rail.items
-            .drop(slot.itemIndex + 1)
+        val listed = if (forwardDirection) {
+            slot.rail.items.drop(slot.itemIndex + 1)
+        } else {
+            slot.rail.items.take(slot.itemIndex).asReversed()
+        }
+        val ahead = listed
             .filter { candidate -> candidate.id.isNotBlank() }
             .distinctBy { candidate -> "${candidate.type}:${candidate.id}" }
             .take(HERO_WALK_URL_AHEAD)
-        if (forward.isEmpty()) return
+        if (ahead.isEmpty()) return
 
-        val next = forward.first()
+        val next = ahead.first()
         val nextKey = warmKeyOf(next)
         // F3 (spec 2026-12-11): the immediate NEXT card is decoded inside the
         // walk window after all, at low priority and singular.
@@ -5055,9 +5061,13 @@ Log.d(
         // the walk direction, and only while no other walk-ahead decode runs.
         // A cross-card decode cancels with the job below, before it queues.
         heroWalkAheadJob?.cancel()
+        // A1: release the previous owner synchronously, before this arrival asks
+        // for the slot. Its job's finally only clears its own key, so a dying
+        // decode can never drop the slot the next card just took.
+        heroSpeculationSlot.set(null)
         val decodeNext = heroNextBitmapInFlight.add(nextKey)
-        // Batch 4: ONE speculative hero decode process-wide, reserved slot.
-        val speculationSlot = decodeNext && heroSpeculationSlot.compareAndSet(false, true)
+        // Batch 4/A1: ONE speculative hero decode process-wide, reserved slot.
+        val speculationSlot = decodeNext && heroSpeculationSlot.compareAndSet(null, nextKey)
         if (!decodeNext) ImageLoadTrace.noteHeroWarmSkippedInFlight()
         if (decodeNext && !speculationSlot) {
             heroNextBitmapInFlight.remove(nextKey)
@@ -5089,7 +5099,7 @@ Log.d(
                 // (the walk is open, or this card's warm is already running) puts
                 // the first card in this list too - resolved, just not decoded,
                 // so the settle warm still never waits on a lookup.
-                var urlOnly = if (decodeNext) forward.drop(1) else forward
+                var urlOnly = if (decodeNext) ahead.drop(1) else ahead
                 if (decodeNext && !speculationSlot) urlOnly = listOf(next) + urlOnly
                 // The settle candidate's OWN url, resolved here - at the ARRIVAL
                 // (2026-11-27, home lookahead hit rate). A forward walk already
@@ -5123,7 +5133,7 @@ Log.d(
             } finally {
                 if (speculationSlot) {
                     heroNextBitmapInFlight.remove(nextKey)
-                    heroSpeculationSlot.set(false)
+                    heroSpeculationSlot.compareAndSet(nextKey, null)
                 }
             }
         }
@@ -5132,7 +5142,7 @@ Log.d(
         heroWalkAheadJob?.invokeOnCompletion {
             if (speculationSlot) {
                 heroNextBitmapInFlight.remove(nextKey)
-                heroSpeculationSlot.set(false)
+                heroSpeculationSlot.compareAndSet(nextKey, null)
             }
         }
     }

@@ -329,7 +329,7 @@ class GuideGridRound3ContractTest {
             band.indexOf("GridPreview(") >= 0 &&
                 band.indexOf("GridPreview(") < band.indexOf("GridDetailBlock(")
         )
-        val bandAt = grid.indexOf("GridTopBand(")
+        val bandAt = grid.indexOf("GuideTopBandHost(")
         val sidebarAt = grid.indexOf("AnimatedVisibility(")
         val rowsAt = grid.indexOf("LazyColumn(")
         assertTrue(

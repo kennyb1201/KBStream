@@ -25,7 +25,7 @@ class HeroUrlAheadContractTest {
     @Test
     fun `the focus event resolves the near field before the settled warm`() {
         val focus = block(vm, "fun warmHeroFocus(")
-        val walkAhead = focus.indexOf("warmHeroWalkAhead(item)")
+        val walkAhead = focus.indexOf("warmHeroWalkAhead(item, forward)")
         val settled = focus.indexOf("warmHeroLookahead(item)")
 
         assertTrue("the focus path must run the walk-ahead", walkAhead > 0)
@@ -47,8 +47,8 @@ class HeroUrlAheadContractTest {
         )
         assertTrue(
             "the immediate next card is the one decoded",
-            walk.contains("val next = forward.first()") &&
-                walk.indexOf("warmHeroArtBitmap(") > walk.indexOf("val next = forward.first()")
+            walk.contains("val next = ahead.first()") &&
+                walk.indexOf("warmHeroArtBitmap(") > walk.indexOf("val next = ahead.first()")
         )
         assertTrue(
             "exactly one bitmap decode: the rest of the window is URL resolution",
@@ -56,7 +56,7 @@ class HeroUrlAheadContractTest {
         )
         assertTrue(
             "and the rest of the window is URLs only",
-            walk.contains("forward.drop(1)")
+            walk.contains("ahead.drop(1)")
         )
     }
 

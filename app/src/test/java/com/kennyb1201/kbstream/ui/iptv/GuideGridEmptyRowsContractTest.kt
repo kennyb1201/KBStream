@@ -255,7 +255,7 @@ class GuideGridEmptyRowsContractTest {
         )
         assertTrue(
             "it asks for the visible page plus the same lookahead the TV grid keeps",
-            grid.contains("val visible = listState.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1)") &&
+            grid.contains("listState.layoutInfo.visibleItemsInfo.size.coerceAtLeast(1)") &&
                 grid.contains(
                     "val end = (first + visible + GuideGrid.LOOKAHEAD_ROWS).coerceAtMost(rows.size)"
                 )

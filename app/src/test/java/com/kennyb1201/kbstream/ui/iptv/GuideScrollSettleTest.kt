@@ -151,7 +151,8 @@ class GuideScrollSettleTest {
                 "the reveal scrolls, so the focused node is not disposed under it",
             handoff.contains("pendingScrollCellId = landing.id") &&
                 handoff.contains("scrollTimeTo(row, landing, animate = !reducedMotion)") &&
-                handoff.contains("if (pendingScrollCellId == landing.id) pendingScrollCellId = null")
+                handoff.contains("if (pendingScrollCellId == landing.id) {") &&
+                handoff.contains("pendingScrollCellId = null")
         )
         assertTrue(
             "paging right is a press too",

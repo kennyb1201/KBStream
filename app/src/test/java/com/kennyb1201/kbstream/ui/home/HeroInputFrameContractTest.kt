@@ -80,7 +80,7 @@ class HeroInputFrameContractTest {
 
     @Test
     fun `the walk-ahead decodes the immediate next card and cancels a crossed one`() {
-        val body = vm.substringAfter("private fun warmHeroWalkAhead(item: MetaPreview) {")
+        val body = vm.substringAfter("private fun warmHeroWalkAhead(item: MetaPreview, forwardDirection: Boolean) {")
             .substringBefore("private fun warmHeroLookahead(item: MetaPreview) {")
         assertTrue(
             "the next card's decode is no longer refused while the walk is open (skippedWalk=63)",
@@ -88,7 +88,7 @@ class HeroInputFrameContractTest {
         )
         assertTrue(
             "it is the forward window's first card and one at a time",
-            body.contains("val next = forward.first()") &&
+            body.contains("val next = ahead.first()") &&
                 body.contains("heroNextBitmapInFlight.add(nextKey)")
         )
         assertTrue(

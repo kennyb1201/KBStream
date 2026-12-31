@@ -198,7 +198,7 @@ class ArtDecodeWalkContractTest {
         // work was the CHURN, not this single card.
         assertTrue(
             "the one card decoded ahead is the immediate next, singular",
-            ahead.contains("val next = forward.first()") &&
+            ahead.contains("val next = ahead.first()") &&
                 ahead.contains("val decodeNext = heroNextBitmapInFlight.add(nextKey)")
         )
         assertTrue(
@@ -213,7 +213,7 @@ class ArtDecodeWalkContractTest {
             "the URLs still resolve - the settled warm must never wait on a lookup, " +
                 "and a skipped decode moves its card into that list",
             ahead.contains("resolveHeroArtworkForPrefetch(candidate)") &&
-                ahead.contains("val urlOnly = if (decodeNext) forward.drop(1) else forward")
+                ahead.contains("var urlOnly = if (decodeNext) ahead.drop(1) else ahead")
         )
         assertTrue(
             "the settle warm itself is untouched: it is the card that draws",
