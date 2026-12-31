@@ -36,6 +36,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -43,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.addon.MetaPreview
 import com.kennyb1201.kbstream.ui.components.logoRequest
 import com.kennyb1201.kbstream.ui.components.rememberReducedMotion
@@ -212,12 +214,20 @@ internal fun HomeScreensaver(
             // below). Composition-time values, not state: the progress itself is
             // read INSIDE the layer, so the overlay does not recompose per frame.
             val current = shownCycle == cycle
-            // Read once: the label below and the request agree about what this
-            // slide knows. Keying the effect on the GENRE means a line landing
-            // mid-slide cancels the request instead of asking again.
-            val genre = genreOf(slide)
-            LaunchedEffect(shownCycle, slide.id, slide.type, genre) {
-                if (genre == null) onMissingGenre(slide)
+            // Read once: the eyebrow below and the request agree about what
+            // this slide knows. The type comes from the slide's own MetaPreview
+            // type and never defaults an unknown type to Movie. Keying the
+            // effect on the GENRE means a line landing mid-slide cancels the
+            // request instead of asking again.
+            val genreLine = genreOf(slide)
+            val typeLabel = when (screensaverMediaKind(slide.type)) {
+                ScreensaverMediaKind.SERIES -> stringResource(R.string.media_type_series)
+                ScreensaverMediaKind.MOVIE -> stringResource(R.string.media_type_movie)
+                null -> null
+            }
+            val genre = screensaverEyebrow(typeLabel, genreLine)
+            LaunchedEffect(shownCycle, slide.id, slide.type, genreLine) {
+                if (genreLine == null) onMissingGenre(slide)
             }
 
             Box(modifier = Modifier.fillMaxSize()) {

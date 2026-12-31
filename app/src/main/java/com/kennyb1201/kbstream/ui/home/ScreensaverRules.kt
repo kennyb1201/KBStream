@@ -1,6 +1,11 @@
 package com.kennyb1201.kbstream.ui.home
 
 import com.kennyb1201.kbstream.data.addon.MetaPreview
+import com.kennyb1201.kbstream.data.tmdb.TmdbWatchProviderEntry
+import com.kennyb1201.kbstream.data.tmdb.WatchProviders
+import com.kennyb1201.kbstream.data.tmdb.forKids
+import com.kennyb1201.kbstream.data.tmdb.mergedLogoEntries
+import java.util.Locale
 
 /*
  * The TV Home screensaver's rules, as pure functions.
@@ -262,3 +267,103 @@ internal fun screensaverGenre(genres: List<String>?): String? =
         ?.take(2)
         ?.joinToString(SCREENSAVER_GENRE_SEPARATOR)
         ?.takeIf { it.isNotEmpty() }
+
+/** The title kinds the screensaver's eyebrow can name. */
+internal enum class ScreensaverMediaKind {
+    SERIES,
+    MOVIE
+}
+
+/**
+ * The screensaver's own media-kind normalizer.
+ *
+ * Series/tv/show become Series; movie becomes Movie; anything else is unknown
+ * and draws no type label. The screensaver must never default an unknown type
+ * to Movie the way Browse's artwork helper does: a label that guesses is worse
+ * than no label at all.
+ */
+internal fun screensaverMediaKind(type: String?): ScreensaverMediaKind? =
+    when (type?.trim()?.lowercase(Locale.ROOT)) {
+        "series", "tv", "show" -> ScreensaverMediaKind.SERIES
+        "movie" -> ScreensaverMediaKind.MOVIE
+        else -> null
+    }
+
+/** The plain type label for tests and callers that need text, not a kind. */
+internal fun screensaverTypeLabel(type: String?): String? =
+    when (screensaverMediaKind(type)) {
+        ScreensaverMediaKind.SERIES -> "Series"
+        ScreensaverMediaKind.MOVIE -> "Movie"
+        null -> null
+    }
+
+/**
+ * The corner eyebrow: the localized type label, then the genre line when one
+ * has resolved. A genre-less title still shows its type; an unknown type with
+ * no genre shows nothing. The overlay uppercases the whole line.
+ */
+internal fun screensaverEyebrow(typeLabel: String?, genreLine: String?): String? {
+    val type = typeLabel?.trim()?.takeIf { it.isNotEmpty() }
+    val genre = genreLine?.trim()?.takeIf { it.isNotEmpty() }
+    return when {
+        type != null && genre != null -> "$type$SCREENSAVER_GENRE_SEPARATOR$genre"
+        type != null -> type
+        genre != null -> genre
+        else -> null
+    }
+}
+
+/**
+ * The one provider the screensaver names beside its eyebrow: the first entry of
+ * the existing stream -> rent -> buy merged order. Kids profiles keep Stream
+ * only, so a kids title with no stream provider has no provider logo. A null or
+ * empty provider answer is no provider.
+ */
+internal fun screensaverProviderPrimary(
+    providers: WatchProviders?,
+    kids: Boolean
+): TmdbWatchProviderEntry? {
+    val usable = if (kids) providers?.forKids() else providers
+    return usable?.mergedLogoEntries()?.firstOrNull()
+}
+
+/**
+ * How long a title that failed to warm is skipped before it may consume a warm
+ * slot again. Long enough that a dead add-on title does not eat one of thirty
+ * slots every idle wait; short enough that a fixed key or network gets a retry
+ * the next day rather than never.
+ */
+internal const val SCREENSAVER_UNRESOLVABLE_TTL_MS = 24L * 60L * 60L * 1000L
+
+/**
+ * Warm-failure negative cache: one key ("<id>:<type>") per unresolvable title.
+ * Lookups are pure given [nowMs], so the TTL can be tested without a clock.
+ */
+internal class ScreensaverWarmNegativeCache(
+    private val ttlMs: Long = SCREENSAVER_UNRESOLVABLE_TTL_MS
+) {
+    private val retryAtMs = mutableMapOf<String, Long>()
+
+    @Synchronized
+    fun isBlocked(key: String, nowMs: Long): Boolean {
+        val until = retryAtMs[key] ?: return false
+        if (nowMs >= until) {
+            retryAtMs.remove(key)
+            return false
+        }
+        return true
+    }
+
+    @Synchronized
+    fun markUnresolvable(key: String, nowMs: Long) {
+        retryAtMs[key] = nowMs + ttlMs
+    }
+
+    @Synchronized
+    fun clear() {
+        retryAtMs.clear()
+    }
+
+    @Synchronized
+    fun size(): Int = retryAtMs.size
+}
