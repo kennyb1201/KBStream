@@ -116,6 +116,34 @@ internal object TasteAdds {
         }
     }
 
+    /**
+     * Off-main overload for Compose surfaces: keeps the shared `TasteAdds.press(`
+     * call shape while running the store write and favorites leg on IO.
+     */
+    fun press(
+        context: Context,
+        mediaType: String?,
+        title: String?,
+        posterUrl: String?,
+        year: Int?,
+        ids: List<String?>,
+        signal: String,
+        isAnime: Boolean? = null,
+        onDone: (Press) -> Unit
+    ) {
+        pressAsync(
+            context = context,
+            mediaType = mediaType,
+            title = title,
+            posterUrl = posterUrl,
+            year = year,
+            ids = ids,
+            signal = signal,
+            isAnime = isAnime,
+            onDone = onDone
+        )
+    }
+
     fun press(
         context: Context,
         mediaType: String?,

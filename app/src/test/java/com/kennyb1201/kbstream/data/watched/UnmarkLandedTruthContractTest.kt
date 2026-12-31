@@ -112,8 +112,8 @@ class UnmarkLandedTruthContractTest {
 
     @Test
     fun `a stale in-flight anime answer settles only the exact sent row`() {
-        assertTrue(queue.contains("current.pending.filterNot { it == entry }"))
-        assertTrue(queue.contains("if (it == entry) updated else it"))
+        assertTrue(queue.contains("current.pending.filterNot { sameQueuedVersion(it, entry) }"))
+        assertTrue(queue.contains("if (sameQueuedVersion(it, entry)) updated else it"))
         assertFalse(
             "settlement must not match a newer coalesced unmark by target",
             queue.contains("current.pending.filterNot { it.sameTargetAs(entry) }")

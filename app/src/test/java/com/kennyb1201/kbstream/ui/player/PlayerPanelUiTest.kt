@@ -216,9 +216,9 @@ class PlayerPanelUiTest {
             texts.any { it.contains("Filmed in", ignoreCase = true) }
         )
 
-        // Interactive stops appear in painted order: crew tiles, chapters, videos.
+        // Interactive stops appear in painted order: crew tiles, rate door, chapters, videos.
         val stops = interactiveStops(layer)
-        assertEquals(6, stops.size)
+        assertEquals(7, stops.size)
         assertEquals("Dir One", stops[0].findViewById<TextView>(R.id.cast_member_name).text.toString())
         assertEquals(
             "Director$sep" + "Writer",
@@ -416,9 +416,9 @@ class PlayerPanelUiTest {
         )
         chrome.refreshTitle()
         val stops = interactiveStops(layer)
-        // crew tiles are stops 0/1, chapter rows are stops 2/3, videos 4/5
-        val firstChapter = stops[2] as TextView
-        val currentChapter = stops[3] as TextView
+        // crew tiles are stops 0/1, rate door 2, chapter rows 3/4, videos 5/6
+        val firstChapter = stops[3] as TextView
+        val currentChapter = stops[4] as TextView
         assertEquals(host.context.getColor(R.color.kb_text_hi), firstChapter.currentTextColor)
         assertEquals(themeAccentColor(host.context), currentChapter.currentTextColor)
         currentChapter.performClick()
@@ -472,13 +472,14 @@ class PlayerPanelUiTest {
 
         val tile0 = castTiles(layer).first()
         val focusStops = panelFocusStops(layer)
-        assertEquals(6, focusStops.size)
+        assertEquals(7, focusStops.size)
         val crew0 = focusStops[0]
         val crew1 = focusStops[1]
-        val chapter0 = focusStops[2]
-        val chapter1 = focusStops[3]
-        val video0 = focusStops[4]
-        val video1 = focusStops[5]
+        val rateDoor = focusStops[2]
+        val chapter0 = focusStops[3]
+        val chapter1 = focusStops[4]
+        val video0 = focusStops[5]
+        val video1 = focusStops[6]
         val aboutHeading = descendants(panelContent(layer)).filterIsInstance<TextView>()
             .first { it.text.toString() == context.getString(R.string.panel_about) }
         assertFalse("About heading must not be focusable", aboutHeading.isFocusable)
@@ -502,10 +503,12 @@ class PlayerPanelUiTest {
             val nextId = cursor.nextFocusDownId
             cursor = if (nextId == R.id.chrome_seekbar) null else byId[nextId]
         }
-        assertEquals(listOf(crew0, chapter0, chapter1, video0, video1), downWalk)
-        assertEquals(chapter0.id, crew0.nextFocusDownId)
-        assertEquals(chapter0.id, crew1.nextFocusDownId)
-        assertEquals(crew0.id, chapter0.nextFocusUpId)
+        assertEquals(listOf(crew0, rateDoor, chapter0, chapter1, video0, video1), downWalk)
+        assertEquals(rateDoor.id, crew0.nextFocusDownId)
+        assertEquals(rateDoor.id, crew1.nextFocusDownId)
+        assertEquals(crew0.id, rateDoor.nextFocusUpId)
+        assertEquals(chapter0.id, rateDoor.nextFocusDownId)
+        assertEquals(rateDoor.id, chapter0.nextFocusUpId)
         assertEquals(chapter1.id, chapter0.nextFocusDownId)
         assertEquals(chapter0.id, chapter1.nextFocusUpId)
         assertEquals(video0.id, chapter1.nextFocusDownId)

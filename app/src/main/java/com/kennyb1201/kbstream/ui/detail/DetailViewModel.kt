@@ -3743,7 +3743,7 @@ for ((metaAddon, response, error) in probeResults) {
     }
 
                 tmdbDetailResult.onSuccess { rawDetail ->
-                    val detail = if (
+                    val fetchedDetail = if (
                         rawDetail != null &&
                         rawDetail.id > 0 &&
                         TmdbLanguage.railLanguageTag() != null &&
@@ -3757,6 +3757,7 @@ for ((metaAddon, response, error) in probeResults) {
                     } else {
                         rawDetail
                     }
+                    val detail = sanitizedDetailForProfile(fetchedDetail)
                     if (_isSyntheticDetail.value) {
                         // A synthetic addon-videos detail is already in place
                         // (TMDB had no match); never clobber it with a null.
@@ -3797,20 +3798,20 @@ for ((metaAddon, response, error) in probeResults) {
                     // the trimmed rail rides its own flow, so cast, media,
                     // seasons, keywords and the meta line are not invalidated by
                     // a change to one rail.
-                    val safeDetail = sanitizedDetailForProfile(detail)
-                    _tmdbDetail.value = safeDetail
-                    EpisodePanelStore.publishDetail(id, safeDetail)
-                    refreshGenreTags(safeDetail, _meta.value)
+                    _tmdbDetail.value = detail
+                    EpisodePanelStore.publishDetail(id, detail)
+                    refreshGenreTags(detail, _meta.value)
                     recordDetailTagsDiagnostics()
                     _recommendations.value = shownRecommendations
                     if (
                         detail != null &&
+                        fetchedDetail != null &&
                         detail.id > 0 &&
                         !_isSyntheticDetail.value &&
                         (tmdbAnswerSource == "disk" ||
                             (tmdbAnswerSource == "mem" && normalizedType == "series"))
                     ) {
-                        revalidateCachedDetail(detailKey, id, normalizedType, detail)
+                        revalidateCachedDetail(detailKey, id, normalizedType, fetchedDetail)
                     }
                     // Watch providers ride their own lazy per-title request
                     // after the page paints. Add-on-only/synthetic details have
@@ -3825,7 +3826,9 @@ for ((metaAddon, response, error) in probeResults) {
                     }
                     // F7-F21: the extended record gap-fills the Detail (series
                     // and movies), lazy and cached; never blocks first paint.
-                    if (detail != null) loadTvdbExtras(detail, normalizedType)
+                    if (detail != null && fetchedDetail != null) {
+                        loadTvdbExtras(fetchedDetail, normalizedType)
+                    }
                     // The alternate-order row, once the page is up: its whole
                     // worth is "this show has more than one numbering", and a
                     // show with one must not pay for the question.
@@ -4748,7 +4751,7 @@ for ((metaAddon, response, error) in probeResults) {
         val generation = detailRepairGeneration
         val seedId = detail.id
         viewModelScope.launch {
-            val repaired = runCatchingCancellable {
+            val rawRepaired = runCatchingCancellable {
                 tmdbRepository.fetchEnrichedMetaCached(
                     imdbId = routeId,
                     type = normalizedType,
@@ -4759,10 +4762,10 @@ for ((metaAddon, response, error) in probeResults) {
             }.getOrNull() ?: return@launch
             if (generation != detailRepairGeneration || imdbId != routeId) return@launch
             if (seedId > 0 && _tmdbDetail.value?.id != seedId) return@launch
-            val safeRepaired = sanitizedDetailForProfile(repaired) ?: return@launch
-            _tmdbDetail.value = safeRepaired
-            EpisodePanelStore.publishDetail(imdbId, safeRepaired)
-            refreshGenreTags(safeRepaired, _meta.value)
+            val repaired = sanitizedDetailForProfile(rawRepaired) ?: return@launch
+            _tmdbDetail.value = repaired
+            EpisodePanelStore.publishDetail(imdbId, repaired)
+            refreshGenreTags(repaired, _meta.value)
             recordDetailTagsDiagnostics()
         }
     }
@@ -4852,7 +4855,7 @@ for ((metaAddon, response, error) in probeResults) {
             )
             val safeFilled = sanitizedDetailForProfile(filled) ?: filled
             if (safeFilled != current) _tmdbDetail.value = safeFilled
-            if (safeFilled != current) refreshGenreTags(safeFilled, _meta.value)
+            if (safeFilled != current) refreshGenreTags(filled, _meta.value)
             if (safeFilled != current) recordDetailTagsDiagnostics()
             if (filled != current || tvdbDetailScore(extras) != null || extras.seasonImages.isNotEmpty()) {
                 _tvdbAttribution.value = true
@@ -5630,7 +5633,7 @@ for ((metaAddon, response, error) in probeResults) {
                 omdbRepository.episodeRatingsFor(imdb, season)
             }
             val ratings = omdbOutcome.getOrDefault(emptyMap())
-            if (ratings.isEmpty() || imdbId != requestedFor || _kidsBlocked.value) {
+            if (ratings.isEmpty() || imdbId != requestedFor) {
                 if (imdbId == requestedFor && !_kidsBlocked.value &&
                     (omdbOutcome.isFailure || seriesGraphFailed)
                 ) {
@@ -5640,6 +5643,7 @@ for ((metaAddon, response, error) in probeResults) {
                 }
                 return@launch
             }
+            if (_kidsBlocked.value) return@launch
             // E3: align OMDb's sequential numbers to the TMDB episode identity
             // the Episodes tab paints. Unmappable scores are dropped and counted.
             val seasonEpisodes = _ratingsSeasonEpisodes.value[season]
@@ -5652,9 +5656,12 @@ for ((metaAddon, response, error) in probeResults) {
             }
             // SeriesGraph's answer for an episode wins; OMDb fills the blanks,
             // and scores already held outside both maps are kept.
-            val existing = _episodeRatings.value[season].orEmpty()
-            _episodeRatings.value = _episodeRatings.value +
-                (season to (existing + aligned.byEpisode + seriesGraphSeason))
+            run {
+                val ratings = aligned.byEpisode
+                val existing = _episodeRatings.value[season].orEmpty()
+                _episodeRatings.value = _episodeRatings.value +
+                    (season to (existing + ratings + seriesGraphSeason))
+            }
             markRatingsSeasonLoaded(season)
         }
     }

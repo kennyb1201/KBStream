@@ -1159,6 +1159,9 @@ object EpisodeMatch {
         val namedPack = fields.any { PACK_WORD.containsMatchIn(it) } ||
             (declared == null && fields.any { SEASON_MARKER.containsMatchIn(it) })
         if (namedPack) return true
+        // A single declared episode is authoritative: the size density rule only
+        // judges rows that name no episode, or it would reject a large REMUX.
+        if (declared != null) return false
         val runtime = runtimeMinutes?.takeIf { it > 0 } ?: return false
         val sizeGb = StreamRanker.sizeGb(stream) ?: return false
         // GB to bits, over the episode's own seconds, in Mbps.

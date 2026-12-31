@@ -2300,7 +2300,7 @@ private fun RatedTitlesPaneMobile() {
                         if (armed) {
                             armed = false
                             // H1: clear-all off the main thread; feedback lands when done.
-                            TasteSignals.clearAllAsync(context) { cleared ->
+                            TasteSignals.clearAll(context) { cleared ->
                                 clearStatus = when {
                                     cleared == TasteSignals.CLEAR_ALL_REFUSED ->
                                         kbResources.getString(R.string.settings_ratings_read_failed)

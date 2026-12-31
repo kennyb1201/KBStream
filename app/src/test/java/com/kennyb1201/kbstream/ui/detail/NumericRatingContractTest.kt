@@ -113,9 +113,13 @@ class NumericRatingContractTest {
                 source(path).contains("TitleRatingDialog")
             )
         }
+        assertTrue(
+            "the player's chrome uses the local episode rating store for its H5 rating door",
+            source(PLAYER_CHROME).contains("EpisodeRatingStore.setRating(")
+        )
         assertFalse(
-            "the player's chrome offers no rating control",
-            source(PLAYER_CHROME).contains("setRating(")
+            "the player's chrome does not open the title rating dialog",
+            source(PLAYER_CHROME).contains("TitleRatingDialog")
         )
     }
 

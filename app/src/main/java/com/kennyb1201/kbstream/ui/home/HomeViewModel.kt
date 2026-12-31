@@ -22120,11 +22120,10 @@ private suspend fun calculateEpisodesRemaining(
                     val key = railKeyOf(rail)
                     // A3: an empty inherited verdict is not known art; leave it
                     // out so the rebuilt rail re-asks for the title.
-                    val inherited = (rail.landscapeArt + artOnScreen[key].orEmpty())
+                    key to (rail.landscapeArt + artOnScreen[key].orEmpty())
                         .filterValues { art ->
                             !art.backdropUrl.isNullOrBlank() || !art.logoUrl.isNullOrBlank()
                         }
-                    key to inherited
                 }
 
             // Keep the HITS, drop the MISSES (spec 2026-11-24, F4a).

@@ -184,8 +184,11 @@ internal class AudioDelayProcessor : BaseAudioProcessor() {
             }
         }
         if (zeroDelayPassThrough) {
-            val out = replaceOutputBuffer(inputBuffer.remaining())
-            out.put(inputBuffer)
+            val remaining = inputBuffer.remaining()
+            val bytes = ByteArray(remaining)
+            inputBuffer.get(bytes)
+            val out = replaceOutputBuffer(remaining)
+            out.put(bytes)
             out.flip()
             return
         }

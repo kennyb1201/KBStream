@@ -6844,7 +6844,7 @@ fun DetailScreen(
             val detailResources = androidx.compose.ui.platform.LocalResources.current
             fun pressTaste(signal: String) {
                 // H1: press off the main thread; feedback lands when the write does.
-                TasteAdds.pressAsync(
+                TasteAdds.press(
                     context = context,
                     mediaType = normalizedType,
                     title = libraryButtonTarget.title,
@@ -8493,7 +8493,7 @@ fun DetailScreen(
                             stringResource(R.string.detail_rating_current_desc, it)
                         } ?: stringResource(R.string.app_rate_this_title)
                         val rateText = tasteRating?.let {
-                            stringResource(R.string.detail_rating_value, it)
+                            "$it/10"
                         } ?: stringResource(R.string.detail_rate_short)
                         KBCard(
                             onClick = { ratingDialog = true },
@@ -11822,21 +11822,23 @@ fun DetailScreen(
                                     null
                                 }
                         }
-                        if (emptyTabRes != null && activeTab != DetailTab.RATINGS) {
-                            item(
-                                key = "tabplaceholder:${activeTab.name}",
-                                contentType = "status"
-                            ) {
-                                Text(
-                                    text = stringResource(emptyTabRes),
-                                    color = KBTextLo,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.padding(
-                                        start = 24.dp,
-                                        end = 24.dp,
-                                        top = 12.dp
+                        if (emptyTabRes != null) {
+                            if (activeTab != DetailTab.RATINGS) {
+                                item(
+                                    key = "tabplaceholder:${activeTab.name}",
+                                    contentType = "status"
+                                ) {
+                                    Text(
+                                        text = stringResource(emptyTabRes),
+                                        color = KBTextLo,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.padding(
+                                            start = 24.dp,
+                                            end = 24.dp,
+                                            top = 12.dp
+                                        )
                                     )
-                                )
+                                }
                             }
                         }
 

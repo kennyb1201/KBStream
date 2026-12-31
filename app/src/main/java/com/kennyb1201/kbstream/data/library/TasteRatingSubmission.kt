@@ -473,6 +473,21 @@ object TasteRatingSubmission {
                             if (!TrackerBackfillStore.allowsDrain(app, tracker, profileId)) break
 
                             val now = System.currentTimeMillis()
+                            if (TasteRatingQueueRules.isSpent(entry)) {
+                                TasteRatingQueue.dropEntry(
+                                    context = app,
+                                    entry = entry,
+                                    atMs = now,
+                                    message = "gave up after ${entry.attempts} attempts",
+                                    cause = entry.lastError.orEmpty()
+                                )
+                                Log.i(
+                                    TAG,
+                                    "${tracker.label}: gave up after ${entry.attempts} attempts " +
+                                        "(${entry.lastError ?: "no detail"})"
+                                )
+                                continue
+                            }
                             // C6: transient failures never drop; only proven-
                             // permanent outcomes close an entry.
                             if (!TasteRatingQueueRules.isDue(entry, now)) {

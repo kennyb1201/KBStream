@@ -177,8 +177,8 @@ class RateLimitWiringContractTest {
             occurrences(source, "if (malRateParkMs() > 0L) return") >= 3
         )
         assertEquals(
-            "and every 429 arm must note the header",
-            3,
+            "and every 429 arm (status write, delete, read, and read-back) must note the header",
+            4,
             occurrences(source, "malRateGuard.noteRetryAfter(response.header(\"Retry-After\"))")
         )
     }

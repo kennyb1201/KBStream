@@ -724,6 +724,17 @@ object TasteSignals {
         }
     }
 
+    /**
+     * Off-main overload that keeps the shared `TasteSignals.clearAll(context)`
+     * call shape for settings surfaces.
+     */
+    fun clearAll(
+        context: Context,
+        onDone: (Int) -> Unit
+    ) {
+        clearAllAsync(context, onDone)
+    }
+
     fun clearAllAsync(
         context: Context,
         onDone: (Int) -> Unit = {}

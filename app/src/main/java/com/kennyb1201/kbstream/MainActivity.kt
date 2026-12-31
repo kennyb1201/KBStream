@@ -6044,7 +6044,7 @@ fun AppRoot(
                             // own season-boundary arithmetic (and the TMDB
                             // tail clamp) works here too, not just on the
                             // routes that already set it.
-                            totalEpisodesInSeason = guardedTarget.totalEpisodesInSeason,
+                            totalEpisodesInSeason = target.totalEpisodesInSeason,
                             returnTo = stableReturnTo
                         )
                     } else {

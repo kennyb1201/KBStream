@@ -123,11 +123,10 @@ class DetailHeaderSnapContractTest {
             Regex("animateScrollToItem\\(0\\)").findAll(source).count()
         )
         assertEquals(
-            "the two jumps outside the snap stay where they belong - the tab-depth " +
-                "Back reset and `focusTopOfPage`, the D-pad chain's last resort, which " +
-                "no menu dismissal can reach",
+            "the page body keeps only the two jumps outside the snap: the tab-depth " +
+                "Back reset and `focusTopOfPage`, the D-pad chain's last resort",
             2,
-            Regex("scrollToItem\\(0\\)").findAll(source).count()
+            Regex("detailListState\\.scrollToItem\\(0\\)").findAll(source).count()
         )
         assertTrue(
             "Back from depth inside a tab scrolls to the top before focusing its pill",

@@ -108,7 +108,10 @@ class SeasonChainWiringContractTest {
         listOf(EXO, MPV, EXTERNAL).forEach { path ->
             val src = source(path)
             val calls = Regex("airedNextEpisodeTarget\\(").findAll(src).count()
-            val seasons = Regex("sessionSeason = season").findAll(src).count()
+            val seasons = Regex(
+                "airedNextEpisodeTarget\\(.*?sessionSeason = season",
+                RegexOption.DOT_MATCHES_ALL
+            ).findAll(src).count()
             assertEquals(
                 "$path passes the session's season at every gate call",
                 calls,

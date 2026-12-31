@@ -185,14 +185,17 @@ class ContinueWatchingHeadLandingContractTest {
                 "silent miss",
             scroll < ask
         )
+        val railLandings =
+            home.split("railState.scrollToItem(").size - 1 +
+                home.split("railState.landComposedRailTarget(").size - 1
         assertEquals(
-            "the rail scrolls in Home are the two head landings plus the " +
+            "the rail landings in Home are the two head landings plus the " +
                 "Upcoming successor landing (one per step); Home also scrolls " +
                 "its rails COLUMN when a return from Detail has to reach a row " +
                 "that is not composed yet, which moves the column and not a " +
                 "rail's head.",
             3,
-            home.split("railState.scrollToItem(").size - 1
+            railLandings
         )
     }
 

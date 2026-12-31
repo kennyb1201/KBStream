@@ -40,6 +40,7 @@ import com.kennyb1201.kbstream.ui.detail.formatUsd
 import java.time.LocalDate
 import java.util.Locale
 import com.kennyb1201.kbstream.ui.components.loadLogo
+import com.kennyb1201.kbstream.ui.components.showPillToast
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.badges.StreamBadge
 import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
@@ -2263,7 +2264,9 @@ class PlayerChrome(
         }
 
         // H5: in-player half-star rating door for the playing title/episode.
-        renderPlayerRateDoor(content, data)
+        val hasRateIdentity =
+            !data.title.isNullOrBlank() || data.tmdbId != null || !data.imdbId.isNullOrBlank()
+        if (hasRateIdentity) renderPlayerRateDoor(content, data)
 
         // Ratings row (Batch F: TMDB episode/series + cached third-party only).
         data.ratings?.let { renderRatingsRow(content, it, sep) }
@@ -2806,9 +2809,17 @@ class PlayerChrome(
                 label
             }
         }
+        fun setOptionsInteractive(enabled: Boolean) {
+            optionViews.forEach { option ->
+                option.isFocusable = enabled
+                option.isFocusableInTouchMode = enabled
+                option.isClickable = enabled
+            }
+        }
         fun closeOptions(returnFocus: Boolean) {
             expanded = false
             options.visibility = View.GONE
+            setOptionsInteractive(false)
             if (returnFocus) door.requestFocus()
         }
         fun applyRating(value: Double?) {
@@ -2831,13 +2842,9 @@ class PlayerChrome(
                         EpisodeRatingStore.formatRating(value)
                     )
                 }
-                android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show()
+                showPillToast(ctx, msg)
             } else {
-                android.widget.Toast.makeText(
-                    ctx,
-                    ctx.getString(R.string.detail_rating_save_failed),
-                    android.widget.Toast.LENGTH_SHORT
-                ).show()
+                showPillToast(ctx, ctx.getString(R.string.detail_rating_save_failed))
             }
             refreshDoor()
             closeOptions(returnFocus = true)
@@ -2854,9 +2861,9 @@ class PlayerChrome(
                     gravity = Gravity.CENTER
                     setTextColor(ctx.getColor(R.color.kb_text_hi))
                     panelFont(R.font.inter_medium)?.let { typeface = it }
-                    isFocusable = true
-                    isFocusableInTouchMode = true
-                    isClickable = true
+                    isFocusable = false
+                    isFocusableInTouchMode = false
+                    isClickable = false
                     defaultFocusHighlightEnabled = false
                     background = panelPillBackground(focused = false)
                     setPadding(panelDp(8), panelDp(6), panelDp(8), panelDp(6))
@@ -2888,9 +2895,9 @@ class PlayerChrome(
             gravity = Gravity.CENTER
             setTextColor(ctx.getColor(R.color.kb_text_hi))
             panelFont(R.font.inter_medium)?.let { typeface = it }
-            isFocusable = true
-            isFocusableInTouchMode = true
-            isClickable = true
+            isFocusable = false
+            isFocusableInTouchMode = false
+            isClickable = false
             defaultFocusHighlightEnabled = false
             background = panelPillBackground(focused = false)
             setPadding(panelDp(8), panelDp(6), panelDp(8), panelDp(6))
@@ -2909,15 +2916,14 @@ class PlayerChrome(
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = panelDp(2) }
         content.addView(options, optionsLp)
-        panelInteractive += optionViews
-        panelGroups += optionViews.toMutableList()
 
         door.setOnClickListener {
             expanded = !expanded
             options.visibility = if (expanded) View.VISIBLE else View.GONE
+            setOptionsInteractive(expanded)
             if (expanded) {
                 refreshDoor()
-                val first = optionViews.firstOrNull { it.isFocusable }
+                val first = optionViews.firstOrNull()
                 if (first != null) {
                     root.post { first.requestFocus() }
                 }

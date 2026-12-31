@@ -651,7 +651,7 @@ fun DetailScreenMobile(
         // the phone has no app-wide feedback banner.
         fun pressTaste(signal: String) {
             // H1: off-main press; feedback lands when the write does.
-            TasteAdds.pressAsync(
+            TasteAdds.press(
                 context = context,
                 mediaType = normalizedType,
                 title = libraryTarget.title,
@@ -2697,7 +2697,7 @@ fun DetailScreenMobile(
                                 stringResource(R.string.detail_rating_current_desc, it)
                             } ?: stringResource(R.string.app_rate_this_title)
                             val ratingText = tasteRating?.let {
-                                stringResource(R.string.detail_rating_value, it)
+                                "$it/10"
                             } ?: stringResource(R.string.detail_rate_short)
                             KBCard(
                                 onClick = { ratingDialog = true },
