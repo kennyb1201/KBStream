@@ -84,6 +84,38 @@ internal object TasteAdds {
      * to paint. It is skipped entirely when the store refused the local write: a
      * press this app could not record must not become a remote change either.
      */
+    fun pressAsync(
+        context: Context,
+        mediaType: String?,
+        title: String?,
+        posterUrl: String?,
+        year: Int?,
+        ids: List<String?>,
+        signal: String,
+        isAnime: Boolean? = null,
+        onDone: (Press) -> Unit = {}
+    ) {
+        val app = context.applicationContext
+        val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        scope.launch {
+            val result = runCatching {
+                press(
+                    context = app,
+                    mediaType = mediaType,
+                    title = title,
+                    posterUrl = posterUrl,
+                    year = year,
+                    ids = ids,
+                    signal = signal,
+                    isAnime = isAnime
+                )
+            }.getOrNull()
+            mainHandler.post {
+                onDone(result ?: Press(current = null, next = null, stored = false))
+            }
+        }
+    }
+
     fun press(
         context: Context,
         mediaType: String?,

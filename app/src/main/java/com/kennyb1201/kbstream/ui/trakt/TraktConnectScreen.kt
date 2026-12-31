@@ -503,6 +503,11 @@ private fun TraktDisconnectConfirmDialog(
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium
             )
+            Text(
+                text = stringResource(R.string.trackers_disconnect_rating_scope),
+                color = KBTextLo,
+                style = MaterialTheme.typography.bodySmall
+            )
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(top = 8.dp)

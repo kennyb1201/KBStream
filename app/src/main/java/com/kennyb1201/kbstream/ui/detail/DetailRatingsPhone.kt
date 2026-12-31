@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -107,10 +108,21 @@ internal fun DetailRatingsPhone(
     val ratings = remember(source, imdbRatings, malRatings) {
         ratingsMapFor(source, imdbRatings, malRatings)
     }
+    // H2: per-season episode lookup once per listing change, never per cell.
+    val episodesIndex = remember(episodesBySeason) {
+        episodesBySeason.mapValues { (_, episodes) ->
+            episodes.associateBy { it.episodeNumber }
+        }
+    }
     val rowCount = remember(columns) { maxRatingEpisodeCount(columns) }
     fun placeholderAt(seasonIndex: Int, episode: Int): Boolean {
         val column = columns.getOrNull(seasonIndex) ?: return true
-        return isRatingCellPlaceholder(column, episode, episodesBySeason, today)
+        return isRatingCellPlaceholderIndexed(
+            column,
+            episode,
+            episodesIndex[column.seasonNumber],
+            today
+        )
     }
     val selectable: (Int, Int) -> Boolean = { seasonIndex, episode ->
         !placeholderAt(seasonIndex, episode)
@@ -201,8 +213,8 @@ internal fun DetailRatingsPhone(
                             .height(28.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        val shownSeason = episodesBySeason[column.seasonNumber]
-                            ?.firstOrNull { it.episodeNumber == 1 }
+                        val shownSeason = episodesIndex[column.seasonNumber]
+                            ?.get(1)
                             ?.shownSeason(column.seasonNumber)
                             ?: column.seasonNumber
                         Text(
@@ -227,8 +239,8 @@ internal fun DetailRatingsPhone(
             items(rowCount, key = { it }) { index ->
                 val episodeNumber = index + 1
                 val rowShownEpisode = selectedColumn?.let { col ->
-                    episodesBySeason[col.seasonNumber]
-                        ?.firstOrNull { it.episodeNumber == episodeNumber }
+                    episodesIndex[col.seasonNumber]
+                        ?.get(episodeNumber)
                         ?.shownEpisode(col.seasonNumber)
                 } ?: episodeNumber
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -253,8 +265,8 @@ internal fun DetailRatingsPhone(
                     ) {
                         columns.forEachIndexed { columnIndex, column ->
                             if (episodeNumber <= column.episodeCount) {
-                                val episode = episodesBySeason[column.seasonNumber]
-                                    ?.firstOrNull { it.episodeNumber == episodeNumber }
+                                val episode = episodesIndex[column.seasonNumber]
+                                    ?.get(episodeNumber)
                                 val placeholder =
                                     placeholderAt(columnIndex, episodeNumber)
                                 val rawScore = ratingCellScore(
@@ -282,6 +294,7 @@ internal fun DetailRatingsPhone(
                                     season = column.seasonNumber,
                                     episode = episodeNumber,
                                     watched = cellWatched && !hidden,
+                                    hidden = hidden,
                                     selected = isSelected,
                                     onPlay = {
                                         onPlayCell(column.seasonNumber, episodeNumber)
@@ -355,8 +368,7 @@ internal fun DetailRatingsPhone(
         selectedColumn?.let { column ->
             key(column.seasonNumber, selected.episode) {
                 val episodeNumber = selected.episode.coerceIn(1, column.episodeCount)
-                val episode = episodesBySeason[column.seasonNumber]
-                    ?.firstOrNull { it.episodeNumber == episodeNumber }
+                val episode = episodesIndex[column.seasonNumber]?.get(episodeNumber)
                 val placeholder = placeholderAt(selected.seasonIndex, episodeNumber)
                 val rawScore = ratingCellScore(
                     column = column,
@@ -507,6 +519,7 @@ internal fun RatingPhoneCell(
     selected: Boolean,
     season: Int = 0,
     episode: Int = 0,
+    hidden: Boolean = false,
     onPlay: () -> Unit = {},
     onPlayManually: () -> Unit = {},
     onToggleWatched: () -> Unit = {},
@@ -527,6 +540,12 @@ internal fun RatingPhoneCell(
     } else {
         ""
     }
+    val ringColor = Color(ratingCellFocusRingArgb(background.toArgb().toLong() and 0xFFFFFFFFL))
+    val scoreLabel = when {
+        hidden -> stringResource(R.string.ratings_grid_score_hidden)
+        score != null -> ratingCellDisplay(score)
+        else -> stringResource(R.string.ratings_grid_no_score)
+    }
     Box(
         modifier = Modifier
             .width(PHONE_RATINGS_CELL_WIDTH)
@@ -535,7 +554,10 @@ internal fun RatingPhoneCell(
             .background(background)
             .then(
                 if (selected) {
-                    Modifier.border(BorderStroke(2.dp, KBAccentFocus), shape)
+                    Modifier
+                        .border(BorderStroke(3.dp, ringColor), shape)
+                        .padding(1.dp)
+                        .border(BorderStroke(1.dp, KBAccentFocus), shape)
                 } else {
                     Modifier.border(BorderStroke(1.dp, KBHairline), shape)
                 }
@@ -569,7 +591,9 @@ internal fun RatingPhoneCell(
                 contentDescription = buildString {
                     if (episodeLabel.isNotEmpty()) {
                         append(episodeLabel)
+                        append(" · ")
                     }
+                    append(scoreLabel)
                     if (watched) {
                         append(" · ")
                         append(stateLabel)

@@ -69,7 +69,8 @@ internal fun RatingDialogContent(
     onPick: (Int) -> Unit,
     onRemove: (() -> Unit)?,
     onCancel: () -> Unit,
-    initialFocus: FocusRequester? = null
+    initialFocus: FocusRequester? = null,
+    kidsLocalOnly: Boolean = false
 ) {
     val numbers = remember {
         (TasteSignals.RATING_MIN..TasteSignals.RATING_MAX).toList()
@@ -139,6 +140,14 @@ internal fun RatingDialogContent(
             }
         }
 
+        if (kidsLocalOnly) {
+            Text(
+                text = stringResource(R.string.rating_dialog_kids_local_only),
+                color = KBTextLo,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 10.dp)
+            )
+        }
         Text(
             text = ratingCaption(rating),
             color = KBTextLo,
@@ -201,7 +210,8 @@ fun TvTitleRatingDialog(
     hasSignal: Boolean,
     onPick: (Int) -> Unit,
     onRemove: () -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    kidsLocalOnly: Boolean = false
 ) {
     val plateFocus = remember { FocusRequester() }
     Dialog(onDismissRequest = onCancel) {
@@ -216,7 +226,8 @@ fun TvTitleRatingDialog(
                 onPick = onPick,
                 onRemove = onRemove,
                 onCancel = onCancel,
-                initialFocus = plateFocus
+                initialFocus = plateFocus,
+                kidsLocalOnly = kidsLocalOnly
             )
         }
     }
@@ -233,7 +244,8 @@ fun TouchTitleRatingDialog(
     hasSignal: Boolean,
     onPick: (Int) -> Unit,
     onRemove: () -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    kidsLocalOnly: Boolean = false
 ) {
     Dialog(onDismissRequest = onCancel) {
         com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel(
@@ -246,7 +258,8 @@ fun TouchTitleRatingDialog(
                 platesPerRow = 5,
                 onPick = onPick,
                 onRemove = onRemove,
-                onCancel = onCancel
+                onCancel = onCancel,
+                kidsLocalOnly = kidsLocalOnly
             )
         }
     }

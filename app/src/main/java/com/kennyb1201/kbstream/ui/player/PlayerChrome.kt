@@ -26,6 +26,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
 import coil3.load
+import com.kennyb1201.kbstream.data.library.EpisodeRatingStore
 import com.kennyb1201.kbstream.data.player.PlayerPanelData
 import com.kennyb1201.kbstream.data.player.PlayerPanelNextEpisode
 import com.kennyb1201.kbstream.data.player.PlayerPanelPersonCard
@@ -2261,6 +2262,9 @@ class PlayerChrome(
             addPanelBandRow(content, castBandRow, hsv)
         }
 
+        // H5: in-player half-star rating door for the playing title/episode.
+        renderPlayerRateDoor(content, data)
+
         // Ratings row (Batch F: TMDB episode/series + cached third-party only).
         data.ratings?.let { renderRatingsRow(content, it, sep) }
 
@@ -2705,6 +2709,243 @@ class PlayerChrome(
                 }
             }
         }
+    }
+
+    /**
+     * H5: local half-star rating door inside the player panel. It never pauses
+     * playback, never touches the title's own rating (separate store), keeps
+     * focus on the invoking control, and kids profiles stay local-only.
+     */
+    private fun renderPlayerRateDoor(content: LinearLayout, data: PlayerPanelData) {
+        val ctx = root.context
+        val isEpisode = !data.isMovie && data.season != null && data.episode != null
+        val mediaType = data.type ?: if (data.isMovie) "movie" else "series"
+        val ids = listOfNotNull(
+            data.tmdbId?.let { "tmdb:$it" },
+            data.imdbId?.takeIf { it.isNotBlank() }
+        )
+        val year = data.airDate?.take(4)?.toIntOrNull()
+        val season = if (isEpisode) data.season ?: 0 else 0
+        val episode = if (isEpisode) data.episode else null
+        val spoilerFree = host.chromeSpoilerFree()
+        val kids = host.chromeKidsProfile()
+        val heading = addPanelSectionHeading(content, R.string.player_rate_section)
+        heading.contentDescription = ctx.getString(R.string.player_rate_section)
+
+        val door = TextView(ctx).apply {
+            text = ctx.getString(
+                if (isEpisode && !spoilerFree) R.string.player_rate_episode
+                else R.string.player_rate_title
+            )
+            textSize = 12f
+            setTextColor(ctx.getColor(R.color.kb_text_hi))
+            panelFont(R.font.inter_medium)?.let { typeface = it }
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            defaultFocusHighlightEnabled = false
+            background = panelRowBackground()
+            setPadding(panelDp(12), panelDp(8), panelDp(12), panelDp(8))
+            contentDescription = text
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        }
+        val doorLp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = panelDp(6) }
+        content.addView(door, doorLp)
+        panelInteractive += door
+        panelGroups += mutableListOf(door)
+
+        if (kids) {
+            val note = panelText(
+                R.string.rating_dialog_kids_local_only,
+                10f,
+                R.color.kb_text_lo,
+                R.font.inter_regular
+            ).apply {
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+            }
+            val noteLp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = panelDp(3) }
+            content.addView(note, noteLp)
+        }
+
+        val options = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        var expanded = false
+        val optionViews = ArrayList<View>()
+        fun current(): Double? = EpisodeRatingStore.ratingFor(
+            context = ctx,
+            mediaType = mediaType,
+            ids = ids,
+            title = data.title,
+            year = year,
+            season = season,
+            episode = episode
+        )
+        fun refreshDoor() {
+            val current = current()
+            val label = ctx.getString(
+                if (isEpisode && !spoilerFree) R.string.player_rate_episode
+                else R.string.player_rate_title
+            )
+            door.text = if (current != null) {
+                ctx.getString(R.string.player_rate_saved, EpisodeRatingStore.formatRating(current))
+            } else {
+                label
+            }
+            door.contentDescription = if (current != null) {
+                label + " · " + door.text
+            } else {
+                label
+            }
+        }
+        fun closeOptions(returnFocus: Boolean) {
+            expanded = false
+            options.visibility = View.GONE
+            if (returnFocus) door.requestFocus()
+        }
+        fun applyRating(value: Double?) {
+            val stored = EpisodeRatingStore.setRating(
+                context = ctx,
+                mediaType = mediaType,
+                ids = ids,
+                title = data.title,
+                year = year,
+                season = season,
+                episode = episode,
+                rating = value
+            )
+            if (stored) {
+                val msg = if (value == null) {
+                    ctx.getString(R.string.detail_rating_removed)
+                } else {
+                    ctx.getString(
+                        R.string.player_rate_saved,
+                        EpisodeRatingStore.formatRating(value)
+                    )
+                }
+                android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show()
+            } else {
+                android.widget.Toast.makeText(
+                    ctx,
+                    ctx.getString(R.string.detail_rating_save_failed),
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+            refreshDoor()
+            closeOptions(returnFocus = true)
+        }
+
+        // 20 half-star stops on the 1-10 scale, laid out 5 per row.
+        val values = (1..20).map { it * 0.5 }
+        values.chunked(5).forEach { rowValues ->
+            val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            rowValues.forEach { value ->
+                val chip = TextView(ctx).apply {
+                    text = EpisodeRatingStore.formatRating(value)
+                    textSize = 11f
+                    gravity = Gravity.CENTER
+                    setTextColor(ctx.getColor(R.color.kb_text_hi))
+                    panelFont(R.font.inter_medium)?.let { typeface = it }
+                    isFocusable = true
+                    isFocusableInTouchMode = true
+                    isClickable = true
+                    defaultFocusHighlightEnabled = false
+                    background = panelPillBackground(focused = false)
+                    setPadding(panelDp(8), panelDp(6), panelDp(8), panelDp(6))
+                    contentDescription = ctx.getString(
+                        R.string.episode_rate_half_star_desc,
+                        EpisodeRatingStore.formatRating(value)
+                    )
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                    setOnClickListener { applyRating(value) }
+                }
+                val chipLp = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = panelDp(4); topMargin = panelDp(4) }
+                row.addView(chip, chipLp)
+                optionViews += chip
+            }
+            options.addView(
+                row,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+        val remove = TextView(ctx).apply {
+            text = ctx.getString(R.string.rating_remove)
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setTextColor(ctx.getColor(R.color.kb_text_hi))
+            panelFont(R.font.inter_medium)?.let { typeface = it }
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            defaultFocusHighlightEnabled = false
+            background = panelPillBackground(focused = false)
+            setPadding(panelDp(8), panelDp(6), panelDp(8), panelDp(6))
+            contentDescription = ctx.getString(R.string.rating_remove)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            setOnClickListener { applyRating(null) }
+        }
+        val removeLp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = panelDp(4) }
+        options.addView(remove, removeLp)
+        optionViews += remove
+        val optionsLp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = panelDp(2) }
+        content.addView(options, optionsLp)
+        panelInteractive += optionViews
+        panelGroups += optionViews.toMutableList()
+
+        door.setOnClickListener {
+            expanded = !expanded
+            options.visibility = if (expanded) View.VISIBLE else View.GONE
+            if (expanded) {
+                refreshDoor()
+                val first = optionViews.firstOrNull { it.isFocusable }
+                if (first != null) {
+                    root.post { first.requestFocus() }
+                }
+            } else {
+                door.requestFocus()
+            }
+        }
+        door.setOnKeyListener { _, keyCode, event ->
+            if (event.action == KeyEvent.ACTION_DOWN &&
+                keyCode == KeyEvent.KEYCODE_BACK && expanded
+            ) {
+                closeOptions(returnFocus = true)
+                true
+            } else {
+                false
+            }
+        }
+        optionViews.forEach { option ->
+            option.setOnKeyListener { _, keyCode, event ->
+                if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_BACK) {
+                    closeOptions(returnFocus = true)
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+        refreshDoor()
     }
 
     private fun renderRatingsRow(content: LinearLayout, ratings: com.kennyb1201.kbstream.data.player.PlayerPanelRatings, sep: String) {

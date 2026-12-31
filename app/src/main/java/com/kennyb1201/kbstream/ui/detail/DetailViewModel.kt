@@ -4202,6 +4202,12 @@ for ((metaAddon, response, error) in probeResults) {
      */
     private var tmdbReviewsSource: List<TmdbReview> = emptyList()
     private var traktReviewsSource: List<TmdbReview> = emptyList()
+
+    /** G2: load-more keeps the labelled English fallback language. */
+    internal fun tmdbReviewsEnglishFallbackActive(): Boolean =
+        tmdbReviewsSource.any { it.language.equals("en", ignoreCase = true) } ||
+            _tmdbDetail.value?.reviews?.results.orEmpty()
+                .any { it.language.equals("en", ignoreCase = true) }
     private var loadedDetailType: String = "movie"
     private var deferredReviewsRequested: Boolean = false
     private var tmdbReviewsTotalKnown: Int? = null

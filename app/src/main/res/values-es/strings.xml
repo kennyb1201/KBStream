@@ -3985,4 +3985,50 @@
     <string name="settings_poster_preview_sample_title">El último horizonte</string>
     <string name="settings_poster_preview_sample_year">2024</string>
     <string name="settings_poster_preview_sample_rating">★ 8.4</string>
+
+    <string name="streams_wrong_episode_confirm_title">¿Reproducir otro episodio?</string>
+    <string name="streams_wrong_episode_confirm_body">Esta fuente declara %1$s. Pediste %2$s.</string>
+
+    <!-- Batch G: ratings/reviews reading surface and A–F copy debt. -->
+    <string name="reviews_showing_count">Mostrando %1$d de %2$d</string>
+    <string name="reviews_sort_newest">Más recientes</string>
+    <string name="reviews_sort_oldest">Más antiguas</string>
+    <string name="reviews_sort_helpful">Útiles</string>
+    <string name="reviews_retry">Reintentar</string>
+    <string name="reviews_load_more">Cargar más</string>
+    <string name="reviews_load_failed_retry">No se pudieron cargar las reseñas. Reintentar</string>
+    <string name="reviews_spoiler_free_reveal">Sin spoilers: toca para ver la reseña</string>
+    <string name="reviews_language_english">Reseñas en inglés</string>
+    <string name="reviews_likes_count">%1$d me gusta</string>
+    <string name="reviews_replies_count">%1$d respuestas</string>
+    <string name="ratings_votes_count">%1$s votos</string>
+    <string name="ratings_cached_age">Valoraciones en caché · hace %1$d días</string>
+    <string name="ratings_grid_source_label">Fuente: %1$s</string>
+    <string name="detail_rating_save_failed">No se pudo guardar tu valoración</string>
+    <string name="detail_rating_removed">Valoración eliminada</string>
+    <string name="detail_rating_removed_title">Valoración eliminada: %1$s</string>
+    <string name="detail_rating_liked_title">Me gustó: %1$s</string>
+    <string name="detail_rating_disliked_title">No me gustó: %1$s</string>
+    <string name="detail_rating_rated">Valorado %1$s/10</string>
+    <string name="detail_rating_rated_title">Valorado %1$s/10: %2$s</string>
+    <string name="detail_rating_value">%1$s/10</string>
+    <string name="detail_rate_short">VALORAR</string>
+    <string name="detail_rating_current_desc">Valorado %1$s de 10 — toca para cambiar tu valoración</string>
+    <string name="rating_dialog_kids_local_only">Este es un perfil infantil: las valoraciones se quedan en este dispositivo y nunca se envían a los rastreadores.</string>
+    <string name="tracker_backfill_title">¿Enviar tu historial de valoraciones?</string>
+    <string name="tracker_backfill_body">%1$s: ¿quieres que esta app envíe las valoraciones que ya tienes o solo las nuevas a partir de ahora? Hasta que elijas, las nuevas esperan en una cola limitada y no se envía nada.</string>
+    <string name="tracker_backfill_send_history">Enviar historial</string>
+    <string name="tracker_backfill_future_only">Solo futuras</string>
+    <string name="tracker_backfill_rule_note">La misma regla para todos los rastreadores, incluidos Kitsu, AniList y MAL.</string>
+    <string name="trackers_disconnect_rating_scope">Las valoraciones pendientes en cola para este rastreador se descartan; las de otros rastreadores y las locales se quedan en este dispositivo.</string>
+    <string name="episode_rate_title">Valorar episodio</string>
+    <string name="season_rate_title">Valorar temporada</string>
+    <string name="episode_rate_half_star_desc">Valorar %1$s estrellas</string>
+    <string name="player_rate_label">Valorar</string>
+    <string name="player_rate_title">Valorar este título</string>
+    <string name="player_rate_episode">Valorar este episodio</string>
+    <string name="player_rate_saved">Valorado %1$s/10</string>
+    <string name="ratings_grid_score_hidden">Puntuación oculta</string>
+    <string name="ratings_grid_no_score">Sin valoración</string>
+    <string name="player_rate_section">TU VALORACIÓN</string>
 </resources>

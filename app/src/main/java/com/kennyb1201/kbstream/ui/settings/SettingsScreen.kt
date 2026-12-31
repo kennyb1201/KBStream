@@ -10767,18 +10767,20 @@ private fun androidx.compose.foundation.layout.ColumnScope.RatedTitlesSection() 
                 onClick = {
                     if (armed) {
                         armed = false
-                        val cleared = TasteSignals.clearAll(context)
-                        clearStatus = when {
-                            cleared == TasteSignals.CLEAR_ALL_REFUSED ->
-                                kbResources.getString(R.string.settings_ratings_read_failed)
-                            cleared == 0 ->
-                                kbResources.getString(R.string.settings_ratings_nothing_to_clear)
-                            cleared == 1 ->
-                                kbResources.getString(R.string.settings_ratings_cleared_one)
-                            else -> kbResources.getString(
-                                R.string.settings_ratings_cleared_many,
-                                cleared
-                            )
+                        // H1: clear-all off the main thread; feedback lands when done.
+                        TasteSignals.clearAllAsync(context) { cleared ->
+                            clearStatus = when {
+                                cleared == TasteSignals.CLEAR_ALL_REFUSED ->
+                                    kbResources.getString(R.string.settings_ratings_read_failed)
+                                cleared == 0 ->
+                                    kbResources.getString(R.string.settings_ratings_nothing_to_clear)
+                                cleared == 1 ->
+                                    kbResources.getString(R.string.settings_ratings_cleared_one)
+                                else -> kbResources.getString(
+                                    R.string.settings_ratings_cleared_many,
+                                    cleared
+                                )
+                            }
                         }
                     } else {
                         armed = true

@@ -38,6 +38,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -47,6 +48,9 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -106,11 +110,22 @@ internal fun DetailRatingsTab(
     val ratings = remember(source, imdbRatings, malRatings) {
         ratingsMapFor(source, imdbRatings, malRatings)
     }
+    // H2: per-season episode lookup once per listing change, never per cell.
+    val episodesIndex = remember(episodesBySeason) {
+        episodesBySeason.mapValues { (_, episodes) ->
+            episodes.associateBy { it.episodeNumber }
+        }
+    }
     val counts = remember(columns) { columns.map { it.episodeCount } }
     val rowCount = remember(columns) { maxRatingEpisodeCount(columns) }
     fun placeholderAt(seasonIndex: Int, episode: Int): Boolean {
         val column = columns.getOrNull(seasonIndex) ?: return true
-        return isRatingCellPlaceholder(column, episode, episodesBySeason, today)
+        return isRatingCellPlaceholderIndexed(
+            column,
+            episode,
+            episodesIndex[column.seasonNumber],
+            today
+        )
     }
     val selectable: (Int, Int) -> Boolean = { seasonIndex, episode ->
         !placeholderAt(seasonIndex, episode)
@@ -163,6 +178,24 @@ internal fun DetailRatingsTab(
     val density = LocalDensity.current
     val cellStridePx = with(density) { (RATINGS_CELL_WIDTH + RATINGS_CELL_GAP).roundToPx() }
     val cellPx = with(density) { RATINGS_CELL_WIDTH.roundToPx() }
+    val gapPx = with(density) { RATINGS_CELL_GAP.roundToPx() }
+    val columnsWidthPx = with(density) {
+        (
+            RATINGS_CELL_WIDTH.toPx() * columns.size +
+                RATINGS_CELL_GAP.toPx() * (columns.size - 1).coerceAtLeast(0)
+            ).toInt()
+    }
+    // H2: only the columns in the viewport (plus one overscan on each side)
+    // compose; spacers keep the full scroll width and header alignment exact.
+    val visibleColumns = if (columns.isEmpty()) {
+        IntRange.EMPTY
+    } else {
+        val viewport = if (hScroll.viewportSize > 0) hScroll.viewportSize else cellStridePx * 6
+        val first = ((hScroll.value / cellStridePx) - 1).coerceIn(0, columns.lastIndex)
+        val last = (((hScroll.value + viewport) / cellStridePx) + 1)
+            .coerceIn(first, columns.lastIndex)
+        first..last
+    }
 
     fun record(next: RatingsGridFocusState) {
         focus = next
@@ -303,11 +336,15 @@ internal fun DetailRatingsTab(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
+            Text(
+                text = stringResource(R.string.ratings_grid_source_label, source.label),
+                color = KBTextLo,
+                style = MaterialTheme.typography.labelSmall
+            )
             settledColumn?.let { column ->
                 key(column.seasonNumber, settled.episode) {
                     val episodeNumber = settled.episode.coerceIn(1, column.episodeCount)
-                    val episode = episodesBySeason[column.seasonNumber]
-                        ?.firstOrNull { it.episodeNumber == episodeNumber }
+                    val episode = episodesIndex[column.seasonNumber]?.get(episodeNumber)
                     val placeholder = placeholderAt(settled.seasonIndex, episodeNumber)
                     val rawScore = ratingCellScore(
                         column = column,
@@ -478,7 +515,18 @@ internal fun DetailRatingsTab(
                             .horizontalScroll(hScroll),
                         horizontalArrangement = Arrangement.spacedBy(RATINGS_CELL_GAP)
                     ) {
-                        columns.forEach { column ->
+                        if (visibleColumns.first > 0) {
+                            Spacer(
+                                modifier = Modifier.width(
+                                    with(density) {
+                                        (visibleColumns.first * cellStridePx - gapPx)
+                                            .coerceAtLeast(0).toDp()
+                                    }
+                                )
+                            )
+                        }
+                        for (columnIndex in visibleColumns) {
+                            val column = columns[columnIndex]
                             Box(
                                 modifier = Modifier
                                     .width(RATINGS_CELL_WIDTH)
@@ -495,6 +543,16 @@ internal fun DetailRatingsTab(
                                     fontWeight = FontWeight.Bold
                                 )
                             }
+                        }
+                        if (visibleColumns.last < columns.lastIndex) {
+                            Spacer(
+                                modifier = Modifier.width(
+                                    with(density) {
+                                        (columnsWidthPx - (visibleColumns.last + 1) * cellStridePx)
+                                            .coerceAtLeast(0).toDp()
+                                    }
+                                )
+                            )
                         }
                     }
                 }
@@ -544,10 +602,21 @@ internal fun DetailRatingsTab(
                                     .horizontalScroll(hScroll),
                                 horizontalArrangement = Arrangement.spacedBy(RATINGS_CELL_GAP)
                             ) {
-                                columns.forEachIndexed { columnIndex, column ->
+                                if (visibleColumns.first > 0) {
+                                    Spacer(
+                                        modifier = Modifier.width(
+                                            with(density) {
+                                                (visibleColumns.first * cellStridePx - gapPx)
+                                                    .coerceAtLeast(0).toDp()
+                                            }
+                                        )
+                                    )
+                                }
+                                for (columnIndex in visibleColumns) {
+                                    val column = columns[columnIndex]
                                     if (episodeNumber <= column.episodeCount) {
-                                        val episode = episodesBySeason[column.seasonNumber]
-                                            ?.firstOrNull { it.episodeNumber == episodeNumber }
+                                        val episode = episodesIndex[column.seasonNumber]
+                                            ?.get(episodeNumber)
                                         val placeholder =
                                             placeholderAt(columnIndex, episodeNumber)
                                         val rawScore = ratingCellScore(
@@ -573,7 +642,10 @@ internal fun DetailRatingsTab(
                                         RatingHeatCell(
                                             score = shownGridScore(rawScore, hidden),
                                             focused = cellFocused && focused,
-                                            watched = cellWatched && !hidden
+                                            watched = cellWatched && !hidden,
+                                            season = column.seasonNumber,
+                                            episode = episodeNumber,
+                                            hidden = hidden
                                         )
                                     } else {
                                         // A non-existent episode is blank space,
@@ -584,6 +656,16 @@ internal fun DetailRatingsTab(
                                                 .height(RATINGS_CELL_HEIGHT)
                                         )
                                     }
+                                }
+                                if (visibleColumns.last < columns.lastIndex) {
+                                    Spacer(
+                                        modifier = Modifier.width(
+                                            with(density) {
+                                                (columnsWidthPx - (visibleColumns.last + 1) * cellStridePx)
+                                                    .coerceAtLeast(0).toDp()
+                                            }
+                                        )
+                                    )
                                 }
                             }
                         }
@@ -632,13 +714,34 @@ internal fun RatingHeatLegend(modifier: Modifier = Modifier) {
 private fun RatingHeatCell(
     score: Double?,
     focused: Boolean,
-    watched: Boolean
+    watched: Boolean,
+    season: Int = 0,
+    episode: Int = 0,
+    hidden: Boolean = false
 ) {
     val step = ratingHeatStep(score)
     val background = step?.let { Color(it.backgroundArgb) } ?: KBSurfaceRaised
     val foreground = step?.let { Color(it.foregroundArgb) } ?: KBTextLo
     val shape = KBShapeSmall
     val watchedGlyph = "✓"
+    val ringColor = Color(ratingCellFocusRingArgb(background.toArgb().toLong() and 0xFFFFFFFFL))
+    val cellDescription = buildString {
+        if (season > 0 && episode > 0) {
+            append(stringResource(R.string.ratings_grid_season_episode, season, episode))
+            append(" · ")
+        }
+        append(
+            when {
+                hidden -> stringResource(R.string.ratings_grid_score_hidden)
+                score != null -> ratingCellDisplay(score)
+                else -> stringResource(R.string.ratings_grid_no_score)
+            }
+        )
+        if (watched) {
+            append(" · ")
+            append(stringResource(R.string.badge_watched))
+        }
+    }
     Box(
         modifier = Modifier
             .width(RATINGS_CELL_WIDTH)
@@ -647,11 +750,18 @@ private fun RatingHeatCell(
             .background(background)
             .then(
                 if (focused) {
-                    Modifier.border(BorderStroke(2.dp, KBAccentFocus), shape)
+                    Modifier
+                        .border(BorderStroke(3.dp, ringColor), shape)
+                        .padding(1.dp)
+                        .border(BorderStroke(1.dp, KBAccentFocus), shape)
                 } else {
                     Modifier.border(BorderStroke(1.dp, KBHairline), shape)
                 }
             )
+            .semantics {
+                contentDescription = cellDescription
+                selected = focused
+            }
             .padding(2.dp),
         contentAlignment = Alignment.Center
     ) {

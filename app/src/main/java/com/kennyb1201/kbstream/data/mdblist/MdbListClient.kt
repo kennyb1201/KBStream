@@ -51,6 +51,7 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 import com.kennyb1201.kbstream.data.runCatchingCancellable
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 
 /**
@@ -77,7 +78,8 @@ internal fun mdblistScrobbleProgress(progress: Double): Int =
 data class MdbListRatingEntry(
     val source: String,
     val value: Double? = null,
-    val score: Double? = null
+    val score: Double? = null,
+    val votes: Int? = null
 )
 
 /**
@@ -118,7 +120,7 @@ internal fun mdbListPercentOf(entry: MdbListRatingEntry): Double? {
 }
 
 private fun formatOutOfTen(percent: Double?): String? = percent
-    ?.let { String.format(java.util.Locale.US, "%.1f", it / 10.0) }
+    ?.let { String.format(AppLanguage.currentDisplayLocale(), "%.1f", it / 10.0) }
 
 private fun formatPercent(percent: Double?): String? =
     percent?.let { "${it.roundToInt()}%" }
@@ -155,6 +157,23 @@ internal fun buildMdbListRatings(entries: List<MdbListRatingEntry>): MdbListRati
         return null
     }
 
+    fun votesOf(vararg sources: String): Int? {
+        sources.forEach { source ->
+            bySource[source]?.votes?.takeIf { it >= 0 }?.let { return it }
+        }
+        return null
+    }
+
+    val votes = buildMap {
+        votesOf("imdb")?.let { put("IMDb", it) }
+        votesOf("tomatoes", "rotten_tomatoes")?.let { put("Rotten Tomatoes", it) }
+        votesOf("tmdb")?.let { put("TMDB", it) }
+        votesOf("metacritic")?.let { put("Metacritic", it) }
+        votesOf("trakt")?.let { put("Trakt", it) }
+        votesOf("letterboxd")?.let { put("Letterboxd", it) }
+        votesOf("mal", "myanimelist")?.let { put("MyAnimeList", it) }
+    }
+
     val ratings = MdbListRatings(
         imdb = formatOutOfTen(percentOf("imdb")),
         tmdb = formatOutOfTen(percentOf("tmdb")),
@@ -162,7 +181,8 @@ internal fun buildMdbListRatings(entries: List<MdbListRatingEntry>): MdbListRati
         metacritic = formatMetacritic(percentOf("metacritic")),
         trakt = formatPercent(percentOf("trakt")),
         letterboxd = formatPercent(percentOf("letterboxd")),
-        myAnimeList = formatOutOfTen(percentOf("mal", "myanimelist"))
+        myAnimeList = formatOutOfTen(percentOf("mal", "myanimelist")),
+        votes = votes.takeIf { it.isNotEmpty() }
     )
     return ratings.takeIf { it.hasAny }
 }
@@ -207,7 +227,13 @@ data class MdbListRatings(
     val metacritic: String? = null,
     val trakt: String? = null,
     val letterboxd: String? = null,
-    val myAnimeList: String? = null
+    val myAnimeList: String? = null,
+    // G4: per-source vote counts when the payload carried them (nullable so
+    // Moshi keeps the legacy JSON byte-identical when absent).
+    val votes: Map<String, Int>? = null,
+    // G4/A5: the moment the figures were fetched, so a 7-day disk figure can
+    // paint its age instead of pretending to be live.
+    val fetchedAtMs: Long? = null
 ) {
     val hasAny: Boolean
         get() = imdb != null || tmdb != null || rottenTomatoes != null ||
@@ -1221,8 +1247,9 @@ object MdbListClient {
                 runCatching { ratingsJsonAdapter.fromJson(row.json) }.getOrNull()
                     ?.takeIf { it.hasAny }
                     ?.let { cached ->
-                        ratingsCache[cacheKey] = now to cached
-                        return@withContext cached
+                        val aged = cached.copy(fetchedAtMs = row.updatedAt)
+                        ratingsCache[cacheKey] = now to aged
+                        return@withContext aged
                     }
             }
         }
@@ -1250,7 +1277,12 @@ object MdbListClient {
                         entries += MdbListRatingEntry(
                             source = source,
                             value = node.numberOrNull("value"),
-                            score = node.numberOrNull("score")
+                            score = node.numberOrNull("score"),
+                            votes = if (node.has("votes")) {
+                                node.optInt("votes", -1).takeIf { it >= 0 }
+                            } else {
+                                null
+                            }
                         )
                     }
                 }
@@ -1264,7 +1296,7 @@ object MdbListClient {
                 }
                 ratings
             }
-        }.getOrNull().also { fetched ->
+        }.getOrNull()?.copy(fetchedAtMs = now).also { fetched ->
             // Only real answers are remembered. null is a failed or empty
             // lookup and must keep being retried, not pin "no ratings" for
             // the session.

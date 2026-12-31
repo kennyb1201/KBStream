@@ -7,8 +7,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.window.Dialog
 import com.kennyb1201.kbstream.FormFactor
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.library.TasteRatingSubmission
 import com.kennyb1201.kbstream.data.library.TasteRatingTracker
 import com.kennyb1201.kbstream.data.library.TrackerBackfillChoice
@@ -36,11 +38,9 @@ fun TrackerBackfillAskHost() {
     } ?: return
 
     Dialog(onDismissRequest = { /* choice required; answered by the two actions */ }) {
-        AnimeDialogPanel(phone = phone, title = "Send your ratings history?") {
+        AnimeDialogPanel(phone = phone, title = stringResource(R.string.tracker_backfill_title)) {
             Text(
-                text = "${pending.label}: do you want this app to send the ratings " +
-                    "you already have, or only new ratings from now on? " +
-                    "Until you choose, new ratings wait in a bounded queue and none are sent.",
+                text = stringResource(R.string.tracker_backfill_body, pending.label),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodyMedium
             )
@@ -55,7 +55,7 @@ fun TrackerBackfillAskHost() {
                 }
             ) {
                 Text(
-                    text = "Send history",
+                    text = stringResource(R.string.tracker_backfill_send_history),
                     color = KBTextHi,
                     style = MaterialTheme.typography.titleMedium
                 )
@@ -71,13 +71,13 @@ fun TrackerBackfillAskHost() {
                 }
             ) {
                 Text(
-                    text = "Future only",
+                    text = stringResource(R.string.tracker_backfill_future_only),
                     color = KBTextHi,
                     style = MaterialTheme.typography.titleMedium
                 )
             }
             Text(
-                text = "Same rule for every tracker, including Kitsu, AniList and MAL.",
+                text = stringResource(R.string.tracker_backfill_rule_note),
                 color = KBTextLo,
                 style = MaterialTheme.typography.bodySmall
             )

@@ -4192,4 +4192,47 @@
     <string name="player_info_night_reason_external_player">external player</string>
     <string name="player_info_night_reason_cast">cast</string>
     <string name="player_info_night_reason_decode_pending">decode pending next channel</string>
+
+    <!-- Batch G: ratings/reviews reading surface and A–F copy debt. -->
+    <string name="reviews_showing_count">Showing %1$d of %2$d</string>
+    <string name="reviews_sort_newest">Newest</string>
+    <string name="reviews_sort_oldest">Oldest</string>
+    <string name="reviews_sort_helpful">Helpful</string>
+    <string name="reviews_retry">Retry</string>
+    <string name="reviews_load_more">Load more</string>
+    <string name="reviews_load_failed_retry">Couldn\'t load reviews. Retry</string>
+    <string name="reviews_spoiler_free_reveal">Spoiler-free: tap to reveal review</string>
+    <string name="reviews_language_english">English reviews</string>
+    <string name="reviews_likes_count">%1$d likes</string>
+    <string name="reviews_replies_count">%1$d replies</string>
+    <string name="ratings_votes_count">%1$s votes</string>
+    <string name="ratings_cached_age">Cached ratings · %1$d days old</string>
+    <string name="ratings_grid_source_label">Source: %1$s</string>
+    <string name="detail_rating_save_failed">Couldn\'t save your rating</string>
+    <string name="detail_rating_removed">Rating removed</string>
+    <string name="detail_rating_removed_title">Rating removed: %1$s</string>
+    <string name="detail_rating_liked_title">Liked: %1$s</string>
+    <string name="detail_rating_disliked_title">Disliked: %1$s</string>
+    <string name="detail_rating_rated">Rated %1$s/10</string>
+    <string name="detail_rating_rated_title">Rated %1$s/10: %2$s</string>
+    <string name="detail_rating_value">%1$s/10</string>
+    <string name="detail_rate_short">RATE</string>
+    <string name="detail_rating_current_desc">Rated %1$s out of 10 — tap to change your rating</string>
+    <string name="rating_dialog_kids_local_only">This is a kids profile: ratings stay on this device and are never sent to trackers.</string>
+    <string name="tracker_backfill_title">Send your ratings history?</string>
+    <string name="tracker_backfill_body">%1$s: do you want this app to send the ratings you already have, or only new ratings from now on? Until you choose, new ratings wait in a bounded queue and none are sent.</string>
+    <string name="tracker_backfill_send_history">Send history</string>
+    <string name="tracker_backfill_future_only">Future only</string>
+    <string name="tracker_backfill_rule_note">Same rule for every tracker, including Kitsu, AniList and MAL.</string>
+    <string name="trackers_disconnect_rating_scope">Pending ratings queued for this tracker are dropped; ratings for other trackers and local ratings stay on this device.</string>
+    <string name="episode_rate_title">Rate episode</string>
+    <string name="season_rate_title">Rate season</string>
+    <string name="episode_rate_half_star_desc">Rate %1$s stars</string>
+    <string name="player_rate_label">Rate</string>
+    <string name="player_rate_title">Rate this title</string>
+    <string name="player_rate_episode">Rate this episode</string>
+    <string name="player_rate_saved">Rated %1$s/10</string>
+    <string name="ratings_grid_score_hidden">Score hidden</string>
+    <string name="ratings_grid_no_score">No rating</string>
+    <string name="player_rate_section">YOUR RATING</string>
 </resources>

@@ -426,6 +426,11 @@ fun SimklConnectScreenMobile(
                             color = KBTextLo,
                             style = MaterialTheme.typography.bodyMedium
                         )
+                        Text(
+                            text = stringResource(R.string.trackers_disconnect_rating_scope),
+                            color = KBTextLo,
+                            style = MaterialTheme.typography.bodySmall
+                        )
                         // The buttons no longer split the panel in half (F1).
                         // Each is sized by its own label, and a FlowRow puts them
                         // side by side while both fit and on two lines when they do

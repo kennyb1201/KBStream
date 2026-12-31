@@ -10,15 +10,22 @@ import com.kennyb1201.kbstream.ui.components.KBCustomAction
 import com.kennyb1201.kbstream.ui.components.kbCustomActions
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
+import com.kennyb1201.kbstream.data.library.EpisodeRatingStore
 import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
 import com.kennyb1201.kbstream.data.tmdb.TmdbCastMember
 import com.kennyb1201.kbstream.data.watched.WatchedEpisodeState
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
+import com.kennyb1201.kbstream.ui.components.HalfStarRatingDialog
 import com.kennyb1201.kbstream.ui.components.PosterContextMenu
 import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
+import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
 
 internal fun Modifier.episodeRowSemantics(actions: List<KBCustomAction>): Modifier =
     kbCustomActions(actions)
@@ -36,7 +43,8 @@ internal fun seasonMenuActions(
     simklPageUrl: String?,
     onToggleSeason: () -> Unit,
     onToggleSeries: () -> Unit,
-    onSimklOpened: () -> Unit
+    onSimklOpened: () -> Unit,
+    onRateSeason: (() -> Unit)? = null
 ): List<PosterContextAction> = listOf(
     PosterContextAction(
         label = context.getString(
@@ -72,6 +80,9 @@ internal fun seasonMenuActions(
                 // No browser on this box: the row is a link out.
             }
         }
+    },
+    onRateSeason?.let { open ->
+        PosterContextAction(label = context.getString(R.string.season_rate_title)) { open() }
     }
 )
 
@@ -155,6 +166,52 @@ internal fun DetailEpisodeMenuOverlay(
 ) {
     val context = LocalContext.current
     val kbResources = androidx.compose.ui.platform.LocalResources.current
+    val feedback = rememberKBFeedback()
+    var showEpisodeRate by remember(target.season, target.episode) { mutableStateOf(false) }
+    var showSeasonRate by remember(target.season) { mutableStateOf(false) }
+    var ratingRevision by remember(target.season, target.episode) { mutableStateOf(0) }
+    val ratingIds = remember(id) { listOf(id) }
+    val kidsLocalOnly = com.kennyb1201.kbstream.data.sync.ProfileManager
+        .activeProfile.value?.kidsMaxAge != null
+    val currentEpisodeRating = remember(ratingRevision, target.season, target.episode) {
+        EpisodeRatingStore.ratingFor(
+            context = context,
+            mediaType = type,
+            ids = ratingIds,
+            title = displayName,
+            year = year,
+            season = target.season,
+            episode = target.episode
+        )
+    }
+    val currentSeasonRating = remember(ratingRevision, target.season) {
+        EpisodeRatingStore.ratingFor(
+            context = context,
+            mediaType = type,
+            ids = ratingIds,
+            title = displayName,
+            year = year,
+            season = target.season,
+            episode = null
+        )
+    }
+    fun reportRating(stored: Boolean, value: Double?) {
+        feedback.show(
+            text = if (stored) {
+                if (value == null) {
+                    context.getString(R.string.detail_rating_removed)
+                } else {
+                    context.getString(
+                        R.string.detail_rating_rated,
+                        EpisodeRatingStore.formatRating(value)
+                    )
+                }
+            } else {
+                context.getString(R.string.detail_rating_save_failed)
+            },
+            isError = !stored
+        )
+    }
     val seasonWatchedSet =
         WatchedEpisodeState
             .effectiveWatchedEpisodesForSeason(
@@ -283,6 +340,34 @@ internal fun DetailEpisodeMenuOverlay(
                         )
                     }
                     onHandFocusBack()
+                }
+            )
+
+            add(
+                PosterContextAction(
+                    label = stringResource(R.string.episode_rate_title),
+                    description = currentEpisodeRating?.let {
+                        stringResource(
+                            R.string.detail_rating_rated,
+                            EpisodeRatingStore.formatRating(it)
+                        )
+                    } ?: stringResource(R.string.rating_caption_none)
+                ) {
+                    showEpisodeRate = true
+                }
+            )
+
+            add(
+                PosterContextAction(
+                    label = stringResource(R.string.season_rate_title),
+                    description = currentSeasonRating?.let {
+                        stringResource(
+                            R.string.detail_rating_rated,
+                            EpisodeRatingStore.formatRating(it)
+                        )
+                    } ?: stringResource(R.string.rating_caption_none)
+                ) {
+                    showSeasonRate = true
                 }
             )
 
@@ -466,4 +551,96 @@ internal fun DetailEpisodeMenuOverlay(
             onDismiss()
         }
     )
+
+    if (showEpisodeRate) {
+        HalfStarRatingDialog(
+            title = stringResource(R.string.episode_rate_title),
+            subtitle = stringResource(
+                R.string.detail_season_episode_padded,
+                target.season.toString().padStart(2, '0'),
+                target.episode.toString().padStart(2, '0')
+            ),
+            current = currentEpisodeRating,
+            kidsLocalOnly = kidsLocalOnly,
+            onPick = { value ->
+                val stored = EpisodeRatingStore.setRating(
+                    context = context,
+                    mediaType = type,
+                    ids = ratingIds,
+                    title = displayName,
+                    year = year,
+                    season = target.season,
+                    episode = target.episode,
+                    rating = value
+                )
+                showEpisodeRate = false
+                ratingRevision++
+                reportRating(stored, value)
+                onClose()
+                onHandFocusBack()
+            },
+            onRemove = {
+                val stored = EpisodeRatingStore.setRating(
+                    context = context,
+                    mediaType = type,
+                    ids = ratingIds,
+                    title = displayName,
+                    year = year,
+                    season = target.season,
+                    episode = target.episode,
+                    rating = null
+                )
+                showEpisodeRate = false
+                ratingRevision++
+                reportRating(stored, null)
+                onClose()
+                onHandFocusBack()
+            },
+            onCancel = { showEpisodeRate = false }
+        )
+    }
+
+    if (showSeasonRate) {
+        HalfStarRatingDialog(
+            title = stringResource(R.string.season_rate_title),
+            subtitle = stringResource(R.string.ratings_grid_season, target.season),
+            current = currentSeasonRating,
+            kidsLocalOnly = kidsLocalOnly,
+            onPick = { value ->
+                val stored = EpisodeRatingStore.setRating(
+                    context = context,
+                    mediaType = type,
+                    ids = ratingIds,
+                    title = displayName,
+                    year = year,
+                    season = target.season,
+                    episode = null,
+                    rating = value
+                )
+                showSeasonRate = false
+                ratingRevision++
+                reportRating(stored, value)
+                onClose()
+                onHandFocusBack()
+            },
+            onRemove = {
+                val stored = EpisodeRatingStore.setRating(
+                    context = context,
+                    mediaType = type,
+                    ids = ratingIds,
+                    title = displayName,
+                    year = year,
+                    season = target.season,
+                    episode = null,
+                    rating = null
+                )
+                showSeasonRate = false
+                ratingRevision++
+                reportRating(stored, null)
+                onClose()
+                onHandFocusBack()
+            },
+            onCancel = { showSeasonRate = false }
+        )
+    }
 }

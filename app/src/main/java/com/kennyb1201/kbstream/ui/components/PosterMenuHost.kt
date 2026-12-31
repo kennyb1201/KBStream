@@ -1,12 +1,14 @@
 package com.kennyb1201.kbstream.ui.components
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.kennyb1201.kbstream.data.library.TasteSignals
+import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.ui.screensaver.ScreensaverShellHold
 
 /**
@@ -127,6 +129,8 @@ fun PosterMenuHost(
     val context = androidx.compose.ui.platform.LocalContext.current
     val kbResources = androidx.compose.ui.platform.LocalResources.current
     val feedback = rememberKBFeedback()
+    val activeProfile by ProfileManager.activeProfile.collectAsState()
+    val kidsLocalOnly = activeProfile?.kidsMaxAge != null
     // The app-level poster dialogs live above every screen: hold the shared
     // shell gate while either modal is showing.
     if (state.ratingTarget != null || state.libraryPickTarget != null) {
@@ -152,7 +156,9 @@ fun PosterMenuHost(
             onDialogDismiss()
         }
         val onPick: (Int) -> Unit = { number ->
-            val stored = TasteSignals.setRating(
+            close()
+            // H1: press off the main thread; feedback lands when the write does.
+            TasteSignals.setRatingAsync(
                 context = context,
                 mediaType = target.mediaType,
                 title = target.title,
@@ -160,36 +166,37 @@ fun PosterMenuHost(
                 year = target.year,
                 ids = target.ids,
                 rating = number
-            )
-            close()
-            feedback.show(
-                text = if (stored) {
-                    if (tv) kbResources.getString(com.kennyb1201.kbstream.R.string.poster_rated_title, number, target.title)
-                    else kbResources.getString(com.kennyb1201.kbstream.R.string.poster_rated_score, number)
-                } else {
-                    kbResources.getString(com.kennyb1201.kbstream.R.string.settings_couldnt_save_your_rating)
-                },
-                isError = !stored
-            )
+            ) { stored ->
+                feedback.show(
+                    text = if (stored) {
+                        if (tv) kbResources.getString(com.kennyb1201.kbstream.R.string.poster_rated_title, number, target.title)
+                        else kbResources.getString(com.kennyb1201.kbstream.R.string.poster_rated_score, number)
+                    } else {
+                        kbResources.getString(com.kennyb1201.kbstream.R.string.settings_couldnt_save_your_rating)
+                    },
+                    isError = !stored
+                )
+            }
         }
         val onRemove: () -> Unit = {
-            val cleared = TasteSignals.clearSignal(
+            close()
+            TasteSignals.clearSignalAsync(
                 context = context,
                 mediaType = target.mediaType,
                 title = target.title,
                 year = target.year,
                 ids = target.ids
-            )
-            close()
-            feedback.show(
-                text = if (cleared) {
-                    if (tv) kbResources.getString(com.kennyb1201.kbstream.R.string.settings_rating_removed, target.title)
-                    else kbResources.getString(com.kennyb1201.kbstream.R.string.app_rating_removed)
-                } else {
-                    kbResources.getString(com.kennyb1201.kbstream.R.string.settings_couldnt_save_your_rating)
-                },
-                isError = !cleared
-            )
+            ) { cleared ->
+                feedback.show(
+                    text = if (cleared) {
+                        if (tv) kbResources.getString(com.kennyb1201.kbstream.R.string.settings_rating_removed, target.title)
+                        else kbResources.getString(com.kennyb1201.kbstream.R.string.app_rating_removed)
+                    } else {
+                        kbResources.getString(com.kennyb1201.kbstream.R.string.settings_couldnt_save_your_rating)
+                    },
+                    isError = !cleared
+                )
+            }
         }
         if (tv) {
             TvTitleRatingDialog(
@@ -198,7 +205,8 @@ fun PosterMenuHost(
                 hasSignal = rating != null || signal != null,
                 onPick = onPick,
                 onRemove = onRemove,
-                onCancel = { close() }
+                onCancel = { close() },
+                kidsLocalOnly = kidsLocalOnly
             )
         } else {
             TouchTitleRatingDialog(
@@ -207,7 +215,8 @@ fun PosterMenuHost(
                 hasSignal = rating != null || signal != null,
                 onPick = onPick,
                 onRemove = onRemove,
-                onCancel = { close() }
+                onCancel = { close() },
+                kidsLocalOnly = kidsLocalOnly
             )
         }
     }

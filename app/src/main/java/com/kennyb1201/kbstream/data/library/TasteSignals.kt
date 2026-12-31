@@ -1,12 +1,18 @@
 package com.kennyb1201.kbstream.data.library
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
@@ -643,6 +649,90 @@ object TasteSignals {
         }
         groups.forEach { group -> enqueueClears(app, group) }
         return current.size
+    }
+
+    // H1: off-main press wrappers. The UI press stays immediate; the full-blob
+    // encode, queue rewrites and clear-all fan-out run on IO and hand the
+    // outcome back on the main thread. The synchronous writers above stay the
+    // single source of truth for consistency (A1-A3).
+    private val pressIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+
+    fun setRatingAsync(
+        context: Context,
+        mediaType: String?,
+        title: String?,
+        posterUrl: String?,
+        year: Int?,
+        ids: List<String?>,
+        rating: Int,
+        isAnime: Boolean? = null,
+        onDone: (Boolean) -> Unit = {}
+    ) {
+        val app = context.applicationContext
+        pressIoScope.launch {
+            val result = runCatching {
+                setRating(
+                    context = app,
+                    mediaType = mediaType,
+                    title = title,
+                    posterUrl = posterUrl,
+                    year = year,
+                    ids = ids,
+                    rating = rating,
+                    isAnime = isAnime
+                )
+            }.getOrDefault(false)
+            mainHandler.post { onDone(result) }
+        }
+    }
+
+    fun clearSignalAsync(
+        context: Context,
+        mediaType: String?,
+        title: String?,
+        year: Int?,
+        ids: List<String?>,
+        onDone: (Boolean) -> Unit = {}
+    ) {
+        val app = context.applicationContext
+        pressIoScope.launch {
+            val result = runCatching {
+                clearSignal(
+                    context = app,
+                    mediaType = mediaType,
+                    title = title,
+                    year = year,
+                    ids = ids
+                )
+            }.getOrDefault(false)
+            mainHandler.post { onDone(result) }
+        }
+    }
+
+    fun clearSignalAsync(
+        context: Context,
+        keys: List<String>,
+        onDone: (Boolean) -> Unit = {}
+    ) {
+        val app = context.applicationContext
+        val snapshot = keys.toList()
+        pressIoScope.launch {
+            val result = runCatching { clearSignal(app, snapshot) }.getOrDefault(false)
+            mainHandler.post { onDone(result) }
+        }
+    }
+
+    fun clearAllAsync(
+        context: Context,
+        onDone: (Int) -> Unit = {}
+    ) {
+        val app = context.applicationContext
+        pressIoScope.launch {
+            val result = runCatching { clearAll(app) }
+                .getOrDefault(CLEAR_ALL_REFUSED)
+            mainHandler.post { onDone(result) }
+        }
     }
 
     /** The active profile's signals, without Android in the way (the blend's view). */

@@ -6,6 +6,7 @@ import com.kennyb1201.kbstream.data.mdblist.MdbListClient
 import com.kennyb1201.kbstream.data.mdblist.MdbListRatingsCache
 import com.kennyb1201.kbstream.data.reporting.Redaction
 import com.kennyb1201.kbstream.data.runCatchingCancellable
+import com.kennyb1201.kbstream.data.tmdb.TmdbLanguage
 import com.kennyb1201.kbstream.data.tmdb.TmdbReview
 import com.kennyb1201.kbstream.data.trakt.TraktComment
 import com.kennyb1201.kbstream.data.trakt.TraktCommentOutcome
@@ -364,9 +365,10 @@ internal object DetailRatingEnrichment {
             val extras = mutableListOf<TmdbReview>()
             var lastPage = detail.reviews?.totalPages ?: 1
             var totalResults = detail.reviews?.totalResults
+            var fallbackBundled: List<TmdbReview> = emptyList()
 
-            // Probe page 2 for the total; short-circuit when the title only
-            // has one page (the common case).
+            // G2: every app-language page asks for the app language (page 1
+            // comes bundled from the localized detail call, pages 2-3 here).
             val second = vm.tmdbRepository.getReviews(tmdbId, normalizedType, 2)
             if (second == null || second.results.isEmpty()) {
                 if (second?.results != null) {
@@ -401,11 +403,55 @@ internal object DetailRatingEnrichment {
                 }
             }
 
+            // G2: an empty app-language result falls back to English, and
+            // every fallback row carries the language so the rail labels it.
+            if (bundled.isEmpty() && extras.isEmpty() && TmdbLanguage.metadataLanguage() != null) {
+                val enFirst = vm.tmdbRepository.getReviews(tmdbId, normalizedType, 1, "en-US")
+                val firstRows = enFirst?.results.orEmpty().map { it.copy(language = "en") }
+                if (firstRows.isNotEmpty()) {
+                    fallbackBundled = firstRows
+                    lastPage = enFirst?.totalPages ?: 1
+                    totalResults = enFirst?.totalResults ?: totalResults
+                    val enSecond = if (lastPage >= 2) {
+                        vm.tmdbRepository.getReviews(tmdbId, normalizedType, 2, "en-US")
+                    } else {
+                        null
+                    }
+                    if (enSecond != null) {
+                        lastPage = enSecond.totalPages ?: lastPage
+                        totalResults = enSecond.totalResults ?: totalResults
+                        extras += enSecond.results.map { it.copy(language = "en") }
+                    }
+                    if (lastPage > 2) {
+                        val maxPage = minOf(lastPage, REVIEW_RAIL_MAX_PAGE)
+                        val pages = coroutineScope {
+                            (3..maxPage).map { page ->
+                                async {
+                                    reviewPagesSemaphore.withPermit {
+                                        vm.tmdbRepository.getReviews(
+                                            tmdbId,
+                                            normalizedType,
+                                            page,
+                                            "en-US"
+                                        )?.results.orEmpty()
+                                    }
+                                }
+                            }.awaitAll()
+                        }
+                        pages.forEach { pageResults ->
+                            if (pageResults.isNotEmpty()) {
+                                extras += pageResults.map { it.copy(language = "en") }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Publish the pages so the row grows as fast as the network
             // allows - but only onto the title this read was started for.
             if (vm.imdbId != requestParentId) return@launch
             if (vm.kidsCeiling.value != null || vm.kidsBlocked.value) return@launch
-            if (second == null && bundled.isEmpty()) {
+            if (second == null && bundled.isEmpty() && fallbackBundled.isEmpty()) {
                 vm.tmdbReviewFailed()
                 vm.setAllReviews(emptyList(), totalResults)
                 return@launch
@@ -415,7 +461,8 @@ internal object DetailRatingEnrichment {
                 totalPages = lastPage,
                 totalResults = totalResults
             )
-            vm.setAllReviews((bundled + extras).distinctBy { it.id }, totalResults)
+            val base = if (fallbackBundled.isNotEmpty()) fallbackBundled else bundled
+            vm.setAllReviews((base + extras).distinctBy { it.id }, totalResults)
         }
     }
 
@@ -426,8 +473,14 @@ internal object DetailRatingEnrichment {
         val tmdbId = detail.id.takeIf { it > 0 } ?: return
         val requestParentId = vm.imdbId
         vm.viewModelScope.launch {
+            val englishFallback = vm.tmdbReviewsEnglishFallbackActive()
             val result = reviewPagesSemaphore.withPermit {
-                vm.tmdbRepository.getReviews(tmdbId, normalizedType, page)
+                vm.tmdbRepository.getReviews(
+                    tmdbId,
+                    normalizedType,
+                    page,
+                    if (englishFallback) "en-US" else null
+                )
             }
             if (vm.imdbId != requestParentId) return@launch
             if (vm.kidsCeiling.value != null || vm.kidsBlocked.value) return@launch
@@ -440,7 +493,13 @@ internal object DetailRatingEnrichment {
                 totalPages = result.totalPages ?: page,
                 totalResults = result.totalResults
             )
-            vm.appendTmdbReviews(result.results)
+            vm.appendTmdbReviews(
+                if (englishFallback) {
+                    result.results.map { it.copy(language = "en") }
+                } else {
+                    result.results
+                }
+            )
         }
     }
 

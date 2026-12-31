@@ -63,9 +63,11 @@ internal fun MdbListRatingsStrip(
     // F14 (spec 2026-12-14): TVDB's score is an ADDITIONAL Detail-only chip;
     // existing sources keep their order, and it is shown only when present.
     tvdbScore: Double? = null,
+    // G4: TMDB fallback vote count (floor suppresses low-vote chips).
+    voteCount: Int? = null,
     modifier: Modifier = Modifier
 ) {
-    val sources = mdbListRatingSources(ratings, tmdbFallback)
+    val sources = mdbListRatingSources(ratings, tmdbFallback, voteCount)
     if (sources.isEmpty() && tvdbScore == null) return
 
     Column(
@@ -77,6 +79,14 @@ internal fun MdbListRatingsStrip(
             tvdbScore = tvdbScore,
             modifier = Modifier.fillMaxWidth()
         )
+        com.kennyb1201.kbstream.data.mdblist.ratingsCacheAgeDays(ratings?.fetchedAtMs)?.let { days ->
+            Text(
+                text = stringResource(R.string.ratings_cached_age, days),
+                color = com.kennyb1201.kbstream.ui.theme.KBTextLo,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
     }
 }
 
@@ -111,7 +121,11 @@ internal fun TvdbScoreChip(
             fontWeight = FontWeight.SemiBold
         )
         Text(
-            text = String.format(java.util.Locale.US, "%.1f", score),
+            text = String.format(
+                com.kennyb1201.kbstream.data.settings.AppLanguage.currentDisplayLocale(),
+                "%.1f",
+                score
+            ),
             color = com.kennyb1201.kbstream.ui.theme.KBTextHi,
             style = if (compact) {
                 MaterialTheme.typography.titleSmall

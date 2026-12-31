@@ -4190,4 +4190,50 @@
     <string name="settings_poster_preview_sample_title">Le dernier horizon</string>
     <string name="settings_poster_preview_sample_year">2024</string>
     <string name="settings_poster_preview_sample_rating">★ 8.4</string>
+
+    <string name="streams_wrong_episode_confirm_title">Lire un autre épisode ?</string>
+    <string name="streams_wrong_episode_confirm_body">Cette source déclare %1$s. Vous avez demandé %2$s.</string>
+
+    <!-- Batch G: ratings/reviews reading surface and A–F copy debt. -->
+    <string name="reviews_showing_count">Affichage %1$d sur %2$d</string>
+    <string name="reviews_sort_newest">Plus récentes</string>
+    <string name="reviews_sort_oldest">Plus anciennes</string>
+    <string name="reviews_sort_helpful">Utiles</string>
+    <string name="reviews_retry">Réessayer</string>
+    <string name="reviews_load_more">Charger plus</string>
+    <string name="reviews_load_failed_retry">Impossible de charger les avis. Réessayer</string>
+    <string name="reviews_spoiler_free_reveal">Sans spoiler : toucher pour révéler l’avis</string>
+    <string name="reviews_language_english">Avis en anglais</string>
+    <string name="reviews_likes_count">%1$d j’aime</string>
+    <string name="reviews_replies_count">%1$d réponses</string>
+    <string name="ratings_votes_count">%1$s votes</string>
+    <string name="ratings_cached_age">Notes en cache · %1$d jours</string>
+    <string name="ratings_grid_source_label">Source : %1$s</string>
+    <string name="detail_rating_save_failed">Impossible d’enregistrer votre note</string>
+    <string name="detail_rating_removed">Note supprimée</string>
+    <string name="detail_rating_removed_title">Note supprimée : %1$s</string>
+    <string name="detail_rating_liked_title">Aimé : %1$s</string>
+    <string name="detail_rating_disliked_title">Pas aimé : %1$s</string>
+    <string name="detail_rating_rated">Noté %1$s/10</string>
+    <string name="detail_rating_rated_title">Noté %1$s/10 : %2$s</string>
+    <string name="detail_rating_value">%1$s/10</string>
+    <string name="detail_rate_short">NOTER</string>
+    <string name="detail_rating_current_desc">Noté %1$s sur 10 — toucher pour modifier votre note</string>
+    <string name="rating_dialog_kids_local_only">Profil enfant : les notes restent sur cet appareil et ne sont jamais envoyées aux trackers.</string>
+    <string name="tracker_backfill_title">Envoyer votre historique de notes ?</string>
+    <string name="tracker_backfill_body">%1$s : voulez-vous que cette app envoie les notes que vous avez déjà ou seulement les nouvelles à partir de maintenant ? Tant que vous ne choisissez pas, les nouvelles notes attendent dans une file limitée et rien n’est envoyé.</string>
+    <string name="tracker_backfill_send_history">Envoyer l’historique</string>
+    <string name="tracker_backfill_future_only">Nouvelles seulement</string>
+    <string name="tracker_backfill_rule_note">Même règle pour chaque tracker, y compris Kitsu, AniList et MAL.</string>
+    <string name="trackers_disconnect_rating_scope">Les notes en attente pour ce tracker sont supprimées ; les notes des autres trackers et les notes locales restent sur cet appareil.</string>
+    <string name="episode_rate_title">Noter l’épisode</string>
+    <string name="season_rate_title">Noter la saison</string>
+    <string name="episode_rate_half_star_desc">Noter %1$s étoiles</string>
+    <string name="player_rate_label">Noter</string>
+    <string name="player_rate_title">Noter ce titre</string>
+    <string name="player_rate_episode">Noter cet épisode</string>
+    <string name="player_rate_saved">Noté %1$s/10</string>
+    <string name="ratings_grid_score_hidden">Note masquée</string>
+    <string name="ratings_grid_no_score">Aucune note</string>
+    <string name="player_rate_section">VOTRE NOTE</string>
 </resources>

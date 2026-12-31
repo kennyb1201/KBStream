@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.ui.components
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
@@ -25,10 +27,12 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.mdblist.MdbListRatings
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBHairline
 import com.kennyb1201.kbstream.ui.theme.KBPillSurface
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
+import com.kennyb1201.kbstream.ui.theme.KBTextLo
 
 /**
  * One rating source: the value MDBList returned, its brand mark and color.
@@ -42,8 +46,16 @@ internal data class RatingChipSource(
     val name: String,
     val value: String,
     @DrawableRes val icon: Int,
-    val tint: Color
+    val tint: Color,
+    // G4: display text carries its scale denominator / Letterboxd stars while
+    // [value] stays the raw source figure existing callers pin.
+    val displayValue: String = value,
+    // G4: TMDB fallback's vote count, painted beside the figure.
+    val voteCount: Int? = null
 )
+
+/** G4: a chip below this many votes is suppressed instead of reading like a firm score. */
+internal const val RATING_CHIP_MIN_VOTES = 25
 
 // Brand colors. MDBList's own badges are color-coded per source, so the
 // icon carries the recognition and the value stays the accent-colored number.
@@ -83,32 +95,124 @@ internal val MyAnimeListTint = Color(0xFF4E7BF0)
  * catalog and trackers sent no rating at all still shows its audience score
  * instead of an empty row.
  */
+/** G4: scale denominator + Letterboxd native stars, in the app number locale. */
+internal fun ratingChipDisplayValue(
+    name: String,
+    rawValue: String,
+    locale: java.util.Locale = AppLanguage.currentDisplayLocale()
+): String {
+    val raw = rawValue.trim()
+    if (raw.isEmpty()) return raw
+    if (name.equals("Letterboxd", ignoreCase = true)) {
+        if (raw.startsWith("★")) return raw
+        val pct = raw.removeSuffix("%").trim().replace(',', '.').toDoubleOrNull()
+        if (pct != null) {
+            val stars = String.format(locale, "%.1f", pct / 20.0)
+            return "★ $stars/5"
+        }
+        val stars = raw.replace(',', '.').toDoubleOrNull()
+        if (stars != null) {
+            return "★ ${String.format(locale, "%.1f", stars)}/5"
+        }
+        return raw
+    }
+    if (raw.contains('%') || raw.contains('/')) return raw
+    val number = raw.replace(',', '.').toDoubleOrNull() ?: return raw
+    return "${String.format(locale, "%.1f", number)}/10"
+}
+
+/** G4: locale-formatted vote count beside the figure. */
+internal fun formatRatingVoteCount(
+    votes: Int,
+    locale: java.util.Locale = AppLanguage.currentDisplayLocale()
+): String = java.text.NumberFormat.getIntegerInstance(locale).format(votes.toLong())
+
 internal fun mdbListRatingSources(
     ratings: MdbListRatings?,
-    tmdbFallback: Double? = null
-): List<RatingChipSource> = listOfNotNull(
-    ratings?.imdb?.let {
-        RatingChipSource("IMDb", it, R.drawable.ic_rating_imdb, KBImdbTint)
-    },
-    ratings?.rottenTomatoes?.let {
-        RatingChipSource("Rotten Tomatoes", it, R.drawable.ic_rating_rt, RottenTomatoesTint)
-    },
-    (ratings?.tmdb ?: tmdbFallback?.takeIf { it > 0.0 }?.let { "%.1f".format(it) })?.let {
-        RatingChipSource("TMDB", it, R.drawable.ic_rating_tmdb, TmdbTint)
-    },
-    ratings?.metacritic?.let {
-        RatingChipSource("Metacritic", it, R.drawable.ic_rating_metacritic, MetacriticTint)
-    },
-    ratings?.trakt?.let {
-        RatingChipSource("Trakt", it, R.drawable.ic_rating_trakt, TraktTint)
-    },
-    ratings?.letterboxd?.let {
-        RatingChipSource("Letterboxd", it, R.drawable.ic_rating_letterboxd, LetterboxdTint)
-    },
-    ratings?.myAnimeList?.let {
-        RatingChipSource("MyAnimeList", it, R.drawable.ic_rating_mal, MyAnimeListTint)
+    tmdbFallback: Double? = null,
+    /** G4: vote floor for the TMDB fallback; null keeps the fallback uncounted. */
+    voteCount: Int? = null
+): List<RatingChipSource> {
+    fun source(
+        name: String,
+        value: String,
+        @DrawableRes icon: Int,
+        tint: Color,
+        votes: Int? = null
+    ): RatingChipSource = RatingChipSource(
+        name = name,
+        value = value,
+        icon = icon,
+        tint = tint,
+        displayValue = ratingChipDisplayValue(name, value),
+        voteCount = votes
+    )
+    val fallbackAllowed = tmdbFallback != null && tmdbFallback > 0.0 &&
+        (voteCount == null || voteCount >= RATING_CHIP_MIN_VOTES)
+    val fallbackText = if (fallbackAllowed) {
+        String.format(AppLanguage.currentDisplayLocale(), "%.1f", tmdbFallback)
+    } else {
+        null
     }
-)
+    fun votesFor(name: String): Int? = ratings?.votes?.get(name)
+    fun allowedByFloor(name: String): Boolean {
+        val votes = votesFor(name) ?: return true
+        return votes >= RATING_CHIP_MIN_VOTES
+    }
+    return listOfNotNull(
+        ratings?.imdb?.takeIf { allowedByFloor("IMDb") }?.let {
+            source("IMDb", it, R.drawable.ic_rating_imdb, KBImdbTint, votesFor("IMDb"))
+        },
+        ratings?.rottenTomatoes?.takeIf { allowedByFloor("Rotten Tomatoes") }?.let {
+            source(
+                "Rotten Tomatoes",
+                it,
+                R.drawable.ic_rating_rt,
+                RottenTomatoesTint,
+                votesFor("Rotten Tomatoes")
+            )
+        },
+        (ratings?.tmdb?.takeIf { allowedByFloor("TMDB") } ?: fallbackText)?.let {
+            source(
+                "TMDB",
+                it,
+                R.drawable.ic_rating_tmdb,
+                TmdbTint,
+                votes = if (ratings?.tmdb == null) voteCount else votesFor("TMDB")
+            )
+        },
+        ratings?.metacritic?.takeIf { allowedByFloor("Metacritic") }?.let {
+            source(
+                "Metacritic",
+                it,
+                R.drawable.ic_rating_metacritic,
+                MetacriticTint,
+                votesFor("Metacritic")
+            )
+        },
+        ratings?.trakt?.takeIf { allowedByFloor("Trakt") }?.let {
+            source("Trakt", it, R.drawable.ic_rating_trakt, TraktTint, votesFor("Trakt"))
+        },
+        ratings?.letterboxd?.takeIf { allowedByFloor("Letterboxd") }?.let {
+            source(
+                "Letterboxd",
+                it,
+                R.drawable.ic_rating_letterboxd,
+                LetterboxdTint,
+                votesFor("Letterboxd")
+            )
+        },
+        ratings?.myAnimeList?.takeIf { allowedByFloor("MyAnimeList") }?.let {
+            source(
+                "MyAnimeList",
+                it,
+                R.drawable.ic_rating_mal,
+                MyAnimeListTint,
+                votesFor("MyAnimeList")
+            )
+        }
+    )
+}
 
 /**
  * How many sources the phone's rating strip shows. Four is what a 360dp screen
@@ -133,8 +237,18 @@ internal const val MOBILE_RATING_SOURCE_LIMIT = 4
  */
 internal fun mobileRatingSources(
     sources: List<RatingChipSource>,
-    limit: Int = MOBILE_RATING_SOURCE_LIMIT
-): List<RatingChipSource> = sources.take(limit.coerceAtLeast(0))
+    limit: Int = MOBILE_RATING_SOURCE_LIMIT,
+    /** G4: anime phone strips keep MAL in the head four. */
+    preferAnime: Boolean = false
+): List<RatingChipSource> {
+    val ordered = if (preferAnime) {
+        val mal = sources.filter { it.name.equals("MyAnimeList", ignoreCase = true) }
+        mal + sources.filterNot { it.name.equals("MyAnimeList", ignoreCase = true) }
+    } else {
+        sources
+    }
+    return ordered.take(limit.coerceAtLeast(0))
+}
 
 /**
  * The source marks as a wrapping row of chips, used by the detail page's
@@ -157,11 +271,7 @@ internal fun MdbListRatingChips(
     val hasTvdb = tvdbScore != null && tvdbScore > 0.0 && tvdbScore <= 10.0
     if (sources.isEmpty() && !hasTvdb) return
 
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
-        verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
-        modifier = modifier
-    ) {
+    val content: @Composable () -> Unit = {
         sources.forEach { source ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -182,7 +292,7 @@ internal fun MdbListRatingChips(
                 )
                 Spacer(modifier = Modifier.width(if (compact) 6.dp else 8.dp))
                 Text(
-                    text = source.value,
+                    text = source.displayValue,
                     color = KBAccentText,
                     style = if (compact) {
                         MaterialTheme.typography.titleSmall
@@ -191,6 +301,17 @@ internal fun MdbListRatingChips(
                     },
                     fontWeight = FontWeight.SemiBold
                 )
+                source.voteCount?.let { votes ->
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(
+                            R.string.ratings_votes_count,
+                            formatRatingVoteCount(votes)
+                        ),
+                        color = KBTextLo,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
             }
         }
         if (hasTvdb) {
@@ -198,6 +319,26 @@ internal fun MdbListRatingChips(
                 score = tvdbScore,
                 compact = compact
             )
+        }
+    }
+
+    // G4: the phone strip is one scrolling line (no wrap onto a second row);
+    // TV keeps the FlowRow it has room for.
+    if (compact) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = modifier.horizontalScroll(rememberScrollState())
+        ) {
+            content()
+        }
+    } else {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = modifier
+        ) {
+            content()
         }
     }
 }

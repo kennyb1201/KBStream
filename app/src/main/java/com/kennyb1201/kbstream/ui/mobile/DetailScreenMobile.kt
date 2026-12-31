@@ -5,7 +5,9 @@ import com.kennyb1201.kbstream.ui.actor.actorTitleEntryKey
 
 import com.kennyb1201.kbstream.ui.theme.KBHairline
 import androidx.compose.foundation.border
+import com.kennyb1201.kbstream.ui.components.HalfStarRatingDialog
 import com.kennyb1201.kbstream.ui.components.kbAnimateItem
+import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
 import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
@@ -96,6 +98,7 @@ import coil3.request.allowRgb565
 import coil3.request.crossfade
 import com.kennyb1201.kbstream.ui.components.showPillToast
 import com.kennyb1201.kbstream.R
+import com.kennyb1201.kbstream.data.library.EpisodeRatingStore
 import com.kennyb1201.kbstream.data.addon.Meta
 import com.kennyb1201.kbstream.data.download.DownloadIdentity
 import com.kennyb1201.kbstream.data.image.allowBackdropHardware
@@ -204,6 +207,8 @@ import com.kennyb1201.kbstream.ui.detail.TvdbAttributionLine
 import com.kennyb1201.kbstream.ui.detail.ReviewDraftMemory
 import com.kennyb1201.kbstream.ui.detail.ReviewRailRules
 import com.kennyb1201.kbstream.ui.detail.ReviewSort
+import com.kennyb1201.kbstream.ui.detail.cleanReviewText
+import com.kennyb1201.kbstream.ui.detail.reviewLanguageIsEnglishFallback
 import com.kennyb1201.kbstream.ui.detail.TraktReviewCompose
 import com.kennyb1201.kbstream.ui.detail.TraktReviewTile
 import com.kennyb1201.kbstream.ui.detail.SeasonPosterArt
@@ -645,7 +650,8 @@ fun DetailScreenMobile(
         // beside it), reported through this surface's channel: a toast, because
         // the phone has no app-wide feedback banner.
         fun pressTaste(signal: String) {
-            val result = TasteAdds.press(
+            // H1: off-main press; feedback lands when the write does.
+            TasteAdds.pressAsync(
                 context = context,
                 mediaType = normalizedType,
                 title = libraryTarget.title,
@@ -654,20 +660,22 @@ fun DetailScreenMobile(
                 ids = tasteIds,
                 signal = signal,
                 isAnime = viewModel.knownAnimeTitle()
-            )
-            showPillToast(
-                context,
-                when {
-                    !result.stored -> "Couldn't save your rating"
-                    result.next == null -> "Rating removed"
-                    result.next == TasteSignals.LIKE -> "Liked"
-                    else -> "Disliked"
-                }
-            )
+            ) { result ->
+                showPillToast(
+                    context,
+                    when {
+                        !result.stored -> context.getString(R.string.detail_rating_save_failed)
+                        result.next == null -> context.getString(R.string.detail_rating_removed)
+                        result.next == TasteSignals.LIKE -> context.getString(R.string.rating_caption_liked)
+                        else -> context.getString(R.string.rating_caption_disliked)
+                    }
+                )
+            }
         }
         // The rating's writers, reported the same way (a toast, no name).
         fun pressRating(number: Int) {
-            val stored = TasteSignals.setRating(
+            ratingDialog = false
+            TasteSignals.setRatingAsync(
                 context = context,
                 mediaType = normalizedType,
                 title = libraryTarget.title,
@@ -676,27 +684,36 @@ fun DetailScreenMobile(
                 ids = tasteIds,
                 rating = number,
                 isAnime = viewModel.knownAnimeTitle()
-            )
-            ratingDialog = false
-            showPillToast(
-                context,
-                if (stored) "Rated $number/10" else "Couldn't save your rating"
-            )
+            ) { stored ->
+                showPillToast(
+                    context,
+                    if (stored) {
+                        context.getString(R.string.detail_rating_rated, number)
+                    } else {
+                        context.getString(R.string.detail_rating_save_failed)
+                    }
+                )
+            }
         }
 
         fun removeTaste() {
-            val cleared = TasteSignals.clearSignal(
+            ratingDialog = false
+            TasteSignals.clearSignalAsync(
                 context = context,
                 mediaType = normalizedType,
                 title = libraryTarget.title,
                 year = tasteYear,
                 ids = tasteIds
-            )
-            ratingDialog = false
-            showPillToast(
-                context,
-                if (cleared) "Rating removed" else "Couldn't save your rating"
-            )
+            ) { cleared ->
+                showPillToast(
+                    context,
+                    if (cleared) {
+                        context.getString(R.string.detail_rating_removed)
+                    } else {
+                        context.getString(R.string.detail_rating_save_failed)
+                    }
+                )
+            }
         }
         // The TV's ladder, not "the add-on's logo, else the title": TMDB's
         // English clearlogo or nothing (the add-on `logo` is a bare URL with no
@@ -1452,6 +1469,9 @@ fun DetailScreenMobile(
         // ---- long-press subjects ----
         var episodeMenu by remember { mutableStateOf<EpisodeMenuTarget?>(null) }
         var seasonMenu by remember { mutableStateOf<SeasonMenuTarget?>(null) }
+        var episodeRateTarget by remember { mutableStateOf<EpisodeMenuTarget?>(null) }
+        var seasonRateTarget by remember { mutableStateOf<Pair<Int, String>?>(null) }
+        var ratingRevision by remember { mutableStateOf(0) }
         var markAnnouncement by remember { mutableStateOf<String?>(null) }
         var markAnnouncementSerial by remember { mutableStateOf(0) }
         // A Ratings long-press in an unloaded season waits for that season's
@@ -2135,7 +2155,8 @@ fun DetailScreenMobile(
         val ratingSourcesData = remember(mdbListRatings, tmdbDetail?.voteAverage) {
             mdbListRatingSources(
                 ratings = mdbListRatings,
-                tmdbFallback = tmdbDetail?.voteAverage?.takeIf { it > 0.0 }
+                tmdbFallback = tmdbDetail?.voteAverage?.takeIf { it > 0.0 },
+                voteCount = tmdbDetail?.voteCount
             )
         }
         val ratingSources = if (kidsBlocked) emptyList() else ratingSourcesData
@@ -2669,6 +2690,12 @@ fun DetailScreenMobile(
                             // thumbs live in, and text rather than a glyph -
                             // the plate has to carry the number it would
                             // change.
+                            val ratingDesc = tasteRating?.let {
+                                stringResource(R.string.detail_rating_current_desc, it)
+                            } ?: stringResource(R.string.app_rate_this_title)
+                            val ratingText = tasteRating?.let {
+                                stringResource(R.string.detail_rating_value, it)
+                            } ?: stringResource(R.string.detail_rate_short)
                             KBCard(
                                 onClick = { ratingDialog = true },
                                 shape = KBShapePill,
@@ -2679,14 +2706,12 @@ fun DetailScreenMobile(
                                         .fillMaxHeight()
                                         .padding(horizontal = 16.dp)
                                         .semantics {
-                                            contentDescription = tasteRating?.let {
-                                                "Rated $it out of 10 — tap to change your rating"
-                                            } ?: "Rate this title"
+                                            contentDescription = ratingDesc
                                         },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = tasteRating?.let { "$it/10" } ?: "RATE",
+                                        text = ratingText,
                                         color = KBTextHi,
                                         style = MaterialTheme.typography.labelMedium
                                     )
@@ -3115,7 +3140,9 @@ fun DetailScreenMobile(
                         Column(modifier = Modifier.padding(horizontal = 16.dp)) {
                             MobileRatingsStrip(
                                 sources = ratingSources,
-                                tvdbScore = tvdbScore
+                                tvdbScore = tvdbScore,
+                                preferAnime = viewModel.knownAnimeTitle(),
+                                cachedAgeDays = com.kennyb1201.kbstream.data.mdblist.ratingsCacheAgeDays(mdbListRatings?.fetchedAtMs)
                             )
                         }
                     }
@@ -3223,7 +3250,10 @@ fun DetailScreenMobile(
                                             viewModel.markSeriesWatched(wholeSeriesEpisodeNumbers)
                                         }
                                     },
-                                    onSimklOpened = {}
+                                    onSimklOpened = {},
+                                    onRateSeason = {
+                                        seasonRateTarget = seasonNumber to seasonLabel
+                                    }
                                 ).toMenuSemanticsActions()
                                 Box(
                                     modifier = Modifier
@@ -3836,11 +3866,23 @@ fun DetailScreenMobile(
                             }
                         )
                         Text(
-                            text = "Showing ${reviews.size} of ${reviewCountTotal}",
+                            text = stringResource(
+                                R.string.reviews_showing_count,
+                                reviews.size,
+                                reviewCountTotal
+                            ),
                             color = KBTextLo,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(horizontal = 16.dp)
                         )
+                        if (reviewLanguageIsEnglishFallback(reviews)) {
+                            Text(
+                                text = stringResource(R.string.reviews_language_english),
+                                color = KBTextLo,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                        }
                         Row(
                             modifier = Modifier
                                 .padding(horizontal = 16.dp)
@@ -3848,23 +3890,23 @@ fun DetailScreenMobile(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             TouchChoiceChip(
-                                label = "Newest",
+                                label = stringResource(R.string.reviews_sort_newest),
                                 selected = reviewSort == ReviewSort.NEWEST,
                                 onClick = { viewModel.setReviewSort(ReviewSort.NEWEST) }
                             )
                             TouchChoiceChip(
-                                label = "Oldest",
+                                label = stringResource(R.string.reviews_sort_oldest),
                                 selected = reviewSort == ReviewSort.OLDEST,
                                 onClick = { viewModel.setReviewSort(ReviewSort.OLDEST) }
                             )
                             TouchChoiceChip(
-                                label = "Helpful",
+                                label = stringResource(R.string.reviews_sort_helpful),
                                 selected = reviewSort == ReviewSort.HELPFUL,
                                 onClick = { viewModel.setReviewSort(ReviewSort.HELPFUL) }
                             )
                             if (anyReviewFailed) {
                                 TouchChoiceChip(
-                                    label = "Retry",
+                                    label = stringResource(R.string.reviews_retry),
                                     selected = false,
                                     onClick = { viewModel.retryReviews() }
                                 )
@@ -3873,7 +3915,7 @@ fun DetailScreenMobile(
                                 reviews.size < maxOf(reviewCountTotal, rawReviews.size)
                             ) {
                                 TouchChoiceChip(
-                                    label = "Load more",
+                                    label = stringResource(R.string.reviews_load_more),
                                     selected = false,
                                     onClick = { viewModel.loadMoreReviews() }
                                 )
@@ -3882,7 +3924,7 @@ fun DetailScreenMobile(
                         if (reviews.isEmpty()) {
                             if (anyReviewFailed) {
                                 TouchChoiceChip(
-                                    label = "Couldn't load reviews. Retry",
+                                    label = stringResource(R.string.reviews_load_failed_retry),
                                     selected = false,
                                     onClick = { viewModel.retryReviews() },
                                     modifier = Modifier.padding(horizontal = 16.dp)
@@ -4329,7 +4371,12 @@ fun DetailScreenMobile(
                                 )
                             }
                         },
-                        onSimklOpened = { seasonMenu = null }
+                        onSimklOpened = { seasonMenu = null },
+                        onRateSeason = {
+                            val selected = target
+                            seasonMenu = null
+                            seasonRateTarget = selected.seasonNumber to selected.seasonName
+                        }
                     ),
                     onDismiss = { seasonMenu = null }
                 )
@@ -4523,6 +4570,26 @@ fun DetailScreenMobile(
                                 }
                             }
                         )
+                        add(
+                            PosterContextAction(
+                                label = kbResources.getString(R.string.episode_rate_title),
+                                description = kbResources.getString(R.string.rating_caption_none)
+                            ) {
+                                val selected = target
+                                episodeMenu = null
+                                episodeRateTarget = selected
+                            }
+                        )
+                        add(
+                            PosterContextAction(
+                                label = kbResources.getString(R.string.season_rate_title),
+                                description = kbResources.getString(R.string.rating_caption_none)
+                            ) {
+                                val selected = target
+                                episodeMenu = null
+                                seasonRateTarget = selected.season to ""
+                            }
+                        )
                         if (!target.fromRatingsGrid) {
                         add(
                             PosterContextAction(
@@ -4555,6 +4622,157 @@ fun DetailScreenMobile(
                     },
                     onDismiss = { episodeMenu = null },
                     preserveActionOrder = target.fromRatingsGrid
+                )
+            }
+
+            episodeRateTarget?.let { target ->
+                val rateYear = (tmdbDetail?.releaseDate ?: tmdbDetail?.firstAirDate)
+                    ?.take(4)?.toIntOrNull()
+                val current = remember(
+                    ratingRevision,
+                    target.season,
+                    target.episode.episodeNumber
+                ) {
+                    EpisodeRatingStore.ratingFor(
+                        context = context,
+                        mediaType = normalizedType,
+                        ids = listOf(id),
+                        title = displayName,
+                        year = rateYear,
+                        season = target.season,
+                        episode = target.episode.episodeNumber
+                    )
+                }
+                val rateFeedback = rememberKBFeedback()
+                val kidsOnly = com.kennyb1201.kbstream.data.sync.ProfileManager
+                    .activeProfile.value?.kidsMaxAge != null
+                fun finishEpisodeRate(stored: Boolean, value: Double?) {
+                    ratingRevision++
+                    episodeRateTarget = null
+                    rateFeedback.show(
+                        text = if (stored) {
+                            if (value == null) {
+                                context.getString(R.string.detail_rating_removed)
+                            } else {
+                                context.getString(
+                                    R.string.detail_rating_rated,
+                                    EpisodeRatingStore.formatRating(value)
+                                )
+                            }
+                        } else {
+                            context.getString(R.string.detail_rating_save_failed)
+                        },
+                        isError = !stored
+                    )
+                }
+                HalfStarRatingDialog(
+                    title = stringResource(R.string.episode_rate_title),
+                    subtitle = stringResource(
+                        R.string.detail_season_episode_padded,
+                        target.season.toString().padStart(2, '0'),
+                        target.episode.episodeNumber.toString().padStart(2, '0')
+                    ),
+                    current = current,
+                    kidsLocalOnly = kidsOnly,
+                    onPick = { value ->
+                        val stored = EpisodeRatingStore.setRating(
+                            context = context,
+                            mediaType = normalizedType,
+                            ids = listOf(id),
+                            title = displayName,
+                            year = rateYear,
+                            season = target.season,
+                            episode = target.episode.episodeNumber,
+                            rating = value
+                        )
+                        finishEpisodeRate(stored, value)
+                    },
+                    onRemove = {
+                        val stored = EpisodeRatingStore.setRating(
+                            context = context,
+                            mediaType = normalizedType,
+                            ids = listOf(id),
+                            title = displayName,
+                            year = rateYear,
+                            season = target.season,
+                            episode = target.episode.episodeNumber,
+                            rating = null
+                        )
+                        finishEpisodeRate(stored, null)
+                    },
+                    onCancel = { episodeRateTarget = null }
+                )
+            }
+
+            seasonRateTarget?.let { rateTarget ->
+                val (seasonNumber, seasonName) = rateTarget
+                val rateYear = (tmdbDetail?.releaseDate ?: tmdbDetail?.firstAirDate)
+                    ?.take(4)?.toIntOrNull()
+                val current = remember(ratingRevision, seasonNumber) {
+                    EpisodeRatingStore.ratingFor(
+                        context = context,
+                        mediaType = normalizedType,
+                        ids = listOf(id),
+                        title = displayName,
+                        year = rateYear,
+                        season = seasonNumber,
+                        episode = null
+                    )
+                }
+                val rateFeedback = rememberKBFeedback()
+                val kidsOnly = com.kennyb1201.kbstream.data.sync.ProfileManager
+                    .activeProfile.value?.kidsMaxAge != null
+                fun finishSeasonRate(stored: Boolean, value: Double?) {
+                    ratingRevision++
+                    seasonRateTarget = null
+                    rateFeedback.show(
+                        text = if (stored) {
+                            if (value == null) {
+                                context.getString(R.string.detail_rating_removed)
+                            } else {
+                                context.getString(
+                                    R.string.detail_rating_rated,
+                                    EpisodeRatingStore.formatRating(value)
+                                )
+                            }
+                        } else {
+                            context.getString(R.string.detail_rating_save_failed)
+                        },
+                        isError = !stored
+                    )
+                }
+                HalfStarRatingDialog(
+                    title = stringResource(R.string.season_rate_title),
+                    subtitle = stringResource(R.string.ratings_grid_season, seasonNumber),
+                    current = current,
+                    kidsLocalOnly = kidsOnly,
+                    onPick = { value ->
+                        val stored = EpisodeRatingStore.setRating(
+                            context = context,
+                            mediaType = normalizedType,
+                            ids = listOf(id),
+                            title = displayName,
+                            year = rateYear,
+                            season = seasonNumber,
+                            episode = null,
+                            rating = value
+                        )
+                        finishSeasonRate(stored, value)
+                    },
+                    onRemove = {
+                        val stored = EpisodeRatingStore.setRating(
+                            context = context,
+                            mediaType = normalizedType,
+                            ids = listOf(id),
+                            title = displayName,
+                            year = rateYear,
+                            season = seasonNumber,
+                            episode = null,
+                            rating = null
+                        )
+                        finishSeasonRate(stored, null)
+                    },
+                    onCancel = { seasonRateTarget = null }
                 )
             }
 
@@ -5302,7 +5520,7 @@ private fun ReviewTile(
             if (previewGated || review.spoiler) {
                 Text(
                     text = if (previewGated) {
-                        "Spoiler-free: tap to reveal review"
+                        stringResource(R.string.reviews_spoiler_free_reveal)
                     } else {
                         stringResource(R.string.detail_spoiler_tap_to_reveal)
                     },
@@ -5312,15 +5530,29 @@ private fun ReviewTile(
                 )
             } else {
                 Text(
-                    text = review.content,
+                    text = cleanReviewText(review.content),
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 5,
                     overflow = TextOverflow.Ellipsis
                 )
+                val sourcesText = ReviewRailRules.sourcesOf(review).joinToString(" · ")
+                val likesText = if (review.likes > 0) {
+                    stringResource(R.string.reviews_likes_count, review.likes)
+                } else {
+                    null
+                }
+                val repliesText = if (review.replies > 0) {
+                    stringResource(R.string.reviews_replies_count, review.replies)
+                } else {
+                    null
+                }
                 Text(
-                    text = ReviewRailRules.sourcesOf(review).joinToString(" · ")
-                        + if (review.likes > 0) "  ♥ ${review.likes}" else "",
+                    text = listOfNotNull(
+                        sourcesText.takeIf { it.isNotEmpty() },
+                        likesText,
+                        repliesText
+                    ).joinToString(" · "),
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall
                 )
@@ -5357,7 +5589,7 @@ private fun ReviewDialog(
 
             if (revealed) {
                 Text(
-                    text = review.content,
+                    text = cleanReviewText(review.content),
                     color = KBTextHi,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.verticalScroll(rememberScrollState())
@@ -5600,14 +5832,31 @@ private fun MobileSectionTitle(text: String) {
 private fun MobileRatingsStrip(
     sources: List<RatingChipSource>,
     modifier: Modifier = Modifier,
-    tvdbScore: Double? = null
+    tvdbScore: Double? = null,
+    preferAnime: Boolean = false,
+    cachedAgeDays: Int? = null
 ) {
-    com.kennyb1201.kbstream.ui.components.MdbListRatingChips(
-        sources = mobileRatingSources(sources),
-        tvdbScore = tvdbScore,
-        compact = true,
-        modifier = modifier.fillMaxWidth()
-    )
+    val ordered = if (preferAnime) {
+        mobileRatingSources(sources, preferAnime = true)
+    } else {
+        mobileRatingSources(sources)
+    }
+    Column(modifier = modifier.fillMaxWidth()) {
+        com.kennyb1201.kbstream.ui.components.MdbListRatingChips(
+            sources = ordered,
+            tvdbScore = tvdbScore,
+            compact = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        cachedAgeDays?.let { days ->
+            Text(
+                text = stringResource(R.string.ratings_cached_age, days),
+                color = KBTextLo,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
+    }
 }
 
 /**
@@ -5705,8 +5954,14 @@ private fun detailMetaLine(
     // plain one were the interactive one.
     return listOfNotNull(
         detail.voteAverage?.takeIf { it > 0.0 }
-            // Locale.US, like every other rating readout (audit B3).
-            ?.let { "★ " + String.format(java.util.Locale.US, "%.1f", it) },
+            // G3: app-language number format on every rating readout.
+            ?.let {
+                "★ " + String.format(
+                    com.kennyb1201.kbstream.data.settings.AppLanguage.currentDisplayLocale(),
+                    "%.1f",
+                    it
+                )
+            },
         year,
         runtime,
         com.kennyb1201.kbstream.data.anime.aniListScoreLabel(animeIdentity.averageScore),

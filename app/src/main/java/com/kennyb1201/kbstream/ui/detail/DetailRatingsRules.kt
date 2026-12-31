@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.detail
 
+import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
 import com.kennyb1201.kbstream.data.tmdb.TmdbSeasonSummary
 import com.kennyb1201.kbstream.data.watched.WatchedEpisodeState
@@ -37,14 +38,18 @@ internal data class RatingHeatLegendEntry(
  * The legend row under the grid. It is built from the same five steps as
  * [ratingHeatStep] so the words and the colors cannot drift apart.
  */
-internal fun ratingHeatLegendEntries(): List<RatingHeatLegendEntry> =
-    listOf(
-        RatingHeatLegendEntry(RatingHeatStep.BRIGHT_GREEN, "9.0+"),
-        RatingHeatLegendEntry(RatingHeatStep.GREEN, "8.0–8.9"),
-        RatingHeatLegendEntry(RatingHeatStep.YELLOW, "7.0–7.9"),
-        RatingHeatLegendEntry(RatingHeatStep.ORANGE, "6.0–6.9"),
-        RatingHeatLegendEntry(RatingHeatStep.RED, "< 6.0")
+internal fun ratingHeatLegendEntries(
+    locale: Locale = AppLanguage.currentDisplayLocale()
+): List<RatingHeatLegendEntry> {
+    fun one(value: Double): String = String.format(locale, "%.1f", value)
+    return listOf(
+        RatingHeatLegendEntry(RatingHeatStep.BRIGHT_GREEN, "${one(9.0)}+"),
+        RatingHeatLegendEntry(RatingHeatStep.GREEN, "${one(8.0)}–${one(8.9)}"),
+        RatingHeatLegendEntry(RatingHeatStep.YELLOW, "${one(7.0)}–${one(7.9)}"),
+        RatingHeatLegendEntry(RatingHeatStep.ORANGE, "${one(6.0)}–${one(6.9)}"),
+        RatingHeatLegendEntry(RatingHeatStep.RED, "< ${one(6.0)}")
     )
+}
 
 /**
  * The step for a raw score, or null when there is no score.
@@ -64,9 +69,11 @@ internal fun ratingHeatStep(score: Double?): RatingHeatStep? {
     }
 }
 
-/** One decimal, Locale.US, or the neutral dash when there is no score. */
-internal fun formatRatingScore(score: Double): String =
-    String.format(Locale.US, "%.1f", score)
+/** G3: one decimal in the app-language number format, never a hardcoded dot. */
+internal fun formatRatingScore(
+    score: Double,
+    locale: Locale = AppLanguage.currentDisplayLocale()
+): String = String.format(locale, "%.1f", score)
 
 internal fun ratingCellDisplay(score: Double?): String =
     score?.takeIf { it > 0.0 && it.isFinite() }?.let(::formatRatingScore) ?: "–"
@@ -213,6 +220,26 @@ internal fun isRatingCellPlaceholder(
     if (episode < 1 || episode > column.episodeCount) return true
     val row = episodesBySeason[column.seasonNumber]
         ?.firstOrNull { it.episodeNumber == episode }
+    return isRatingCellPlaceholderRow(column, episode, row, today)
+}
+
+/** H2: the same placeholder rule over a pre-indexed season map (no per-cell scan). */
+internal fun isRatingCellPlaceholderIndexed(
+    column: RatingSeasonColumn,
+    episode: Int,
+    episodeByNumber: Map<Int, ResolvedEpisode>?,
+    today: LocalDate
+): Boolean {
+    if (episode < 1 || episode > column.episodeCount) return true
+    return isRatingCellPlaceholderRow(column, episode, episodeByNumber?.get(episode), today)
+}
+
+private fun isRatingCellPlaceholderRow(
+    column: RatingSeasonColumn,
+    episode: Int,
+    row: ResolvedEpisode?,
+    today: LocalDate
+): Boolean {
     if (row != null) {
         if (row.airDate.isNullOrBlank()) return true
         return isRatingCellUnaired(column.airDate, row.airDate, today)
@@ -470,11 +497,32 @@ internal fun ratingsWatchedCells(
     return out
 }
 
+/** H3: a focus ring that keeps contrast against every heat colour, both themes. */
+internal fun ratingCellFocusRingArgb(backgroundArgb: Long): Long {
+    fun channel(shift: Int): Double {
+        val v = ((backgroundArgb shr shift) and 0xFFL) / 255.0
+        return if (v <= 0.03928) v / 12.92 else Math.pow((v + 0.055) / 1.055, 2.4)
+    }
+    val lum = 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+    val whiteContrast = 1.05 / (lum + 0.05)
+    val blackContrast = (lum + 0.05) / 0.05
+    return if (whiteContrast >= blackContrast) 0xFFFFFFFFL else 0xFF0A0A0AL
+}
+
 /** The focused cell remembered per Detail session (leave tabs and return). */
 internal object DetailRatingsMemory {
 
+    const val MAX_ENTRIES = 32
     private val lock = Any()
-    private val states = mutableMapOf<String, RatingsGridFocusState>()
+    private val states = object : LinkedHashMap<String, RatingsGridFocusState>(
+        MAX_ENTRIES,
+        0.75f,
+        true
+    ) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<String, RatingsGridFocusState>?
+        ): Boolean = size > MAX_ENTRIES
+    }
 
     fun read(detailKey: String): RatingsGridFocusState? =
         synchronized(lock) { states[profileScopedDetailKey(detailKey)] }

@@ -4385,10 +4385,18 @@ class TmdbRepository private constructor(context: Context) :
      * callers can read totalPages; fails soft (null) — reviews are
      * supplementary.
      */
-    suspend fun getReviews(tmdbId: Int, type: String, page: Int): TmdbReviews? {
+    suspend fun getReviews(
+        tmdbId: Int,
+        type: String,
+        page: Int,
+        language: String? = null
+    ): TmdbReviews? {
         if (apiKey.isBlank() || page < 1) return null
         val normalized = normalizeType(type)
-        val key = "$tmdbId:$normalized:$page:${TmdbLanguage.cacheTag()}"
+        val override = language?.trim()?.takeIf { it.isNotBlank() }
+        val langTag = override?.lowercase(Locale.ROOT)?.replace('-', '_')
+            ?: TmdbLanguage.cacheTag()
+        val key = "$tmdbId:$normalized:$page:$langTag"
         val now = System.currentTimeMillis()
         reviewsCache[key]?.let { (cachedAt, cached) ->
             if (now - cachedAt < reviewsCacheTtlMs) return cached
@@ -4405,7 +4413,9 @@ class TmdbRepository private constructor(context: Context) :
             }
         }
         val result = runCatchingCancellable {
-            val lang = TmdbLanguage.metadataLanguage()
+            // G2: every page asks for the app language unless the caller is
+            // explicitly making the labelled English fallback request.
+            val lang = override ?: TmdbLanguage.metadataLanguage()
             if (normalized == "series") {
                 api.getTvReviews(tmdbId, apiKey, page, lang)
             } else {

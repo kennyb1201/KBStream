@@ -217,7 +217,10 @@ data class TmdbReview(
     val likes: Int = 0,
     val replies: Int = 0,
     val sources: List<String> = emptyList(),
-    val own: Boolean = false
+    val own: Boolean = false,
+    // G2: source language for the labelled English fallback. Null means the
+    // page came from the app-language request (the normal path).
+    val language: String? = null
 )
 
 @JsonClass(generateAdapter = true)

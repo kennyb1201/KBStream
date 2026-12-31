@@ -95,3 +95,14 @@ internal object MdbListRatingsCache {
         return "$mediaType|$canonical"
     }
 }
+
+/** G4/A5: whole days since a cached figure was fetched, or null when fresh/unknown. */
+internal fun ratingsCacheAgeDays(
+    fetchedAtMs: Long?,
+    now: Long = System.currentTimeMillis()
+): Int? {
+    if (fetchedAtMs == null || fetchedAtMs <= 0L) return null
+    val age = now - fetchedAtMs
+    if (age < 24L * 60L * 60L * 1000L) return null
+    return (age / (24L * 60L * 60L * 1000L)).toInt().coerceAtLeast(1)
+}

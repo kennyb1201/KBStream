@@ -3953,4 +3953,50 @@
     <string name="settings_poster_preview_sample_title">最後の地平線</string>
     <string name="settings_poster_preview_sample_year">2024</string>
     <string name="settings_poster_preview_sample_rating">★ 8.4</string>
+
+    <string name="streams_wrong_episode_confirm_title">別のエピソードを再生しますか？</string>
+    <string name="streams_wrong_episode_confirm_body">このソースは %1$s を宣言しています。リクエストしたのは %2$s です。</string>
+
+    <!-- Batch G: ratings/reviews reading surface and A–F copy debt. -->
+    <string name="reviews_showing_count">%2$d 件中 %1$d 件を表示</string>
+    <string name="reviews_sort_newest">新しい順</string>
+    <string name="reviews_sort_oldest">古い順</string>
+    <string name="reviews_sort_helpful">役立つ順</string>
+    <string name="reviews_retry">再試行</string>
+    <string name="reviews_load_more">もっと見る</string>
+    <string name="reviews_load_failed_retry">レビューを読み込めませんでした。再試行</string>
+    <string name="reviews_spoiler_free_reveal">ネタバレなし：タップしてレビューを表示</string>
+    <string name="reviews_language_english">英語のレビュー</string>
+    <string name="reviews_likes_count">いいね %1$d 件</string>
+    <string name="reviews_replies_count">返信 %1$d 件</string>
+    <string name="ratings_votes_count">%1$s 票</string>
+    <string name="ratings_cached_age">キャッシュされた評価 · %1$d 日前</string>
+    <string name="ratings_grid_source_label">出典：%1$s</string>
+    <string name="detail_rating_save_failed">評価を保存できませんでした</string>
+    <string name="detail_rating_removed">評価を削除しました</string>
+    <string name="detail_rating_removed_title">評価を削除しました：%1$s</string>
+    <string name="detail_rating_liked_title">高評価：%1$s</string>
+    <string name="detail_rating_disliked_title">低評価：%1$s</string>
+    <string name="detail_rating_rated">%1$s/10 と評価</string>
+    <string name="detail_rating_rated_title">%1$s/10 と評価：%2$s</string>
+    <string name="detail_rating_value">%1$s/10</string>
+    <string name="detail_rate_short">評価</string>
+    <string name="detail_rating_current_desc">10 段階で %1$s — タップして評価を変更</string>
+    <string name="rating_dialog_kids_local_only">キッズプロフィールでは、評価はこの端末に保存され、トラッカーには送信されません。</string>
+    <string name="tracker_backfill_title">評価履歴を送信しますか？</string>
+    <string name="tracker_backfill_body">%1$s：すでにある評価を送信しますか、それともこれから付ける新しい評価だけ送信しますか？ 選ぶまで、新しい評価は上限付きのキューで待機し、何も送信されません。</string>
+    <string name="tracker_backfill_send_history">履歴を送信</string>
+    <string name="tracker_backfill_future_only">今後のみ</string>
+    <string name="tracker_backfill_rule_note">Kitsu、AniList、MAL を含むすべてのトラッカーに同じルールです。</string>
+    <string name="trackers_disconnect_rating_scope">このトラッカーの待機中の評価は破棄されます。ほかのトラッカーの評価とローカル評価はこの端末に残ります。</string>
+    <string name="episode_rate_title">エピソードを評価</string>
+    <string name="season_rate_title">シーズンを評価</string>
+    <string name="episode_rate_half_star_desc">星 %1$s で評価</string>
+    <string name="player_rate_label">評価</string>
+    <string name="player_rate_title">この作品を評価</string>
+    <string name="player_rate_episode">このエピソードを評価</string>
+    <string name="player_rate_saved">%1$s/10 と評価</string>
+    <string name="ratings_grid_score_hidden">スコア非表示</string>
+    <string name="ratings_grid_no_score">評価なし</string>
+    <string name="player_rate_section">あなたの評価</string>
 </resources>

@@ -181,6 +181,7 @@ import com.kennyb1201.kbstream.data.tmdb.director
 import com.kennyb1201.kbstream.data.tmdb.displaySeasonName
 import com.kennyb1201.kbstream.data.tmdb.list
 import com.kennyb1201.kbstream.data.tmdb.releaseYear
+import com.kennyb1201.kbstream.data.library.EpisodeRatingStore
 import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.data.library.TasteSignals
 import com.kennyb1201.kbstream.data.image.allowBackdropHardware
@@ -218,6 +219,7 @@ import com.kennyb1201.kbstream.ui.components.KBSectionHeader
 import com.kennyb1201.kbstream.ui.components.RailCardLandingSpec
 import com.kennyb1201.kbstream.ui.components.RailRow
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
+import com.kennyb1201.kbstream.ui.components.HalfStarRatingDialog
 import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
 import com.kennyb1201.kbstream.ui.components.rememberLongPressModifier
 import com.kennyb1201.kbstream.ui.components.KB_STATUS_LOADING
@@ -1969,6 +1971,9 @@ fun DetailScreen(
             null
         )
     }
+    // H4: season rating dialog (half-stars, local-only store, title untouched).
+    var seasonRateTarget by remember { mutableStateOf<Pair<Int, String>?>(null) }
+    var seasonRatingRevision by remember { mutableStateOf(0) }
 
     var lastEpisodeFocusRequester by remember {
         mutableStateOf<FocusRequester?>(
@@ -6708,7 +6713,8 @@ fun DetailScreen(
             // favorites leg (see TasteAdds) rides along here and on every other
             // thumb without a second copy.
             fun pressTaste(signal: String) {
-                val result = TasteAdds.press(
+                // H1: press off the main thread; feedback lands when the write does.
+                TasteAdds.pressAsync(
                     context = context,
                     mediaType = normalizedType,
                     title = libraryButtonTarget.title,
@@ -6717,23 +6723,34 @@ fun DetailScreen(
                     ids = tasteIds,
                     signal = signal,
                     isAnime = viewModel.knownAnimeTitle()
-                )
-                feedback.show(
-                    text = when {
-                        !result.stored -> "Couldn't save your rating"
-                        result.next == null -> "Rating removed: ${libraryButtonTarget.title}"
-                        result.next == TasteSignals.LIKE -> "Liked: ${libraryButtonTarget.title}"
-                        else -> "Disliked: ${libraryButtonTarget.title}"
-                    },
-                    isError = !result.stored
-                )
+                ) { result ->
+                    feedback.show(
+                        text = when {
+                            !result.stored -> context.getString(R.string.detail_rating_save_failed)
+                            result.next == null -> context.getString(
+                                R.string.detail_rating_removed_title,
+                                libraryButtonTarget.title
+                            )
+                            result.next == TasteSignals.LIKE -> context.getString(
+                                R.string.detail_rating_liked_title,
+                                libraryButtonTarget.title
+                            )
+                            else -> context.getString(
+                                R.string.detail_rating_disliked_title,
+                                libraryButtonTarget.title
+                            )
+                        },
+                        isError = !result.stored
+                    )
+                }
             }
 
             // The numeric rating's writers. One press on a plate IS the
             // commit; the dialog's answer is painted from the store, so a write
             // that failed is reported instead of claimed.
             fun pressRating(number: Int) {
-                val stored = TasteSignals.setRating(
+                ratingDialog = false
+                TasteSignals.setRatingAsync(
                     context = context,
                     mediaType = normalizedType,
                     title = libraryButtonTarget.title,
@@ -6742,35 +6759,43 @@ fun DetailScreen(
                     ids = tasteIds,
                     rating = number,
                     isAnime = viewModel.knownAnimeTitle()
-                )
-                ratingDialog = false
-                feedback.show(
-                    text = if (stored) {
-                        "Rated $number/10: ${libraryButtonTarget.title}"
-                    } else {
-                        "Couldn't save your rating"
-                    },
-                    isError = !stored
-                )
+                ) { stored ->
+                    feedback.show(
+                        text = if (stored) {
+                            context.getString(
+                                R.string.detail_rating_rated_title,
+                                number,
+                                libraryButtonTarget.title
+                            )
+                        } else {
+                            context.getString(R.string.detail_rating_save_failed)
+                        },
+                        isError = !stored
+                    )
+                }
             }
 
             fun removeTaste() {
-                val cleared = TasteSignals.clearSignal(
+                ratingDialog = false
+                TasteSignals.clearSignalAsync(
                     context = context,
                     mediaType = normalizedType,
                     title = libraryButtonTarget.title,
                     year = tasteYear,
                     ids = tasteIds
-                )
-                ratingDialog = false
-                feedback.show(
-                    text = if (cleared) {
-                        "Rating removed: ${libraryButtonTarget.title}"
-                    } else {
-                        "Couldn't save your rating"
-                    },
-                    isError = !cleared
-                )
+                ) { cleared ->
+                    feedback.show(
+                        text = if (cleared) {
+                            context.getString(
+                                R.string.detail_rating_removed_title,
+                                libraryButtonTarget.title
+                            )
+                        } else {
+                            context.getString(R.string.detail_rating_save_failed)
+                        },
+                        isError = !cleared
+                    )
+                }
             }
 
             val wantsBeginning =
@@ -8296,9 +8321,9 @@ fun DetailScreen(
                                 // is or what pressing it again does, so
                                 // TalkBack is told both.
                                 contentDescription = if (tasteSignal == TasteSignals.LIKE) {
-                                    "Liked — tap to remove your like"
+                                    stringResource(R.string.detail_liked_tap_to_remove_your_like)
                                 } else {
-                                    "Like this title"
+                                    stringResource(R.string.detail_like_this_title)
                                 },
                                 focused = likeFocused
                             )
@@ -8323,9 +8348,9 @@ fun DetailScreen(
                                 },
                                 contentDescription =
                                     if (tasteSignal == TasteSignals.DISLIKE) {
-                                        "Disliked — tap to remove your dislike"
+                                        stringResource(R.string.detail_disliked_tap_to_remove_your_dislike)
                                     } else {
-                                        "Dislike this title"
+                                        stringResource(R.string.detail_dislike_this_title)
                                     },
                                 focused = dislikeFocused
                             )
@@ -8334,6 +8359,12 @@ fun DetailScreen(
                         // The numeric rating, beside the thumbs. Icon-plus-text
                         // rather than icon-only: the pill carries the state it
                         // would change, and a glyph cannot say "8/10".
+                        val rateDesc = tasteRating?.let {
+                            stringResource(R.string.detail_rating_current_desc, it)
+                        } ?: stringResource(R.string.app_rate_this_title)
+                        val rateText = tasteRating?.let {
+                            stringResource(R.string.detail_rating_value, it)
+                        } ?: stringResource(R.string.detail_rate_short)
                         KBCard(
                             onClick = { ratingDialog = true },
                             shape = KBShapePill,
@@ -8349,14 +8380,12 @@ fun DetailScreen(
                                 modifier = Modifier
                                     .padding(horizontal = 14.dp, vertical = 10.dp)
                                     .semantics {
-                                        contentDescription = tasteRating?.let {
-                                            "Rated $it out of 10 — tap to change your rating"
-                                        } ?: "Rate this title"
+                                        contentDescription = rateDesc
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = tasteRating?.let { "$it/10" } ?: "RATE",
+                                    text = rateText,
                                     // The row's only text, and it reads as one
                                     // set with the glyphs beside it: accent
                                     // while focused, KBTextHi otherwise (spec
@@ -9324,6 +9353,7 @@ fun DetailScreen(
                                     ratings = mdbListRatings,
                                     tmdbFallback = tmdbScore,
                                     tvdbScore = tvdbScore,
+                                    voteCount = tmdbDetail?.voteCount,
                                     // A neighbour of the poster row (F3): the
                                     // chips are focus stops, so arriving on one
                                     // must leave the poster row whole below it.
@@ -9559,7 +9589,12 @@ fun DetailScreen(
                                                     viewModel.markSeriesWatched(wholeSeriesEpisodeNumbers)
                                                 }
                                             },
-                                            onSimklOpened = {}
+                                            onSimklOpened = {},
+                                            onRateSeason = {
+                                                seasonRateTarget = seasonNum to
+                                                    (tmdbDetail?.displaySeasonName(seasonNum)
+                                                        ?: "SEASON $seasonNum")
+                                            }
                                         ).toMenuSemanticsActions()
                                     }
                                 )
@@ -11090,19 +11125,30 @@ fun DetailScreen(
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
-                                        text = "Showing ${reviews.size} of ${reviewCountTotal}",
+                                        text = stringResource(
+                                            R.string.reviews_showing_count,
+                                            reviews.size,
+                                            reviewCountTotal
+                                        ),
                                         color = KBTextLo,
                                         style = MaterialTheme.typography.bodySmall
                                     )
+                                    if (reviewLanguageIsEnglishFallback(reviews)) {
+                                        Text(
+                                            text = stringResource(R.string.reviews_language_english),
+                                            color = KBTextLo,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        ReviewRailControl("Newest", reviewSort == ReviewSort.NEWEST) { viewModel.setReviewSort(ReviewSort.NEWEST) }
-                                        ReviewRailControl("Oldest", reviewSort == ReviewSort.OLDEST) { viewModel.setReviewSort(ReviewSort.OLDEST) }
-                                        ReviewRailControl("Helpful", reviewSort == ReviewSort.HELPFUL) { viewModel.setReviewSort(ReviewSort.HELPFUL) }
+                                        ReviewRailControl(stringResource(R.string.reviews_sort_newest), reviewSort == ReviewSort.NEWEST) { viewModel.setReviewSort(ReviewSort.NEWEST) }
+                                        ReviewRailControl(stringResource(R.string.reviews_sort_oldest), reviewSort == ReviewSort.OLDEST) { viewModel.setReviewSort(ReviewSort.OLDEST) }
+                                        ReviewRailControl(stringResource(R.string.reviews_sort_helpful), reviewSort == ReviewSort.HELPFUL) { viewModel.setReviewSort(ReviewSort.HELPFUL) }
                                         if (anyReviewFailed) {
-                                            ReviewRailControl("Retry") { viewModel.retryReviews() }
+                                            ReviewRailControl(stringResource(R.string.reviews_retry)) { viewModel.retryReviews() }
                                         }
                                         if (reviews.isNotEmpty() && reviews.size < maxOf(reviewCountTotal, rawReviews.size)) {
-                                            ReviewRailControl("Load more") { viewModel.loadMoreReviews() }
+                                            ReviewRailControl(stringResource(R.string.reviews_load_more)) { viewModel.loadMoreReviews() }
                                         }
                                     }
                                 }
@@ -11111,7 +11157,7 @@ fun DetailScreen(
                                 item(key = "reviews-empty", contentType = "status") {
                                     if (anyReviewFailed) {
                                         ReviewRailControl(
-                                            "Couldn't load reviews. Retry",
+                                            stringResource(R.string.reviews_load_failed_retry),
                                             onClick = { viewModel.retryReviews() },
                                             modifier = Modifier.padding(start = 24.dp, top = 6.dp)
                                         )
@@ -11994,7 +12040,12 @@ fun DetailScreen(
                                     seasonFocusRequesters[target.seasonNumber]
                                 }
                             },
-                            onSimklOpened = { dismissSeasonMenu() }
+                            onSimklOpened = { dismissSeasonMenu() },
+                            onRateSeason = {
+                                val selected = target
+                                dismissSeasonMenu()
+                                seasonRateTarget = selected.seasonNumber to selected.seasonName
+                            }
                         ),
                         onDismiss = {
                             dismissSeasonMenu()
@@ -12105,6 +12156,79 @@ fun DetailScreen(
                                 libraryButtonFocusRequester
                             )
                         }
+                    )
+                }
+
+                seasonRateTarget?.let { rateTarget ->
+                    val (seasonNumber, seasonName) = rateTarget
+                    val rateContext = LocalContext.current
+                    val rateYear = (tmdbDetail?.releaseDate ?: tmdbDetail?.firstAirDate)
+                        ?.take(4)?.toIntOrNull()
+                    val seasonCurrent = remember(seasonRatingRevision, seasonNumber) {
+                        EpisodeRatingStore.ratingFor(
+                            context = rateContext,
+                            mediaType = type,
+                            ids = listOf(id),
+                            title = displayName,
+                            year = rateYear,
+                            season = seasonNumber,
+                            episode = null
+                        )
+                    }
+                    val seasonFeedback = rememberKBFeedback()
+                    val kidsOnly = com.kennyb1201.kbstream.data.sync.ProfileManager
+                        .activeProfile.value?.kidsMaxAge != null
+                    fun finishSeasonRating(stored: Boolean, value: Double?) {
+                        seasonRatingRevision++
+                        seasonRateTarget = null
+                        seasonFeedback.show(
+                            text = if (stored) {
+                                if (value == null) {
+                                    rateContext.getString(R.string.detail_rating_removed)
+                                } else {
+                                    rateContext.getString(
+                                        R.string.detail_rating_rated,
+                                        EpisodeRatingStore.formatRating(value)
+                                    )
+                                }
+                            } else {
+                                rateContext.getString(R.string.detail_rating_save_failed)
+                            },
+                            isError = !stored
+                        )
+                    }
+                    HalfStarRatingDialog(
+                        title = stringResource(R.string.season_rate_title),
+                        subtitle = stringResource(R.string.ratings_grid_season, seasonNumber),
+                        current = seasonCurrent,
+                        kidsLocalOnly = kidsOnly,
+                        onPick = { value ->
+                            val stored = EpisodeRatingStore.setRating(
+                                context = rateContext,
+                                mediaType = type,
+                                ids = listOf(id),
+                                title = displayName,
+                                year = rateYear,
+                                season = seasonNumber,
+                                episode = null,
+                                rating = value
+                            )
+                            finishSeasonRating(stored, value)
+                        },
+                        onRemove = {
+                            val stored = EpisodeRatingStore.setRating(
+                                context = rateContext,
+                                mediaType = type,
+                                ids = listOf(id),
+                                title = displayName,
+                                year = rateYear,
+                                season = seasonNumber,
+                                episode = null,
+                                rating = null
+                            )
+                            finishSeasonRating(stored, null)
+                        },
+                        onCancel = { seasonRateTarget = null }
                     )
                 }
 
@@ -13493,7 +13617,7 @@ private fun ReviewCard(
             if (previewGated || review.spoiler) {
                 Text(
                     text = if (previewGated) {
-                        "Spoiler-free: tap to reveal review"
+                        stringResource(R.string.reviews_spoiler_free_reveal)
                     } else {
                         stringResource(R.string.detail_spoiler_click_to_reveal)
                     },
@@ -13504,7 +13628,7 @@ private fun ReviewCard(
                 )
             } else {
                 Text(
-                    text = review.content,
+                    text = cleanReviewText(review.content),
                     color = KBTextLo,
                     maxLines = 5,
                     overflow = TextOverflow.Ellipsis,
@@ -13512,9 +13636,23 @@ private fun ReviewCard(
                         top = 6.dp
                     )
                 )
+                val sourcesText = ReviewRailRules.sourcesOf(review).joinToString(" · ")
+                val likesText = if (review.likes > 0) {
+                    stringResource(R.string.reviews_likes_count, review.likes)
+                } else {
+                    null
+                }
+                val repliesText = if (review.replies > 0) {
+                    stringResource(R.string.reviews_replies_count, review.replies)
+                } else {
+                    null
+                }
                 Text(
-                    text = ReviewRailRules.sourcesOf(review).joinToString(" · ")
-                        + if (review.likes > 0) "  ♥ ${review.likes}" else "",
+                    text = listOfNotNull(
+                        sourcesText.takeIf { it.isNotEmpty() },
+                        likesText,
+                        repliesText
+                    ).joinToString(" · "),
                     color = KBTextLo,
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.padding(top = 4.dp)
@@ -13660,7 +13798,12 @@ private fun ReviewOverlay(
                         review.authorDetails?.rating?.let {
                             rating ->
                             Text(
-                                text = com.kennyb1201.kbstream.ui.components.formatMetaRating(rating.toDouble()) ?: "%.1f".format(rating),
+                                text = com.kennyb1201.kbstream.ui.components.formatMetaRating(rating.toDouble())
+                                    ?: String.format(
+                                        com.kennyb1201.kbstream.data.settings.AppLanguage.currentDisplayLocale(),
+                                        "%.1f",
+                                        rating
+                                    ),
                                 color = KBAccentText,
                                 style = MaterialTheme.typography.labelMedium,
                                 modifier = Modifier
@@ -13734,7 +13877,7 @@ private fun ReviewOverlay(
                                     .verticalScroll(scrollState)
                             ) {
                                 Text(
-                                    text = review.content,
+                                    text = cleanReviewText(review.content),
                                     color = KBTextLo,
                                     style = MaterialTheme.typography.bodyLarge,
                                     modifier = Modifier.padding(bottom = 32.dp)
