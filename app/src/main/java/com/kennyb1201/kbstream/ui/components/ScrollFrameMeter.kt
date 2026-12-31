@@ -103,8 +103,10 @@ fun TrackFocusSteps(label: String, step: () -> Any?) {
             .drop(1)
             .collectLatest {
                 // The step is a press: bulk work stands aside for a window after
-                // it (see [WalkQuietGate]).
+                // it (see [WalkQuietGate]). The Compose step is also the honest
+                // keydown-to-focus gain for this instrument (B5).
                 walkQuiet.noteMotion()
+                InputLatency.focusGain(System.nanoTime())
                 if (!ownsSession) {
                     // Someone else's session - a scroll - is running: it wins,
                     // and its own stop signal is what closes it.

@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.IntSize
 import coil3.SingletonImageLoader
 import coil3.decode.DataSource
 import coil3.request.ImageRequest
+import coil3.request.Priority
 import coil3.request.SuccessResult
 import coil3.request.allowRgb565
 import com.kennyb1201.kbstream.data.iptv.IptvUrlPolicy
@@ -171,6 +172,10 @@ internal object ArtWarm {
             return
         }
         try {
+            // B1/B3: background warms defer to a walk and to the hero lane
+            // before they spend a decoder slot; the hero draw keeps priority.
+            walkQuiet.awaitQuiet()
+            com.kennyb1201.kbstream.ui.home.awaitHeroIdle("art-warm")
             val gateStarted = System.nanoTime()
             semaphore.withPermit {
                 val waitedMs = ((System.nanoTime() - gateStarted) / 1_000_000L)
@@ -186,6 +191,8 @@ internal object ArtWarm {
                         .data(url)
                         .size(widthPx, heightPx)
                         .allowRgb565(allowRgb565)
+                        // B3: background warm is LOW priority; the hero draw is HIGH.
+                        .priority(Priority.LOW)
                         .build()
                 )
                 // Counted only when the warm really decoded: a warm that hit the
@@ -207,7 +214,7 @@ internal object ArtWarm {
 }
 
 /** How many cards past the last laid-out one a window warms. */
-internal const val WARM_AHEAD_CELLS = 8
+internal const val WARM_AHEAD_CELLS = 4
 
 /**
  * Warms the next [WARM_AHEAD_CELLS] cells of a vertical grid, at the size the

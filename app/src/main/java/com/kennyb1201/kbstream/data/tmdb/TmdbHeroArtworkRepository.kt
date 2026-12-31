@@ -357,7 +357,7 @@ class TmdbHeroArtworkRepository @Inject constructor(
     fun peek(type: String, tmdbId: Int?): HeroArtwork? {
         val id = tmdbId ?: return null
         if (id <= 0) return null
-        return publishedArt["${heroMediaType(type)}:$id"]
+        return publishedArt["${TmdbLanguage.cacheTag()}:${heroMediaType(type)}:$id"]
     }
 
     /** Files an answer for [peek]; see [publishedArt]. */

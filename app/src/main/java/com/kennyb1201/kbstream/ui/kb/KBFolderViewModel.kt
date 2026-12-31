@@ -529,7 +529,8 @@ class KBFolderViewModel @Inject constructor(
                 .getInstance(getApplication()),
             detail = detail,
             request = request,
-            tmdbSources = tmdbArt
+            tmdbSources = tmdbArt,
+            tmdbRepository = tmdbRepository
         ).sources
     }
 

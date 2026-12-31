@@ -138,7 +138,7 @@ internal object HeroLogoWarm {
     private val inFlight = ConcurrentHashMap.newKeySet<String>()
     private val paintedUrls = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var paintedEpoch: Long = -1L
-    private val executor = Executors.newFixedThreadPool(8) { runnable ->
+    private val executor = Executors.newFixedThreadPool(2) { runnable ->
         Thread(runnable, "hero-logo-warm").apply { isDaemon = true }
     }
     private val scope = CoroutineScope(executor.asCoroutineDispatcher() + SupervisorJob())
@@ -183,6 +183,8 @@ internal object HeroLogoWarm {
                             .data(url)
                             .size(widthPx, heightPx)
                             .allowRgb565(false)
+                            // B2: the hero logo decode is a priority lane request.
+                            .priority(coil3.request.Priority.HIGH)
                             .build()
                     )
                     if (result is coil3.request.SuccessResult) markPainted(url)

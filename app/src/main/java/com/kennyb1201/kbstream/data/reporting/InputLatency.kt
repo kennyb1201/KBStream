@@ -49,6 +49,17 @@ object InputLatency {
     private var scrollSettleAt = 0
     private var scrollStartedNs = 0L
 
+    // B5 honesty: runtime scroll-settle samples only count gesture-driven
+    // scrolls, not programmatic bring-into-view on a D-pad walk. Direct test
+    // calls keep the old default until the activity enables the touch gate.
+    private var touchScrollGate = false
+    private var touchActive = false
+    private var lastTouchNs = 0L
+
+    private val focusKeys = setOf(
+        19, 20, 21, 22, 23, 66, 61, 4, 82
+    )
+
     /** A first press landed. Keeps the earliest press if one is already open. */
     @Synchronized
     fun press(nowNs: Long) {
@@ -76,9 +87,32 @@ object InputLatency {
         }
     }
 
-    /** Every key DOWN, so the next focus gain can be paired with it. */
+    /** The activity enables gesture-only scroll settle sampling once at start. */
     @Synchronized
-    fun keyDown(nowNs: Long) {
+    fun requireTouchForScroll() {
+        touchScrollGate = true
+    }
+
+    /** Touch down/move keeps the gesture provenance window open. */
+    @Synchronized
+    fun touchMotion(nowNs: Long) {
+        touchActive = true
+        lastTouchNs = nowNs
+    }
+
+    /** Touch up/cancel closes active touch but leaves a short provenance tail. */
+    @Synchronized
+    fun touchEnd(nowNs: Long) {
+        touchActive = false
+        lastTouchNs = nowNs
+    }
+
+    /** Every focus-moving key DOWN, so the next focus gain can be paired. */
+    @Synchronized
+    fun keyDown(nowNs: Long, keyCode: Int = 0) {
+        // B5: volume, power and other non-navigation keys must not open a
+        // keydown-to-focus sample that the next unrelated focus step closes.
+        if (keyCode != 0 && keyCode !in focusKeys) return
         lastKeyDownNs = nowNs
     }
 
@@ -99,6 +133,10 @@ object InputLatency {
     @Synchronized
     fun scrollNote(scrolling: Boolean, nowNs: Long) {
         if (scrolling) {
+            if (touchScrollGate) {
+                val touchRecent = touchActive || (lastTouchNs != 0L && nowNs - lastTouchNs in 0..2_000_000_000L)
+                if (!touchRecent) return
+            }
             if (scrollStartedNs == 0L) scrollStartedNs = nowNs
             return
         }
@@ -195,6 +233,9 @@ object InputLatency {
         repeatPresses = 0L
         pendingRepeatNs = 0L
         touchPresses = 0L
+        touchScrollGate = false
+        touchActive = false
+        lastTouchNs = 0L
         keyFocusCount = 0
         keyFocusAt = 0
         lastKeyDownNs = 0L

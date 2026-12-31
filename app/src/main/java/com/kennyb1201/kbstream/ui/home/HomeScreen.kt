@@ -52,6 +52,7 @@ import androidx.compose.foundation.verticalScroll
 import com.kennyb1201.kbstream.data.reporting.ComposeChurn
 import com.kennyb1201.kbstream.ui.components.TrackFocusSteps
 import com.kennyb1201.kbstream.ui.components.TrackScrollFrames
+import com.kennyb1201.kbstream.ui.components.landComposedRailTarget
 import com.kennyb1201.kbstream.ui.components.railCardLandingDistance
 import com.kennyb1201.kbstream.ui.components.rememberHomeRailsListState
 import com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions
@@ -164,6 +165,7 @@ import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
+import coil3.request.Priority
 import coil3.request.allowRgb565
 import coil3.request.crossfade
 import coil3.toBitmap
@@ -1620,6 +1622,8 @@ private fun HeroBackdropArt(url: String?, switchKey: String? = null) {
                 // tiles is what left 53MB of dead-but-alive pixels outside the
                 // cache budget on the TCL (see BackdropArt).
                 .allowBackdropHardware(context)
+                // B2: the hero backdrop draw is the priority decoder lane.
+                .priority(Priority.HIGH)
                 // F6 (spec 2026-11-16, scrolling round three): ONE buffer.
                 //
                 // Coil's crossfade blends the OUTGOING and INCOMING drawables,
@@ -1792,6 +1796,8 @@ internal fun HeroClearLogo(
                     .size(decodeWidthPx, decodeHeightPx)
                     .crossfade(heroLogoFadeMs)
                     .allowRgb565(false)
+                    // B2: the hero logo draw is the priority decoder lane.
+                    .priority(Priority.HIGH)
                     .build()
             },
             contentDescription = name,
@@ -4003,6 +4009,10 @@ private fun HomeHeroHost(
 
         val dwellMs = AppPreferences.getHeroTrailerDelayMs(context)
         focusedItem.value?.let {
+            // B2: mark the viewer's focus arrival before the debounce so the
+            // hero.switch line can separate debounce from work and report the
+            // perceived switch (focus arrival -> draw).
+            HeroSwitchTrace.focusArrived("${it.id}:${it.type}")
             // Debounce the RESOLVE only. The hero's text is drawn from the
             // already-known MetaPreview, so it still tracks focus instantly;
             // what waits is the work this effect would otherwise do once per
@@ -5486,7 +5496,16 @@ private fun BuiltinUpcomingRail(
             val key = UPCOMING_CARD_KEY_PREFIX + target.id
             val requester = cardFocusRequesters[key]
             if (requester != null) {
-                runCatching { railState.scrollToItem(index) }
+                // B4: a composed target tweens over 140 ms; one off-screen snaps.
+                runCatching {
+                    val composedOffset = railState.layoutInfo.visibleItemsInfo
+                        .firstOrNull { it.index == index }
+                        ?.offset
+                    railState.landComposedRailTarget(
+                        targetIndex = index,
+                        landingDeltaPx = composedOffset?.let { -it.toFloat() } ?: 0f
+                    )
+                }
                 awaitFrame()
                 landed = runCatching { requester.requestFocus() }.getOrDefault(false)
             }

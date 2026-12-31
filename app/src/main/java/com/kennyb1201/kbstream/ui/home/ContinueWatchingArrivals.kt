@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.ui.home
 
 import com.kennyb1201.kbstream.data.settings.ResumeAuthority
+import com.kennyb1201.kbstream.ui.components.walkQuiet
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -260,6 +261,8 @@ internal class ContinueWatchingArrivals(
 
     /** One publish, and the bookkeeping every line needs. Held under the lock. */
     private suspend fun publishNow(source: String): List<UpNextItem> {
+        // B1: every CW arrival publish stands aside until a walk settles.
+        walkQuiet.awaitQuiet()
         val result = snapshot()
         publish(result, source)
         lastPublished = result

@@ -34,7 +34,7 @@ import java.util.Locale
  * New generation: no row with this prefix has ever been written, so there is
  * nothing to migrate.
  */
-internal const val LANDSCAPE_ART_DISK_PREFIX = "landscape_art_v3:"
+internal const val LANDSCAPE_ART_DISK_PREFIX = "landscape_art_v4:"
 
 /** Default language segment when no explicit artwork language is supplied. */
 internal const val LANDSCAPE_ART_DEFAULT_LANGUAGE = TmdbLanguage.ENGLISH_IMAGE_LANGUAGE
@@ -92,6 +92,14 @@ internal data class LandscapeArtDiskEntry(
             fallbackBackdrop.isNullOrBlank() && fanartBackground.isNullOrBlank() &&
             fanartLogo.isNullOrBlank() && fanartThumb.isNullOrBlank() &&
             fanartBanner.isNullOrBlank()
+
+    /**
+     * A2: only an entry that actually carries a logo is a long-lived answer.
+     * A backdrop with no logo is the state that pinned the Harry fixture for
+     * thirty days; it takes the 24-hour logo-miss TTL like the hero cache.
+     */
+    val hasLogo: Boolean
+        get() = !logo.isNullOrBlank() || !fanartLogo.isNullOrBlank()
 
     /** Compatibility pair: clean backdrop (or fallback) and logo. */
     fun toPair(): Pair<String?, String?> = (backdrop ?: fallbackBackdrop) to (logo ?: fanartLogo)
@@ -158,9 +166,9 @@ internal fun landscapeArtMemoKey(
     language: String = TmdbLanguage.imageLanguage()
 ): String = landscapeArtDiskKey(key, language)
 
-/** The disk TTL for an answer: a month with artwork, a day without. */
+/** The disk TTL for an answer: a month with a logo, a day without one. */
 internal fun landscapeArtDiskTtlMs(entry: LandscapeArtDiskEntry): Long =
-    if (entry.isEmpty) LANDSCAPE_ART_MISS_TTL_MS else LANDSCAPE_ART_DISK_TTL_MS
+    if (entry.hasLogo) LANDSCAPE_ART_DISK_TTL_MS else LANDSCAPE_ART_MISS_TTL_MS
 
 /**
  * Whether a disk entry of [ageMs] may answer.

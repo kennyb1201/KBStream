@@ -54,6 +54,7 @@ internal class WalkQuietGate(
 
     private val yields = AtomicLong(0L)
     private val waitedMs = AtomicLong(0L)
+    private val deferred = AtomicLong(0L)
 
     /**
      * A key was pressed, or a glide drew a frame: keep the window open from now.
@@ -98,7 +99,7 @@ internal class WalkQuietGate(
      * pressing keeps the pass waiting (up to the cap), and a press that has
      * already ended costs the pass only the rest of its window.
      */
-    suspend fun awaitQuiet(maxWaitMs: Long = WALK_QUIET_MAX_WAIT_MS) {
+    suspend fun awaitQuiet(maxWaitMs: Long) {
         if (waitMs(maxWaitMs) <= 0L) return
         var waited = 0L
         while (waited < maxWaitMs) {
@@ -108,6 +109,29 @@ internal class WalkQuietGate(
             waited += wait
         }
         if (waited > 0L) noteYield(waited)
+    }
+
+    /**
+     * B1: stands aside until the walk actually settles, with no cap-resume.
+     *
+     * The bounded [awaitQuiet] above is kept for short caller caps and tests;
+     * production background passes use this overload so a held glide or a run
+     * of presses cannot expire the 2.5 s budget and let bulk work resume in the
+     * middle of the walk. Once the cap is crossed the wait is counted as
+     * `deferred` and keeps waiting for the 400 ms window to drain.
+     */
+    suspend fun awaitQuiet() {
+        if (!isQuiet()) return
+        var waited = 0L
+        var deferredAfterCap = false
+        while (isQuiet()) {
+            val wait = remainingMs().coerceIn(1L, WALK_QUIET_WINDOW_MS)
+            delay(wait)
+            waited += wait
+            if (waited > WALK_QUIET_MAX_WAIT_MS) deferredAfterCap = true
+        }
+        if (waited > 0L) noteYield(waited)
+        if (deferredAfterCap) deferred.incrementAndGet()
     }
 
     /** Records one yield of [waitedForMs], for the report. */
@@ -122,13 +146,18 @@ internal class WalkQuietGate(
     /** How long those yields waited, summed. */
     val totalWaitedMs: Long get() = waitedMs.get()
 
+    /** How many waits crossed the cap and stayed deferred until settled. */
+    val deferredCount: Long get() = deferred.get()
+
     /** The `walkQuiet:` line the paste prints (see [com.kennyb1201.kbstream.data.reporting.Diagnostics]). */
-    fun line(): String = "walkQuiet: yields=$yieldCount waited=${totalWaitedMs}ms"
+    fun line(): String = "walkQuiet: yields=$yieldCount waited=${totalWaitedMs}ms" +
+        if (deferredCount > 0L) " deferred=$deferredCount" else ""
 
     fun resetForTest() {
         quietUntilMs.set(0L)
         yields.set(0L)
         waitedMs.set(0L)
+        deferred.set(0L)
     }
 }
 
@@ -156,5 +185,8 @@ internal val walkQuiet = WalkQuietGate()
  * [WalkQuietGate.awaitQuiet], for the passes that ask.
  */
 internal suspend fun yieldToWalk(maxWaitMs: Long = WALK_QUIET_MAX_WAIT_MS) {
-    walkQuiet.awaitQuiet(maxWaitMs)
+    // B1: production yields wait for the walk to settle; the cap cannot let a
+    // bulk pass resume mid-walk. Kept as an overload-shaped function signature
+    // because callers and source contracts name it.
+    walkQuiet.awaitQuiet()
 }

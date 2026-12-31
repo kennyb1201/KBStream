@@ -2,7 +2,9 @@ package com.kennyb1201.kbstream.ui.components
 
 import android.content.Context
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.res.stringResource
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
 import com.kennyb1201.kbstream.R
 
 /** Stable identity for every menu row. Ordering uses this id, never label text. */
@@ -110,25 +112,34 @@ data class PosterMenuLabelBundle(
 )
 
 @Composable
-fun rememberPosterMenuLabelBundle(): PosterMenuLabelBundle = PosterMenuLabelBundle(
-    goToDetails = stringResource(R.string.action_go_to_details),
-    playManually = stringResource(R.string.detail_play_manually),
-    playFromBeginning = stringResource(R.string.detail_play_from_beginning),
-    addToLibrary = stringResource(R.string.app_add_to_library),
-    inLibrary = stringResource(R.string.app_in_library),
-    addToList = stringResource(R.string.app_add_to_list),
-    like = stringResource(R.string.detail_like_this_title),
-    dislike = stringResource(R.string.detail_dislike_this_title),
-    rate = stringResource(R.string.app_rate_this_title),
-    remindMe = stringResource(R.string.app_remind_me_when_it_airs),
-    reminderOn = stringResource(R.string.app_reminder_on),
-    hideEverywhere = stringResource(R.string.app_hide_everywhere),
-    markWatched = stringResource(R.string.detail_mark_as_watched),
-    markUnwatched = stringResource(R.string.detail_mark_as_unwatched),
-    unavailableSuffix = stringResource(R.string.menu_action_unavailable_suffix),
-    markSeriesWatched = stringResource(R.string.detail_mark_entire_series_as_watched),
-    markSeriesUnwatched = stringResource(R.string.detail_mark_entire_series_as_unwatched)
-)
+fun rememberPosterMenuLabelBundle(): PosterMenuLabelBundle {
+    // B4: one remembered bundle instead of 17 stringResource reads on every
+    // card recomposition. Keyed on resources/configuration so a locale or
+    // density change rebuilds it.
+    val resources = LocalResources.current
+    val configuration = LocalConfiguration.current
+    return remember(resources, configuration) {
+        PosterMenuLabelBundle(
+            goToDetails = resources.getString(R.string.action_go_to_details),
+            playManually = resources.getString(R.string.detail_play_manually),
+            playFromBeginning = resources.getString(R.string.detail_play_from_beginning),
+            addToLibrary = resources.getString(R.string.app_add_to_library),
+            inLibrary = resources.getString(R.string.app_in_library),
+            addToList = resources.getString(R.string.app_add_to_list),
+            like = resources.getString(R.string.detail_like_this_title),
+            dislike = resources.getString(R.string.detail_dislike_this_title),
+            rate = resources.getString(R.string.app_rate_this_title),
+            remindMe = resources.getString(R.string.app_remind_me_when_it_airs),
+            reminderOn = resources.getString(R.string.app_reminder_on),
+            hideEverywhere = resources.getString(R.string.app_hide_everywhere),
+            markWatched = resources.getString(R.string.detail_mark_as_watched),
+            markUnwatched = resources.getString(R.string.detail_mark_as_unwatched),
+            unavailableSuffix = resources.getString(R.string.menu_action_unavailable_suffix),
+            markSeriesWatched = resources.getString(R.string.detail_mark_entire_series_as_watched),
+            markSeriesUnwatched = resources.getString(R.string.detail_mark_entire_series_as_unwatched)
+        )
+    }
+}
 
 fun posterMenuLabelBundle(context: Context): PosterMenuLabelBundle = PosterMenuLabelBundle(
     goToDetails = context.getString(R.string.action_go_to_details),

@@ -829,6 +829,18 @@ class TmdbRepository private constructor(context: Context) :
     private val detailEvictions = AtomicInteger(0)
     private val detailCacheTtlMs = 12L * 60L * 60L * 1000L
     private val detailCacheDiskTtlMs = 30L * 24L * 60L * 60L * 1000L
+    private val detailLogoMissDiskTtlMs = 24L * 60L * 60L * 1000L
+
+    /**
+     * A2: a detail row without an English logo is re-asked after a day rather
+     * than pinning a logo-absent answer for the full 30-day artwork TTL.
+     */
+    private fun detailDiskRowFresh(summary: TmdbDetail, ageMs: Long, parked: Boolean): Boolean =
+        parked || (ageMs >= 0 && ageMs < if (summary.bestLogoPath().isNullOrBlank()) {
+            detailLogoMissDiskTtlMs
+        } else {
+            detailCacheDiskTtlMs
+        })
 
     /**
      * Rail/resume projections, keyed exactly like [detailCache] but never
@@ -872,7 +884,7 @@ class TmdbRepository private constructor(context: Context) :
     private fun canonicalDetailCacheKey(type: String, rawId: String): String =
         scopedDetailKey("${normalizeType(type)}:${rawId.trim()}")
 
-    private fun detailDiskKey(key: String): String = "detail_v2:$key"
+    private fun detailDiskKey(key: String): String = "detail_v3:$key"
 
     /**
      * Parses a cached detail row OFF the caller's thread.
@@ -921,10 +933,10 @@ class TmdbRepository private constructor(context: Context) :
      * prefix would make a slim row indistinguishable from a full one that
      * simply never had a cast list.
      */
-    private fun railDetailKey(key: String): String = "railenrich_v2:$key"
+    private fun railDetailKey(key: String): String = "railenrich_v3:$key"
 
     /** Disk key for a bounded hero-projection row (never the full detail key). */
-    private fun heroProjectionDiskKey(key: String): String = "heroproj_v2:$key"
+    private fun heroProjectionDiskKey(key: String): String = "heroproj_v3:$key"
 
     /**
      * Drops one title's cached enriched detail - memory and disk, parked or not
@@ -2235,7 +2247,7 @@ class TmdbRepository private constructor(context: Context) :
         }
         if (diskCached != null && (parked || now - diskCached.updatedAt < detailCacheDiskTtlMs)) {
             val parsed = parseDetailJson(diskCached.json)
-            if (parsed != null) {
+            if (parsed != null && detailDiskRowFresh(parsed, now - diskCached.updatedAt, parked)) {
                 detailCache[key] = CachedDetail(now, parsed, DetailCompleteness.FULL)
                 // File only the projection in the rail map (Batch A5): the
                 // full object is not what a rail card reads.
@@ -2257,7 +2269,7 @@ class TmdbRepository private constructor(context: Context) :
             }.getOrNull()
             if (railDiskCached != null && (parked || now - railDiskCached.updatedAt < detailCacheDiskTtlMs)) {
                 val parsed = parseDetailJson(railDiskCached.json)
-                if (parsed != null) {
+                if (parsed != null && detailDiskRowFresh(parsed, now - railDiskCached.updatedAt, parked)) {
                     // Only the rail map: this object has no cast, trailer or
                     // recommendations, and must never answer a `full` caller.
                     railDetailCache[key] = CachedDetail(
@@ -2304,7 +2316,7 @@ class TmdbRepository private constructor(context: Context) :
             }.getOrNull()
             if (railRow != null && (parked || now - railRow.updatedAt < detailCacheDiskTtlMs)) {
                 val parsed = parseDetailJson(railRow.json)
-                if (parsed != null) {
+                if (parsed != null && detailDiskRowFresh(parsed, now - railRow.updatedAt, parked)) {
                     railDetailCache[key] = CachedDetail(
                         now,
                         parsed,
@@ -4869,7 +4881,9 @@ class TmdbRepository private constructor(context: Context) :
                     tmdbJsonCacheDao.getByKey(detailDiskKey(key))
                 }.getOrNull()
                 if (row != null && (parked || now - row.updatedAt < detailCacheDiskTtlMs)) {
-                    parseDetailJson(row.json)
+                    parseDetailJson(row.json)?.takeIf {
+                        detailDiskRowFresh(it, now - row.updatedAt, parked)
+                    }
                 } else {
                     null
                 }
@@ -4879,7 +4893,9 @@ class TmdbRepository private constructor(context: Context) :
                     tmdbJsonCacheDao.getByKey(heroProjectionDiskKey(key))
                 }.getOrNull()
                 if (row != null && (parked || now - row.updatedAt < detailCacheDiskTtlMs)) {
-                    parseDetailJson(row.json)
+                    parseDetailJson(row.json)?.takeIf {
+                        detailDiskRowFresh(it, now - row.updatedAt, parked)
+                    }
                 } else {
                     null
                 }
@@ -5060,7 +5076,7 @@ class TmdbRepository private constructor(context: Context) :
         }
         if (diskCached != null && (parked || now - diskCached.updatedAt < detailCacheDiskTtlMs)) {
             val parsed = parseDetailJson(diskCached.json)
-            if (parsed != null) {
+            if (parsed != null && detailDiskRowFresh(parsed, now - diskCached.updatedAt, parked)) {
                 detailCache[key] = CachedDetail(now, parsed, DetailCompleteness.FULL)
                 onSource?.invoke("disk")
                 return TmdbDetailLookup.Found(parsed, DetailCompleteness.FULL)
@@ -5092,7 +5108,7 @@ class TmdbRepository private constructor(context: Context) :
             }.getOrNull()
             if (railRow != null && (parked || now - railRow.updatedAt < detailCacheDiskTtlMs)) {
                 val parsed = parseDetailJson(railRow.json)
-                if (parsed != null) {
+                if (parsed != null && detailDiskRowFresh(parsed, now - railRow.updatedAt, parked)) {
                     railDetailCache[key] = CachedDetail(
                         now,
                         parsed,
@@ -5319,7 +5335,7 @@ class TmdbRepository private constructor(context: Context) :
         }
         if (diskCached != null && (parked || now - diskCached.updatedAt < detailCacheDiskTtlMs)) {
             val parsed = parseDetailJson(diskCached.json)
-            if (parsed != null) {
+            if (parsed != null && detailDiskRowFresh(parsed, now - diskCached.updatedAt, parked)) {
                 detailCache[key] = CachedDetail(now, parsed, DetailCompleteness.FULL)
                 onSource?.invoke("disk")
                 return TmdbDetailLookup.Found(parsed, DetailCompleteness.FULL)
@@ -5335,7 +5351,7 @@ class TmdbRepository private constructor(context: Context) :
         }
         if (railDiskCached != null && (parked || now - railDiskCached.updatedAt < detailCacheDiskTtlMs)) {
             val parsed = parseDetailJson(railDiskCached.json)
-            if (parsed != null) {
+            if (parsed != null && detailDiskRowFresh(parsed, now - railDiskCached.updatedAt, parked)) {
                 // Batch A3: a rail disk row files into the rail cache only.
                 // It must never enter detailCache, or a full caller would be
                 // answered by a projection without keywords/cast/videos.
@@ -5643,7 +5659,7 @@ class TmdbRepository private constructor(context: Context) :
         }.getOrNull()
         if (diskCached != null && now - diskCached.updatedAt < detailCacheDiskTtlMs) {
             val parsed = parseDetailJson(diskCached.json)
-            if (parsed != null) {
+            if (parsed != null && detailDiskRowFresh(parsed, now - diskCached.updatedAt, false)) {
                 detailCache[key] = CachedDetail(now, parsed, DetailCompleteness.FULL)
                 return parsed
             }

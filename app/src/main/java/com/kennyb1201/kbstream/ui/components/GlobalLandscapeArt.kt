@@ -79,6 +79,8 @@ internal object GlobalLandscapeArtCache {
         val language = TmdbLanguage.imageLanguage()
         requests.forEach { request ->
             if (memo.containsKey(landscapeArtMemoKey(request.key, language))) return@forEach
+            // B1: a prefetch is background work and stands aside for a walk.
+            walkQuiet.awaitQuiet()
             runCatchingCancellable { resolve(context, request) }
         }
     }
@@ -171,9 +173,14 @@ internal object GlobalLandscapeArtCache {
                             networkGate = { fetch -> gated(fetch) }
                         )
                     }
-                    answered = detail.isSuccess
-                    (detail.getOrNull() as? com.kennyb1201.kbstream.data.tmdb.TmdbDetailLookup.Found)
-                        ?.detail
+                    // A1: only a Found detail with a non-null body is an answer.
+                    // Transient, NotFound and a null success body all leave the
+                    // card unanswered so the next visit re-asks.
+                    val found = detail.getOrNull()
+                        as? com.kennyb1201.kbstream.data.tmdb.TmdbDetailLookup.Found
+                    val detailBody = found?.detail
+                    answered = detail.isSuccess && detailBody != null
+                    detailBody
                 } else {
                     val detail = runCatchingCancellable {
                         repository.fetchEnrichedMetaCached(
@@ -186,8 +193,9 @@ internal object GlobalLandscapeArtCache {
                             networkGate = { fetch -> gated(fetch) }
                         )
                     }
-                    answered = detail.isSuccess
-                    detail.getOrNull()
+                    val detailBody = detail.getOrNull()
+                    answered = detail.isSuccess && detailBody != null
+                    detailBody
                 }
 
             val tmdbSources = resolvedDetail.landscapeArtSources(
@@ -195,17 +203,39 @@ internal object GlobalLandscapeArtCache {
                 legacyRanking = request.tmdbOnly
             )
             val fanartAnswered: Boolean
-            if (request.tmdbOnly || resolvedDetail == null) {
+            if (request.tmdbOnly) {
+                // Top 10 asks TMDB only: no Fanart service is consulted.
                 fanartAnswered = true
+                sources = tmdbSources
+            } else if (resolvedDetail == null) {
+                // A1: no detail means we could not consult Fanart for a TV id
+                // either - that is not a proven "Fanart has nothing" answer.
+                fanartAnswered = false
                 sources = tmdbSources
             } else {
                 val movie = TmdbRepository.normalizeMediaType(request.type) == "movie"
-                val fanartId = when {
+                var fanartId = when {
                     movie -> tmdbId ?: resolvedDetail.id
                     else -> resolvedDetail.externalIds?.tvdbId?.takeIf { it > 0 }
                 }
+                var fanartProvenInapplicable = false
+                if ((fanartId == null || fanartId <= 0) && !movie) {
+                    // A3: a slim `tt` detail carries no external_ids. Consult
+                    // TMDB's external ids before treating Fanart as inapplicable;
+                    // only a proven no-mapping answer counts as answered.
+                    val resolvedTvdb = runCatchingCancellable {
+                        gated { repository.resolveTvdbId(resolvedDetail.id, request.type) }
+                    }.getOrNull()
+                    if (resolvedTvdb != null && resolvedTvdb > 0) {
+                        fanartId = resolvedTvdb
+                    } else if (
+                        repository.hasProvenNoTvdbMapping(resolvedDetail.id, request.type)
+                    ) {
+                        fanartProvenInapplicable = true
+                    }
+                }
                 if (fanartId == null || fanartId <= 0) {
-                    fanartAnswered = true
+                    fanartAnswered = fanartProvenInapplicable
                     sources = tmdbSources
                 } else {
                     val fanart = runCatchingCancellable {
@@ -242,11 +272,14 @@ internal object GlobalLandscapeArtCache {
         // Failure pairs are never cached: a failed TMDB or Fanart leg leaves
         // the next visit free to retry rather than parking a partial answer.
         if (answered) writeDiskArt(repository, request, sources, language)
+        // A1: the session memo is gated on the same answer as the disk row.
+        if (answered) {
+            synchronized(memo) {
+                putLandscapeArtMemo(memo, memoKey, sources, MAX_KEYS)
+            }
+        }
 
         val art = decideLandscapeArt(sources, request)
-        synchronized(memo) {
-            putLandscapeArtMemo(memo, memoKey, sources, MAX_KEYS)
-        }
         return LandscapeArtResolution(art, art.toPair(), answered, source, waitMs, sources)
     }
 

@@ -3111,6 +3111,16 @@ internal fun ProgramCell(
 ) {
     var focused by remember(cell.id) { mutableStateOf(false) }
     var longPressFired by remember(cell.id) { mutableStateOf(false) }
+    // B5: Guide item-level recomposition count, beside the root counter and
+    // Detail's per-item ticks.
+    val guideCellComposed = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    androidx.compose.runtime.SideEffect {
+        com.kennyb1201.kbstream.data.reporting.RecompositionTrace.noteItem(
+            com.kennyb1201.kbstream.data.reporting.RecompositionTrace.SURFACE_GUIDE,
+            android.os.SystemClock.elapsedRealtime(),
+            firstComposition = !guideCellComposed.getAndSet(true)
+        )
+    }
     val use24Hour = rememberUse24HourClock()
     val readableTitle = gridCellTitle(
         cell = cell,

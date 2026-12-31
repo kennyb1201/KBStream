@@ -72,7 +72,7 @@ class HeroInputFrameContractTest {
         assertTrue(
             "and peek reads it without a mutex, a DAO or a request",
             art.contains("fun peek(type: String, tmdbId: Int?): HeroArtwork?") &&
-                art.contains("return publishedArt[\"\${heroMediaType(type)}:\$id\"]")
+                art.contains("return publishedArt[\"\${TmdbLanguage.cacheTag()}:\${heroMediaType(type)}:\$id\"]")
         )
     }
 

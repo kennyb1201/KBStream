@@ -76,6 +76,20 @@ object HeroSwitchTrace {
     private var pendingKey: String? = null
     private var pendingNs = 0L
 
+    // B2: the viewer's focus arrival, before the host's 150 ms debounce. These
+    // let a paste separate debounce from work and measure the perceived switch
+    // (focus arrival -> draw), conditional so older hand-driven lines keep
+    // their shape.
+    private var focusKey: String? = null
+    private var focusNs = 0L
+    private var pendingFocusNs = 0L
+    private val debounceMs = IntArray(CAPACITY)
+    private var debounceCount = 0
+    private var debounceAt = 0
+    private val perceivedMs = IntArray(CAPACITY)
+    private var perceivedCount = 0
+    private var perceivedAt = 0
+
     /** When the pending switch's art URL was published, 0 before then. */
     private var resolvedNs = 0L
 
@@ -92,6 +106,14 @@ object HeroSwitchTrace {
     private var staleSuppressedCount = 0
     private var diagnosticsSeen = false
 
+    /** The viewer's focus arrived on [key], before the resolve debounce. */
+    @Synchronized
+    fun focusArrived(key: String?, nowNs: Long = System.nanoTime()) {
+        val trimmed = key?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        focusKey = trimmed
+        focusNs = nowNs
+    }
+
     /** Focus stopped on [key] and its resolve began. */
     @Synchronized
     fun settled(key: String?, nowNs: Long = System.nanoTime()) {
@@ -99,6 +121,19 @@ object HeroSwitchTrace {
         if (pendingKey != null) missed++
         pendingKey = trimmed
         pendingNs = nowNs
+        pendingFocusNs = if (focusKey == trimmed && focusNs != 0L) {
+            val debounce = spanOf(focusNs, nowNs)
+            if (debounce >= 0 && debounce <= (STALE_NS / 1_000_000L).toInt()) {
+                debounceMs[debounceAt] = debounce
+                debounceAt = (debounceAt + 1) % CAPACITY
+                if (debounceCount < CAPACITY) debounceCount++
+                focusNs
+            } else {
+                0L
+            }
+        } else {
+            0L
+        }
         resolvedNs = 0L
         readyNs = 0L
         pendingSource = null
@@ -175,6 +210,16 @@ object HeroSwitchTrace {
         // The draw span is measured from readiness when it was observed, so the
         // three stages add up to the switch the viewer waited for.
         if (readyAt != 0L) drawSpan(spanOf(readyAt, nowNs))
+        // B2: perceived switch = focus arrival -> drawn (debounce included).
+        if (pendingFocusNs != 0L) {
+            val perceived = spanOf(pendingFocusNs, nowNs)
+            if (perceived >= 0 && perceived <= (STALE_NS / 1_000_000L).toInt()) {
+                perceivedMs[perceivedAt] = perceived
+                perceivedAt = (perceivedAt + 1) % CAPACITY
+                if (perceivedCount < CAPACITY) perceivedCount++
+            }
+            pendingFocusNs = 0L
+        }
     }
 
     /**
@@ -249,6 +294,8 @@ object HeroSwitchTrace {
         if (resolveCount > 0) append(" resolveP50=${p50(resolveMs, resolveCount)}ms")
         if (readyCount > 0) append(" readyP50=${p50(readyMs, readyCount)}ms")
         if (drawCount > 0) append(" drawP50=${p50(drawMs, drawCount)}ms")
+        if (debounceCount > 0) append(" debounceP50=${p50(debounceMs, debounceCount)}ms")
+        if (perceivedCount > 0) append(" perceivedP50=${p50(perceivedMs, perceivedCount)}ms")
     }
 
     /**
@@ -279,6 +326,13 @@ object HeroSwitchTrace {
         pendingNs = 0L
         resolvedNs = 0L
         readyNs = 0L
+        focusKey = null
+        focusNs = 0L
+        pendingFocusNs = 0L
+        debounceCount = 0
+        debounceAt = 0
+        perceivedCount = 0
+        perceivedAt = 0
         missed = 0
         pendingSource = null
         lastSource = null

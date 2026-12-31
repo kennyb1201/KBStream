@@ -145,8 +145,8 @@ class LandscapeBannerChainTest {
 
     @Test
     fun `the disk prefix is v3 with a language segment`() {
-        assertEquals("landscape_art_v3:", LANDSCAPE_ART_DISK_PREFIX)
-        assertTrue(landscapeArtDiskKey("movie:tt1").startsWith("landscape_art_v3:"))
+        assertEquals("landscape_art_v4:", LANDSCAPE_ART_DISK_PREFIX)
+        assertTrue(landscapeArtDiskKey("movie:tt1").startsWith("landscape_art_v4:"))
         assertFalse(landscapeArtDiskKey("movie:tt1").startsWith("landscape_art_v2:"))
         assertTrue(landscapeArtDiskKey("movie:tt1", "de") != landscapeArtDiskKey("movie:tt1", "en,null"))
     }

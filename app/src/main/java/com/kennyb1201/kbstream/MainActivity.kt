@@ -1400,7 +1400,10 @@ class MainActivity : ComponentActivity() {
         // behind the press is posted now and read by the next Choreographer
         // callback, which is the first frame that press could have produced.
         if (event.action == android.view.KeyEvent.ACTION_DOWN) {
-            com.kennyb1201.kbstream.data.reporting.InputLatency.keyDown(System.nanoTime())
+            com.kennyb1201.kbstream.data.reporting.InputLatency.keyDown(
+                System.nanoTime(),
+                event.keyCode
+            )
             if (event.repeatCount == 0) {
                 com.kennyb1201.kbstream.data.reporting.InputLatency.press(System.nanoTime())
             } else {
@@ -1412,9 +1415,18 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
-        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
-            com.kennyb1201.kbstream.data.reporting.InputLatency.touch(System.nanoTime())
-            android.view.Choreographer.getInstance().postFrameCallback(inputLatencyFrame)
+        val nowNs = System.nanoTime()
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                com.kennyb1201.kbstream.data.reporting.InputLatency.touch(System.nanoTime())
+                com.kennyb1201.kbstream.data.reporting.InputLatency.touchMotion(nowNs)
+                android.view.Choreographer.getInstance().postFrameCallback(inputLatencyFrame)
+            }
+            android.view.MotionEvent.ACTION_MOVE ->
+                com.kennyb1201.kbstream.data.reporting.InputLatency.touchMotion(nowNs)
+            android.view.MotionEvent.ACTION_UP,
+            android.view.MotionEvent.ACTION_CANCEL ->
+                com.kennyb1201.kbstream.data.reporting.InputLatency.touchEnd(nowNs)
         }
         return super.dispatchTouchEvent(ev)
     }
@@ -1456,11 +1468,14 @@ class MainActivity : ComponentActivity() {
         // on TV this returns without touching the activity. See FormFactor.
         FormFactor.applyOrientation(this)
         super.onCreate(savedInstanceState)
-        // Keydown -> focus-gain sampling for the input-lag audit. One global
-        // listener covers every Compose/View focus move in the activity.
+        // Keydown -> focus-gain sampling for the input-lag audit. View focus
+        // changes are disregarded (B5): Compose focus nodes report their own
+        // steps through TrackFocusSteps, so a raw View focus is not a viewer
+        // focus move and must not close the sample.
+        com.kennyb1201.kbstream.data.reporting.InputLatency.requireTouchForScroll()
         runCatching {
             window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, newFocus ->
-                if (newFocus != null) {
+                if (newFocus != null && newFocus !is android.view.View) {
                     com.kennyb1201.kbstream.data.reporting.InputLatency.focusGain(System.nanoTime())
                 }
             }

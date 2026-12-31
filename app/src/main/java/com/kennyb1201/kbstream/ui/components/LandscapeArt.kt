@@ -377,23 +377,48 @@ internal suspend fun resolveFanartLandscapeSources(
     fanart: FanartArtRepository,
     detail: TmdbDetail?,
     request: LandscapeArtRequest,
-    tmdbSources: LandscapeArtSources
+    tmdbSources: LandscapeArtSources,
+    tmdbRepository: TmdbRepository? = null
 ): LandscapeSourcesAnswer {
     if (isCollectionArtType(request.type) || request.tmdbOnly) {
         return LandscapeSourcesAnswer(tmdbSources, answered = true)
     }
     val tmdbId = ImageOverrides.tmdbIdOf(request.id) ?: detail?.id
     if (detail == null) {
-        return LandscapeSourcesAnswer(tmdbSources, answered = true)
+        // A1: a missing detail is not a proven no-art answer.
+        return LandscapeSourcesAnswer(tmdbSources, answered = false)
     }
     val movie = TmdbRepository.normalizeMediaType(request.type) == "movie"
-    val fanartId = if (movie) {
+    var fanartId = if (movie) {
         tmdbId ?: detail.id
     } else {
         detail.externalIds?.tvdbId?.takeIf { it > 0 }
     }
+    var fanartProvenInapplicable = false
+    if ((fanartId == null || fanartId <= 0) && !movie) {
+        // A3: a slim `tt` detail has no external_ids; consult the repository's
+        // external-id resolver before deciding Fanart is inapplicable.
+        if (tmdbRepository != null) {
+            val resolvedTvdb = runCatchingCancellable {
+                tmdbRepository.resolveTvdbId(detail.id, request.type)
+            }.getOrNull()
+            if (resolvedTvdb != null && resolvedTvdb > 0) {
+                fanartId = resolvedTvdb
+            } else if (tmdbRepository.hasProvenNoTvdbMapping(detail.id, request.type)) {
+                fanartProvenInapplicable = true
+            } else {
+                return LandscapeSourcesAnswer(tmdbSources, answered = false)
+            }
+        } else if (detail.externalIds != null) {
+            // A full payload with externalIds and no tvdb id is TMDB's own
+            // no-mapping answer; a slim payload without externalIds is not.
+            fanartProvenInapplicable = true
+        } else {
+            return LandscapeSourcesAnswer(tmdbSources, answered = false)
+        }
+    }
     if (fanartId == null || fanartId <= 0) {
-        return LandscapeSourcesAnswer(tmdbSources, answered = true)
+        return LandscapeSourcesAnswer(tmdbSources, answered = fanartProvenInapplicable)
     }
 
     val answer = runCatchingCancellable {

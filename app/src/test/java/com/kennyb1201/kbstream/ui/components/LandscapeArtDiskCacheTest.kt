@@ -46,7 +46,7 @@ class LandscapeArtDiskCacheTest {
             LANDSCAPE_ART_DISK_PREFIX + "en_null:" + request.key,
             landscapeArtDiskKey(request.key)
         )
-        assertEquals("landscape_art_v3:", LANDSCAPE_ART_DISK_PREFIX)
+        assertEquals("landscape_art_v4:", LANDSCAPE_ART_DISK_PREFIX)
         assertTrue(
             "a language switch is a different row",
             landscapeArtDiskKey(request.key, "de") != landscapeArtDiskKey(request.key, "en,null")
@@ -90,16 +90,23 @@ class LandscapeArtDiskCacheTest {
     // ── TTLs ────────────────────────────────────────────────────────────────
 
     @Test
-    fun `an answer with artwork is trusted for a month`() {
-        val art = entry(backdrop = "https://image.tmdb.org/t/p/w780/b.jpg", logo = null)
-        assertEquals("artwork's TTL", 30 * day, landscapeArtDiskTtlMs(art))
+    fun `an answer with a logo is trusted for a month, a logo-absent backdrop for a day`() {
+        val noLogo = entry(backdrop = "https://image.tmdb.org/t/p/w780/b.jpg", logo = null)
+        assertEquals("logo-absent backdrop takes the hero-parity 24h TTL", day, landscapeArtDiskTtlMs(noLogo))
+        assertTrue("23 hours old is still served", landscapeArtDiskEntryIsFresh(23 * 60L * 60L * 1000L, noLogo))
+        assertFalse("25 hours old is re-asked", landscapeArtDiskEntryIsFresh(25 * 60L * 60L * 1000L, noLogo))
+        val withLogo = entry(
+            backdrop = "https://image.tmdb.org/t/p/w780/b.jpg",
+            logo = "https://image.tmdb.org/t/p/w500/l.png"
+        )
+        assertEquals("logo-present artwork's TTL", 30 * day, landscapeArtDiskTtlMs(withLogo))
         assertEquals(
             "a logo-only answer is still artwork",
             30 * day,
             landscapeArtDiskTtlMs(entry(logo = "https://image.tmdb.org/t/p/w500/l.png"))
         )
-        assertTrue("29 days old is still served", landscapeArtDiskEntryIsFresh(29 * day, art))
-        assertFalse("31 days old is re-asked", landscapeArtDiskEntryIsFresh(31 * day, art))
+        assertTrue("29 days old is still served", landscapeArtDiskEntryIsFresh(29 * day, withLogo))
+        assertFalse("31 days old is re-asked", landscapeArtDiskEntryIsFresh(31 * day, withLogo))
     }
 
     @Test

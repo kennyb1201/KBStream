@@ -2682,6 +2682,8 @@ class HomeViewModel @Inject constructor(
                     .data(logo)
                     .size(widthPx, heightPx)
                     .allowRgb565(false)
+                    // B2: the hero logo is the priority decoder lane.
+                    .priority(coil3.request.Priority.HIGH)
                     .build()
             )
             if (result is coil3.request.SuccessResult) {
@@ -2715,6 +2717,8 @@ class HomeViewModel @Inject constructor(
                     // The draw's own config: a software warm writes an entry the
                     // hardware draw never reads (see [warmHeroArtBitmap]).
                     .allowBackdropHardware(application)
+                    // B2: hero draw decode runs on the priority lane.
+                    .priority(coil3.request.Priority.HIGH)
                     .build()
             )
             result is coil3.request.SuccessResult
@@ -3189,7 +3193,13 @@ class HomeViewModel @Inject constructor(
 // title text. That commit removed the screen-side fallbacks and left these
 // two here, so the bug survived through _heroLogoUrl; a null simply draws
 // no brand mark, which is the intended state when TMDB has no logo.
-val resolvedLogo = heroArtwork?.logoUrl?.takeIf { it.isNotBlank() }
+// A4: the final artwork leg must never drop a logo the warm/cached
+// arrival already published for this same title. Fresh artwork wins,
+// then the arrival's known logo.
+val resolvedLogo = heroFirstLogo(
+                        heroArtwork?.logoUrl?.takeIf { it.isNotBlank() },
+                        knownLogo
+                    )
                     warmHeroLogo(resolvedLogo)
 
 Log.d(
@@ -4559,6 +4569,8 @@ Log.d(
                         // that draws as a solid block (see HeroPrewarm).
                         .allowRgb565(!target.logo)
                         .memoryCachePolicy(coil3.request.CachePolicy.DISABLED)
+                        // B3: background prefetch yields to the hero draw.
+                        .priority(coil3.request.Priority.LOW)
                         .build()
                 )
             }
@@ -4618,6 +4630,8 @@ Log.d(
                     // one field further along, and it would show up as `image:
                     // hero hits=0` with every backdrop decoding twice.
                     .allowBackdropHardware(application)
+                    // B2: hero-sized warm sits in the hero priority lane.
+                    .priority(coil3.request.Priority.HIGH)
                     .build()
             )
             // Dig four §1c: a warm is counted only when it actually decoded.
@@ -4679,6 +4693,8 @@ Log.d(
                                     BILLBOARD_LOOKAHEAD_BITMAP_WIDTH,
                                     BILLBOARD_LOOKAHEAD_BITMAP_HEIGHT
                                 )
+                                // B3: billboard lookahead is background warmth.
+                                .priority(coil3.request.Priority.LOW)
                                 .build()
                         )
                     }
@@ -4766,10 +4782,14 @@ Log.d(
         // index build and URL/bitmap work never run on the main focus frame.
         heroFocusSerial += 1
         val serial = heroFocusSerial
-        // A1: no cancel step and no 120 ms dwell. A newer arrival is guarded by
-        // the serial, so the previous arrival's in-flight shared decode is not
-        // killed on the focus frame.
-        viewModelScope.launch(Dispatchers.Default) {
+        // B2: a new focus arrival cancels the previous step's focus job and
+        // per-step speculation jobs/in-flight slot, so a fast walk cannot stack
+        // decodes for cards it already passed. The new arrival starts again.
+        heroFocusWarmJob?.cancel()
+        heroWalkAheadJob?.cancel()
+        heroLookaheadJob?.cancel()
+        heroSpeculationSlot.set(null)
+        heroFocusWarmJob = viewModelScope.launch(Dispatchers.Default) {
             if (serial != heroFocusSerial) return@launch
             val slot = warmSlotOf(_rails.value, item)
             val forward = slot != null && (
@@ -5006,6 +5026,7 @@ Log.d(
      * Cancelled, not joined: the walk's own cadence decides what is warmed, and
      * only the step it stops on survives ([warmHeroLookahead]).
      */
+    private var heroFocusWarmJob: kotlinx.coroutines.Job? = null
     private var heroLookaheadJob: kotlinx.coroutines.Job? = null
 
     /** Batch 4: focus arrival's dwell-gated warm job and walk direction. */
@@ -5134,6 +5155,10 @@ Log.d(
                     // speculation for the card the walk may stop on, so it
                     // stands aside for a hero that is already resolving (F2).
                     awaitHeroIdle("walk-ahead")
+                    // B2: warm-ahead cadence. One speculative decode per step,
+                    // paced after the hero lane gives it a clear window, instead
+                    // of firing a burst across the rail.
+                    delay(HERO_SPECULATION_CADENCE_MS)
                     // Resolve under the URL permits, decode under the bitmap
                     // permits: a slow lookup must not hold the memory ceiling.
                     val artwork = heroUrlWarmSemaphore.withPermit {
@@ -5459,6 +5484,8 @@ Log.d(
                 coil3.request.ImageRequest.Builder(application)
                     .data(url)
                     .size(widthPx, heightPx)
+                    // B3: rail-tile warm is LOW; hero draw is HIGH.
+                    .priority(coil3.request.Priority.LOW)
                     .build()
             )
             // Counted only when the warm really decoded (see noteRailTileWarm):
@@ -13414,6 +13441,9 @@ Log.d(
                             reasons = seedDropReasons
                         )
                     recordCwLegCounts(safeCards)
+                    // B1: a snapshot seed publish waits for the walk to settle,
+                    // then re-checks the profile before painting.
+                    yieldToWalk()
                     if (activeCwProfileId() != snapshotProfile) return
                     _upNext.value = safeCards
                     upNextTrackerProfileId = snapshotProfile
@@ -13546,6 +13576,8 @@ Log.d(
 
         // Only seed when nothing is showing yet (cold start / fresh entry);
         // never clobber a live enriched list with the raw snapshot.
+        // B1: the history seed publishes after the walk settles.
+        yieldToWalk()
         if (_upNext.value.isEmpty()) {
             val seeded = applyContinueWatchingDismissals(
                 dedupeAndSortUpNext(
@@ -13600,6 +13632,8 @@ Log.d(
                     ),
                     completedRowsSnapshot = completedRowsSnapshot
                 )
+                // B1: an exit-delta publish also waits for the walk to settle.
+                yieldToWalk()
                 _upNext.value = merged
                 upNextTrackerProfileId = activeCwProfileId()
                 noteCwPublished(merged, source = "exit-delta")
@@ -21545,7 +21579,9 @@ private suspend fun calculateEpisodesRemaining(
             if (resolution?.answered == true) rememberLandscapeEmptyAnswer(key)
         }
 
-        rememberLandscapeLookup(key, art)
+        // A1: only an answered lookup is remembered for this build. A failed or
+        // transient leg must leave the title free to re-ask.
+        if (resolution?.answered == true) rememberLandscapeLookup(key, art)
         return art
     }
 
@@ -21846,13 +21882,18 @@ private suspend fun calculateEpisodesRemaining(
         // (`Rail.landscapeArt`). Without the second, a rebuild re-resolved every
         // card the previous screen had already answered.
         val known =
-            _railArt.value[railKey].orEmpty() +
+            (_railArt.value[railKey].orEmpty() +
                 _rails.value
                     .firstOrNull { rail ->
                         railKeyOf(rail) == railKey
                     }
                     ?.landscapeArt
-                    .orEmpty()
+                    .orEmpty())
+                // A3: a key present with an empty verdict has not been answered;
+                // do not let it suppress the re-ask.
+                .filterValues { art ->
+                    !art.backdropUrl.isNullOrBlank() || !art.logoUrl.isNullOrBlank()
+                }
 
         // Only what is genuinely unknown. A rebuild inherits the art its
         // predecessor resolved (see previousLandscapeArt) and a page brings its
@@ -21870,6 +21911,7 @@ private suspend fun calculateEpisodesRemaining(
             val art = resolveLandscapeArt(metas = missing, tmdbOnly = tmdbOnly)
             if (art.isEmpty()) return
             if (buildEpoch != railBuildEpoch) return
+            walkQuiet.awaitQuiet()
             mergeRailArt(railKey, art)
             return
         }
@@ -21885,6 +21927,7 @@ private suspend fun calculateEpisodesRemaining(
             val art = resolveLandscapeArt(metas = chunk, tmdbOnly = tmdbOnly)
             if (art.isEmpty()) continue
             if (buildEpoch != railBuildEpoch) return
+            walkQuiet.awaitQuiet()
             mergeRailArt(railKey, art)
         }
     }
@@ -22063,7 +22106,13 @@ private suspend fun calculateEpisodesRemaining(
             previousLandscapeArt =
                 railsOnScreenAtStart.associate { rail ->
                     val key = railKeyOf(rail)
-                    key to (rail.landscapeArt + artOnScreen[key].orEmpty())
+                    // A3: an empty inherited verdict is not known art; leave it
+                    // out so the rebuilt rail re-asks for the title.
+                    val inherited = (rail.landscapeArt + artOnScreen[key].orEmpty())
+                        .filterValues { art ->
+                            !art.backdropUrl.isNullOrBlank() || !art.logoUrl.isNullOrBlank()
+                        }
+                    key to inherited
                 }
 
             // Keep the HITS, drop the MISSES (spec 2026-11-24, F4a).
@@ -25710,6 +25759,8 @@ private suspend fun calculateEpisodesRemaining(
                 // this fires, so the card for what was just finished comes off
                 // the rail HERE - before the re-merge below, and whatever the
                 // tracker feeds (or a failed fetch) still say about it.
+                // B1: completion refresh publishes after the walk settles.
+                yieldToWalk()
                 _upNext.value =
                     dropJustCompletedTrackerCards(
                         _upNext.value
@@ -25973,6 +26024,7 @@ private suspend fun calculateEpisodesRemaining(
          * that is still moving cancels the timer before it ever decodes.
          */
         private const val HERO_WARM_AFTER_ART_MS = 80L
+        private const val HERO_SPECULATION_CADENCE_MS = 32L
 
         /**
          * The head card of the row above and of the row below: the card a
