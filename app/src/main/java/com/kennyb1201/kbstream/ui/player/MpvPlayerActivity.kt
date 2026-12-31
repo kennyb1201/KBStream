@@ -9264,7 +9264,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                     episode?.let { coveredTmdbEpisodes(it) }.orEmpty()
                 } else {
                     emptyList()
-                }
+                },
+                // Mid-playback progress is local-only; exit/completion writes
+                // coalesce the cloud outbox and launcher republish.
+                localOnly = !completed && !isAnnouncedSave(reason)
             )
             if (completed) pushCompletion()
             // Announce the write AFTER it lands: actor and ordinary exit saves

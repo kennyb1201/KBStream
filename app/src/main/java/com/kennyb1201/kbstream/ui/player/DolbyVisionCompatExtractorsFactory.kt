@@ -1845,6 +1845,10 @@ private class VideoCompatTrackOutput(
         if (pendingBuf.size >= need) return
         var newSize = if (pendingBuf.isEmpty()) 16 * 1024 else pendingBuf.size
         while (newSize < need) newSize = newSize shl 1
+        val copied = pendingBuf.size
+        // Profiling hook only: the grow-only copy is counted so the field
+        // paste can convict or acquit it before any copy removal is attempted.
+        com.kennyb1201.kbstream.data.reporting.PlaybackHeapTrace.noteDvPendingCopy(newSize, copied)
         pendingBuf = pendingBuf.copyOf(newSize)
     }
 

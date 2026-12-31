@@ -141,7 +141,14 @@ internal object PlaybackHistoryWriter {
          * get a local watched marker so both segments tick everywhere without
          * a second tracker push; empty on pause/resume saves.
          */
-        coveredEpisodes: List<Int> = emptyList()
+        coveredEpisodes: List<Int> = emptyList(),
+        /**
+         * Mid-playback progress saves are local-only: the exit save coalesces
+         * the final row and pays for one Supabase outbox write and one launcher
+         * republish. Running both on every 5 s tick was heap churn and binder
+         * IPC while the player needed the CPU and heap for decoding.
+         */
+        localOnly: Boolean = false
     ): WriteResult {
         val active = ProfileStorage.activeProfileId(context)
         if (mayWrite(active, sessionProfileId)) {
@@ -153,7 +160,7 @@ internal object PlaybackHistoryWriter {
                     // goes with it - the rows the upsert above does not reach
                     // (see [supersededResumeIds]).
                     val cleared = supersededResumeIds(row, dao, context)
-                    SupabaseSync.enqueueHistory(row, sessionProfileId)
+                    if (!localOnly) SupabaseSync.enqueueHistory(row, sessionProfileId)
                     // ...and the cloud copies of those rows are TOMBSTONED, not
                     // simply deleted: a row deleted only locally is re-inserted
                     // by the next pull, which is how a finished episode's
@@ -167,12 +174,12 @@ internal object PlaybackHistoryWriter {
                     // rows went, nothing was queued, and the next pull restored
                     // the finished episode's resume card.
                     if (cleared.isNotEmpty()) {
-                        SupabaseSync.deleteHistoryRows(cleared, sessionProfileId)
+                        if (!localOnly) SupabaseSync.deleteHistoryRows(cleared, sessionProfileId)
                         runCatchingCancellable { dao.deleteByIds(cleared) }.onFailure { e ->
                             Log.w(TAG, "could not delete the superseded resume rows for ${row.id}", e)
                         }
                     }
-                    writeCoveredMarkers(dao, row, coveredEpisodes, sessionProfileId)
+                    writeCoveredMarkers(dao, row, coveredEpisodes, sessionProfileId, localOnly)
                 }
             }.onFailure { e ->
                 Log.w(TAG, "could not write watch history for ${entry.id}", e)
@@ -202,9 +209,11 @@ internal object PlaybackHistoryWriter {
             // below. Only the rows the launcher can actually publish, not the
             // whole table: a save happens on every position tick, and getAll()
             // dragged every completed row back with it.
-            runCatchingCancellable {
-                WatchHistoryDatabase.withScopedDao(context) { dao ->
-                    TvLauncherPublisher.sync(context, dao.getResumeRowsForLauncher())
+            if (!localOnly) {
+                runCatchingCancellable {
+                    WatchHistoryDatabase.withScopedDao(context) { dao ->
+                        TvLauncherPublisher.sync(context, dao.getResumeRowsForLauncher())
+                    }
                 }
             }
 
@@ -257,16 +266,16 @@ internal object PlaybackHistoryWriter {
                 val cleared = supersededResumeIds(row, dao, context)
                 // Already session-scoped: the cloud row carries the same
                 // profile the local row landed under.
-                SupabaseSync.enqueueHistory(row, target)
+                if (!localOnly) SupabaseSync.enqueueHistory(row, target)
                 if (cleared.isNotEmpty()) {
                     // Tombstone first, then delete locally - see the note on the
                     // active-profile path above.
-                    SupabaseSync.deleteHistoryRows(cleared, target)
+                    if (!localOnly) SupabaseSync.deleteHistoryRows(cleared, target)
                     runCatchingCancellable { dao.deleteByIds(cleared) }.onFailure { e ->
                         Log.w(TAG, "could not delete the superseded resume rows for ${row.id}", e)
                     }
                 }
-                writeCoveredMarkers(dao, row, coveredEpisodes, target)
+                writeCoveredMarkers(dao, row, coveredEpisodes, target, localOnly)
             } finally {
                 runCatching { db.close() }
             }
@@ -287,9 +296,11 @@ internal object PlaybackHistoryWriter {
         // failed publish does not fail the save (see the sibling
         // WatchedStatusRepository.publishLauncherWatchNext, which is this same
         // block); it does not mean a cancellation is a fault.
-        runCatchingCancellable {
-            WatchHistoryDatabase.withScopedDao(context) { dao ->
-                TvLauncherPublisher.sync(context, dao.getResumeRowsForLauncher())
+        if (!localOnly) {
+            runCatchingCancellable {
+                WatchHistoryDatabase.withScopedDao(context) { dao ->
+                    TvLauncherPublisher.sync(context, dao.getResumeRowsForLauncher())
+                }
             }
         }
 
@@ -378,7 +389,8 @@ internal object PlaybackHistoryWriter {
         dao: WatchHistoryDao,
         row: WatchHistoryEntity,
         coveredEpisodes: List<Int>,
-        sessionProfileId: String?
+        sessionProfileId: String?,
+        localOnly: Boolean = false
     ) {
         if (!row.isCompleted) return
         val season = row.season ?: return
@@ -413,7 +425,9 @@ internal object PlaybackHistoryWriter {
         }
         if (markers.isEmpty()) return
         runCatchingCancellable { dao.upsertAll(markers) }.onSuccess {
-            markers.forEach { marker -> SupabaseSync.enqueueHistory(marker, sessionProfileId) }
+            if (!localOnly) {
+                markers.forEach { marker -> SupabaseSync.enqueueHistory(marker, sessionProfileId) }
+            }
             TrackerHealth.note(kind = "history", tracker = "local", ok = true)
         }.onFailure { e ->
             Log.w(TAG, "could not write covered watched markers for ${row.id}", e)

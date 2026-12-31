@@ -4087,6 +4087,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private var lastPeriodicSaveElapsedMs = 0L
     private var lastPeriodicSavePositionMs = 0L
 
+    /** Last glyph state painted while the controls are visible (overlay gate). */
+    private var lastPlayPauseShownPause = false
+
     private var lastPolledPos = -1L
     private var posStallTicks = 0
 
@@ -8407,6 +8410,14 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         val memoryBudget = PlayerMemoryBudget.of(this)
         val maxBufferBudgetBytes = PlayerMemoryBudget.sampleBufferBytes(memoryBudget)
         bufferBudgetBytes = maxBufferBudgetBytes
+        // Allocation profile + diagnostics: start the playback heap breakdown here
+        // with the buffer budget and the fetch-lane/OkHttp stacks this session built.
+        com.kennyb1201.kbstream.data.reporting.PlaybackHeapTrace.begin(
+            this,
+            bufferBudgetBytes = maxBufferBudgetBytes.toLong(),
+            laneCount = laneCount,
+            okHttpClients = if (laneFactory != null) laneCount else 0
+        )
         Log.i(
             "PLAYER_PERF",
             "Buffer budget: ${maxBufferBudgetBytes / (1024 * 1024)}MB of " +
@@ -13534,8 +13545,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     private fun updateControlsInfo() {
         renderSourceBadges()
+        val playing = exoPlayer?.isPlaying == true
+        lastPlayPauseShownPause = playing
         btnPlayPause.setImageResource(
-            if (exoPlayer?.isPlaying == true) R.drawable.ic_player_pause else R.drawable.ic_player_play
+            if (playing) R.drawable.ic_player_pause else R.drawable.ic_player_play
         )
         tintPlayPauseIcon(btnPlayPause, this)
         btnSpeed.text = getString(R.string.player_1_value, playbackSpeed.toString())
@@ -19357,19 +19370,20 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 // non-blocking - it does nothing until both numbers exist.
                 maybeDetectScheme()
 
-                // Update play/pause button. Nothing is looking at it while the
-                // chrome is down and playback is paused, so skip the resource
-                // decode/tint on those ticks; showing the chrome refreshes it
-                // through updateControlsInfo().
-                if (player.isPlaying || controlsVisible) {
-                    btnPlayPause.setImageResource(
-                        if (player.isPlaying) {
-                            R.drawable.ic_player_pause
-                        } else {
-                            R.drawable.ic_player_play
-                        }
-                    )
-                    tintPlayPauseIcon(btnPlayPause, this@NativePlayerActivity)
+                // Hidden-overlay gate: nothing is looking at the play/pause
+                // glyph while the chrome is down. Updating it every second
+                // allocated a drawable/ColorStateList for an invisible view;
+                // showing the chrome refreshes it through updateControlsInfo().
+                if (controlsVisible) {
+                    val showPause = player.isPlaying
+                    if (showPause != lastPlayPauseShownPause) {
+                        lastPlayPauseShownPause = showPause
+                        btnPlayPause.setImageResource(
+                            if (showPause) R.drawable.ic_player_pause
+                            else R.drawable.ic_player_play
+                        )
+                        tintPlayPauseIcon(btnPlayPause, this@NativePlayerActivity)
+                    }
                 }
 
                 // Some sources (broken HLS tails, streams with wrong or unset
@@ -19666,7 +19680,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     episode?.let { coveredTmdbEpisodes(it) }.orEmpty()
                 } else {
                     emptyList()
-                }
+                },
+                // Periodic/pause progress is local-only; the exit/completion
+                // save coalesces the final row into Supabase and the launcher.
+                localOnly = !isCompleted && !isAnnouncedSave(reason)
             )
             if (isCompleted) syncCompletedToSimkl()
             // "Delete after finishing" (spec §4.5): the completion has been
@@ -21092,6 +21109,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         releaseAssRenderer()
         exoPlayer?.release()
         exoPlayer = null
+        com.kennyb1201.kbstream.data.reporting.PlaybackHeapTrace.end(this)
         // Marked with the release, not before it: this is the stop that took
         // the screen's player with it, and [resumeAfterBackgroundReturn] is
         // what answers it when the viewer comes back to a screen that is still

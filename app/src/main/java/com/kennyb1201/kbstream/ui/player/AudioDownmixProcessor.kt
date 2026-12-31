@@ -99,6 +99,9 @@ internal class AudioDownmixProcessor : BaseAudioProcessor() {
     private var channelScratch = FloatArray(0)
     private var mixScratch = FloatArray(0)
 
+    /** Night Mode's folded block, reused across buffers; grown only if needed. */
+    private var blockScratch = FloatArray(0)
+
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         inputChannels = inputAudioFormat.channelCount
         sampleRate = inputAudioFormat.sampleRate
@@ -136,6 +139,7 @@ internal class AudioDownmixProcessor : BaseAudioProcessor() {
 
         channelScratch = FloatArray(inputChannels)
         mixScratch = FloatArray(outputChannels)
+        blockScratch = FloatArray(0)
         rebuildCoefficients()
 
         return if (outputChannels == inputChannels) {
@@ -204,72 +208,96 @@ internal class AudioDownmixProcessor : BaseAudioProcessor() {
         val channels = channelScratch
         val mixed = mixScratch
 
-        for (frame in 0 until frames) {
-            for (channel in 0 until inputChannels) {
-                channels[channel] = readSample(inputBuffer)
-            }
-
-            if (mixing != null) {
-                java.util.Arrays.fill(mixed, 0f)
-                for (channel in 0 until inputChannels) {
-                    val sample = channels[channel]
-                    if (sample == 0f) continue
-                    val base = channel * outputChannels
-                    for (out in 0 until outputChannels) {
-                        val coefficient = mixing[base + out]
-                        if (coefficient != 0f) mixed[out] += sample * coefficient
-                    }
-                }
-            } else {
-                for (out in 0 until outputChannels) mixed[out] = channels[out]
-
-                if (liftPhantomCenter) {
-                    // Voices live in the phantom center of a 2.0 mix — the
-                    // "mid" component. Raising it (and its twin below, so the
-                    // side content is untouched) lifts dialogue over a wide
-                    // music bed without touching bass or hard-panned effects.
-                    val mid = (mixed[0] + mixed[1]) * 0.5f
-                    val extra = mid * (midLift - 1f)
-                    mixed[0] += extra
-                    mixed[1] += extra
-                }
-            }
-
-            // Night Mode: one gain for the whole frame, computed from its own
-            // level - after the fold/balance (so the lift is part of what is
-            // measured) and before the volume gain and the limiter (so the
-            // limiter sees the compressed, then boosted, samples).
-            if (nightMode) {
-                var sumSquares = 0f
-                var framePeak = 0f
+        if (nightMode) {
+            // Night Mode is measured once per buffer: the heavy sqrt/log/pow
+            // gain arithmetic runs per block, not per frame, and the folded
+            // samples live in a reused scratch array (zero allocation on the
+            // steady-state hot path). Compression still sits after fold/balance
+            // and before the volume gain and limiter.
+            val sampleCount = frames * outputChannels
+            if (blockScratch.size < sampleCount) blockScratch = FloatArray(sampleCount)
+            var index = 0
+            var sumSquares = 0f
+            var blockPeak = 0f
+            for (frame in 0 until frames) {
+                mixFrame(inputBuffer, mixing, liftPhantomCenter, midLift, channels, mixed)
                 for (out in 0 until outputChannels) {
                     val value = mixed[out]
+                    blockScratch[index++] = value
                     sumSquares += value * value
                     val magnitude = abs(value)
-                    if (magnitude > framePeak) framePeak = magnitude
+                    if (magnitude > blockPeak) blockPeak = magnitude
                 }
-                val compression =
-                    nightCompressor.nextGain(sumSquares / outputChannels, framePeak)
+            }
+            val compression =
+                nightCompressor.nextBlockGain(sumSquares / sampleCount, blockPeak, frames)
+            index = 0
+            for (frame in 0 until frames) {
                 for (out in 0 until outputChannels) {
-                    mixed[out] *= compression
+                    mixed[out] = blockScratch[index++] * compression
                 }
+                writeGainedFrame(output, mixed, gain)
             }
-
-            var peak = 0f
-            for (out in 0 until outputChannels) {
-                val scaled = mixed[out] * gain
-                mixed[out] = scaled
-                val magnitude = abs(scaled)
-                if (magnitude > peak) peak = magnitude
-            }
-
-            val limited = limiter.nextGain(peak)
-            for (out in 0 until outputChannels) {
-                writeSample(output, mixed[out] * limited)
+        } else {
+            for (frame in 0 until frames) {
+                mixFrame(inputBuffer, mixing, liftPhantomCenter, midLift, channels, mixed)
+                writeGainedFrame(output, mixed, gain)
             }
         }
 
         output.flip()
+    }
+
+    /** Folds/balances one input frame into [mixed]; no allocation. */
+    private fun mixFrame(
+        inputBuffer: ByteBuffer,
+        mixing: FloatArray?,
+        liftPhantomCenter: Boolean,
+        midLift: Float,
+        channels: FloatArray,
+        mixed: FloatArray
+    ) {
+        for (channel in 0 until inputChannels) {
+            channels[channel] = readSample(inputBuffer)
+        }
+        if (mixing != null) {
+            java.util.Arrays.fill(mixed, 0f)
+            for (channel in 0 until inputChannels) {
+                val sample = channels[channel]
+                if (sample == 0f) continue
+                val base = channel * outputChannels
+                for (out in 0 until outputChannels) {
+                    val coefficient = mixing[base + out]
+                    if (coefficient != 0f) mixed[out] += sample * coefficient
+                }
+            }
+        } else {
+            for (out in 0 until outputChannels) mixed[out] = channels[out]
+            if (liftPhantomCenter) {
+                // Voices live in the phantom center of a 2.0 mix — the "mid"
+                // component. Raising it lifts dialogue over a wide music bed
+                // without touching bass or hard-panned effects.
+                val mid = (mixed[0] + mixed[1]) * 0.5f
+                val extra = mid * (midLift - 1f)
+                mixed[0] += extra
+                mixed[1] += extra
+            }
+        }
+    }
+
+    /** Applies the volume gain and linked limiter to one folded frame. */
+    private fun writeGainedFrame(output: ByteBuffer, mixed: FloatArray, gain: Float) {
+        var peak = 0f
+        for (out in 0 until outputChannels) {
+            val scaled = mixed[out] * gain
+            mixed[out] = scaled
+            val magnitude = abs(scaled)
+            if (magnitude > peak) peak = magnitude
+        }
+        val limited = limiter.nextGain(peak)
+        for (out in 0 until outputChannels) {
+            writeSample(output, mixed[out] * limited)
+        }
     }
 
     /**

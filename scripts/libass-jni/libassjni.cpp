@@ -73,6 +73,11 @@ struct AssHandle {
     ASS_Track* track = nullptr;
     int width = 0;
     int height = 0;
+    /**
+     * Whether the previous rendered frame had any subtitle pixels. A blank
+     * frame is only a visible change when the one before it was not blank.
+     */
+    bool lastHadPixels = false;
     /** Serialises release() against a render in flight. */
     std::mutex lock;
 };
@@ -366,9 +371,12 @@ Java_com_kennyb1201_kbstream_ui_player_AssNative_nativeRenderFrame(
     }
 
     AndroidBitmap_unlockPixels(env, bitmap);
-    // A blank frame is a visible change whenever the previous one had pixels,
-    // and the caller cannot know which it was - so it always says changed.
-    if (drawn == 0) return JNI_TRUE;
+    // A blank frame is only a visible change when the previous frame had
+    // pixels; a static blank interval can be held until the next event
+    // boundary instead of being reported as changed 30 times a second.
+    const bool hadPixels = h->lastHadPixels;
+    h->lastHadPixels = drawn > 0;
+    if (drawn == 0) return hadPixels ? JNI_TRUE : JNI_FALSE;
     return detectChange != 0 ? JNI_TRUE : JNI_FALSE;
 }
 

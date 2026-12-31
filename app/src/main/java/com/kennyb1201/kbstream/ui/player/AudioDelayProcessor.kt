@@ -162,19 +162,30 @@ internal class AudioDelayProcessor : BaseAudioProcessor() {
         // flush/configure. Only the buffer write stays outside the lock, since
         // it cannot touch the shared counters.
         var silenceBytes = 0
+        var zeroDelayPassThrough = false
         synchronized(this) {
-            var pending = pendingBytes
-            // Negative offset: swallow the start of the audio.
-            if (pending < 0) {
-                val drop = minOf(-pending, inputBuffer.remaining())
-                if (drop > 0) {
-                    inputBuffer.position(inputBuffer.position() + drop)
-                    pending += drop
+            if (pendingBytes == 0 && appliedMs == 0 && targetMs == 0) {
+                // 0 ms is the default state for almost every session. Skip the
+                // delay accounting and silence copy entirely.
+                zeroDelayPassThrough = true
+            } else {
+                var pending = pendingBytes
+                // Negative offset: swallow the start of the audio.
+                if (pending < 0) {
+                    val drop = minOf(-pending, inputBuffer.remaining())
+                    if (drop > 0) {
+                        inputBuffer.position(inputBuffer.position() + drop)
+                        pending += drop
+                    }
                 }
+                silenceBytes = if (pending > 0) pending else 0
+                // The silence written below consumes exactly this many bytes of it.
+                pendingBytes = (pending - silenceBytes).coerceAtLeast(0)
             }
-            silenceBytes = if (pending > 0) pending else 0
-            // The silence written below consumes exactly this many bytes of it.
-            pendingBytes = (pending - silenceBytes).coerceAtLeast(0)
+        }
+        if (zeroDelayPassThrough) {
+            passThrough(inputBuffer)
+            return
         }
 
         val inputBytes = inputBuffer.remaining()

@@ -356,13 +356,27 @@ internal object AudioDownmix {
          * is applied OUTSIDE that smoothing (it is the frame's own fact) so it
          * can never be outrun by the envelope.
          */
-        fun nextGain(meanSquare: Float, peak: Float): Float {
+        fun nextGain(meanSquare: Float, peak: Float): Float =
+            nextBlockGain(meanSquare, peak, blockFrames = 1)
+
+        /**
+         * Per-block gain: the processor measures a whole buffer once and calls
+         * this instead of running sqrt/log10/pow on every audio frame. The
+         * time constants are advanced by [blockFrames] so the attack/release
+         * curve still matches the per-frame compressor, and no allocation is
+         * made here.
+         */
+        fun nextBlockGain(meanSquare: Float, peak: Float, blockFrames: Int): Float {
+            val frames = blockFrames.coerceAtLeast(1)
+            val attackStep = if (frames == 1) attackCoef else attackCoef.pow(frames)
+            val releaseStep = if (frames == 1) releaseCoef else releaseCoef.pow(frames)
+
             val level = sqrt(meanSquare.coerceAtLeast(0f))
             envelope =
                 if (level > envelope) {
-                    attackCoef * envelope + (1f - attackCoef) * level
+                    attackStep * envelope + (1f - attackStep) * level
                 } else {
-                    releaseCoef * envelope + (1f - releaseCoef) * level
+                    releaseStep * envelope + (1f - releaseStep) * level
                 }
 
             val levelDb = 20f * log10(envelope.coerceAtLeast(1e-6f))
@@ -380,9 +394,9 @@ internal object AudioDownmix {
             val target = 10f.pow((reductionDb + makeupDb) / 20f)
             gain =
                 if (target < gain) {
-                    attackCoef * gain + (1f - attackCoef) * target
+                    attackStep * gain + (1f - attackStep) * target
                 } else {
-                    releaseCoef * gain + (1f - releaseCoef) * target
+                    releaseStep * gain + (1f - releaseStep) * target
                 }
 
             val magnitude = abs(peak)

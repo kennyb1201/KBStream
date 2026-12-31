@@ -189,7 +189,13 @@ internal object DoviBridge {
         // NAL with a header and payload either.
         if (written < 3) return null
         // Drop the NAL header libdovi wrote back: the caller writes its own.
-        return out.copyOfRange(2, written)
+        val result = out.copyOfRange(2, written)
+        // Profiling hook: the three per-RPU arrays this path allocates. Counted
+        // so the allocator can be convicted before changing the copy path.
+        com.kennyb1201.kbstream.data.reporting.PlaybackHeapTrace.noteDvRpuAllocation(
+            input.size + out.size + result.size
+        )
+        return result
     }
 
     /**

@@ -145,13 +145,17 @@ class NightModeContractTest {
     @Test
     fun `the Exo compressor sits after fold-balance and before the gain and the limiter`() {
         val processor = source(PROCESSOR)
-        val compress = processor.indexOf("nightCompressor.nextGain(")
+        val compress = processor.indexOf("nightCompressor.nextBlockGain(")
         val gain = processor.indexOf("val scaled = mixed[out] * gain")
         val limit = processor.indexOf("limiter.nextGain(peak)")
 
-        assertTrue("the compressor is in the per-frame loop", compress > 0)
+        assertTrue("the compressor is measured once per block", compress > 0)
         assertTrue("compress before the volume gain", compress < gain)
         assertTrue("and the limiter last", gain < limit)
+        assertTrue(
+            "the per-frame loop must not call the compressor",
+            !processor.contains("nightCompressor.nextGain(")
+        )
 
         assertTrue(
             "off is a SKIP, not a multiply by one: the stage is guarded by the " +
