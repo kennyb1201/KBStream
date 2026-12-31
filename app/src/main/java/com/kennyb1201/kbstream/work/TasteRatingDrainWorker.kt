@@ -9,7 +9,9 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.kennyb1201.kbstream.data.library.TasteRatingSubmission
+import com.kennyb1201.kbstream.data.sync.ProfileManager
 import java.util.concurrent.TimeUnit
 
 /**
@@ -46,6 +48,22 @@ class TasteRatingDrainWorker(
 
     override suspend fun doWork(): Result {
         return try {
+            // F3: the wake carries the profile it was scheduled for. If another
+            // profile is active now, defer under the new profile's own work name
+            // - never drain A's queue under B's identity and never lose the wake.
+            val targetProfile = inputData.getString(KEY_PROFILE_ID).orEmpty()
+            val activeProfile = runCatching {
+                ProfileManager.activeProfile.value?.id
+            }.getOrNull().orEmpty()
+            if (targetProfile.isNotBlank() && activeProfile != targetProfile) {
+                Log.i(
+                    TAG,
+                    "deferred ratings drain for profile $targetProfile while " +
+                        "profile ${activeProfile.ifBlank { "none" }} is active"
+                )
+                enqueue(applicationContext, PROFILE_DEFER_MS, targetProfile)
+                return Result.success()
+            }
             TasteRatingSubmission.drain(applicationContext)
             Result.success()
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -61,27 +79,43 @@ class TasteRatingDrainWorker(
     companion object {
         private const val TAG = "TASTE_RATING_DRAIN_WORKER"
 
-        /** Unique name, so the soonest pending wake is the only one. */
+        /** Unique base name; per-profile wakes append the profile id (F3). */
         const val WORK_NAME = "taste_rating_drain"
 
+        /** F3: work input carrying the profile this wake belongs to. */
+        const val KEY_PROFILE_ID = "taste_rating_profile_id"
+
+        /** How long a wake for an inactive profile waits before checking again. */
+        const val PROFILE_DEFER_MS = 15 * 60_000L
+
         /**
-         * Schedules one wake [delayMs] from now, replacing any pending wake.
+         * Schedules one wake [delayMs] from now, replacing any pending wake for
+         * the same profile.
          *
          * Network-gated: a drain with no network can only record failures, and
          * this queue's whole problem is waiting for a moment when the tracker is
          * reachable. Safe from any thread.
          */
-        fun enqueue(context: Context, delayMs: Long) {
+        fun enqueue(context: Context, delayMs: Long, profileId: String? = null) {
+            val targetProfile = profileId ?: runCatching {
+                ProfileManager.activeProfile.value?.id
+            }.getOrNull().orEmpty()
             val request = OneTimeWorkRequestBuilder<TasteRatingDrainWorker>()
                 .setConstraints(
                     Constraints.Builder()
                         .setRequiredNetworkType(NetworkType.CONNECTED)
                         .build()
                 )
+                .setInputData(workDataOf(KEY_PROFILE_ID to targetProfile))
                 .setInitialDelay(delayMs.coerceAtLeast(0L), TimeUnit.MILLISECONDS)
                 .build()
+            val workName = if (targetProfile.isBlank()) {
+                WORK_NAME
+            } else {
+                "${WORK_NAME}_$targetProfile"
+            }
             WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
-                WORK_NAME,
+                workName,
                 ExistingWorkPolicy.REPLACE,
                 request
             )

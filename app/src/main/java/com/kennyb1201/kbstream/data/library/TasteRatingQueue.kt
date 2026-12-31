@@ -57,6 +57,22 @@ enum class TasteRatingTracker(val label: String) {
 }
 
 /**
+ * F1: every leg result is typed, on the UnmarkSticks outcome model.
+ *
+ * LANDED closes the exact version silently; PARKED_RETRY keeps the entry with
+ * backoff (or a server park); AUTH_DEAD closes the leg until reconnect;
+ * NOT_TRACKED closes the exact entry with a counted reason; REFUSED closes the
+ * exact entry without ever touching a newer version.
+ */
+enum class TasteRatingDrainOutcome {
+    LANDED,
+    PARKED_RETRY,
+    AUTH_DEAD,
+    NOT_TRACKED,
+    REFUSED
+}
+
+/**
  * One pending submission: the title, the tracker, and what to write there.
  *
  * [rating] is always a concrete 1-10 value - on a [removal] it is the value the
@@ -357,7 +373,13 @@ object TasteRatingQueue {
         /** B3: kids-profile writes dropped locally instead of sent. */
         val kidsDropped: Int = 0,
         /** C6: counted closures per tracker and reason ("TRACKER:reason"). */
-        val closures: Map<String, Int> = emptyMap()
+        val closures: Map<String, Int> = emptyMap(),
+        /**
+         * F2: auth-dead legs persisted across process death, keyed by tracker
+         * name and holding the fingerprint of the grant that was refused. The
+         * leg stays closed until that grant changes (reconnect/refresh).
+         */
+        val authClosed: Map<String, String> = emptyMap()
     )
 
     /** Every pending entry, oldest first (the blob's own order). */
@@ -376,6 +398,39 @@ object TasteRatingQueue {
     fun closures(context: Context): Map<String, Int> {
         val app = context.applicationContext
         return read(app).closures
+    }
+
+    /** F2: persisted auth-dead legs (tracker name -> refused grant fingerprint). */
+    fun authClosed(context: Context): Map<String, String> =
+        read(context.applicationContext).authClosed
+
+    /** F2: persists an auth-dead closure for [tracker]'s current grant. */
+    @Synchronized
+    fun markAuthClosed(
+        context: Context,
+        tracker: TasteRatingTracker,
+        grantFingerprint: String
+    ) {
+        if (grantFingerprint.isBlank()) return
+        val app = context.applicationContext
+        val current = readOrNull(app) ?: return
+        if (current.authClosed[tracker.name] == grantFingerprint) return
+        write(
+            app,
+            current.copy(authClosed = current.authClosed + (tracker.name to grantFingerprint))
+        )
+    }
+
+    /** F2: re-opens [tracker] after reconnect, disconnect or a changed grant. */
+    @Synchronized
+    fun clearAuthClosed(context: Context, tracker: TasteRatingTracker) {
+        val app = context.applicationContext
+        val current = readOrNull(app) ?: return
+        if (tracker.name !in current.authClosed) return
+        write(
+            app,
+            current.copy(authClosed = current.authClosed - tracker.name)
+        )
     }
 
     /** C6: records one proven-permanent closure so it is counted, not silent. */

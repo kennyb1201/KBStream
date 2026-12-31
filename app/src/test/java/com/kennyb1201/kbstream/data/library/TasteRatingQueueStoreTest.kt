@@ -288,6 +288,22 @@ class TasteRatingQueueStoreTest {
     }
 
     @Test
+    fun `F2 auth-dead closure persists and clears on reconnect`() {
+        TasteRatingQueue.markAuthClosed(context, TasteRatingTracker.TRAKT, "fingerprint-a")
+        assertEquals(
+            "fingerprint-a",
+            TasteRatingQueue.authClosed(context)[TasteRatingTracker.TRAKT.name]
+        )
+        TasteRatingQueue.clearAuthClosed(context, TasteRatingTracker.TRAKT)
+        assertTrue(TasteRatingQueue.authClosed(context).isEmpty())
+        // F1: the typed outcome set is exhaustive for the drain contract.
+        assertEquals(
+            listOf("LANDED", "PARKED_RETRY", "AUTH_DEAD", "NOT_TRACKED", "REFUSED"),
+            TasteRatingDrainOutcome.entries.map { it.name }
+        )
+    }
+
+    @Test
     fun `the queue persists under the pinned v1 blob key`() {
         // This helper file IS the profile-scoped one (see the class comment), so
         // a write visible here is a write visible to the store's own reader.

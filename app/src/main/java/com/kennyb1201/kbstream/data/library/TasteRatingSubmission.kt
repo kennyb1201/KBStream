@@ -35,10 +35,18 @@ import com.kennyb1201.kbstream.data.trakt.TRAKT_RATINGS_ENABLED
 import com.kennyb1201.kbstream.data.trakt.TraktRatingOutcome
 import com.kennyb1201.kbstream.data.trakt.TraktRepository
 import com.kennyb1201.kbstream.data.trakt.submitRatingImpl as submitTraktRating
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * What carries a taste signal the last few feet: the queue's drain.
@@ -269,9 +277,10 @@ object TasteRatingSubmission {
      * profile left pending is due.
      */
     fun onTrackerConnected(context: Context, tracker: TasteRatingTracker) {
-        closedGrants.remove(tracker)
-        if (!enabled(tracker)) return
         val app = context.applicationContext
+        closedGrants.remove(tracker)
+        TasteRatingQueue.clearAuthClosed(app, tracker)
+        if (!enabled(tracker)) return
         val profileId = activeProfileId().takeIf { it.isNotBlank() }
         // C4: first connect asks send-history vs future-only. Until answered
         // nothing queued dumps; presses keep queueing bounded.
@@ -314,6 +323,7 @@ object TasteRatingSubmission {
     fun onTrackerDisconnected(context: Context, tracker: TasteRatingTracker) {
         val app = context.applicationContext
         closedGrants.remove(tracker)
+        TasteRatingQueue.clearAuthClosed(app, tracker)
         val dropped = TasteRatingQueue.clearTracker(app, tracker)
         if (dropped > 0) {
             // Ratings AND progress: both are writes against the grant that just
@@ -418,8 +428,11 @@ object TasteRatingSubmission {
         }
     }
 
+    /** F4: at most this many tracker legs send at the same time. */
+    private const val MAX_CONCURRENT_LEGS = 4
+
     /** One full pass over the queue; the caller holds [drainMutex]. */
-    private suspend fun drainOnce(app: Context) = run {
+    private suspend fun drainOnce(app: Context) = coroutineScope {
             if (activeProfileIsKids()) {
                 val dropped = TasteRatingQueue.clearPending(app)
                 if (dropped > 0) {
@@ -429,99 +442,101 @@ object TasteRatingSubmission {
                         "kids profile: dropped $dropped pending write(s) locally, never sent"
                     )
                 }
-                return
+                return@coroutineScope
             }
             val profileAtStart = activeProfileId()
-            // The earliest moment this pass needs waking again for, or MAX when
-            // nothing in it does (spec 2026-11-18, taste drain F3). Collected
-            // across the whole pass and scheduled once at the end, so a queue
-            // with several waits gets the SOONEST and one pending wake.
-            var wakeAtMs = Long.MAX_VALUE
-            for (entry in TasteRatingQueue.entries(app)) {
-                if (activeProfileId() != profileAtStart) return
-                if (activeProfileIsKids()) return
-                val tracker = entry.trackerOrNull ?: continue
-                if (!enabled(tracker)) continue
-                // A closed leg needs no wake: it re-opens on a grant change, and
-                // that path drains (see the adopted-session callers).
-                if (isLegClosed(app, tracker)) continue
-                // C4: an unanswered first-connect ask holds the leg's queue
-                // (bounded) and dumps nothing until the viewer chooses.
-                val profileId = profileAtStart.takeIf { it.isNotBlank() }
-                if (!TrackerBackfillStore.allowsDrain(app, tracker, profileId)) continue
-
-                val now = System.currentTimeMillis()
-                // C6: transient failures never drop; only proven-permanent
-                // outcomes close an entry (handled in the leg branches).
-                if (!TasteRatingQueueRules.isDue(entry, now)) {
-                    wakeAtMs = minOf(wakeAtMs, TasteRatingQueueRules.dueAt(entry))
-                    continue
+            val profileId = profileAtStart.takeIf { it.isNotBlank() }
+            // F4: each leg drains on its own coroutine with bounded concurrency,
+            // so a slow anime resolution never blocks Trakt or any other leg
+            // behind it. Within one leg the pass is still FIFO.
+            val wakeCollector = AtomicLong(Long.MAX_VALUE)
+            val permits = Semaphore(MAX_CONCURRENT_LEGS)
+            val byTracker = TasteRatingQueue.entries(app)
+                .mapNotNull { entry ->
+                    val tracker = entry.trackerOrNull ?: return@mapNotNull null
+                    tracker to entry
                 }
+                .groupBy(keySelector = { it.first }, valueTransform = { it.second })
+            val jobs = byTracker.map { (tracker, legEntries) ->
+                launch(Dispatchers.IO) {
+                    permits.withPermit {
+                        var wakeAtMs = Long.MAX_VALUE
+                        for (entry in legEntries) {
+                            if (activeProfileId() != profileAtStart) return@withPermit
+                            if (activeProfileIsKids()) return@withPermit
+                            if (!enabled(tracker)) break
+                            // A closed leg needs no wake: it re-opens on a grant
+                            // change, and that path drains.
+                            if (isLegClosed(app, tracker)) break
+                            // C4: an unanswered first-connect ask holds the leg's
+                            // queue (bounded) and dumps nothing until answered.
+                            if (!TrackerBackfillStore.allowsDrain(app, tracker, profileId)) break
 
-                // One pass, both kinds (spec 2026-11-28, F3): a progress entry
-                // and a rating entry for the same title are separate queue rows
-                // and drain here in the same order, under the same leg guards.
-                // FIFO within the leg, so a failing progress write never blocks,
-                // delays or drops a rating (or the other service's).
-                val paused = if (entry.isProgress) {
-                    drainProgress(app, tracker, entry, now)
-                } else {
-                    when (tracker) {
-                        TasteRatingTracker.TRAKT -> drainTrakt(app, entry, now)
-                        TasteRatingTracker.SIMKL -> drainSimkl(app, entry, now)
-                        TasteRatingTracker.MDBLIST -> drainMdbList(app, entry, now)
-                        TasteRatingTracker.KITSU -> drainKitsu(app, entry, now)
-                        TasteRatingTracker.ANILIST -> drainAniList(app, entry, now)
-                        TasteRatingTracker.MAL -> drainMal(app, entry, now)
-                    }
-                }
-                if (paused) {
-                    val waitMs = remainingPauseMs(app, tracker)
-                    // A park longer than a coroutine's short follow-up is a wake
-                    // WorkManager owns: `Retry-After` is minutes or hours, and the
-                    // process may not live that long (F3).
-                    val longPark = waitMs > FOLLOW_UP_MAX_WAIT_MS
-                    if (longPark) wakeAtMs = minOf(wakeAtMs, now + waitMs)
-                    // A parked leg is a WRITE that did not happen, so it has to
-                    // leave a trace (spec audit 2026-11-18, Data H2): nothing
-                    // here used to record anything - no attempt, no failure -
-                    // so a 429 handled inside a leg left the queue looking
-                    // frozen, with COPY DIAGNOSTICS able to say "pending" and
-                    // never why nothing was moving. The line now also says
-                    // whether a wake is coming (F4), because "next trigger"
-                    // was a lie for a 60 s park.
-                    notePausedPark(
-                        app = app,
-                        tracker = tracker,
-                        now = now,
-                        waitMs = waitMs,
-                        wakeScheduled = longPark,
-                        // F2 (spec 2026-11-19, Simkl quota): the class of the
-                        // quota that was spent, for the leg that has one to name.
-                        // Read here, not carried on the queue entry: it describes
-                        // the park in force, which is the guard's own fact.
-                        parkClass = if (tracker == TasteRatingTracker.SIMKL) {
-                            simklRatingParkLimitLabel()
-                        } else {
-                            null
+                            val now = System.currentTimeMillis()
+                            // C6: transient failures never drop; only proven-
+                            // permanent outcomes close an entry.
+                            if (!TasteRatingQueueRules.isDue(entry, now)) {
+                                wakeAtMs = minOf(wakeAtMs, TasteRatingQueueRules.dueAt(entry))
+                                continue
+                            }
+
+                            // One pass, both kinds: a progress entry and a rating
+                            // entry for the same title are separate queue rows and
+                            // drain in the same leg order under the same guards.
+                            val outcome = if (entry.isProgress) {
+                                drainProgress(app, tracker, entry, now)
+                            } else {
+                                when (tracker) {
+                                    TasteRatingTracker.TRAKT -> drainTrakt(app, entry, now)
+                                    TasteRatingTracker.SIMKL -> drainSimkl(app, entry, now)
+                                    TasteRatingTracker.MDBLIST -> drainMdbList(app, entry, now)
+                                    TasteRatingTracker.KITSU -> drainKitsu(app, entry, now)
+                                    TasteRatingTracker.ANILIST -> drainAniList(app, entry, now)
+                                    TasteRatingTracker.MAL -> drainMal(app, entry, now)
+                                }
+                            }
+                            if (outcome == TasteRatingDrainOutcome.PARKED_RETRY) {
+                                // A transient NO_ANSWER spent an attempt and moved
+                                // the entry to a later backoff due time; wake then.
+                                val parked = TasteRatingQueue.entries(app).firstOrNull {
+                                    it.version == entry.version && it.sameTargetAs(entry)
+                                }
+                                if (parked != null && parked.attempts > entry.attempts) {
+                                    wakeAtMs = minOf(wakeAtMs, TasteRatingQueueRules.dueAt(parked))
+                                } else {
+                                    // A server PAUSED park: keep the entry, record why,
+                                    // and wait out the leg's own Retry-After.
+                                    val waitMs = remainingPauseMs(app, tracker)
+                                    val longPark = waitMs > FOLLOW_UP_MAX_WAIT_MS
+                                    if (longPark) wakeAtMs = minOf(wakeAtMs, now + waitMs)
+                                    notePausedPark(
+                                        app = app,
+                                        tracker = tracker,
+                                        now = now,
+                                        waitMs = waitMs,
+                                        wakeScheduled = longPark,
+                                        parkClass = if (tracker == TasteRatingTracker.SIMKL) {
+                                            simklRatingParkLimitLabel()
+                                        } else {
+                                            null
+                                        }
+                                    )
+                                    if (waitMs in 1..FOLLOW_UP_MAX_WAIT_MS) {
+                                        scheduleFollowUp(app, waitMs)
+                                    }
+                                }
+                            }
                         }
-                    )
-                    if (waitMs in 1..FOLLOW_UP_MAX_WAIT_MS) scheduleFollowUp(app, waitMs)
-                } else {
-                    // A transient failure parked the entry at a future due time;
-                    // schedule its wake even when the backoff is longer than the
-                    // short follow-up.
-                    val parked = TasteRatingQueue.entries(app).firstOrNull {
-                        it.version == entry.version && it.sameTargetAs(entry)
-                    }
-                    if (parked != null && parked.attempts > entry.attempts) {
-                        wakeAtMs = minOf(wakeAtMs, TasteRatingQueueRules.dueAt(parked))
+                        wakeCollector.accumulateAndGet(wakeAtMs) { a, b -> minOf(a, b) }
                     }
                 }
             }
+            jobs.joinAll()
+            if (activeProfileId() != profileAtStart) return@coroutineScope
             // Only when something actually needs it: an empty queue, all-closed
             // legs and spent entries all leave wakeAtMs at MAX, and a wake for
             // them would be work that can only no-op.
+            val wakeAtMs = wakeCollector.get()
             if (wakeAtMs != Long.MAX_VALUE) {
                 val delayMs = (wakeAtMs - System.currentTimeMillis()).coerceAtLeast(0L)
                 // Scheduled, never required: the drain has already done its work
@@ -604,7 +619,7 @@ object TasteRatingSubmission {
         app: Context,
         entry: TasteRatingQueueEntry,
         now: Long
-    ): Boolean {
+    ): TasteRatingDrainOutcome {
         val repo = TraktRepository.getInstance(app)
         val ids = trackerIdsOf(entry)
         val outcome = repo.submitTraktRating(
@@ -643,7 +658,14 @@ object TasteRatingSubmission {
                     ?: "trakt.tv did not answer"
             )
         }
-        return outcome == TraktRatingOutcome.PAUSED
+        return when (outcome) {
+            TraktRatingOutcome.LANDED -> TasteRatingDrainOutcome.LANDED
+            TraktRatingOutcome.AUTH -> TasteRatingDrainOutcome.AUTH_DEAD
+            TraktRatingOutcome.NOT_FOUND,
+            TraktRatingOutcome.NO_IDS -> TasteRatingDrainOutcome.NOT_TRACKED
+            TraktRatingOutcome.PAUSED,
+            TraktRatingOutcome.NO_ANSWER -> TasteRatingDrainOutcome.PARKED_RETRY
+        }
     }
 
     /** One Simkl attempt. True when the leg asked to be tried again shortly. */
@@ -651,7 +673,7 @@ object TasteRatingSubmission {
         app: Context,
         entry: TasteRatingQueueEntry,
         now: Long
-    ): Boolean {
+    ): TasteRatingDrainOutcome {
         val repo = SimklRepository.getInstance(app)
         val ids = trackerIdsOf(entry)
         val outcome = repo.submitSimklRating(
@@ -684,7 +706,14 @@ object TasteRatingSubmission {
                 "simkl.com did not answer"
             )
         }
-        return outcome == SimklRatingOutcome.PAUSED
+        return when (outcome) {
+            SimklRatingOutcome.LANDED -> TasteRatingDrainOutcome.LANDED
+            SimklRatingOutcome.AUTH -> TasteRatingDrainOutcome.AUTH_DEAD
+            SimklRatingOutcome.NOT_FOUND,
+            SimklRatingOutcome.NO_IDS -> TasteRatingDrainOutcome.NOT_TRACKED
+            SimklRatingOutcome.PAUSED,
+            SimklRatingOutcome.NO_ANSWER -> TasteRatingDrainOutcome.PARKED_RETRY
+        }
     }
 
     /**
@@ -700,7 +729,7 @@ object TasteRatingSubmission {
         app: Context,
         entry: TasteRatingQueueEntry,
         now: Long
-    ): Boolean {
+    ): TasteRatingDrainOutcome {
         val ids = trackerIdsOf(entry)
         val outcome = MdbListClient.submitMdbListRating(
             context = app,
@@ -737,7 +766,14 @@ object TasteRatingSubmission {
         // H2's line) and waited out. Answering false here is what made an
         // MDBList 429 invisible to the drain - the same silence the other legs
         // were fixed for (spec audit 2026-11-18, Data L2).
-        return outcome == MdbListRatingOutcome.PAUSED
+        return when (outcome) {
+            MdbListRatingOutcome.LANDED -> TasteRatingDrainOutcome.LANDED
+            MdbListRatingOutcome.AUTH -> TasteRatingDrainOutcome.AUTH_DEAD
+            MdbListRatingOutcome.NOT_FOUND,
+            MdbListRatingOutcome.NO_IDS -> TasteRatingDrainOutcome.NOT_TRACKED
+            MdbListRatingOutcome.PAUSED,
+            MdbListRatingOutcome.NO_ANSWER -> TasteRatingDrainOutcome.PARKED_RETRY
+        }
     }
 
     /**
@@ -751,7 +787,7 @@ object TasteRatingSubmission {
         app: Context,
         entry: TasteRatingQueueEntry,
         now: Long
-    ): Boolean {
+    ): TasteRatingDrainOutcome {
         val outcome = submitKitsuRating(
             context = app,
             title = entry.title,
@@ -784,7 +820,15 @@ object TasteRatingSubmission {
                 "kitsu.app did not answer"
             )
         }
-        return outcome == KitsuRatingOutcome.PAUSED
+        return when (outcome) {
+            KitsuRatingOutcome.LANDED -> TasteRatingDrainOutcome.LANDED
+            KitsuRatingOutcome.AUTH -> TasteRatingDrainOutcome.AUTH_DEAD
+            KitsuRatingOutcome.NOT_TRACKED,
+            KitsuRatingOutcome.NOT_FOUND -> TasteRatingDrainOutcome.NOT_TRACKED
+            KitsuRatingOutcome.NO_IDS -> TasteRatingDrainOutcome.REFUSED
+            KitsuRatingOutcome.PAUSED,
+            KitsuRatingOutcome.NO_ANSWER -> TasteRatingDrainOutcome.PARKED_RETRY
+        }
     }
 
     /**
@@ -798,7 +842,7 @@ object TasteRatingSubmission {
         app: Context,
         entry: TasteRatingQueueEntry,
         now: Long
-    ): Boolean {
+    ): TasteRatingDrainOutcome {
         val outcome = submitAniListRating(
             context = app,
             title = entry.title,
@@ -831,7 +875,15 @@ object TasteRatingSubmission {
                 "anilist.co did not answer"
             )
         }
-        return outcome == AniListRatingOutcome.PAUSED
+        return when (outcome) {
+            AniListRatingOutcome.LANDED -> TasteRatingDrainOutcome.LANDED
+            AniListRatingOutcome.AUTH -> TasteRatingDrainOutcome.AUTH_DEAD
+            AniListRatingOutcome.NOT_TRACKED,
+            AniListRatingOutcome.NOT_FOUND -> TasteRatingDrainOutcome.NOT_TRACKED
+            AniListRatingOutcome.NO_IDS -> TasteRatingDrainOutcome.REFUSED
+            AniListRatingOutcome.PAUSED,
+            AniListRatingOutcome.NO_ANSWER -> TasteRatingDrainOutcome.PARKED_RETRY
+        }
     }
 
     /**
@@ -847,7 +899,7 @@ object TasteRatingSubmission {
         tracker: TasteRatingTracker,
         entry: TasteRatingQueueEntry,
         now: Long
-    ): Boolean = when (tracker) {
+    ): TasteRatingDrainOutcome = when (tracker) {
         TasteRatingTracker.KITSU -> drainProgressKitsu(app, entry, now)
         TasteRatingTracker.ANILIST -> drainProgressAniList(app, entry, now)
         TasteRatingTracker.MAL -> drainProgressMal(app, entry, now)
@@ -858,7 +910,7 @@ object TasteRatingSubmission {
                 now,
                 "${tracker.label} has no progress leg"
             )
-            false
+            TasteRatingDrainOutcome.REFUSED
         }
     }
 
@@ -876,11 +928,12 @@ object TasteRatingSubmission {
         app: Context,
         entry: TasteRatingQueueEntry,
         now: Long
-    ): Boolean {
+    ): TasteRatingDrainOutcome {
+        // A2: settleLanded removes only this version via removeEntry(app, entry).
         val progress = entry.progress?.takeIf { it >= 0 }
         if (progress == null) {
             TasteRatingQueue.dropEntry(app, entry, now, "no episode count to send")
-            return false
+            return TasteRatingDrainOutcome.REFUSED
         }
         val outcome = submitKitsuProgress(
             context = app,
@@ -916,7 +969,15 @@ object TasteRatingSubmission {
                 "kitsu.app did not answer"
             )
         }
-        return outcome == KitsuRatingOutcome.PAUSED
+        return when (outcome) {
+            KitsuRatingOutcome.LANDED -> TasteRatingDrainOutcome.LANDED
+            KitsuRatingOutcome.AUTH -> TasteRatingDrainOutcome.AUTH_DEAD
+            KitsuRatingOutcome.NOT_TRACKED,
+            KitsuRatingOutcome.NOT_FOUND -> TasteRatingDrainOutcome.NOT_TRACKED
+            KitsuRatingOutcome.NO_IDS -> TasteRatingDrainOutcome.REFUSED
+            KitsuRatingOutcome.PAUSED,
+            KitsuRatingOutcome.NO_ANSWER -> TasteRatingDrainOutcome.PARKED_RETRY
+        }
     }
 
     /** One AniList PROGRESS attempt, mapped exactly like [drainProgressKitsu]. */
@@ -924,11 +985,12 @@ object TasteRatingSubmission {
         app: Context,
         entry: TasteRatingQueueEntry,
         now: Long
-    ): Boolean {
+    ): TasteRatingDrainOutcome {
+        // A2: settleLanded removes only this version via removeEntry(app, entry).
         val progress = entry.progress?.takeIf { it >= 0 }
         if (progress == null) {
             TasteRatingQueue.dropEntry(app, entry, now, "no episode count to send")
-            return false
+            return TasteRatingDrainOutcome.REFUSED
         }
         val outcome = submitAniListProgress(
             context = app,
@@ -964,7 +1026,15 @@ object TasteRatingSubmission {
                 "anilist.co did not answer"
             )
         }
-        return outcome == AniListRatingOutcome.PAUSED
+        return when (outcome) {
+            AniListRatingOutcome.LANDED -> TasteRatingDrainOutcome.LANDED
+            AniListRatingOutcome.AUTH -> TasteRatingDrainOutcome.AUTH_DEAD
+            AniListRatingOutcome.NOT_TRACKED,
+            AniListRatingOutcome.NOT_FOUND -> TasteRatingDrainOutcome.NOT_TRACKED
+            AniListRatingOutcome.NO_IDS -> TasteRatingDrainOutcome.REFUSED
+            AniListRatingOutcome.PAUSED,
+            AniListRatingOutcome.NO_ANSWER -> TasteRatingDrainOutcome.PARKED_RETRY
+        }
     }
 
     /**
@@ -979,7 +1049,7 @@ object TasteRatingSubmission {
         app: Context,
         entry: TasteRatingQueueEntry,
         now: Long
-    ): Boolean {
+    ): TasteRatingDrainOutcome {
         val outcome = submitMalRating(
             context = app,
             title = entry.title,
@@ -1012,7 +1082,15 @@ object TasteRatingSubmission {
                 "myanimelist.net did not answer"
             )
         }
-        return outcome == MalRatingOutcome.PAUSED
+        return when (outcome) {
+            MalRatingOutcome.LANDED -> TasteRatingDrainOutcome.LANDED
+            MalRatingOutcome.AUTH -> TasteRatingDrainOutcome.AUTH_DEAD
+            MalRatingOutcome.NOT_TRACKED,
+            MalRatingOutcome.NOT_FOUND -> TasteRatingDrainOutcome.NOT_TRACKED
+            MalRatingOutcome.NO_IDS -> TasteRatingDrainOutcome.REFUSED
+            MalRatingOutcome.PAUSED,
+            MalRatingOutcome.NO_ANSWER -> TasteRatingDrainOutcome.PARKED_RETRY
+        }
     }
 
     /**
@@ -1026,11 +1104,11 @@ object TasteRatingSubmission {
         app: Context,
         entry: TasteRatingQueueEntry,
         now: Long
-    ): Boolean {
+    ): TasteRatingDrainOutcome {
         val progress = entry.progress?.takeIf { it >= 0 }
         if (progress == null) {
             TasteRatingQueue.dropEntry(app, entry, now, "no episode count to send")
-            return false
+            return TasteRatingDrainOutcome.REFUSED
         }
         val outcome = submitMalProgress(
             context = app,
@@ -1066,7 +1144,15 @@ object TasteRatingSubmission {
                 "myanimelist.net did not answer"
             )
         }
-        return outcome == MalRatingOutcome.PAUSED
+        return when (outcome) {
+            MalRatingOutcome.LANDED -> TasteRatingDrainOutcome.LANDED
+            MalRatingOutcome.AUTH -> TasteRatingDrainOutcome.AUTH_DEAD
+            MalRatingOutcome.NOT_TRACKED,
+            MalRatingOutcome.NOT_FOUND -> TasteRatingDrainOutcome.NOT_TRACKED
+            MalRatingOutcome.NO_IDS -> TasteRatingDrainOutcome.REFUSED
+            MalRatingOutcome.PAUSED,
+            MalRatingOutcome.NO_ANSWER -> TasteRatingDrainOutcome.PARKED_RETRY
+        }
     }
 
     /**
@@ -1088,22 +1174,39 @@ object TasteRatingSubmission {
 
     private data class TrackerIds(val parentId: String?, val tmdbId: Int?)
 
+    /** F2: non-reversible fingerprint of a grant; the raw token never persists. */
+    private fun grantFingerprint(raw: String?): String? {
+        val value = raw?.takeIf { it.isNotBlank() } ?: return null
+        return MessageDigest.getInstance("SHA-256")
+            .digest(value.toByteArray(Charsets.UTF_8))
+            .joinToString("") { byte -> "%02x".format(byte) }
+    }
+
     /** True when this leg's recorded closure is for the grant it still holds. */
     private fun isLegClosed(app: Context, tracker: TasteRatingTracker): Boolean {
-        val closedFor = closedGrants[tracker] ?: return false
-        val current = currentGrant(app, tracker)
-        if (current != null && current == closedFor) return true
-        // A different grant (a reconnect) re-opens it, and so does no grant at
-        // all - nothing can be sent either way, and the leg must not stay
-        // closed for a session that no longer exists.
+        val persisted = TasteRatingQueue.authClosed(app)[tracker.name]
+        val closedFor = closedGrants[tracker] ?: persisted ?: return false
+        val current = grantFingerprint(currentGrant(app, tracker))
+        if (current != null && current == closedFor) {
+            closedGrants[tracker] = closedFor
+            return true
+        }
+        // A different grant (a reconnect/refresh) re-opens it, and so does no
+        // grant at all - nothing can be sent either way, and the leg must not
+        // stay closed for a session that no longer exists.
         closedGrants.remove(tracker)
+        TasteRatingQueue.clearAuthClosed(app, tracker)
         return false
     }
 
     /** Closes a leg for the grant that refused it, logging the closure once. */
     private fun closeLeg(app: Context, tracker: TasteRatingTracker) {
-        val grant = currentGrant(app, tracker) ?: return
-        closedGrants[tracker] = grant
+        val grant = grantFingerprint(currentGrant(app, tracker))
+        if (grant != null) {
+            closedGrants[tracker] = grant
+            // F2: survives process death; a reconnect or changed grant re-opens it.
+            TasteRatingQueue.markAuthClosed(app, tracker, grant)
+        }
         if (loggedClosures.add(tracker)) {
             Log.e(
                 TAG,
@@ -1270,9 +1373,10 @@ object TasteRatingSubmission {
         val failures = TasteRatingQueue.failures(app)
         val kidsDropped = TasteRatingQueue.kidsDropped(app)
         val closures = TasteRatingQueue.closures(app)
+        val authClosed = TasteRatingQueue.authClosed(app)
         val anyClosed = TasteRatingTracker.entries.any(::enabled).not()
         if (pending.isEmpty() && failures.isEmpty() && !anyClosed &&
-            kidsDropped == 0 && closures.isEmpty()
+            kidsDropped == 0 && closures.isEmpty() && authClosed.isEmpty()
         ) {
             return emptyList()
         }
@@ -1311,11 +1415,17 @@ object TasteRatingSubmission {
                 "$key=$count"
             }
         }
+        val authClosedText = if (authClosed.isEmpty()) {
+            ""
+        } else {
+            " \u00b7 auth-closed " + authClosed.keys.sorted().joinToString(" ")
+        }
         return listOf(
             buildString {
                 append(line)
                 if (kidsDropped > 0) append(" \u00b7 kids local-only dropped=").append(kidsDropped)
                 append(closureText)
+                append(authClosedText)
             }
         )
     }
