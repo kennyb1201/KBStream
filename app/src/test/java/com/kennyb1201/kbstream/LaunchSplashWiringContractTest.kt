@@ -650,12 +650,12 @@ class LaunchSplashWiringContractTest {
         )
         val autoPlay = flat(source("com/kennyb1201/kbstream/ui/components/AutoPlayLoadSplash.kt"))
         assertTrue(
-            "the auto-play splash uses the pinned brand accent too",
-            autoPlay.contains("KBBrandAccent")
+            "the auto-play splash follows the profile accent (Kenny fence: finding sources is not a launch brand moment)",
+            autoPlay.contains("KBAccentText")
         )
         assertFalse(
-            "the auto-play splash must not read the live profile accent",
-            autoPlay.contains("KBAccent")
+            "the auto-play splash must not use the pinned launch brand accent",
+            autoPlay.contains("KBBrandAccent")
         )
         assertTrue(
             "reduced motion holds the track still, like the pulse",

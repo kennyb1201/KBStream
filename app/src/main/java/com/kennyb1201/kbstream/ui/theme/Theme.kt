@@ -275,16 +275,18 @@ val KBAccent: Color
 /**
  * The app's own brand accent (the default brass), pinned.
  *
- * The launch splash and auto-play splash are brand moments: they must never
- * follow the last profile's custom colour, the dynamic wallpaper, or a synced
- * accent. The profile accent takes over on the first app surface after the
- * splash fade. Reads only the immutable palette default, so it also cannot be
- * changed by [refreshThemeMirrors] or a composition-local live mirror.
+ * The launch splash is the one brand moment: it must never follow the last
+ * profile's custom colour, the dynamic wallpaper, or a synced accent. The
+ * profile accent takes over on the first app surface after the splash fade,
+ * including the "Finding sources" auto-play splash (Kenny fence: that surface
+ * uses the profile accent, not the pinned brand colour). Reads only the
+ * immutable palette default, so it also cannot be changed by
+ * [refreshThemeMirrors] or a composition-local live mirror.
  */
 val KBBrandAccent: Color
     get() = KBAccentPalette[DEFAULT_ACCENT_INDEX].color
 
-/** The readable text variant of the pinned brand accent for splash labels. */
+/** The readable text variant of the pinned brand accent for the launch splash. */
 val KBBrandAccentText: Color
     get() = Color(
         liftForContrast(
