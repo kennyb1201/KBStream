@@ -12231,6 +12231,9 @@ fun DetailScreen(
                 }
                 detailOverlayMenus()
 
+                // Keep the tail overlays in their own composable lambda so the
+                // giant DetailScreen method stays under the JVM 64 KB limit.
+                val detailTailOverlays: @Composable () -> Unit = {
                 // The Library button's hold: the app's shared title menu, so
                 // "Add to list…" behaves here exactly as it does from a poster
                 // - and its own Add to Library / In Library row is this
@@ -12362,6 +12365,8 @@ fun DetailScreen(
                         onExit = { screensaver.dismiss() }
                     )
                 }
+                }
+                detailTailOverlays()
             }
         }
     }
