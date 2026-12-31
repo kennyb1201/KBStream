@@ -81,21 +81,57 @@ class ScreensaverRotationTest {
     }
 
     @Test
-    fun `a cold start resumes the cycle from the stored shown set`() {
+    fun `a cold start resumes the cycle, unseen first, then tops up from oldest shown`() {
         val warmed = pool(20)
         val shownBeforeRestart = warmed.take(12).map(::screensaverRotationKey)
 
         val resumed = screensaverRotation(arming = warmed, shown = shownBeforeRestart)
 
         assertEquals(
-            "the eight titles the viewer had not seen are what the first show " +
-                "after a restart may draw",
-            8,
+            "a warmed pool smaller than the limit draws the whole warmed set, " +
+                "not the remainder alone",
+            20,
             resumed.slides.size
         )
-        assertFalse(
-            "and it does not replay what the disk says was already shown",
-            keys(resumed.slides).any { it in shownBeforeRestart }
+        assertEquals(
+            "the eight unseen titles lead the show",
+            warmed.drop(12).map(::screensaverRotationKey),
+            keys(resumed.slides).take(8)
+        )
+        assertEquals(
+            "the oldest shown titles fill the rest",
+            warmed.take(12).map(::screensaverRotationKey),
+            keys(resumed.slides).drop(8)
+        )
+        assertEquals("twelve slides are topped up", 12, resumed.toppedUp)
+    }
+
+    @Test
+    fun `35 warmed and 30 shown draws 30 next time with the 5 unseen first`() {
+        val warmed = pool(35)
+        val shown = warmed.take(30).map(::screensaverRotationKey)
+
+        val next = screensaverRotation(arming = warmed, shown = shown)
+
+        assertEquals(
+            "the next show is 30 slides, never the 5-title remainder",
+            30,
+            next.slides.size
+        )
+        assertEquals(
+            "the five unseen titles lead",
+            (31..35).map { "t$it:movie" },
+            keys(next.slides).take(5)
+        )
+        assertEquals(
+            "the oldest shown titles top up the remaining 25 slots",
+            25,
+            next.toppedUp
+        )
+        assertEquals(
+            "the shown set now covers the whole warmed pool",
+            warmed.map(::screensaverRotationKey).toSet(),
+            next.shown.toSet()
         )
     }
 
@@ -107,10 +143,12 @@ class ScreensaverRotationTest {
 
         assertEquals(
             "the stale key is pruned as the rotation records the new set",
-            listOf("t1:movie", "t2:movie") + keys(draw.slides),
+            pool(6).map(::screensaverRotationKey),
             draw.shown
         )
         assertFalse("and nothing stale survives", "gone:movie" in draw.shown)
+        assertEquals("the oldest shown titles top up the small pool", 2, draw.toppedUp)
+        assertEquals("and unseen titles still lead", listOf("t3:movie", "t4:movie"), keys(draw.slides).take(2))
     }
 
     @Test

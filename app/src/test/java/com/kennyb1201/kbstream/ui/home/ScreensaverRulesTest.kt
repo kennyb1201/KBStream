@@ -1,6 +1,8 @@
 package com.kennyb1201.kbstream.ui.home
 
 import com.kennyb1201.kbstream.data.addon.MetaPreview
+import com.kennyb1201.kbstream.data.tmdb.TmdbWatchProviderEntry
+import com.kennyb1201.kbstream.data.tmdb.WatchProviders
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -400,5 +402,62 @@ class ScreensaverRulesTest {
                 lastKeyAtMs = pressed
             )
         )
+    }
+
+    @Test
+    fun `the media kind names series and movie and never guesses an unknown type`() {
+        listOf("series", "tv", "show", "TV", "Show").forEach { type ->
+            assertEquals("$type is Series", ScreensaverMediaKind.SERIES, screensaverMediaKind(type))
+            assertEquals("$type label", "Series", screensaverTypeLabel(type))
+        }
+        assertEquals(ScreensaverMediaKind.MOVIE, screensaverMediaKind("movie"))
+        assertEquals("Movie", screensaverTypeLabel("movie"))
+        listOf(null, "", "anime", "person").forEach { type ->
+            assertNull("$type has no label", screensaverMediaKind(type))
+            assertNull("$type has no label text", screensaverTypeLabel(type))
+        }
+    }
+
+    @Test
+    fun `the eyebrow prefixes the type and keeps the genre cap`() {
+        assertEquals("Series", screensaverEyebrow("Series", null))
+        assertEquals("Movie", screensaverEyebrow("Movie", ""))
+        assertEquals("Series · Action · Drama", screensaverEyebrow("Series", "Action · Drama"))
+        assertEquals("Action · Drama", screensaverEyebrow(null, "Action · Drama"))
+        assertNull(screensaverEyebrow(null, null))
+    }
+
+    @Test
+    fun `the primary provider follows stream rent buy and kids stay stream-only`() {
+        val stream = TmdbWatchProviderEntry(1, "Stream", "/stream.png", 3)
+        val rent = TmdbWatchProviderEntry(2, "Rent", "/rent.png", 1)
+        val buy = TmdbWatchProviderEntry(3, "Buy", "/buy.png", 2)
+        val all = WatchProviders(region = "US", stream = listOf(stream), rent = listOf(rent), buy = listOf(buy))
+        assertEquals(stream.providerId, screensaverProviderPrimary(all, kids = false)?.providerId)
+        val rentOnly = all.copy(stream = emptyList())
+        assertEquals(rent.providerId, screensaverProviderPrimary(rentOnly, kids = false)?.providerId)
+        assertNull(
+            "kids profiles keep no rent or buy prompt",
+            screensaverProviderPrimary(rentOnly, kids = true)
+        )
+        val kidsStream = all.copy(stream = listOf(stream))
+        assertEquals(
+            "a kids profile with a stream provider keeps it",
+            stream.providerId,
+            screensaverProviderPrimary(kidsStream, kids = true)?.providerId
+        )
+        assertNull("an absent answer has no provider", screensaverProviderPrimary(null, kids = false))
+    }
+
+    @Test
+    fun `the warm negative cache blocks until its TTL expires`() {
+        val cache = ScreensaverWarmNegativeCache(ttlMs = 1_000L)
+        assertFalse(cache.isBlocked("t1:movie", 100L))
+        cache.markUnresolvable("t1:movie", 100L)
+        assertTrue(cache.isBlocked("t1:movie", 100L))
+        assertTrue(cache.isBlocked("t1:movie", 1_099L))
+        assertFalse("the title is rechecked after the TTL", cache.isBlocked("t1:movie", 1_100L))
+        assertFalse("and stays eligible after expiry", cache.isBlocked("t1:movie", 1_101L))
+        assertFalse("another title is not blocked", cache.isBlocked("t2:movie", 500L))
     }
 }
