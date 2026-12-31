@@ -1568,6 +1568,10 @@ fun DetailScreen(
 
     // Batch 3: one same-direction repeat queued behind the in-flight move.
     var queuedFocusRepeat by remember { mutableStateOf<DetailFocusDirection?>(null) }
+    var queuedFocusRepeatDirection by remember { mutableStateOf<DetailFocusDirection?>(null) }
+    var queuedFocusRepeatFrom by remember { mutableStateOf<DetailRow?>(null) }
+    var queuedFocusRepeatPresence by remember { mutableStateOf<DetailRowPresence?>(null) }
+    var focusRepeatSerial by remember { mutableStateOf(0) }
 
     /**
      * Starts [move] as the page's one in-flight D-pad move, cancelling any move
@@ -1650,13 +1654,11 @@ fun DetailScreen(
                                 repeatFrom != from
                             ) {
                                 val repeatPresence = latestRowPresence.value ?: presence
-                                startFocusMove(repeatFrom, repeatDirection, repeatPresence) {
-                                    moveFocusVertical(
-                                        repeatFrom,
-                                        repeatDirection,
-                                        0,
-                                        repeatPresence
-                                    )
+                                if (repeatPresence != null) {
+                                    queuedFocusRepeatDirection = repeatDirection
+                                    queuedFocusRepeatFrom = repeatFrom
+                                    queuedFocusRepeatPresence = repeatPresence
+                                    focusRepeatSerial += 1
                                 }
                             }
                         }
@@ -3488,16 +3490,6 @@ fun DetailScreen(
         )
     }
 
-    // Warm the loaded season's episode stills (dig four §2a): Detail's only
-    // lookahead was the trailer's, so the episode row's 24 stills were each a
-    // first-sight disk decode. Fires when the listing lands, not per focus step.
-    LaunchedEffect(episodes) {
-        viewModel.warmEpisodeStills(
-            episodes.mapNotNull { episode -> episode.thumbnail },
-            centerIndex = targetEpisodeIndex
-        )
-    }
-
     // The season-focus dwell (dig four §2a). Keyed on the REQUESTED season, so
     // each focus move restarts it and only the one the viewer stops on applies;
     // a tap, a chip or any other explicit selection wins because this re-checks
@@ -3746,6 +3738,16 @@ fun DetailScreen(
 
             else -> -1
         }
+    }
+
+    // Warm the loaded season's episode stills (dig four §2a): Detail's only
+    // lookahead was the trailer's, so the episode row's 24 stills were each a
+    // first-sight disk decode. Fires when the listing lands, not per focus step.
+    LaunchedEffect(episodes) {
+        viewModel.warmEpisodeStills(
+            episodes.mapNotNull { episode -> episode.thumbnail },
+            centerIndex = targetEpisodeIndex
+        )
     }
 
     LaunchedEffect(
@@ -5398,6 +5400,20 @@ fun DetailScreen(
                     "observed=${tracedObserved?.name ?: "none"} " +
                     "loading=$tracedLoading waited=$tracedWaited"
             )
+        }
+    }
+
+    LaunchedEffect(focusRepeatSerial) {
+        if (focusRepeatSerial == 0) return@LaunchedEffect
+        val repeatFrom = queuedFocusRepeatFrom ?: return@LaunchedEffect
+        val repeatDirection = queuedFocusRepeatDirection ?: return@LaunchedEffect
+        val repeatPresence =
+            queuedFocusRepeatPresence ?: latestRowPresence.value ?: return@LaunchedEffect
+        queuedFocusRepeatDirection = null
+        queuedFocusRepeatFrom = null
+        queuedFocusRepeatPresence = null
+        startFocusMove(repeatFrom, repeatDirection, repeatPresence) {
+            moveFocusVertical(repeatFrom, repeatDirection, 0, repeatPresence)
         }
     }
 
