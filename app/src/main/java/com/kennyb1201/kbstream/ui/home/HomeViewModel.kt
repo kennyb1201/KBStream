@@ -2684,7 +2684,6 @@ class HomeViewModel @Inject constructor(
                     .size(widthPx, heightPx)
                     .allowRgb565(false)
                     // B2: the hero logo is the priority decoder lane.
-                    .priority(coil3.request.Priority.HIGH)
                     .build()
             )
             if (result is coil3.request.SuccessResult) {
@@ -2719,7 +2718,6 @@ class HomeViewModel @Inject constructor(
                     // hardware draw never reads (see [warmHeroArtBitmap]).
                     .allowBackdropHardware(application)
                     // B2: hero draw decode runs on the priority lane.
-                    .priority(coil3.request.Priority.HIGH)
                     .build()
             )
             result is coil3.request.SuccessResult
@@ -4571,7 +4569,6 @@ Log.d(
                         .allowRgb565(!target.logo)
                         .memoryCachePolicy(coil3.request.CachePolicy.DISABLED)
                         // B3: background prefetch yields to the hero draw.
-                        .priority(coil3.request.Priority.LOW)
                         .build()
                 )
             }
@@ -4632,7 +4629,6 @@ Log.d(
                     // hero hits=0` with every backdrop decoding twice.
                     .allowBackdropHardware(application)
                     // B2: hero-sized warm sits in the hero priority lane.
-                    .priority(coil3.request.Priority.HIGH)
                     .build()
             )
             // Dig four §1c: a warm is counted only when it actually decoded.
@@ -4695,8 +4691,7 @@ Log.d(
                                     BILLBOARD_LOOKAHEAD_BITMAP_HEIGHT
                                 )
                                 // B3: billboard lookahead is background warmth.
-                                .priority(coil3.request.Priority.LOW)
-                                .build()
+                                        .build()
                         )
                     }
                 }
@@ -5486,7 +5481,7 @@ Log.d(
                     .data(url)
                     .size(widthPx, heightPx)
                     // B3: rail-tile warm is LOW; hero draw is HIGH.
-                    .priority(coil3.request.Priority.LOW)
+
                     .build()
             )
             // Counted only when the warm really decoded (see noteRailTileWarm):

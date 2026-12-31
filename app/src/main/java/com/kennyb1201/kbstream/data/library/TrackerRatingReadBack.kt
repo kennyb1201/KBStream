@@ -14,7 +14,6 @@ import com.kennyb1201.kbstream.data.mal.MalWrites
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import java.time.Instant
-import kotlinx.coroutines.runBlocking
 
 /** One tracker's answer for a title's score (C5). */
 data class RemoteRating(

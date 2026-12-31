@@ -9047,14 +9047,13 @@ fun DetailScreen(
                                     key = "ratings-empty-first",
                                     contentType = "status"
                                 ) {
+                                    val emptyRes = DetailTabChain.placeholderRes(
+                                        DetailTab.RATINGS,
+                                        rowsStillArriving() ||
+                                            ratingsSeasonLoading.isNotEmpty()
+                                    ) ?: R.string.detail_placeholder_ratings_empty
                                     Text(
-                                        text = stringResource(
-                                            DetailTabChain.placeholderRes(
-                                                DetailTab.RATINGS,
-                                                rowsStillArriving() ||
-                                                    ratingsSeasonLoading.isNotEmpty()
-                                            )
-                                        ),
+                                        text = stringResource(emptyRes),
                                         color = KBTextLo,
                                         style = MaterialTheme.typography.bodyMedium,
                                         modifier = Modifier.padding(

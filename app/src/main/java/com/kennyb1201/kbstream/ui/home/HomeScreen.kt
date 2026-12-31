@@ -165,7 +165,6 @@ import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
-import coil3.request.Priority
 import coil3.request.allowRgb565
 import coil3.request.crossfade
 import coil3.toBitmap
@@ -1622,8 +1621,6 @@ private fun HeroBackdropArt(url: String?, switchKey: String? = null) {
                 // tiles is what left 53MB of dead-but-alive pixels outside the
                 // cache budget on the TCL (see BackdropArt).
                 .allowBackdropHardware(context)
-                // B2: the hero backdrop draw is the priority decoder lane.
-                .priority(Priority.HIGH)
                 // F6 (spec 2026-11-16, scrolling round three): ONE buffer.
                 //
                 // Coil's crossfade blends the OUTGOING and INCOMING drawables,
@@ -1797,7 +1794,6 @@ internal fun HeroClearLogo(
                     .crossfade(heroLogoFadeMs)
                     .allowRgb565(false)
                     // B2: the hero logo draw is the priority decoder lane.
-                    .priority(Priority.HIGH)
                     .build()
             },
             contentDescription = name,

@@ -184,7 +184,9 @@ internal class AudioDelayProcessor : BaseAudioProcessor() {
             }
         }
         if (zeroDelayPassThrough) {
-            passThrough(inputBuffer)
+            val out = replaceOutputBuffer(inputBuffer.remaining())
+            out.put(inputBuffer)
+            out.flip()
             return
         }
 

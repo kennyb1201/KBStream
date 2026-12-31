@@ -77,7 +77,6 @@ import com.kennyb1201.kbstream.data.mdblist.MdbListRatingsCache
 import com.kennyb1201.kbstream.data.omdb.OmdbRepository
 import com.kennyb1201.kbstream.data.omdb.alignOmdbRatingsToEpisodes
 import com.kennyb1201.kbstream.data.seriesgraph.SeriesGraphRepository
-import com.kennyb1201.kbstream.data.seriesgraph.SeriesGraphScores
 import com.kennyb1201.kbstream.data.tmdb.TmdbSeasonSummary
 import com.kennyb1201.kbstream.data.tvdb.TvdbArt
 import com.kennyb1201.kbstream.data.tvdb.TvdbArtworkRepository

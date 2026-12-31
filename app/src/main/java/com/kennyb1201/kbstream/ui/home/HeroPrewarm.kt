@@ -183,8 +183,6 @@ internal object HeroLogoWarm {
                             .data(url)
                             .size(widthPx, heightPx)
                             .allowRgb565(false)
-                            // B2: the hero logo decode is a priority lane request.
-                            .priority(coil3.request.Priority.HIGH)
                             .build()
                     )
                     if (result is coil3.request.SuccessResult) markPainted(url)

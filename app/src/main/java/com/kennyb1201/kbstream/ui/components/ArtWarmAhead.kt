@@ -11,7 +11,6 @@ import androidx.compose.ui.unit.IntSize
 import coil3.SingletonImageLoader
 import coil3.decode.DataSource
 import coil3.request.ImageRequest
-import coil3.request.Priority
 import coil3.request.SuccessResult
 import coil3.request.allowRgb565
 import com.kennyb1201.kbstream.data.iptv.IptvUrlPolicy
@@ -191,8 +190,6 @@ internal object ArtWarm {
                         .data(url)
                         .size(widthPx, heightPx)
                         .allowRgb565(allowRgb565)
-                        // B3: background warm is LOW priority; the hero draw is HIGH.
-                        .priority(Priority.LOW)
                         .build()
                 )
                 // Counted only when the warm really decoded: a warm that hit the
