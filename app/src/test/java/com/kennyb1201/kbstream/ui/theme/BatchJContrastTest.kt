@@ -66,6 +66,18 @@ class BatchJContrastTest {
         val ruby = 0xFFD2385A.toInt()
         assertTrue(minContrastAgainstSurfaces(ruby) < KB_ACCENT_TEXT_MIN_CONTRAST)
         assertTrue(minContrastAgainstSurfaces(readableAccentShade(ruby)) >= KB_ACCENT_TEXT_MIN_CONTRAST - 0.02)
+        // Batch C1: saturated custom red must stay red, never fall back to white.
+        val red = 0xFFD90004.toInt()
+        val liftedRed = readableAccentShade(red)
+        assertNotEquals("saturated red text must not become white", 0xFFFFFFFF.toInt(), liftedRed)
+        assertTrue(
+            "lifted red must clear the text contrast floor",
+            minContrastAgainstSurfaces(liftedRed) >= KB_ACCENT_TEXT_MIN_CONTRAST - 0.02
+        )
+        val r = (liftedRed shr 16) and 0xFF
+        val g = (liftedRed shr 8) and 0xFF
+        val b = liftedRed and 0xFF
+        assertTrue("lifted red keeps a red-dominant hue (got ${Integer.toHexString(liftedRed)})", r > 200 && r > g && r > b)
     }
 
     @Test
@@ -84,15 +96,14 @@ class BatchJContrastTest {
         assertTrue(tv.contains("minContrastAgainstSurfaces(mixedColor())"))
         assertTrue(tv.contains("readableAccentShade(mixedColor())"))
         assertTrue(tv.contains("R.string.settings_low_contrast_warning"))
-        assertTrue(tv.contains("AppPreferences.setCustomAccent(context, mixedColor())"))
+        assertTrue(tv.contains("AppPreferences.setAccentPair(context, CUSTOM_ACCENT_INDEX, mixedColor())"))
         val mobile = read("ui/mobile/SettingsScreenMobile.kt")
         assertTrue(mobile.contains("minContrastAgainstSurfaces(mixed.toArgb())"))
         assertTrue(mobile.contains("readableAccentShade(mixed.toArgb())"))
         assertTrue(mobile.contains("R.string.settings_low_contrast_warning"))
         assertTrue(
-            mobile.contains(
-                "AppPreferences.setCustomAccent(context, argbFromHsv(hue, saturation, brightness))"
-            )
+            mobile.contains("AppPreferences.setAccentPair(") &&
+                mobile.contains("argbFromHsv(hue, saturation, brightness)")
         )
     }
 

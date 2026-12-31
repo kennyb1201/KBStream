@@ -273,6 +273,27 @@ val KBAccent: Color
     )
 
 /**
+ * The app's own brand accent (the default brass), pinned.
+ *
+ * The launch splash and auto-play splash are brand moments: they must never
+ * follow the last profile's custom colour, the dynamic wallpaper, or a synced
+ * accent. The profile accent takes over on the first app surface after the
+ * splash fade. Reads only the immutable palette default, so it also cannot be
+ * changed by [refreshThemeMirrors] or a composition-local live mirror.
+ */
+val KBBrandAccent: Color
+    get() = KBAccentPalette[DEFAULT_ACCENT_INDEX].color
+
+/** The readable text variant of the pinned brand accent for splash labels. */
+val KBBrandAccentText: Color
+    get() = Color(
+        liftForContrast(
+            KBAccentPalette[DEFAULT_ACCENT_INDEX].color.toArgb(),
+            KB_ACCENT_TEXT_MIN_CONTRAST
+        )
+    )
+
+/**
  * The stored custom accent as a colour, or null when none is set.
  *
  * `0` is the stored "unset" sentinel: ARGB 0x00000000 is fully transparent
@@ -425,8 +446,29 @@ fun liftForContrast(
     val opaque = argb or 0xFF000000.toInt()
     if (minContrastAgainstSurfaces(opaque, surfaces) >= minimum) return opaque
     val hsv = hsvFromArgb(opaque)
-    val white = argbFromHsv(hsv.hue, hsv.saturation, 1f)
-    if (minContrastAgainstSurfaces(white, surfaces) < minimum) return 0xFFFFFFFF.toInt()
+    // Raise brightness first (keeps saturated hues vivid), then desaturate at
+    // full brightness toward white while preserving the hue. A saturated red
+    // like #D90004 cannot reach 4.5:1 at full brightness, so the old fallback
+    // returned pure white and threw the hue away; reducing saturation gives
+    // the readable #FF4246-shaped red instead.
+    val brightest = argbFromHsv(hsv.hue, hsv.saturation, 1f)
+    if (minContrastAgainstSurfaces(brightest, surfaces) < minimum) {
+        // low = a passing (less saturated) value, high = a failing (more
+        // saturated) value; keep the LARGEST saturation that clears the floor
+        // so the lifted colour stays as vivid as the hue allows.
+        var low = 0f
+        var high = hsv.saturation
+        repeat(24) {
+            val mid = (low + high) / 2f
+            val candidate = argbFromHsv(hsv.hue, mid, 1f)
+            if (minContrastAgainstSurfaces(candidate, surfaces) >= minimum) {
+                low = mid
+            } else {
+                high = mid
+            }
+        }
+        return argbFromHsv(hsv.hue, low, 1f)
+    }
     var low = hsv.brightness
     var high = 1f
     repeat(24) {

@@ -84,8 +84,7 @@ class AppearanceLiveApplyContractTest {
     private val screensaverHost by lazy { source("com/kennyb1201/kbstream/ui/screensaver/ScreensaverHost.kt") }
 
     private val themeMirrorHandlers = listOf(
-        "setAccentIndex",
-        "setCustomAccent",
+        "setAccentPair",
         "setDynamicColor",
         "setAmoledBlack",
         "setPureBlackSurface"
@@ -123,9 +122,10 @@ class AppearanceLiveApplyContractTest {
     @Test
     fun `every appearance setter publishes a live change`() {
         val liveSetters = listOf(
-            // accent, custom, AMOLED, Pure (Dynamic is device-local + mirrored)
+            // accent pair, AMOLED, Pure (Dynamic is device-local + mirrored)
             "setAccentIndex",
             "setCustomAccent",
+            "setAccentPair",
             "setAmoledBlack",
             "setPureBlackSurface",
             // geometry / spotlight
@@ -161,8 +161,7 @@ class AppearanceLiveApplyContractTest {
     @Test
     fun `the denominator reaches both settings surfaces`() {
         val tvSetters = listOf(
-            "setAccentIndex",
-            "setCustomAccent",
+            "setAccentPair",
             "setAmoledBlack",
             "setPureBlackSurface",
             "setPosterEdge",
@@ -179,8 +178,7 @@ class AppearanceLiveApplyContractTest {
             assertTrue("TV appearance handler missing: $setter", tv.contains("AppPreferences.$setter("))
         }
         val phoneSetters = listOf(
-            "setAccentIndex",
-            "setCustomAccent",
+            "setAccentPair",
             "setDynamicColor",
             "setAmoledBlack",
             "setPureBlackSurface",

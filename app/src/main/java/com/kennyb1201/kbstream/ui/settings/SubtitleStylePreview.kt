@@ -1,46 +1,89 @@
 package com.kennyb1201.kbstream.ui.settings
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kennyb1201.kbstream.FormFactor
 import com.kennyb1201.kbstream.R
-import com.kennyb1201.kbstream.ui.player.SubtitleOverlayStyle
-import com.kennyb1201.kbstream.ui.theme.KBShapeRow
-import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
 import com.kennyb1201.kbstream.ui.components.PosterBorder
 import com.kennyb1201.kbstream.ui.components.PosterEdge
 import com.kennyb1201.kbstream.ui.components.PosterSize
 import com.kennyb1201.kbstream.ui.components.landscapeTileHeight
 import com.kennyb1201.kbstream.ui.components.landscapeTileWidth
+import com.kennyb1201.kbstream.ui.player.SubtitleOverlayStyle
+import com.kennyb1201.kbstream.ui.theme.KBShapeRow
+import com.kennyb1201.kbstream.ui.theme.KBShapeSmall
+import kotlinx.coroutines.launch
 
 /**
- * Batch I2: live preview of every subtitle style control over a sample frame.
- * Shared by the TV and phone Subtitles panes so both surfaces show the same
- * result before playback. It is a passive frame (no focus stop), so D-pad and
- * touch controls stay on the real pills and long sample text wraps inside it.
+ * Preview frames are capped in height (Batch E1): ~200dp on TV, ~160dp on
+ * phone, width derived from the 16:9 ratio and centred. Both controls and the
+ * whole frame stay co-visible in the viewport; the size/border/edge choices are
+ * all drawn inside this frame without clipping.
+ */
+private fun previewFrameHeight(): Dp = if (FormFactor.isTv) 200.dp else 160.dp
+private fun previewFrameWidth(height: Dp): Dp = height * (16f / 9f)
+
+/** TV focus stop (Batch E3): focusing the frame brings the WHOLE frame into view. */
+@Composable
+private fun Modifier.previewFocusStop(enabled: Boolean): Modifier {
+    if (!enabled) return this
+    val bringIntoView = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
+    return this
+        .bringIntoViewRequester(bringIntoView)
+        .onFocusChanged { state ->
+            if (state.isFocused) {
+                scope.launch { bringIntoView.bringIntoView() }
+            }
+        }
+        .focusable()
+}
+
+/**
+ * Batch I2 / E1: live preview of every subtitle style control over a sample
+ * frame. Shared by the TV and phone Subtitles panes so both surfaces show the
+ * same result before playback. On TV the frame is a focus stop so D-pad focus
+ * brings the whole frame into view (E3); on phone it stays a passive touch
+ * frame because the pane itself scrolls.
  */
 @Composable
 internal fun SubtitleStylePreview(
@@ -51,7 +94,8 @@ internal fun SubtitleStylePreview(
     edge: Int,
     opacity: Int,
     typeface: Int,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    focusable: Boolean = false
 ) {
     val sample = stringResource(R.string.settings_subtitle_preview_sample)
     val label = stringResource(R.string.settings_subtitle_preview)
@@ -78,49 +122,60 @@ internal fun SubtitleStylePreview(
         SubtitleOverlayStyle.POSITION_MID -> Alignment.Center
         else -> Alignment.BottomCenter
     }
+    val frameHeight = previewFrameHeight()
+    val frameWidth = previewFrameWidth(frameHeight)
     Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .aspectRatio(16f / 9f)
-            .clip(KBShapeRow)
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF20324A), Color(0xFF0B111A))
-                )
-            )
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+        modifier = modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
     ) {
-        PreviewFrameLabel(label)
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(top = 20.dp, bottom = 4.dp)
+                .widthIn(max = frameWidth)
+                .fillMaxWidth()
+                .previewFocusStop(focusable)
+                .aspectRatio(16f / 9f)
+                .clip(KBShapeRow)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xFF20324A), Color(0xFF0B111A))
+                    )
+                )
+                .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
-            Text(
-                text = sample,
-                color = textColor,
-                fontSize = fontSize,
-                fontFamily = fontFamily,
-                fontWeight = FontWeight.Medium,
-                textAlign = TextAlign.Center,
-                style = TextStyle(
-                    shadow = shadow,
-                    lineHeight = (fontSize.value * 1.25f).sp
-                ),
+            PreviewFrameLabel(label)
+            Box(
                 modifier = Modifier
-                    .align(alignment)
-                    .background(bgColor, KBShapeSmall)
-                    .padding(horizontal = if (background == 0) 2.dp else 8.dp, vertical = 2.dp)
-            )
+                    .fillMaxSize()
+                    .padding(top = 20.dp, bottom = 4.dp)
+            ) {
+                Text(
+                    text = sample,
+                    color = textColor,
+                    fontSize = fontSize,
+                    fontFamily = fontFamily,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    style = TextStyle(
+                        shadow = shadow,
+                        lineHeight = (fontSize.value * 1.25f).sp
+                    ),
+                    modifier = Modifier
+                        .align(alignment)
+                        .background(bgColor, KBShapeSmall)
+                        .padding(horizontal = if (background == 0) 2.dp else 8.dp, vertical = 2.dp)
+                )
+            }
         }
     }
 }
 
 /**
- * Batch F6/I6: poster appearance preview tile. Paints the caption toggles
- * currently in state (title/year/rating) before any commit, over a tile that
- * wears the same poster edge as the card so the shape is previewed too.
- * Passive frame, like SubtitleStylePreview.
+ * Batch F6/I6/E2: poster appearance live preview. Draws the REAL bundled sample
+ * poster, the actual sample title/year/rating values under it (never the toggle
+ * names), and the live poster size / border / edge / landscape shape on the
+ * tile. All toggles off is a deliberate bare sample poster. On TV the frame is
+ * a focus stop (E3) so the entire capped frame is brought into view, with the
+ * controls co-visible; on phone it is passive and scrolls with the pane.
  */
 @Composable
 internal fun PosterCaptionPreview(
@@ -131,73 +186,123 @@ internal fun PosterCaptionPreview(
     posterBorder: Int = 1,
     posterEdge: Int = 1,
     landscape: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    focusable: Boolean = false
 ) {
     val label = stringResource(R.string.settings_subtitle_preview)
-    val sampleTitle = stringResource(R.string.settings_poster_titles_2)
-    val sampleYear = stringResource(R.string.settings_poster_years_2)
-    val sampleRating = stringResource(R.string.settings_poster_ratings)
-    val caption = listOfNotNull(
-        sampleTitle.takeIf { title },
+    val sampleTitle = stringResource(R.string.settings_poster_preview_sample_title)
+    val sampleYear = stringResource(R.string.settings_poster_preview_sample_year)
+    val sampleRating = stringResource(R.string.settings_poster_preview_sample_rating)
+    val metaCaption = listOfNotNull(
         sampleYear.takeIf { year },
         sampleRating.takeIf { rating }
-    ).joinToString("  ")
+    ).joinToString(" \u00b7 ")
+    val hasCaption = title || metaCaption.isNotEmpty()
     val size = PosterSize.fromPref(posterSize.toLong())
-    val tileWidth = (if (landscape) landscapeTileWidth(size.width) else size.width) * 0.82f
-    val tileHeight = (if (landscape) landscapeTileHeight(size.width) else size.height) * 0.82f
     val shape = PosterEdge.fromStored(posterEdge).shape()
     val border = PosterBorder.fromStored(posterBorder)
+    val frameHeight = previewFrameHeight()
+    val frameWidth = previewFrameWidth(frameHeight)
     Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .aspectRatio(16f / 9f)
-            .clip(KBShapeRow)
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF20324A), Color(0xFF0B111A))
-                )
-            )
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+        modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center
     ) {
-        PreviewFrameLabel(label)
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
-                .padding(top = 16.dp)
-                .width(tileWidth)
-                .height(tileHeight)
-                .clip(shape)
-                .then(
-                    if (border.isOn) {
-                        Modifier.border(
-                            width = 1.dp,
-                            color = Color(0xFFDCE7F5).copy(alpha = border.alpha),
-                            shape = shape
-                        )
-                    } else {
-                        Modifier
-                    }
-                )
+                .widthIn(max = frameWidth)
+                .fillMaxWidth()
+                .previewFocusStop(focusable)
+                .aspectRatio(16f / 9f)
+                .clip(KBShapeRow)
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color(0xFF2B4564), Color(0xFF0B111A))
+                        listOf(Color(0xFF20324A), Color(0xFF0B111A))
                     )
                 )
+                .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
-            if (caption.isNotEmpty()) {
-                Text(
-                    text = caption,
-                    color = Color(0xFFDCE7F5),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(horizontal = 6.dp)
-                        .background(Color.Black.copy(alpha = 0.55f), KBShapeSmall)
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                )
+            PreviewFrameLabel(label)
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = 16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                // Geometry is derived from the frame's own height (no fixed
+                // tile numbers that could clip): the caption is reserved under
+                // the tile, and S/M/L scale relative to the LARGE tile so the
+                // three sizes stay visibly distinct while all fit.
+                val captionReserve = if (hasCaption) 34.dp else 0.dp
+                val available = (maxHeight - captionReserve).coerceAtLeast(24.dp)
+                val baseWidth =
+                    if (landscape) landscapeTileWidth(size.width) else size.width
+                val baseHeight =
+                    if (landscape) landscapeTileHeight(size.width) else size.height
+                val largestHeight =
+                    if (landscape) {
+                        landscapeTileHeight(PosterSize.LARGE.width)
+                    } else {
+                        PosterSize.LARGE.height
+                    }
+                val scale = (available / largestHeight).coerceIn(0.3f, 0.9f)
+                val tileWidth = baseWidth * scale
+                val tileHeight = baseHeight * scale
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        modifier = Modifier
+                            .width(tileWidth)
+                            .height(tileHeight)
+                            .clip(shape)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color(0xFF2B4564), Color(0xFF0B111A))
+                                )
+                            )
+                            .then(
+                                if (border.isOn) {
+                                    Modifier.border(
+                                        width = 1.dp,
+                                        color = Color(0xFFDCE7F5).copy(alpha = border.alpha),
+                                        shape = shape
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            )
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.sample_poster_art),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    if (hasCaption) {
+                        Spacer(modifier = Modifier.height(3.dp))
+                        if (title) {
+                            Text(
+                                text = sampleTitle,
+                                color = Color(0xFFDCE7F5),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                        if (metaCaption.isNotEmpty()) {
+                            Text(
+                                text = metaCaption,
+                                color = Color(0xFF9FB3C8),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
             }
         }
     }

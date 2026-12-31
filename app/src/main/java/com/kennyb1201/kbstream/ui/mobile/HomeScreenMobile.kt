@@ -229,6 +229,7 @@ import com.kennyb1201.kbstream.ui.home.UpNextWatchedTarget
 import com.kennyb1201.kbstream.ui.home.upNextWatchedTarget
 import com.kennyb1201.kbstream.ui.home.formatTimeLeft
 import com.kennyb1201.kbstream.ui.home.heroMetaLineParts
+import com.kennyb1201.kbstream.ui.home.heroMetaLineTwoLines
 import com.kennyb1201.kbstream.ui.home.localizedHomeStatus
 import com.kennyb1201.kbstream.ui.home.sanitizedYear
 import com.kennyb1201.kbstream.ui.home.upNextChipLabel
@@ -3066,16 +3067,37 @@ private fun MobileHero(
                 )
             }
             if (settled) {
-                Text(
-                    text = heroMetaLine(meta, yearRange, statusLabel, certification),
-                    // Near-white rather than the secondary gray: with the plot block
-                    // gone this line is the only copy left on the art, so it carries
-                    // the hero's identity instead of annotating it.
-                    color = KBTextHi,
-                    style = com.kennyb1201.kbstream.ui.theme.KBType.heroMetaSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Clip
-                )
+                if (heroHeight != null) {
+                    // TV billboard (Batch B1): one line fits its 324dp column.
+                    Text(
+                        text = heroMetaLine(meta, yearRange, statusLabel, certification),
+                        color = KBTextHi,
+                        style = com.kennyb1201.kbstream.ui.theme.KBType.heroMetaSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Clip
+                    )
+                } else {
+                    val heroMeta = heroMetaLines(meta, yearRange, statusLabel, certification)
+                    // Two lines on the phone billboard (Batch B): identity line +
+                    // facts line, always both reserved so title/pills never jump.
+                    // The +16dp (two 16sp line heights) is the measured budget.
+                    Column {
+                        Text(
+                            text = heroMeta.line1.ifBlank { " " },
+                            color = if (heroMeta.line1.isBlank()) Color.Transparent else KBTextHi,
+                            style = com.kennyb1201.kbstream.ui.theme.KBType.heroMetaSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Clip
+                        )
+                        Text(
+                            text = heroMeta.line2.ifBlank { " " },
+                            color = if (heroMeta.line2.isBlank()) Color.Transparent else KBTextHi,
+                            style = com.kennyb1201.kbstream.ui.theme.KBType.heroMetaSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Clip
+                        )
+                    }
+                }
             }
             // The two-line description is GONE (spec 2.7): Details is one tap
             // away, and a gray block of plot above the pills was the densest,
@@ -5333,40 +5355,46 @@ private fun ContinueWatchingCard(
             }
         }
 
-        item.episodesRemaining?.takeIf { it > 0 }?.let { remaining ->
-            Text(
-                text = pluralStringResource(
-                    R.plurals.episodes_left,
-                    remaining,
-                    remaining
-                ),
-                color = KBTextHi,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 10.dp, bottom = bottomInset)
-                    .background(color = KBVoid.copy(alpha = 0.65f), shape = KBShapePill)
-                    .padding(horizontal = 6.dp, vertical = 3.dp)
-            )
-        }
-
-        (timeLeft ?: unknownDurationPosition)?.let { label ->
-            Text(
-                text = label,
-                color = KBTextHi,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(6.dp)
-                    .background(color = KBVoid.copy(alpha = 0.65f), shape = KBShapePill)
-                    .padding(horizontal = 6.dp, vertical = 3.dp)
-            )
+        // Both corner chips live in the TOP-RIGHT column (Batch D): the
+        // episode-left chip never overlaps the bottom title block or episode
+        // name, mirroring the TV Continue Watching card.
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(6.dp),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            (timeLeft ?: unknownDurationPosition)?.let { label ->
+                Text(
+                    text = label,
+                    color = KBTextHi,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .background(color = KBVoid.copy(alpha = 0.65f), shape = KBShapePill)
+                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                )
+            }
+            item.episodesRemaining?.takeIf { it > 0 }?.let { remaining ->
+                Text(
+                    text = pluralStringResource(
+                        R.plurals.episodes_left,
+                        remaining,
+                        remaining
+                    ),
+                    color = KBTextHi,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .background(color = KBVoid.copy(alpha = 0.65f), shape = KBShapePill)
+                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                )
+            }
         }
 
         if (isResumeCard && progress != null && progress > 0f) {
@@ -5569,13 +5597,29 @@ private fun upNextEpisodeLabel(item: UpNextItem): String? =
         ?: item.episodeTitle?.takeIf { it.isNotBlank() }
         ?: item.subtitle?.takeIf { it.isNotBlank() }
 
-/** The one-line meta under the hero's title: ★ rating · year/range · certification · status · runtime · genre · type. */
+/** The one-line meta for the TV billboard frame (Batch B1, exempt from the phone split). */
 internal fun heroMetaLine(
     meta: Meta,
     yearRange: String? = null,
     statusLabel: String? = null,
     certification: String? = null
 ): String = heroMetaLineParts(
+    year = yearRange?.takeIf { it.isNotBlank() } ?: sanitizedYear(meta.releaseInfo),
+    certification = certification,
+    status = statusLabel,
+    rating = meta.imdbRating,
+    type = meta.type,
+    runtime = meta.runtime,
+    genre = meta.genres?.firstOrNull()
+)
+
+/** The two-line meta under the phone billboard's title (Batch B). */
+internal fun heroMetaLines(
+    meta: Meta,
+    yearRange: String? = null,
+    statusLabel: String? = null,
+    certification: String? = null
+): com.kennyb1201.kbstream.ui.components.MetaLines = heroMetaLineTwoLines(
     year = yearRange?.takeIf { it.isNotBlank() } ?: sanitizedYear(meta.releaseInfo),
     certification = certification,
     status = statusLabel,

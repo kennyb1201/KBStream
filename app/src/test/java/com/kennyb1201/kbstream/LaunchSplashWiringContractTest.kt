@@ -637,7 +637,25 @@ class LaunchSplashWiringContractTest {
         assertTrue(
             "brass, so it reads as part of the wordmark block rather than a second " +
                 "colour on the splash",
-            splash.contains("color = KBAccent")
+            splash.contains("color = KBBrandAccent")
+        )
+        assertFalse(
+            "the splash must use the pinned brand accent, never the live/profile accent",
+            splash.contains("KBAccent")
+        )
+        assertTrue(
+            "the brand token is pinned to the default palette entry",
+            source("com/kennyb1201/kbstream/ui/theme/Theme.kt")
+                .contains("val KBBrandAccent: Color")
+        )
+        val autoPlay = flat(source("com/kennyb1201/kbstream/ui/components/AutoPlayLoadSplash.kt"))
+        assertTrue(
+            "the auto-play splash uses the pinned brand accent too",
+            autoPlay.contains("KBBrandAccent")
+        )
+        assertFalse(
+            "the auto-play splash must not read the live profile accent",
+            autoPlay.contains("KBAccent")
         )
         assertTrue(
             "reduced motion holds the track still, like the pulse",

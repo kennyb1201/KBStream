@@ -349,8 +349,7 @@ class SettingsScreenMobileContractTest {
         listOf(
             "KBAccentPalette",
             "AppPreferences.getAccentIndex",
-            "AppPreferences.setAccentIndex",
-            "AppPreferences.setCustomAccent",
+            "AppPreferences.setAccentPair",
             "kbCustomAccentState",
             "CUSTOM_ACCENT_INDEX",
             "DEFAULT_ACCENT_INDEX",

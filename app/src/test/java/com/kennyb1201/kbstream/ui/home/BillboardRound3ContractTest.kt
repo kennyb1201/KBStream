@@ -71,7 +71,9 @@ class BillboardRound3ContractTest {
         )
         assertTrue(
             "meta line waits for settle",
-            hero.contains("if (settled) {\n                Text(\n                    text = heroMetaLine(")
+            hero.contains("if (settled) {\n                if (heroHeight != null) {") &&
+                hero.contains("text = heroMetaLine(meta, yearRange, statusLabel, certification)") &&
+                hero.contains("val heroMeta = heroMetaLines(meta, yearRange, statusLabel, certification)")
         )
         assertTrue("title still draws while unsettled", hero.contains("text = meta.name"))
     }

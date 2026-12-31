@@ -30,7 +30,7 @@ class BillboardLogoScaleContractTest {
     /** The logo block inside [MobileHero]'s content column, branch by branch. */
     private fun logoBlock(): String =
         mobile.substringAfter("            if (settled && logo != null && !logoFailed) {")
-            .substringBefore("            if (settled) {\n                Text(\n                    text = heroMetaLine(meta, yearRange, statusLabel),")
+            .substringBefore("            if (settled) {\n                if (heroHeight != null) {")
 
     // ── F1: one flag, two boxes ───────────────────────────────────────────
 

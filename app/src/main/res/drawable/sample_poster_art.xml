@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bundled sample poster for Appearance live previews (Batch E2): local
+     artwork only, never a network URL or profile content. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="300dp"
+    android:height="450dp"
+    android:viewportWidth="300"
+    android:viewportHeight="450">
+    <path
+        android:fillColor="#0D2238"
+        android:pathData="M0,0h300v450h-300z" />
+    <path
+        android:fillColor="#173A55"
+        android:pathData="M0,285L96,176L168,260L226,198L300,284L300,450L0,450z" />
+    <path
+        android:fillColor="#F2A65A"
+        android:pathData="M210,58a54,54 0 1,0 0,108a54,54 0 1,0 0,-108z" />
+    <path
+        android:fillColor="#F6D6A8"
+        android:pathData="M210,86a26,26 0 1,0 0,52a26,26 0 1,0 0,-52z" />
+    <path
+        android:fillColor="#0A1B2C"
+        android:pathData="M0,344L74,264L142,336L214,278L300,354L300,450L0,450z" />
+    <path
+        android:fillColor="#EF6F5B"
+        android:pathData="M0,390L66,356L150,382L236,348L300,372L300,450L0,450z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M44,62a2.5,2.5 0 1,0 0,5a2.5,2.5 0 1,0 0,-5z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M92,38a1.8,1.8 0 1,0 0,3.6a1.8,1.8 0 1,0 0,-3.6z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M136,84a2.2,2.2 0 1,0 0,4.4a2.2,2.2 0 1,0 0,-4.4z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M258,126a1.6,1.6 0 1,0 0,3.2a1.6,1.6 0 1,0 0,-3.2z" />
+</vector>

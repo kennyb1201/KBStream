@@ -3031,6 +3031,21 @@ object AppPreferences {
         syncDisplayPrefsBlob(context)
     }
 
+    /**
+     * Writes the accent index and custom colour as ONE atomic pair so the
+     * sync builder stamps them together and a sibling can never adopt a new
+     * palette index beside an old custom colour (or the reverse). Palette
+     * picks pass 0 so the stale custom colour is cleared.
+     */
+    fun setAccentPair(context: Context, index: Int, customArgb: Int) {
+        prefs(context)
+            .edit()
+            .putInt(KEY_ACCENT_INDEX, index)
+            .putInt(KEY_CUSTOM_ACCENT, customArgb)
+            .apply()
+        syncDisplayPrefsBlob(context)
+    }
+
     // ── Home rail titles: show catalog type ───────────────────────────
     fun getHomeRailShowCatalogType(context: Context): Boolean =
         prefs(context).getBoolean(KEY_SHOW_CATALOG_TYPE, false)

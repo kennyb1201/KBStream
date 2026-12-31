@@ -188,6 +188,7 @@ import com.kennyb1201.kbstream.ui.theme.KBAccentPalette
 import com.kennyb1201.kbstream.ui.theme.KBIconSize
 import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KB_ACCENT_TEXT_MIN_CONTRAST
+import com.kennyb1201.kbstream.ui.theme.customAccentColorOrNull
 import com.kennyb1201.kbstream.ui.theme.customAccentHexText
 import com.kennyb1201.kbstream.ui.theme.minContrastAgainstSurfaces
 import com.kennyb1201.kbstream.ui.theme.readableAccentShade
@@ -5150,13 +5151,17 @@ private fun AccentColorPickerMobile() {
     var selectedIndex by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getAccentIndex(context, DEFAULT_ACCENT_INDEX))
     }
-    // Seeded once: an edit in progress must not be yanked out from under the
-    // viewer by a sync arriving mid-drag. The seed reads the theme's mirrored
-    // custom colour (refreshed at launch and on every apply), not the pref
-    // directly - a bare pref read here would be a synced read frozen at first
-    // composition, the exact bug SyncedPrefComposeReadsContractTest exists for.
-    val seed = remember {
-        hsvFromArgb((kbCustomAccentState.value ?: KBAccent).toArgb())
+    // Seeded from the STORED custom colour, exactly like the TV picker: a
+    // stale live mirror must not seed the bars with the previous profile's
+    // colour and then write it back on the first nudge. Keyed on the sync
+    // revision so a sibling's accent change re-seeds the stored source.
+    val seed = remember(syncedRevision) {
+        hsvFromArgb(
+            (
+                customAccentColorOrNull(AppPreferences.getCustomAccent(context))
+                    ?: KBAccent
+                ).toArgb()
+        )
     }
     var hue by remember { mutableFloatStateOf(seed.hue) }
     var saturation by remember { mutableFloatStateOf(seed.saturation) }
@@ -5175,8 +5180,11 @@ private fun AccentColorPickerMobile() {
 
     fun applyCustom() {
         if (dynamicLocked) return
-        AppPreferences.setCustomAccent(context, argbFromHsv(hue, saturation, brightness))
-        AppPreferences.setAccentIndex(context, CUSTOM_ACCENT_INDEX)
+        AppPreferences.setAccentPair(
+            context,
+            CUSTOM_ACCENT_INDEX,
+            argbFromHsv(hue, saturation, brightness)
+        )
         selectedIndex = CUSTOM_ACCENT_INDEX
         refreshThemeMirrors(context)
     }
@@ -5225,7 +5233,7 @@ private fun AccentColorPickerMobile() {
                 onClick = {
                     if (!dynamicLocked && selectedIndex != index) {
                         selectedIndex = index
-                        AppPreferences.setAccentIndex(context, index)
+                        AppPreferences.setAccentPair(context, index, 0)
                         refreshThemeMirrors(context)
                     }
                 }

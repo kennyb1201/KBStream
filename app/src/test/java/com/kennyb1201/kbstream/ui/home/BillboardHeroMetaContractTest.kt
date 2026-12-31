@@ -13,45 +13,82 @@ import org.junit.Test
 class BillboardHeroMetaContractTest {
 
     @Test
-    fun `hero meta line order is year range, status, rating, type`() {
+    fun `two-line hero meta splits identity line from facts line`() {
+        val lines = heroMetaLineTwoLines(
+            year = "2024\u2013",
+            status = "Ongoing",
+            rating = "8.3",
+            length = "8 Seasons \u00b7 164 Episodes",
+            runtime = "1h 12min",
+            genre = "Drama",
+            type = "series"
+        )
+        assertEquals("\u2605 8.3 \u00b7 2024\u2013 \u00b7 Ongoing", lines.line1)
         assertEquals(
-            "\u2605 8.3 \u00b7 2024\u2013 \u00b7 Ongoing \u00b7 Series",
-            heroMetaLineParts(
-                year = "2024\u2013",
-                status = "Ongoing",
-                rating = "8.3",
-                type = "series"
-            )
+            "8 Seasons \u00b7 164 Episodes \u00b7 1h 12min \u00b7 Drama \u00b7 Series",
+            lines.line2
         )
     }
 
     @Test
     fun `an absent status omits its segment without a double separator`() {
-        val line = heroMetaLineParts(
+        val lines = heroMetaLineTwoLines(
             year = "2024",
             status = null,
             rating = "8.3",
             type = "movie"
         )
-        assertEquals("\u2605 8.3 \u00b7 2024 \u00b7 Movie", line)
-        assertFalse(line.contains("\u00b7  \u00b7"))
+        assertEquals("\u2605 8.3 \u00b7 2024", lines.line1)
+        assertEquals("Movie", lines.line2)
+        assertFalse(lines.line1.contains("\u00b7  \u00b7"))
+        assertFalse(lines.line2.contains("\u00b7  \u00b7"))
     }
 
     @Test
-    fun `a blank status and blank other parts leave no gaps`() {
-        assertEquals(
-            "\u2605 8.3 \u00b7 2024\u2013 \u00b7 Series",
-            heroMetaLineParts(
-                year = "2024\u2013",
-                status = "   ",
-                rating = "8.3",
-                type = "series"
-            )
+    fun `a blank status and blank other parts leave no gaps on either line`() {
+        val lines = heroMetaLineTwoLines(
+            year = "2024\u2013",
+            status = "   ",
+            rating = "8.3",
+            type = "series"
         )
-        assertEquals(
-            "",
-            heroMetaLineParts(year = null, status = null, rating = null, type = null)
+        assertEquals("\u2605 8.3 \u00b7 2024\u2013", lines.line1)
+        assertEquals("Series", lines.line2)
+        val empty = heroMetaLineTwoLines(
+            year = null,
+            status = null,
+            rating = null,
+            type = null
         )
+        assertEquals("", empty.line1)
+        assertEquals("", empty.line2)
+    }
+
+    @Test
+    fun `line two drops genre then runtime then type but never the length`() {
+        val long = heroMetaLineTwoLines(
+            year = "2024\u2013",
+            rating = "8.3",
+            length = "12 Seasons \u00b7 264 Episodes",
+            runtime = "1h 12min",
+            genre = "Sci-Fi & Fantasy",
+            type = "series",
+            maxLine2 = 40
+        )
+        assertTrue("length never drops", long.line2.contains("12 Seasons \u00b7 264 Episodes"))
+        assertFalse("genre drops first", long.line2.contains("Sci-Fi & Fantasy"))
+        val tiny = heroMetaLineTwoLines(
+            year = "2024\u2013",
+            rating = "8.3",
+            length = "12 Seasons \u00b7 264 Episodes",
+            runtime = "1h 12min",
+            genre = "Drama",
+            type = "series",
+            maxLine2 = 20
+        )
+        assertTrue("length still never drops", tiny.line2.contains("12 Seasons \u00b7 264 Episodes"))
+        assertFalse("runtime and type drop after genre", tiny.line2.contains("runtime"))
+        assertFalse(tiny.line2.contains("Series"))
     }
 
     @Test

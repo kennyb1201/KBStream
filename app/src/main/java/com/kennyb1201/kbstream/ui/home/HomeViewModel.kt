@@ -2639,11 +2639,54 @@ class HomeViewModel @Inject constructor(
      * crossed is never decoded.
      */
     private suspend fun awaitHeroArtReady(artwork: HeroArtwork?) {
-        if (artwork?.backdropUrl.isNullOrBlank()) return
+        val backdropUrl = artwork?.backdropUrl?.takeIf { it.isNotBlank() }
+        val logoUrl = artwork?.logoUrl?.takeIf { it.isNotBlank() }
+        if (backdropUrl == null && logoUrl == null) return
         // A decode that runs past the window keeps running behind the draw, which
         // joins that same request instead of starting another (Coil dedupes by
         // url + size): the timeout only stops THIS await from holding the publish.
-        withTimeoutOrNull(HERO_ART_READY_TIMEOUT_MS) { heroBackdropDecoded(artwork) }
+        // Batch A2: logo bitmap readiness rides BESIDE the backdrop, and a logo
+        // already proven painted (`wasPainted`) short-circuits the wait so a
+        // warm/memory hit adds no frame.
+        withTimeoutOrNull(HERO_ART_READY_TIMEOUT_MS) {
+            coroutineScope {
+                val backdrop = backdropUrl?.let { async { heroBackdropDecoded(artwork) } }
+                val logo = logoUrl?.let { async { heroLogoDecoded(it) } }
+                backdrop?.await()
+                logo?.await()
+            }
+        }
+    }
+
+    /**
+     * Decodes [url] at the hero logo's measured draw size (same request as the
+     * warm and the draw), marks it painted for the memory-hit seed, and returns
+     * true when it is ready. A logo already proven painted is a no-op (A2/A3).
+     */
+    private suspend fun heroLogoDecoded(url: String?): Boolean {
+        val logo = url?.takeIf { it.isNotBlank() } ?: return false
+        val application = getApplication<Application>()
+        if (HeroLogoWarm.wasPainted(application, logo)) return true
+        val density = application.resources.displayMetrics.density
+        val widthPx = HeroDrawSize.logoWidthPx.takeIf { it > 0 }
+            ?: (HERO_LOGO_BOX_WIDTH_DP * density).roundToInt()
+        val heightPx = HeroDrawSize.logoHeightPx.takeIf { it > 0 }
+            ?: (HERO_LOGO_BOX_HEIGHT_DP * density).roundToInt()
+        return runCatchingCancellable {
+            val result = coil3.SingletonImageLoader.get(application).execute(
+                coil3.request.ImageRequest.Builder(application)
+                    .data(logo)
+                    .size(widthPx, heightPx)
+                    .allowRgb565(false)
+                    .build()
+            )
+            if (result is coil3.request.SuccessResult) {
+                HeroLogoWarm.markPainted(logo)
+                true
+            } else {
+                false
+            }
+        }.getOrDefault(false)
     }
 
     /**
@@ -2787,23 +2830,23 @@ class HomeViewModel @Inject constructor(
                     warm = warmArt?.backdropUrl,
                     artworkCache = cachedArt?.backdropUrl,
                     detailBackdrop = null,
-                    // Batch 4: memory-only known art. The card's background is
-                    // not a decoded-art memory hit; it stays a final fallback.
-                    cardBackground = null
+                    // A1: the card's own background joins the known-art chain,
+                    // so an arrival with no warm/cache hit still publishes a
+                    // title-owned picture instead of holding stale art.
+                    cardBackground = item.background
                 )
                 val knownLogo = heroFirstLogo(warmArt?.logoUrl, cachedArt?.logoUrl)
-                // Batch 4: one guarded publish state for the known art, instead
-                // of two separate publishes that could recompose the hero twice
-                // on one focus arrival. It is memory-only (peeked caches).
-                if (knownBackdrop != null || knownLogo != null) {
-                    heroRequestGuard.publish(request, switchKey) {
-                        knownBackdrop?.let { value ->
-                            _heroBackdropUrl.value = value
-                        }
-                        knownLogo?.let { value ->
-                            _heroLogoUrl.value = value
-                        }
+                // Batch A1: unconditional guarded arrival publish (one state
+                // write). Backdrop falls back to the card background; the
+                // logo always publishes (null clears the previous title's mark
+                // so a clearlogo can never belong to the previous item).
+                heroRequestGuard.publish(request, switchKey) {
+                    if (knownBackdrop != null) {
+                        val value = knownBackdrop
+                        _heroBackdropUrl.value = value
+                        _heroBackdropPicture.value = value
                     }
+                    _heroLogoUrl.value = knownLogo
                 }
                 knownLogo?.let { warmHeroLogo(it) }
                 if (knownBackdrop != null) HeroSwitchTrace.resolved(switchKey)
@@ -2952,13 +2995,6 @@ class HomeViewModel @Inject constructor(
                         if (readyLegs.incrementAndGet() != 2) return
                         val earlyArt = earlyArtForSettle.get()
                         val earlyDetail = earlyDetailForSettle.get()
-                        val earlyBackdropPicture = sequenceOf(
-                            earlyArt?.backdropUrl,
-                            earlyDetail?.backdropPath
-                                ?.takeIf { it.isNotBlank() }
-                                ?.let { TmdbRepository.BACKDROP_BASE + it },
-                            item.background
-                        ).firstOrNull { !it.isNullOrBlank() }
                         val earlyBackdrop = heroFirstBackdrop(
                             warm = earlyArt?.backdropUrl ?: warmArt?.backdropUrl,
                             artworkCache = cachedArt?.backdropUrl,
@@ -2984,8 +3020,11 @@ class HomeViewModel @Inject constructor(
                                 backdrop = earlyBackdrop,
                                 logo = earlyLogo
                             )
-                            _heroBackdropUrl.value = earlyBackdrop
-                            _heroBackdropPicture.value = earlyBackdropPicture
+                            // A2: info + logo publish on the INFO leg, without
+                            // waiting for the backdrop bitmap. The backdrop state
+                            // is published by the art leg only once it is decoded
+                            // (or already known), so the previous picture holds
+                            // instead of flashing blank.
                             _heroLogoUrl.value = earlyLogo
                             _heroTmdbDetail.value = earlyDetail
                             _heroTrailerKey.value = heroTrailerKeyOf(earlyDetail)
@@ -2995,14 +3034,27 @@ class HomeViewModel @Inject constructor(
 
                     launch {
                         val earlyArt = artworkDeferred.await()
-                        // F2 (spec 2026-11-15, scrolling round two), rewritten
-                        // from a dwell to readiness (2026-12-10, F1): the art
-                        // FETCH still runs in parallel and at meta time, but the
-                        // publish now waits for the BITMAP, not for 600 ms of
-                        // stillness. A warm hit publishes in about a frame, a cold
-                        // title holds the previous backdrop only until its decode
-                        // lands, and a card merely crossed is never decoded -
-                        // this job is cancelled the moment focus moves.
+                        earlyArtForSettle.set(earlyArt)
+                        val earlyLogo = earlyArt?.logoUrl?.takeIf { it.isNotBlank() }
+                        // A2: logo URL publishes with the info leg immediately
+                        // (and its exact-size warm starts now); the backdrop URL
+                        // waits for bitmap readiness below.
+                        heroRequestGuard.publish(request, switchKey) {
+                            _heroLogoUrl.value =
+                                heroFirstLogo(
+                                    earlyLogo,
+                                    heroFirstLogo(warmArt?.logoUrl, cachedArt?.logoUrl)
+                                )
+                            if (_heroSettledKey.value == switchKey) {
+                                _heroMeta.value = _heroMeta.value?.copy(
+                                    logo = earlyLogo ?: warmArt?.logoUrl ?: cachedArt?.logoUrl
+                                )
+                            }
+                        }
+                        earlyLogo?.let { warmHeroLogo(it) }
+                        markHeroLegReady()
+                        // now wait for the backdrop + logo bitmaps; a proven
+                        // painted logo short-circuits inside awaitHeroArtReady.
                         awaitHeroArtReady(earlyArt)
                         // F1 (2026-12-11): the art is decoded and now published,
                         // so the switch can paint it on the next frame. Both
@@ -3013,14 +3065,11 @@ class HomeViewModel @Inject constructor(
                         heroRequestGuard.publish(request, switchKey) {
                             earlyArt?.backdropUrl
                                 ?.takeIf { it.isNotBlank() }
-                                ?.let { _heroBackdropUrl.value = it }
-                            HeroSwitchTrace.resolved(switchKey)
-                            earlyArt?.logoUrl
-                                ?.takeIf { it.isNotBlank() }
                                 ?.let {
-                                    _heroLogoUrl.value = it
-                                    warmHeroLogo(it)
+                                    _heroBackdropUrl.value = it
+                                    _heroBackdropPicture.value = it
                                 }
+                            HeroSwitchTrace.resolved(switchKey)
                         }
                         // The resolved answer is filed for the next visit, with
                         // the tmdb id it came from: that id is what lets a `tt`
@@ -3037,10 +3086,6 @@ class HomeViewModel @Inject constructor(
                                 )
                             )
                         }
-                        earlyArtForSettle.set(earlyArt)
-                        // A title with no backdrop is an answer too: the hero has
-                        // nothing to wait for, so the marker must not wait either.
-                        markHeroLegReady()
 
                         // The hero-size warm is NOT fired here any more
                         // (0.9.400): this is the frame the hero draws in, so a
@@ -3096,7 +3141,10 @@ class HomeViewModel @Inject constructor(
                                     ?.takeIf { it.isNotBlank() }
                                     ?.let { TmdbRepository.BACKDROP_BASE + it }
                                     ?: item.background,
-                                logo = null
+                                logo = heroFirstLogo(
+                                    earlyArtForSettle.get()?.logoUrl,
+                                    heroFirstLogo(warmArt?.logoUrl, cachedArt?.logoUrl)
+                                )
                             )
                         }
                         earlyDetailForSettle.set(earlyDetail)
@@ -4714,10 +4762,10 @@ Log.d(
         // index build and URL/bitmap work never run on the main focus frame.
         heroFocusSerial += 1
         val serial = heroFocusSerial
-        heroFocusWarmJob?.cancel()
-        heroFocusWarmJob = viewModelScope.launch(Dispatchers.Default) {
-            // A1: no 120 ms dwell. The arrival starts its own warm now, so the
-            // art of the focused card is already on its way before the settle.
+        // A1: no cancel step and no 120 ms dwell. A newer arrival is guarded by
+        // the serial, so the previous arrival's in-flight shared decode is not
+        // killed on the focus frame.
+        viewModelScope.launch(Dispatchers.Default) {
             if (serial != heroFocusSerial) return@launch
             val slot = warmSlotOf(_rails.value, item)
             val forward = slot != null && (
@@ -4733,9 +4781,11 @@ Log.d(
             // either - which is why a walk down those rows was the one the seam
             // showed on (spec 2026-11-18, Warm-ahead F1).
             if (warmEpisodeRowNeighbours(item)) return@launch
+            if (serial != heroFocusSerial) return@launch
             warmRailTiles(item)
             // A4: back-step and forward parity. Both directions speculate on the
             // immediate next card the walk is heading toward.
+            if (serial != heroFocusSerial) return@launch
             warmHeroWalkAhead(item, forward)
             warmHeroLookahead(item)
         }
@@ -4955,7 +5005,6 @@ Log.d(
     private var heroLookaheadJob: kotlinx.coroutines.Job? = null
 
     /** Batch 4: focus arrival's dwell-gated warm job and walk direction. */
-    private var heroFocusWarmJob: kotlinx.coroutines.Job? = null
     private var heroFocusSerial = 0L
     private var lastHeroFocusRail = -1
     private var lastHeroFocusIndex = -1
@@ -25919,9 +25968,6 @@ private suspend fun calculateEpisodesRemaining(
          * that is still moving cancels the timer before it ever decodes.
          */
         private const val HERO_WARM_AFTER_ART_MS = 80L
-
-        /** Batch 4: dwell before the focus-triggered warm job starts. */
-        private const val HERO_FOCUS_WARM_DWELL_MS = 120L
 
         /**
          * The head card of the row above and of the row below: the card a

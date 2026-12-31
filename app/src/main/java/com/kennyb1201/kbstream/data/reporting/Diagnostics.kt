@@ -9,6 +9,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.os.Build
 import android.os.Debug
 import android.util.Log
+import androidx.compose.ui.graphics.toArgb
 import com.kennyb1201.kbstream.BuildConfig
 import com.kennyb1201.kbstream.data.addon.AddonManager
 import com.kennyb1201.kbstream.data.bingecat.BingeCatTrace
@@ -233,6 +234,7 @@ object Diagnostics {
         safe("local") {
             report.appendLine(localLine(app))
             report.appendLine(storageLine(app))
+            report.appendLine(accentLine(app))
             markerLines(app).forEach { report.appendLine(it) }
         }
         // What each configured guide source actually holds: channels, the
@@ -1790,6 +1792,22 @@ object Diagnostics {
             }
         }
         return total
+    }
+
+    /**
+     * Accent diagnostics line (Batch C3): stored index + custom ARGB, the
+     * dynamic-colour switch, and the LIVE KBAccent / KBAccentText colours the
+     * markers actually paint. One paste convicts a white marker or a stale
+     * sync pair without guessing.
+     */
+    private fun accentLine(context: Context): String {
+        val index = AppPreferences.getAccentIndex(context, 0)
+        val custom = AppPreferences.getCustomAccent(context)
+        val dynamic = AppPreferences.getDynamicColor(context)
+        val live = com.kennyb1201.kbstream.ui.theme.KBAccent.toArgb()
+        val text = com.kennyb1201.kbstream.ui.theme.KBAccentText.toArgb()
+        return "accent: index=$index custom=#%08X dynamic=$dynamic live=#%08X text=#%08X"
+            .format(custom, live, text)
     }
 
     private suspend fun localLine(context: Context): String = withContext(Dispatchers.IO) {

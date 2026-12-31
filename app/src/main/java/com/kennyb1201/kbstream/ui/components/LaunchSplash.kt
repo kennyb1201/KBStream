@@ -87,8 +87,8 @@ import com.kennyb1201.kbstream.ui.splashPointPathPoint
 import com.kennyb1201.kbstream.ui.splashPointRingPosition
 import com.kennyb1201.kbstream.ui.splashPointStartPosition
 import com.kennyb1201.kbstream.ui.splashPointTable
-import com.kennyb1201.kbstream.ui.theme.KBAccent
-import com.kennyb1201.kbstream.ui.theme.KBAccentText
+import com.kennyb1201.kbstream.ui.theme.KBBrandAccent
+import com.kennyb1201.kbstream.ui.theme.KBBrandAccentText
 import com.kennyb1201.kbstream.ui.theme.KBShapePill
 import com.kennyb1201.kbstream.ui.theme.KBVoid
 import kotlin.math.roundToInt
@@ -316,7 +316,7 @@ private fun LockupRow(
                 Text(
                     text = letter,
                     style = wordStyle,
-                    color = KBAccentText,
+                    color = KBBrandAccentText,
                     maxLines = 1,
                     modifier = Modifier.graphicsLayer {
                         if (animate) {
@@ -347,9 +347,9 @@ private fun LockupRow(
                             val bandWidth = size.width * 0.34f
                             val sheenBrush = Brush.horizontalGradient(
                                 colors = listOf(
-                                    KBAccent.copy(alpha = 0f),
-                                    KBAccent.copy(alpha = 0.16f),
-                                    KBAccent.copy(alpha = 0f)
+                                    KBBrandAccent.copy(alpha = 0f),
+                                    KBBrandAccent.copy(alpha = 0.16f),
+                                    KBBrandAccent.copy(alpha = 0f)
                                 ),
                                 startX = 0f,
                                 endX = bandWidth
@@ -385,7 +385,7 @@ private fun LockupRow(
                                     val y = lockupMetrics.wordmarkBottomPx + ruleGap / fit
                                     val endX = wordLeft + wordWidth * easeOutCubic(rule)
                                     drawLine(
-                                        color = KBAccentText,
+                                        color = KBBrandAccentText,
                                         start = Offset(wordLeft, y),
                                         end = Offset(endX, y),
                                         strokeWidth = ruleStroke / fit,
@@ -645,7 +645,7 @@ private fun SplashConstellation(
             )
         }
     }
-    val accent = KBAccent
+    val accent = KBBrandAccent
     val coreColor = remember(accent) {
         lerp(accent, Color.White, SPLASH_POINT_CORE_WHITE_MIX)
     }
@@ -855,7 +855,7 @@ private fun SplashHoldShimmer(
     canvasWidth: Dp,
     canvasHeight: Dp,
 ) {
-    val accent = KBAccent
+    val accent = KBBrandAccent
     val density = LocalDensity.current
     val strokeWidthPx = with(density) { ShimmerStroke.toPx() }
     Spacer(
@@ -919,7 +919,7 @@ private fun SplashGlow(
 ) {
     val reducedMotion = rememberReducedMotion()
     val animate = mode != LaunchSplashMode.STATIC_PROFILE && !reducedMotion
-    val accent = KBAccent
+    val accent = KBBrandAccent
     Spacer(
         modifier = Modifier
             .fillMaxSize()
@@ -1051,18 +1051,18 @@ private fun SplashProgress(modifier: Modifier = Modifier) {
         .width(TrackWidth)
         .height(TrackHeight)
         .clip(KBShapePill)
-    val trackColor = KBAccent.copy(alpha = 0.22f)
+    val trackColor = KBBrandAccent.copy(alpha = 0.22f)
     if (rememberReducedMotion()) {
         LinearProgressIndicator(
             progress = { StillProgress },
             modifier = track,
-            color = KBAccentText,
+            color = KBBrandAccentText,
             trackColor = trackColor
         )
     } else {
         LinearProgressIndicator(
             modifier = track,
-            color = KBAccentText,
+            color = KBBrandAccentText,
             trackColor = trackColor
         )
     }

@@ -3,7 +3,9 @@ package com.kennyb1201.kbstream.ui.home
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.kennyb1201.kbstream.R
+import com.kennyb1201.kbstream.ui.components.MetaLines
 import com.kennyb1201.kbstream.ui.components.buildMetaLine
+import com.kennyb1201.kbstream.ui.components.buildMetaLines
 
 /**
  * The fallback year from an add-on's raw releaseInfo: the TV hero's existing
@@ -19,8 +21,40 @@ internal fun sanitizedYear(releaseInfo: String?): String? =
  * rating · year/range · certification · status · length · runtime · genre ·
  * type. One separator, one rating format; blank parts are skipped, never joined.
  */
-/** One cap for every Home meta line, so the same title keeps the same facts. */
+/** Legacy single-line cap (Spotlight's exempt one-line panel, Batch B). */
 internal const val HOME_META_MAX_CHARS = 84
+
+/** Measured per-line capacities for the two-line hero split (Batch B). */
+internal const val HOME_META_LINE1_MAX_CHARS = 55
+internal const val HOME_META_LINE2_MAX_CHARS = 55
+
+/**
+ * Two-line hero/billboard meta (Batch B): line 1 is rating · year/range ·
+ * certification · status; line 2 is length · runtime · genre · type.
+ */
+internal fun heroMetaLineTwoLines(
+    year: String?,
+    certification: String? = null,
+    status: String? = null,
+    rating: String? = null,
+    type: String? = null,
+    length: String? = null,
+    runtime: String? = null,
+    genre: String? = null,
+    maxLine1: Int = HOME_META_LINE1_MAX_CHARS,
+    maxLine2: Int = HOME_META_LINE2_MAX_CHARS
+): MetaLines = buildMetaLines(
+    rating = rating,
+    year = year,
+    certification = certification,
+    status = status,
+    length = length,
+    runtime = runtime,
+    genre = genre,
+    trailing = type?.trim()?.takeIf { it.isNotEmpty() }?.replaceFirstChar { it.uppercase() },
+    maxLine1 = maxLine1,
+    maxLine2 = maxLine2
+)
 
 internal fun heroMetaLineParts(
     year: String?,

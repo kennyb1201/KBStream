@@ -157,7 +157,7 @@ class ThemeAccentTest {
         )
         assertTrue(
             "a bar step must store the mixed colour, not just hold it in state",
-            settings.contains("AppPreferences.setCustomAccent(context, mixedColor())")
+            settings.contains("AppPreferences.setAccentPair(context, CUSTOM_ACCENT_INDEX, mixedColor())")
         )
         assertFalse(
             "the picker must no longer ask the viewer to type a colour code",
@@ -176,6 +176,10 @@ class ThemeAccentTest {
             "riding the synced display blob is what puts the colour on the " +
                 "viewer's other TVs - a setter that never pushes is a silent no-op",
             functionBody(prefs, "fun setCustomAccent(").contains("syncDisplayPrefsBlob(context)")
+        )
+        assertTrue(
+            "the atomic accent pair setter must publish the display blob too",
+            functionBody(prefs, "fun setAccentPair(").contains("syncDisplayPrefsBlob(context)")
         )
         val theme = read(THEME)
         assertTrue(

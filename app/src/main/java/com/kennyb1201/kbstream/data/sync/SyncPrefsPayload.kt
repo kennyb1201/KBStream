@@ -1459,6 +1459,16 @@ object PrefsPayloadBuilder {
                 now = now,
                 hadSnapshot = prefs.contains(DISPLAY_SNAPSHOT_KEY)
             ).toMutableMap()
+        // The accent index and custom colour are ONE atomic pair (Batch C2):
+        // whichever half moved stamps BOTH keys at the same instant, so a
+        // sibling adopts index + colour together and never a palette pick
+        // beside a stale custom colour.
+        val accentPairStamp =
+            maxOf(timestamps["accent_index"] ?: 0L, timestamps["custom_accent_color"] ?: 0L)
+        if (accentPairStamp > 0L) {
+            timestamps["accent_index"] = accentPairStamp
+            timestamps["custom_accent_color"] = accentPairStamp
+        }
         // Pre-sync episode-order choices are adopted on the first build even when
         // there is no snapshot yet (F4): without a stamp the receiving device
         // would skip the key as one this pusher has no opinion on.
@@ -2602,8 +2612,6 @@ object PrefsPayloadApplier {
             previous != encoded
         }
 
-        val live = profileId == ProfileStorage.activeProfileId(context)
-
         // A retired row is a deleted profile's tombstone, not a value (see
         // [PrefsRowTombstones]): applying it as data would write blanks into
         // stores that are already being wiped with the profile. The six auth
@@ -2648,7 +2656,11 @@ object PrefsPayloadApplier {
                     }
                 )
             }
-            val checkLocale = live && prefKey == PrefsPayloadBuilder.KEY_DISPLAY_PREFS
+            // Recompute live INSIDE the mutex: a profile switch can complete
+            // while this apply waits on the lock, and the mirror must repaint
+            // the profile that is on screen NOW, not the one from before entry.
+            val liveNow = profileId == ProfileStorage.activeProfileId(context)
+            val checkLocale = liveNow && prefKey == PrefsPayloadBuilder.KEY_DISPLAY_PREFS
             val languageBefore = if (checkLocale) {
                 com.kennyb1201.kbstream.data.settings.AppPreferences.getAppLanguage(context)
             } else {
@@ -2659,7 +2671,12 @@ object PrefsPayloadApplier {
             } else {
                 null
             }
-            applyForKey(context, profileId, prefKey, opened, live)
+            applyForKey(context, profileId, prefKey, opened, liveNow)
+            if (prefKey == PrefsPayloadBuilder.KEY_DISPLAY_PREFS &&
+                profileId == ProfileStorage.activeProfileId(context)
+            ) {
+                com.kennyb1201.kbstream.ui.theme.refreshThemeMirrors(context)
+            }
             if (checkLocale) {
                 val languageAfter = com.kennyb1201.kbstream.data.settings.AppPreferences
                     .getAppLanguage(context)
@@ -2682,7 +2699,7 @@ object PrefsPayloadApplier {
             // the active profile, and only when the pulled blob actually
             // differed - is what makes an adopted session land the pending
             // queue, per tracker, where the tracker is known.
-            if (changed && live) {
+            if (changed && liveNow) {
                 adoptedRatingsTracker(prefKey)?.let { tracker ->
                     com.kennyb1201.kbstream.data.library.TasteRatingSubmission
                         .onTrackerConnected(context, tracker)
@@ -3683,10 +3700,51 @@ object PrefsPayloadApplier {
         val editor =
             prefs.edit()
 
+        // Atomic accent pair (Batch C2): accept ONLY stamped accent keys (an
+        // unstamped legacy/whole-blob accent never wins), apply index + custom
+        // together (a missing custom colour resolves to 0, the unset sentinel),
+        // and stamp BOTH local bookkeeping keys with the pair's one stamp.
+        // The generic loop below skips these two keys so they can never be
+        // applied half-way.
+        val accentIndexContent =
+            (payload["accent_index"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+        val accentCustomContent =
+            (payload["custom_accent_color"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+        val accentPairStamp =
+            listOfNotNull(
+                remoteTimestamps["accent_index"],
+                remoteTimestamps["custom_accent_color"]
+            ).maxOrNull()
+        if (accentPairStamp != null && accentIndexContent != null) {
+            val localAccentStamp =
+                maxOf(
+                    localTimestamps["accent_index"] ?: 0L,
+                    localTimestamps["custom_accent_color"] ?: 0L
+                )
+            if (DisplayPrefsRules.remoteWins(accentPairStamp, localAccentStamp)) {
+                val appliedIndex = accentIndexContent.toLongOrNull()?.toInt()
+                if (appliedIndex != null) {
+                    val appliedCustom = accentCustomContent?.toLongOrNull()?.toInt() ?: 0
+                    editor.putInt("accent_index", appliedIndex)
+                    editor.putInt("custom_accent_color", appliedCustom)
+                    snapshot["accent_index"] = appliedIndex.toString()
+                    snapshot["custom_accent_color"] = appliedCustom.toString()
+                    applied["accent_index"] = appliedIndex.toString()
+                    applied["custom_accent_color"] = appliedCustom.toString()
+                    appliedAt["accent_index"] = accentPairStamp
+                    appliedAt["custom_accent_color"] = accentPairStamp
+                }
+            }
+        }
+
         payload.forEach { (key, value) ->
             if (key == DisplayPrefsRules.UPDATED_AT_FIELD ||
                 key == DisplayPrefsRules.TIMESTAMPS_FIELD
             ) {
+                return@forEach
+            }
+            if (key == "accent_index" || key == "custom_accent_color") {
+                // Handled as one atomic pair above.
                 return@forEach
             }
             // Only keys we still SYNC may be adopted. A blob pushed by a build

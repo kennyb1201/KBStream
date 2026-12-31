@@ -2641,12 +2641,19 @@ private fun HomeHero(
 
     // F1/F3 (spec 2026-12-17): one shared formatter; before TMDB detail lands,
     // fall back to a sanitized four-digit year from the add-on's releaseInfo.
+    // Focused-preview fallback (Batch A acceptance): a step that outruns the
+    // resolve must still show the FOCUSED card's year/rating, never the
+    // previous title's resolved fields or an empty line.
+    val previewYear = sanitizedYear(preview.releaseInfo) ?: preview.yearOrNull?.toString()
     val year = if (preview.type.equals("movie", ignoreCase = true)) {
-        activeTmdbDetail?.movieYear() ?: sanitizedYear(activeMeta?.releaseInfo)
+        activeTmdbDetail?.movieYear()
+            ?: sanitizedYear(activeMeta?.releaseInfo)
+            ?: previewYear
     } else {
         activeTmdbDetail?.seriesYearRange()
             ?: sanitizedYear(activeMeta?.releaseInfo)
             ?: activeTmdbDetail?.releaseYear()
+            ?: previewYear
     }
 
     val certification =
@@ -2657,7 +2664,7 @@ private fun HomeHero(
             ?.takeIf {
                 it.isNotBlank()
             }
-            ?: activeMeta?.releaseInfo
+            ?: (activeMeta?.releaseInfo ?: preview.releaseInfo)
                 ?.let {
                     Regex(
                         """\b(?:PG-13|NC-17|TV-Y7|TV-Y|TV-G|TV-PG|TV-14|TV-MA|PG|G|R)\b"""
@@ -2679,8 +2686,13 @@ private fun HomeHero(
             activeTmdbDetail?.seriesStatusLabel()
         }
 
+    val previewRating =
+        preview.imdbRating?.trim()?.takeIf { it.isNotBlank() }
+            ?: preview.tmdbRating
+                ?.takeIf { it > 0.0 }
+                ?.let { String.format(java.util.Locale.US, "%.1f", it) }
     val imdbRatingRaw =
-        if (continueWatchingItem != null) {
+        (if (continueWatchingItem != null) {
             continueWatchingItem.imdbRating
                 ?.let { String.format(java.util.Locale.US, "%.1f", it) }
                 ?: activeMeta?.imdbRating
@@ -2694,7 +2706,7 @@ private fun HomeHero(
                 ?.takeIf {
                     it.isNotBlank()
                 }
-        }
+        }) ?: previewRating
 
     val runtime =
         activeMeta?.runtime
@@ -2727,9 +2739,10 @@ private fun HomeHero(
             null
         }
 
-    // One line through the shared Home formatter (Batch B): every Home surface
-    // prints the same facts in the same order.
-    val heroInfo = heroMetaLineParts(
+    // Two lines through the shared split (Batch B): line 1 carries identity
+    // (rating/year/cert/status), line 2 the facts (length/runtime/genre/type),
+    // so the episode count is always visible on TV.
+    val heroMeta = heroMetaLineTwoLines(
         year = year,
         certification = certification,
         status = localizedHomeStatus(statusTag),
@@ -2739,6 +2752,8 @@ private fun HomeHero(
         runtime = runtime ?: activeMeta?.runtime,
         genre = genre ?: activeMeta?.genres?.firstOrNull()
     )
+    val heroInfo = heroMeta.line1
+    val heroInfoLine2 = heroMeta.line2
 
     // Regular hero description.
     // Prefer TMDB's overview, then addon metadata, then preview metadata.
@@ -3306,69 +3321,28 @@ private fun HomeHero(
                 }
             }
 
-                        // Main metadata line.
-            if (heroInfo.isNotBlank()) {
+            // Main metadata line. Both lines are ALWAYS reserved (Batch B2):
+            // the column is bottom-anchored, so a fixed 2-line meta block means
+            // the logo/first line never jump when a title has or lacks a
+            // second line, at every fontScale.
+            Column(modifier = Modifier.padding(top = 14.dp)) {
                 Text(
-                    text = heroInfo,
-                    color = KBTextHi,
+                    text = heroInfo.ifBlank { " " },
+                    color = if (heroInfo.isBlank()) Color.Transparent else KBTextHi,
                     style = com.kennyb1201.kbstream.ui.theme.KBType.heroMeta,
                     maxLines = 1,
-                    // Never ellipsis-cut: the builder already dropped optional
-                    // parts to fit, so clipping is only a last-resort guard.
-                    overflow = TextOverflow.Clip,
-                    modifier = Modifier.padding(top = 14.dp)
+                    // Never ellipsis-cut: the builder dropped optional parts to
+                    // fit the measured line capacity.
+                    overflow = TextOverflow.Clip
                 )
-            }
-
-            // Second line. For catalog items the TMDB status comes FIRST,
-            // then the season/episode totals. Continue Watching items show no
-            // TMDB status (Ongoing / Ended / Canceled / etc.), so they carry
-            // no second line at all - their runtime rides the metadata line
-            // above.
-            // Batch B: status and season/episode counts now ride the shared
-            // meta line above, so the secondary line stays empty on every
-            // surface and cannot drift from the billboard or phone line.
-            val heroSecondaryParts = emptyList<String>()
-
-            if (heroSecondaryParts.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.padding(top = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    heroSecondaryParts.forEachIndexed { index, part ->
-                        if (index > 0) {
-                            Text(
-                                text = stringResource(R.string.home_copy),
-                                color = KBTextHi,
-                                style = com.kennyb1201.kbstream.ui.theme.KBType.heroMetaSecondary
-                            )
-                        }
-
-                        val isStatus =
-                            continueWatchingItem == null &&
-                                index == 0 &&
-                                !statusTag.isNullOrBlank()
-
-                        if (isStatus) {
-                            Text(
-                                text = part,
-                                color = KBAccentText,
-                                style = com.kennyb1201.kbstream.ui.theme.KBType.heroMetaSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Clip
-                            )
-                        } else {
-                            Text(
-                                text = part,
-                                color = KBTextHi,
-                                style = com.kennyb1201.kbstream.ui.theme.KBType.heroMetaSecondary,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Clip
-                            )
-                        }
-                    }
-                }
+                Text(
+                    text = heroInfoLine2.ifBlank { " " },
+                    color = if (heroInfoLine2.isBlank()) Color.Transparent else KBTextHi,
+                    style = com.kennyb1201.kbstream.ui.theme.KBType.heroMetaSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Clip,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
             }
 
             // Episode title FIRST, above the "Resume  •  S02 · E05" line and
@@ -6104,68 +6078,60 @@ private fun CompactUpNextCard(
                 }
             }
 
-            item.episodesRemaining
-    ?.takeIf { it > 0 }
-    ?.let { remaining ->
-        Text(text = pluralStringResource(
-            R.plurals.episodes_left,
-            remaining,
-            remaining
-        ),
-            color = KBTextHi,
-            // The two corner chips on this card ("3 ep. left" and "42m
-            // left") are the same chip: one label style, one fill, one
-            // padding. They had drifted to 11sp on a 65% plate and 10sp on a
-            // 55% one, so the same kind of fact read as two kinds.
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(
-                    end = 10.dp,
-                    bottom = if (
-                        isResumeCard &&
-                        progress != null &&
-                        progress > 0f
-                    ) {
-                        15.dp
-                    } else {
-                        9.dp
+            // Both corner chips live in the TOP-RIGHT column (Batch D): the
+            // episode-left chip can never paint over the bottom title block
+            // or its episode name, whatever the title length or digit count.
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                (timeLeft ?: unknownDurationPosition)?.let { label ->
+                    Text(
+                        text = label,
+                        color = KBTextHi,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .background(
+                                color = KBVoid.copy(alpha = 0.65f),
+                                shape = KBShapeChip
+                            )
+                            .padding(
+                                horizontal = 6.dp,
+                                vertical = 3.dp
+                            )
+                    )
+                }
+                item.episodesRemaining
+                    ?.takeIf { it > 0 }
+                    ?.let { remaining ->
+                        Text(
+                            text = pluralStringResource(
+                                R.plurals.episodes_left,
+                                remaining,
+                                remaining
+                            ),
+                            color = KBTextHi,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .background(
+                                    color = KBVoid.copy(alpha = 0.65f),
+                                    shape = KBShapeChip
+                                )
+                                .padding(
+                                    horizontal = 6.dp,
+                                    vertical = 3.dp
+                                )
+                        )
                     }
-                )
-                .background(
-                    color = KBVoid.copy(alpha = 0.65f),
-                    shape = KBShapeChip
-                )
-                .padding(
-                    horizontal = 6.dp,
-                    vertical = 3.dp
-                )
-        )
-    }
-        
-            (timeLeft ?: unknownDurationPosition)?.let { label ->
-                Text(
-                    text = label,
-                    color = KBTextHi,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .background(
-                            color = KBVoid.copy(alpha = 0.65f),
-                            shape = KBShapeChip
-                        )
-                        .padding(
-                            horizontal = 6.dp,
-                            vertical = 3.dp
-                        )
-                )
             }
 
             if (

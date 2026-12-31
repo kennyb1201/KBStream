@@ -66,13 +66,18 @@ class HomeHeroRatingsContractTest {
     @Test
     fun `runtime rides the first metadata line`() {
         val screen = source(SCREEN)
-        val start = screen.indexOf("val heroInfo = heroMetaLineParts(")
+        val start = screen.indexOf("val heroMeta = heroMetaLineTwoLines(")
         assertTrue("the shared hero meta line must exist", start >= 0)
         val end = screen.indexOf("// Regular hero description.", start)
         assertTrue("the hero meta line must precede the description", end > start)
         assertTrue(
-            "runtime must be on the first metadata line",
+            "runtime must be passed into the two-line metadata split",
             screen.substring(start, end).contains("runtime =")
+        )
+        assertTrue(
+            "the split feeds both lines",
+            screen.substring(start, end).contains("val heroInfo = heroMeta.line1") &&
+                screen.substring(start, end).contains("val heroInfoLine2 = heroMeta.line2")
         )
     }
 

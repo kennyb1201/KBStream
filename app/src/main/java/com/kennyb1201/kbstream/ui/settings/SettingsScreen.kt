@@ -5351,7 +5351,8 @@ fun SettingsScreen(
                     posterSize = posterSizeIdx,
                     posterBorder = posterBorderIdx,
                     posterEdge = posterEdgeIdx,
-                    landscape = landscapeCards || landscapePosters
+                    landscape = landscapeCards || landscapePosters,
+                    focusable = true
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -6543,7 +6544,8 @@ fun SettingsScreen(
                     color = subtitleColor,
                     edge = subtitleEdge,
                     opacity = subtitleOpacity,
-                    typeface = subtitleTypeface
+                    typeface = subtitleTypeface,
+                    focusable = true
                 )
 
                 Spacer(modifier = Modifier.height(2.dp))
@@ -9461,8 +9463,7 @@ private fun AccentColorPicker() {
     // (see ui.theme.accentForIndex), so the app is never accentless.
     fun applyCustom() {
         if (dynamicLocked) return
-        AppPreferences.setCustomAccent(context, mixedColor())
-        AppPreferences.setAccentIndex(context, CUSTOM_ACCENT_INDEX)
+        AppPreferences.setAccentPair(context, CUSTOM_ACCENT_INDEX, mixedColor())
         selectedIndex = CUSTOM_ACCENT_INDEX
         refreshThemeMirrors(context)
     }
@@ -9497,13 +9498,14 @@ private fun AccentColorPicker() {
             onSelect = { index ->
                 if (!dynamicLocked && index != selectedIndex) {
                     selectedIndex = index
-                    AppPreferences.setAccentIndex(context, index)
-                    // Picking the Custom swatch adopts whatever the bars
-                    // currently show, so the entry is never a no-op that
-                    // leaves the previous accent in place.
-                    if (index == CUSTOM_ACCENT_INDEX) {
-                        AppPreferences.setCustomAccent(context, mixedColor())
-                    }
+                    // One atomic pair write: picking a palette swatch clears
+                    // the stale custom colour to 0, picking Custom adopts what
+                    // the bars show. The sync builder stamps both together.
+                    AppPreferences.setAccentPair(
+                        context,
+                        index,
+                        if (index == CUSTOM_ACCENT_INDEX) mixedColor() else 0
+                    )
                     // The pref alone paints nothing: the live theme state is
                     // the one the Compose tokens read, so it is re-mirrored
                     // here - the same call the AMOLED toggles depend on.

@@ -2734,7 +2734,7 @@ private fun GroupsSidebar(
                         Text(
                             text = groupLabel(label),
                             color = when {
-                                focused -> Color.White
+                                focused -> KBAccentText
                                 selected -> KBAccentText
                                 else -> KBTextHi
                             },
@@ -2746,7 +2746,7 @@ private fun GroupsSidebar(
                         )
                         Text(
                             text = groupCount(label).toString(),
-                            color = if (focused) Color.White.copy(alpha = 0.9f) else KBTextLo,
+                            color = if (focused) KBAccentText else KBTextLo,
                             style = MaterialTheme.typography.labelSmall,
                             modifier = Modifier.padding(start = 6.dp)
                         )
