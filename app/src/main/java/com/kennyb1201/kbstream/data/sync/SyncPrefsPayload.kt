@@ -2659,8 +2659,8 @@ object PrefsPayloadApplier {
             // Recompute live INSIDE the mutex: a profile switch can complete
             // while this apply waits on the lock, and the mirror must repaint
             // the profile that is on screen NOW, not the one from before entry.
-            val liveNow = profileId == ProfileStorage.activeProfileId(context)
-            val checkLocale = liveNow && prefKey == PrefsPayloadBuilder.KEY_DISPLAY_PREFS
+            val live = profileId == ProfileStorage.activeProfileId(context)
+            val checkLocale = live && prefKey == PrefsPayloadBuilder.KEY_DISPLAY_PREFS
             val languageBefore = if (checkLocale) {
                 com.kennyb1201.kbstream.data.settings.AppPreferences.getAppLanguage(context)
             } else {
@@ -2671,11 +2671,12 @@ object PrefsPayloadApplier {
             } else {
                 null
             }
-            applyForKey(context, profileId, prefKey, opened, liveNow)
-            if (prefKey == PrefsPayloadBuilder.KEY_DISPLAY_PREFS &&
-                profileId == ProfileStorage.activeProfileId(context)
-            ) {
-                com.kennyb1201.kbstream.ui.theme.refreshThemeMirrors(context)
+            applyForKey(context, profileId, prefKey, opened, live)
+            if (prefKey == PrefsPayloadBuilder.KEY_DISPLAY_PREFS) {
+                // Re-mirror applied data whenever this row is the active
+                // profile's row, using the recomputed live flag inside the
+                // mutex (Batch C2).
+                if (live) com.kennyb1201.kbstream.ui.theme.refreshThemeMirrors(context)
             }
             if (checkLocale) {
                 val languageAfter = com.kennyb1201.kbstream.data.settings.AppPreferences
@@ -2699,7 +2700,7 @@ object PrefsPayloadApplier {
             // the active profile, and only when the pulled blob actually
             // differed - is what makes an adopted session land the pending
             // queue, per tracker, where the tracker is known.
-            if (changed && liveNow) {
+            if (changed && live) {
                 adoptedRatingsTracker(prefKey)?.let { tracker ->
                     com.kennyb1201.kbstream.data.library.TasteRatingSubmission
                         .onTrackerConnected(context, tracker)

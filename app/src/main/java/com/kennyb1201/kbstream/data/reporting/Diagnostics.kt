@@ -1804,10 +1804,12 @@ object Diagnostics {
         val index = AppPreferences.getAccentIndex(context, 0)
         val custom = AppPreferences.getCustomAccent(context)
         val dynamic = AppPreferences.getDynamicColor(context)
-        val live = com.kennyb1201.kbstream.ui.theme.KBAccent.toArgb()
-        val text = com.kennyb1201.kbstream.ui.theme.KBAccentText.toArgb()
         return "accent: index=$index custom=#%08X dynamic=$dynamic live=#%08X text=#%08X"
-            .format(custom, live, text)
+            .format(
+                custom,
+                com.kennyb1201.kbstream.ui.theme.KBAccent.toArgb(),
+                com.kennyb1201.kbstream.ui.theme.KBAccentText.toArgb()
+            )
     }
 
     private suspend fun localLine(context: Context): String = withContext(Dispatchers.IO) {

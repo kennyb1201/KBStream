@@ -3950,4 +3950,7 @@
     <string name="player_info_night_reason_external_player">外部プレーヤー</string>
     <string name="player_info_night_reason_cast">Cast</string>
     <string name="player_info_night_reason_decode_pending">次のチャンネルでデコード待機</string>
+    <string name="settings_poster_preview_sample_title">最後の地平線</string>
+    <string name="settings_poster_preview_sample_year">2024</string>
+    <string name="settings_poster_preview_sample_rating">★ 8.4</string>
 </resources>

@@ -3032,6 +3032,62 @@ class HomeViewModel @Inject constructor(
                         }
                     }
 
+                    // The info leg gets the same head start as the art, and
+                    // for the same reason. The TMDB detail carries the year,
+                    // certification, status, season/episode count, synopsis
+                    // and cast the hero prints - and behind a rail prefetch
+                    // it answers from the cache in a frame or two, while the
+                    // add-on meta leg is a network round trip to the add-on
+                    // that is routinely the slowest thing on this screen.
+                    // Publishing it as it lands is what stops the hero's info
+                    // line and synopsis from sitting empty until the add-on
+                    // answers. The composite Meta still follows below with
+                    // finalMeta and refines the same fields; the trailer key
+                    // published here arms the pre-playback source resolve
+                    // that much earlier (HomeHeroHost pre-warms on the key).
+
+                    launch {
+                        val earlyDetail = tmdbDetailDeferred.await()
+                        heroRequestGuard.publish(request, switchKey) {
+                            if (earlyDetail != null) {
+                                _heroTmdbDetail.value = earlyDetail
+                                _heroTrailerKey.value = heroTrailerKeyOf(earlyDetail)
+                            }
+                            // F2 (spec 2026-11-16, scrolling round three): the hero's
+                            // TEXT is published HERE, from the TMDB leg, instead of
+                            // being held until the add-on answered.
+                            //
+                            // The add-on's meta is a network round trip to whatever
+                            // add-on owns the row, and it used to gate the composite
+                            // Meta: year, rating, synopsis and cast waited for it even
+                            // though this exact object has just supplied them. The
+                            // add-on leg below now REFINES this Meta in place when it
+                            // lands, so the hero's text never sits on placeholders
+                            // waiting on a remote catalog.
+                            _heroMeta.value = buildHeroMeta(
+                                item = item,
+                                requestedId = requestedId,
+                                requestedType = requestedType,
+                                addonMeta = null,
+                                tmdb = earlyDetail,
+                                // No artwork leg yet: the art tier publishes on its
+                                // own readiness path, so this is only the Meta's own
+                                // fallback chain (the card's own backdrop today).
+                                backdrop = earlyDetail?.backdropPath
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?.let { TmdbRepository.BACKDROP_BASE + it }
+                                    ?: item.background,
+                                logo = heroFirstLogo(
+                                    earlyArtForSettle.get()?.logoUrl,
+                                    heroFirstLogo(warmArt?.logoUrl, cachedArt?.logoUrl)
+                                )
+                            )
+                        }
+                        earlyDetailForSettle.set(earlyDetail)
+                        // Text is the marker's other leg (see markHeroLegReady).
+                        markHeroLegReady()
+                    }
+
                     launch {
                         val earlyArt = artworkDeferred.await()
                         earlyArtForSettle.set(earlyArt)
@@ -3094,62 +3150,6 @@ class HomeViewModel @Inject constructor(
                         // (`heroWarms=10` beside `hits=2 misses=12`). It runs
                         // from the focus arrival instead, debounced to the card
                         // the walk settles on ([warmHeroLookahead]).
-                    }
-
-                    // The info leg gets the same head start as the art, and
-                    // for the same reason. The TMDB detail carries the year,
-                    // certification, status, season/episode count, synopsis
-                    // and cast the hero prints - and behind a rail prefetch
-                    // it answers from the cache in a frame or two, while the
-                    // add-on meta leg is a network round trip to the add-on
-                    // that is routinely the slowest thing on this screen.
-                    // Publishing it as it lands is what stops the hero's info
-                    // line and synopsis from sitting empty until the add-on
-                    // answers. The composite Meta still follows below with
-                    // finalMeta and refines the same fields; the trailer key
-                    // published here arms the pre-playback source resolve
-                    // that much earlier (HomeHeroHost pre-warms on the key).
-
-                    launch {
-                        val earlyDetail = tmdbDetailDeferred.await()
-                        heroRequestGuard.publish(request, switchKey) {
-                            if (earlyDetail != null) {
-                                _heroTmdbDetail.value = earlyDetail
-                                _heroTrailerKey.value = heroTrailerKeyOf(earlyDetail)
-                            }
-                            // F2 (spec 2026-11-16, scrolling round three): the hero's
-                            // TEXT is published HERE, from the TMDB leg, instead of
-                            // being held until the add-on answered.
-                            //
-                            // The add-on's meta is a network round trip to whatever
-                            // add-on owns the row, and it used to gate the composite
-                            // Meta: year, rating, synopsis and cast waited for it even
-                            // though this exact object has just supplied them. The
-                            // add-on leg below now REFINES this Meta in place when it
-                            // lands, so the hero's text never sits on placeholders
-                            // waiting on a remote catalog.
-                            _heroMeta.value = buildHeroMeta(
-                                item = item,
-                                requestedId = requestedId,
-                                requestedType = requestedType,
-                                addonMeta = null,
-                                tmdb = earlyDetail,
-                                // No artwork leg yet: the art tier publishes on its
-                                // own readiness path, so this is only the Meta's own
-                                // fallback chain (the card's own backdrop today).
-                                backdrop = earlyDetail?.backdropPath
-                                    ?.takeIf { it.isNotBlank() }
-                                    ?.let { TmdbRepository.BACKDROP_BASE + it }
-                                    ?: item.background,
-                                logo = heroFirstLogo(
-                                    earlyArtForSettle.get()?.logoUrl,
-                                    heroFirstLogo(warmArt?.logoUrl, cachedArt?.logoUrl)
-                                )
-                            )
-                        }
-                        earlyDetailForSettle.set(earlyDetail)
-                        // Text is the marker's other leg (see markHeroLegReady).
-                        markHeroLegReady()
                     }
 
                     val resolvedAddonMeta = addonMetaDeferred.await()

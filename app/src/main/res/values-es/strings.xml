@@ -3982,4 +3982,7 @@
     <string name="player_info_night_reason_external_player">reproductor externo</string>
     <string name="player_info_night_reason_cast">cast</string>
     <string name="player_info_night_reason_decode_pending">decodificación pendiente del siguiente canal</string>
+    <string name="settings_poster_preview_sample_title">El último horizonte</string>
+    <string name="settings_poster_preview_sample_year">2024</string>
+    <string name="settings_poster_preview_sample_rating">★ 8.4</string>
 </resources>

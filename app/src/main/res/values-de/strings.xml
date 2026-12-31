@@ -3982,4 +3982,7 @@
     <string name="player_info_night_reason_external_player">externer Player</string>
     <string name="player_info_night_reason_cast">Cast</string>
     <string name="player_info_night_reason_decode_pending">Dekodierung wartet auf nächsten Kanal</string>
+    <string name="settings_poster_preview_sample_title">Der letzte Horizont</string>
+    <string name="settings_poster_preview_sample_year">2024</string>
+    <string name="settings_poster_preview_sample_rating">★ 8.4</string>
 </resources>
