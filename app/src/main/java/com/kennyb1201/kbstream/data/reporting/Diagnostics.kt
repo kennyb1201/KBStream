@@ -407,6 +407,9 @@ object Diagnostics {
         // anyway (F2). Absent until a bulk pass has asked.
         HeroLaneWorkTrace.line()?.let { report.appendLine(it) }
         playbackLine()?.let { report.appendLine(it) }
+        // Playback heap breakdown: allocator / image / GC delta / buffer bytes,
+        // plus fetch-lane and DV pending-copy profiling counters.
+        playbackHeapLine(app)?.let { report.appendLine(it) }
         searchLine()?.let { report.appendLine(it) }
         // Merged TVDB search leg: one counts-only search.tvdb line per wave.
         com.kennyb1201.kbstream.data.reporting.TvdbSearchDiagnostics.line()
@@ -1168,6 +1171,10 @@ object Diagnostics {
      * Null on a session that never played anything, so a Home-only report stays
      * as short as it was.
      */
+    private fun playbackHeapLine(context: Context): String? = runCatching {
+        PlaybackHeapTrace.line(context)
+    }.getOrNull()
+
     private fun playbackLine(): String? {
         val ready = PerfTrace.latestByPrefix("playback.source_ready").firstOrNull()?.second
         val firstFrame = PerfTrace.latestByPrefix("playback.first_frame").firstOrNull()?.second
