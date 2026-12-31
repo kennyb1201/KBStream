@@ -1,8 +1,10 @@
 package com.kennyb1201.kbstream.ui.components
 
+import com.kennyb1201.kbstream.data.tmdb.TmdbLanguage
 import com.squareup.moshi.JsonAdapter
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
+import java.util.Locale
 
 /**
  * The landscape-card memo's disk key, TTL, freshness rules and codec.
@@ -32,7 +34,10 @@ import com.squareup.moshi.Moshi
  * New generation: no row with this prefix has ever been written, so there is
  * nothing to migrate.
  */
-internal const val LANDSCAPE_ART_DISK_PREFIX = "landscape_art_v2:"
+internal const val LANDSCAPE_ART_DISK_PREFIX = "landscape_art_v3:"
+
+/** Default language segment when no explicit artwork language is supplied. */
+internal const val LANDSCAPE_ART_DEFAULT_LANGUAGE = "en,null"
 
 /**
  * How long an entry WITH artwork is trusted: 30 days, the hero artwork cache's
@@ -65,20 +70,59 @@ internal const val LANDSCAPE_ART_MISS_TTL_MS = 24L * 60L * 60L * 1000L
  */
 @JsonClass(generateAdapter = true)
 internal data class LandscapeArtDiskEntry(
+    /** Clean (textless/null) TMDB backdrop URL, or a clean override. */
     val backdrop: String? = null,
-    val logo: String? = null
+    /** TMDB English wordmark URL. */
+    val logo: String? = null,
+    /** English/primary TMDB backdrop URL (baked fallback, corner suppressed). */
+    val fallbackBackdrop: String? = null,
+    /** Clean Fanart background URL (textless-first). */
+    val fanartBackground: String? = null,
+    /** Fanart English logo URL. */
+    val fanartLogo: String? = null,
+    /** Baked Fanart thumb URL (last-resort fallback). */
+    val fanartThumb: String? = null,
+    /** Baked Fanart banner URL (last-resort fallback). */
+    val fanartBanner: String? = null
 ) {
 
-    /** Whether TMDB answered nothing at all - the answer that takes the miss TTL. */
-    val isEmpty: Boolean get() = backdrop == null && logo == null
+    /** Whether every consulted service answered nothing - takes the miss TTL. */
+    val isEmpty: Boolean
+        get() = backdrop.isNullOrBlank() && logo.isNullOrBlank() &&
+            fallbackBackdrop.isNullOrBlank() && fanartBackground.isNullOrBlank() &&
+            fanartLogo.isNullOrBlank() && fanartThumb.isNullOrBlank() &&
+            fanartBanner.isNullOrBlank()
 
-    /** The pair [landscapeArtEntry] merges from. */
-    fun toPair(): Pair<String?, String?> = backdrop to logo
+    /** Compatibility pair: clean backdrop (or fallback) and logo. */
+    fun toPair(): Pair<String?, String?> = (backdrop ?: fallbackBackdrop) to (logo ?: fanartLogo)
+
+    /** The raw candidate facts the house-style decision merges from. */
+    fun toSources(): LandscapeArtSources = LandscapeArtSources(
+        tmdbClean = backdrop,
+        tmdbFallback = fallbackBackdrop,
+        tmdbLogo = logo,
+        fanartBackground = fanartBackground,
+        fanartLogo = fanartLogo,
+        fanartThumb = fanartThumb,
+        fanartBanner = fanartBanner
+    )
 
     companion object {
-        /** The row for one resolve's TMDB answer. */
+        /** Compatibility row for an older pair-shaped answer. */
         fun of(tmdbArt: Pair<String?, String?>): LandscapeArtDiskEntry =
             LandscapeArtDiskEntry(backdrop = tmdbArt.first, logo = tmdbArt.second)
+
+        /** The complete row for one resolve's raw candidate facts. */
+        fun ofSources(sources: LandscapeArtSources): LandscapeArtDiskEntry =
+            LandscapeArtDiskEntry(
+                backdrop = sources.tmdbClean,
+                logo = sources.tmdbLogo,
+                fallbackBackdrop = sources.tmdbFallback,
+                fanartBackground = sources.fanartBackground,
+                fanartLogo = sources.fanartLogo,
+                fanartThumb = sources.fanartThumb,
+                fanartBanner = sources.fanartBanner
+            )
     }
 }
 
@@ -89,7 +133,30 @@ internal data class LandscapeArtDiskEntry(
  * bad generation of card art can be dropped without touching a title's detail
  * row or a brand's logo row.
  */
-internal fun landscapeArtDiskKey(key: String): String = LANDSCAPE_ART_DISK_PREFIX + key
+/**
+ * The cache-language segment: stable, lowercase and key-safe. A language switch
+ * yields a different row, so the old language's pair is never served.
+ */
+internal fun landscapeArtLanguageSegment(language: String?): String {
+    val clean = language?.trim().orEmpty()
+    if (clean.isEmpty()) return landscapeArtLanguageSegment(LANDSCAPE_ART_DEFAULT_LANGUAGE)
+    return clean.lowercase(Locale.ROOT)
+        .replace(',', '_')
+        .replace('-', '_')
+        .replace(' ', '_')
+}
+
+/** The disk row key: versioned prefix + language segment + card key. */
+internal fun landscapeArtDiskKey(
+    key: String,
+    language: String = LANDSCAPE_ART_DEFAULT_LANGUAGE
+): String = LANDSCAPE_ART_DISK_PREFIX + landscapeArtLanguageSegment(language) + ":" + key
+
+/** The in-memory memo key, carrying the same language partition as the disk. */
+internal fun landscapeArtMemoKey(
+    key: String,
+    language: String = TmdbLanguage.imageLanguage()
+): String = landscapeArtDiskKey(key, language)
 
 /** The disk TTL for an answer: a month with artwork, a day without. */
 internal fun landscapeArtDiskTtlMs(entry: LandscapeArtDiskEntry): Long =

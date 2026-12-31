@@ -384,7 +384,9 @@ class FanartArtRepository private constructor(context: Context) {
      * that established TMDB's logo is missing - this never competes with it.
      */
     suspend fun clearlogo(kind: FanartKind, id: Int?): String? =
-        art(kind, id)?.let { bundle -> pickFanartImage(bundle.logos)?.url }
+        art(kind, id)?.let { bundle ->
+            pickFanartLandscapeImage(bundle.logos, FanartLandscapeSlot.Logo)?.url
+        }
 
     /**
      * A clearlogo for a surface that FILES the answer, and whether it is one.
@@ -399,7 +401,9 @@ class FanartArtRepository private constructor(context: Context) {
     internal suspend fun clearlogoAnswer(kind: FanartKind, id: Int?): LogoAnswer {
         val lookup = lookup(kind, id)
         return LogoAnswer(
-            url = lookup.art?.let { bundle -> pickFanartImage(bundle.logos)?.url },
+            url = lookup.art?.let { bundle ->
+                pickFanartLandscapeImage(bundle.logos, FanartLandscapeSlot.Logo)?.url
+            },
             answered = lookup.answered
         )
     }
@@ -437,23 +441,61 @@ class FanartArtRepository private constructor(context: Context) {
         kind: FanartKind,
         id: Int?
     ): FanartLandscapeCandidates? {
-        val bundle = art(kind, id) ?: return null
-        val thumb = pickFanartImage(bundle.thumbs)?.let { image ->
-            FanartLandscapeArt(
-                url = fanartBigPreviewUrl(image.url),
-                originalUrl = image.url,
-                source = FanartLandscapeArt.Source.Thumb
-            )
+        val answer = landscapeArtCandidatesAnswer(kind, id)
+        if (
+            answer.thumb == null && answer.banner == null &&
+            answer.background == null && answer.logo.isNullOrBlank()
+        ) {
+            return null
         }
-        val banner = pickFanartImage(bundle.banners)?.let { image ->
-            FanartLandscapeArt(
-                url = fanartBigPreviewUrl(image.url),
-                originalUrl = image.url,
-                source = FanartLandscapeArt.Source.Banner
-            )
-        }
-        if (thumb == null && banner == null) return null
-        return FanartLandscapeCandidates(thumb = thumb, banner = banner)
+        return FanartLandscapeCandidates(
+            thumb = answer.thumb,
+            banner = answer.banner,
+            background = answer.background,
+            logo = answer.logo
+        )
+    }
+
+    /**
+     * The house-style landscape candidates plus whether fanart answered at all.
+     *
+     * Clean backgrounds and the English logo feed the clean+corner treatment;
+     * thumb and banner are baked and only used as the last-resort suppress
+     * treatment. [FanartLandscapeAnswer.answered] is false for a failed call so
+     * a partial failure pair can never be written down as a month-long answer.
+     */
+    internal suspend fun landscapeArtCandidatesAnswer(
+        kind: FanartKind,
+        id: Int?
+    ): FanartLandscapeAnswer {
+        val lookup = lookup(kind, id)
+        val bundle = lookup.art
+        fun landscape(image: FanartImage?, source: FanartLandscapeArt.Source): FanartLandscapeArt? =
+            image?.let {
+                FanartLandscapeArt(
+                    url = fanartBigPreviewUrl(it.url),
+                    originalUrl = it.url,
+                    source = source
+                )
+            }
+        return FanartLandscapeAnswer(
+            thumb = landscape(
+                bundle?.let { pickFanartLandscapeImage(it.thumbs, FanartLandscapeSlot.Thumb) },
+                FanartLandscapeArt.Source.Thumb
+            ),
+            banner = landscape(
+                bundle?.let { pickFanartLandscapeImage(it.banners, FanartLandscapeSlot.Banner) },
+                FanartLandscapeArt.Source.Banner
+            ),
+            background = landscape(
+                bundle?.let { pickFanartLandscapeImage(it.backgrounds, FanartLandscapeSlot.Background) },
+                FanartLandscapeArt.Source.Background
+            ),
+            logo = bundle?.let {
+                pickFanartLandscapeImage(it.logos, FanartLandscapeSlot.Logo)?.url
+            },
+            answered = lookup.answered
+        )
     }
 
     /**
@@ -481,13 +523,24 @@ class FanartArtRepository private constructor(context: Context) {
         val originalUrl: String,
         val source: Source
     ) {
-        enum class Source { Banner, Thumb }
+        enum class Source { Banner, Thumb, Background }
     }
 
     /** Both landscape candidates from one bundle: 16:9 thumb and wide banner. */
     data class FanartLandscapeCandidates(
         val thumb: FanartLandscapeArt?,
-        val banner: FanartLandscapeArt?
+        val banner: FanartLandscapeArt?,
+        val background: FanartLandscapeArt? = null,
+        val logo: String? = null
+    )
+
+    /** All house-style landscape candidates plus fanart's answered provenance. */
+    internal data class FanartLandscapeAnswer(
+        val thumb: FanartLandscapeArt? = null,
+        val banner: FanartLandscapeArt? = null,
+        val background: FanartLandscapeArt? = null,
+        val logo: String? = null,
+        val answered: Boolean = false
     )
 
     companion object {

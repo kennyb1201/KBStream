@@ -80,7 +80,7 @@ fun GlobalPosterCard(
      * title suppressed and its id out of the title image-override space), so a
      * caller passing this keeps passing both.
      */
-    resolvedArt: Pair<String?, String?>? = null,
+    resolvedArt: LandscapeArt? = null,
     isPartiallyWatched: Boolean = false,
     onLongClick: (() -> Unit)? = null,
     onPosterError: ((Throwable?) -> Unit)? = null,
@@ -127,22 +127,21 @@ fun GlobalPosterCard(
     // cards on the next frame.
     val overridePaths = rememberImageOverridePaths()
     if (useLandscape) {
-        val finalBackdropUrl = imageOverrideCardBackdropUrl(
+        // A collection's id is a different id space from a title's, so no
+        // title choice may be read for one. The helper applies the viewer's
+        // override and poster fallback with an honest baked verdict.
+        val cardArt = landscapeCardArt(
             paths = overridePaths,
-            // A collection's id is a different id space from a title's
-            // (collection 55 is not film 55), and every choice the viewer
-            // makes is filed under a TITLE id - so none of them may be read
-            // for one. Without this, a film's chosen still would land on
-            // the tile of an unrelated franchise that happens to share its
-            // number.
             rawId = artId.takeUnless { isCollectionArtType(artType) },
-            fallbackUrl = art.first?.takeIf { it.isNotBlank() } ?: posterUrl
+            base = art,
+            posterUrl = posterUrl,
+            addonBackdrop = backdropUrl
         )
         LandscapeCard(
-            backdropUrl = finalBackdropUrl,
-            artHasBakedTitle = isFanartArtworkUrl(finalBackdropUrl),
+            backdropUrl = cardArt.backdropUrl,
+            bakedTitle = cardArt.baked,
             logoOverrideId = artId.takeUnless { isCollectionArtType(artType) },
-            logoUrl = art.second,
+            logoUrl = cardArt.logoUrl,
             // A COLLECTION tile never draws its name on the art (spec
             // 2026-11-23): the backdrop already carries the franchise branding,
             // an overlaid name repeats it, and the collection's own screens say

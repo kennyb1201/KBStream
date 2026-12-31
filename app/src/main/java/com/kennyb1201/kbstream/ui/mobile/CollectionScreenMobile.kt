@@ -636,7 +636,7 @@ private fun CollectionHeaderMobile(
                 artType = ART_TYPE_COLLECTION,
                 // The pair resolved above, logo half cleared: the wordmark is
                 // the title, not the thumbnail's corner.
-                resolvedArt = art.first to null
+                resolvedArt = art.copy(logoUrl = null)
             )
 
             Column(modifier = Modifier.padding(start = 14.dp).weight(1f)) {

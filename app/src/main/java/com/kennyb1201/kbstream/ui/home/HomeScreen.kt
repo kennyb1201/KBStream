@@ -234,8 +234,9 @@ import com.kennyb1201.kbstream.ui.components.KB_SCREEN_TRANSITION_MS
 import com.kennyb1201.kbstream.ui.components.heroSourceElement
 import com.kennyb1201.kbstream.ui.mobile.HomeScreenMobile
 import com.kennyb1201.kbstream.ui.components.LibraryAddTarget
+import com.kennyb1201.kbstream.ui.components.LandscapeArt
 import com.kennyb1201.kbstream.ui.components.LandscapeCard
-import com.kennyb1201.kbstream.ui.components.isFanartArtworkUrl
+import com.kennyb1201.kbstream.ui.components.landscapeCardArt
 import com.kennyb1201.kbstream.ui.components.landscapeArtKey
 import com.kennyb1201.kbstream.ui.components.landscapeRank
 import com.kennyb1201.kbstream.ui.components.PosterCard
@@ -265,7 +266,6 @@ import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
 import com.kennyb1201.kbstream.ui.components.rememberTitlePosterArt
 import com.kennyb1201.kbstream.ui.components.rememberImageOverridePaths
 import com.kennyb1201.kbstream.ui.components.imageOverrideBackdropUrl
-import com.kennyb1201.kbstream.ui.components.imageOverrideCardBackdropUrl
 import com.kennyb1201.kbstream.ui.components.imageOverridePosterUrl
 import com.kennyb1201.kbstream.ui.components.watchedMenuLabel
 import com.kennyb1201.kbstream.ui.components.watchedMenuDescription
@@ -4323,13 +4323,11 @@ private fun LibraryListHomeRail(
                         type = meta.type,
                         enabled = !carriedArt.usable
                     )
+                    // B4: Library resolves landscape art despite carrying a poster.
                     val resolvedLandscapeArt = rememberGlobalLandscapeArt(
-                        enabled = landscapeCards && !carriedArt.usable,
+                        enabled = landscapeCards,
                         addonId = meta.id,
                         addonType = meta.type,
-                        // The still is only offered as the resolver's fallback
-                        // while it is still art: a URL the loader has refused
-                        // must not be handed back as the answer.
                         addonBackdrop = carriedArt.effective
                     )
 
@@ -4425,6 +4423,13 @@ private fun LibraryListHomeRail(
                     ) {
                         val railArtPx = rememberRailArtPx(landscapeCards)
                         if (landscapeCards) {
+                            val cardArt = landscapeCardArt(
+                                paths = overridePaths,
+                                rawId = meta.id,
+                                base = resolvedLandscapeArt,
+                                posterUrl = carriedArt.effective ?: resolvedPoster,
+                                addonBackdrop = carriedArt.effective
+                            )
                             LandscapeCard(
                                 requestWidthPx = railArtPx.width,
                                 requestHeightPx = railArtPx.height,
@@ -4435,22 +4440,10 @@ private fun LibraryListHomeRail(
                                 // corner logo and rank keep the exact number the
                                 // measured box used to hand them.
                                 cardWidth = cardWidth - HomeRailGap,
-                                // The card's backdrop: the viewer's chosen
-                                // still, else the row's own poster when it has
-                                // one, else the resolved backdrop for a rail
-                                // that brought none, else its resolved poster - and
-                                // with none of those the title is drawn in the
-                                // corner. Never a blank tile.
-                                backdropUrl = imageOverrideCardBackdropUrl(
-                                    paths = overridePaths,
-                                    rawId = meta.id,
-                                    fallbackUrl = resolvedLandscapeArt.first
-                                        ?: carriedArt.effective
-                                        ?: resolvedPoster
-                                ),
-                                logoUrl = resolvedLandscapeArt.second,
+                                backdropUrl = cardArt.backdropUrl,
+                                logoUrl = cardArt.logoUrl,
                                 logoOverrideId = meta.id,
-                                artHasBakedTitle = isFanartArtworkUrl(resolvedLandscapeArt.first),
+                                bakedTitle = cardArt.baked,
                                 onBackdropError = cardArtFailed,
                                 fallbackTitle = meta.name,
                                 contentDescription = meta.name,
@@ -4575,7 +4568,7 @@ private fun BuiltinTopPicksRail(
      * You" as poster-shaped art with no wordmark - the one rail that ignored
      * both halves of the landscape card's artwork (field 2026-10-28).
      */
-    art: Map<String, Pair<String?, String?>>,
+    art: Map<String, LandscapeArt>,
     bringIntoViewSpec: BringIntoViewSpec,
     onTitleHeight: (Int) -> Unit,
     /**
@@ -4755,27 +4748,21 @@ private fun BuiltinTopPicksRail(
 
                         val railArtPx = rememberRailArtPx(landscapeCards)
                         if (landscapeCards) {
+                            val cardArt = landscapeCardArt(
+                                paths = overridePaths,
+                                rawId = meta.id,
+                                base = blendedArt,
+                                posterUrl = meta.poster,
+                                addonBackdrop = meta.background
+                            )
                             LandscapeCard(
                                 requestWidthPx = railArtPx.width,
                                 requestHeightPx = railArtPx.height,
                                 cardWidth = cardWidth - HomeRailGap,
-                                // Target: the resolved TMDB art, then the pick's
-                                // own TMDB backdrop, then its poster - the same
-                                // chain a catalog rail's card uses, including the
-                                // viewer's chosen still on top of it.
-                                backdropUrl = imageOverrideCardBackdropUrl(
-                                    paths = overridePaths,
-                                    rawId = meta.id,
-                                    fallbackUrl = blendedArt?.first
-                                        ?: meta.background
-                                        ?: meta.poster
-                                ),
-                                // TMDB's English wordmark, or the corner title.
-                                // The pick carries no wordmark of its own, so
-                                // there is nothing else this could be.
-                                logoUrl = blendedArt?.second,
+                                backdropUrl = cardArt.backdropUrl,
+                                logoUrl = cardArt.logoUrl,
                                 logoOverrideId = meta.id,
-                                artHasBakedTitle = isFanartArtworkUrl(blendedArt?.first),
+                                bakedTitle = cardArt.baked,
                                 fallbackTitle = meta.name,
                                 contentDescription = meta.name,
                                 spotlightId = meta.id,
@@ -9649,55 +9636,22 @@ fun HomeScreen(
                                                         }
                                                     )
                                                     if (landscapeCards) {
+                                                        val cardArt = landscapeCardArt(
+                                                            paths = overridePaths,
+                                                            rawId = meta.id,
+                                                            base = art,
+                                                            posterUrl = meta.poster,
+                                                            addonBackdrop = meta.background
+                                                        )
                                                         LandscapeCard(
                                                             requestWidthPx = railArtPx.width,
                                                             requestHeightPx = railArtPx.height,
                                                             cardWidth =
                                                                 cardWidth - HomeRailGap,
-                                                            // Resolved TMDB art first, then the
-                                                            // add-on's own background - and,
-                                                            // last, the add-on's POSTER. Rails
-                                                            // whose items carry no background at
-                                                            // all (catalog-only add-ons, the
-                                                            // resume rows when a title has only a
-                                                            // poster) had nothing to draw until
-                                                            // their landscape art resolved, so a
-                                                            // fast scroll showed holes that
-                                                            // filled in on the next frame. A
-                                                            // cropped poster is the same
-                                                            // degradation the global landscape
-                                                            // setting already uses; see
-                                                            // GlobalPosterCard. Note this is not
-                                                            // a way around `tmdbOnly`: a pinned
-                                                            // rail's resolved art is a blank
-                                                            // MARKER, not null, so it still
-                                                            // stops the chain here and keeps its
-                                                            // title-only treatment.
-                                                            // The viewer's chosen still wins over
-                                                            // the rail's own art, including a pinned
-                                                            // rail's blank marker: they asked for that
-                                                            // image on landscape cards, and it is TMDB
-                                                            // art they picked rather than the add-on's
-                                                            // promo background the marker exists to
-                                                            // keep out.
-                                                            backdropUrl = imageOverrideCardBackdropUrl(
-                                                                paths = overridePaths,
-                                                                rawId = meta.id,
-                                                                fallbackUrl = art?.first
-                                                                    ?: meta.background
-                                                                    ?: meta.poster
-                                                            ),
-                                                            // The card's logo is TMDB's English
-                                                            // wordmark or nothing: the add-on's
-                                                            // own `logo` is a bare URL with no
-                                                            // language on it, so it is never
-                                                            // drawn (see LandscapeArt). The
-                                                            // background above keeps its add-on
-                                                            // fallback, which is artwork, not a
-                                                            // wordmark.
-                                                            logoUrl = art?.second,
+                                                            backdropUrl = cardArt.backdropUrl,
+                                                            logoUrl = cardArt.logoUrl,
                                                             logoOverrideId = meta.id,
-                                                            artHasBakedTitle = isFanartArtworkUrl(art?.first),
+                                                            bakedTitle = cardArt.baked,
                                                             fallbackTitle = meta.name,
                                                             contentDescription = meta.name,
                                                             // The panel's pills act on the

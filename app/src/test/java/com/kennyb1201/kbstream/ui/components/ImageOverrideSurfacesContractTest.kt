@@ -122,8 +122,8 @@ class ImageOverrideSurfacesContractTest {
             home.contains("posterUrl = imageOverridePosterUrl(")
         )
         assertTrue(
-            "and landscape rails take the landscape-card choice",
-            home.contains("backdropUrl = imageOverrideCardBackdropUrl(")
+            "and landscape rails take the landscape-card choice through the verdict helper",
+            home.contains("landscapeCardArt(") && home.contains("bakedTitle = cardArt.baked")
         )
     }
 
@@ -133,7 +133,8 @@ class ImageOverrideSurfacesContractTest {
             "every poster surface in the app converges on GlobalPosterCard, so " +
                 "the two choices are applied there",
             source(GLOBAL_POSTER_CARD).contains("posterUrl = imageOverridePosterUrl(") &&
-                source(GLOBAL_POSTER_CARD).contains("val finalBackdropUrl = imageOverrideCardBackdropUrl(")
+                source(GLOBAL_POSTER_CARD).contains("val cardArt = landscapeCardArt(") &&
+                source(GLOBAL_POSTER_CARD).contains("bakedTitle = cardArt.baked")
         )
         assertTrue(
             "and the landscape resolver the rails and folders share honors a " +
@@ -268,7 +269,7 @@ class ImageOverrideSurfacesContractTest {
                 "through GlobalPosterCard, so both choices have to be applied " +
                 "where they are drawn or a folder is the one rail left on TMDB's art",
             folders.contains("imageOverridePosterUrl(") &&
-                folders.contains("imageOverrideCardBackdropUrl(")
+                folders.contains("landscapeCardArt(")
         )
     }
 

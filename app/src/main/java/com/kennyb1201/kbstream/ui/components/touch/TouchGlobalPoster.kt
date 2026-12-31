@@ -1,7 +1,6 @@
 package com.kennyb1201.kbstream.ui.components.touch
 
 import com.kennyb1201.kbstream.ui.components.KBCustomAction
-import com.kennyb1201.kbstream.ui.components.isFanartArtworkUrl
 
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
@@ -13,8 +12,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import com.kennyb1201.kbstream.data.settings.AppPreferences
-import com.kennyb1201.kbstream.ui.components.imageOverrideCardBackdropUrl
 import com.kennyb1201.kbstream.ui.components.imageOverridePosterUrl
+import com.kennyb1201.kbstream.ui.components.landscapeCardArt
 import com.kennyb1201.kbstream.ui.components.isCollectionArtType
 import com.kennyb1201.kbstream.ui.components.landscapeTileHeight
 import com.kennyb1201.kbstream.ui.components.landscapeTileWidth
@@ -80,19 +79,18 @@ fun TouchGlobalPosterCard(
     )
     val overridePaths = rememberImageOverridePaths()
     if (useLandscape) {
-        val finalBackdrop = imageOverrideCardBackdropUrl(
+        val cardArt = landscapeCardArt(
             paths = overridePaths,
-            // A collection's id is a different id space from a title's, so
-            // no "Set as ..." choice may be read for one; see
-            // [GlobalPosterCard].
             rawId = artId.takeUnless { isCollectionArtType(artType) },
-            fallbackUrl = art.first?.takeIf { it.isNotBlank() } ?: posterUrl
+            base = art,
+            posterUrl = posterUrl,
+            addonBackdrop = backdropUrl
         )
         LandscapeCard(
-            backdropUrl = finalBackdrop,
-            artHasBakedTitle = isFanartArtworkUrl(finalBackdrop),
+            backdropUrl = cardArt.backdropUrl,
+            bakedTitle = cardArt.baked,
             logoOverrideId = artId.takeUnless { isCollectionArtType(artType) },
-            logoUrl = art.second,
+            logoUrl = cardArt.logoUrl,
             // Same rule as GlobalPosterCard: a collection tile draws its
             // clearlogo or clean art, never its name on the art (spec
             // 2026-11-23). contentDescription stays for accessibility.
@@ -175,16 +173,18 @@ fun TouchGlobalPosterTile(
     // The caller's width, this tile's height.
     val shaped = modifier.aspectRatio(if (useLandscape) 16f / 9f else 2f / 3f)
     if (useLandscape) {
-        val finalBackdrop = imageOverrideCardBackdropUrl(
+        val cardArt = landscapeCardArt(
             paths = overridePaths,
             rawId = artId.takeUnless { isCollectionArtType(artType) },
-            fallbackUrl = art.first?.takeIf { it.isNotBlank() } ?: posterUrl
+            base = art,
+            posterUrl = posterUrl,
+            addonBackdrop = backdropUrl
         )
         LandscapeCard(
-            backdropUrl = finalBackdrop,
-            artHasBakedTitle = isFanartArtworkUrl(finalBackdrop),
+            backdropUrl = cardArt.backdropUrl,
+            bakedTitle = cardArt.baked,
             logoOverrideId = artId.takeUnless { isCollectionArtType(artType) },
-            logoUrl = art.second,
+            logoUrl = cardArt.logoUrl,
             // Same rule as GlobalPosterCard: a collection tile draws its
             // clearlogo or clean art, never its name on the art (spec
             // 2026-11-23). contentDescription stays for accessibility.

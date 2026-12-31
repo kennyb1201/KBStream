@@ -86,9 +86,9 @@ class CollectionBackdropRankingTest {
     }
 
     @Test
-    fun `an English alternate beats a textless primary`() {
+    fun `a textless primary beats an English alternate`() {
         assertEquals(
-            "/english.jpg",
+            "/key-art.jpg",
             bestCardBackdropPath(
                 backdrops = listOf(
                     asset("/key-art.jpg", language = null, votes = 9.9),
@@ -97,6 +97,25 @@ class CollectionBackdropRankingTest {
                 primaryPath = "/key-art.jpg"
             )
         )
+        val choice = bestCardBackdropChoice(
+            backdrops = listOf(
+                asset("/key-art.jpg", language = null, votes = 9.9),
+                asset("/english.jpg", language = "en", votes = 2.0)
+            ),
+            primaryPath = "/key-art.jpg"
+        )
+        assertEquals("/key-art.jpg", choice.path)
+        assertEquals(true, choice.clean)
+    }
+
+    @Test
+    fun `an English-only backdrop is a baked non-clean choice`() {
+        val choice = bestCardBackdropChoice(
+            backdrops = listOf(asset("/english.jpg", language = "en", votes = 2.0)),
+            primaryPath = "/english.jpg"
+        )
+        assertEquals("/english.jpg", choice.path)
+        assertEquals(false, choice.clean)
     }
 
     @Test

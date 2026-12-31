@@ -147,7 +147,7 @@ class HomeTilesMobileContractTest {
         assertTrue(
             "and a landscape rail card must honour the viewer's chosen still, " +
                 "the way the TV rail does",
-            home.contains("imageOverrideCardBackdropUrl(")
+            home.contains("landscapeCardArt(") && home.contains("bakedTitle = cardArt.baked")
         )
         assertTrue(
             "the rail's landscape cell must follow Poster Size too",

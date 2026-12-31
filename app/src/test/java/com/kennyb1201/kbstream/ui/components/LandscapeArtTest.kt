@@ -220,22 +220,79 @@ class LandscapeArtTest {
             ).second
         )
         // No English TMDB mark means NO mark, not the add-on's of unknown
-        // language - the card then draws its plain title.
+        // language - and a fallback never pairs a logo over its own art.
         assertNull(
             landscapeArtEntry(
                 tmdbArt = blank,
                 request = request(addonBackdrop = "addon-backdrop")
             ).second
         )
+        assertNull(
+            landscapeArtEntry(
+                tmdbArt = null to "tmdb-logo",
+                request = request()
+            ).second
+        )
     }
 
     @Test
-    fun `the add-on's backdrop is what a card falls back to`() {
+    fun `the add-on's backdrop is a baked fallback with no corner pair`() {
+        val art = decideLandscapeArt(
+            LandscapeArtSources(),
+            request(addonBackdrop = "addon-backdrop")
+        )
+        assertEquals("addon-backdrop", art.backdropUrl)
+        assertNull(art.logoUrl)
+        assertEquals(true, art.baked)
         assertEquals(
             "addon-backdrop" to null,
             landscapeArtEntry(
                 tmdbArt = blank,
                 request = request(addonBackdrop = "addon-backdrop")
+            )
+        )
+    }
+
+    @Test
+    fun `clean art with corner logo is the house style and baked fallbacks suppress the corner`() {
+        val clean = decideLandscapeArt(
+            LandscapeArtSources(tmdbClean = "clean", tmdbLogo = "logo", tmdbFallback = "en"),
+            request()
+        )
+        assertEquals("clean" to "logo", clean.toPair())
+        assertEquals(false, clean.baked)
+
+        val englishOnly = decideLandscapeArt(
+            LandscapeArtSources(tmdbFallback = "en", tmdbLogo = "logo"),
+            request()
+        )
+        assertEquals("en" to null, englishOnly.toPair())
+        assertEquals(true, englishOnly.baked)
+    }
+
+    @Test
+    fun `foreign fanart is dropped and clean backgrounds rank before baked art`() {
+        val foreign = com.kennyb1201.kbstream.data.fanart.FanartImage(
+            "https://x/fr.jpg",
+            lang = "fr",
+            likes = 99
+        )
+        val textless = com.kennyb1201.kbstream.data.fanart.FanartImage(
+            "https://x/clean.jpg",
+            lang = null,
+            likes = 1
+        )
+        assertEquals(
+            textless,
+            com.kennyb1201.kbstream.data.fanart.pickFanartLandscapeImage(
+                listOf(foreign, textless),
+                com.kennyb1201.kbstream.data.fanart.FanartLandscapeSlot.Background
+            )
+        )
+        assertNull(
+            com.kennyb1201.kbstream.data.fanart.pickFanartLandscapeImage(
+                listOf(foreign),
+                com.kennyb1201.kbstream.data.fanart.FanartLandscapeSlot.Logo
             )
         )
     }

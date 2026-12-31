@@ -4,7 +4,6 @@ import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.images.ImageOverrides
 import com.kennyb1201.kbstream.ui.components.KBCustomAction
 import com.kennyb1201.kbstream.ui.components.imageOverrideLogoUrl
-import com.kennyb1201.kbstream.ui.components.isFanartArtworkUrl
 import com.kennyb1201.kbstream.ui.components.isFanartBannerUrl
 import com.kennyb1201.kbstream.ui.components.rememberImageOverridePaths
 
@@ -94,8 +93,8 @@ fun LandscapeCard(
      * phone's pinned rail can make the same fallback the TV rail does.
      */
     onBackdropError: ((Throwable?) -> Unit)? = null,
-    /** True when the art already carries a baked-in title (Fanart banner/thumb). */
-    artHasBakedTitle: Boolean = false,
+    /** The resolver's baked verdict: suppress the corner when the art is baked. */
+    bakedTitle: Boolean = false,
     /** Raw title id for the user's logo override (corner clearlogo slot). */
     logoOverrideId: String? = null,
     /** Width the caller already knows, avoiding a SubcomposeLayout per tile. */
@@ -114,7 +113,6 @@ fun LandscapeCard(
 
     var logoFailed by remember(logoUrl) { mutableStateOf(false) }
     val overridePaths = rememberImageOverridePaths()
-    val bakedTitle = artHasBakedTitle || isFanartArtworkUrl(backdropUrl)
     // Fit ONLY for a wide Fanart banner; a 16:9 thumb is cropped like TMDB art.
     val fitBanner = isFanartBannerUrl(backdropUrl)
     val logo = if (logoOverrideId != null) {

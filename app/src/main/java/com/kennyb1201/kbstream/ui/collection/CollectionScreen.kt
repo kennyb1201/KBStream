@@ -1044,7 +1044,7 @@ private fun CollectionHeader(
                 // the cleared half the card would draw a second one in the
                 // corner - Kenny's "i dont want double logos" - and without the
                 // pair it would resolve a second time for art it already has.
-                resolvedArt = art.first to null,
+                resolvedArt = art.copy(logoUrl = null),
                 // The header's own poster is decoration, and it always was -
                 // its click was a no-op. It stayed focusable, so it was the
                 // first thing the D-pad highlighted on open, OK did nothing on

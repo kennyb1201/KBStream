@@ -19,10 +19,10 @@ package com.kennyb1201.kbstream.ui.components
  *
  * [maxKeys] <= 0 disables the write: a caller must not silently drop a pair.
  */
-internal fun putLandscapeArtMemo(
-    memo: MutableMap<String, Pair<String?, String?>>,
+internal fun <T> putLandscapeArtMemo(
+    memo: MutableMap<String, T>,
     key: String,
-    art: Pair<String?, String?>,
+    art: T,
     maxKeys: Int
 ) {
     if (maxKeys <= 0) return

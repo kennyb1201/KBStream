@@ -6,12 +6,15 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Smoothness round 3 follow-up, Batch A (spec 2026-12-17). */
+/** House style 2026-12-30: clean + corner clearlogo, baked-only suppress. */
 class LandscapeBannerChainTest {
 
     private val thumb = "https://assets.fanart.tv/fanart/movies/603/moviethumb/t.jpg"
     private val banner = "https://assets.fanart.tv/fanart/movies/603/moviebanner/b.jpg"
+    private val background = "https://assets.fanart.tv/fanart/movies/603/moviebackground/c.jpg"
+    private val fanartLogo = "https://assets.fanart.tv/fanart/movies/603/movie/logo.png"
     private val tmdb = "https://image.tmdb.org/t/p/w780/backdrop.jpg"
+    private val tmdbFallback = "https://image.tmdb.org/t/p/w780/english.jpg"
     private val logo = "https://image.tmdb.org/t/p/w500/logo.png"
 
     private fun request(
@@ -25,69 +28,109 @@ class LandscapeBannerChainTest {
         tmdbOnly = tmdbOnly
     )
 
-    private fun resolve(
-        tmdbArt: Pair<String?, String?>,
+    private fun decision(
+        clean: String? = tmdb,
+        fallback: String? = null,
+        tmdbLogo: String? = logo,
+        fanartBackground: String? = null,
+        fanartLogo: String? = null,
         fanartThumb: String? = null,
         fanartBanner: String? = null,
-        request: LandscapeArtRequest
-    ): Pair<String?, String?> = landscapeArtEntry(
-        tmdbArt = mergeFanartLandscapeArt(tmdbArt, fanartThumb, fanartBanner, request),
-        request = request
+        request: LandscapeArtRequest = request()
+    ) = decideLandscapeArt(
+        LandscapeArtSources(
+            tmdbClean = clean,
+            tmdbFallback = fallback,
+            tmdbLogo = tmdbLogo,
+            fanartBackground = fanartBackground,
+            fanartLogo = fanartLogo,
+            fanartThumb = fanartThumb,
+            fanartBanner = fanartBanner
+        ),
+        request
     )
 
     @Test
-    fun `the chain ranks thumb then TMDB then banner then add-on`() {
-        assertEquals(
-            "thumb wins over backdrop and banner",
-            thumb to null,
-            resolve(tmdb to logo, fanartThumb = thumb, fanartBanner = banner, request = request())
+    fun `clean TMDB plus corner logo beats every baked fanart candidate`() {
+        val art = decision(
+            fanartThumb = thumb,
+            fanartBanner = banner,
+            fanartBackground = background,
+            fanartLogo = fanartLogo
         )
-        assertEquals(
-            "backdrop wins when there is no thumb",
-            tmdb to logo,
-            resolve(tmdb to logo, fanartBanner = banner, request = request())
-        )
-        assertEquals(
-            "banner is last resort before add-on",
-            banner to null,
-            resolve(null to null, fanartBanner = banner, request = request())
-        )
-        assertEquals(
-            "banner still beats the add-on background",
-            banner to null,
-            resolve(
-                null to null,
-                fanartBanner = banner,
-                request = request(addonBackdrop = "https://addon/backdrop.jpg")
-            )
-        )
-        assertEquals(
-            "nothing falls back to the add-on background",
-            "https://addon/backdrop.jpg" to null,
-            resolve(null to null, request = request(addonBackdrop = "https://addon/backdrop.jpg"))
-        )
+        assertEquals(tmdb, art.backdropUrl)
+        assertEquals(logo, art.logoUrl)
+        assertFalse("clean art keeps the corner", art.baked)
+        assertEquals(LandscapeArtSource.TMDB_CLEAN, art.source)
     }
 
     @Test
-    fun `pinned rails keep blank markers and collections leave TMDB untouched`() {
-        assertEquals(
-            "" to "",
-            resolve(
-                null to null,
-                fanartThumb = thumb,
-                fanartBanner = banner,
-                request = request(tmdbOnly = true)
-            )
+    fun `fanart clean background joins the chain and pairs with a corner logo`() {
+        val art = decision(
+            clean = null,
+            fanartBackground = background,
+            fanartLogo = fanartLogo,
+            fanartThumb = thumb
         )
-        assertEquals(
-            tmdb to logo,
-            mergeFanartLandscapeArt(
-                tmdbArt = tmdb to logo,
-                fanartThumb = thumb,
-                fanartBanner = banner,
-                request = request(type = ART_TYPE_COLLECTION)
-            )
+        assertEquals(background, art.backdropUrl)
+        assertEquals(fanartLogo, art.logoUrl)
+        assertFalse(art.baked)
+        assertEquals(LandscapeArtSource.FANART_CLEAN, art.source)
+    }
+
+    @Test
+    fun `english-only TMDB backdrop suppresses the corner instead of doubling`() {
+        val art = decision(clean = null, fallback = tmdbFallback, tmdbLogo = logo)
+        assertEquals(tmdbFallback, art.backdropUrl)
+        assertEquals(null, art.logoUrl)
+        assertTrue(art.baked)
+        assertEquals(LandscapeArtSource.TMDB_BAKED, art.source)
+    }
+
+    @Test
+    fun `thumb and banner are baked-only fallbacks and suppress the corner`() {
+        val withThumb = decision(clean = null, tmdbLogo = logo, fanartThumb = thumb)
+        assertEquals(thumb, withThumb.backdropUrl)
+        assertEquals(null, withThumb.logoUrl)
+        assertTrue(withThumb.baked)
+
+        val withBanner = decision(
+            clean = null,
+            tmdbLogo = logo,
+            fanartBanner = banner,
+            request = request(addonBackdrop = "https://addon/backdrop.jpg")
         )
+        assertEquals(banner, withBanner.backdropUrl)
+        assertEquals(null, withBanner.logoUrl)
+        assertTrue(withBanner.baked)
+    }
+
+    @Test
+    fun `addon fallback is baked and never draws a logo or title pair`() {
+        val art = decision(
+            clean = null,
+            tmdbLogo = logo,
+            request = request(addonBackdrop = "https://addon/backdrop.jpg")
+        )
+        assertEquals("https://addon/backdrop.jpg", art.backdropUrl)
+        assertEquals(null, art.logoUrl)
+        assertTrue(art.baked)
+        assertEquals("addon", art.suppressedBy)
+    }
+
+    @Test
+    fun `top ten tmdbOnly keeps its legacy pair and logo treatment`() {
+        val art = decision(
+            clean = null,
+            fallback = tmdbFallback,
+            tmdbLogo = logo,
+            fanartThumb = thumb,
+            fanartBanner = banner,
+            request = request(tmdbOnly = true)
+        )
+        assertEquals(tmdbFallback, art.backdropUrl)
+        assertEquals(logo, art.logoUrl)
+        assertFalse("fenced Top 10 cards keep the corner treatment", art.baked)
     }
 
     @Test
@@ -100,20 +143,23 @@ class LandscapeBannerChainTest {
     }
 
     @Test
-    fun `the disk prefix is v2 so v1 banner rows are never read`() {
-        assertEquals("landscape_art_v2:", LANDSCAPE_ART_DISK_PREFIX)
-        assertTrue(landscapeArtDiskKey("movie:tt1").startsWith("landscape_art_v2:"))
-        assertFalse(landscapeArtDiskKey("movie:tt1").startsWith("landscape_art_v1:"))
+    fun `the disk prefix is v3 with a language segment`() {
+        assertEquals("landscape_art_v3:", LANDSCAPE_ART_DISK_PREFIX)
+        assertTrue(landscapeArtDiskKey("movie:tt1").startsWith("landscape_art_v3:"))
+        assertFalse(landscapeArtDiskKey("movie:tt1").startsWith("landscape_art_v2:"))
+        assertTrue(landscapeArtDiskKey("movie:tt1", "de") != landscapeArtDiskKey("movie:tt1", "en,null"))
     }
 
     @Test
-    fun `both cards fit only banners and keep baked-title logo suppression`() {
+    fun `both cards consume the baked verdict and never re-derive it from a URL`() {
         listOf(
             "com/kennyb1201/kbstream/ui/components/LandscapeCard.kt",
             "com/kennyb1201/kbstream/ui/components/touch/TouchLandscapeCard.kt"
         ).forEach { path ->
             val source = source(path)
-            assertTrue(source.contains("val bakedTitle = artHasBakedTitle || isFanartArtworkUrl(backdropUrl)"))
+            assertFalse(source.contains("artHasBakedTitle || isFanartArtworkUrl(backdropUrl)"))
+            assertFalse(source.contains("val bakedTitle = artHasBakedTitle"))
+            assertTrue(source.contains("bakedTitle: Boolean = false"))
             assertTrue(source.contains("val fitBanner = isFanartBannerUrl(backdropUrl)"))
             assertTrue(
                 source.contains("contentScale = if (fitBanner) ContentScale.Fit else ContentScale.Crop")
@@ -123,11 +169,14 @@ class LandscapeBannerChainTest {
     }
 
     @Test
-    fun `no resolver returns a banner above a non-blank TMDB backdrop`() {
+    fun `the resolver carries provenance and never lets a banner beat clean art`() {
         val art = source("com/kennyb1201/kbstream/ui/components/LandscapeArt.kt")
         val global = source("com/kennyb1201/kbstream/ui/components/GlobalLandscapeArt.kt")
-        assertTrue(art.contains("mergeFanartLandscapeArt("))
-        assertTrue(global.contains("mergeFanartLandscapeArt("))
+        assertTrue(art.contains("internal fun decideLandscapeArt("))
+        assertTrue(art.contains("LandscapeArtSources("))
+        assertTrue(art.contains("baked = true"))
+        assertTrue(global.contains("landscapeArtCandidatesAnswer("))
+        assertTrue(global.contains("decideLandscapeArt("))
         assertFalse(art.contains("if (!fanartUrl.isNullOrBlank()) return fanartUrl to null"))
     }
 

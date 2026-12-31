@@ -171,7 +171,7 @@ import com.kennyb1201.kbstream.ui.components.PosterMenuActionId
 import com.kennyb1201.kbstream.ui.components.hideTarget
 import com.kennyb1201.kbstream.ui.components.posterBorderModifier
 import com.kennyb1201.kbstream.ui.components.posterEdgeShape
-import com.kennyb1201.kbstream.ui.components.imageOverrideCardBackdropUrl
+import com.kennyb1201.kbstream.ui.components.landscapeCardArt
 import com.kennyb1201.kbstream.ui.components.imageOverridePosterUrl
 import com.kennyb1201.kbstream.ui.components.landscapeArtKey
 import com.kennyb1201.kbstream.ui.components.landscapeRank
@@ -185,7 +185,6 @@ import androidx.compose.ui.window.Dialog
 import com.kennyb1201.kbstream.ui.components.touch.KBButton
 import com.kennyb1201.kbstream.ui.components.touch.KBCard
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel
-import com.kennyb1201.kbstream.ui.components.isFanartArtworkUrl
 import com.kennyb1201.kbstream.ui.components.touch.LandscapeCard
 import com.kennyb1201.kbstream.ui.components.touch.MobileSectionHeader
 import com.kennyb1201.kbstream.ui.components.touch.PhonePullRefresh
@@ -1207,18 +1206,18 @@ fun HomeScreenMobile(
                                                         val art = topPicksArt[
                                                             meta.landscapeArtKey()
                                                         ]
+                                                        val cardArt = landscapeCardArt(
+                                                            paths = overridePaths,
+                                                            rawId = meta.id,
+                                                            base = art,
+                                                            posterUrl = meta.poster,
+                                                            addonBackdrop = meta.background
+                                                        )
                                                         LandscapeCard(
-                                                            backdropUrl =
-                                                                imageOverrideCardBackdropUrl(
-                                                                    paths = overridePaths,
-                                                                    rawId = meta.id,
-                                                                    fallbackUrl = art?.first
-                                                                        ?: meta.background
-                                                                        ?: meta.poster
-                                                                ),
-                                                            logoUrl = art?.second,
+                                                            backdropUrl = cardArt.backdropUrl,
+                                                            logoUrl = cardArt.logoUrl,
                                                             logoOverrideId = meta.id,
-                                                            artHasBakedTitle = isFanartArtworkUrl(art?.first),
+                                                            bakedTitle = cardArt.baked,
                                                             fallbackTitle = meta.name,
                                                             contentDescription = meta.name,
                                                             isWatched = watched,
@@ -1619,25 +1618,18 @@ fun HomeScreenMobile(
                                                     }.value ?: rail.landscapeArt[
                                                         meta.landscapeArtKey()
                                                     ]
+                                                val cardArt = landscapeCardArt(
+                                                    paths = overridePaths,
+                                                    rawId = meta.id,
+                                                    base = art,
+                                                    posterUrl = meta.poster,
+                                                    addonBackdrop = meta.background
+                                                )
                                                 LandscapeCard(
-                                                    // The viewer's chosen still wins
-                                                    // over the rail's own art - the
-                                                    // same chain the TV rail uses,
-                                                    // including over a pinned
-                                                    // "Top ... Today" row's blank
-                                                    // marker (see LandscapeArt).
-                                                    // Without it, "Set as landscape
-                                                    // card" did nothing on a phone.
-                                                    backdropUrl = imageOverrideCardBackdropUrl(
-                                                        paths = overridePaths,
-                                                        rawId = meta.id,
-                                                        fallbackUrl = art?.first
-                                                            ?: meta.background
-                                                            ?: meta.poster
-                                                    ),
-                                                    logoUrl = art?.second,
+                                                    backdropUrl = cardArt.backdropUrl,
+                                                    logoUrl = cardArt.logoUrl,
                                                     logoOverrideId = meta.id,
-                                                    artHasBakedTitle = isFanartArtworkUrl(art?.first),
+                                                    bakedTitle = cardArt.baked,
                                                     fallbackTitle = meta.name,
                                                     contentDescription = meta.name,
                                                     isWatched = watched,
@@ -5063,8 +5055,9 @@ private fun MobileLibraryListRail(
                     type = meta.type,
                     enabled = !carriedArt.usable
                 )
+                // B4: Library resolves landscape art despite carrying a poster.
                 val resolvedLandscapeArt = rememberGlobalLandscapeArt(
-                    enabled = landscapeCards && !carriedArt.usable,
+                    enabled = landscapeCards,
                     addonId = meta.id,
                     addonType = meta.type,
                     addonBackdrop = carriedArt.effective
@@ -5130,21 +5123,18 @@ private fun MobileLibraryListRail(
                         .height(posterHeight)
                 }
                 if (landscapeCards) {
+                    val cardArt = landscapeCardArt(
+                        paths = overridePaths,
+                        rawId = meta.id,
+                        base = resolvedLandscapeArt,
+                        posterUrl = carriedArt.effective ?: resolvedPoster,
+                        addonBackdrop = carriedArt.effective
+                    )
                     LandscapeCard(
-                        // A Library row carries the service's poster but not a
-                        // backdrop or a wordmark, so its poster is the still and
-                        // the title is drawn in the corner - the same fallback
-                        // an artwork-less catalog card uses.
-                        backdropUrl = imageOverrideCardBackdropUrl(
-                            paths = overridePaths,
-                            rawId = meta.id,
-                            fallbackUrl = resolvedLandscapeArt.first
-                                ?: carriedArt.effective
-                                ?: resolvedPoster
-                        ),
-                        logoUrl = resolvedLandscapeArt.second,
+                        backdropUrl = cardArt.backdropUrl,
+                        logoUrl = cardArt.logoUrl,
                         logoOverrideId = meta.id,
-                        artHasBakedTitle = isFanartArtworkUrl(resolvedLandscapeArt.first),
+                        bakedTitle = cardArt.baked,
                         onBackdropError = cardArtFailed,
                         fallbackTitle = meta.name,
                         contentDescription = meta.name,

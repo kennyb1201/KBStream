@@ -23,7 +23,6 @@ import com.kennyb1201.kbstream.data.settings.AppLanguage
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.tmdb.BrowseRailCache
-import com.kennyb1201.kbstream.data.tmdb.HeroArtwork
 import com.kennyb1201.kbstream.data.tmdb.TmdbDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbDiscoverItem
 import com.kennyb1201.kbstream.data.tmdb.TmdbHeroArtworkRepository
@@ -37,10 +36,12 @@ import com.kennyb1201.kbstream.data.tmdb.releaseYear
 import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
 import com.kennyb1201.kbstream.data.watched.WatchedStatusRepository
 import com.kennyb1201.kbstream.ui.components.LandscapeArtRequest
+import com.kennyb1201.kbstream.ui.components.LandscapeArt
+import com.kennyb1201.kbstream.ui.components.LandscapeArtSources
 import com.kennyb1201.kbstream.ui.components.landscapeArtFor
 import com.kennyb1201.kbstream.ui.components.landscapeArtKey
-import com.kennyb1201.kbstream.ui.components.landscapeArtUrls
-import com.kennyb1201.kbstream.ui.components.resolveFanartLandscapeArt
+import com.kennyb1201.kbstream.ui.components.landscapeArtSources
+import com.kennyb1201.kbstream.ui.components.resolveFanartLandscapeSources
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -440,8 +441,8 @@ class KBFolderViewModel @Inject constructor(
     private val imdbResolveSemaphore = Semaphore(permits = 8)
     private var lastLandscapeWanted: Boolean? = null
 
-    private val _landscapeArt = MutableStateFlow<Map<String, HeroArtwork>>(emptyMap())
-    val landscapeArt: StateFlow<Map<String, HeroArtwork>> = _landscapeArt.asStateFlow()
+    private val _landscapeArt = MutableStateFlow<Map<String, LandscapeArt>>(emptyMap())
+    val landscapeArt: StateFlow<Map<String, LandscapeArt>> = _landscapeArt.asStateFlow()
 
     /**
      * Resolve landscape art for the folder's TMDB-backed items while the
@@ -491,12 +492,7 @@ class KBFolderViewModel @Inject constructor(
                     )
                 },
                 tmdbArtOf = { request -> folderLandscapeArt(request) }
-            ).mapValues { (_, art) ->
-                HeroArtwork(
-                    backdropUrl = art.first,
-                    logoUrl = art.second
-                )
-            }
+            )
 
             if (resolved.isNotEmpty()) {
                 _landscapeArt.value = _landscapeArt.value + resolved
@@ -514,10 +510,10 @@ class KBFolderViewModel @Inject constructor(
      */
     private suspend fun folderLandscapeArt(
         request: LandscapeArtRequest
-    ): Pair<String?, String?> {
+    ): LandscapeArtSources {
 
         val type = kbArtworkLookupType(request.type)
-            ?: return null to null
+            ?: return LandscapeArtSources()
 
         // Home's exact lookup path: numeric id = TMDB id, "tt…" = imdb id - so
         // add-on rails get TMDB art too.
@@ -527,14 +523,14 @@ class KBFolderViewModel @Inject constructor(
             }
         }.getOrNull()
 
-        val tmdbArt = detail.landscapeArtUrls(overrides = emptyMap())
-        return resolveFanartLandscapeArt(
+        val tmdbArt = detail.landscapeArtSources(overrides = emptyMap())
+        return resolveFanartLandscapeSources(
             fanart = com.kennyb1201.kbstream.data.fanart.FanartArtRepository
                 .getInstance(getApplication()),
             detail = detail,
             request = request,
-            tmdbArt = tmdbArt
-        )
+            tmdbSources = tmdbArt
+        ).sources
     }
 
     // Only TMDB-backed rails (discover / list) paginate; addon sources render

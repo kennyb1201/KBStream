@@ -110,8 +110,12 @@ import com.kennyb1201.kbstream.data.watched.applyWatchStateBatch
 import com.kennyb1201.kbstream.data.watched.launchWatchStateUpdates
 import com.kennyb1201.kbstream.data.watched.WatchedEpisodeState
 import com.kennyb1201.kbstream.ui.components.ArtWarm
+import com.kennyb1201.kbstream.ui.components.LandscapeArt
 import com.kennyb1201.kbstream.ui.components.LandscapeArtRequest
+import com.kennyb1201.kbstream.ui.components.LandscapeArtSources
+import com.kennyb1201.kbstream.ui.components.decideLandscapeArt
 import com.kennyb1201.kbstream.ui.components.landscapeArtFor
+import com.kennyb1201.kbstream.ui.components.landscapeArtMemoKey
 import com.kennyb1201.kbstream.ui.components.landscapeArtKey
 import com.kennyb1201.kbstream.data.tvdb.TvdbArtworkRepository
 import com.kennyb1201.kbstream.data.network.TmdbLane
@@ -388,7 +392,7 @@ class HomeViewModel @Inject constructor(
      * rows it was taken from.
      */
     private var previousLandscapeArt:
-        Map<String, Map<String, Pair<String?, String?>>> =
+        Map<String, Map<String, LandscapeArt>> =
         emptyMap()
 
     /**
@@ -409,7 +413,7 @@ class HomeViewModel @Inject constructor(
      * takes TMDB art or nothing) and a detail is large.
      */
     private val landscapeLookupMemo =
-        java.util.concurrent.ConcurrentHashMap<String, Pair<String?, String?>>()
+        java.util.concurrent.ConcurrentHashMap<String, LandscapeArtSources>()
 
     /**
      * [landscapeLookupMemo] is cleared between builds but has to be bounded
@@ -419,7 +423,7 @@ class HomeViewModel @Inject constructor(
      */
     private fun rememberLandscapeLookup(
         key: String,
-        art: Pair<String?, String?>
+        art: LandscapeArtSources
     ) {
         if (landscapeLookupMemo.size >= LANDSCAPE_MEMO_MAX_KEYS) {
             landscapeLookupMemo.clear()
@@ -1068,9 +1072,9 @@ class HomeViewModel @Inject constructor(
      * falls back to the rail, so both routes show the same picture.
      */
     private val _railArt =
-        MutableStateFlow<Map<String, Map<String, Pair<String?, String?>>>>(emptyMap())
+        MutableStateFlow<Map<String, Map<String, LandscapeArt>>>(emptyMap())
 
-    val railArt: StateFlow<Map<String, Map<String, Pair<String?, String?>>>> =
+    val railArt: StateFlow<Map<String, Map<String, LandscapeArt>>> =
         _railArt.asStateFlow()
 
     /**
@@ -1790,9 +1794,9 @@ class HomeViewModel @Inject constructor(
      * profile's art on the new row.
      */
     private val _topPicksArt =
-        MutableStateFlow<Map<String, Pair<String?, String?>>>(emptyMap())
+        MutableStateFlow<Map<String, LandscapeArt>>(emptyMap())
 
-    internal val topPicksArt: StateFlow<Map<String, Pair<String?, String?>>> =
+    internal val topPicksArt: StateFlow<Map<String, LandscapeArt>> =
         _topPicksArt.asStateFlow()
 
     /**
@@ -1859,7 +1863,7 @@ class HomeViewModel @Inject constructor(
      */
     private suspend fun resolveTopPicksArt(
         picks: List<BlendPick>
-    ): Map<String, Pair<String?, String?>> =
+    ): Map<String, LandscapeArt> =
         landscapeArtFor(
             requests = picks.map { pick ->
                 LandscapeArtRequest(
@@ -5436,13 +5440,14 @@ Log.d(
         heightPx: Int
     ) {
         val url = if (landscape) {
-            homeLandscapeArt(
-                LandscapeArtRequest(
-                    id = item.id,
-                    type = item.type,
-                    addonBackdrop = item.background
-                )
-            ).first ?: item.background ?: item.poster
+            val request = LandscapeArtRequest(
+                id = item.id,
+                type = item.type,
+                addonBackdrop = item.background
+            )
+            decideLandscapeArt(homeLandscapeArt(request), request).backdropUrl
+                ?: item.background
+                ?: item.poster
         } else {
             TmdbRepository.cardPosterUrl(item.poster, widthPx)
         }
@@ -21446,7 +21451,7 @@ private suspend fun calculateEpisodesRemaining(
     private suspend fun resolveLandscapeArt(
         metas: List<MetaPreview>,
         tmdbOnly: Boolean = false
-    ): Map<String, Pair<String?, String?>> =
+    ): Map<String, LandscapeArt> =
         landscapeArtFor(
             requests = metas.map { meta ->
                 LandscapeArtRequest(
@@ -21470,9 +21475,9 @@ private suspend fun calculateEpisodesRemaining(
      */
     private suspend fun homeLandscapeArt(
         request: LandscapeArtRequest
-    ): Pair<String?, String?> {
+    ): LandscapeArtSources {
 
-        val key = request.key
+        val key = landscapeArtMemoKey(request.key)
 
         landscapeLookupMemo[key]?.let { remembered ->
 
@@ -21495,7 +21500,7 @@ private suspend fun calculateEpisodesRemaining(
             )
         ) {
             PerfTrace.record("home.artEmptyReuse", 0L)
-            val empty: Pair<String?, String?> = null to null
+            val empty = LandscapeArtSources()
             rememberLandscapeLookup(key, empty)
             return empty
         }
@@ -21517,7 +21522,7 @@ private suspend fun calculateEpisodesRemaining(
                 )
         }.getOrNull()
 
-        val art = resolution?.raw ?: (null to null)
+        val art = resolution?.sources ?: LandscapeArtSources()
 
         PerfTrace.record("home.artWait", resolution?.waitMs ?: 0L)
         PerfTrace.recordCount("home.artSrc.$lookupSource", 1)
@@ -21527,7 +21532,7 @@ private suspend fun calculateEpisodesRemaining(
 
         PerfTrace.record("home.artLookup", elapsedMs)
 
-        if (art.first == null && art.second == null) {
+        if (art.isEmpty) {
 
             // Named on its own so the report can say how many empty answers
             // were remembered rather than asked for again - the misses the
@@ -21886,7 +21891,7 @@ private suspend fun calculateEpisodesRemaining(
 
     private fun mergeRailArt(
         railKey: String,
-        art: Map<String, Pair<String?, String?>>
+        art: Map<String, LandscapeArt>
     ) {
         // Beside the rails, not inside them (item 3b): the list identity is what
         // every screen-side derivation is keyed on, and one rail's artwork
@@ -22077,7 +22082,7 @@ private suspend fun calculateEpisodesRemaining(
             // that safe across a restart - the memo only spares the re-ask
             // within one session.
             landscapeLookupMemo.entries.removeAll { entry ->
-                entry.value.first == null && entry.value.second == null
+                entry.value.isEmpty
             }
 
             // PAINT FIRST (spec 2026-11-15, Home cold start F1): the pinned

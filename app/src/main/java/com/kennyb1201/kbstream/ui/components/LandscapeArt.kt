@@ -4,107 +4,39 @@ import com.kennyb1201.kbstream.data.addon.MetaPreview
 import com.kennyb1201.kbstream.data.fanart.FanartArtRepository
 import com.kennyb1201.kbstream.data.fanart.FanartArtTelemetry
 import com.kennyb1201.kbstream.data.fanart.FanartKind
+import com.kennyb1201.kbstream.data.fanart.fanartBigPreviewUrl
 import com.kennyb1201.kbstream.data.images.ImageOverrides
+import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.tmdb.TmdbDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
+import com.kennyb1201.kbstream.data.tmdb.bestCardBackdropChoice
+import com.kennyb1201.kbstream.data.tmdb.bestCardBackdropPathLegacy
 import com.kennyb1201.kbstream.data.tmdb.bestLogoPath
-import com.kennyb1201.kbstream.data.tmdb.cardBackdropPath
 import kotlinx.coroutines.async
-import com.kennyb1201.kbstream.data.runCatchingCancellable
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 
 /**
- * The landscape-card artwork vocabulary, shared by the two screens that resolve
- * it: Home's rails and the KB folder layouts.
+ * The landscape-card artwork vocabulary, shared by the screens that resolve it.
  *
- * Both draw [LandscapeCard]s, so both need the same three answers - what key an
- * item's artwork is filed under, which of TMDB's images to prefer, and what the
- * add-on's own fields are worth when TMDB has nothing. Each screen had its own
- * copy of all three, and they had already drifted: the folder resolver dropped
- * any media type it did not recognize while its layouts read every unrecognized
- * type as "movie", so those items were looked up under a key that could not
- * exist and were re-attempted on every rails change. One implementation, pinned
- * by `LandscapeArtTest`, is what keeps that from being a thing that can happen
- * twice.
+ * House style (2026-12-30): a CLEAN backdrop carries a corner clearlogo; art
+ * that already carries its own title (Fanart thumb/banner, a non-clean TMDB
+ * fallback, an add-on/poster fallback, or a Fanart user override) is BAKED and
+ * suppresses the corner completely. The verdict and its provenance travel with
+ * the URLs as one atomic value, so cards never re-derive "baked" from a URL
+ * substring.
  */
 
-/**
- * The key one item's landscape-card artwork is filed under.
- *
- * Four places share this string and none of them is compiled against the
- * others' use of it: the rail builders write `Rail.landscapeArt` under it,
- * HomeScreen's landscape card reads it back, the view model files the art it has
- * already resolved under it (see `previousLandscapeArt` and the per-build memo
- * beside it), and the folder screens write and read their own map with it. A
- * spelling that drifted in any one of them would neither fail to compile nor
- * throw: the lookup would return null, every card would fall back to its add-on
- * backdrop, and every rebuild would resolve artwork it had already resolved.
- * That is a silent failure wearing a plausible symptom ("the landscape cards
- * look plain"), so the format is built here, in one place, and pinned by
- * `LandscapeArtTest`.
- *
- * The type in the key is the type the artwork was looked up BY
- * ([TmdbRepository.normalizeMediaType]), not the add-on's raw string, because
- * that is the only spelling two sources of the same title can be expected to
- * agree on: an add-on calling a show "tv" and another calling it "series" - or
- * "anime.series" - have to file one entry, or the second spelling pays for a
- * second lookup. It is also what makes a film's backdrop unreachable from a
- * show's card, since a TMDB and an add-on id can be the same string.
- *
- * [id] is whatever the add-on called the title and is deliberately not parsed
- * here - for TMDB-sourced rails it already carries its own namespace
- * ("tmdb:603"), so the result has more than one colon in it. The key is opaque:
- * only ever built and compared, never taken apart.
- */
 internal fun landscapeArtKey(type: String, id: String): String =
     "${TmdbRepository.normalizeMediaType(type)}:$id"
 
-/**
- * [landscapeArtKey] for a caller holding the item rather than its parts - the
- * card, and anything else that has a [MetaPreview] to hand.
- *
- * One spelling of the format, not two: this must stay a delegation.
- */
 internal fun MetaPreview.landscapeArtKey(): String = landscapeArtKey(type, id)
 
-/**
- * The `artType` a TMDB COLLECTION's card is resolved under.
- *
- * A collection is not a title, in two ways that both matter here: its id is a
- * different TMDB id space (collection 55 is not film 55, so a card must never
- * read a title's image choice for it - see the image-override lookup in
- * `GlobalPosterCard`), and its art cannot come from a detail response, so the
- * resolver has to be told which of the two it was handed. This spelling says so,
- * and it is what keeps a collection's entry key (`collection:55`) apart from a
- * film's.
- */
 internal const val ART_TYPE_COLLECTION = "collection"
 
-/**
- * Whether [type] names a TMDB collection rather than a title.
- *
- * Read through [TmdbRepository.normalizeMediaType] like every other type in this
- * vocabulary, so a caller spelling it "Collection" or with stray whitespace is
- * the same request rather than a silent second entry.
- */
 internal fun isCollectionArtType(type: String?): Boolean =
     type != null && TmdbRepository.normalizeMediaType(type) == ART_TYPE_COLLECTION
 
-/**
- * The number a landscape card shows at [index] of a rail, or null when the rail
- * is not a ranking and the card shows none.
- *
- * The rank of a title is its position in the rail, not a field of the item: the
- * add-on sends its ranking as the order of its catalog ("Top Movies Today"
- * arrives ranked, first to tenth), and every rail keeps the order it was given.
- * It is read off the items *on screen* rather than off what the add-on sent, so
- * a title the digital-release filter or the kids ceiling dropped leaves no gap:
- * the numbers stay contiguous and keep matching the row the viewer is reading.
- *
- * Only the pinned rows are rankings - see `Rail.ranked` for which ones and why
- * they cannot simply show the ranking their own artwork carries.
- */
 internal fun landscapeRank(ranked: Boolean, index: Int): Int? =
     if (ranked) index + 1 else null
 
@@ -114,8 +46,8 @@ internal fun isFanartArtworkUrl(url: String?): Boolean =
 
 /**
  * Whether a URL is a Fanart BANNER (the ~5.4:1 strip), as opposed to a 16:9
- * thumb. Derived from the path segment so a user-chosen banner override gets
- * the same letterboxed render as an automatic last-resort banner.
+ * thumb/background. Only used to choose letterboxed rendering; baked/corner
+ * suppression is decided by [LandscapeArt.baked], never by URL inspection.
  */
 internal fun isFanartBannerUrl(url: String?): Boolean {
     if (!isFanartArtworkUrl(url)) return false
@@ -123,52 +55,71 @@ internal fun isFanartBannerUrl(url: String?): Boolean {
     return path.split('/').any { segment -> segment.contains("banner") }
 }
 
+/** Where a landscape card's artwork came from. */
+enum class LandscapeArtSource {
+    NONE,
+    TMDB_CLEAN,
+    TMDB_BAKED,
+    FANART_CLEAN,
+    FANART_THUMB,
+    FANART_BANNER,
+    ADDON,
+    POSTER,
+    OVERRIDE_TMDB,
+    OVERRIDE_FANART
+}
+
 /**
- * The automatic landscape chain (spec 2026-12-17, Batch A):
- * thumb -> TMDB backdrop -> banner -> add-on (which `landscapeArtEntry` adds).
- *
- * A thumb is 16:9 and purpose-built for the card; TMDB's alternate backdrop is
- * also card-shaped; the wide banner is the last resort before the add-on so it
- * still draws (letterboxed) rather than showing nothing.
+ * One atomic landscape-card answer: the backdrop, the corner logo and the
+ * baked verdict with provenance. `first`/`second` are compatibility accessors
+ * for the old Pair-shaped consumers.
  */
-internal fun mergeFanartLandscapeArt(
-    tmdbArt: Pair<String?, String?>,
-    fanartThumb: String?,
-    fanartBanner: String?,
-    request: LandscapeArtRequest
-): Pair<String?, String?> {
-    if (isCollectionArtType(request.type) || request.tmdbOnly) return tmdbArt
-    return when {
-        !fanartThumb.isNullOrBlank() -> fanartThumb to null
-        !tmdbArt.first.isNullOrBlank() -> tmdbArt
-        !fanartBanner.isNullOrBlank() -> fanartBanner to null
-        else -> tmdbArt
-    }
-}
+data class LandscapeArt(
+    val backdropUrl: String? = null,
+    val logoUrl: String? = null,
+    val baked: Boolean = false,
+    val source: LandscapeArtSource = LandscapeArtSource.NONE,
+    val suppressedBy: String? = if (baked) "baked" else null
+) {
+    /** Best clean-corner logo fact kept even when this verdict suppresses it. */
+    internal var cornerLogoUrl: String? = logoUrl
 
-/** The winning source name for the landscape telemetry line. */
-internal fun landscapeArtWinningSource(
-    tmdbArt: Pair<String?, String?>,
-    fanartThumb: String?,
-    fanartBanner: String?,
-    request: LandscapeArtRequest
-): String = when {
-    request.tmdbOnly || isCollectionArtType(request.type) ->
-        if (tmdbArt.first.isNullOrBlank()) "addon" else "tmdb"
-    !fanartThumb.isNullOrBlank() -> "thumb"
-    !tmdbArt.first.isNullOrBlank() -> "tmdb"
-    !fanartBanner.isNullOrBlank() -> "banner"
-    else -> "addon"
+    val first: String? get() = backdropUrl
+    val second: String? get() = logoUrl
+
+    fun toPair(): Pair<String?, String?> = backdropUrl to logoUrl
 }
 
 /**
- * One item to resolve artwork for.
- *
- * The two screens hold different item types (Home's [MetaPreview], the folder
- * screens' `KBContentItem`) with different field names for the same things, so
- * this is the shape they can both state: what to look up, and what the add-on
- * already offers for the backdrop (its clearlogo is deliberately NOT carried -
- * see [landscapeArtEntry]).
+ * The resolver's raw candidate facts, independent of the per-request add-on
+ * fallback and Top 10 rule, so one cached lookup can be merged safely for every
+ * surface and language.
+ */
+internal data class LandscapeArtSources(
+    val tmdbClean: String? = null,
+    val tmdbFallback: String? = null,
+    val tmdbLogo: String? = null,
+    val fanartBackground: String? = null,
+    val fanartLogo: String? = null,
+    val fanartThumb: String? = null,
+    val fanartBanner: String? = null
+) {
+    val isEmpty: Boolean
+        get() = tmdbClean.isNullOrBlank() && tmdbFallback.isNullOrBlank() &&
+            tmdbLogo.isNullOrBlank() && fanartBackground.isNullOrBlank() &&
+            fanartLogo.isNullOrBlank() && fanartThumb.isNullOrBlank() &&
+            fanartBanner.isNullOrBlank()
+}
+
+/** The source-result plus whether every consulted service answered. */
+internal data class LandscapeSourcesAnswer(
+    val sources: LandscapeArtSources,
+    val answered: Boolean
+)
+
+/**
+ * One item to resolve artwork for. The add-on's own clearlogo is never carried:
+ * only TMDB's English wordmark or Fanart's English logo may be drawn.
  */
 internal data class LandscapeArtRequest(
     val id: String,
@@ -176,188 +127,329 @@ internal data class LandscapeArtRequest(
     val addonBackdrop: String? = null,
     /**
      * Pinned "Top ... Today" rails: their add-on backgrounds carry burned-in
-     * promo text, so they are never usable as card art - TMDB or nothing.
+     * promo text, so they are never usable as card art - TMDB or nothing. The
+     * built-in Top 10 rails also keep their legacy art/logo treatment.
      */
     val tmdbOnly: Boolean = false
 ) {
-
-    /** The entry key; see [landscapeArtKey]. */
     val key: String get() = landscapeArtKey(type, id)
 }
 
 /**
- * The two artwork URLs TMDB offers for this detail, or a pair of nulls when it
- * has none - the answer every caller's lookup has to produce.
+ * The one house-style decision over raw candidate facts.
  *
- * The backdrop is [cardBackdropPath], never the detail's primary backdrop: the
- * primary is what the hero is already showing, and cards that mirror it read as
- * a mistake rather than as artwork.
+ * Ranking:
+ * 1. Clean TMDB backdrop (textless/null) + TMDB English logo; else
+ *    clean Fanart background + the English logo (TMDB first, Fanart second).
+ * 2. Clean art with no allowed logo: clean + corner title fallback.
+ * 3. No clean art: baked-only (suppress corner) in order TMDB fallback,
+ *    Fanart thumb, Fanart banner, add-on fallback.
+ *
+ * `tmdbOnly` preserves the fenced Top 10 rails' legacy pair/logo treatment.
  */
-internal fun TmdbDetail?.landscapeArtUrls(
-    /**
-     * The viewer's image choices, when the caller has already read them. The
-     * default is the live mirror ([ImageOverrides.paths]), so a surface that
-     * resolves art without having the mirror to hand still honors the choice.
-     */
-    overrides: Map<String, String> = ImageOverrides.paths.value
-): Pair<String?, String?> {
+internal fun decideLandscapeArt(
+    sources: LandscapeArtSources,
+    request: LandscapeArtRequest
+): LandscapeArt {
+    if (request.tmdbOnly) {
+        val backdrop = sources.tmdbClean ?: sources.tmdbFallback ?: ""
+        val logo = sources.tmdbLogo ?: ""
+        return LandscapeArt(
+            backdropUrl = backdrop,
+            logoUrl = logo,
+            baked = false,
+            source = LandscapeArtSource.TMDB_CLEAN,
+            suppressedBy = null
+        )
+    }
 
-    // The still the viewer chose for landscape cards wins over the alternate
-    // TMDB image below (see ImageOverrides). It is TMDB's own artwork, chosen
-    // deliberately, so it also overrides a pinned rail's "TMDB or nothing"
-    // rule - which exists to keep an ADD-ON's promo background out, not to
-    // refuse the viewer's own pick.
-    //
-    // Read through the whole chain rather than the one surface: a card whose
-    // title has only the all-screens still chosen draws that, which is what
-    // makes one choice reach every card in the app (see
-    // ImageOverrides.backdropPathFor).
-    val chosen = ImageOverrides.backdropPathFor(
-        paths = overrides,
-        tmdbId = this?.id,
-        screen = ImageOverrides.SCREEN_LANDSCAPE_CARD
-    )
+    val tmdbClean = sources.tmdbClean?.takeIf { it.isNotBlank() }
+    val fanartClean = sources.fanartBackground?.takeIf { it.isNotBlank() }
+    val clean = tmdbClean ?: fanartClean
+    val cornerLogo = sources.tmdbLogo?.takeIf { it.isNotBlank() }
+        ?: sources.fanartLogo?.takeIf { it.isNotBlank() }
+    if (clean != null) {
+        return LandscapeArt(
+            backdropUrl = clean,
+            logoUrl = cornerLogo,
+            baked = false,
+            source = if (tmdbClean != null) {
+                LandscapeArtSource.TMDB_CLEAN
+            } else {
+                LandscapeArtSource.FANART_CLEAN
+            },
+            suppressedBy = null
+        )
+    }
 
-    val backdrop =
-        chosen?.let { value ->
-            ImageOverrides.fanartUrlOf(value)?.let { com.kennyb1201.kbstream.data.fanart.fanartBigPreviewUrl(it) }
-                ?: TmdbRepository.cardBackdropUrl(value)
-        }
-            ?: this?.cardBackdropPath()
-                ?.takeIf { it.isNotBlank() }
-                ?.let { TmdbRepository.cardBackdropUrl(it) }
-
-    val logo =
-        this?.bestLogoPath()
-            ?.takeIf { it.isNotBlank() }
-            ?.let { TmdbRepository.LOGO_CARD_BASE + it }
-
-    return backdrop to logo
+    val tmdbFallback = sources.tmdbFallback?.takeIf { it.isNotBlank() }
+    if (tmdbFallback != null) {
+        return LandscapeArt(
+            backdropUrl = tmdbFallback,
+            logoUrl = null,
+            baked = true,
+            source = LandscapeArtSource.TMDB_BAKED,
+            suppressedBy = "tmdb-baked"
+        ).also { it.cornerLogoUrl = cornerLogo }
+    }
+    val thumb = sources.fanartThumb?.takeIf { it.isNotBlank() }
+    if (thumb != null) {
+        return LandscapeArt(
+            backdropUrl = thumb,
+            logoUrl = null,
+            baked = true,
+            source = LandscapeArtSource.FANART_THUMB,
+            suppressedBy = "thumb"
+        ).also { it.cornerLogoUrl = cornerLogo }
+    }
+    val banner = sources.fanartBanner?.takeIf { it.isNotBlank() }
+    if (banner != null) {
+        return LandscapeArt(
+            backdropUrl = banner,
+            logoUrl = null,
+            baked = true,
+            source = LandscapeArtSource.FANART_BANNER,
+            suppressedBy = "banner"
+        ).also { it.cornerLogoUrl = cornerLogo }
+    }
+    val addon = request.addonBackdrop?.takeIf { it.isNotBlank() }
+    if (addon != null) {
+        return LandscapeArt(
+            backdropUrl = addon,
+            logoUrl = null,
+            baked = true,
+            source = LandscapeArtSource.ADDON,
+            suppressedBy = "addon"
+        ).also { it.cornerLogoUrl = cornerLogo }
+    }
+    return LandscapeArt()
 }
 
 /**
- * The entry [request] is filed under, given [tmdbArt].
- *
- * Pure, and the only place the merge rules exist. Both branches write an entry
- * for EVERY request, including one TMDB had nothing for: "no entry" is how a
- * rail says "resolve me again" (see `previousLandscapeArt` and
- * `applyLandscapeArt`), so dropping an empty answer would make the same title
- * cost a lookup on every build.
+ * Compatibility merge for the old Pair-shaped callers/tests: treats the first
+ * half as clean TMDB art and the second as its logo, then applies the one
+ * house-style decision.
+ */
+internal fun mergeFanartLandscapeArt(
+    tmdbArt: Pair<String?, String?>,
+    fanartThumb: String?,
+    fanartBanner: String?,
+    request: LandscapeArtRequest,
+    fanartBackground: String? = null,
+    fanartLogo: String? = null
+): Pair<String?, String?> {
+    val sources = LandscapeArtSources(
+        tmdbClean = tmdbArt.first,
+        tmdbLogo = tmdbArt.second,
+        fanartBackground = fanartBackground,
+        fanartLogo = fanartLogo,
+        fanartThumb = fanartThumb,
+        fanartBanner = fanartBanner
+    )
+    return decideLandscapeArt(sources, request).toPair()
+}
+
+/** The winning source name for the landscape telemetry line. */
+internal fun landscapeArtWinningSource(
+    tmdbArt: Pair<String?, String?>,
+    fanartThumb: String?,
+    fanartBanner: String?,
+    request: LandscapeArtRequest,
+    fanartBackground: String? = null,
+    fanartLogo: String? = null
+): String {
+    val sources = LandscapeArtSources(
+        tmdbClean = tmdbArt.first,
+        tmdbLogo = tmdbArt.second,
+        fanartBackground = fanartBackground,
+        fanartLogo = fanartLogo,
+        fanartThumb = fanartThumb,
+        fanartBanner = fanartBanner
+    )
+    return when (decideLandscapeArt(sources, request).source) {
+        LandscapeArtSource.TMDB_CLEAN,
+        LandscapeArtSource.TMDB_BAKED -> "tmdb"
+        LandscapeArtSource.FANART_CLEAN -> "background"
+        LandscapeArtSource.FANART_THUMB -> "thumb"
+        LandscapeArtSource.FANART_BANNER -> "banner"
+        LandscapeArtSource.OVERRIDE_TMDB -> "override"
+        LandscapeArtSource.OVERRIDE_FANART -> "override"
+        else -> "addon"
+    }
+}
+
+/**
+ * The TMDB candidate facts for a title: clean backdrop (or the override the
+ * viewer chose), fallback English/primary backdrop, and TMDB's English logo.
+ */
+internal fun TmdbDetail?.landscapeArtSources(
+    overrides: Map<String, String> = ImageOverrides.paths.value,
+    legacyRanking: Boolean = false
+): LandscapeArtSources {
+    if (this == null) return LandscapeArtSources()
+    val logo = bestLogoPath()
+        ?.takeIf { it.isNotBlank() }
+        ?.let { TmdbRepository.LOGO_CARD_BASE + it }
+
+    val chosen = ImageOverrides.backdropPathFor(
+        paths = overrides,
+        tmdbId = id,
+        screen = ImageOverrides.SCREEN_LANDSCAPE_CARD
+    )
+    if (chosen != null) {
+        val fanart = ImageOverrides.fanartUrlOf(chosen)
+        if (fanart != null) {
+            return LandscapeArtSources(
+                fanartThumb = fanartBigPreviewUrl(fanart),
+                tmdbLogo = logo
+            )
+        }
+        return LandscapeArtSources(
+            tmdbClean = TmdbRepository.cardBackdropUrl(chosen),
+            tmdbLogo = logo
+        )
+    }
+
+    if (legacyRanking) {
+        // Fence: the built-in Top 10 rails keep the exact legacy TMDB ranking.
+        val path = bestCardBackdropPathLegacy(
+            backdrops = images?.backdrops.orEmpty(),
+            primaryPath = backdropPath
+        )
+        return LandscapeArtSources(
+            tmdbFallback = path?.let { TmdbRepository.cardBackdropUrl(it) },
+            tmdbLogo = logo
+        )
+    }
+
+    val choice = bestCardBackdropChoice(
+        backdrops = images?.backdrops.orEmpty(),
+        primaryPath = backdropPath
+    )
+    val cleanUrl = choice.path
+        ?.takeIf { choice.clean }
+        ?.let { TmdbRepository.cardBackdropUrl(it) }
+    val fallbackUrl = choice.path
+        ?.takeIf { !choice.clean }
+        ?.let { TmdbRepository.cardBackdropUrl(it) }
+    return LandscapeArtSources(
+        tmdbClean = cleanUrl,
+        tmdbFallback = fallbackUrl,
+        tmdbLogo = logo
+    )
+}
+
+/**
+ * Compatibility pair view over [landscapeArtSources]: the old alternate
+ * backdrop and TMDB's logo.
+ */
+internal fun TmdbDetail?.landscapeArtUrls(
+    overrides: Map<String, String> = ImageOverrides.paths.value
+): Pair<String?, String?> {
+    val sources = landscapeArtSources(overrides)
+    return (sources.tmdbClean ?: sources.tmdbFallback ?: sources.fanartThumb) to sources.tmdbLogo
+}
+
+/**
+ * Compatibility pair wrapper over the one house-style decision. Kept for the
+ * older pure tests; new callers use [decideLandscapeArt] / [landscapeArtFor].
  */
 internal fun landscapeArtEntry(
     tmdbArt: Pair<String?, String?>,
     request: LandscapeArtRequest
 ): Pair<String?, String?> {
-
     if (request.tmdbOnly) {
-        // TMDB or nothing, spelled as BLANK markers rather than as nulls:
-        // LandscapeCard treats blank exactly like missing, so the card renders
-        // its clean title-only treatment while the entry still counts as
-        // resolved. Nothing on such a rail may ever fall back to the add-on
-        // background, which is the whole point of the flag.
         return (tmdbArt.first ?: "") to (tmdbArt.second ?: "")
     }
-
-    val addonBackdrop = request.addonBackdrop?.takeIf { it.isNotBlank() }
-
-    // Backdrop: an ALTERNATE TMDB image wins over the add-on's own background,
-    // which is usually the same primary image the hero is showing.
-    //
-    // Logo: TMDB's English wordmark is the ONLY source. The add-on's own
-    // clearlogo used to be preferred here, on the theory that a provider ships
-    // the right language for the title it carries - but a catalog's `logo` is a
-    // bare URL with no language on it, and a localized catalog ships its own
-    // locale's wordmark, so that rule is what put a FOREIGN clearlogo on the
-    // cards even after the TMDB pick had been made English-only. There is
-    // nothing in the URL to test the language against, so the untestable source
-    // is simply not drawn: with no English TMDB mark the card shows its plain
-    // title rather than a mark of unknown language.
-    //
-    // A COLLECTION's mark is the exception, because TMDB has none to prefer: the
-    // resolver asks fanart for it (spec 2026-11-23) and hands it in here as the
-    // pair's logo, so this rule carries it through untouched. Fanart's collection
-    // clearlogos are the franchise wordmark itself, with no language variants.
-    return (tmdbArt.first ?: addonBackdrop) to tmdbArt.second
+    val sources = LandscapeArtSources(
+        tmdbClean = tmdbArt.first,
+        tmdbLogo = tmdbArt.second
+    )
+    return decideLandscapeArt(sources, request).toPair()
 }
 
-
 /**
- * The landscape-card rung for the rail/folder resolvers.
- *
- * Chain order (spec 2026-12-17, Batch A): user override -> Fanart thumb ->
- * TMDB backdrop -> Fanart banner -> add-on. The caller has already resolved
- * [tmdbArt] (TMDB's automatic pair); the user's explicit override is applied
- * live by the card helper on top. A pinned `tmdbOnly` rail never consults
- * Fanart. A title with no TVDB/TMDB id skips the Fanart leg silently; a
- * failed/empty lookup leaves the TMDB answer as-is.
+ * Fanart lookup for one request, merged onto the TMDB sources. The returned
+ * `answered` is false when any consulted leg failed, so callers never write a
+ * partial failure pair into a month-long cache row.
  */
+internal suspend fun resolveFanartLandscapeSources(
+    fanart: FanartArtRepository,
+    detail: TmdbDetail?,
+    request: LandscapeArtRequest,
+    tmdbSources: LandscapeArtSources
+): LandscapeSourcesAnswer {
+    if (isCollectionArtType(request.type) || request.tmdbOnly) {
+        return LandscapeSourcesAnswer(tmdbSources, answered = true)
+    }
+    val tmdbId = ImageOverrides.tmdbIdOf(request.id) ?: detail?.id
+    if (detail == null) {
+        return LandscapeSourcesAnswer(tmdbSources, answered = true)
+    }
+    val movie = TmdbRepository.normalizeMediaType(request.type) == "movie"
+    val fanartId = if (movie) {
+        tmdbId ?: detail.id
+    } else {
+        detail.externalIds?.tvdbId?.takeIf { it > 0 }
+    }
+    if (fanartId == null || fanartId <= 0) {
+        return LandscapeSourcesAnswer(tmdbSources, answered = true)
+    }
+
+    val answer = runCatchingCancellable {
+        fanart.landscapeArtCandidatesAnswer(
+            kind = if (movie) FanartKind.Movie else FanartKind.Tv,
+            id = fanartId
+        )
+    }.getOrNull() ?: return LandscapeSourcesAnswer(tmdbSources, answered = false)
+
+    val merged = tmdbSources.copy(
+        fanartBackground = answer.background?.url,
+        fanartLogo = answer.logo,
+        fanartThumb = answer.thumb?.url,
+        fanartBanner = answer.banner?.url
+    )
+    FanartArtTelemetry.noteLandscape(
+        when {
+            !merged.tmdbClean.isNullOrBlank() || !merged.fanartBackground.isNullOrBlank() -> {
+                if (!merged.tmdbClean.isNullOrBlank()) "tmdb" else "background"
+            }
+            !merged.tmdbFallback.isNullOrBlank() -> "tmdb"
+            !merged.fanartThumb.isNullOrBlank() -> "thumb"
+            !merged.fanartBanner.isNullOrBlank() -> "banner"
+            else -> "addon"
+        }
+    )
+    return LandscapeSourcesAnswer(merged, answered = answer.answered)
+}
+
+/** Compatibility pair wrapper for the folder resolver. */
 internal suspend fun resolveFanartLandscapeArt(
     fanart: FanartArtRepository,
     detail: TmdbDetail?,
     request: LandscapeArtRequest,
     tmdbArt: Pair<String?, String?>
 ): Pair<String?, String?> {
-    if (isCollectionArtType(request.type) || request.tmdbOnly) {
-        return mergeFanartLandscapeArt(tmdbArt, null, null, request)
-    }
-    val tmdbId = ImageOverrides.tmdbIdOf(request.id) ?: detail?.id
-    val candidates = if (detail == null) {
-        null
-    } else {
-        runCatchingCancellable {
-            val movie = TmdbRepository.normalizeMediaType(request.type) == "movie"
-            val fanartId = if (movie) {
-                tmdbId ?: detail.id
-            } else {
-                detail.externalIds?.tvdbId?.takeIf { it > 0 }
-            }
-            if (fanartId != null && fanartId > 0) {
-                fanart.landscapeArtCandidates(
-                    kind = if (movie) FanartKind.Movie else FanartKind.Tv,
-                    id = fanartId
-                )
-            } else {
-                null
-            }
-        }.getOrNull()
-    }
-    val thumbUrl = candidates?.thumb?.url
-    val bannerUrl = candidates?.banner?.url
-    FanartArtTelemetry.noteLandscape(
-        landscapeArtWinningSource(tmdbArt, thumbUrl, bannerUrl, request)
-    )
-    return mergeFanartLandscapeArt(tmdbArt, thumbUrl, bannerUrl, request)
+    val sources = LandscapeArtSources(tmdbClean = tmdbArt.first, tmdbLogo = tmdbArt.second)
+    val resolved = resolveFanartLandscapeSources(fanart, detail, request, sources)
+    return decideLandscapeArt(resolved.sources, request).toPair()
 }
 
 /**
- * Resolves artwork for every request, in parallel, keyed ready to merge into a
- * rail's or folder's map.
- *
- * [tmdbArtOf] is the caller's lookup, because what a screen caches, throttles
- * and traces is genuinely its own business: Home keeps a per-build memo of the
- * answers (see `landscapeLookupMemo`, which is what stops a title TMDB has
- * nothing for being asked about once per rail) plus its own semaphore, while the
- * folder screens have a semaphore and no memo. The key, the fallbacks and the
- * fan-out are the parts they have to agree on, and they are here.
- *
- * A caller with nothing worth asking - a media type TMDB cannot answer for -
- * returns a pair of nulls from [tmdbArtOf] rather than skipping the item, so the
- * miss is filed and not retried.
+ * Resolves the verdict for every request, in parallel, keyed ready to merge
+ * into a rail's or folder's map. `tmdbArtOf` returns the raw candidate facts
+ * (TMDB + Fanart) so the per-request house-style decision is applied once.
  */
 internal suspend fun landscapeArtFor(
     requests: List<LandscapeArtRequest>,
-    tmdbArtOf: suspend (LandscapeArtRequest) -> Pair<String?, String?>
-): Map<String, Pair<String?, String?>> {
-
+    tmdbArtOf: suspend (LandscapeArtRequest) -> LandscapeArtSources
+): Map<String, LandscapeArt> {
     if (requests.isEmpty()) return emptyMap()
-
     return coroutineScope {
         requests.map { request ->
             async {
-                request.key to landscapeArtEntry(
-                    tmdbArt = tmdbArtOf(request),
-                    request = request
-                )
+                val sources = tmdbArtOf(request)
+                request.key to decideLandscapeArt(sources, request)
             }
         }.awaitAll().toMap()
     }

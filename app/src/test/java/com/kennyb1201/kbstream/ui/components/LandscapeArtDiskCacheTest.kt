@@ -42,11 +42,15 @@ class LandscapeArtDiskCacheTest {
     fun `the key is the versioned prefix plus the card's own key`() {
         val request = request()
         assertEquals(
-            "one spelling of the row key, built from the card key",
-            LANDSCAPE_ART_DISK_PREFIX + request.key,
+            "one spelling of the row key, built from the card key and language",
+            LANDSCAPE_ART_DISK_PREFIX + "en_null:" + request.key,
             landscapeArtDiskKey(request.key)
         )
-        assertEquals("landscape_art_v2:", LANDSCAPE_ART_DISK_PREFIX)
+        assertEquals("landscape_art_v3:", LANDSCAPE_ART_DISK_PREFIX)
+        assertTrue(
+            "a language switch is a different row",
+            landscapeArtDiskKey(request.key, "de") != landscapeArtDiskKey(request.key, "en,null")
+        )
     }
 
     @Test

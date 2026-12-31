@@ -126,7 +126,7 @@ class CollectionHeaderTitleLogoContractTest {
             assertTrue(
                 "$path's thumbnail must be handed the resolved pair with its " +
                     "logo half cleared - the one wordmark is the title",
-                header.contains("resolvedArt = art.first to null")
+                header.contains("resolvedArt = art.copy(logoUrl = null)")
             )
             assertFalse(
                 "$path must never pass the whole resolved pair (logo included) " +

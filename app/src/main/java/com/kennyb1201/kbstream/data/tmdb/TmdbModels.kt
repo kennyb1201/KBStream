@@ -1428,29 +1428,71 @@ fun TmdbDetail.cardBackdropPath(): String? =
  * [primaryPath] is a TMDB `file_path` (`/abc.jpg`), never a URL: the image
  * paths it is compared against are the API's own.
  */
+/**
+ * The backdrop pick plus the house-style verdict: whether it is CLEAN art
+ * (textless/null-language TMDB artwork that can carry a corner clearlogo) or
+ * baked/English artwork (whose corner must be suppressed).
+ */
+internal data class CardBackdropChoice(
+    val path: String?,
+    val clean: Boolean
+)
+
+internal fun bestCardBackdropChoice(
+    backdrops: List<TmdbImageAsset>,
+    primaryPath: String?,
+    cleanPrimaryFirst: Boolean = true
+): CardBackdropChoice {
+    val primary = primaryPath?.takeIf { it.isNotBlank() }
+    val usable = backdrops.filter { !it.filePath.isNullOrBlank() }
+    if (!cleanPrimaryFirst) {
+        // Legacy order for the pinned Top 10 rails (fence): textless/English
+        // alternates first, then the primary fallback, unchanged from before
+        // the house-style rule.
+        val legacy = usable
+            .sortedWith(
+                compareBy<TmdbImageAsset> { if (it.iso6391 == null) 0 else if (it.iso6391 == "en") 1 else 2 }
+                    .thenByDescending { it.voteAverage ?: 0.0 }
+            )
+            .mapNotNull { it.filePath?.takeIf(String::isNotBlank) }
+            .firstOrNull { it != primary }
+            ?: primary
+        return CardBackdropChoice(legacy, clean = false)
+    }
+
+    fun pathOf(asset: TmdbImageAsset): String? = asset.filePath?.takeIf(String::isNotBlank)
+    val cleanRanked = usable
+        .filter { it.iso6391.isNullOrBlank() }
+        .sortedWith(compareByDescending<TmdbImageAsset> { it.voteAverage ?: 0.0 })
+        .mapNotNull(::pathOf)
+    val cleanWinner = cleanRanked.firstOrNull { it != primary }
+        ?: cleanRanked.firstOrNull { it == primary }
+    if (cleanWinner != null) {
+        return CardBackdropChoice(cleanWinner, clean = true)
+    }
+
+    // No clean TMDB backdrop: English is the only allowed non-clean fallback.
+    // Foreign-language art is never chosen; with nothing else, the primary
+    // remains the last resort as it always was.
+    val englishRanked = usable
+        .filter { it.iso6391.equals("en", ignoreCase = true) }
+        .sortedWith(compareByDescending<TmdbImageAsset> { it.voteAverage ?: 0.0 })
+        .mapNotNull(::pathOf)
+    val englishWinner = englishRanked.firstOrNull { it != primary }
+        ?: englishRanked.firstOrNull { it == primary }
+    return CardBackdropChoice(englishWinner ?: primary, clean = false)
+}
+
 internal fun bestCardBackdropPath(
     backdrops: List<TmdbImageAsset>,
     primaryPath: String?
-): String? {
+): String? = bestCardBackdropChoice(backdrops, primaryPath).path
 
-    val primary = primaryPath?.takeIf { it.isNotBlank() }
-
-    return backdrops
-        .asSequence()
-        .filter { !it.filePath.isNullOrBlank() }
-        // Text-free backdrop first (no burned-in title, whatever its locale),
-        // then English. The plain "first backdrop that is not the primary" pick
-        // was what showed foreign-language art on the cards: TMDB lists several
-        // locales per title and the first alternate is often not English.
-        .sortedWith(
-            compareByDescending<TmdbImageAsset> { it.iso6391 == null }
-                .thenByDescending { it.iso6391 == "en" }
-                .thenByDescending { it.voteAverage ?: 0.0 }
-        )
-        .mapNotNull { it.filePath?.takeIf(String::isNotBlank) }
-        .firstOrNull { it != primary }
-        ?: primary
-}
+/** The legacy ranking, kept only for the fenced Top 10 rails. */
+internal fun bestCardBackdropPathLegacy(
+    backdrops: List<TmdbImageAsset>,
+    primaryPath: String?
+): String? = bestCardBackdropChoice(backdrops, primaryPath, cleanPrimaryFirst = false).path
 
 /**
  * Poster for the Home hero's fallback (titles with no backdrop): the first

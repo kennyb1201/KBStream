@@ -105,9 +105,10 @@ class PinnedRailCarriedArtContractTest {
                 screen.contains("enabled = !carriedArt.usable")
             )
             assertTrue(
-                "$name: and the landscape resolver too, which is what puts a " +
-                    "backdrop and a clearlogo on a portrait-less row",
-                screen.contains("enabled = landscapeCards && !carriedArt.usable")
+                "$name: the landscape resolver always runs for landscape cards - B4 " +
+                    "resolves landscape art despite a carried poster",
+                screen.contains("enabled = landscapeCards,") &&
+                    !screen.contains("enabled = landscapeCards && !carriedArt.usable")
             )
             assertTrue(
                 "$name: a still the loader refused is not offered back to the " +
@@ -120,16 +121,12 @@ class PinnedRailCarriedArtContractTest {
                 screen.contains("fallbackUrl = carriedArt.effective ?: resolvedPoster")
             )
             assertTrue(
-                "$name: the landscape tile draws the resolved backdrop, then the " +
-                    "carried still while it is still art, then the resolved poster",
-                screen.contains(
-                    "fallbackUrl = resolvedLandscapeArt.first ?: carriedArt.effective " +
-                        "?: resolvedPoster"
-                )
-            )
-            assertTrue(
-                "$name: the wordmark is the resolved one, drawn as before",
-                screen.contains("logoUrl = resolvedLandscapeArt.second")
+                "$name: the landscape tile consumes the verdict, the carried still and " +
+                    "the resolved poster through the shared helper",
+                screen.contains("landscapeCardArt(") &&
+                    screen.contains("base = resolvedLandscapeArt,") &&
+                    screen.contains("posterUrl = carriedArt.effective ?: resolvedPoster,") &&
+                    screen.contains("bakedTitle = cardArt.baked,")
             )
         }
     }

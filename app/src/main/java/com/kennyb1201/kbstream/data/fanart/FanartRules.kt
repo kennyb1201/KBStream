@@ -215,6 +215,53 @@ internal fun pickFanartImage(images: List<FanartImage>): FanartImage? =
         )
         .firstOrNull()
 
+/** The landscape-card fanart slots, each with its own language rule. */
+internal enum class FanartLandscapeSlot { Logo, Background, Thumb, Banner }
+
+/**
+ * The house-style landscape picker (2026-12-30):
+ * - logos are English-first, then language-neutral, and foreign art is dropped;
+ * - clean backgrounds and the baked thumb/banner art are textless-first, then
+ *   English, and foreign art is dropped.
+ *
+ * The older [pickFanartImage] keeps its some-is-better-than-none policy for the
+ * non-landscape surfaces; landscape cards never draw an untestable foreign mark.
+ */
+internal fun pickFanartLandscapeImage(
+    images: List<FanartImage>,
+    slot: FanartLandscapeSlot
+): FanartImage? {
+    fun neutral(lang: String?): Boolean {
+        val clean = lang?.trim().orEmpty()
+        return clean.isEmpty() || clean == "00"
+    }
+    fun english(lang: String?): Boolean = lang?.trim().equals("en", ignoreCase = true)
+    return images
+        .mapNotNull { image ->
+            val rank = when (slot) {
+                FanartLandscapeSlot.Logo -> when {
+                    english(image.lang) -> 0
+                    neutral(image.lang) -> 1
+                    else -> null
+                }
+                FanartLandscapeSlot.Background,
+                FanartLandscapeSlot.Thumb,
+                FanartLandscapeSlot.Banner -> when {
+                    neutral(image.lang) -> 0
+                    english(image.lang) -> 1
+                    else -> null
+                }
+            }
+            rank?.let { image to it }
+        }
+        .sortedWith(
+            compareBy<Pair<FanartImage, Int>> { it.second }
+                .thenByDescending { it.first.likes }
+        )
+        .firstOrNull()
+        ?.first
+}
+
 /**
  * The same English-first pick, with HD entries ahead of legacy ones for a type
  * whose lists mix both. Only used where HD is a meaningful quality rung.

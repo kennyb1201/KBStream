@@ -241,12 +241,15 @@ class HomeRailManagerLibraryRowsContractTest {
             home.contains("fallbackUrl = carriedArt.effective ?: resolvedPoster")
         )
         assertTrue(
-            "the landscape card takes the resolved backdrop and clearlogo",
-            home.contains(
-                "fallbackUrl = resolvedLandscapeArt.first ?: carriedArt.effective " +
-                    "?: resolvedPoster"
-            ) &&
-                home.contains("logoUrl = resolvedLandscapeArt.second")
+            "the landscape card consumes the resolved verdict, carried art and poster fallback",
+            home.contains("base = resolvedLandscapeArt,") &&
+                home.contains("posterUrl = carriedArt.effective ?: resolvedPoster,") &&
+                home.contains("addonBackdrop = carriedArt.effective") &&
+                home.contains("bakedTitle = cardArt.baked,")
+        )
+        assertTrue(
+            "the landscape resolver is no longer skipped just because a poster was carried",
+            home.contains("enabled = landscapeCards,")
         )
         assertTrue(
             "an IMDb row keeps the lookup it always made",

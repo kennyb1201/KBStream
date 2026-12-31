@@ -134,21 +134,13 @@ class HeroLoadSpeedContractTest {
     @Test
     fun `a landscape rail card never draws a hole`() {
         val screen = source(SCREEN)
-        // The chain starts at the card's backdrop argument, which now hands its
-        // rungs to the shared helper as the fallback under the viewer's own
-        // choice (see ImageOverrideArt) - the chain itself is unchanged.
-        val start = screen.indexOf("backdropUrl = imageOverrideCardBackdropUrl(")
-        val end = screen.indexOf("logoUrl = art?.second", start)
-        assertTrue("the landscape card's backdrop chain must exist", start >= 0 && end > start)
-
-        val chain = screen.substring(start, end)
-        assertTrue(
-            "the add-on's own background is still preferred over the poster",
-            chain.contains("?: meta.background")
-        )
-        assertTrue(
-            "a card with no background at all must fall back to its poster",
-            chain.contains("?: meta.poster")
-        )
+        val helper = source("com/kennyb1201/kbstream/ui/components/ImageOverrideArt.kt")
+        val start = screen.indexOf("val cardArt = landscapeCardArt(")
+        assertTrue("the landscape card's verdict chain must exist", start >= 0)
+        val chain = screen.substring(start, screen.indexOf("LandscapeCard(", start))
+        assertTrue(chain.contains("posterUrl = meta.poster,"))
+        assertTrue(chain.contains("addonBackdrop = meta.background"))
+        assertTrue(helper.contains("if (resolved.backdropUrl.isNullOrBlank())"))
+        assertTrue(helper.contains("val poster = posterUrl?.takeIf { it.isNotBlank() }"))
     }
 }

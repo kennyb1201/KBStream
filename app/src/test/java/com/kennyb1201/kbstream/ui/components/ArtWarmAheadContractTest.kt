@@ -154,7 +154,7 @@ class ArtWarmAheadContractTest {
         val landscape = source("com/kennyb1201/kbstream/ui/components/GlobalLandscapeArt.kt")
         assertTrue(
             "a filed answer is not resolved again",
-            landscape.contains("if (memo.containsKey(request.key)) return@forEach")
+            landscape.contains("if (memo.containsKey(landscapeArtMemoKey(request.key, language))) return@forEach")
         )
         assertTrue(
             "and a failed prefetch changes nothing: the card resolves it itself",

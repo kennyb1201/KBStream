@@ -136,12 +136,12 @@ fun LandscapeCard(
      */
     cardWidth: Dp? = null,
     /**
-     * True when the artwork already carries its own title treatment (Fanart
-     * banner/thumb). The corner logo/title are suppressed so branding is not
-     * drawn twice, and the art is letterboxed rather than cropped through its
-     * baked title.
+     * The resolver's baked verdict (with provenance). True means the artwork
+     * already carries its own title treatment, so the corner logo/title are
+     * suppressed and the art is letterboxed rather than cropped through it.
+     * Cards never re-derive this from a URL substring.
      */
-    artHasBakedTitle: Boolean = false,
+    bakedTitle: Boolean = false,
     /** Raw title id for the user's logo override (corner clearlogo slot). */
     logoOverrideId: String? = null
 ) {
@@ -176,7 +176,6 @@ fun LandscapeCard(
     // the plain title text instead of a silent blank corner.
     var logoFailed by remember(logoUrl) { mutableStateOf(false) }
     val overridePaths = rememberImageOverridePaths()
-    val bakedTitle = artHasBakedTitle || isFanartArtworkUrl(backdropUrl)
     // Fit ONLY for a wide Fanart banner; a 16:9 thumb is cropped like TMDB art.
     val fitBanner = isFanartBannerUrl(backdropUrl)
     val logo = if (logoOverrideId != null) {

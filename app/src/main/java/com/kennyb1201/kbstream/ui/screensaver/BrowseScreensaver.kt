@@ -82,7 +82,7 @@ internal suspend fun screensaverWarmBrowseTitles(
         items = items.shuffled(),
         isWarm = { item ->
             val request = LandscapeArtRequest(id = item.id, type = item.type, tmdbOnly = true)
-            val art = GlobalLandscapeArtCache.peek(request.key)
+            val art = GlobalLandscapeArtCache.peek(request)
             art?.first?.isNotBlank() == true && art.second?.isNotBlank() == true
         }
     )
@@ -108,7 +108,7 @@ internal suspend fun screensaverBrowseSlides(
 ): List<MetaPreview> =
     items.mapNotNull { item ->
         val request = LandscapeArtRequest(id = item.id, type = item.type, tmdbOnly = true)
-        val art = GlobalLandscapeArtCache.peek(request.key)
+        val art = GlobalLandscapeArtCache.peek(request)
             ?: return@mapNotNull null
         val cleanBackdrop = art.first?.takeIf { it.isNotBlank() }
             ?: return@mapNotNull null

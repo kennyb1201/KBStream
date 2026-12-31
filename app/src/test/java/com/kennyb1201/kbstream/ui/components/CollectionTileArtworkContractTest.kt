@@ -81,23 +81,22 @@ class CollectionTileArtworkContractTest {
     }
 
     @Test
-    fun `the collection fetch ranks with the shared rule and reports no better image as no answer`() {
-        val body = after(TMDB_REPOSITORY, "suspend fun fetchCollectionBackdropCached(")
+    fun `the collection fetch ranks with the shared clean rule and reports its verdict`() {
+        val body = after(TMDB_REPOSITORY, "suspend fun fetchCollectionBackdropChoiceCached(")
 
         assertTrue(
             "the ranking is the one every other card's backdrop goes through, " +
                 "not a second copy of the order",
-            body.contains("bestCardBackdropPath(")
+            body.contains("bestCardBackdropChoice(")
         )
         assertTrue(
-            "and the key art the tile already holds is passed in, so the " +
-                "ranking keeps its \"never the image already on screen\" half",
+            "and the key art the tile already holds is passed in",
             body.contains("primaryPath = primary")
         )
         assertTrue(
-            "an answer that can only hand the primary back is reported as NO " +
-                "answer - the caller already has the primary, at its own size",
-            body.contains("?.takeIf { it != primary }")
+            "a clean primary still answers; a non-clean primary equal to the tile's own " +
+                "key art is no answer",
+            body.contains("?.takeIf { it != primary || choice.clean }")
         )
         assertTrue(
             "a collection is read from the cache first, the network is asked " +
@@ -121,8 +120,8 @@ class CollectionTileArtworkContractTest {
     fun `the resolver sends a collection to its own images, never to a title lookup`() {
         val resolve = after(
             GLOBAL_LANDSCAPE_ART,
-            "var tmdbArt: Pair<String?, String?> = null to null",
-            length = 12000
+            "internal suspend fun resolveDetailed(",
+            length = 14000
         )
 
         assertTrue(
@@ -130,7 +129,7 @@ class CollectionTileArtworkContractTest {
             resolve.contains("isCollectionArtType(request.type)")
         )
         assertTrue(
-            resolve.contains("repository.fetchCollectionBackdropCached(")
+            resolve.contains("repository.fetchCollectionBackdropChoiceCached(")
         )
         assertTrue(
             "the key art the tile holds reaches the ranking as a path: the tile " +
@@ -140,13 +139,14 @@ class CollectionTileArtworkContractTest {
         assertTrue(
             "a collection is never resolved as a title: a shared number would " +
                 "hand it a film's artwork",
-            resolve.indexOf("fetchCollectionBackdropCached(") <
+            resolve.indexOf("fetchCollectionBackdropChoiceCached(") <
                 resolve.indexOf("fetchEnrichedMetaCached(")
         )
         assertTrue(
-            "and whatever the branch answers still goes through the one merge " +
-                "rule, so the tile falls back to its own art",
-            resolve.contains("landscapeArtEntry(")
+            "and whatever the branch answers still goes through the one decision " +
+                "and verdict rule, so the tile falls back to its own art",
+            resolve.contains("decideLandscapeArt(sources, request)") &&
+                resolve.contains("LandscapeArtSources(")
         )
     }
 
@@ -173,7 +173,7 @@ class CollectionTileArtworkContractTest {
     fun `the resolver asks fanart for the collection logo and files only answers`() {
         val resolve = after(
             GLOBAL_LANDSCAPE_ART,
-            "var tmdbArt: Pair<String?, String?> = null to null",
+            "internal suspend fun resolveDetailed(",
             length = 6000
         )
 

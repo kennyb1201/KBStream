@@ -95,6 +95,75 @@ internal fun imageOverrideCardBackdropUrl(
 }
 
 /**
+ * Applies the viewer's landscape-card override and the poster fallback to a
+ * resolver [base] verdict, returning one honest atomic answer.
+ *
+ * A TMDB override is clean, so the corner logo returns. A Fanart override is
+ * baked, so the corner is suppressed. A poster fallback is baked too: a
+ * poster/add-on fallback never draws a logo or title over its own art.
+ */
+internal fun landscapeCardArt(
+    paths: Map<String, String>,
+    rawId: String?,
+    base: LandscapeArt?,
+    posterUrl: String? = null,
+    addonBackdrop: String? = null
+): LandscapeArt {
+    val addon = addonBackdrop?.takeIf { it.isNotBlank() }
+    val resolved = base ?: if (addon != null) {
+        LandscapeArt(
+            backdropUrl = addon,
+            logoUrl = null,
+            baked = true,
+            source = LandscapeArtSource.ADDON,
+            suppressedBy = "addon"
+        )
+    } else {
+        LandscapeArt()
+    }
+    val chosen = ImageOverrides.backdropPathFor(
+        paths = paths,
+        rawId = rawId,
+        screen = ImageOverrides.SCREEN_LANDSCAPE_CARD
+    )
+    if (chosen != null) {
+        com.kennyb1201.kbstream.data.fanart.FanartArtTelemetry.noteLandscape("override")
+        val fanart = ImageOverrides.fanartUrlOf(chosen)
+        return if (fanart != null) {
+            LandscapeArt(
+                backdropUrl = fanartBigPreviewUrl(fanart),
+                logoUrl = null,
+                baked = true,
+                source = LandscapeArtSource.OVERRIDE_FANART,
+                suppressedBy = "override-fanart"
+            )
+        } else {
+            val cornerLogo = resolved.logoUrl ?: resolved.cornerLogoUrl
+            LandscapeArt(
+                backdropUrl = TmdbRepository.cardBackdropUrl(chosen),
+                logoUrl = cornerLogo,
+                baked = false,
+                source = LandscapeArtSource.OVERRIDE_TMDB,
+                suppressedBy = null
+            ).also { it.cornerLogoUrl = cornerLogo }
+        }
+    }
+    if (resolved.backdropUrl.isNullOrBlank()) {
+        val poster = posterUrl?.takeIf { it.isNotBlank() }
+        if (poster != null) {
+            return LandscapeArt(
+                backdropUrl = TmdbRepository.cardBackdropUrl(poster),
+                logoUrl = null,
+                baked = true,
+                source = LandscapeArtSource.POSTER,
+                suppressedBy = "poster"
+            )
+        }
+    }
+    return resolved
+}
+
+/**
  * The poster a card should draw, or [fallbackUrl] - one choice covers every
  * surface a title's poster appears on (see [ImageOverrides.SCREEN_POSTER]).
  */

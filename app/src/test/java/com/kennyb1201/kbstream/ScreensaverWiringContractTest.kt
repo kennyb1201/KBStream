@@ -900,7 +900,7 @@ class ScreensaverWiringContractTest {
         assertTrue(
             "and arming reads only the memo - a title that never warmed is dropped " +
                 "rather than holding the overlay",
-            art.contains("GlobalLandscapeArtCache.peek(request.key)")
+            art.contains("GlobalLandscapeArtCache.peek(request)")
         )
         assertTrue(
             "TMDB or nothing: a page's own art is a poster, and a poster is not a backdrop",

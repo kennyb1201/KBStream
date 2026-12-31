@@ -1100,7 +1100,8 @@ class TmdbRepository private constructor(context: Context) :
      * app-wide memo in front of this (see GlobalLandscapeArtCache) already
      * bounds how often that can happen.
      */
-    private val collectionArtCache = ConcurrentHashMap<Int, Pair<Long, String>>()
+    private val collectionArtCache =
+        ConcurrentHashMap<Int, Pair<Long, CollectionBackdropChoice>>()
 
     /** Bound for the same reason as [collectionCacheMaxEntries]. */
     private val collectionArtCacheMaxEntries = 64
@@ -3443,10 +3444,18 @@ class TmdbRepository private constructor(context: Context) :
      * collection tile draws comes from fanart, one layer up in
      * `GlobalLandscapeArtCache` - this function is only ever the backdrop.
      */
-    suspend fun fetchCollectionBackdropCached(
+    /** One collection card backdrop pick plus its clean/baked verdict. */
+    internal data class CollectionBackdropChoice(val path: String, val clean: Boolean)
+
+    /**
+     * House-style collection card backdrop: the clean primary wins over an
+     * English alternate, and the result carries whether the art is clean so
+     * the card can apply the same verdict as every other landscape surface.
+     */
+    internal suspend fun fetchCollectionBackdropChoiceCached(
         collectionId: Int,
         primaryBackdropPath: String? = null
-    ): String? {
+    ): CollectionBackdropChoice? {
         if (apiKey.isBlank()) return null
 
         val now = System.currentTimeMillis()
@@ -3459,20 +3468,28 @@ class TmdbRepository private constructor(context: Context) :
         }.getOrNull() ?: return null
 
         val primary = primaryBackdropPath?.takeIf { it.isNotBlank() }
-        val ranked = bestCardBackdropPath(
+        val choice = bestCardBackdropChoice(
             backdrops = images.backdrops,
             primaryPath = primary
         )
-            ?.takeIf { it != primary }
+        val path = choice.path
+            ?.takeIf { it != primary || choice.clean }
             ?: return null
+        val ranked = CollectionBackdropChoice(path = path, clean = choice.clean)
 
         if (collectionArtCache.size > collectionArtCacheMaxEntries) {
             collectionArtCache.clear()
         }
         collectionArtCache[collectionId] = now to ranked
 
-        return BACKDROP_BASE + ranked
+        return ranked
     }
+
+    suspend fun fetchCollectionBackdropCached(
+        collectionId: Int,
+        primaryBackdropPath: String? = null
+    ): String? = fetchCollectionBackdropChoiceCached(collectionId, primaryBackdropPath)
+        ?.let { BACKDROP_BASE + it.path }
 
     /**
      * The backdrop a collection's HEADER should draw: TMDB's best text-free (or

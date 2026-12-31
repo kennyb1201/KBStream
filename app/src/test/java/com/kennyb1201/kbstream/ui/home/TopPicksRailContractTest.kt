@@ -300,14 +300,14 @@ class TopPicksRailContractTest {
         assertTrue(
             "its backdrop is the resolved landscape art, then the pick's own " +
                 "backdrop, then its poster - the chain every rail card uses",
-            phoneRow.contains("imageOverrideCardBackdropUrl(") &&
-                phoneRow.contains("fallbackUrl = art?.first") &&
-                phoneRow.contains("?: meta.background") &&
-                phoneRow.contains("?: meta.poster")
+            phoneRow.contains("landscapeCardArt(") &&
+                phoneRow.contains("base = art,") &&
+                phoneRow.contains("posterUrl = meta.poster,") &&
+                phoneRow.contains("addonBackdrop = meta.background")
         )
         assertTrue(
-            "and its clearlogo is the resolved wordmark, never a hardcoded null",
-            phoneRow.contains("logoUrl = art?.second,")
+            "and its clearlogo is the resolved verdict's wordmark, never a hardcoded null",
+            phoneRow.contains("logoUrl = cardArt.logoUrl,") && phoneRow.contains("bakedTitle = cardArt.baked,")
         )
         assertTrue(
             "the watched markers ride the landscape card too",

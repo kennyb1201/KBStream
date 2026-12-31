@@ -65,7 +65,6 @@ import com.kennyb1201.kbstream.data.kb.KBContentItem
 import com.kennyb1201.kbstream.data.kb.KBFolder
 import com.kennyb1201.kbstream.data.kb.KBRail
 import com.kennyb1201.kbstream.data.library.HiddenTitles
-import com.kennyb1201.kbstream.data.tmdb.HeroArtwork
 import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
 import com.kennyb1201.kbstream.ui.browse.BrowseReturnTarget
 import com.kennyb1201.kbstream.ui.components.KBCard
@@ -81,12 +80,12 @@ import com.kennyb1201.kbstream.ui.components.KB_STATUS_ICON_EMPTY
 import com.kennyb1201.kbstream.ui.components.kbHeading
 import com.kennyb1201.kbstream.ui.components.posterCardLabel
 import com.kennyb1201.kbstream.ui.components.GlobalPosterCard
+import com.kennyb1201.kbstream.ui.components.LandscapeArt
 import com.kennyb1201.kbstream.ui.components.LandscapeCard
+import com.kennyb1201.kbstream.ui.components.landscapeCardArt
 import com.kennyb1201.kbstream.ui.components.landscapeArtKey
 import com.kennyb1201.kbstream.ui.components.PosterCaptions
 import com.kennyb1201.kbstream.ui.components.PosterCard
-import com.kennyb1201.kbstream.ui.components.imageOverrideCardBackdropUrl
-import com.kennyb1201.kbstream.ui.components.isFanartArtworkUrl
 import com.kennyb1201.kbstream.ui.components.imageOverridePosterUrl
 import com.kennyb1201.kbstream.ui.components.rememberHiddenTitleKeys
 import com.kennyb1201.kbstream.ui.components.rememberPosterSize
@@ -390,7 +389,7 @@ private fun FolderItemCard(
     isWatched: Boolean,
     showLandscapeCards: Boolean,
     showCaptions: Boolean,
-    art: HeroArtwork?,
+    art: LandscapeArt?,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onFocus: (() -> Unit)? = null,
@@ -483,18 +482,18 @@ private fun FolderItemCard(
                 .width(width)
                 .height(height)
             if (isLandscape) {
+                val cardArt = landscapeCardArt(
+                    paths = overridePaths,
+                    rawId = artId,
+                    base = art,
+                    posterUrl = item.posterUrl,
+                    addonBackdrop = item.backdropUrl
+                )
                 LandscapeCard(
-                    // The resolver's answer already carries a chosen still when
-                    // the title has one (see LandscapeArt); this is the case
-                    // where it has none, which the choice still covers.
-                    backdropUrl = art?.backdropUrl ?: imageOverrideCardBackdropUrl(
-                        paths = overridePaths,
-                        rawId = artId,
-                        fallbackUrl = item.backdropUrl
-                    ),
-                    logoUrl = art?.logoUrl,
+                    backdropUrl = cardArt.backdropUrl,
+                    logoUrl = cardArt.logoUrl,
                     logoOverrideId = artId,
-                    artHasBakedTitle = isFanartArtworkUrl(art?.backdropUrl),
+                    bakedTitle = cardArt.baked,
                     fallbackTitle = item.title,
                     contentDescription = cardLabel,
                     isWatched = isWatched,
@@ -900,7 +899,7 @@ private fun FolderRailPageHandler(
 /** Everything a rail's cards need, bundled so FOLLOW_LAYOUT and ROWS share. */
 private data class RailCardContext(
     val showLandscapeCards: Boolean,
-    val landscapeArt: Map<String, HeroArtwork>,
+    val landscapeArt: Map<String, LandscapeArt>,
     val watchedLookup: (KBContentItem) -> Boolean,
     val partiallyWatchedLookup: (KBContentItem) -> Boolean,
     // The target is built by the rail, which is the only place that knows the

@@ -12,6 +12,7 @@ import com.kennyb1201.kbstream.data.settings.ResumeAuthority
 import com.kennyb1201.kbstream.data.tmdb.TmdbDetailLookup
 import com.kennyb1201.kbstream.data.tmdb.TmdbEpisodeAirInfo
 import com.kennyb1201.kbstream.data.tmdb.namesNoTitle
+import com.kennyb1201.kbstream.ui.components.LandscapeArt
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.flow.map
@@ -109,7 +110,7 @@ data class Rail(
     // Landscape-card artwork per item id ("movie:tmdb:603" style key):
     // resolved backdrop + clearlogo, filled when the landscape toggle is
     // on. Poster mode never reads these.
-    val landscapeArt: Map<String, Pair<String?, String?>> = emptyMap(),
+    val landscapeArt: Map<String, LandscapeArt> = emptyMap(),
     // Draw each card's position as a rank number, the way a "Top 10" row
     // reads. Only the pinned "Top ... Today" rows (and their kids-profile
     // stand-ins) are rankings: every other rail arrives in an order the add-on
