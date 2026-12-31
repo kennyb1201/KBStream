@@ -4187,4 +4187,7 @@
     <string name="player_info_night_reason_external_player">lecteur externe</string>
     <string name="player_info_night_reason_cast">Cast</string>
     <string name="player_info_night_reason_decode_pending">décodage en attente du prochain canal</string>
+    <string name="settings_poster_preview_sample_title">Le dernier horizon</string>
+    <string name="settings_poster_preview_sample_year">2024</string>
+    <string name="settings_poster_preview_sample_rating">★ 8.4</string>
 </resources>
