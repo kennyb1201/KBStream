@@ -69,16 +69,18 @@ fun rememberIdleLazyListState(
  * 48 cards at +3.8 s, composed at +44 s - and the viewer's own walk down the
  * column is what finally handed the rail to Compose.
  *
- * Two viewports ahead and one behind composes the rails a viewer reaches with
- * one step from the top, while the frame budget is idle. It never forces a rail
- * far below the fold, and it never reorders anything: a rail the arrangement put
- * below the window still composes when it is reached, and the trace says
- * `belowFold=true` for it.
+ * One viewport ahead and half a viewport behind composes the rails a viewer
+ * reaches with one step from the top, while the frame budget is idle. Two
+ * viewports ahead composed 70-120 cards at once and flooded the decoder; this
+ * keeps the next screenful prepared without warming the rest of the column. It
+ * never forces a rail far below the fold, and it never reorders anything: a rail
+ * the arrangement put below the window still composes when it is reached, and
+ * the trace says `belowFold=true` for it.
  */
 @OptIn(ExperimentalFoundationApi::class)
 object HomeRailsCacheWindow : LazyLayoutCacheWindow {
-    override fun Density.calculateAheadWindow(viewport: Int): Int = viewport * 2
-    override fun Density.calculateBehindWindow(viewport: Int): Int = viewport
+    override fun Density.calculateAheadWindow(viewport: Int): Int = viewport
+    override fun Density.calculateBehindWindow(viewport: Int): Int = viewport / 2
 }
 
 /** Home's rails column state: [HomeRailsCacheWindow] in one place. */

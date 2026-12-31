@@ -90,11 +90,12 @@ class CwComposeWiringContractTest {
     }
 
     @Test
-    fun `the rails column pre-composes two viewports ahead`() {
+    fun `the rails column pre-composes one viewport ahead`() {
         assertTrue(
-            "Home's own window, not the per-rail row's one",
+            "Home's own window, not the per-rail row's one, shrunk so it does not compose a flood of cards",
             idleWindow.contains("object HomeRailsCacheWindow") &&
-                idleWindow.contains("calculateAheadWindow(viewport: Int): Int = viewport * 2")
+                idleWindow.contains("calculateAheadWindow(viewport: Int): Int = viewport") &&
+                !idleWindow.contains("calculateAheadWindow(viewport: Int): Int = viewport * 2")
         )
         assertTrue(
             "and Home takes its rails column state from it",

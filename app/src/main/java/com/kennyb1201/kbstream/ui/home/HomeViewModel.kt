@@ -25945,7 +25945,10 @@ private suspend fun calculateEpisodesRemaining(
          * profile's learned empties cannot answer for another's rails.
          */
         private const val PREFS_LANDSCAPE_EMPTY = "landscape_art_empty"
-        private const val PREFS_LANDSCAPE_EMPTY_ROWS = "empty_rows"
+        // Bumped with the landscape cache generation: old builds stored failures
+        // and logo-less first sights as empty for 14 days, so the v1 blob must
+        // not survive the upgrade and pin the title again.
+        private const val PREFS_LANDSCAPE_EMPTY_ROWS = "empty_rows_v2"
 
         // Dwell before hero network resolution kicks in (see resolveHeroMeta).
         // 150ms: still rides out fast D-pad scrolls (one focus event per
