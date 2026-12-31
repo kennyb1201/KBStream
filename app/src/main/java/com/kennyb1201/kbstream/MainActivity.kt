@@ -2992,7 +2992,26 @@ fun AppRoot(
     }
 
     LaunchedEffect(pendingAutoPlay) {
-        val pending = pendingAutoPlay ?: return@LaunchedEffect
+        val requestedPending = pendingAutoPlay ?: return@LaunchedEffect
+        val guardedId = com.kennyb1201.kbstream.data.player.guardedHandoffStreamId(
+            context = context,
+            streamId = requestedPending.target.streamId,
+            parentId = requestedPending.parentId,
+            tmdbId = ImageOverrides.tmdbIdOf(requestedPending.parentId),
+            season = requestedPending.target.season,
+            episode = requestedPending.target.episode,
+            seasonCount = requestedPending.totalEpisodesInSeason
+                ?: requestedPending.target.totalEpisodesInSeason
+        )
+        val pending = if (
+            guardedId != null && guardedId != requestedPending.target.streamId
+        ) {
+            requestedPending.copy(
+                target = requestedPending.target.copy(streamId = guardedId)
+            )
+        } else {
+            requestedPending
+        }
         handoffStages.begin(pending, handoffPendingSetLine(pending))
         try {
         // This effect IS the wait that follows the Play press (spec 2026-11-15,
@@ -5958,6 +5977,17 @@ fun AppRoot(
                         clearLogoUrl,
                         overview,
                         cast ->
+                    val guardedTarget = target.copy(
+                        streamId = com.kennyb1201.kbstream.data.player.guardedHandoffStreamId(
+                            context = context,
+                            streamId = target.streamId,
+                            parentId = parentId,
+                            tmdbId = ImageOverrides.tmdbIdOf(parentId),
+                            season = target.season,
+                            episode = target.episode,
+                            seasonCount = target.totalEpisodesInSeason
+                        ) ?: target.streamId
+                    )
 
                     // Batch A: returning from the player or picker is a RETURN
                     // entry, so the Detail tab last shown is honoured.
@@ -5982,8 +6012,8 @@ fun AppRoot(
                     if (manualSourceSelection) {
                         autoPlayedStreamKeys =
                             (autoPlayedStreamKeys + streamNavigationKey(
-                                target.contentType,
-                                target.streamId
+                                guardedTarget.contentType,
+                                guardedTarget.streamId
                             )).distinct()
                     }
 
@@ -6001,7 +6031,7 @@ fun AppRoot(
                         // so a manual play restarts the count.
                         AppPreferences.resetConsecutiveAutoplays(context)
                         pendingAutoPlay = PendingPlay(
-                            target = target,
+                            target = guardedTarget,
                             parentId = parentId,
                             parentType = parentType,
                             itemPoster = poster,
@@ -6014,12 +6044,12 @@ fun AppRoot(
                             // own season-boundary arithmetic (and the TMDB
                             // tail clamp) works here too, not just on the
                             // routes that already set it.
-                            totalEpisodesInSeason = target.totalEpisodesInSeason,
+                            totalEpisodesInSeason = guardedTarget.totalEpisodesInSeason,
                             returnTo = stableReturnTo
                         )
                     } else {
                         screen = Screen.Streams(
-                            target = target,
+                            target = guardedTarget,
                             parentId = parentId,
                             returnTo = stableReturnTo,
                             parentType = parentType,

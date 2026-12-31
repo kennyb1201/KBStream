@@ -278,3 +278,43 @@ internal fun fileEpisodeStreamId(
     season = season,
     tmdbEpisode = tmdbEpisode
 )
+
+/**
+ * D3: a handoff stream id cross-checked against the card/target S/E.
+ *
+ * An agreeing tail is kept. A tail naming another episode, or a missing tail,
+ * is rebuilt from the target S/E through the revalidated scheme; a poisoned
+ * split scheme (fe3/fe4) is cleared by [EpisodeSchemeStore.getForQuery] first,
+ * so the rebuilt id names the target episode and never the poison's tail.
+ */
+internal fun guardedHandoffStreamId(
+    context: Context,
+    streamId: String?,
+    parentId: String?,
+    tmdbId: Int?,
+    season: Int?,
+    episode: Int?,
+    seasonCount: Int? = null
+): String? {
+    if (season == null || episode == null) return streamId
+    val root = EpisodeMatch.seriesRootFrom(streamId)?.takeIf { it.isNotBlank() }
+        ?: parentId?.trim()?.takeIf { it.isNotBlank() }
+        ?: return streamId
+    val stable = EpisodeSchemeStore.stableShowId(root, tmdbId)
+    val scheme = if (stable.isNullOrBlank()) {
+        EpisodeScheme.ONE_TO_ONE
+    } else {
+        EpisodeSchemeStore.getForQuery(context, stable, episode, seasonCount)
+    }
+    val expectedFile = scheme.fileForTmdbEpisode(episode)
+    val fromId = EpisodeMatch.requestedFrom(streamId)
+    if (fromId != null && fromId.first == season && fromId.second == expectedFile) {
+        return streamId
+    }
+    val rebuilt = "$root:$season:$expectedFile"
+    com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+        "handoff: stream id ${fromId?.let { "${it.first}:${it.second}" } ?: "missing"} " +
+            "rebuilt for s=$season e=$episode (file=$expectedFile) to $rebuilt"
+    )
+    return rebuilt
+}

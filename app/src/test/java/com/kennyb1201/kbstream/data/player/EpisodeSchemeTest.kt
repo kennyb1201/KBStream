@@ -65,6 +65,46 @@ class EpisodeSchemeTest {
 
     /** The exact value the field capture stored, and the file it sent E4 to. */
     @Test
+    fun `handoff rebuilds a poisoned id tail for the target episode`() {
+        val show = "tt9990001"
+        EpisodeSchemeStore.put(
+            context,
+            show,
+            EpisodeScheme(SchemeKind.FILES_PER_EPISODE, 4)
+        )
+        val rebuilt = guardedHandoffStreamId(
+            context = context,
+            streamId = "$show:1:5",
+            parentId = show,
+            tmdbId = null,
+            season = 1,
+            episode = 2
+        )
+        assertEquals("a cleared fe4 poison maps E2 to file 2, not file 5", "$show:1:2", rebuilt)
+        EpisodeSchemeStore.put(context, show, EpisodeScheme.ONE_TO_ONE)
+    }
+
+    @Test
+    fun `handoff keeps a validated scheme mapping and reroutes a mismatched tail`() {
+        val show = "tt9990002"
+        EpisodeSchemeStore.put(
+            context,
+            show,
+            EpisodeScheme(SchemeKind.SEGMENTS_PER_FILE, 2)
+        )
+        assertEquals(
+            "$show:1:15",
+            guardedHandoffStreamId(context, "$show:1:15", show, null, 1, 30, 47)
+        )
+        assertEquals(
+            "a tail naming TMDB E30 is rebuilt to the validated file 15",
+            "$show:1:15",
+            guardedHandoffStreamId(context, "$show:1:30", show, null, 1, 30, 47)
+        )
+        EpisodeSchemeStore.put(context, show, EpisodeScheme.ONE_TO_ONE)
+    }
+
+    @Test
     fun `fe4 is a quarter-episode file scheme`() {
         assertEquals(
             EpisodeScheme(SchemeKind.FILES_PER_EPISODE, 4),

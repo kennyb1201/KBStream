@@ -105,6 +105,9 @@ internal object StreamDedup {
             !isPlayableUrl(survivorUrl) && isPlayableUrl(twinUrl) -> twinUrl
             else -> survivorUrl
         }
+        // D4: when the twin's URL is the one grafted, keep the twin's identity
+        // text so the grafted row's verdict is still the URL row's verdict.
+        val graftedFromTwin = twinUrl != null && url == twinUrl && url != survivorUrl
         val headers = mergeMap(survivor.headers, twin.headers)
         val survivorProxy = survivor.behaviorHints?.proxyHeaders
         val twinProxy = twin.behaviorHints?.proxyHeaders
@@ -129,8 +132,12 @@ internal object StreamDedup {
                 bingeGroup = sh?.bingeGroup?.takeIf { it.isNotBlank() }
                     ?: th?.bingeGroup?.takeIf { it.isNotBlank() },
                 notWebReady = sh?.notWebReady ?: th?.notWebReady,
-                filename = sh?.filename?.takeIf { it.isNotBlank() }
-                    ?: th?.filename?.takeIf { it.isNotBlank() },
+                filename = if (graftedFromTwin) {
+                    th?.filename?.takeIf { it.isNotBlank() }
+                } else {
+                    sh?.filename?.takeIf { it.isNotBlank() }
+                        ?: th?.filename?.takeIf { it.isNotBlank() }
+                },
                 videoSize = sh?.videoSize ?: th?.videoSize,
                 proxyHeaders = proxy ?: sh?.proxyHeaders ?: th?.proxyHeaders
             )
@@ -159,9 +166,21 @@ internal object StreamDedup {
             emptyList()
         }
         return survivor.copy(
-            name = survivor.name?.takeIf { it.isNotBlank() } ?: twin.name,
-            title = survivor.title?.takeIf { it.isNotBlank() } ?: twin.title,
-            description = survivor.description?.takeIf { it.isNotBlank() } ?: twin.description,
+            name = if (graftedFromTwin && EpisodeMatch.declaredIn(twin.name) != null) {
+                twin.name
+            } else {
+                survivor.name?.takeIf { it.isNotBlank() } ?: twin.name
+            },
+            title = if (graftedFromTwin) {
+                twin.title?.takeIf { it.isNotBlank() }
+            } else {
+                survivor.title?.takeIf { it.isNotBlank() } ?: twin.title
+            },
+            description = if (graftedFromTwin) {
+                twin.description?.takeIf { it.isNotBlank() }
+            } else {
+                survivor.description?.takeIf { it.isNotBlank() } ?: twin.description
+            },
             url = url,
             audioUrl = survivor.audioUrl?.takeIf { it.isNotBlank() } ?: twin.audioUrl,
             behaviorHints = hints ?: survivor.behaviorHints,

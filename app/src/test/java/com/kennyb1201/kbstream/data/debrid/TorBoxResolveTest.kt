@@ -314,6 +314,54 @@ class TorBoxResolveTest {
     }
 
     @Test
+    fun `bare and other-season declarations are refused and exact E2 still wins`() {
+        val targetE2 = TorBoxResolve.TorBoxRequest(season = 1, episode = 2)
+        val bareWrong = listOf(file(0, "Show E05 1080p.mkv", 1_000))
+        assertNull(
+            "bare E05 contradicts E02 even as a single file",
+            TorBoxResolve.pickFile(bareWrong, fileIdx = 0, filename = null, request = targetE2)
+        )
+        val otherSeason = listOf(file(0, "Show S02E05 1080p.mkv", 1_000))
+        assertNull(
+            "another season contradicts E02 even as a single file",
+            TorBoxResolve.pickFile(otherSeason, fileIdx = 0, filename = null, request = targetE2)
+        )
+        val pack = listOf(
+            file(0, "Show E05.mkv", 1_000),
+            file(1, "Show S02E05.mkv", 1_000)
+        )
+        assertNull(
+            "a pack made only of contradicting files fails",
+            TorBoxResolve.pickFile(pack, fileIdx = 0, filename = null, request = targetE2)
+        )
+        val withExact = listOf(
+            file(0, "Show E05.mkv", 1_000),
+            file(1, "Show S01E02.mkv", 1_000)
+        )
+        val picked = TorBoxResolve.pickFile(withExact, fileIdx = 0, filename = null, request = targetE2)
+        assertEquals(
+            "the exact E02 file is still chosen over a bare E05 row",
+            1,
+            picked?.id
+        )
+    }
+
+    @Test
+    fun `cloud prepare refuses a request that contradicts the matched file`() {
+        val match = CloudMatch(
+            torrentId = 7L,
+            fileId = 0,
+            torrentName = "Show S01",
+            fileName = "Show.S01E05.1080p.mkv",
+            size = 1_000L
+        )
+        val e2 = TorBoxResolve.TorBoxRequest(season = 1, episode = 2)
+        assertTrue(TorBoxResolve.cloudFileContradicts(match, Stream(), e2))
+        val exact = match.copy(fileName = "Show.S01E02.1080p.mkv")
+        assertFalse(TorBoxResolve.cloudFileContradicts(exact, Stream(), e2))
+    }
+
+    @Test
     fun `link memo keys separate requested episodes of the same pack`() {
         val e1 = TorBoxResolve.linkKey(hash, episodeOne)
         val e5 = TorBoxResolve.linkKey(

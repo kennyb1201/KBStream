@@ -375,6 +375,14 @@ internal object TorBoxResolve {
                 }
                 val issued = TorBoxCloudPicker.issuedMatch(stream.url)
                     ?: return@withContext PlayableResult(null, "not-app-row")
+                // D2: the request S/E must agree with the matched cloud file
+                // BEFORE any link is minted for it.
+                if (cloudFileContradicts(issued, stream, request)) {
+                    TorBoxTrace.note(
+                        "cloud · request ${request?.seasonEpisodeLabel ?: "?"} contradicts matched file"
+                    )
+                    return@withContext PlayableResult(null, OUTCOME_NO_FILE_MATCH)
+                }
                 // E2: verify the paint-time identity against the LIVE account
                 // item before minting. A reused id answers stale and refreshes.
                 when (TorBoxClient.verifyCloudMatch(context, issued)) {
@@ -2030,7 +2038,11 @@ internal object TorBoxResolve {
         val parentTmdb = parent.removePrefix("tmdb:")
             .takeIf { parent.startsWith("tmdb:") }?.toIntOrNull()
         val stable = EpisodeSchemeStore.stableShowId(request.parentId, request.tmdbId ?: parentTmdb)
-        val persisted = EpisodeSchemeStore.get(context, stable)
+        val persisted = EpisodeSchemeStore.getForQuery(
+            context = context,
+            stableShowId = stable,
+            requestedEpisode = request.episode
+        )
         if (persisted.kind != SchemeKind.ONE_TO_ONE) return persisted
         val runtime = request.runtimeMinutes
         return if (runtime != null && runtime in 1..15) {
@@ -2059,6 +2071,26 @@ internal object TorBoxResolve {
         if (declared.isMultiEpisode) return false
         if (scheme.kind == SchemeKind.ONE_TO_ONE) return false
         return scheme.fileHolds(declared.episode, episode)
+    }
+
+    internal fun cloudFileContradicts(
+        match: CloudMatch,
+        stream: Stream,
+        request: TorBoxRequest?
+    ): Boolean {
+        if (request == null || !request.isEpisode) return false
+        val season = request.season ?: return false
+        val episode = request.episode ?: return false
+        val declared = EpisodeMatch.declaredIn(match.fileName)
+            ?: EpisodeMatch.declared(stream)
+            ?: return false
+        if (declared.isMultiEpisode) {
+            val bundle = bundledEpisodeNumbers(baseName(match.fileName))
+            if (bundle != null && episode in bundle) return false
+            return true
+        }
+        if (declared.season != null && declared.season != season) return true
+        return !declared.contains(episode)
     }
 
     private fun contradicts(

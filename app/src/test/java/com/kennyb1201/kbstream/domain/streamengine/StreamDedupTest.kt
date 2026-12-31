@@ -117,4 +117,28 @@ class StreamDedupTest {
 
         assertEquals(listOf(one, two), StreamDedup.collapse(listOf(one, two)))
     }
+
+    @Test
+    fun `a grafted debrid url keeps the url row's episode verdict`() {
+        val survivor = Stream(
+            name = "AIOStreams",
+            title = "Show S01E02 1080p",
+            infoHash = hash,
+            fileIdx = 1
+        )
+        val twin = Stream(
+            name = "FlixStreams",
+            title = "Show S01E05 1080p",
+            infoHash = hash,
+            fileIdx = 1,
+            url = "https://store-9.torbox.app/download/a.mkv"
+        )
+        val merged = StreamDedup.collapse(listOf(survivor, twin)).single()
+        assertEquals("https://store-9.torbox.app/download/a.mkv", merged.url)
+        assertEquals(
+            "the grafted URL row's E5 verdict is preserved, not read as survivor E2",
+            EpisodeMatch.Verdict.DIFFERENT,
+            EpisodeMatch.verdict(merged, 1, 2)
+        )
+    }
 }
