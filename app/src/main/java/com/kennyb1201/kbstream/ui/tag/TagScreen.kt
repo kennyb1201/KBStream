@@ -297,6 +297,7 @@ fun TagScreen(
     }
     val screensaver = rememberScreensaver(
         pool = screensaverPool,
+        surface = "tag",
         // The only overlay this page has. A poster menu means the viewer is
         // mid-task, not idle.
         blocked = menuItem != null,

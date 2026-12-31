@@ -15,7 +15,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.kennyb1201.kbstream.data.addon.MetaPreview
+import com.kennyb1201.kbstream.data.reporting.ScreensaverArmSnapshot
+import com.kennyb1201.kbstream.data.reporting.ScreensaverDiagnostics
 import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.ui.home.SCREENSAVER_IDLE_POLL_MS
 import com.kennyb1201.kbstream.ui.home.screensaverIdleClockAfterBlocked
 import com.kennyb1201.kbstream.ui.home.screensaverIdleClockAfterPoolReady
@@ -79,6 +82,8 @@ internal fun rememberScreensaver(
     trailerPlaying: Boolean,
     warmPool: suspend (List<MetaPreview>) -> Unit,
     resolveSlides: suspend (List<MetaPreview>) -> List<MetaPreview>,
+    /** Host name for the per-arm diagnostics line ("home", "detail", ...). */
+    surface: String = "screen",
     captureFocus: () -> FocusRequester?,
     restoreFocus: (FocusRequester?) -> Unit
 ): ScreensaverController {
@@ -272,10 +277,24 @@ internal fun rememberScreensaver(
         // exhausted. Read fresh from disk at every arming - another screen may
         // have shown a cycle while this one was not composed, and one small
         // prefs read per show is nothing against a five-minute wait.
+        val previousShown = AppPreferences.getScreensaverShown(context)
         val rotation = screensaverRotation(
             arming = arming.shuffled(),
-            shown = AppPreferences.getScreensaverShown(context),
+            shown = previousShown,
             limit = SCREENSAVER_SHOW_LIMIT
+        )
+        // Batch D: one paste-visible line per arm, so a thin show names its
+        // pool and its topped-up remainder without logcat.
+        ScreensaverDiagnostics.record(
+            ScreensaverArmSnapshot(
+                surface = surface,
+                profile = ProfileStorage.activeProfileId(context) ?: "none",
+                candidates = latestPool.size,
+                warmed = arming.size,
+                shownSet = previousShown.size,
+                drawn = rotation.slides.size,
+                toppedUp = rotation.toppedUp
+            )
         )
         slidesShown = rotation.slides
         AppPreferences.setScreensaverShown(context, rotation.shown)

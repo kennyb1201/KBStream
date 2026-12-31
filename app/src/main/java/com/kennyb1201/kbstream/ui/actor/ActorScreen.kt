@@ -879,6 +879,7 @@ fun ActorScreen(
             }
             val screensaver = rememberScreensaver(
                 pool = screensaverPool,
+                surface = "actor",
                 // The only overlay this page has. A credit menu means the
                 // viewer is mid-task, not idle.
                 blocked = menuCredit != null,

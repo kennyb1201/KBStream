@@ -399,6 +399,7 @@ fun SearchScreen(
     }
     val screensaver = rememberScreensaver(
         pool = screensaverPool,
+        surface = "search",
         // Every menu on the page, plus either field mid-edit. The return
         // records beside the menus (browseChipMenuReturn, categoryTabMenuReturn)
         // are not open menus - they are where a CLOSED menu wants focus back -

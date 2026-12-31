@@ -7637,6 +7637,7 @@ fun DetailScreen(
 
             val screensaver = rememberScreensaver(
                 pool = screensaverPool,
+                surface = "detail",
                 // Anything the viewer has open is them mid-task, not idle: the
                 // two header long-press menus, the rating dialog, the studio
                 // chip menu, and the poster/season/episode/image menus.

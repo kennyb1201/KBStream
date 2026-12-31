@@ -1431,6 +1431,7 @@ fun SettingsScreen(
     val settingsModalGate = remember { SettingsModalGate() }
     val screensaver = rememberScreensaver(
         pool = screensaverPool,
+        surface = "settings",
         blocked = settingsModalGate.blocked ||
             showAppLanguagePicker ||
             showAppRegionPicker ||

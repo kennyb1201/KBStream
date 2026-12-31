@@ -7681,6 +7681,7 @@ fun HomeScreen(
     // that has not composed yet (see rememberFocusHandBack).
     val screensaver = rememberScreensaver(
         pool = screensaverPool,
+        surface = "home",
         blocked = showTopBar ||
             continueWatchingMenu != null ||
             upcomingMenu != null ||

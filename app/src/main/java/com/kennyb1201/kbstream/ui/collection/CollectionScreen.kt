@@ -232,6 +232,7 @@ fun CollectionScreen(
     }
     val screensaver = rememberScreensaver(
         pool = screensaverPool,
+        surface = "collection",
         // The only overlay this page has.
         blocked = menuPart != null,
         // No on-screen trailer here: the menu's trailer row opens the fullscreen

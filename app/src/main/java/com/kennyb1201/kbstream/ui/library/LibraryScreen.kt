@@ -909,6 +909,7 @@ internal fun LibraryScreenContent(
     }
     val screensaver = rememberScreensaver(
         pool = screensaverPool,
+        surface = "library",
         // Every overlay on the page holds the gate: the card long-press menu,
         // the list menu, the rename and delete dialogs, and both list-import
         // fields. The fields matter as much as the dialogs - the leanback IME

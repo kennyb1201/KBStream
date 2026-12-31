@@ -589,6 +589,10 @@ object Diagnostics {
         // last Ratings tab view - counts, source and focused S/E only, never
         // titles. Absent until the Ratings tab has been opened.
         DetailRatingsDiagnostics.line()?.let { report.appendLine(it) }
+        // Batch D (screensaver spec 2026-12-31): one bounded `screensaver:` line
+        // per arm - surface, profile, candidates, warmed, shown-set, drawn and
+        // topped-up counts only. Absent until the screensaver has armed.
+        ScreensaverDiagnostics.lines().forEach { report.appendLine(it) }
         // The TVDB episode-order picker's own lines (spec 2026-12-14, F0;
         // printed in the paste 2026-12-15): one `tvdb.orders configured=...
         // reason=...` per Detail open and one `tvdb key=... fallback=...
