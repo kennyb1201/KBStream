@@ -25,7 +25,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -96,6 +95,9 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.metaLine
 import com.kennyb1201.kbstream.data.watched.WatchedStatusKeys
 import com.kennyb1201.kbstream.ui.components.KBSkeletonRailStack
+import com.kennyb1201.kbstream.ui.components.TrackFocusSteps
+import com.kennyb1201.kbstream.ui.components.TrackScrollFrames
+import com.kennyb1201.kbstream.ui.components.rememberIdleLazyListState
 import com.kennyb1201.kbstream.ui.components.KBSpinner
 import com.kennyb1201.kbstream.ui.components.kbHeading
 import com.kennyb1201.kbstream.ui.components.RailCardLandingSpec
@@ -492,7 +494,12 @@ fun ActorScreen(
     // out of Detail reopens the filmography where they left it instead of at
     // the top (see [BrowseReturnFocus]).
     val browseReturnKey = remember(actorId) { actorBrowseScreenKey(actorId) }
-    val browseListState = rememberLazyListState()
+    val browseListState = rememberIdleLazyListState()
+    // Round 2 C4: Actor's D-pad walk arms the shared walk gate (and records
+    // keydown-to-focus in the input ring) through the shared tracker.
+    var actorWalkStep by remember { mutableStateOf(0) }
+    TrackScrollFrames(label = "actor", state = browseListState)
+    TrackFocusSteps(label = "actor", step = { actorWalkStep })
     // Whether the biography's "View more" toggle owns this list's scroll at this
     // instant. Set while the toggle is focused and the bio is collapsed, and read
     // by the page's landing (see [ActorListBringIntoViewSpec.canLand]): the
@@ -1289,6 +1296,7 @@ fun ActorScreen(
                             .onPreviewKeyEvent { event ->
                                 if (event.type == KeyEventType.KeyDown) {
                                     screensaver.onActivity()
+                                    actorWalkStep++
                                 }
                                 false
                             }
@@ -2231,7 +2239,7 @@ private fun ActorCreditRail(
     onCreditFocused: (String) -> Unit = {},
     onAnnounce: (String) -> Unit
 ) {
-    val rowState = rememberLazyListState()
+    val rowState = rememberIdleLazyListState()
     val rowScope = rememberCoroutineScope()
     // Every card's own requester, published under the card key this rail lands
     // by: a glide stops with no card focused, so the release has to name the card

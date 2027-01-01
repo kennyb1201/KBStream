@@ -44,9 +44,12 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import com.kennyb1201.kbstream.ui.components.TrackFocusSteps
+import com.kennyb1201.kbstream.ui.components.TrackScrollFrames
+import com.kennyb1201.kbstream.ui.components.rememberIdleLazyGridState
+import com.kennyb1201.kbstream.ui.components.rememberIdleLazyListState
+import com.kennyb1201.kbstream.ui.components.rememberSeededIdleLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -369,10 +372,15 @@ fun SportsHubScreen(
     // is a Screen in this activity, so opening a game disposes this composable
     // and a plain rememberLazyGridState came back at the top of the slate the
     // viewer was halfway down (see SportsHubViewModel.hubScrollIndex).
-    val listState = rememberLazyGridState(
+    val listState = rememberSeededIdleLazyGridState(
         initialFirstVisibleItemIndex = viewModel.hubScrollIndex,
         initialFirstVisibleItemScrollOffset = viewModel.hubScrollOffset
     )
+    // Round 2 C4: Sports' D-pad walk arms the shared walk gate and meters its
+    // own frames; the grid and the sheet lists carry the idle cache window.
+    var sportsWalkStep by remember { mutableStateOf(0) }
+    TrackScrollFrames(label = "sports", state = listState)
+    TrackFocusSteps(label = "sports", step = { sportsWalkStep })
     val scrollScope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
 
@@ -745,6 +753,7 @@ fun SportsHubScreen(
                 .padding(horizontal = 24.dp, vertical = 18.dp)
                 .onKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                    sportsWalkStep++
                     val direction = when (event.key) {
                         Key.DirectionDown -> FocusDirection.Down
                         Key.DirectionUp -> FocusDirection.Up
@@ -1595,7 +1604,7 @@ private fun LeagueTabRow(
     onSelectionPlaced: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val state = rememberLazyListState()
+    val state = rememberIdleLazyListState()
     // Put the selected tab on screen before anything tries to focus it.
     //
     // A LazyRow only composes the tabs in its viewport, so a restored selection
@@ -4085,7 +4094,7 @@ private fun StandingsBody(
                             // one's scroll depth - mid-division, under a
                             // heading the viewer never passed.
                             key(league.path, split, index) {
-                                val columnState = rememberLazyGridState()
+                                val columnState = rememberIdleLazyGridState()
                                 StandingsColumn(
                                     groups = columnGroups,
                                     listState = columnState,
@@ -5295,7 +5304,7 @@ private fun TeamScheduleSheet(
     onRetry: () -> Unit = {},
     editingLocked: Boolean = false,
 ) {
-    val listState = rememberLazyListState()
+    val listState = rememberIdleLazyListState()
     // The season list's landing, the same shape the other card lists use: the
     // rows are KBCard pills at the row scale, so the landing measures them grown.
     val density = LocalDensity.current

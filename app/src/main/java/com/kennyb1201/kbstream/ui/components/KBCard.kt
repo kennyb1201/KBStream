@@ -183,7 +183,9 @@ fun KBCard(
     // (see PosterEdge) so its artwork and its focus ring stay in step.
     shape: Shape = CardShape,
     semanticsActions: List<KBCustomAction> = emptyList(),
-    semanticsMoreActionsLabel: String = PosterMenuText.moreActions(),
+    // Round 2 C1: null means read the host-hoisted bundle once, never build a
+    // Configuration/prefs lookup in a default argument on every card execution.
+    semanticsMoreActionsLabel: String? = null,
     // Tabs carry Role.Tab (SourcePicker Batch G6); every other card stays a button.
     semanticsRole: Role = Role.Button,
     content: @Composable ColumnScope.() -> Unit
@@ -323,7 +325,7 @@ fun KBCard(
             .onFocusChanged { focused = it.isFocused }
             .kbCardSemantics(
                 actions = semanticsActions,
-                moreActionsLabel = semanticsMoreActionsLabel,
+                moreActionsLabel = semanticsMoreActionsLabel ?: posterMoreActionsLabel(),
                 onMoreActions = onLongClick,
                 semanticsRole = semanticsRole
             )

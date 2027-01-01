@@ -100,3 +100,42 @@ fun rememberHomeRailsListState(
 @OptIn(ExperimentalFoundationApi::class)
 fun rememberIdleLazyGridState(): LazyGridState =
     rememberLazyGridState(cacheWindow = IdleListCacheWindow)
+
+/**
+ * Round 2 C4: the horizontal half of the same rule, shrunk for rails.
+ *
+ * Home's column pre-composes a screenful of rails; with the half-viewport row
+ * window each of those rails ALSO pre-composed half a screen of cards, which is
+ * how the composed set reached ~50-70 cards. A quarter viewport ahead keeps the
+ * next card row warm without flooding the decoder; the behind edge keeps a
+ * little history for a reverse step.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+object RailRowCacheWindow : LazyLayoutCacheWindow {
+    override fun Density.calculateAheadWindow(viewport: Int): Int = viewport / 4
+    override fun Density.calculateBehindWindow(viewport: Int): Int = viewport / 8
+}
+
+/** A rail row state that carries [RailRowCacheWindow]. */
+@Composable
+@OptIn(ExperimentalFoundationApi::class)
+fun rememberRailRowListState(
+    initialFirstVisibleItemIndex: Int = 0,
+    initialFirstVisibleItemScrollOffset: Int = 0
+): LazyListState = rememberLazyListState(
+    cacheWindow = RailRowCacheWindow,
+    initialFirstVisibleItemIndex = initialFirstVisibleItemIndex,
+    initialFirstVisibleItemScrollOffset = initialFirstVisibleItemScrollOffset
+)
+
+/** A seeded grid state for the Sports hub, carrying the idle window. */
+@Composable
+@OptIn(ExperimentalFoundationApi::class)
+fun rememberSeededIdleLazyGridState(
+    initialFirstVisibleItemIndex: Int = 0,
+    initialFirstVisibleItemScrollOffset: Int = 0
+): LazyGridState = rememberLazyGridState(
+    cacheWindow = IdleListCacheWindow,
+    initialFirstVisibleItemIndex = initialFirstVisibleItemIndex,
+    initialFirstVisibleItemScrollOffset = initialFirstVisibleItemScrollOffset
+)

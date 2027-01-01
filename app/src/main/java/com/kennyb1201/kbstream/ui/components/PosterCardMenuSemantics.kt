@@ -234,7 +234,9 @@ fun rememberPosterCardMenuActions(
     onAfterHide: (() -> Unit)? = null
 ): List<KBCustomAction> {
     val host = LocalPosterMenuHost.current
-    val labels = rememberPosterMenuLabelBundle()
+    // Round 2 C1: the bundle is hoisted once by PosterTileHost, not rebuilt
+    // (17 getString calls) per card.
+    val labels = LocalPosterMenuLabels.current
     val feedback = rememberKBFeedback()
     val context = LocalContext.current
     val reminderShowId = libraryTarget
@@ -242,7 +244,9 @@ fun rememberPosterCardMenuActions(
         ?.let { AirReminderRules.showIdFor(it.imdbId, it.tmdbId) }
     val reminderRevision = host.revision
     val reminderOn = remember(reminderShowId, reminderRevision) {
-        reminderShowId != null && AirReminderStore(context).isFlagged(reminderShowId)
+        // Round 2 C2: the host caches the flagged set per revision, so card
+        // composition does not open/read the reminder prefs per tile.
+        reminderShowId != null && host.isReminderFlagged(context, reminderShowId)
     }
     // Batch H5: a partly watched title only advertises both Mark Entire and
     // Mark Unwatched when the caller supplied two distinct handlers. A surface
@@ -352,7 +356,7 @@ fun rememberPosterCardMenuActions(
     onAfterHide: (() -> Unit)? = null
 ): List<KBCustomAction> {
     val host = LocalPosterMenuHost.current
-    val labels = rememberPosterMenuLabelBundle()
+    val labels = LocalPosterMenuLabels.current
     val feedback = rememberKBFeedback()
     val context = LocalContext.current
     val libraryTarget = LibraryAddTarget(
@@ -375,7 +379,7 @@ fun rememberPosterCardMenuActions(
         ?.let { AirReminderRules.showIdFor(it.imdbId, it.tmdbId) }
     val reminderRevision = host.revision
     val reminderOn = remember(reminderShowId, reminderRevision) {
-        reminderShowId != null && AirReminderStore(context).isFlagged(reminderShowId)
+        reminderShowId != null && host.isReminderFlagged(context, reminderShowId)
     }
     val spec = PosterMenuSpec(
         hasLibrary = true,

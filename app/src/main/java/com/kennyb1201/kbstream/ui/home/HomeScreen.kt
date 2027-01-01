@@ -57,6 +57,7 @@ import com.kennyb1201.kbstream.ui.components.railCardLandingDistance
 import com.kennyb1201.kbstream.ui.components.rememberHomeRailsListState
 import com.kennyb1201.kbstream.ui.components.rememberPosterCardMenuActions
 import com.kennyb1201.kbstream.ui.components.rememberIdleLazyListState
+import com.kennyb1201.kbstream.ui.components.rememberRailRowListState
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -6494,8 +6495,31 @@ fun HomeScreen(
     // Collected BEFORE the rails are filtered, because the hide-watched switch
     // below is an input to the rail list itself: a finished title has to leave
     // the rail, not be painted and then dropped.
-    val watchedKeys by viewModel.watchedKeys.collectAsStateWithLifecycle()
-    val partialWatchedKeys by viewModel.partialWatchedKeys.collectAsStateWithLifecycle()
+    // Round 2 C3: root scope holds only the State objects; the reads happen
+    // inside the cards/hero that paint the badge, so watched publishes no
+    // longer re-execute Home's root (25 flows used to).
+    val watchedKeysState = viewModel.watchedKeys.collectAsStateWithLifecycle()
+    val partialWatchedKeysState = viewModel.partialWatchedKeys.collectAsStateWithLifecycle()
+    val watchedKeyOf: (MetaPreview) -> String = remember(viewModel) {
+        { meta -> viewModel.watchedKey(meta.id, meta.type) }
+    }
+    val isWatched: (MetaPreview) -> Boolean =
+        remember(watchedKeyOf, watchedKeysState) {
+            { meta -> watchedKeyOf(meta) in watchedKeysState.value }
+        }
+    val isPartiallyWatched: (MetaPreview) -> Boolean =
+        remember(watchedKeyOf, partialWatchedKeysState) {
+            { meta -> watchedKeyOf(meta) in partialWatchedKeysState.value }
+        }
+    val onWatched: (MetaPreview) -> Unit = remember(isWatched, viewModel) {
+        { meta ->
+            if (isWatched(meta)) {
+                viewModel.markUnwatched(meta)
+            } else {
+                viewModel.markAsWatched(meta)
+            }
+        }
+    }
     val railPageTails by viewModel.railPageTails.collectAsStateWithLifecycle()
     // The add-ons whose catalogs did not answer in the last build (see the
     // notice above the rails).
@@ -6536,13 +6560,18 @@ fun HomeScreen(
     // a checkmark. Continue Watching, Up Next and Upcoming are deliberately
     // untouched - those rows exist to offer the NEXT thing, and a finished
     // title's next episode is the whole reason the viewer is on Home.
-    val rails = remember(railsAfterHiddenTitles, watchedKeys, hideWatchedOnRails) {
-        if (!hideWatchedOnRails) {
-            railsAfterHiddenTitles
-        } else {
-            railsAfterHiddenTitles.mapRailsPreservingIdentity { rail ->
-                rail.withoutItems { meta ->
-                    viewModel.watchedKey(meta.id, meta.type) in watchedKeys
+    // Round 2 C3: derived over the unread State object. With the switch off
+    // the value is the SAME list, so a watched publish does not invalidate Home.
+    val rails by remember(railsAfterHiddenTitles, hideWatchedOnRails, watchedKeysState) {
+        derivedStateOf {
+            if (!hideWatchedOnRails) {
+                railsAfterHiddenTitles
+            } else {
+                val watched = watchedKeysState.value
+                railsAfterHiddenTitles.mapRailsPreservingIdentity { rail ->
+                    rail.withoutItems { meta ->
+                        viewModel.watchedKey(meta.id, meta.type) in watched
+                    }
                 }
             }
         }
@@ -8342,19 +8371,9 @@ fun HomeScreen(
                         focusedRailCardKey = cardKey
                         viewModel.lastFocusedRailItemKey = cardKey
                     },
-                    isWatched = { meta ->
-                        viewModel.watchedKey(meta.id, meta.type) in watchedKeys
-                    },
-                    isPartiallyWatched = { meta ->
-                        viewModel.watchedKey(meta.id, meta.type) in partialWatchedKeys
-                    },
-                    onWatched = { meta ->
-                        if (viewModel.watchedKey(meta.id, meta.type) in watchedKeys) {
-                            viewModel.markUnwatched(meta)
-                        } else {
-                            viewModel.markAsWatched(meta)
-                        }
-                    },
+                    isWatched = isWatched,
+                    isPartiallyWatched = isPartiallyWatched,
+                    onWatched = onWatched,
                     onSelectHero = { meta -> selectHero(meta) },
                     onOpen = { meta -> onItemClick(meta) },
                     onLongPress = { meta, requester ->
@@ -8458,19 +8477,9 @@ fun HomeScreen(
                 lastPosterFocusRequester = requester
                 posterMenu = PosterMenuTarget(meta, pinnedRail = rail)
             },
-            isWatched = { meta ->
-                viewModel.watchedKey(meta.id, meta.type) in watchedKeys
-            },
-            isPartiallyWatched = { meta ->
-                viewModel.watchedKey(meta.id, meta.type) in partialWatchedKeys
-            },
-            onWatched = { meta ->
-                if (viewModel.watchedKey(meta.id, meta.type) in watchedKeys) {
-                    viewModel.markUnwatched(meta)
-                } else {
-                    viewModel.markAsWatched(meta)
-                }
-            },
+            isWatched = isWatched,
+            isPartiallyWatched = isPartiallyWatched,
+            onWatched = onWatched,
             onUpPressed = onUpPressed,
             onHeadLeftPressed = onHeadLeftPressed
         )
@@ -8620,10 +8629,8 @@ fun HomeScreen(
                 heroLogoUrl = heroLogoUrlState,
                 heroTrailerKey = heroTrailerKeyState,
                 heroSettledKey = heroSettledKeyState,
-                isWatched = { meta -> viewModel.watchedKey(meta.id, meta.type) in watchedKeys },
-                isPartiallyWatched = { meta ->
-                    viewModel.watchedKey(meta.id, meta.type) in partialWatchedKeys
-                },
+                isWatched = isWatched,
+                isPartiallyWatched = isPartiallyWatched,
                 onResolveHeroMeta = { viewModel.resolveHeroMeta(it) },
                 // A trailer heard under the overlay would be audio from a
                 // screen the viewer is not looking at: the hero's own stop
@@ -9288,7 +9295,7 @@ fun HomeScreen(
                                                 }
                                             )
 
-                                    val railRowState = rememberIdleLazyListState()
+                                    val railRowState = rememberRailRowListState()
                                     val homeRailKey = rail.addonName + "::" +
                                         rail.catalogId + "::" + rail.type
                                     val homeTail = railPageTails[homeRailKey]
@@ -9415,13 +9422,14 @@ fun HomeScreen(
                                                             meta.type
                                                         )
                                                     }
-                                                val watched = watchedKey in watchedKeys
+                                                val watched = watchedKey in watchedKeysState.value
 
                                                 // Eye badge: started but not
                                                 // finished. Never shown when the
                                                 // completed checkmark resolves.
                                                 val watchedPartially =
-                                                    !watched && watchedKey in partialWatchedKeys
+                                                    !watched &&
+                                                    watchedKey in partialWatchedKeysState.value
 
                                                 // Stable per-card handlers: the
                                                 // card's identity does not change
@@ -10129,7 +10137,7 @@ fun HomeScreen(
                 viewModel.watchedKey(
                     target.meta.id,
                     target.meta.type
-                ) in watchedKeys
+                ) in watchedKeysState.value
 
             // The id the rail card actually carries: TMDB rails use
             // "tmdb:123", add-on catalogs use "tt12345". Splitting it keys

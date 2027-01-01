@@ -107,6 +107,10 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
         // Crash-report consent is read synchronously before Sentry starts; warm
         // its DataStore first so that read is not the first disk touch.
         com.kennyb1201.kbstream.data.reporting.CrashReportPrefs.warm(this)
+        // Round 2 C5: every prefs store this device already has is decoded on
+        // the IO scope before the first composition can touch it, so a screen's
+        // first read is not a runBlocking disk decode on the main thread.
+        com.kennyb1201.kbstream.data.settings.prefs.Prefs.warmAll(this)
         // The two Simkl 429 parks, read back before anything can trigger a drain
         // (spec 2026-11-19, Simkl quota F1): a TV that updates or reboots during
         // a 16-hour park must not spend a quota call re-learning it.

@@ -24,7 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import com.kennyb1201.kbstream.ui.components.rememberIdleLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -738,7 +738,7 @@ private fun PickerGrid(
 ) {
     val posterSize = rememberPosterSize()
     val tileWidth = rememberPosterTileWidth(posterSize.width)
-    val gridState = rememberLazyGridState()
+    val gridState = rememberIdleLazyGridState()
 
     // The focused node is the poster card, so Compose's default reveal stops
     // at the poster and shears the caption block below it under the grid clip.

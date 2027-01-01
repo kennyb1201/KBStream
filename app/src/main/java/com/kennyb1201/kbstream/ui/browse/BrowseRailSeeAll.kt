@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import com.kennyb1201.kbstream.ui.components.TrackFocusSteps
+import com.kennyb1201.kbstream.ui.components.TrackScrollFrames
+import com.kennyb1201.kbstream.ui.components.rememberIdleLazyGridState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +35,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -84,8 +89,11 @@ fun BrowseRailSeeAllGrid(
 ) {
     BackHandler(onBack = onBack)
     val posterSize = rememberPosterSize()
-    val gridState = rememberLazyGridState()
+    val gridState = rememberIdleLazyGridState()
     val density = LocalDensity.current
+    var browseWalkStep by remember { mutableStateOf(0) }
+    TrackScrollFrames(label = "browse", state = gridState)
+    TrackFocusSteps(label = "browse", step = { browseWalkStep })
     val landingSpec = remember(density) {
         PosterGridLandingSpec(
             insetPx = with(density) { KBFocusRowInset.toPx() },
@@ -116,6 +124,10 @@ fun BrowseRailSeeAllGrid(
             .fillMaxSize()
             .background(KBVoid)
             .focusGroup()
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown) browseWalkStep++
+                false
+            }
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

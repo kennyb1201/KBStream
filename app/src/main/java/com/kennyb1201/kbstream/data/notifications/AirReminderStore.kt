@@ -42,7 +42,12 @@ internal class AirReminderStore(
     fun flagged(): Set<String> =
         prefs.getStringSet(KEY_FLAGGED, emptySet()).orEmpty().toSet()
 
-    fun isFlagged(showId: String): Boolean = showId in flagged()
+    /**
+     * Round 2 C2: membership without copying the stored StringSet. The old
+     * `showId in flagged()` copied the whole set on every card composition.
+     */
+    fun isFlagged(showId: String): Boolean =
+        prefs.getStringSet(KEY_FLAGGED, emptySet())?.contains(showId) == true
 
     /** Sets the flag to [flagged]; returns nothing — read [isFlagged] back. */
     fun setFlagged(showId: String, flagged: Boolean) {

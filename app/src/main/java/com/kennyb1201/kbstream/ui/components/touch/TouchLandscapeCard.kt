@@ -42,11 +42,12 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
-import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.ui.components.BrandMarkImage
 import com.kennyb1201.kbstream.ui.components.WatchedCheckBadge
 import com.kennyb1201.kbstream.ui.components.WatchedEyeBadge
 import com.kennyb1201.kbstream.ui.components.posterEdgeShape
+import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.ui.components.LocalPosterTileEyeBadgeEnabled
 import com.kennyb1201.kbstream.ui.components.posterTileRevision
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
@@ -105,9 +106,11 @@ fun LandscapeCard(
     val density = LocalDensity.current
     var hasError by remember(backdropUrl) { mutableStateOf(false) }
 
+    // Round 2 C2: hoisted by PosterTileHost, no prefs read on this card path.
     val syncedRevision = posterTileRevision()
-    val eyeBadgeEnabled = remember(syncedRevision) {
-        AppPreferences.getPosterPartialWatchBadge(context)
+    val hostEyeBadge = LocalPosterTileEyeBadgeEnabled.current
+    val eyeBadgeEnabled = remember(syncedRevision, hostEyeBadge) {
+        hostEyeBadge ?: AppPreferences.getPosterPartialWatchBadge(context)
     }
     val showEyeBadge = isPartiallyWatched && eyeBadgeEnabled
 

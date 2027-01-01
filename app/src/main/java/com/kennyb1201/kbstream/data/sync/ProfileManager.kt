@@ -298,6 +298,9 @@ object ProfileManager {
         // profile), then drop with that id explicit, then announce it.
         onActiveProfileChanged(profile.id)
         _activeProfile.value = profile
+        // Round 2 C5: warm the newly active profile's prefs off the main
+        // thread before the first screen after a switch reads them.
+        com.kennyb1201.kbstream.data.settings.AppPreferences.warm(context)
         // Batch F: re-arm the air-reminder round on every profile switch so
         // switching back to a profile with alerts armed needs no restart, no
         // toggle and no menu visit.

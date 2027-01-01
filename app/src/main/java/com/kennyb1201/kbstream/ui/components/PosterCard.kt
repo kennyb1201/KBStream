@@ -246,17 +246,12 @@ fun PosterCard(
 
     // Settings toggle: the eye badge (started-but-not-finished shows) can be
     // switched off app-wide; the completed checkmark is always unaffected.
-    //
-    // Keyed on the sync revision, because the toggle is a SYNCED pref: a tile
-    // already on screen has to lose (or gain) its eye when the other TV flips
-    // it, and a plain read would only have followed the setting whenever
-    // something else invalidated the card (see [PrefsPayloadApplier.revision]).
+    // Round 2 C2: PosterTileHost hoists the synced pref once for the shell, so
+    // this card path performs no preference read at all.
     val syncedRevision = posterTileRevision()
-    // Read unconditionally: a `remember` behind `&&` is a CONDITIONAL call, and
-    // Compose's slot table is positional - the call would be skipped on the
-    // cards that are not partially watched, shifting every slot after it.
-    val eyeBadgeEnabled = remember(syncedRevision) {
-        AppPreferences.getPosterPartialWatchBadge(context)
+    val hostEyeBadge = LocalPosterTileEyeBadgeEnabled.current
+    val eyeBadgeEnabled = remember(syncedRevision, hostEyeBadge) {
+        hostEyeBadge ?: AppPreferences.getPosterPartialWatchBadge(context)
     }
     val showEyeBadge = isPartiallyWatched && eyeBadgeEnabled
 

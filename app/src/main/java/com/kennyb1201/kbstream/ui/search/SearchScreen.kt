@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,6 +64,8 @@ import com.kennyb1201.kbstream.ui.components.InfiniteScrollEffect
 import com.kennyb1201.kbstream.ui.components.RailRow
 import com.kennyb1201.kbstream.ui.components.rememberIdleLazyListState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
 import com.kennyb1201.kbstream.ui.components.KBSkeletonRailStack
 import com.kennyb1201.kbstream.ui.components.landscapeTileHeight
@@ -88,6 +91,8 @@ import com.kennyb1201.kbstream.ui.mobile.SearchScreenMobile
 import com.kennyb1201.kbstream.ui.theme.KBFocusChipInset
 import com.kennyb1201.kbstream.ui.theme.KBVoid
 import com.kennyb1201.kbstream.ui.components.WarmRowAhead
+import com.kennyb1201.kbstream.ui.components.TrackFocusSteps
+import com.kennyb1201.kbstream.ui.components.TrackScrollFrames
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 
@@ -161,6 +166,11 @@ fun SearchScreen(
         return
     }
 
+    // Round 2 C4: Search's D-pad walk arms the shared walk gate and meters its
+    // own frames through the shared tracker.
+    var searchWalkStep by remember { mutableStateOf(0) }
+    TrackScrollFrames(label = "search", state = listState)
+    TrackFocusSteps(label = "search", step = { searchWalkStep })
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
     val resultsRaw by viewModel.results.collectAsStateWithLifecycle()
     val actorResults by viewModel.actorResults.collectAsStateWithLifecycle()
@@ -205,8 +215,11 @@ fun SearchScreen(
     // Add-ons that never answered (spec audit 2026-11-18, Browse L1): without
     // this, their rails were simply absent and read as "no matches".
     val addonNotice by viewModel.addonNotice.collectAsStateWithLifecycle()
-    val watchedKeys by viewModel.watchedKeys.collectAsStateWithLifecycle()
-    val partialWatchedKeys by viewModel.partialWatchedKeys.collectAsStateWithLifecycle()
+    // Round 2 C3: root scope holds only the State objects; the reads happen
+    // inside the tiles/menus that paint the badges, so a watched publish no
+    // longer re-executes Search's root (43 flows used to).
+    val watchedKeysState = viewModel.watchedKeys.collectAsStateWithLifecycle()
+    val partialWatchedKeysState = viewModel.partialWatchedKeys.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val addonsLoading by viewModel.addonsLoading.collectAsStateWithLifecycle()
     val searching = isLoading || addonsLoading
@@ -228,48 +241,60 @@ fun SearchScreen(
     val titleSort by viewModel.titleSort.collectAsStateWithLifecycle()
     val hideWatched by viewModel.hideWatched.collectAsStateWithLifecycle()
     val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
-    val resolvedIds by viewModel.resolvedIds.collectAsStateWithLifecycle()
+    val resolvedIdsState = viewModel.resolvedIds.collectAsStateWithLifecycle()
     // Hidden titles are dropped as Search reads its own results, so a
     // result hidden from its long-press menu leaves both the TMDB rows
     // and the add-on rails without a re-query, and a rail the user
     // emptied out is dropped instead of rendering as a gap.
     val hiddenTitleKeys = rememberHiddenTitleKeys()
-    fun resultIsHidden(result: SearchTitleResult): Boolean {
-        val tmdbId = result.id.removePrefix("tmdb:").toIntOrNull()
-        val imdb =
-            tmdbId?.let { resolvedIds[viewModel.lookupKey(it, result.type)] }
-        return HiddenTitles.hides(
-            hiddenTitleKeys,
-            result.type,
-            result.name,
-            result.year,
-            result.id,
-            imdb
-        )
-    }
+    val resultIsHidden: (SearchTitleResult) -> Boolean =
+        remember(viewModel, hiddenTitleKeys, resolvedIdsState) {
+            { result ->
+                val tmdbId = result.id.removePrefix("tmdb:").toIntOrNull()
+                val imdb = tmdbId?.let {
+                    resolvedIdsState.value[viewModel.lookupKey(it, result.type)]
+                }
+                HiddenTitles.hides(
+                    hiddenTitleKeys,
+                    result.type,
+                    result.name,
+                    result.year,
+                    result.id,
+                    imdb
+                )
+            }
+        }
     // With nothing hidden the answer is the input list itself. Resolution
     // batches land constantly while a search streams in, and each one re-runs
     // these remembers; returning the SAME list lets every rail below skip
     // instead of taking a fresh filtered copy on every batch. (filterNot always
     // allocates, even over an empty hidden set.)
-    val results = remember(resultsRaw, resolvedIds, hiddenTitleKeys) {
-        if (hiddenTitleKeys.isEmpty()) {
-            resultsRaw
-        } else {
-            resultsRaw.filterNot(::resultIsHidden)
+    //
+    // Round 2 C3: the filter is a derived state over the unread State object,
+    // so a resolution batch only invalidates Search when the visible list
+    // actually changes.
+    val results by remember(resultsRaw, resolvedIdsState, hiddenTitleKeys) {
+        derivedStateOf {
+            if (hiddenTitleKeys.isEmpty()) {
+                resultsRaw
+            } else {
+                resultsRaw.filterNot(resultIsHidden)
+            }
         }
     }
-    val addonResultGroups = remember(
+    val addonResultGroups by remember(
         addonResultGroupsRaw,
-        resolvedIds,
+        resolvedIdsState,
         hiddenTitleKeys
     ) {
-        if (hiddenTitleKeys.isEmpty()) {
-            addonResultGroupsRaw
-        } else {
-            addonResultGroupsRaw.mapNotNull { group ->
-                val visible = group.results.filterNot(::resultIsHidden)
-                group.takeIf { visible.isNotEmpty() }?.copy(results = visible)
+        derivedStateOf {
+            if (hiddenTitleKeys.isEmpty()) {
+                addonResultGroupsRaw
+            } else {
+                addonResultGroupsRaw.mapNotNull { group ->
+                    val visible = group.results.filterNot(resultIsHidden)
+                    group.takeIf { visible.isNotEmpty() }?.copy(results = visible)
+                }
             }
         }
     }
@@ -288,13 +313,9 @@ fun SearchScreen(
     // already on screen rather than at the next visit here (see
     // [PrefsPayloadApplier.revision]).
     val context = LocalContext.current
-    val syncedRevision by PrefsPayloadApplier.revision.collectAsStateWithLifecycle()
-    val showRailType by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getSearchRailShowCatalogType(context))
-    }
-    val showRailAddon by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getSearchRailShowAddonName(context))
-    }
+    // Round 2 C3: the synced-pref revision used to be collected here, so any
+    // prefs publish from the account re-executed the whole Search root. The
+    // add-on rail title now owns that read (see AddonRailTitle below).
 
     // The recent-search chip whose long-press menu is open. A tap re-runs the
     // query, so the only thing the menu can offer is forgetting that one chip.
@@ -391,11 +412,16 @@ fun SearchScreen(
     // activity-scoped view model Home itself uses. A wall of category names
     // would be the alternative, and it is not a picture of anything.
     val screensaverHomeViewModel: HomeViewModel = hiltViewModel()
-    val screensaverRails by screensaverHomeViewModel.rails.collectAsStateWithLifecycle()
-    val screensaverProfileId by ProfileManager.activeProfile.collectAsStateWithLifecycle()
     var screensaverPool by remember { mutableStateOf(emptyList<MetaPreview>()) }
-    LaunchedEffect(screensaverRails, screensaverProfileId?.id) {
-        screensaverPool = screensaverHomeViewModel.screensaverPoolForSettings()
+    // Round 2 C3: collect the two screensaver inputs inside the effect, not as
+    // root state, so their publishes never re-execute Search's root.
+    LaunchedEffect(screensaverHomeViewModel) {
+        combine(
+            screensaverHomeViewModel.rails,
+            ProfileManager.activeProfile
+        ) { _, _ -> Unit }.collect {
+            screensaverPool = screensaverHomeViewModel.screensaverPoolForSettings()
+        }
     }
     val screensaver = rememberScreensaver(
         pool = screensaverPool,
@@ -614,8 +640,8 @@ fun SearchScreen(
         collectionResults.size + keywordResults.size +
         addonResultGroupsRaw.sumOf { it.results.size }
     val hiddenMatchCount = if (hiddenTitleKeys.isEmpty()) 0 else {
-        resultsRaw.count(::resultIsHidden) +
-            addonResultGroupsRaw.sumOf { group -> group.results.count(::resultIsHidden) }
+        resultsRaw.count { resultIsHidden(it) } +
+            addonResultGroupsRaw.sumOf { group -> group.results.count { resultIsHidden(it) } }
     }
     // A filter or hidden-title pass that empties the visible rail must keep
     // pulling pages until a card lands or the rail is truly exhausted.
@@ -651,6 +677,7 @@ fun SearchScreen(
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown) {
                     screensaver.onActivity()
+                    searchWalkStep++
                 }
                 false
             }
@@ -1273,14 +1300,14 @@ fun SearchScreen(
                                     result = result,
                                     watched = watchedTile(
                                         result = result,
-                                        resolvedIds = resolvedIds,
-                                        watchedKeys = watchedKeys,
+                                        resolvedIds = resolvedIdsState.value,
+                                        watchedKeys = watchedKeysState.value,
                                         viewModel = viewModel
                                     ),
                                     isPartiallyWatched = partialWatchedTile(
                                         result = result,
-                                        resolvedIds = resolvedIds,
-                                        partialWatchedKeys = partialWatchedKeys,
+                                        resolvedIds = resolvedIdsState.value,
+                                        partialWatchedKeys = partialWatchedKeysState.value,
                                         viewModel = viewModel
                                     ),
                                     onClick = tileClick,
@@ -1355,12 +1382,10 @@ fun SearchScreen(
                                 if (railReturn?.railKey == railKey) railReturn.position else 0
                         )
                         SearchRail(
-                            title = searchRailTitle(
+                            title = AddonRailTitle(
                                 addonName = group.addonName,
                                 railLabel = group.railLabel,
                                 type = group.catalogType,
-                                showType = showRailType,
-                                showAddon = showRailAddon,
                                 hiddenByCap = group.hiddenByCap
                             ),
                             state = addonRailState,
@@ -1456,14 +1481,14 @@ fun SearchScreen(
                                     result = result,
                                     watched = watchedTile(
                                         result = result,
-                                        resolvedIds = resolvedIds,
-                                        watchedKeys = watchedKeys,
+                                        resolvedIds = resolvedIdsState.value,
+                                        watchedKeys = watchedKeysState.value,
                                         viewModel = viewModel
                                     ),
                                     isPartiallyWatched = partialWatchedTile(
                                         result = result,
-                                        resolvedIds = resolvedIds,
-                                        partialWatchedKeys = partialWatchedKeys,
+                                        resolvedIds = resolvedIdsState.value,
+                                        partialWatchedKeys = partialWatchedKeysState.value,
                                         viewModel = viewModel
                                     ),
                                     onClick = tileClick,
@@ -1879,8 +1904,8 @@ fun SearchScreen(
             // badge is visible, "Mark as Watched" otherwise.
             val isWatched = watchedTile(
                 result = result,
-                resolvedIds = resolvedIds,
-                watchedKeys = watchedKeys,
+                resolvedIds = resolvedIdsState.value,
+                watchedKeys = watchedKeysState.value,
                 viewModel = viewModel
             )
 
@@ -2127,6 +2152,35 @@ private const val TITLES_RAIL_FOCUS_KEY = "tmdb\u0001titles"
 // at LazyRow index i + 1. Every reader of the row index (glide, return, the
 // paging sentinel) goes through this one mapping.
 internal const val TITLES_WARM_ROW_OFFSET = 1
+
+/**
+ * Round 2 C3: the add-on rail title's two synced labels read the preference
+ * revision in their own composable scope, instead of at Search's root.
+ */
+@Composable
+private fun AddonRailTitle(
+    addonName: String,
+    railLabel: String,
+    type: String?,
+    hiddenByCap: Int
+): String {
+    val context = LocalContext.current
+    val syncedRevision by PrefsPayloadApplier.revision.collectAsStateWithLifecycle()
+    val showRailType = remember(syncedRevision) {
+        AppPreferences.getSearchRailShowCatalogType(context)
+    }
+    val showRailAddon = remember(syncedRevision) {
+        AppPreferences.getSearchRailShowAddonName(context)
+    }
+    return searchRailTitle(
+        addonName = addonName,
+        railLabel = railLabel,
+        type = type,
+        showType = showRailType,
+        showAddon = showRailAddon,
+        hiddenByCap = hiddenByCap
+    )
+}
 
 internal fun titlesResultIndex(rowIndex: Int): Int = rowIndex - TITLES_WARM_ROW_OFFSET
 

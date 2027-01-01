@@ -71,6 +71,8 @@ class PosterMenuHostState {
         clearListPicker(notify = false)
         clearRating(notify = false)
         lastInvokerKey = null
+        reminderFlagsRevision = Long.MIN_VALUE
+        reminderFlags = emptySet()
     }
 
     fun openRating(
@@ -97,6 +99,24 @@ class PosterMenuHostState {
         onRatingDialogDismiss = null
         ratingReturnFocus = null
         ratingInvokerKey = null
+    }
+
+    /**
+     * Round 2 C2: one hoisted reminder snapshot per store revision. Card
+     * composition asks [isReminderFlagged] instead of opening the reminder prefs
+     * and copying its set per tile.
+     */
+    private var reminderFlagsRevision: Long = Long.MIN_VALUE
+    private var reminderFlags: Set<String> = emptySet()
+
+    fun isReminderFlagged(context: android.content.Context, showId: String): Boolean {
+        val current = revision
+        if (reminderFlagsRevision != current) {
+            reminderFlags = com.kennyb1201.kbstream.data.notifications.AirReminderStore(context)
+                .flagged()
+            reminderFlagsRevision = current
+        }
+        return showId in reminderFlags
     }
 
     /** Reminder state is keyed on the store revision so a toggle reloads rows. */

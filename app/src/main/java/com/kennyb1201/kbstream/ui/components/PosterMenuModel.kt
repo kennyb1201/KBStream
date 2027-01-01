@@ -108,7 +108,30 @@ data class PosterMenuLabelBundle(
     val markUnwatched: String,
     val unavailableSuffix: String,
     val markSeriesWatched: String = markWatched,
-    val markSeriesUnwatched: String = markUnwatched
+    val markSeriesUnwatched: String = markUnwatched,
+    val moreActions: String = "More actions"
+)
+
+/** English host fallback used outside the app shell; no getString per card. */
+internal val DefaultPosterMenuLabels = PosterMenuLabelBundle(
+    goToDetails = "Go to details",
+    playManually = "Play manually",
+    playFromBeginning = "Play from beginning",
+    addToLibrary = "Add to library",
+    inLibrary = "In library",
+    addToList = "Add to list",
+    like = "Like this title",
+    dislike = "Dislike this title",
+    rate = "Rate this title",
+    remindMe = "Remind me when it airs",
+    reminderOn = "Reminder on",
+    hideEverywhere = "Hide everywhere",
+    markWatched = "Mark as Watched",
+    markUnwatched = "Mark as Unwatched",
+    unavailableSuffix = "unavailable",
+    markSeriesWatched = "Mark Entire Series as Watched",
+    markSeriesUnwatched = "Mark Entire Series as Unwatched",
+    moreActions = "More actions"
 )
 
 @Composable
@@ -136,7 +159,8 @@ fun rememberPosterMenuLabelBundle(): PosterMenuLabelBundle {
             markUnwatched = resources.getString(R.string.detail_mark_as_unwatched),
             unavailableSuffix = resources.getString(R.string.menu_action_unavailable_suffix),
             markSeriesWatched = resources.getString(R.string.detail_mark_entire_series_as_watched),
-            markSeriesUnwatched = resources.getString(R.string.detail_mark_entire_series_as_unwatched)
+            markSeriesUnwatched = resources.getString(R.string.detail_mark_entire_series_as_unwatched),
+            moreActions = resources.getString(R.string.menu_more_actions)
         )
     }
 }
@@ -158,7 +182,8 @@ fun posterMenuLabelBundle(context: Context): PosterMenuLabelBundle = PosterMenuL
     markUnwatched = context.getString(R.string.detail_mark_as_unwatched),
     unavailableSuffix = context.getString(R.string.menu_action_unavailable_suffix),
     markSeriesWatched = context.getString(R.string.detail_mark_entire_series_as_watched),
-    markSeriesUnwatched = context.getString(R.string.detail_mark_entire_series_as_unwatched)
+    markSeriesUnwatched = context.getString(R.string.detail_mark_entire_series_as_unwatched),
+    moreActions = context.getString(R.string.menu_more_actions)
 )
 
 /** Pure builder: callers, menus and card semantics all get the same descriptors. */

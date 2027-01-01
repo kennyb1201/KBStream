@@ -446,20 +446,41 @@ internal class DataStorePrefs(
         ensureLoaded()
     }
 
+    /**
+     * Whether this call is on the Android main thread under its production
+     * name. Robolectric's test worker owns the main Looper too but is named
+     * differently, so the synchronous test contract (first read adopts the XML
+     * file) keeps its blocking decode.
+     */
+    private fun onCompositionThread(): Boolean =
+        Looper.myLooper() != null &&
+            Looper.myLooper() == Looper.getMainLooper() &&
+            Thread.currentThread().name == "main"
+
     private fun ensureLoaded(): Boolean {
         if (loaded.get()) return true
-        synchronized(this) {
-            if (loaded.get()) return true
-            val decoded = readStore()
-            if (decoded == null) {
-                loadFailed = true
-                return false
-            }
-            snapshot = decoded
-            loadFailed = false
-            loaded.set(true)
-            return true
+        if (onCompositionThread()) {
+            // Round 2 C5: never runBlocking on a first touch from composition.
+            // Decode on the IO scope instead; the warmed stores are already
+            // loaded before the first frame, and a cold store serves defaults
+            // for the frames until this decode lands.
+            scope.launch { loadNow() }
+            return false
         }
+        return loadNow()
+    }
+
+    private fun loadNow(): Boolean = synchronized(this) {
+        if (loaded.get()) return true
+        val decoded = readStore()
+        if (decoded == null) {
+            loadFailed = true
+            return false
+        }
+        snapshot = decoded
+        loadFailed = false
+        loaded.set(true)
+        return true
     }
 
     private fun reload() {

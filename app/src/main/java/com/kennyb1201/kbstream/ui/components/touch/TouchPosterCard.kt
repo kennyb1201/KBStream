@@ -22,12 +22,13 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.kennyb1201.kbstream.R
-import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.ui.components.KBCustomAction
 import com.kennyb1201.kbstream.ui.components.bidiSafeText
 import com.kennyb1201.kbstream.ui.components.WatchedCheckBadge
 import com.kennyb1201.kbstream.ui.components.WatchedEyeBadge
 import com.kennyb1201.kbstream.ui.components.posterEdgeShape
+import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.ui.components.LocalPosterTileEyeBadgeEnabled
 import com.kennyb1201.kbstream.ui.components.posterTileRevision
 import com.kennyb1201.kbstream.ui.theme.KBSurface
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
@@ -77,11 +78,12 @@ fun PosterCard(
     var posterPainted by remember(posterUrl) { mutableStateOf(false) }
 
     // Settings toggle: the eye badge can be switched off app-wide; the
-    // completed checkmark is always unaffected. Keyed on the sync revision
-    // because the toggle is a SYNCED pref - the same read as the TV tile.
+    // completed checkmark is always unaffected. Round 2 C2: hoisted by
+    // PosterTileHost, so this card path performs no preference read.
     val syncedRevision = posterTileRevision()
-    val eyeBadgeEnabled = remember(syncedRevision) {
-        AppPreferences.getPosterPartialWatchBadge(context)
+    val hostEyeBadge = LocalPosterTileEyeBadgeEnabled.current
+    val eyeBadgeEnabled = remember(syncedRevision, hostEyeBadge) {
+        hostEyeBadge ?: AppPreferences.getPosterPartialWatchBadge(context)
     }
     val showEyeBadge = isPartiallyWatched && eyeBadgeEnabled
 

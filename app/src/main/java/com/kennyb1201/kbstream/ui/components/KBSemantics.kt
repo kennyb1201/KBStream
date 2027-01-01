@@ -31,7 +31,7 @@ fun Modifier.kbPaneTitle(title: String): Modifier =
 /** One merged TalkBack stop for a tile/card, with its secondary actions. */
 fun Modifier.kbCardSemantics(
     actions: List<KBCustomAction> = emptyList(),
-    moreActionsLabel: String = PosterMenuText.moreActions(),
+    moreActionsLabel: String? = null,
     onMoreActions: (() -> Unit)? = null,
     semanticsRole: Role = Role.Button
 ): Modifier = this
@@ -49,7 +49,7 @@ fun Modifier.kbCardSemantics(
  */
 fun Modifier.kbCustomActions(
     actions: List<KBCustomAction>,
-    moreActionsLabel: String = PosterMenuText.moreActions(),
+    moreActionsLabel: String? = null,
     onMoreActions: (() -> Unit)? = null
 ): Modifier {
     if (actions.isEmpty() && onMoreActions == null) return this
@@ -59,8 +59,11 @@ fun Modifier.kbCustomActions(
             else add(CustomAccessibilityAction(PosterMenuText.unavailable(action.label)) { false })
         }
         if (onMoreActions != null) {
+            // Round 2 C1: no default-argument lookup per invocation. Cards pass
+            // the hoisted bundle label; only a bare call without one resolves here.
+            val label = moreActionsLabel ?: PosterMenuText.moreActions()
             add(
-                CustomAccessibilityAction(moreActionsLabel) {
+                CustomAccessibilityAction(label) {
                     onMoreActions()
                     true
                 }

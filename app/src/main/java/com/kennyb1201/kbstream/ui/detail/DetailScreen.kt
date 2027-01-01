@@ -2987,12 +2987,15 @@ fun DetailScreen(
     // not just the single most recent one in resumeInfo.
     val inProgressByStreamId by viewModel.inProgressByStreamId.collectAsStateWithLifecycle()
     val collection by viewModel.collection.collectAsStateWithLifecycle()
-    val watchedKeys by viewModel.watchedKeys.collectAsStateWithLifecycle()
-    val partialWatchedKeys by viewModel.partialWatchedKeys.collectAsStateWithLifecycle()
+    // Round 2 C3: root scope holds only the State objects; the reads happen
+    // inside the rails/menus that paint the badges, so a watched publish no
+    // longer re-executes Detail's root (45 flows used to).
+    val watchedKeysState = viewModel.watchedKeys.collectAsStateWithLifecycle()
+    val partialWatchedKeysState = viewModel.partialWatchedKeys.collectAsStateWithLifecycle()
     // Titles this profile hid, so the rails on this screen drop them too.
     val hiddenTitleKeys = rememberHiddenTitleKeys()
-    val resolvedPosterIds by viewModel.resolvedPosterIds.collectAsStateWithLifecycle()
-    val completedEpisodeIds by viewModel.completedEpisodeIds.collectAsStateWithLifecycle()
+    val resolvedPosterIdsState = viewModel.resolvedPosterIds.collectAsStateWithLifecycle()
+    val completedEpisodeIdsState = viewModel.completedEpisodeIds.collectAsStateWithLifecycle()
     val watchedEpisodeKeys by viewModel.watchedEpisodeKeys.collectAsStateWithLifecycle()
     val simklWatchedEpisodes by viewModel.simklWatchedEpisodes.collectAsStateWithLifecycle()
     val simklSeriesWatched by viewModel.simklSeriesWatched.collectAsStateWithLifecycle()
@@ -9306,7 +9309,7 @@ fun DetailScreen(
                                     },
                                     spoilerFree = spoilerFreeEnabled,
                                     parentId = id,
-                                    completedEpisodeIds = completedEpisodeIds,
+                                    completedEpisodeIds = completedEpisodeIdsState.value,
                                     watchedEpisodeKeys = watchedEpisodeKeys,
                                     simklWatchedEpisodes = simklWatchedEpisodes,
                                     startedStreamIds = startedStreamIds,
@@ -11007,7 +11010,7 @@ fun DetailScreen(
                                             captionRating =
                                                 part.voteAverage,
                                             isWatched =
-                                                resolvedPosterIds[
+                                                resolvedPosterIdsState.value[
                                                     viewModel
                                                         .posterLookupKey(
                                                             part.id,
@@ -11018,7 +11021,7 @@ fun DetailScreen(
                                                     viewModel.watchedKey(
                                                         imdbId,
                                                         "movie"
-                                                    ) in watchedKeys
+                                                    ) in watchedKeysState.value
                                                 } == true ||
                                                 // The poster's own `tmdb:<n>`
                                                 // id: the only key a part TMDB
@@ -11029,9 +11032,9 @@ fun DetailScreen(
                                                     WatchedStatusKeys
                                                         .tmdbKeyId(part.id),
                                                     "movie"
-                                                ) in watchedKeys,
+                                                ) in watchedKeysState.value,
                                             isPartiallyWatched =
-                                                resolvedPosterIds[
+                                                resolvedPosterIdsState.value[
                                                     viewModel
                                                         .posterLookupKey(
                                                             part.id,
@@ -11042,13 +11045,13 @@ fun DetailScreen(
                                                     viewModel.watchedKey(
                                                         imdbId,
                                                         "movie"
-                                                    ) in partialWatchedKeys
+                                                    ) in partialWatchedKeysState.value
                                                 } == true ||
                                                 viewModel.watchedKey(
                                                     WatchedStatusKeys
                                                         .tmdbKeyId(part.id),
                                                     "movie"
-                                                ) in partialWatchedKeys,
+                                                ) in partialWatchedKeysState.value,
                                             onClick = {
                                                 scope.launch {
                                                     val imdbId =
@@ -11210,7 +11213,7 @@ fun DetailScreen(
                                             // missed and the whole rail came up
                                             // bare (checkmark, eye and all).
                                             isWatched =
-                                                resolvedPosterIds[
+                                                resolvedPosterIdsState.value[
                                                     viewModel
                                                         .posterLookupKey(
                                                             rec.id,
@@ -11221,7 +11224,7 @@ fun DetailScreen(
                                                     viewModel.watchedKey(
                                                         imdbId,
                                                         normalizedType
-                                                    ) in watchedKeys
+                                                    ) in watchedKeysState.value
                                                 } == true ||
                                                 // Same fallback as the
                                                 // collection rail above.
@@ -11229,9 +11232,9 @@ fun DetailScreen(
                                                     WatchedStatusKeys
                                                         .tmdbKeyId(rec.id),
                                                     normalizedType
-                                                ) in watchedKeys,
+                                                ) in watchedKeysState.value,
                                             isPartiallyWatched =
-                                                resolvedPosterIds[
+                                                resolvedPosterIdsState.value[
                                                     viewModel
                                                         .posterLookupKey(
                                                             rec.id,
@@ -11242,13 +11245,13 @@ fun DetailScreen(
                                                     viewModel.watchedKey(
                                                         imdbId,
                                                         normalizedType
-                                                    ) in partialWatchedKeys
+                                                    ) in partialWatchedKeysState.value
                                                 } == true ||
                                                 viewModel.watchedKey(
                                                     WatchedStatusKeys
                                                         .tmdbKeyId(rec.id),
                                                     normalizedType
-                                                ) in partialWatchedKeys,
+                                                ) in partialWatchedKeysState.value,
                                             onClick = {
                                                 scope.launch {
                                                     val imdbId =
@@ -12162,7 +12165,7 @@ fun DetailScreen(
                     // `tmdb:<n>` one, so the mark/unmark toggle matches a
                     // poster that badges off the unresolved flavor.
                     val isWatched =
-                        resolvedPosterIds[
+                        resolvedPosterIdsState.value[
                             viewModel.posterLookupKey(
                                 target.tmdbId,
                                 menuMediaType
@@ -12171,12 +12174,12 @@ fun DetailScreen(
                             viewModel.watchedKey(
                                 imdbId,
                                 menuMediaType
-                            ) in watchedKeys
+                            ) in watchedKeysState.value
                         } == true ||
                             viewModel.watchedKey(
                                 WatchedStatusKeys.tmdbKeyId(target.tmdbId),
                                 menuMediaType
-                            ) in watchedKeys
+                            ) in watchedKeysState.value
 
                     PosterContextMenu(
                         title = target.name.ifBlank { "Untitled" },
@@ -12186,7 +12189,7 @@ fun DetailScreen(
                         // the pair they key off instead of a TMDB id alone.
                         libraryTarget = LibraryAddTarget(
                             mediaType = target.mediaType,
-                            imdbId = resolvedPosterIds[
+                            imdbId = resolvedPosterIdsState.value[
                                 viewModel.posterLookupKey(
                                     target.tmdbId,
                                     menuMediaType
@@ -12202,7 +12205,7 @@ fun DetailScreen(
                             target.posterUrl ?: viewModel.currentPosterUrl(),
                             listOf(
                                 "tmdb:${target.tmdbId}",
-                                resolvedPosterIds[
+                                resolvedPosterIdsState.value[
                                     viewModel.posterLookupKey(
                                         target.tmdbId,
                                         menuMediaType
