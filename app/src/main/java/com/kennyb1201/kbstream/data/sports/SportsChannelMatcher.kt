@@ -232,9 +232,57 @@ internal object SportsChannelMatcher {
      */
     private val INTERNATIONAL_REGION_CODES: Set<String> = setOf("au", "uk", "ca", "nz", "ie")
 
-    /** True when the name's last token is a region code from [INTERNATIONAL_REGION_CODES]. */
+    /** Batch F1: full country/region words that mark a non-domestic feed anywhere. */
+    private val INTERNATIONAL_REGION_WORDS: Set<String> = setOf(
+        "australia", "canada", "zealand", "ireland", "england", "scotland", "wales",
+        "britain", "british", "europe", "asia", "africa", "latam", "india", "mexico",
+        "brasil", "brazil", "spain", "france", "germany", "italy", "portugal",
+        "netherlands", "poland", "turkey", "japan", "korea", "china", "taiwan",
+        "singapore", "malaysia", "indonesia", "thailand", "philippines", "pakistan",
+        "hongkong", "caribbean"
+    )
+
+    /** Phrases that normalize to one compact token, so they need substring checks. */
+    private val INTERNATIONAL_REGION_PHRASES: List<String> = listOf(
+        "australia", "canada", "newzealand", "unitedkingdom", "greatbritain",
+        "ireland", "england", "scotland", "wales", "southafrica", "latinamerica",
+        "middleeast", "newzealand", "puertorico", "srilanka"
+    )
+
+    /** Batch F1: domestic qualifiers stripped before checking the brand itself. */
+    private val DOMESTIC_QUALIFIERS: Set<String> = setOf(
+        "us", "usa", "hd", "fhd", "uhd", "sd", "4k", "8k", "hq", "1080p", "1080",
+        "720p", "720", "2160p", "2160", "1080i", "fil", "feed"
+    )
+
+    /** Batch F1: true when ANY token is a region code or country name. */
     private fun List<String>.isInternationalVariant(): Boolean =
-        lastOrNull()?.let { it.length == 2 && it in INTERNATIONAL_REGION_CODES } == true
+        any { it in INTERNATIONAL_REGION_CODES || it in INTERNATIONAL_REGION_WORDS }
+
+    private fun containsCountryPhrase(compact: String): Boolean =
+        INTERNATIONAL_REGION_PHRASES.any { compact.contains(it) }
+
+    /** Batch F2: tvg-id suffix and group-title country signals count as region. */
+    private fun channelRegionSignal(channel: IptvChannel): Boolean {
+        val tvg = channel.tvgId.orEmpty().lowercase()
+        if (tvg.isNotEmpty()) {
+            val suffix = tvg.substringAfterLast('.', "").substringAfterLast('-', "")
+            if (suffix.length == 2 && suffix in INTERNATIONAL_REGION_CODES) return true
+        }
+        val group = channel.groupTitle.orEmpty()
+        if (group.isBlank()) return false
+        val groupWords = words(group)
+        if (groupWords.isInternationalVariant()) return true
+        return containsCountryPhrase(compact(group))
+    }
+
+    /** Batch F4: a channel that is a foreign-region feed by name or signal. */
+    private fun channelIsInternationalVariant(channel: IptvChannel): Boolean {
+        val name = channel.displayName.ifBlank { channel.name }
+        if (words(name).isInternationalVariant()) return true
+        if (containsCountryPhrase(compact(name))) return true
+        return channelRegionSignal(channel)
+    }
 
     /**
      * Alternate names a provider's EPG uses in place of a team's own, keyed by
@@ -524,7 +572,7 @@ internal object SportsChannelMatcher {
                 named.strong + guide.primaryFill + guide.primary + guide.fill +
                     guide.strangers
             }
-            return compose(recalledMatchup, recalled, ordered, guide.strong)
+            return composeForGame(game, recalledMatchup, recalled, ordered, guide.strong, channelIndex)
         }
         // Home before away: a regional playlist is likelier to carry the home
         // broadcast. Within a family, the best-named channel comes first.
@@ -552,9 +600,46 @@ internal object SportsChannelMatcher {
         // No guide row answered, so there is no strong claim for a team pick to
         // give way to: the viewer's own mapping leads, as it always has, with
         // the matchup pick ahead of it when both exist.
-        return leadWith(
-            recalledMatchup + recalled,
-            cap(named.strong + networkHits + named.weak)
+        return composeForGame(
+            game,
+            recalledMatchup,
+            recalled,
+            cap(named.strong + networkHits + named.weak),
+            strongGuide = false,
+            channelIndex = channelIndex,
+        )
+    }
+
+    /** Batch F4: the remembered pick reaches [compose], unless it is a foreign
+     *  region variant and a domestic exact feed is present - then the domestic
+     *  feed leads and the variant sits behind the ordered tiers. */
+    private fun composeForGame(
+        game: SportsGame,
+        recalledMatchup: List<IptvChannel>,
+        recalledTeam: List<IptvChannel>,
+        ordered: List<IptvChannel>,
+        strongGuide: Boolean,
+        channelIndex: ChannelIndex,
+    ): List<IptvChannel> {
+        if (!DEMOTE_REGION_VARIANT_PICK ||
+            (recalledMatchup.isEmpty() && recalledTeam.isEmpty())
+        ) {
+            return compose(recalledMatchup, recalledTeam, ordered, strongGuide)
+        }
+        val variantMatchup = recalledMatchup.filter { channelIsInternationalVariant(it) }
+        val variantTeam = recalledTeam.filter { channelIsInternationalVariant(it) }
+        if (variantMatchup.isEmpty() && variantTeam.isEmpty()) {
+            return compose(recalledMatchup, recalledTeam, ordered, strongGuide)
+        }
+        val agreement = broadcastAgreement(game, channelIndex)
+        val domesticExact = ordered.filter { agreement[it.id]?.primary == true }
+        if (domesticExact.isEmpty()) {
+            return compose(recalledMatchup, recalledTeam, ordered, strongGuide)
+        }
+        val leadingMatchup = recalledMatchup.filterNot { channelIsInternationalVariant(it) }
+        val leadingTeam = recalledTeam.filterNot { channelIsInternationalVariant(it) }
+        return cap(
+            leadingMatchup + domesticExact + leadingTeam + ordered + variantMatchup + variantTeam
         )
     }
 
@@ -652,7 +737,35 @@ internal object SportsChannelMatcher {
             remembered(event.favoriteKey)?.takeIf { it.id in present }
         )
         val epg = epgNameHits(event, programs, channelById, nowMs)
-        if (epg.isNotEmpty()) return leadWith(recalled, cap(epg))
+        if (epg.isNotEmpty()) {
+            // Batch F3: the tournament path uses the game path's agreement
+            // ordering and fill rules (domestic primary leads a variant row).
+            val agreement = broadcastAgreement(event.broadcastNames, channelIndex)
+            val indexed = epg.filter { it.id in agreement }.sortedWith(
+                compareBy<IptvChannel> { agreement[it.id]?.position ?: Int.MAX_VALUE }
+            )
+            val strangers = epg.filter { it.id !in agreement }
+            val headIds = (indexed + strangers).mapTo(HashSet()) { it.id }
+            val hasPrimary = (indexed + strangers).any { agreement[it.id]?.primary == true }
+            val resolved = event.broadcastNames
+                .flatMap { channelIndex.channelsFor(it) }
+                .distinctBy { it.id }
+            val primaryFill = if (!hasPrimary) {
+                resolved.filter { agreement[it.id]?.primary == true && it.id !in headIds }
+            } else {
+                emptyList()
+            }
+            val primaryFillIds = primaryFill.mapTo(HashSet()) { it.id }
+            val restFill = if (!hasPrimary) {
+                resolved.filter { it.id !in headIds && it.id !in primaryFillIds }
+            } else {
+                emptyList()
+            }
+            return leadWith(
+                recalled,
+                cap(primaryFill + indexed + strangers + restFill)
+            )
+        }
         val networkHits = cap(event.broadcastNames.flatMap { channelIndex.channelsFor(it) })
         return leadWith(recalled, networkHits)
     }
@@ -1544,10 +1657,15 @@ internal object SportsChannelMatcher {
     private fun broadcastAgreement(
         game: SportsGame,
         channelIndex: ChannelIndex,
+    ): Map<String, BroadcastAgreement> = broadcastAgreement(game.broadcastNames, channelIndex)
+
+    private fun broadcastAgreement(
+        broadcastNames: List<String>,
+        channelIndex: ChannelIndex,
     ): Map<String, BroadcastAgreement> {
-        if (game.broadcastNames.isEmpty()) return emptyMap()
+        if (broadcastNames.isEmpty()) return emptyMap()
         val rank = HashMap<String, BroadcastAgreement>()
-        game.broadcastNames.forEach { name ->
+        broadcastNames.forEach { name ->
             channelIndex.rankedChannelsFor(name).forEachIndexed { index, ranked ->
                 val known = rank[ranked.channel.id]
                 rank[ranked.channel.id] = BroadcastAgreement(
@@ -1801,26 +1919,34 @@ internal object SportsChannelMatcher {
              */
             val firstWord: String,
             /**
-             * Whether the name ends in a foreign-region code ("ESPN AU"): the same
-             * brand, not the feed the broadcast means.
+             * Whether the name carries a foreign-region signal anywhere: a
+             * region code ("ESPN AU", "ESPN AU HD"), a full country name
+             * ("ESPN Australia"), or a tvg-id/group country marker (Batch F1/F2).
              */
             val international: Boolean,
+            /** Brand text after stripping domestic qualifiers and region tokens. */
+            val brand: String,
             /** [compact] length of the raw name: the tie-break between equals. */
             val length: Int,
             val channel: IptvChannel,
         ) {
             /**
-             * 5 for the same normalized name, 4 for the same brand under a domestic
-             * qualified name ("ESPN HD"), 3 for the brand's foreign-region variant
-             * ("ESPN AU"), 2 for a different channel sharing the prefix ("ESPN2"),
-             * 1 for appearing anywhere inside, 0 for no match. Read off the
-             * precomputed strings, so a comparison across the whole playlist
-             * allocates nothing.
+             * 5 for the same normalized domestic name, 4 for the same brand under a
+             * domestic qualified name ("ESPN HD", "US: ESPN HD"), 3 for the brand's
+             * foreign-region variant ("ESPN AU", "ESPN AU HD", "ESPN Australia"),
+             * 2 for a different channel sharing the prefix ("ESPN2"), 1 for
+             * appearing anywhere inside, 0 for no match. Read off the precomputed
+             * strings, so a comparison across the whole playlist allocates nothing.
              */
             fun strength(target: String): Int {
                 if (canonical.isEmpty()) return 0
-                if (canonical == target) return 5
-                if (firstWord == target) return if (international) 3 else 4
+                if (!international && canonical == target) return 5
+                if (brand == target) return if (international) 3 else 4
+                if (international) {
+                    if (brand.startsWith(target)) return 2
+                    if (brand.contains(target)) return 1
+                    return 0
+                }
                 if (canonical.startsWith(target)) return 2
                 if (canonical.contains(target)) return 1
                 return 0
@@ -1982,12 +2108,22 @@ internal object SportsChannelMatcher {
                         channels.mapIndexed { index, channel ->
                             val name = channel.displayName.ifBlank { channel.name }
                             val nameWords = words(name)
+                            val canonical = canonicalNetwork(name)
+                            val international = nameWords.isInternationalVariant() ||
+                                containsCountryPhrase(canonical) ||
+                                channelRegionSignal(channel)
+                            val brand = nameWords.filterNot { token ->
+                                token in DOMESTIC_QUALIFIERS ||
+                                    token in INTERNATIONAL_REGION_CODES ||
+                                    token in INTERNATIONAL_REGION_WORDS
+                            }.joinToString("")
                             Fact(
                                 index = index,
-                                canonical = canonicalNetwork(name),
+                                canonical = canonical,
                                 nameWords = nameWords,
                                 firstWord = nameWords.firstOrNull().orEmpty(),
-                                international = nameWords.isInternationalVariant(),
+                                international = international,
+                                brand = brand,
                                 length = compact(name).length,
                                 channel = channel,
                             )

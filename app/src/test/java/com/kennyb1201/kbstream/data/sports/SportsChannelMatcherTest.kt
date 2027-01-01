@@ -27,14 +27,19 @@ class SportsChannelMatcherTest {
     private val firstPitch = 1_700_000_000_000L
     private val minute = 60_000L
 
-    private fun channel(id: String, name: String) = IptvChannel(
+    private fun channel(
+        id: String,
+        name: String,
+        tvgId: String? = null,
+        groupTitle: String? = null,
+    ) = IptvChannel(
         id = id,
         name = name,
         displayName = name,
         streamUrl = "http://playlist.test/$id",
-        groupTitle = null,
+        groupTitle = groupTitle,
         logoUrl = null,
-        tvgId = null,
+        tvgId = tvgId,
         tvgName = null,
         tvgChno = null,
         catchup = null,
@@ -900,7 +905,7 @@ class SportsChannelMatcherTest {
     }
 
     @Test
-    fun `a region code only counts as a trailing token`() {
+    fun `a region code counts anywhere in the name`() {
         val auFirst = channel("auespn", "AU ESPN")
         val espn2 = channel("espn2", "ESPN2")
 
@@ -910,9 +915,133 @@ class SportsChannelMatcherTest {
             programs = emptyList(),
         )
 
-        // "AU ESPN" only contains the name (band 1); a leading token is not a
-        // region suffix, so the prefix family still outranks it.
-        assertEquals(espn2, hit)
+        // Batch F1: a region token anywhere is a foreign-region variant (band 3),
+        // ahead of a prefix sibling (band 2).
+        assertEquals(auFirst, hit)
+    }
+
+    @Test
+    fun `ESPN AU HD loses to US ESPN HD for a domestic ESPN broadcast`() {
+        val espnAuHd = channel("espnauhd", "ESPN AU HD")
+        val usEspnHd = channel("usespnhd", "US: ESPN HD")
+
+        listOf(
+            listOf(espnAuHd, usEspnHd),
+            listOf(usEspnHd, espnAuHd),
+        ).forEach { channels ->
+            assertEquals(
+                "US: ESPN HD is the domestic primary",
+                usEspnHd,
+                SportsChannelMatcher.match(
+                    game = game(yankees, redSox, broadcasts = listOf("ESPN")),
+                    channels = channels,
+                    programs = emptyList(),
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun `ESPN Australia loses to plain ESPN`() {
+        val australia = channel("espnau", "ESPN Australia")
+        val espn = channel("espn", "ESPN")
+        assertEquals(
+            espn,
+            SportsChannelMatcher.match(
+                game = game(yankees, redSox, broadcasts = listOf("ESPN")),
+                channels = listOf(australia, espn),
+                programs = emptyList(),
+            ),
+        )
+        assertEquals(
+            espn,
+            SportsChannelMatcher.match(
+                game = game(yankees, redSox, broadcasts = listOf("ESPN")),
+                channels = listOf(espn, australia),
+                programs = emptyList(),
+            ),
+        )
+    }
+
+    @Test
+    fun `tvg-id and group country signals mark a foreign variant`() {
+        val plain = channel("espn", "ESPN")
+        val tvgAu = channel("espn_tvg", "ESPN", tvgId = "ESPN.au")
+        val groupAu = channel("espn_group", "ESPN", groupTitle = "Australia")
+
+        assertEquals(
+            plain,
+            SportsChannelMatcher.match(
+                game = game(yankees, redSox, broadcasts = listOf("ESPN")),
+                channels = listOf(tvgAu, plain),
+                programs = emptyList(),
+            ),
+        )
+        assertEquals(
+            plain,
+            SportsChannelMatcher.match(
+                game = game(yankees, redSox, broadcasts = listOf("ESPN")),
+                channels = listOf(groupAu, plain),
+                programs = emptyList(),
+            ),
+        )
+    }
+
+    @Test
+    fun `ESPN plus stream stays distinct from ESPN linear`() {
+        val espn = channel("espn", "ESPN")
+        val espnPlus = channel("espnplus", "ESPN+")
+        val hit = SportsChannelMatcher.match(
+            game = game(yankees, redSox, broadcasts = listOf("ESPN+")),
+            channels = listOf(espnPlus, espn),
+            programs = emptyList(),
+        )
+        assertEquals(espnPlus, hit)
+        assertNull(
+            SportsChannelMatcher.match(
+                game = game(yankees, redSox, broadcasts = listOf("ESPN+")),
+                channels = listOf(espn),
+                programs = emptyList(),
+            ),
+        )
+    }
+
+    @Test
+    fun `a tournament guide hit on ESPN AU does not lead over domestic ESPN`() {
+        val espn = channel("espn", "ESPN")
+        val espnAu = channel("espnau", "ESPN AU")
+        val event = TournamentEvent(
+            id = "t-au",
+            league = "basketball/nba",
+            name = "NBA Cup Final",
+            dateMs = firstPitch,
+            state = GameState.LIVE,
+            statusDetail = "",
+            leaders = emptyList(),
+            broadcastNames = listOf("ESPN"),
+        )
+        val found = SportsChannelMatcher.matches(
+            event = event,
+            channels = listOf(espnAu, espn),
+            programs = listOf(
+                program("espnau", "NBA Cup Final", firstPitch, firstPitch + 2 * 60 * minute)
+            ),
+        )
+        assertEquals(espn, found.firstOrNull())
+    }
+
+    @Test
+    fun `remembered ESPN AU pick is demoted below domestic exact ESPN`() {
+        val espn = channel("espn", "ESPN")
+        val espnAu = channel("espnau", "ESPN AU")
+        val found = SportsChannelMatcher.matches(
+            game = game(yankees, redSox, broadcasts = listOf("ESPN")),
+            channels = listOf(espnAu, espn),
+            programs = emptyList(),
+            rememberedMatchup = { espnAu },
+        )
+        assertEquals(espn, found.firstOrNull())
+        assertTrue(found.contains(espnAu))
     }
 
     @Test
