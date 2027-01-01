@@ -397,6 +397,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * a property read every second for the whole session (spec 2026-12-08, F6).
      */
     private var chapterResyncs = 0
+
+    /** C1: libmpv property reads run off the UI thread; only the last sync applies. */
+    private val chapterReadExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var chapterSyncGeneration = 0
     private var playPauseButton: ImageView? = null
     // Icon buttons, like the main player's bar (see NativePlayerActivity): this
     // one used to draw "⏭" and "⇄" as font glyphs while SOURCE beside them was a
@@ -1168,9 +1172,38 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * in either order; chapter rows are button-only and never override a real
      * source's kind. Wrong-timing suppressions filter before any offer (F4).
      */
+    // D7: effective stamps are rebuilt only when an input changes, never on the
+    // progress tick. References are compared; every writer replaces its list.
+    private var effectiveStampsCache: List<IntroDbStamp> = emptyList()
+    private var effectiveStampsRuntimeMs = -1L
+    private var effectiveStampsStampsRef: List<IntroDbStamp>? = null
+    private var effectiveStampsSetsRef: List<List<IntroDbStamp>>? = null
+    private var effectiveStampsChaptersRef: List<ChapterMark>? = null
+    private var effectiveStampsHiddenRef: Set<IntroDbSuppression>? = null
+    private var effectiveStampsParent: String? = null
+    private var effectiveStampsSeason: Int? = null
+    private var effectiveStampsEpisode: Int? = null
+    private var effectiveStampsKids = false
+    private var effectiveStampsSpoilerFree = false
+
     private fun effectiveIntroStamps(): List<IntroDbStamp> {
         if (isLiveContent) return emptyList()
         val runtimeMs = durationMs.takeIf { it > 0L } ?: 0L
+        val kids = activeKidsMaxAge() != null
+        val spoilerFree = AppPreferences.getSpoilerFree(this)
+        if (runtimeMs == effectiveStampsRuntimeMs &&
+            introDbStamps === effectiveStampsStampsRef &&
+            introDbEpisodeSets === effectiveStampsSetsRef &&
+            chapterMarks === effectiveStampsChaptersRef &&
+            hiddenSkipSegments === effectiveStampsHiddenRef &&
+            parentId == effectiveStampsParent &&
+            season == effectiveStampsSeason &&
+            episode == effectiveStampsEpisode &&
+            kids == effectiveStampsKids &&
+            spoilerFree == effectiveStampsSpoilerFree
+        ) {
+            return effectiveStampsCache
+        }
         val baseStamps = introDbEpisodeSets?.let { sets ->
             composeMultiEpisodeStamps(sets, runtimeMs)
         } ?: introDbStamps
@@ -1178,13 +1211,31 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             baseStamps
         } else {
             baseStamps.withChapterStamps(
-                chapterMarks.map { ChapterTitleSpan(it.timeMs, it.title) },
+                chapterMarks.mapIndexed { index, mark ->
+                    val title = displayChapterTitle(mark.title, index, kids, spoilerFree)
+                    ChapterTitleSpan(
+                        mark.timeMs,
+                        title.takeIf { !kids && !spoilerFree && !mark.title.isNullOrBlank() }
+                    )
+                },
                 runtimeMs
             )
         }
-        return if (hiddenSkipSegments.isEmpty()) merged else filterSuppressedIntroDbStamps(
+        val result = if (hiddenSkipSegments.isEmpty()) merged else filterSuppressedIntroDbStamps(
             merged, hiddenSkipSegments, parentId, season, episode
         )
+        effectiveStampsRuntimeMs = runtimeMs
+        effectiveStampsStampsRef = introDbStamps
+        effectiveStampsSetsRef = introDbEpisodeSets
+        effectiveStampsChaptersRef = chapterMarks
+        effectiveStampsHiddenRef = hiddenSkipSegments
+        effectiveStampsParent = parentId
+        effectiveStampsSeason = season
+        effectiveStampsEpisode = episode
+        effectiveStampsKids = kids
+        effectiveStampsSpoilerFree = spoilerFree
+        effectiveStampsCache = result
+        return result
     }
 
     /**
@@ -1297,6 +1348,14 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     /** The segment the playhead is inside, as last offered by [updateSkipPrompt]. */
     private var activeSkipStamp: IntroDbStamp? = null
+
+    /** D2: a dismissed segment stays silent until seek out-and-back. */
+    private var dismissedSkipKey: String? = null
+
+    /** D3: the last auto-skipped segment, for the notice's Undo. */
+    private var lastAutoSkippedStamp: IntroDbStamp? = null
+    private var lastAutoSkippedKey: String? = null
+    private val undoSuppressedAutoSkip = mutableSetOf<String>()
     private var skipLongPressRunnable: Runnable? = null
     private var skipLongPressFired = false
 
@@ -2062,6 +2121,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                         nextUpPanel?.visibility == View.VISIBLE -> dismissNextUpPanel()
                         pickerOpen -> dismissPicker()
                         settingsOpen -> hideSettingsPanel()
+                        // D2: Back dismisses the prompt before it can exit.
+                        activeSkipStamp != null || chrome?.isSkipIntroVisible == true -> {
+                            dismissSkipPrompt()
+                        }
                         // The controls overlay is the LAST thing Back takes on
                         // its way out, exactly as on the ExoPlayer engine
                         // (NativePlayerActivity's controlsVisible arm): with the
@@ -3499,6 +3562,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                         bywUi?.isVisible != true
 
                 override fun toggleChrome() {
+                    if (!controlsVisible && dismissSkipPrompt()) return
                     if (controlsVisible) setControlsVisible(View.GONE) else showControls()
                 }
 
@@ -8404,7 +8468,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * there would be a button with no way to press it.
      */
     private fun skipPromptCoveredByPanel(): Boolean =
-        nextUpPanel?.visibility == View.VISIBLE || bywUi?.isVisible == true
+        nextUpPanel?.visibility == View.VISIBLE || bywUi?.isVisible == true ||
+            chrome?.isPanelOpen == true
 
     private fun updateSkipPrompt(positionMs: Long, durationMs: Long) {
         val bar = chrome ?: return
@@ -8423,11 +8488,19 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             surface?.isPaused() != true &&
             !scrubbing &&
             !settingsOpen
-        val matching = if (offers) {
+        val active = if (offers) {
             AutoSkipRules.activeSegment(effectiveIntroStamps(), positionMs, durationMs)
         } else {
             null
         }
+        if (active == null) {
+            dismissedSkipKey = null
+        } else if (dismissedSkipKey != null &&
+            AutoSkipRules.key(active) != dismissedSkipKey
+        ) {
+            dismissedSkipKey = null
+        }
+        val matching = active?.takeIf { AutoSkipRules.key(it) != dismissedSkipKey }
         // Panels suppress the button only; auto-skip still runs under them (A1).
         val covered = skipPromptCoveredByPanel()
         if (matching == activeSkipStamp) {
@@ -8458,14 +8531,46 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             AppPreferences.getAutoSkipCredits(this)
         )
         if (!AutoSkipRules.shouldAutoSkip(stamp, settings, durationMs)) return false
-        if (!autoSkippedSegments.add(AutoSkipRules.key(stamp))) return false
+        val key = AutoSkipRules.key(stamp)
+        // D3: after Undo the segment is offered as a button, not auto-skipped
+        // again on the very next tick.
+        if (undoSuppressedAutoSkip.remove(key)) return false
+        if (!autoSkippedSegments.add(key)) return false
         seekPastSegment(stamp, durationMs)
-        Log.i(TAG, "auto-skipped ${stamp.type.name} ${stamp.startMs}..${stamp.endMs ?: "eof"}")
+        Log.i("INTRO_DB", "auto-skipped ${stamp.type.name} ${stamp.startMs}..${stamp.endMs ?: "eof"}")
+        lastAutoSkippedStamp = stamp
+        lastAutoSkippedKey = key
         // Clear the active row: if a keyframe lands near the segment end the
         // next tick re-derives it instead of stranding a prompt-less segment.
         activeSkipStamp = null
         // Take the prompt down with it: the segment is behind the playhead now,
         // and the button would otherwise linger over the scene after it.
+        hideSkipPrompt()
+        // D3: a brief non-focusable notice with Undo; never pauses playback.
+        chrome?.showSkipNotice(skipNoticeLabel(this, stamp.type)) { undoAutoSkip(key) }
+        return true
+    }
+
+    /** D3: Undo seeks back to the segment start and re-offers the button. */
+    private fun undoAutoSkip(key: String) {
+        val stamp = lastAutoSkippedStamp?.takeIf { lastAutoSkippedKey == key } ?: return
+        autoSkippedSegments.remove(key)
+        undoSuppressedAutoSkip.add(key)
+        dismissedSkipKey = null
+        activeSkipStamp = null
+        lastAutoSkippedStamp = null
+        lastAutoSkippedKey = null
+        seekTo(stamp.startMs)
+        refreshChapterTitle(stamp.startMs)
+    }
+
+    /** D2: Back / swipe dismisses the prompt; the segment stays silent until seek out.
+     */
+    private fun dismissSkipPrompt(): Boolean {
+        val stamp = activeSkipStamp
+        if (stamp == null && chrome?.isSkipIntroVisible != true) return false
+        if (stamp != null) dismissedSkipKey = AutoSkipRules.key(stamp)
+        activeSkipStamp = null
         hideSkipPrompt()
         return true
     }
@@ -8507,6 +8612,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         hiddenSkipSegments = hiddenSkipSegments + suppression
         AppPreferences.hideSkipSegment(this, suppression)
         if (activeSkipStamp?.type == stamp.type && activeSkipStamp?.source == stamp.source) {
+            dismissedSkipKey = activeSkipStamp?.let { AutoSkipRules.key(it) }
             activeSkipStamp = null
             hideSkipPrompt()
         }
@@ -8533,6 +8639,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private fun seekTo(position: Long) {
         lastSeekAtMs = System.currentTimeMillis()
         surface?.seekTo(position)
+        // C6: every MPV seek repaints the chapter label at its landing position.
+        refreshChapterTitle(position)
     }
 
     /** Follow-seek throttle for a bar drag, the main player's own value. */
@@ -8728,7 +8836,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         handler.removeCallbacks(noVideoCheck)
         handler.postDelayed(noVideoCheck, PlaybackRecoveryRules.MPV_NO_VIDEO_GRACE_MS)
         // The file is open, so mpv can report its chapters; resync (and hide
-        // the strip for a file that has none) before the first frame.
+        // the strip for a file that has none) before the first frame. A new
+        // source clears the old file's marks and label first (C6).
+        clearChapters()
         chapterResyncs = 0
         syncChapters()
         // HDR-dim (spec 2026-12-08, F7): mpv knows the picture's transfer once
@@ -8898,7 +9008,20 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     private fun onPausedChanged(paused: Boolean) {
-        runOnUiThread { updatePlayPauseLabel(paused) }
+        runOnUiThread {
+            updatePlayPauseLabel(paused)
+            // C6: a paused seek / pause still lands the chapter readout.
+            val at = runCatching { surface?.positionMs() ?: positionMs }.getOrDefault(positionMs)
+            refreshChapterTitle(at)
+            if (paused) {
+                // D4: the prompt never paints over raised pause chrome.
+                if (activeSkipStamp != null || chrome?.isSkipIntroVisible == true) {
+                    activeSkipStamp = null
+                    hideSkipPrompt()
+                }
+                chrome?.refreshPanelContext(at)
+            }
+        }
         if (paused) {
             if (scrobbleStarted) scrobble("pause")
             // The tracker was told to pause, so the next resume has to tell it
@@ -11152,6 +11275,18 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // focus system owns the D-pad (BACK still reaches the activity, which
         // closes the panel), exactly as it does in the main player.
         if (settingsOpen) return super.dispatchKeyEvent(event)
+        // D3: OK while the brief auto-skip notice is up (and chrome is down)
+        // undoes the skip; transport raised on top keeps its own OK.
+        if (chrome?.isSkipNoticeVisible == true && !controlsVisible) {
+            val confirmKey = event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                event.keyCode == KeyEvent.KEYCODE_ENTER ||
+                event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+                event.keyCode == KeyEvent.KEYCODE_BUTTON_SELECT
+            if (confirmKey) {
+                if (event.action == KeyEvent.ACTION_UP) chrome?.triggerSkipNoticeUndo()
+                return true
+            }
+        }
         // The INFO panel is the same kind of takeover as a side panel: while it
         // is up nothing below here may act on a press - an OK that fell through
         // would toggle playback behind the readout. OK/ENTER close it, and every
@@ -11798,8 +11933,27 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * engine would refuse to step.
      */
     private fun syncChapters() {
-        chapterMarks = if (isLiveContent) emptyList() else surface?.readChapters().orEmpty()
-        nativeChapterCount = if (isLiveContent) 0 else surface?.readChapterCount() ?: 0
+        if (isLiveContent || surface == null) {
+            applySyncedChapters(emptyList(), 0)
+            return
+        }
+        val view = surface ?: return
+        val generation = ++chapterSyncGeneration
+        chapterReadExecutor.execute {
+            val rawMarks = runCatching { view.readChapters() }.getOrDefault(emptyList())
+            val rawCount = runCatching { view.readChapterCount() }.getOrDefault(0)
+            runOnUiThread {
+                if (generation == chapterSyncGeneration) {
+                    applySyncedChapters(rawMarks, rawCount)
+                }
+            }
+        }
+    }
+
+    /** Applies the mpv reads on the UI thread, normalising before paint (C1/C3). */
+    private fun applySyncedChapters(rawMarks: List<ChapterMark>, rawCount: Int) {
+        chapterMarks = if (isLiveContent) emptyList() else normaliseChapters(rawMarks, durationMs)
+        nativeChapterCount = if (isLiveContent) 0 else rawCount.coerceAtMost(MAX_CHAPTER_COUNT)
         val hasChapters = chapterMarks.isNotEmpty() || nativeChapterCount > 0
         // A partial read is never a final answer (F6), and the paste has to see
         // it: mark count vs mpv's own count, host-free (spec 2026-12-08, F5).
@@ -11810,8 +11964,13 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         }
         chapterRow?.visibility = if (hasChapters) View.VISIBLE else View.GONE
         if (hasChapters) wireChapterButtons()
+        // C3: a single chapter is not a strip, and its PREV/NEXT would be dead.
+        val stripReady = chapterStripEligible(chapterMarks) ||
+            (chapterMarks.isEmpty() && nativeChapterCount >= 2)
+        if (!stripReady) chapterRow?.visibility = View.GONE
         chrome?.setChapters(chapterMarks, durationMs)
         chrome?.setChapterStripVisible(hasChapters)
+        if (!stripReady) chrome?.setChapterStripVisible(false)
         Log.i(
             "PLAYER_CHAPTERS",
             "sync: ${chapterMarks.size} mark(s), mpv chapters=$nativeChapterCount " +
@@ -11857,6 +12016,22 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 applyPillBackground(next, selected = false, focused = false)
             }
         }
+        updateChapterStepDescriptions()
+    }
+
+    /** C5: PREV/NEXT announce where they land, e.g. "PREV 2/10". */
+    private fun updateChapterStepDescriptions() {
+        val count = chapterMarks.size
+        if (count == 0) return
+        val current = chapterMarks.indexOfLast { it.timeMs <= positionMs }.coerceAtLeast(0)
+        chapterRow?.findViewById<TextView>(R.id.chapter_prev)?.contentDescription =
+            chapterStepDescription(getString(R.string.player_chapter_prev), current + 1, count)
+        chapterRow?.findViewById<TextView>(R.id.chapter_next)?.contentDescription =
+            chapterStepDescription(
+                getString(R.string.player_chapter_next),
+                (current + 2).coerceAtMost(count),
+                count
+            )
     }
 
     /**
@@ -11922,16 +12097,27 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     /**
      * The title of the chapter containing [position], or null when the file has
      * no chapters (or none has started yet - the strip stays blank until the
-     * first mark).
+     * first mark). Kids/spoiler profiles get the numbered placeholder (C3/C4).
      */
-    private fun currentChapterTitle(position: Long): String? =
-        chapterMarks.lastOrNull { it.timeMs <= position }?.title
+    private fun currentChapterTitle(position: Long): String? {
+        val rawTitle = chapterMarks.lastOrNull { it.timeMs <= position }?.title
+        val index = chapterMarks.indexOfLast { it.timeMs <= position }
+        if (index < 0) return null
+        return displayChapterTitle(
+            rawTitle,
+            index,
+            kids = activeKidsMaxAge() != null,
+            spoilerFree = AppPreferences.getSpoilerFree(this)
+        )
+    }
 
     /** Drops the chapter strip; the file that carried it is gone. */
     private fun clearChapters() {
+        chapterSyncGeneration++
         chapterMarks = emptyList()
         nativeChapterCount = 0
         chapterResyncs = 0
+        chapterNow?.text = ""
         chapterRow?.visibility = View.GONE
         chrome?.setChapters(emptyList(), 0L)
         chrome?.setChapterStripVisible(false)
@@ -12185,7 +12371,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 onPipAction(action)
             }
         }
-        val skipAvailable = chrome?.isSkipIntroVisible == true
+        val skipStamp = activeSkipStamp
+        val skipLabel = skipStamp?.type?.buttonLabel
+        val skipAvailable = skipStamp != null
         val actions = if (playing) {
             pipRemoteActions(
                 context = this,
@@ -12193,7 +12381,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 nextAvailable = !isLiveContent &&
                     parentType.equals("series", ignoreCase = true) &&
                     season != null && episode != null,
-                skipIntroAvailable = skipAvailable
+                skipIntroAvailable = skipAvailable,
+                skipLabel = if (skipAvailable) skipLabel else null
             )
         } else {
             emptyList()
@@ -12218,7 +12407,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             }
             PIP_ACTION_NEXT -> onChromeNext()
             PIP_ACTION_SKIP_INTRO -> {
-                if (chrome?.isSkipIntroVisible == true) performSkip()
+                if (activeSkipStamp != null) performSkip()
             }
             PIP_ACTION_SEEK_BACK -> seekPipBy(-PIP_SEEK_STEP_MS)
             PIP_ACTION_SEEK_FORWARD -> seekPipBy(PIP_SEEK_STEP_MS)
@@ -12440,6 +12629,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     override fun onChromeSkipIntro() = performSkip()
 
     override fun onChromeSkipIntroLongPress() = showWrongTimingConfirm()
+
+    override fun onChromeSkipDismiss() {
+        dismissSkipPrompt()
+    }
 
     override fun chromeTitleInfo(): ChromeTitleInfo = ChromeTitleInfo(
         clearLogoUrl = clearLogoUrl,

@@ -397,6 +397,122 @@ class ChapterReaderTest {
         assertEquals(ChapterLoad.Network, loaded)
     }
 
+    // ── Batch C: parser hardening and title gates ──────────────────
+
+    @Test
+    fun `deeply nested ChapterAtoms fail as unreadable, never StackOverflowError`() {
+        var atom = atom(1_000L, "Deep", nested = null)
+        repeat(40) {
+            atom = element(ID_CHAPTER_ATOM, element(ID_CHAPTER_TIME_START, uintBytes(1L)) + atom)
+        }
+        val chapters = element(
+            ID_CHAPTERS,
+            element(ID_EDITION_ENTRY, element(ID_EDITION_FLAG_DEFAULT, uintBytes(1L)) + atom)
+        )
+        val bytes = matroska(chapters, 1_000_000L)
+        assertEquals(ChapterScan.Unreadable, scanMatroska(bytes))
+        assertNull(parseMatroskaChapters(bytes))
+    }
+
+    @Test
+    fun `hidden and disabled ChapterAtoms are dropped`() {
+        val hidden = element(
+            ID_CHAPTER_ATOM,
+            element(ID_CHAPTER_TIME_START, uintBytes(0L)) +
+                element(0x98L, uintBytes(1L)) +
+                element(ID_CHAPTER_DISPLAY, element(ID_CHAP_STRING, "Hidden".toByteArray()))
+        )
+        val disabled = element(
+            ID_CHAPTER_ATOM,
+            element(ID_CHAPTER_TIME_START, uintBytes(0L)) +
+                element(0x4598L, uintBytes(0L)) +
+                element(ID_CHAPTER_DISPLAY, element(ID_CHAP_STRING, "Disabled".toByteArray()))
+        )
+        val visible = atom(0L, "Visible", nested = null)
+        val chapters = element(ID_CHAPTERS, element(ID_EDITION_ENTRY, hidden + disabled + visible))
+        assertEquals(
+            listOf(ChapterMark(0L, "Visible")),
+            parseMatroskaChapters(matroska(chapters, 1_000_000L))
+        )
+    }
+
+    @Test
+    fun `ChapLanguage chooses the English display instead of first-display-wins`() {
+        val display = element(
+            ID_CHAPTER_DISPLAY,
+            element(ID_CHAP_STRING, "Auftakt".toByteArray()) +
+                element(0x437CL, "ger".toByteArray())
+        ) + element(
+            ID_CHAPTER_DISPLAY,
+            element(ID_CHAP_STRING, "Opening".toByteArray()) +
+                element(0x437CL, "eng".toByteArray())
+        )
+        val atom = element(
+            ID_CHAPTER_ATOM,
+            element(ID_CHAPTER_TIME_START, uintBytes(0L)) + display
+        )
+        val chapters = element(ID_CHAPTERS, element(ID_EDITION_ENTRY, atom))
+        assertEquals(
+            listOf(ChapterMark(0L, "Opening")),
+            parseMatroskaChapters(matroska(chapters, 1_000_000L))
+        )
+    }
+
+    @Test
+    fun `chapter count and title length are capped on both engines`() {
+        val many = (0 until 620).fold(ByteArray(0)) { acc, index ->
+            acc + atom(index.toLong(), "T".repeat(400), nested = null)
+        }
+        val parsed = parseMatroskaChapters(
+            matroska(element(ID_CHAPTERS, element(ID_EDITION_ENTRY, many)), 1_000_000L)
+        ).orEmpty()
+        assertEquals(MAX_CHAPTER_COUNT, parsed.size)
+        assertTrue(parsed.all { it.title?.length ?: 0 <= MAX_CHAPTER_TITLE_CHARS })
+        val normalised = normaliseChapters(
+            (0 until 620).map { ChapterMark(it.toLong(), "X".repeat(400)) },
+            durationMs = 0L
+        )
+        assertEquals(MAX_CHAPTER_COUNT, normalised.size)
+        assertEquals(MAX_CHAPTER_TITLE_CHARS, normalised.first().title?.length)
+    }
+
+    @Test
+    fun `single chapter is not a strip and untitled titles become Chapter N`() {
+        assertFalse(chapterStripEligible(listOf(ChapterMark(0L, "Only"))))
+        assertTrue(chapterStripEligible(listOf(ChapterMark(0L, "A"), ChapterMark(1000L, "B"))))
+        assertEquals(
+            "Chapter 2",
+            chapterDisplayTitle(ChapterMark(1000L, null), index = 1)
+        )
+        assertEquals(
+            "Chapter 1",
+            chapterDisplayTitle(ChapterMark(0L, "Spoiler"), index = 0, spoilerFree = true)
+        )
+        assertEquals(
+            "Chapter 1",
+            chapterDisplayTitle(ChapterMark(0L, "Spoiler"), index = 0, kids = true)
+        )
+    }
+
+    @Test
+    fun `the cache revalidates a duration-blind answer instead of poisoning it`() = runBlocking {
+        val cache = ChapterCache()
+        var loads = 0
+        val load: suspend () -> ChapterLoad = {
+            loads++
+            ChapterLoad.Marks(listOf(ChapterMark(0L, "A"), ChapterMark(90_000L, "B")))
+        }
+        val short = chapterReadCached(
+            "https://host/a.mkv", cache, load, durationMs = 60_000L
+        ) as ChapterLoad.Marks
+        assertEquals(listOf(0L), short.marks.map { it.timeMs })
+        val long = chapterReadCached(
+            "https://host/a.mkv", cache, load, durationMs = 120_000L
+        ) as ChapterLoad.Marks
+        assertEquals(listOf(0L, 90_000L), long.marks.map { it.timeMs })
+        assertEquals("the raw marks stay cached once", 1, loads)
+    }
+
     // ── fixture builders ────────────────────────────────────────────
 
     private fun matroska(chapters: ByteArray, scale: Long): ByteArray {

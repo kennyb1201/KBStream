@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.ui.player
 import android.util.Log
 import androidx.media3.common.MimeTypes
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
+import com.kennyb1201.kbstream.data.player.SourcePickKey
 import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import java.io.File
@@ -122,6 +123,27 @@ internal object ContainerChapters {
     fun isReadable(url: String): Boolean = FrameRateProbe.isProbeable(url)
 
     /**
+     * Why a source cannot be read here (C7): the Exo chapter leg has no
+     * HLS/DASH or local-file implementation yet, and says so in diagnostics
+     * instead of pretending the read was a network failure.
+     */
+    internal fun unsupportedReason(url: String): String? {
+        val clean = url.substringBefore('#').substringBefore('?').lowercase()
+        return when {
+            clean.startsWith("http://") || clean.startsWith("https://") ->
+                if (FrameRateProbe.isProbeable(url)) null else "hls/dash"
+            else -> "local"
+        }
+    }
+
+    /**
+     * Cache identity for a source: the stable scheme://host/path, never the
+     * rotating signed query (C7). A re-signed URL then reads the same entry
+     * instead of downloading 512KB-4MB of head again on every play.
+     */
+    internal fun cacheIdentity(url: String): String = SourcePickKey.addressOf(url) ?: url
+
+    /**
      * The file's chapter marks, an empty list when the file has none, or null
      * when this reader cannot say. Never throws, never blocks playback: the
      * caller runs it on its own coroutine after the first frame.
@@ -140,22 +162,25 @@ internal object ContainerChapters {
     ): List<ChapterMark>? {
         val budget = budgetOverrideMs ?: budgetMs
         if (!isReadable(url)) {
-            Log.i(TAG, "read skipped: URL not a file (host=${hostOf(url)})")
+            val reason = unsupportedReason(url) ?: "hls/dash"
+            Log.i(TAG, "read skipped: unsupported source ($reason, host=${hostOf(url)})")
+            note("unsupported reason=$reason host=${hostOf(url)}")
             return null
         }
-        cache.get(url)?.let { cached ->
+        val key = cacheIdentity(url)
+        cache.get(key, durationMs)?.let { cached ->
             Log.i(TAG, "cache hit: ${cached.size} chapter mark(s) (host=${hostOf(url)})")
             return cached
         }
         // The cache write is [chapterReadCached]'s: it stores a real answer and
         // never a failure, which is the rule the whole retry story rests on.
-        val loaded = chapterReadCached(url, cache) {
+        val loaded = chapterReadCached(key, cache, load = {
             withTimeoutOrNull(budget) {
-                runCatchingCancellable { downloadAndRead(url, headers, cacheDir, budget, durationMs) }
+                runCatchingCancellable { downloadAndRead(url, headers, cacheDir, budget) }
                     .onFailure { Log.w(TAG, "chapter read failed", it) }
                     .getOrNull()
             } ?: ChapterLoad.Network
-        }
+        }, durationMs = durationMs)
         return when (loaded) {
             ChapterLoad.Network -> {
                 record(url, ChapterFailure.NETWORK)
@@ -217,8 +242,7 @@ internal object ContainerChapters {
         url: String,
         headers: Map<String, String>,
         cacheDir: File?,
-        budgetMs: Long,
-        durationMs: Long
+        budgetMs: Long
     ): ChapterLoad = withContext(Dispatchers.IO) {
         lastHttpCode = 0
         val dir = cacheDir?.takeIf { it.isDirectory }
@@ -302,7 +326,8 @@ internal object ContainerChapters {
             when (scan) {
                 is ChapterScan.Marks ->{
                     note("bytes=${temp.length()} container=${kind.name.lowercase()}")
-                    ChapterLoad.Marks(normaliseChapters(scan.marks, durationMs))
+                    // Raw marks are cached; the duration filter runs on read.
+                    ChapterLoad.Marks(scan.marks)
                 }
                 else -> ChapterLoad.Unusable
             }

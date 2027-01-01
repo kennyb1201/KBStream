@@ -133,6 +133,9 @@ interface PlayerChromeHost {
     /** Long-press the skip button: offer to hide this wrong-timing segment (F4). */
     fun onChromeSkipIntroLongPress() {}
 
+    /** D2 phone swipe-away dismiss of the skip prompt; Back is the TV equivalent. */
+    fun onChromeSkipDismiss() {}
+
     /**
      * Batch D: asked lazily after focus settles on a cast/crew tile. The
      * default answers null so test doubles keep compiling; both engines wire
@@ -374,6 +377,9 @@ class PlayerChrome(
     private val castSection: View? = root.findViewById(R.id.chrome_cast_section)
     private val castRow: LinearLayout? = root.findViewById(R.id.chrome_cast_row)
     private val skipButton: TextView? = root.findViewById(R.id.chrome_skip_intro)
+    private val skipNotice: TextView? = root.findViewById(R.id.chrome_skip_notice)
+    private var skipNoticeHideRunnable: Runnable? = null
+    private var skipNoticeUndo: (() -> Unit)? = null
     private var skipHoldRunnable: Runnable? = null
     private var skipLongFired = false
     private var skipFocusReturn: View? = null
@@ -945,6 +951,52 @@ class PlayerChrome(
         bindPanel(host.chromeTitleInfo())
     }
 
+    /** D4: whether the below-cast panel owns the lower part of the chrome. */
+    val isPanelOpen: Boolean
+        get() = panelShown
+
+    /** D3: whether the auto-skip notice (and its Undo) is up. */
+    val isSkipNoticeVisible: Boolean
+        get() = skipNotice?.visibility == View.VISIBLE
+
+    /**
+     * D3: brief non-focusable notice after an auto-skip. Tapping it (phone) or
+     * OK while it is up (TV) calls [onUndo]; it expires on its own and never
+     * touches playback, focus or the transport row.
+     */
+    fun showSkipNotice(label: String, onUndo: () -> Unit) {
+        val notice = skipNotice ?: return
+        skipNoticeHideRunnable?.let(handler::removeCallbacks)
+        skipNoticeUndo = onUndo
+        notice.text = label
+        notice.visibility = View.VISIBLE
+        val hide = Runnable {
+            if (skipNoticeUndo != null) {
+                skipNoticeUndo = null
+                hideSkipNotice()
+            }
+        }
+        skipNoticeHideRunnable = hide
+        handler.postDelayed(hide, SKIP_NOTICE_MS)
+    }
+
+    fun hideSkipNotice() {
+        skipNoticeHideRunnable?.let(handler::removeCallbacks)
+        skipNoticeHideRunnable = null
+        skipNoticeUndo = null
+        skipNotice?.visibility = View.GONE
+    }
+
+    /** TV OK while the notice is up: undo and report that the press was taken. */
+    fun triggerSkipNoticeUndo(): Boolean {
+        if (!isSkipNoticeVisible) return false
+        val action = skipNoticeUndo ?: return false
+        skipNoticeUndo = null
+        hideSkipNotice()
+        action()
+        return true
+    }
+
     /** The skip prompt, driven by the activity's own segment logic. */
     fun setSkipIntro(label: String?) {
         val button = skipButton ?: return
@@ -1108,6 +1160,40 @@ class PlayerChrome(
             host.onChromeOpenSettings()
         }
         skipButton?.setOnClickListener { host.onChromeSkipIntro() }
+        // D6: the prompt follows the theme accent and paints a visible focus
+        // ring on MPV as well as Native (Native's own listener still applies).
+        skipButton?.background = accentButtonBackground(root.context, false)
+        skipButton?.setOnFocusChangeListener { view, focused ->
+            (view as? TextView)?.background = accentButtonBackground(root.context, focused)
+            view.scaleX = if (focused) 1.04f else 1f
+            view.scaleY = if (focused) 1.04f else 1f
+        }
+        // D2: phone swipe-away dismisses the prompt (48dp travel).
+        skipButton?.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    skipTouchDownX = event.rawX
+                    skipTouchDownY = event.rawY
+                    skipTouchSwiped = false
+                    false
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - skipTouchDownX
+                    val dy = event.rawY - skipTouchDownY
+                    val threshold = 48f * root.resources.displayMetrics.density
+                    if (kotlin.math.abs(dx) >= threshold &&
+                        kotlin.math.abs(dx) > kotlin.math.abs(dy)
+                    ) {
+                        skipTouchSwiped = true
+                        host.onChromeSkipDismiss()
+                        true
+                    } else false
+                }
+                android.view.MotionEvent.ACTION_UP -> skipTouchSwiped
+                else -> false
+            }
+        }
+        skipNotice?.setOnClickListener { triggerSkipNoticeUndo() }
         // Touch long-press (and a focused TV button when the overlay is up).
         // A long hold opens the wrong-timing confirm; a short press keeps the
         // existing skip action, once per press.
@@ -1540,10 +1626,18 @@ class PlayerChrome(
             next.nextFocusUpId = R.id.chrome_seekbar
             prev.nextFocusDownId = R.id.chrome_btn_play_pause
             next.nextFocusDownId = R.id.chrome_btn_play_pause
+            // C5: the reverse link from the control row back into the strip,
+            // so walking down and up again paints the same order both ways.
+            playPauseButton?.nextFocusUpId = R.id.chapter_next
         } else {
             seekBar?.nextFocusDownId = R.id.chrome_btn_play_pause
+            playPauseButton?.nextFocusUpId = host.chromeFocusUpTargetId()
         }
     }
+
+    private var skipTouchDownX = 0f
+    private var skipTouchDownY = 0f
+    private var skipTouchSwiped = false
 
     /** Restarts the auto-hide countdown. */
     private fun keepVisible() {
@@ -2492,12 +2586,20 @@ class PlayerChrome(
             addPanelBandRow(content, stillRow, hsv)
         }
 
-        // Chapter jump list (only when a titled chapter exists).
-        val titledChapters = chapterMarks.filter { !it.title.isNullOrBlank() }
-        if (titledChapters.isNotEmpty()) {
+        // Chapter jump list: every chapter, including untitled ones, which
+        // paint "Chapter N" instead of leaving a ticks-only blank (C3).
+        if (chapterStripVisible && chapterStripEligible(chapterMarks)) {
             addPanelSectionHeading(content, R.string.panel_chapters)
-            titledChapters.forEach { mark ->
-                val rowText = mark.title.orEmpty().trim() + sep + panelChapterClock(mark.timeMs)
+            val chapterKids = host.chromeKidsProfile()
+            val chapterSpoilerFree = host.chromeSpoilerFree()
+            chapterMarks.forEachIndexed { index, mark ->
+                val title = displayChapterTitle(
+                    mark.title,
+                    index,
+                    chapterKids,
+                    chapterSpoilerFree
+                )
+                val rowText = title + sep + panelChapterClock(mark.timeMs)
                 val row = panelBody(
                     rowText,
                     sizeSp = 12f,
@@ -3292,7 +3394,17 @@ class PlayerChrome(
     private fun panelContextText(positionMs: Long = host.chromePositionMs()): String {
         val sep = panelSeparator()
         val parts = ArrayList<String>()
-        currentChapter(positionMs, chapterMarks)?.title?.trim()?.takeIf { it.isNotBlank() }?.let { parts += it }
+        currentChapter(positionMs, chapterMarks)?.let { mark ->
+            if (chapterMarks.size >= 2) {
+                val index = chapterMarks.indexOf(mark).coerceAtLeast(0)
+                parts += displayChapterTitle(
+                    mark.title,
+                    index,
+                    host.chromeKidsProfile(),
+                    host.chromeSpoilerFree()
+                )
+            }
+        }
         panelSegmentLabel(host.chromeSegment(positionMs))?.let { parts += it }
         return parts.joinToString(sep)
     }
@@ -3310,9 +3422,17 @@ class PlayerChrome(
         val accent = themeAccentColor(root.context)
         panelChapterRows.forEach { (row, timeMs) ->
             val selected = current != null && current.timeMs == timeMs
-            (row as? TextView)?.setTextColor(
-                if (selected) accent else root.context.getColor(R.color.kb_text_hi)
-            )
+            (row as? TextView)?.let { textView ->
+                textView.setTextColor(
+                    if (selected) accent else root.context.getColor(R.color.kb_text_hi)
+                )
+                // C5: the current row is bold and selected, not colour alone.
+                textView.isSelected = selected
+                textView.setTypeface(
+                    textView.typeface,
+                    if (selected) Typeface.BOLD else Typeface.NORMAL
+                )
+            }
         }
         if (!panelShown) {
             val hasSections = (panelContent?.childCount ?: 0) > 0 &&
@@ -3405,7 +3525,20 @@ class PlayerChrome(
         panelPersonOverlay?.visibility = View.GONE
         container.visibility = View.VISIBLE
         panelShown = true
-        scroller.requestFocus()
+        // D4/C5: the prompt never paints over the panel, and entry lands on
+        // the current chapter when the panel has chapter rows.
+        skipButton?.visibility = View.GONE
+        hideSkipNotice()
+        val current = currentChapter(host.chromePositionMs(), chapterMarks)
+        val chapterEntry = current?.let { mark ->
+            panelChapterRows.firstOrNull { it.second == mark.timeMs }?.first
+        }
+        if (chapterEntry != null) {
+            chapterEntry.requestFocus()
+            scroller.post { scroller.smoothScrollTo(0, chapterEntry.top) }
+        } else {
+            scroller.requestFocus()
+        }
         if (returnFocus) keepVisible()
         return true
     }
@@ -3623,6 +3756,9 @@ class PlayerChrome(
          * written now.
          */
         const val AUTO_HIDE_MS = 6_000L
+
+        /** D3: how long the auto-skip notice with Undo stays up. */
+        const val SKIP_NOTICE_MS = 5_000L
         internal const val PANEL_STILL_VIEWER_TAG = "kbstream.panelStillViewer"
 
         /** The bar's own resolution; the existing bars used the same 1000. */
@@ -3721,6 +3857,24 @@ internal fun noteStillThereInteraction(context: Context) {
     if (AppPreferences.getConsecutiveAutoplays(context) != 0) {
         AppPreferences.resetConsecutiveAutoplays(context)
     }
+}
+
+/** D3: reuse existing strings for the auto-skip notice: "Skipped the intro • UNDO". */
+internal fun skipNoticeLabel(context: Context, type: IntroDbMarkerType): String {
+    val noun = context.getString(
+        when (type) {
+            IntroDbMarkerType.Intro -> R.string.player_external_skip_intro_the_intro
+            IntroDbMarkerType.Recap -> R.string.player_external_skip_intro_the_recap
+            IntroDbMarkerType.Outro -> R.string.player_external_skip_intro_the_outro
+            IntroDbMarkerType.Credits -> R.string.player_external_skip_intro_the_credits
+            else -> R.string.player_external_skip_intro_the_segment
+        }
+    )
+    return context.getString(
+        R.string.player_external_skipped,
+        noun,
+        context.getString(R.string.app_undo)
+    )
 }
 
 /** Localized label for an ASPECT_MODES index. */

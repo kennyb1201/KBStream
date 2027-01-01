@@ -4015,10 +4015,39 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         showPillToast(context, text, long = long, alpha = hdrDimAlpha)
     }
 
+    // D7: effective stamps are rebuilt only when an input changes, never on the
+    // 750ms poller tick. References are compared; every writer replaces its list.
+    private var effectiveStampsCache: List<IntroDbStamp> = emptyList()
+    private var effectiveStampsRuntimeMs = -1L
+    private var effectiveStampsStampsRef: List<IntroDbStamp>? = null
+    private var effectiveStampsSetsRef: List<List<IntroDbStamp>>? = null
+    private var effectiveStampsChaptersRef: List<ChapterMark>? = null
+    private var effectiveStampsHiddenRef: Set<IntroDbSuppression>? = null
+    private var effectiveStampsParent: String? = null
+    private var effectiveStampsSeason: Int? = null
+    private var effectiveStampsEpisode: Int? = null
+    private var effectiveStampsKids = false
+    private var effectiveStampsSpoilerFree = false
+
     private fun effectiveIntroStamps(): List<IntroDbStamp> {
         if (isLiveChannel) return emptyList()
         val runtimeMs = exoPlayer?.duration
             ?.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
+        val kids = activeKidsMaxAge() != null
+        val spoilerFree = AppPreferences.getSpoilerFree(this)
+        if (runtimeMs == effectiveStampsRuntimeMs &&
+            introDbStamps === effectiveStampsStampsRef &&
+            introDbEpisodeSets === effectiveStampsSetsRef &&
+            chapterMarks === effectiveStampsChaptersRef &&
+            hiddenSkipSegments === effectiveStampsHiddenRef &&
+            parentId == effectiveStampsParent &&
+            season == effectiveStampsSeason &&
+            episode == effectiveStampsEpisode &&
+            kids == effectiveStampsKids &&
+            spoilerFree == effectiveStampsSpoilerFree
+        ) {
+            return effectiveStampsCache
+        }
         val baseStamps = introDbEpisodeSets?.let { sets ->
             composeMultiEpisodeStamps(sets, runtimeMs)
         } ?: introDbStamps
@@ -4026,13 +4055,31 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             baseStamps
         } else {
             baseStamps.withChapterStamps(
-                chapterMarks.map { ChapterTitleSpan(it.timeMs, it.title) },
+                chapterMarks.mapIndexed { index, mark ->
+                    val title = displayChapterTitle(mark.title, index, kids, spoilerFree)
+                    ChapterTitleSpan(
+                        mark.timeMs,
+                        title.takeIf { !kids && !spoilerFree && !mark.title.isNullOrBlank() }
+                    )
+                },
                 runtimeMs
             )
         }
-        return if (hiddenSkipSegments.isEmpty()) merged else filterSuppressedIntroDbStamps(
+        val result = if (hiddenSkipSegments.isEmpty()) merged else filterSuppressedIntroDbStamps(
             merged, hiddenSkipSegments, parentId, season, episode
         )
+        effectiveStampsRuntimeMs = runtimeMs
+        effectiveStampsStampsRef = introDbStamps
+        effectiveStampsSetsRef = introDbEpisodeSets
+        effectiveStampsChaptersRef = chapterMarks
+        effectiveStampsHiddenRef = hiddenSkipSegments
+        effectiveStampsParent = parentId
+        effectiveStampsSeason = season
+        effectiveStampsEpisode = episode
+        effectiveStampsKids = kids
+        effectiveStampsSpoilerFree = spoilerFree
+        effectiveStampsCache = result
+        return result
     }
 
     // Auto-skip (Settings > Playback). The intro poller only ever *offers* a
@@ -4051,6 +4098,14 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private var skipLongPressFired = false
     private var activeIntroStampBacking: IntroDbStamp? = null
     private var skipPromptFocusReturn: View? = null
+
+    /** D2: a dismissed segment stays silent until seek out-and-back. */
+    private var dismissedSkipKey: String? = null
+
+    /** D3: the last auto-skipped segment, for the notice's Undo. */
+    private var lastAutoSkippedStamp: IntroDbStamp? = null
+    private var lastAutoSkippedKey: String? = null
+    private val undoSuppressedAutoSkip = HashSet<String>()
 
     /**
      * The segment currently on screen. A property rather than a plain field
@@ -4880,6 +4935,14 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         noteStillThereInteraction(this)
+        // D3: OK while the brief auto-skip notice is up (and chrome is down)
+        // undoes the skip; transport raised on top keeps its own OK.
+        if (isConfirmKey(event.keyCode) && chrome?.isSkipNoticeVisible == true &&
+            !controlsVisible
+        ) {
+            if (event.action == KeyEvent.ACTION_UP) chrome?.triggerSkipNoticeUndo()
+            return true
+        }
         // H4: the dedicated captions/audio keys stay live while the picker is
         // open: the same key closes its own picker, and the other one switches
         // to its picker instead of dying on the focused row.
@@ -5068,7 +5131,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     }
                     return true
                 }
-                if (isOverlayRaisingKey(event.keyCode)) return true
+                // D1: UP raises the chrome with the prompt up, matching MPV.
             } else if (
                 isConfirmKey(event.keyCode) &&
                 android.os.SystemClock.uptimeMillis() < skipConfirmGraceUntilMs
@@ -5226,6 +5289,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             }
         }
         findViewById<View>(R.id.player_root).setOnClickListener {
+            if (!com.kennyb1201.kbstream.FormFactor.isTv && !controlsVisible &&
+                dismissSkipPrompt()
+            ) return@setOnClickListener
             if (controlsVisible) hideControls() else showControls()
         }
         playerView.setOnTouchListener { _, event ->
@@ -5243,7 +5309,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 playerTouchGestures?.onTouch(playerView, event) ?: true
             }
         }
-        playerView.setOnClickListener { if (controlsVisible) hideControls() else showControls() }
+        playerView.setOnClickListener {
+            if (!com.kennyb1201.kbstream.FormFactor.isTv && !controlsVisible &&
+                dismissSkipPrompt()
+            ) return@setOnClickListener
+            if (controlsVisible) hideControls() else showControls()
+        }
         if (!com.kennyb1201.kbstream.FormFactor.isTv) attachPhoneTouchGestures()
         playerView.post { applyPlayerPortraitStage() }
         // Back handling. The deprecated onBackPressed() override is replaced by
@@ -5281,6 +5352,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     isPickerShowing -> { dismissPicker(); showControls(); return }
                     showSettingsPanel -> { dismissSettingsPanel(); showControls(); return }
                     infoPanel.visibility == View.VISIBLE -> { hideInfoPanel(); showControls(); return }
+                    (::btnSkipIntro.isInitialized &&
+                        btnSkipIntro.visibility == View.VISIBLE) || activeIntroStamp != null -> {
+                        dismissSkipPrompt()
+                        return
+                    }
                     controlsVisible -> { hideControls(); return }
                 }
                 isEnabled = false
@@ -5988,7 +6064,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         val durationMs = exoPlayer?.duration ?: 0L
         val settings = AutoSkipRules.Settings(autoSkipIntros, autoSkipCredits)
         if (!AutoSkipRules.shouldAutoSkip(stamp, settings, durationMs)) return
-        if (!autoSkippedSegments.add(AutoSkipRules.key(stamp))) return
+        val key = AutoSkipRules.key(stamp)
+        // D3: after Undo the segment is offered as a button, not auto-skipped
+        // again on the very next poll.
+        if (undoSuppressedAutoSkip.remove(key)) return
+        if (!autoSkippedSegments.add(key)) return
         runCatching {
             val target = AutoSkipRules.targetMs(stamp, effectiveIntroStamps(), durationMs)
             exoPlayer?.seekTo(target)
@@ -5998,16 +6078,47 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     "${stamp.endMs ?: "eof"} -> $target"
             )
         }.onFailure { Log.w("INTRO_DB", "auto-skip failed", it) }
+        lastAutoSkippedStamp = stamp
+        lastAutoSkippedKey = key
         activeIntroStampBacking = null
         handler.post {
             btnSkipIntro.visibility = View.GONE
             if (btnSkipIntro.isFocused) restoreFocusAfterSkipPromptHide()
+            chrome?.showSkipNotice(skipNoticeLabel(this, stamp.type)) { undoAutoSkip(key) }
         }
+    }
+
+    /** D3: Undo seeks back to the segment start and re-offers the button. */
+    private fun undoAutoSkip(key: String) {
+        val stamp = lastAutoSkippedStamp?.takeIf { lastAutoSkippedKey == key } ?: return
+        autoSkippedSegments.remove(key)
+        undoSuppressedAutoSkip.add(key)
+        dismissedSkipKey = null
+        activeIntroStampBacking = null
+        lastAutoSkippedStamp = null
+        lastAutoSkippedKey = null
+        exoPlayer?.seekTo(stamp.startMs)
+        refreshChapterTitle(exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L)
+    }
+
+    /** D2: Back / swipe dismisses the prompt; silent until seek out-and-back. */
+    private fun dismissSkipPrompt(): Boolean {
+        val stamp = activeIntroStampBacking
+        val promptUp = ::btnSkipIntro.isInitialized && btnSkipIntro.visibility == View.VISIBLE
+        if (stamp == null && !promptUp) return false
+        if (stamp != null) dismissedSkipKey = AutoSkipRules.key(stamp)
+        activeIntroStampBacking = null
+        if (::btnSkipIntro.isInitialized) {
+            val wasFocused = btnSkipIntro.isFocused
+            btnSkipIntro.visibility = View.GONE
+            if (wasFocused) restoreFocusAfterSkipPromptHide()
+        }
+        return true
     }
 
     private fun skipPromptCoveredByPanel(): Boolean =
         (::nextUpPanel.isInitialized && nextUpPanel.visibility == View.VISIBLE) ||
-            creditsPanelForeground()
+            creditsPanelForeground() || chrome?.isPanelOpen == true
 
     /** Prompt expiry returns focus to what had it before, then falls back. */
     private fun restoreFocusAfterSkipPromptHide() {
@@ -7423,6 +7534,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                         !(::bywUi.isInitialized && bywUi.isVisible)
 
                 override fun toggleChrome() {
+                    if (!controlsVisible && dismissSkipPrompt()) return
                     if (controlsVisible) hideControls() else showControls()
                 }
 
@@ -9161,6 +9273,15 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 }
             } else {
                 scrobbleSimkl("pause")
+                // D4: the prompt never paints over raised pause chrome.
+                if (::btnSkipIntro.isInitialized &&
+                    (btnSkipIntro.visibility == View.VISIBLE || activeIntroStampBacking != null)
+                ) {
+                    val wasFocused = btnSkipIntro.isFocused
+                    activeIntroStampBacking = null
+                    btnSkipIntro.visibility = View.GONE
+                    if (wasFocused) restoreFocusAfterSkipPromptHide()
+                }
             }
         }
 
@@ -13170,6 +13291,15 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // A different source: the previous file's marks are not this one's.
         chapterMarks = emptyList()
         applyChapterStrip()
+        // C7: downloaded bytes are local; never re-fetch a remote head for
+        // chapters. The local/download leg lands in Batch F, so say so now.
+        if (downloadId != null) {
+            chaptersReadFor = url
+            val host = runCatching { android.net.Uri.parse(url).host }.getOrNull() ?: "?"
+            Log.i("PLAYER_CHAPTERS", "read not launched: local download (host=$host)")
+            PlaybackSessionTrace.note("CHAPTERS: unsupported reason=local host=$host")
+            return
+        }
         if (isLiveChannel || !ContainerChapters.isReadable(url)) {
             // Nothing to retry: the refusal is a property of the URL, not of the
             // attempt. Marking it keeps the READY path from re-asking forever.
@@ -13178,6 +13308,14 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 "PLAYER_CHAPTERS",
                 "read not launched: live=$isLiveChannel " +
                     "readable=${ContainerChapters.isReadable(url)}"
+            )
+            val reason = if (isLiveChannel) "live" else {
+                ContainerChapters.unsupportedReason(url) ?: "hls/dash"
+            }
+            PlaybackSessionTrace.note(
+                "CHAPTERS: unsupported reason=$reason host=${runCatching {
+                    android.net.Uri.parse(url).host
+                }.getOrNull() ?: "?"}"
             )
             return
         }
@@ -13276,6 +13414,23 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 applyPillBackground(next, selected = false, focused = false)
             }
         }
+        updateChapterStepDescriptions()
+    }
+
+    /** C5: PREV/NEXT announce where they land, e.g. "PREV 2/10". */
+    private fun updateChapterStepDescriptions() {
+        val count = chapterMarks.size
+        if (count == 0) return
+        val position = exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L
+        val current = chapterMarks.indexOfLast { it.timeMs <= position }.coerceAtLeast(0)
+        chapterRow?.findViewById<TextView>(R.id.chapter_prev)?.contentDescription =
+            chapterStepDescription(getString(R.string.player_chapter_prev), current + 1, count)
+        chapterRow?.findViewById<TextView>(R.id.chapter_next)?.contentDescription =
+            chapterStepDescription(
+                getString(R.string.player_chapter_next),
+                (current + 2).coerceAtMost(count),
+                count
+            )
     }
 
     /**
@@ -13294,14 +13449,31 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         val visible = chapterMarks.isNotEmpty()
         chapterRow?.visibility = if (visible) View.VISIBLE else View.GONE
         if (visible) wireChapterButtons()
+        // C3: a single chapter is not a strip and has no live PREV/NEXT.
+        val stripReady = chapterStripEligible(chapterMarks)
+        if (!stripReady) chapterRow?.visibility = View.GONE
         chrome?.setChapters(chapterMarks, chromeDurationMs())
         chrome?.setChapterStripVisible(visible)
+        if (!stripReady) chrome?.setChapterStripVisible(false)
+        if (chapterMarks.isEmpty()) chapterNow?.text = ""
     }
 
     /** Updates the strip's readout to the chapter the playhead is inside. */
     private fun refreshChapterTitle(positionMs: Long) {
         val label = chapterNow ?: return
-        label.text = currentChapter(positionMs, chapterMarks)?.title.orEmpty()
+        val current = currentChapter(positionMs, chapterMarks)
+        val rawTitle = currentChapter(positionMs, chapterMarks)?.title.orEmpty()
+        if (current == null) {
+            label.text = rawTitle
+            return
+        }
+        val index = chapterMarks.indexOf(current).coerceAtLeast(0)
+        label.text = displayChapterTitle(
+            rawTitle,
+            index,
+            kids = activeKidsMaxAge() != null,
+            spoilerFree = AppPreferences.getSpoilerFree(this)
+        )
     }
 
     /**
@@ -19545,11 +19717,19 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             // runtime is unknown for the first ticks of a session - so the
             // lookup simply waits for it instead of guessing an end.
             val durationMs = player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
-            val matching = if (!isLiveChannel && player.isPlaying &&
+            val active = if (!isLiveChannel && player.isPlaying &&
                 player.playbackState == Player.STATE_READY
             ) {
                 AutoSkipRules.activeSegment(effectiveIntroStamps(), posMs, durationMs)
             } else null
+            if (active == null) {
+                dismissedSkipKey = null
+            } else if (dismissedSkipKey != null &&
+                AutoSkipRules.key(active) != dismissedSkipKey
+            ) {
+                dismissedSkipKey = null
+            }
+            val matching = active?.takeIf { AutoSkipRules.key(it) != dismissedSkipKey }
             val covered = skipPromptCoveredByPanel()
             if (matching != activeIntroStamp) {
                 activeIntroStamp = matching
@@ -20850,8 +21030,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // keeps 16:9 for that.
         val size = exoPlayer?.videoSize
         val playing = exoPlayer?.isPlaying == true && !playbackEndedHandled
-        val skipAvailable = ::btnSkipIntro.isInitialized &&
-            btnSkipIntro.visibility == View.VISIBLE
+        val skipStamp = activeIntroStamp
+        val skipAvailable = skipStamp != null
+        val skipLabel = skipStamp?.type?.buttonLabel
         if (pipActionReceiver == null) {
             pipActionReceiver = registerPipActionReceiver(this) { action ->
                 onPipAction(action)
@@ -20862,7 +21043,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 context = this,
                 playing = true,
                 nextAvailable = !isLiveChannel && season != null && episode != null,
-                skipIntroAvailable = skipAvailable
+                skipIntroAvailable = skipAvailable,
+                skipLabel = if (skipAvailable) skipLabel else null
             )
         } else {
             emptyList()
@@ -20893,11 +21075,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             }
             PIP_ACTION_NEXT -> advanceToNextEpisode()
             PIP_ACTION_SKIP_INTRO -> {
-                if (::btnSkipIntro.isInitialized &&
-                    btnSkipIntro.visibility == View.VISIBLE
-                ) {
-                    btnSkipIntro.performClick()
-                }
+                if (activeIntroStamp != null) onChromeSkipIntro()
             }
             PIP_ACTION_SEEK_BACK -> seekPipBy(-PIP_SEEK_STEP_MS)
             PIP_ACTION_SEEK_FORWARD -> seekPipBy(PIP_SEEK_STEP_MS)
@@ -22359,6 +22537,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     override fun onChromeSkipIntroLongPress() = showWrongTimingConfirm()
+
+    override fun onChromeSkipDismiss() {
+        dismissSkipPrompt()
+    }
 
     override fun onChromeSkipIntro() {
         val stamp = activeIntroStamp ?: return

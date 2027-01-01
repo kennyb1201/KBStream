@@ -113,14 +113,60 @@ fun parseMp4Chapters(bytes: ByteArray): List<ChapterMark>? =
  * strip's label stays blank until the next titled chapter — the same behaviour
  * MPV's `currentChapterTitle` has.
  */
+internal const val MAX_CHAPTER_COUNT = 500
+internal const val MAX_CHAPTER_TITLE_CHARS = 256
+
+/** A file with two or more chapters gets a strip; one chapter is not a strip. */
+internal fun chapterStripEligible(marks: List<ChapterMark>): Boolean = marks.size >= 2
+
+/**
+ * The title painted for [mark] at [index], with the untitled / kids / spoiler
+ * gates applied. The "Chapter N" wording is copy debt into Batch E.
+ */
+internal fun chapterDisplayTitle(
+    mark: ChapterMark,
+    index: Int,
+    kids: Boolean = false,
+    spoilerFree: Boolean = false
+): String = displayChapterTitle(mark.title, index, kids, spoilerFree)
+
+internal fun displayChapterTitle(
+    title: String?,
+    index: Int,
+    kids: Boolean = false,
+    spoilerFree: Boolean = false
+): String {
+    val raw = title?.trim().orEmpty()
+    if (raw.isEmpty() || kids || spoilerFree) return "Chapter ${index + 1}"
+    return raw.take(MAX_CHAPTER_TITLE_CHARS)
+}
+
+/** "PREV 2/10" / "NEXT 3/10": position and count for the strip controls. */
+internal fun chapterStepDescription(label: String, position: Int, count: Int): String =
+    "$label $position/$count"
+
+internal fun normaliseChapterTitle(title: String?): String? =
+    title?.trim()?.take(MAX_CHAPTER_TITLE_CHARS)?.takeIf { it.isNotEmpty() }
+
 internal fun normaliseChapters(marks: List<ChapterMark>, durationMs: Long): List<ChapterMark> {
     if (marks.isEmpty()) return emptyList()
-    val seen = HashSet<Long>(marks.size)
-    return marks
-        .map { mark -> mark.copy(timeMs = mark.timeMs.coerceAtLeast(0L)) }
+    val cap = minOf(marks.size, MAX_CHAPTER_COUNT)
+    val seen = HashSet<Long>(cap)
+    val out = ArrayList<ChapterMark>(cap)
+    val sorted = marks
+        .map { mark ->
+            mark.copy(
+                timeMs = mark.timeMs.coerceAtLeast(0L),
+                title = normaliseChapterTitle(mark.title)
+            )
+        }
         .sortedBy { mark -> mark.timeMs }
-        .filter { mark -> durationMs <= 0L || mark.timeMs <= durationMs }
-        .filter { mark -> seen.add(mark.timeMs) }
+    for (mark in sorted) {
+        if (out.size >= MAX_CHAPTER_COUNT) break
+        if (durationMs > 0L && mark.timeMs >= durationMs) continue
+        if (seen.add(mark.timeMs)) out += mark
+    }
+    return out
 }
 
 /**
@@ -189,7 +235,17 @@ internal class ChapterCache(private val maxEntries: Int = 32) {
         ): Boolean = size > maxEntries
     }
 
-    fun get(url: String): List<ChapterMark>? = synchronized(lock) { entries[url] }
+    /**
+     * A cached answer, revalidated against the duration known NOW.
+     *
+     * The cache stores the container's raw marks; the duration filter is
+     * applied on every read so a short first-play duration can never poison a
+     * later play of the same file (C3).
+     */
+    fun get(url: String, durationMs: Long = 0L): List<ChapterMark>? = synchronized(lock) {
+        val cached = entries[url] ?: return null
+        normaliseChapters(cached, durationMs)
+    }
 
     fun put(url: String, marks: List<ChapterMark>) {
         synchronized(lock) { entries[url] = marks }
@@ -213,9 +269,10 @@ internal class ChapterCache(private val maxEntries: Int = 32) {
 internal suspend fun chapterReadCached(
     url: String,
     cache: ChapterCache,
-    load: suspend () -> ChapterLoad
+    load: suspend () -> ChapterLoad,
+    durationMs: Long = 0L
 ): ChapterLoad {
-    cache.get(url)?.let { cached -> return ChapterLoad.Marks(cached) }
+    cache.get(url, durationMs)?.let { cached -> return ChapterLoad.Marks(cached) }
     val loaded = try {
         load()
     } catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
@@ -224,7 +281,11 @@ internal suspend fun chapterReadCached(
         ChapterLoad.Network
     }
     if (loaded is ChapterLoad.Marks) cache.put(url, loaded.marks)
-    return loaded
+    return if (loaded is ChapterLoad.Marks) {
+        ChapterLoad.Marks(normaliseChapters(loaded.marks, durationMs))
+    } else {
+        loaded
+    }
 }
 
 // ── Matroska (EBML) ──────────────────────────────────────────────────────
@@ -267,6 +328,12 @@ private const val ID_CHAPTER_ATOM = 0xB6L
 private const val ID_CHAPTER_TIME_START = 0x91L
 private const val ID_CHAPTER_DISPLAY = 0x80L
 private const val ID_CHAP_STRING = 0x85L
+private const val ID_CHAP_LANGUAGE = 0x437CL
+private const val ID_CHAPTER_FLAG_HIDDEN = 0x98L
+private const val ID_CHAPTER_FLAG_ENABLED = 0x4598L
+private const val MAX_CHAPTER_RECURSION_DEPTH = 16
+private const val MAX_SAMPLE_TOTAL = 100_000
+private const val MAX_SAMPLE_SIZE_BYTES = 16_777_216L
 
 /** EBML's default TimestampScale: one timecode unit is one millisecond. */
 internal const val MATROSKA_DEFAULT_TIMESTAMP_SCALE = 1_000_000L
@@ -349,16 +416,23 @@ private class Ebml(private val data: ByteArray) {
     fun bytes(size: Long): ByteArray {
         if (size < 0L || size > MAX_ELEMENT_BYTES) throw MalformedHead()
         val count = size.toInt()
-        if (pos + count > data.size) throw TruncatedHead()
-        val out = data.copyOfRange(pos.toInt(), pos.toInt() + count)
-        pos += count
+        if (pos < 0L || pos > data.size.toLong() - count.toLong()) throw TruncatedHead()
+        val start = pos.toInt()
+        val out = data.copyOfRange(start, start + count)
+        pos = safeAdd(pos, count.toLong())
         return out
     }
 
     /** Advances past an element's payload without reading it. */
     fun skip(size: Long) {
-        if (size < 0L || size > MAX_ELEMENT_BYTES) throw MalformedHead()
-        pos += size
+        if (size < 0L) throw MalformedHead()
+        pos = safeAdd(pos, size)
+    }
+
+    /** An EBML uint whose declared byte count must fit in 0..8 bytes. */
+    fun uintValue(size: Long): Long {
+        if (size < 0L || size > 8L) throw MalformedHead()
+        return uint(size.toInt())
     }
 
     private fun byte(): Int {
@@ -369,7 +443,9 @@ private class Ebml(private val data: ByteArray) {
     }
 
     private fun readBigEndian(length: Int): Long {
-        if (pos + length > data.size) throw TruncatedHead()
+        if (length <= 0 || length > 8 || pos < 0L ||
+            pos > data.size.toLong() - length.toLong()
+        ) throw TruncatedHead()
         var value = 0L
         repeat(length) { value = (value shl 8) or byte().toLong() }
         return value
@@ -401,8 +477,12 @@ internal fun scanMatroska(bytes: ByteArray, fileOffset: Long = 0L): ChapterScan 
                 continue
             }
             sawSegment = true
-            val segmentDataStart = fileOffset + reader.pos
-            val segmentEnd = if (size < 0L) fileOffset + bytes.size.toLong() else reader.pos + size
+            val segmentDataStart = safeAdd(fileOffset, reader.pos)
+            val segmentEnd = if (size < 0L) {
+                safeAdd(fileOffset, bytes.size.toLong())
+            } else {
+                safeAdd(reader.pos, size)
+            }
             result = scanSegment(reader, segmentDataStart, segmentEnd)
             break
         }
@@ -454,9 +534,9 @@ private fun scanSegment(reader: Ebml, segmentDataStart: Long, segmentEnd: Long):
                 if (head != null) {
                     if (head.chaptersAt != null || head.seekHeadAt != null) {
                         return ChapterScan.Elsewhere(
-                            chaptersAt = head.chaptersAt?.let { segmentDataStart + it },
-                            infoAt = head.infoAt?.let { segmentDataStart + it },
-                            seekHeadAt = head.seekHeadAt?.let { segmentDataStart + it },
+                            chaptersAt = head.chaptersAt?.let { safeAdd(segmentDataStart, it) },
+                            infoAt = head.infoAt?.let { safeAdd(segmentDataStart, it) },
+                            seekHeadAt = head.seekHeadAt?.let { safeAdd(segmentDataStart, it) },
                             timestampScale = timestampScale,
                             segmentDataStart = segmentDataStart,
                         )
@@ -507,8 +587,8 @@ internal fun readSeekHead(payload: ByteArray): SeekIndex {
             val childId = seek.id()
             val childSize = seek.size()
             when (childId) {
-                ID_SEEK_ID -> seekId = seek.uint(childSize.toInt())
-                ID_SEEK_POSITION -> position = seek.uint(childSize.toInt())
+                ID_SEEK_ID -> seekId = seek.uintValue(childSize)
+                ID_SEEK_POSITION -> position = seek.uintValue(childSize)
                 else -> seek.skip(childSize)
             }
         }
@@ -612,7 +692,7 @@ private fun readTimestampScale(info: ByteArray): Long? {
         val id = reader.id()
         val size = reader.size()
         if (id == ID_TIMESTAMP_SCALE) {
-            return reader.uint(size.toInt()).takeIf { it > 0L }
+            return reader.uintValue(size).takeIf { it > 0L }
         }
         reader.skip(size)
     }
@@ -642,7 +722,9 @@ private fun parseChapterElements(chapters: ByteArray, timestampScale: Long): Lis
     // Flattened depth-first by [parseChapterAtom], then sorted: a nested atom
     // may start anywhere, and the bar (and the PREV/NEXT rules) need start
     // order whatever the document's nesting looks like.
-    return (defaultEdition ?: firstEdition ?: emptyList()).sortedBy { it.timeMs }
+    return (defaultEdition ?: firstEdition ?: emptyList())
+        .sortedBy { it.timeMs }
+        .take(MAX_CHAPTER_COUNT)
 }
 
 private class Edition(val marks: List<ChapterMark>, val isDefault: Boolean)
@@ -656,54 +738,112 @@ private fun parseEdition(edition: ByteArray, timestampScale: Long): Edition {
         val id = reader.id()
         val size = reader.size()
         when (id) {
-            ID_EDITION_FLAG_DEFAULT -> isDefault = reader.uint(size.toInt()) != 0L
-            ID_CHAPTER_ATOM -> marks += parseChapterAtom(reader.bytes(size), timestampScale)
+            ID_EDITION_FLAG_DEFAULT -> isDefault = reader.uintValue(size) != 0L
+            ID_CHAPTER_ATOM -> {
+                val atom = parseChapterAtom(reader.bytes(size), timestampScale, depth = 0)
+                for (mark in atom) {
+                    if (marks.size >= MAX_CHAPTER_COUNT) break
+                    marks += mark
+                }
+            }
             else -> reader.skip(size)
         }
     }
     return Edition(marks, isDefault)
 }
 
+/** A ChapterDisplay: its ChapString and every language tag it declares. */
+private data class ChapterDisplayEntry(val title: String?, val languages: List<String>)
+
 /**
  * One ChapterAtom: its start time in timecode units (converted to ms through
- * the file's own TimestampScale), the first ChapString of its display as the
- * title when it has one, and any nested atoms after it.
+ * the file's own TimestampScale), the best-language display as the title, and
+ * any nested atoms after it.
+ *
+ * Hidden and disabled atoms are dropped, and recursion is bounded so a crafted
+ * nesting fails as malformed instead of overflowing the stack.
  */
-private fun parseChapterAtom(atom: ByteArray, timestampScale: Long): List<ChapterMark> {
+private fun parseChapterAtom(
+    atom: ByteArray,
+    timestampScale: Long,
+    depth: Int
+): List<ChapterMark> {
+    if (depth > MAX_CHAPTER_RECURSION_DEPTH) throw MalformedHead()
     val reader = Ebml(atom)
     var startUnits: Long? = null
-    var title: String? = null
+    var hidden = false
+    var enabled = true
+    val displays = ArrayList<ChapterDisplayEntry>()
     val nested = ArrayList<ChapterMark>()
     while (!reader.eof()) {
         val id = reader.id()
         val size = reader.size()
         when (id) {
-            ID_CHAPTER_TIME_START -> startUnits = reader.uint(size.toInt())
-            ID_CHAPTER_DISPLAY -> title = title ?: readChapString(reader.bytes(size))
-            ID_CHAPTER_ATOM -> nested += parseChapterAtom(reader.bytes(size), timestampScale)
+            ID_CHAPTER_TIME_START -> startUnits = reader.uintValue(size)
+            ID_CHAPTER_FLAG_HIDDEN -> hidden = reader.uintValue(size) != 0L
+            ID_CHAPTER_FLAG_ENABLED -> enabled = reader.uintValue(size) != 0L
+            ID_CHAPTER_DISPLAY -> displays += parseChapterDisplay(reader.bytes(size))
+            ID_CHAPTER_ATOM -> {
+                val child = parseChapterAtom(reader.bytes(size), timestampScale, depth + 1)
+                for (mark in child) {
+                    if (nested.size >= MAX_CHAPTER_COUNT) break
+                    nested += mark
+                }
+            }
             else -> reader.skip(size)
         }
     }
+    if (hidden || !enabled) return emptyList()
     val start = startUnits ?: return nested
     val mark = ChapterMark(
-        timeMs = start * timestampScale / 1_000_000L,
-        title = title?.takeIf { it.isNotBlank() }
+        timeMs = safeMul(start, timestampScale) / 1_000_000L,
+        title = selectChapterTitle(displays)
     )
+    if (nested.size >= MAX_CHAPTER_COUNT) return nested
     return listOf(mark) + nested
 }
 
-/** A ChapterDisplay's first ChapString, decoded as UTF-8. */
-private fun readChapString(display: ByteArray): String? {
+/** Parses every ChapString/ChapLanguage pair in one ChapterDisplay. */
+private fun parseChapterDisplay(display: ByteArray): ChapterDisplayEntry {
     val reader = Ebml(display)
+    var title: String? = null
+    val languages = ArrayList<String>(1)
     while (!reader.eof()) {
         val id = reader.id()
         val size = reader.size()
-        if (id == ID_CHAP_STRING) {
-            return String(reader.bytes(size), Charsets.UTF_8)
+        when (id) {
+            ID_CHAP_STRING -> {
+                val text = String(reader.bytes(size), Charsets.UTF_8)
+                if (title == null) title = text
+            }
+            ID_CHAP_LANGUAGE -> {
+                val language = String(reader.bytes(size), Charsets.UTF_8).trim()
+                if (language.isNotEmpty()) languages += language
+            }
+            else -> reader.skip(size)
         }
-        reader.skip(size)
     }
-    return null
+    return ChapterDisplayEntry(title, languages)
+}
+
+/**
+ * Picks the English display when one declares it, else the first usable one.
+ * Reading every display (rather than stopping at the first) is the C4 fix: the
+ * old first-ChapterDisplay-wins rule could paint the German title on an
+ * English file.
+ */
+private fun selectChapterTitle(displays: List<ChapterDisplayEntry>): String? {
+    val usable = displays.mapNotNull { display ->
+        normaliseChapterTitle(display.title)?.let { title -> display to title }
+    }
+    if (usable.isEmpty()) return null
+    val english = usable.firstOrNull { (display, _) ->
+        display.languages.any { language ->
+            val tag = language.lowercase()
+            tag == "en" || tag == "eng" || tag.startsWith("en-") || tag.startsWith("eng-")
+        }
+    }
+    return (english ?: usable.first()).second
 }
 
 // ── MP4 (Nero `chpl`) ────────────────────────────────────────────────────
@@ -753,21 +893,22 @@ private const val CHPL_UNITS_PER_SECOND = 10_000_000L
 internal fun scanMp4(bytes: ByteArray): ChapterScan {
     return try {
         var pos = 0L
-        while (pos + 8L <= bytes.size.toLong()) {
+        val size = bytes.size.toLong()
+        while (pos <= size - 8L) {
             val size32 = readU32(bytes, pos)
             val type = readU32(bytes, pos + 4)
             val headerSize = if (size32 == 1L) 16L else 8L
             val boxSize = when {
                 size32 == 1L -> readU64(bytes, pos + 8)
-                size32 == 0L -> bytes.size.toLong() - pos
+                size32 == 0L -> size - pos
                 else -> size32
             }
             if (boxSize < headerSize) return ChapterScan.Unreadable
-            if (pos + boxSize > bytes.size.toLong()) return ChapterScan.Truncated
+            if (boxSize > size - pos) return ChapterScan.Truncated
             if (type == BOX_MOOV) {
-                return parseMp4Moov(bytes, pos + headerSize, pos + boxSize)
+                return parseMp4Moov(bytes, safeAdd(pos, headerSize), safeAdd(pos, boxSize))
             }
-            pos += boxSize
+            pos = safeAdd(pos, boxSize)
         }
         // Every box present was walked and none was the `moov`: it lives later
         // in the file (the tail, on a non-faststart mux).
@@ -796,7 +937,8 @@ internal fun parseMp4MoovBox(box: ByteArray): ChapterScan {
             else -> size32
         }
         if (boxSize < headerSize) return ChapterScan.Unreadable
-        parseMp4Moov(box, headerSize, minOf(boxSize, box.size.toLong()))
+        if (boxSize > box.size.toLong()) return ChapterScan.Truncated
+        parseMp4Moov(box, headerSize, boxSize)
     } catch (truncated: TruncatedHead) {
         ChapterScan.Truncated
     } catch (malformed: MalformedHead) {
@@ -808,7 +950,7 @@ internal fun parseMp4MoovBox(box: ByteArray): ChapterScan {
 private fun parseMp4Moov(bytes: ByteArray, start: Long, end: Long): ChapterScan {
     var chpl: ChapterScan.Marks? = null
     var pos = start
-    while (pos + 8L <= end) {
+    while (pos <= end - 8L) {
         val size32 = readU32(bytes, pos)
         val type = readU32(bytes, pos + 4)
         val headerSize = if (size32 == 1L) 16L else 8L
@@ -817,11 +959,10 @@ private fun parseMp4Moov(bytes: ByteArray, start: Long, end: Long): ChapterScan 
             size32 == 0L -> end - pos
             else -> size32
         }
-        if (boxSize < headerSize) return ChapterScan.Unreadable
-        val boxEnd = pos + boxSize
-        if (boxEnd > end) return ChapterScan.Unreadable
+        if (boxSize < headerSize || boxSize > end - pos) return ChapterScan.Unreadable
+        val boxEnd = safeAdd(pos, boxSize)
         if (type == BOX_UDTA) {
-            val found = findChplIn(bytes, pos + headerSize, boxEnd)
+            val found = findChplIn(bytes, safeAdd(pos, headerSize), boxEnd)
             if (found != null && chpl == null) chpl = found
         }
         pos = boxEnd
@@ -861,20 +1002,20 @@ internal fun parseMp4ChapterSamples(
             var pos = 0L
             start = -1L
             end = -1L
-            while (pos + 8L <= bytes.size.toLong()) {
+            val fileSize = bytes.size.toLong()
+            while (pos <= fileSize - 8L) {
                 val size32 = readU32(bytes, pos)
                 val type = readU32(bytes, pos + 4)
                 val headerSize = if (size32 == 1L) 16L else 8L
                 val boxSize = when {
                     size32 == 1L -> readU64(bytes, pos + 8)
-                    size32 == 0L -> bytes.size.toLong() - pos
+                    size32 == 0L -> fileSize - pos
                     else -> size32
                 }
-                if (boxSize < headerSize) break
-                val boxEnd = pos + boxSize
-                if (boxEnd > bytes.size.toLong()) break
+                if (boxSize < headerSize || boxSize > fileSize - pos) break
+                val boxEnd = safeAdd(pos, boxSize)
                 if (type == BOX_MOOV) {
-                    start = pos + headerSize
+                    start = safeAdd(pos, headerSize)
                     end = boxEnd
                     break
                 }
@@ -921,7 +1062,7 @@ private class Mp4Box(val type: Long, val payloadStart: Long, val end: Long)
 private fun boxesIn(bytes: ByteArray, start: Long, end: Long): List<Mp4Box> {
     val out = ArrayList<Mp4Box>()
     var pos = start
-    while (pos + 8L <= end) {
+    while (pos <= end - 8L) {
         val size32 = readU32(bytes, pos)
         val type = readU32(bytes, pos + 4)
         val headerSize = if (size32 == 1L) 16L else 8L
@@ -930,10 +1071,9 @@ private fun boxesIn(bytes: ByteArray, start: Long, end: Long): List<Mp4Box> {
             size32 == 0L -> end - pos
             else -> size32
         }
-        if (boxSize < headerSize) break
-        val boxEnd = pos + boxSize
-        if (boxEnd > end) break
-        out += Mp4Box(type, pos + headerSize, boxEnd)
+        if (boxSize < headerSize || boxSize > end - pos) break
+        val boxEnd = safeAdd(pos, boxSize)
+        out += Mp4Box(type, safeAdd(pos, headerSize), boxEnd)
         pos = boxEnd
     }
     return out
@@ -972,7 +1112,9 @@ private fun chapterSamplesOfTrak(bytes: ByteArray, trak: Mp4Box): List<Mp4Chapte
     val starts = sampleStartsMs(bytes, stblChildren.firstOrNull { it.type == BOX_STTS } ?: return null, timescale)
     val sizes = sampleSizes(bytes, stblChildren.firstOrNull { it.type == BOX_STSZ } ?: return null)
     val offsets = sampleOffsets(bytes, stblChildren, sizes)
-    if (starts.isEmpty() || sizes.size != starts.size || offsets.size != starts.size) {
+    if (starts.isEmpty() || starts.size > MAX_CHAPTER_COUNT ||
+        sizes.size != starts.size || offsets.size != starts.size
+    ) {
         // A layout this reader cannot line up exactly is not a chapter list:
         // a wrong count would paint ticks the file does not have.
         return null
@@ -1000,19 +1142,26 @@ private fun timescaleOf(bytes: ByteArray, mdhd: Mp4Box): Long? {
  * Sample deltas are in media timescale units.
  */
 private fun sampleStartsMs(bytes: ByteArray, stts: Mp4Box, timescale: Long): List<Long> {
-    val count = readU32(bytes, stts.payloadStart + 4L).toInt()
+    val countLong = readU32(bytes, stts.payloadStart + 4L)
+    if (countLong < 0L || countLong > MAX_SAMPLE_TOTAL) throw MalformedHead()
+    val count = countLong.toInt()
     var pos = stts.payloadStart + 8L
     val out = ArrayList<Long>()
     var units = 0L
     repeat(count) {
-        if (pos + 8 > stts.end) return out
+        if (pos > stts.end - 8L) return out
         val sampleCount = readU32(bytes, pos)
         val delta = readU32(bytes, pos + 4)
         pos += 8
-        repeat(sampleCount.coerceAtMost(100_000L).toInt()) {
-            out += units * 1_000L / timescale
-            units += delta
+        val room = (MAX_SAMPLE_TOTAL - out.size).toLong()
+        val limited = sampleCount.coerceAtMost(room.coerceAtLeast(0L))
+        var remaining = limited
+        while (remaining > 0L) {
+            out += safeMul(units, 1_000L) / timescale
+            units = safeAdd(units, delta)
+            remaining--
         }
+        if (out.size >= MAX_SAMPLE_TOTAL) return out
     }
     return out
 }
@@ -1020,14 +1169,19 @@ private fun sampleStartsMs(bytes: ByteArray, stts: Mp4Box, timescale: Long): Lis
 /** Every sample's size, from a uniform `stsz` or its table. */
 private fun sampleSizes(bytes: ByteArray, stsz: Mp4Box): List<Int> {
     val uniform = readU32(bytes, stsz.payloadStart + 4L)
-    val count = readU32(bytes, stsz.payloadStart + 8L).toInt()
-    val capped = count.coerceIn(0, 100_000)
-    if (uniform != 0L) return List(capped) { uniform.toInt() }
+    val countLong = readU32(bytes, stsz.payloadStart + 8L)
+    if (countLong < 0L) throw MalformedHead()
+    val capped = countLong.coerceAtMost(MAX_SAMPLE_TOTAL.toLong()).toInt()
+    if (uniform != 0L) {
+        if (uniform > MAX_SAMPLE_SIZE_BYTES) throw MalformedHead()
+        return List(capped) { uniform.toInt() }
+    }
     var pos = stsz.payloadStart + 12L
     val out = ArrayList<Int>(capped)
     repeat(capped) {
-        if (pos + 4 > stsz.end) return out
-        out += readU32(bytes, pos).toInt()
+        if (pos > stsz.end - 4L) return out
+        val size = readU32(bytes, pos)
+        out += size.coerceAtMost(MAX_SAMPLE_SIZE_BYTES).toInt()
         pos += 4
     }
     return out
@@ -1047,14 +1201,17 @@ private fun sampleOffsets(
     val chunkOffsets = stblChildren.firstOrNull { it.type == BOX_STCO }?.let { readChunkOffsets(bytes, it, wide = false) }
         ?: stblChildren.firstOrNull { it.type == BOX_CO64 }?.let { readChunkOffsets(bytes, it, wide = true) }
         ?: return emptyList()
-    val stscCount = readU32(bytes, stsc.payloadStart + 4L).toInt()
+    val stscCountLong = readU32(bytes, stsc.payloadStart + 4L)
+    if (stscCountLong < 0L) throw MalformedHead()
+    val stscCount = stscCountLong.coerceAtMost(MAX_SAMPLE_TOTAL.toLong()).toInt()
     var pos = stsc.payloadStart + 8L
     // firstChunk is 1-based; a run says how many samples each chunk holds.
     val runs = ArrayList<Triple<Int, Int, Int>>()
-    repeat(stscCount.coerceIn(0, 100_000)) {
-        if (pos + 12 > stsc.end) return emptyList()
-        val firstChunk = readU32(bytes, pos).toInt()
-        val samplesPerChunk = readU32(bytes, pos + 4).toInt()
+    repeat(stscCount) {
+        if (pos > stsc.end - 12L) return emptyList()
+        val firstChunk = readU32(bytes, pos).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val samplesPerChunk = readU32(bytes, pos + 4)
+            .coerceAtMost(MAX_SAMPLE_TOTAL.toLong()).toInt()
         pos += 12
         runs += Triple(firstChunk, samplesPerChunk, 0)
     }
@@ -1062,13 +1219,14 @@ private fun sampleOffsets(
     val out = ArrayList<Long>(sizes.size)
     var sampleIndex = 0
     chunkOffsets.forEachIndexed { chunkIndex, chunkOffset ->
+        if (out.size >= sizes.size) return out
         val chunkNumber = chunkIndex + 1
         val run = runs.lastOrNull { it.first <= chunkNumber } ?: return@forEachIndexed
         var cursor = chunkOffset
-        repeat(run.second.coerceIn(0, 100_000)) {
+        repeat(run.second) {
             if (sampleIndex >= sizes.size) return out
             out += cursor
-            cursor += sizes[sampleIndex]
+            cursor = safeAdd(cursor, sizes[sampleIndex].toLong())
             sampleIndex++
         }
     }
@@ -1077,12 +1235,14 @@ private fun sampleOffsets(
 
 /** A `stco`/`co64` table's chunk offsets. */
 private fun readChunkOffsets(bytes: ByteArray, box: Mp4Box, wide: Boolean): List<Long> {
-    val count = readU32(bytes, box.payloadStart + 4L).toInt().coerceIn(0, 100_000)
+    val countLong = readU32(bytes, box.payloadStart + 4L)
+    if (countLong < 0L) throw MalformedHead()
+    val count = countLong.coerceAtMost(MAX_SAMPLE_TOTAL.toLong()).toInt()
     var pos = box.payloadStart + 8L
     val out = ArrayList<Long>(count)
     repeat(count) {
         val width = if (wide) 8L else 4L
-        if (pos + width > box.end) return out
+        if (pos > box.end - width) return out
         out += if (wide) readU64(bytes, pos) else readU32(bytes, pos)
         pos += width
     }
@@ -1104,8 +1264,9 @@ private fun editShiftMs(bytes: ByteArray, trak: Mp4Box, timescale: Long): Long {
         val elst = boxesIn(bytes, edts.payloadStart, edts.end).firstOrNull { it.type == BOX_ELST }
             ?: return 0L
         val version = (bytes[elst.payloadStart.toInt()].toInt() and 0xFF)
-        val entryCount = readU32(bytes, elst.payloadStart + 4L).toInt()
-        if (entryCount != 1) return 0L
+        val entryCountLong = readU32(bytes, elst.payloadStart + 4L)
+        if (entryCountLong < 0L || entryCountLong != 1L) return 0L
+        val entryCount = entryCountLong.toInt()
         val mediaTimeAt = if (version == 1) elst.payloadStart + 8L + 8L else elst.payloadStart + 8L + 4L
         if (mediaTimeAt + 4 > elst.end) return 0L
         val mediaTime = if (version == 1) {
@@ -1113,7 +1274,7 @@ private fun editShiftMs(bytes: ByteArray, trak: Mp4Box, timescale: Long): Long {
         } else {
             readU32(bytes, mediaTimeAt)
         }
-        if (mediaTime <= 0L) 0L else mediaTime * 1_000L / timescale
+        if (mediaTime <= 0L) 0L else safeMul(mediaTime, 1_000L) / timescale
     } catch (truncated: TruncatedHead) {
         0L
     } catch (malformed: MalformedHead) {
@@ -1132,15 +1293,16 @@ internal fun mp4ChapterMarks(
     samples: List<Mp4ChapterSample>,
     window: ByteArray?,
     windowStart: Long
-): List<ChapterMark> = samples.map { sample ->
+): List<ChapterMark> = samples.take(MAX_CHAPTER_COUNT).map { sample ->
     ChapterMark(
         timeMs = sample.startMs,
         title = window?.let { bytes ->
             val at = sample.offset - windowStart
-            if (at < 0L || at + sample.size > bytes.size || sample.size <= 0) {
+            if (at < 0L || sample.size <= 0 || at > bytes.size.toLong() - sample.size.toLong()) {
                 null
             } else {
                 decodeQuickTimeTitle(bytes.copyOfRange(at.toInt(), at.toInt() + sample.size))
+                    ?.take(MAX_CHAPTER_TITLE_CHARS)
             }
         }
     )
@@ -1156,7 +1318,7 @@ internal fun mp4ChapterTitleWindow(
 ): Pair<Long, Long>? {
     if (samples.isEmpty()) return null
     val start = samples.minOf { it.offset }
-    val end = samples.maxOf { it.offset + it.size }
+    val end = samples.maxOf { safeAdd(it.offset, it.size.toLong()) }
     if (start < 0L || end <= start || end - start > cap) return null
     return start to end - 1L
 }
@@ -1183,13 +1345,19 @@ internal fun decodeQuickTimeTitle(sample: ByteArray): String? {
     if (text.any { it.code in 1..31 }) {
         text = text.filter { it.code !in 1..31 }
     }
-    return text.takeIf { it.isNotBlank() }
+    return text.takeIf { it.isNotBlank() }?.take(MAX_CHAPTER_TITLE_CHARS)
 }
 
 /** Looks for `chpl` in a `udta`, directly or under its `meta`. */
-private fun findChplIn(bytes: ByteArray, start: Long, end: Long): ChapterScan.Marks? {
+private fun findChplIn(
+    bytes: ByteArray,
+    start: Long,
+    end: Long,
+    depth: Int = 0
+): ChapterScan.Marks? {
+    if (depth > MAX_CHAPTER_RECURSION_DEPTH) return null
     var pos = start
-    while (pos + 8L <= end) {
+    while (pos <= end - 8L) {
         val size32 = readU32(bytes, pos)
         val type = readU32(bytes, pos + 4)
         val headerSize = if (size32 == 1L) 16L else 8L
@@ -1198,16 +1366,16 @@ private fun findChplIn(bytes: ByteArray, start: Long, end: Long): ChapterScan.Ma
             size32 == 0L -> end - pos
             else -> size32
         }
-        if (boxSize < headerSize) return null
-        val boxEnd = pos + boxSize
-        if (boxEnd > end) return null
+        if (boxSize < headerSize || boxSize > end - pos) return null
+        val boxEnd = safeAdd(pos, boxSize)
         if (type == BOX_CHPL) {
-            return ChapterScan.Marks(parseChpl(bytes, pos + headerSize, boxEnd))
+            return ChapterScan.Marks(parseChpl(bytes, safeAdd(pos, headerSize), boxEnd))
         }
         if (type == BOX_META) {
             // `meta` is a FullBox: four bytes of version/flags before its
             // children, which is why this descent skips them.
-            findChplIn(bytes, pos + headerSize + 4L, boxEnd)?.let { return it }
+            findChplIn(bytes, safeAdd(safeAdd(pos, headerSize), 4L), boxEnd, depth + 1)
+                ?.let { return it }
         }
         pos = boxEnd
     }
@@ -1217,21 +1385,25 @@ private fun findChplIn(bytes: ByteArray, start: Long, end: Long): ChapterScan.Ma
 /** The Nero chapter list itself. */
 private fun parseChpl(bytes: ByteArray, start: Long, end: Long): List<ChapterMark> {
     // version+flags (4), reserved (4), count (1).
-    var pos = start + 9L
+    if (start < 0L || end < start || end - start < 9L) throw MalformedHead()
+    val countAt = safeAdd(start, 8L)
+    if (countAt > end - 1L) throw MalformedHead()
+    var pos = safeAdd(start, 9L)
     if (pos > end) throw MalformedHead()
-    val count = (bytes[(start + 8L).toInt()].toInt() and 0xFF)
-    val marks = ArrayList<ChapterMark>(count)
-    repeat(count) {
-        if (pos + 9L > end) throw MalformedHead()
+    val count = (bytes[countAt.toInt()].toInt() and 0xFF)
+    val marks = ArrayList<ChapterMark>(minOf(count, MAX_CHAPTER_COUNT))
+    for (index in 0 until count) {
+        if (marks.size >= MAX_CHAPTER_COUNT) break
+        if (pos > end - 9L) throw MalformedHead()
         val units = readU64(bytes, pos)
-        val titleLength = (bytes[(pos + 8L).toInt()].toInt() and 0xFF)
-        pos += 9L
-        if (pos + titleLength > end) throw MalformedHead()
+        val titleLength = (bytes[safeAdd(pos, 8L).toInt()].toInt() and 0xFF)
+        pos = safeAdd(pos, 9L)
+        if (pos > end - titleLength.toLong()) throw MalformedHead()
         val title = decodeChplTitle(bytes, pos.toInt(), titleLength)
-        pos += titleLength
+        pos = safeAdd(pos, titleLength.toLong())
         marks += ChapterMark(
             timeMs = units / (CHPL_UNITS_PER_SECOND / 1_000L),
-            title = title?.takeIf { it.isNotBlank() }
+            title = normaliseChapterTitle(title)
         )
     }
     return marks
@@ -1248,7 +1420,8 @@ private fun decodeChplTitle(bytes: ByteArray, start: Int, length: Int): String? 
     val slice = bytes.copyOfRange(start, start + length)
     val utf8 = String(slice, Charsets.UTF_8)
     val hasControl = utf8.any { ch -> ch.code in 1..31 }
-    return if (hasControl) String(slice, Charsets.UTF_16BE) else utf8
+    val text = if (hasControl) String(slice, Charsets.UTF_16BE) else utf8
+    return normaliseChapterTitle(text)
 }
 
 /**
@@ -1289,8 +1462,10 @@ internal fun findMoovInTail(tail: ByteArray, windowStart: Long, fileSize: Long):
                     size32 == 0L -> fileSize - headerStart
                     else -> size32
                 }
-                val end = headerStart + boxSize
-                if (boxSize >= headerSize && end > headerStart && end <= fileSize) {
+                val end = safeAdd(headerStart, boxSize)
+                if (boxSize >= headerSize && boxSize <= fileSize - headerStart &&
+                    end > headerStart && end <= fileSize
+                ) {
                     val span = Mp4MoovSpan(headerStart, end)
                     if (end == fileSize) return span
                     if (fallback == null) fallback = span
@@ -1313,7 +1488,7 @@ internal fun looksLikeMp4(bytes: ByteArray): Boolean =
     bytes.size >= 8 && readU32(bytes, 4L) == MP4_FTYP
 
 private fun readU32(bytes: ByteArray, offset: Long): Long {
-    if (offset < 0L || offset + 4 > bytes.size) throw TruncatedHead()
+    if (offset < 0L || offset > bytes.size.toLong() - 4L) throw TruncatedHead()
     var value = 0L
     for (i in 0 until 4) {
         value = (value shl 8) or (bytes[(offset + i).toInt()].toLong() and 0xFF)
@@ -1322,10 +1497,25 @@ private fun readU32(bytes: ByteArray, offset: Long): Long {
 }
 
 private fun readU64(bytes: ByteArray, offset: Long): Long {
-    if (offset < 0L || offset + 8 > bytes.size) throw TruncatedHead()
+    if (offset < 0L || offset > bytes.size.toLong() - 8L) throw TruncatedHead()
     var value = 0L
     for (i in 0 until 8) {
         value = (value shl 8) or (bytes[(offset + i).toInt()].toLong() and 0xFF)
     }
     return value
+}
+
+/** Saturating add: a forged container size can never wrap into a negative offset. */
+private fun safeAdd(a: Long, b: Long): Long {
+    if (b > 0L && a > Long.MAX_VALUE - b) return Long.MAX_VALUE
+    if (b < 0L && a < Long.MIN_VALUE - b) return Long.MIN_VALUE
+    return a + b
+}
+
+/** Saturating multiply: timestamp units times scale must not wrap. */
+private fun safeMul(a: Long, b: Long): Long {
+    if (a == 0L || b == 0L) return 0L
+    if (a > 0L && b > 0L && a > Long.MAX_VALUE / b) return Long.MAX_VALUE
+    if (a < 0L && b > 0L && a < Long.MIN_VALUE / b) return Long.MIN_VALUE
+    return a * b
 }
