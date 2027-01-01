@@ -220,7 +220,11 @@ data class TmdbReview(
     val own: Boolean = false,
     // G2: source language for the labelled English fallback. Null means the
     // page came from the app-language request (the normal path).
-    val language: String? = null
+    val language: String? = null,
+    // Reviews language fence (Batch A2): conservative on-device detection for
+    // rows whose source gives no language (Trakt, and TMDB free text). Null
+    // means short or ambiguous text, which the filter keeps.
+    val detectedLanguage: String? = null
 )
 
 @JsonClass(generateAdapter = true)

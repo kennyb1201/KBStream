@@ -20,6 +20,7 @@ import java.util.Locale
  */
 object TmdbLanguage {
     const val ENGLISH_IMAGE_LANGUAGE = "en,null"
+    const val ENGLISH_REVIEW_LANGUAGE = "en-US"
     private const val METADATA_LANGUAGE_KEY = "en"
 
     @Volatile
@@ -101,6 +102,32 @@ object TmdbLanguage {
     fun metadataLanguage(): String? = metadataLanguageFor(currentLanguageTag())
 
     fun imageLanguage(): String = imageLanguageFor(currentLanguageTag())
+
+    /**
+     * Reviews language fence (Batch A1): every TMDB review request sends an
+     * explicit language. Auto and English are English-enforced (`en-US`); an
+     * explicit non-English app language asks for that language, like G2.
+     */
+    fun reviewLanguageFor(explicitAppLanguage: String?): String {
+        val normalized = AppLanguage.normalize(explicitAppLanguage)
+        if (normalized.isEmpty() || normalized == METADATA_LANGUAGE_KEY) {
+            return ENGLISH_REVIEW_LANGUAGE
+        }
+        return metadataLanguageFor(normalized) ?: ENGLISH_REVIEW_LANGUAGE
+    }
+
+    /** The explicit language parameter every TMDB review page sends. */
+    fun reviewLanguage(): String =
+        reviewLanguageFor(appContext?.let { AppLanguage.selected(it) })
+
+    /** Base language code of the reviews request (en-US -> en). */
+    fun reviewLanguageCode(): String =
+        Locale.forLanguageTag(reviewLanguage()).language.lowercase(Locale.ROOT)
+            .ifBlank { METADATA_LANGUAGE_KEY }
+
+    /** Cache partition tag for the language actually sent to reviews. */
+    fun reviewLanguageCacheTag(): String =
+        reviewLanguage().lowercase(Locale.ROOT).replace('-', '_')
 
     /** Cache partition tag: stable, lowercase, filesystem/DB-key safe. */
     fun cacheTag(): String =

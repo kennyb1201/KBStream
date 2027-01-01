@@ -3999,6 +3999,8 @@
     <string name="reviews_load_failed_retry">Rezensionen konnten nicht geladen werden. Erneut versuchen</string>
     <string name="reviews_spoiler_free_reveal">Spoilerfrei: Tippen zum Anzeigen der Rezension</string>
     <string name="reviews_language_english">Englische Rezensionen</string>
+    <string name="reviews_language_foreign">Sprache: %1$s</string>
+    <string name="reviews_filtered_empty">Keine Rezensionen in deiner Sprache. Schalte den Sprachfilter in den Einstellungen aus, um alle Rezensionen zu sehen.</string>
     <string name="reviews_likes_count">%1$d Likes</string>
     <string name="reviews_replies_count">%1$d Antworten</string>
     <string name="ratings_votes_count">%1$s Stimmen</string>

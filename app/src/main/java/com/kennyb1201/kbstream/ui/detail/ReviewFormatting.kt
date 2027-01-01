@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.detail
 
+import com.kennyb1201.kbstream.data.tmdb.TmdbLanguage
 import com.kennyb1201.kbstream.data.tmdb.TmdbReview
 
 /**
@@ -26,6 +27,12 @@ internal fun cleanReviewText(raw: String): String {
 /** G2: true when the rail paints the labelled English fallback rows. */
 internal fun reviewLanguageIsEnglishFallback(reviews: List<TmdbReview>): Boolean =
     reviews.any { it.language.equals("en", ignoreCase = true) }
+
+/** A2: foreign language label when detection is confident and not the app language. */
+internal fun reviewForeignLanguageLabel(
+    review: TmdbReview,
+    targetLanguage: String = TmdbLanguage.reviewLanguageCode()
+): String? = ReviewLanguageRules.foreignLanguageLabel(review, targetLanguage)
 
 /** G1: source attribution plus likes/replies, all carried by [TmdbReview]. */
 internal fun reviewMetaParts(review: TmdbReview): List<String> {

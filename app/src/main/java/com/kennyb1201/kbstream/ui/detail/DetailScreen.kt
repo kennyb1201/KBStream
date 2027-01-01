@@ -109,6 +109,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.kennyb1201.kbstream.data.reporting.SeasonRowRevealTrace
@@ -2805,6 +2807,11 @@ fun DetailScreen(
     val reviewSort by viewModel.reviewSort.collectAsStateWithLifecycle()
     val reviewVisibleLimit by viewModel.reviewVisibleLimit.collectAsStateWithLifecycle()
     val reviewTotalCount by viewModel.reviewTotalCount.collectAsStateWithLifecycle()
+    val reviewFilteredCount by viewModel.reviewFilteredCount.collectAsStateWithLifecycle()
+    val reviewListPublished by viewModel.reviewListPublished.collectAsStateWithLifecycle()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        viewModel.refreshReviewLanguageFence()
+    }
     val tmdbReviewLeg by viewModel.tmdbReviewLeg.collectAsStateWithLifecycle()
     val traktReviewLeg by viewModel.traktReviewLeg.collectAsStateWithLifecycle()
     val tmdbDetail by viewModel.tmdbDetail.collectAsStateWithLifecycle()
@@ -6368,9 +6375,29 @@ fun DetailScreen(
             // row; both are read here - with the same expression that renders
             // them - so their presence in the chain means "on screen", exactly
             // like every other row's.
-            val rawReviews = remember(allReviews, tmdbDetail?.reviews) {
-                allReviews
-                    .ifEmpty { tmdbDetail?.reviews?.results.orEmpty() }
+            val reviewContext = LocalContext.current
+            val rawReviews = remember(
+                allReviews,
+                tmdbDetail?.reviews,
+                reviewListPublished,
+                reviewFilteredCount
+            ) {
+                val source = if (reviewListPublished) {
+                    allReviews
+                } else {
+                    allReviews.ifEmpty {
+                        val target = ReviewLanguageRules.targetLanguage(
+                            AppPreferences.getAppLanguage(reviewContext)
+                        )
+                        val englishOnly = AppPreferences.getBrowseEnglishOnly(reviewContext)
+                        ReviewLanguageRules.filterReviews(
+                            tmdbDetail?.reviews?.results.orEmpty(),
+                            target,
+                            englishOnly
+                        ).kept
+                    }
+                }
+                source
                     .filter { review -> review.content.isNotBlank() }
                     .distinctBy { it.id }
             }
@@ -6379,6 +6406,9 @@ fun DetailScreen(
             } else {
                 rawReviews.take(reviewVisibleLimit)
             }
+            // A4: the header counts the painted post-filter cards (visible
+            // window of the post-filter loaded list).
+            val reviewPostFilterCount = rawReviews.size
             val reviewCountTotal = maxOf(reviewTotalCount, rawReviews.size)
             val anyReviewLoading = tmdbReviewLeg.loading || traktReviewLeg.loading
             val anyReviewFailed = tmdbReviewLeg.failed || traktReviewLeg.failed
@@ -11266,7 +11296,7 @@ fun DetailScreen(
                                         text = stringResource(
                                             R.string.reviews_showing_count,
                                             reviews.size,
-                                            reviewCountTotal
+                                            reviewPostFilterCount
                                         ),
                                         color = KBTextLo,
                                         style = MaterialTheme.typography.bodySmall
@@ -11298,6 +11328,19 @@ fun DetailScreen(
                                             stringResource(R.string.reviews_load_failed_retry),
                                             onClick = { viewModel.retryReviews() },
                                             modifier = Modifier.padding(start = 24.dp, top = 6.dp)
+                                        )
+                                    } else if (
+                                        reviewListPublished && reviewFilteredCount > 0 &&
+                                        !anyReviewLoading && !reviewLegsPending
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.reviews_filtered_empty),
+                                            color = KBTextLo,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            modifier = Modifier.padding(
+                                                start = 24.dp,
+                                                top = 10.dp
+                                            )
                                         )
                                     } else {
                                         Text(
@@ -13690,6 +13733,14 @@ private fun ReviewCard(
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 1,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+            reviewForeignLanguageLabel(review)?.let { languageLabel ->
+                Text(
+                    text = stringResource(R.string.reviews_language_foreign, languageLabel),
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.padding(top = 2.dp)
                 )
             }

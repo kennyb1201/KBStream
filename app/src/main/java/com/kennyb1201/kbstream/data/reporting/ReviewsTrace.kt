@@ -27,11 +27,21 @@ internal object ReviewsTrace {
     /** Trakt's count, or `empty:<reason>` for a leg that answered nothing. */
     private var trakt: String? = null
 
+    /** A1/A2: review language sent and how many rows the fence dropped. */
+    private var language: String? = null
+    private var filtered: Int? = null
+    private var targetLanguage: String? = null
+    private var englishOnly: Boolean? = null
+
     /** A new Detail load owns the line: the previous title's legs are not it. */
     fun beginLoad() {
         synchronized(lock) {
             tmdb = null
             trakt = null
+            language = null
+            filtered = null
+            targetLanguage = null
+            englishOnly = null
         }
     }
 
@@ -53,13 +63,31 @@ internal object ReviewsTrace {
         synchronized(lock) { trakt = "empty:$reason" }
     }
 
-    /** `reviews: tmdb=3 trakt=12`, or null before a load has answered. */
+    /** A1/A2/A4: the language fence's request and drop count (counts only). */
+    fun noteLanguageFence(
+        language: String,
+        targetLanguage: String,
+        englishOnly: Boolean,
+        filtered: Int
+    ) {
+        synchronized(lock) {
+            this.language = language
+            this.filtered = filtered
+            this.targetLanguage = targetLanguage
+            this.englishOnly = englishOnly
+        }
+    }
+
+    /** `reviews: tmdb=3 trakt=12 ...`, or null before a load has answered. */
     fun summary(): String? =
         synchronized(lock) {
             if (tmdb == null && trakt == null) {
                 null
             } else {
-                "reviews: tmdb=${tmdb ?: "pending"} trakt=${trakt ?: "pending"}"
+                "reviews: tmdb=${tmdb ?: "pending"} trakt=${trakt ?: "pending"}" +
+                    " lang=${language ?: "pending"} target=${targetLanguage ?: "pending"}" +
+                    " englishOnly=${englishOnly?.let { if (it) 1 else 0 } ?: "pending"}" +
+                    " filtered=${filtered ?: 0}"
             }
         }
 

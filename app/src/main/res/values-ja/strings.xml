@@ -3967,6 +3967,8 @@
     <string name="reviews_load_failed_retry">レビューを読み込めませんでした。再試行</string>
     <string name="reviews_spoiler_free_reveal">ネタバレなし：タップしてレビューを表示</string>
     <string name="reviews_language_english">英語のレビュー</string>
+    <string name="reviews_language_foreign">言語: %1$s</string>
+    <string name="reviews_filtered_empty">あなたの言語のレビューはありません。すべてのレビューを見るには、設定で言語フィルターをオフにしてください。</string>
     <string name="reviews_likes_count">いいね %1$d 件</string>
     <string name="reviews_replies_count">返信 %1$d 件</string>
     <string name="ratings_votes_count">%1$s 票</string>

@@ -65,7 +65,9 @@ interface TmdbApiService {
         @Query("api_key") apiKey: String,
         @Query("append_to_response") append: String = TmdbAppend.MOVIE_FULL,
         @Query("include_image_language") imageLanguage: String = TmdbLanguage.imageLanguage(),
-        @Query("language") language: String? = TmdbLanguage.metadataLanguage()
+        // A1: the detail payload bundles review page 1, so it sends the
+        // explicit review language profile on every call (en-US for English).
+        @Query("language") language: String? = TmdbLanguage.reviewLanguage()
     ): TmdbDetail
 
     /** See [getMovie]: the appended `images` are language-restricted the same way. */
@@ -75,7 +77,7 @@ interface TmdbApiService {
         @Query("api_key") apiKey: String,
         @Query("append_to_response") append: String = TmdbAppend.TV_FULL,
         @Query("include_image_language") imageLanguage: String = TmdbLanguage.imageLanguage(),
-        @Query("language") language: String? = TmdbLanguage.metadataLanguage()
+        @Query("language") language: String? = TmdbLanguage.reviewLanguage()
     ): TmdbDetail
 
     /** Per-title watch providers (all countries; the repository trims to one region). */
@@ -96,7 +98,7 @@ interface TmdbApiService {
         @Path("id") id: Int,
         @Query("api_key") apiKey: String,
         @Query("page") page: Int,
-        @Query("language") language: String? = TmdbLanguage.metadataLanguage()
+        @Query("language") language: String? = TmdbLanguage.reviewLanguage()
     ): TmdbReviews
 
     @GET("tv/{id}/reviews")
@@ -104,7 +106,7 @@ interface TmdbApiService {
         @Path("id") id: Int,
         @Query("api_key") apiKey: String,
         @Query("page") page: Int,
-        @Query("language") language: String? = TmdbLanguage.metadataLanguage()
+        @Query("language") language: String? = TmdbLanguage.reviewLanguage()
     ): TmdbReviews
 
     /**

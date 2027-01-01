@@ -879,12 +879,15 @@ class TmdbRepository private constructor(context: Context) :
      * kids ceiling. Every lookup, store and invalidate path uses this shape.
      */
     private fun scopedDetailKey(base: String): String =
-        "$base:lang=${TmdbLanguage.cacheTag()}:region=${selectedRegion()}:ceiling=${kidsMaxAge() ?: 0}"
+        "$base:lang=${TmdbLanguage.cacheTag()}:rlang=${TmdbLanguage.reviewLanguageCacheTag()}" +
+            ":region=${selectedRegion()}:ceiling=${kidsMaxAge() ?: 0}"
 
     private fun canonicalDetailCacheKey(type: String, rawId: String): String =
         scopedDetailKey("${normalizeType(type)}:${rawId.trim()}")
 
-    private fun detailDiskKey(key: String): String = "detail_v3:$key"
+    // A1: bumped from detail_v3 so detail rows cached before the explicit
+    // review-language request (English omitted the parameter) are a miss.
+    private fun detailDiskKey(key: String): String = "detail_v4:$key"
 
     /**
      * Parses a cached detail row OFF the caller's thread.
@@ -933,10 +936,10 @@ class TmdbRepository private constructor(context: Context) :
      * prefix would make a slim row indistinguishable from a full one that
      * simply never had a cast list.
      */
-    private fun railDetailKey(key: String): String = "railenrich_v3:$key"
+    private fun railDetailKey(key: String): String = "railenrich_v4:$key"
 
     /** Disk key for a bounded hero-projection row (never the full detail key). */
-    private fun heroProjectionDiskKey(key: String): String = "heroproj_v3:$key"
+    private fun heroProjectionDiskKey(key: String): String = "heroproj_v4:$key"
 
     /**
      * Drops one title's cached enriched detail - memory and disk, parked or not
@@ -4393,16 +4396,21 @@ class TmdbRepository private constructor(context: Context) :
     ): TmdbReviews? {
         if (apiKey.isBlank() || page < 1) return null
         val normalized = normalizeType(type)
-        val override = language?.trim()?.takeIf { it.isNotBlank() }
-        val langTag = override?.lowercase(Locale.ROOT)?.replace('-', '_')
-            ?: TmdbLanguage.cacheTag()
-        val key = "$tmdbId:$normalized:$page:$langTag"
+        // A1: every page sends an explicit review language. Auto/English send
+        // en-US; explicit non-English sends the app language (G2 fallback
+        // callers still pass en-US explicitly).
+        val lang = language?.trim()?.takeIf { it.isNotBlank() }
+            ?: TmdbLanguage.reviewLanguage()
+        val langTag = lang.lowercase(Locale.ROOT).replace('-', '_')
+        // Versioned key: rows cached before the explicit language parameter
+        // (keyed on metadata cacheTag and no language sent) never match.
+        val key = "reviews_v2:$tmdbId:$normalized:$page:$langTag"
         val now = System.currentTimeMillis()
         reviewsCache[key]?.let { (cachedAt, cached) ->
             if (now - cachedAt < reviewsCacheTtlMs) return cached
         }
         // Disk cache so a reopen after a restart does not refetch every page.
-        val diskKey = "reviews:$key"
+        val diskKey = key
         val diskCached = runCatchingCancellable { tmdbJsonCacheDao.getByKey(diskKey) }.getOrNull()
         if (diskCached != null && now - diskCached.updatedAt < reviewsCacheDiskTtlMs) {
             val parsed = parseJsonOffMain(reviewsJsonAdapter, diskCached.json)
@@ -4413,9 +4421,9 @@ class TmdbRepository private constructor(context: Context) :
             }
         }
         val result = runCatchingCancellable {
-            // G2: every page asks for the app language unless the caller is
-            // explicitly making the labelled English fallback request.
-            val lang = override ?: TmdbLanguage.metadataLanguage()
+            // A1/G2: every page sends the explicit resolved language - app
+            // language normally, en-US for English/Auto and the labelled
+            // English fallback.
             if (normalized == "series") {
                 api.getTvReviews(tmdbId, apiKey, page, lang)
             } else {

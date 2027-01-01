@@ -90,6 +90,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -204,8 +206,10 @@ import com.kennyb1201.kbstream.ui.detail.ratingsSource
 import com.kennyb1201.kbstream.ui.detail.EpisodeOrderSection
 import com.kennyb1201.kbstream.ui.detail.TvdbAttributionLine
 import com.kennyb1201.kbstream.ui.detail.ReviewDraftMemory
+import com.kennyb1201.kbstream.ui.detail.ReviewLanguageRules
 import com.kennyb1201.kbstream.ui.detail.ReviewRailRules
 import com.kennyb1201.kbstream.ui.detail.ReviewSort
+import com.kennyb1201.kbstream.ui.detail.reviewForeignLanguageLabel
 import com.kennyb1201.kbstream.ui.detail.cleanReviewText
 import com.kennyb1201.kbstream.ui.detail.reviewLanguageIsEnglishFallback
 import com.kennyb1201.kbstream.ui.detail.TraktReviewCompose
@@ -521,6 +525,11 @@ fun DetailScreenMobile(
         val reviewSort by viewModel.reviewSort.collectAsStateWithLifecycle()
         val reviewVisibleLimit by viewModel.reviewVisibleLimit.collectAsStateWithLifecycle()
         val reviewTotalCount by viewModel.reviewTotalCount.collectAsStateWithLifecycle()
+        val reviewFilteredCount by viewModel.reviewFilteredCount.collectAsStateWithLifecycle()
+        val reviewListPublished by viewModel.reviewListPublished.collectAsStateWithLifecycle()
+        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+            viewModel.refreshReviewLanguageFence()
+        }
         val tmdbReviewLeg by viewModel.tmdbReviewLeg.collectAsStateWithLifecycle()
         val traktReviewLeg by viewModel.traktReviewLeg.collectAsStateWithLifecycle()
         // The rail, on its own flow (perf spec 2026-11-22, item 7a) - see the TV
@@ -1983,8 +1992,28 @@ fun DetailScreenMobile(
 
         // The TV's page-1 reviews plus every extra page the ViewModel fetched
         // in the background, in the same order.
-        val rawReviews = remember(allReviews, tmdbDetail?.reviews) {
-            allReviews.ifEmpty { tmdbDetail?.reviews?.results.orEmpty() }
+        val rawReviews = remember(
+            allReviews,
+            tmdbDetail?.reviews,
+            reviewListPublished,
+            reviewFilteredCount
+        ) {
+            val source = if (reviewListPublished) {
+                allReviews
+            } else {
+                allReviews.ifEmpty {
+                    val target = ReviewLanguageRules.targetLanguage(
+                        AppPreferences.getAppLanguage(context)
+                    )
+                    val englishOnly = AppPreferences.getBrowseEnglishOnly(context)
+                    ReviewLanguageRules.filterReviews(
+                        tmdbDetail?.reviews?.results.orEmpty(),
+                        target,
+                        englishOnly
+                    ).kept
+                }
+            }
+            source
                 .filter { review -> review.content.isNotBlank() }
                 .distinctBy { it.id }
         }
@@ -1993,6 +2022,8 @@ fun DetailScreenMobile(
         } else {
             rawReviews.take(reviewVisibleLimit)
         }
+        // A4: header counts painted post-filter cards.
+        val reviewPostFilterCount = rawReviews.size
         val reviewCountTotal = maxOf(reviewTotalCount, rawReviews.size)
         val anyReviewLoading = tmdbReviewLeg.loading || traktReviewLeg.loading
         val anyReviewFailed = tmdbReviewLeg.failed || traktReviewLeg.failed
@@ -3872,7 +3903,7 @@ fun DetailScreenMobile(
                             text = stringResource(
                                 R.string.reviews_showing_count,
                                 reviews.size,
-                                reviewCountTotal
+                                reviewPostFilterCount
                             ),
                             color = KBTextLo,
                             style = MaterialTheme.typography.bodySmall,
@@ -3930,6 +3961,16 @@ fun DetailScreenMobile(
                                     label = stringResource(R.string.reviews_load_failed_retry),
                                     selected = false,
                                     onClick = { viewModel.retryReviews() },
+                                    modifier = Modifier.padding(horizontal = 16.dp)
+                                )
+                            } else if (
+                                reviewListPublished && reviewFilteredCount > 0 &&
+                                !anyReviewLoading && !reviewLegsPending
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.reviews_filtered_empty),
+                                    color = KBTextLo,
+                                    style = MaterialTheme.typography.bodyMedium,
                                     modifier = Modifier.padding(horizontal = 16.dp)
                                 )
                             } else {
@@ -5522,6 +5563,13 @@ private fun ReviewTile(
                     color = KBTextLo,
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 1
+                )
+            }
+            reviewForeignLanguageLabel(review)?.let { languageLabel ->
+                Text(
+                    text = stringResource(R.string.reviews_language_foreign, languageLabel),
+                    color = KBTextLo,
+                    style = MaterialTheme.typography.labelSmall
                 )
             }
             if (previewGated || review.spoiler) {

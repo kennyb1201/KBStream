@@ -524,6 +524,16 @@ class DetailViewModel @Inject constructor(
     private val _reviewTotalCount = MutableStateFlow(0)
     val reviewTotalCount: StateFlow<Int> = _reviewTotalCount.asStateFlow()
 
+    // A2/A4: language fence state - how many rows the filter dropped (for
+    // diagnostics and the honest filtered-empty state), and whether the
+    // filtered list has published (so the UI must not fall back to raw
+    // bundled reviews when every row was filtered out).
+    private val _reviewFilteredCount = MutableStateFlow(0)
+    val reviewFilteredCount: StateFlow<Int> = _reviewFilteredCount.asStateFlow()
+    private val _reviewListPublished = MutableStateFlow(false)
+    val reviewListPublished: StateFlow<Boolean> = _reviewListPublished.asStateFlow()
+    private var reviewEnglishOnlySeen = AppPreferences.getBrowseEnglishOnly(app)
+
     // D2: per-leg loading/loaded/failed state (Detail A5-style retarget safe).
     private val _tmdbReviewLeg = MutableStateFlow(ReviewLegState())
     val tmdbReviewLeg: StateFlow<ReviewLegState> = _tmdbReviewLeg.asStateFlow()
@@ -2700,6 +2710,8 @@ class DetailViewModel @Inject constructor(
         tmdbReviewsSource = emptyList()
         traktReviewsSource = emptyList()
         _allReviews.value = emptyList(); _reviewVisibleLimit.value = 60; _reviewTotalCount.value = 0; _tmdbReviewLeg.value = ReviewLegState(); _traktReviewLeg.value = ReviewLegState()
+        _reviewFilteredCount.value = 0
+        _reviewListPublished.value = false
         _mdbListRatings.value = null
         _tvdbScore.value = null
         _awards.value = null
@@ -2960,6 +2972,8 @@ class DetailViewModel @Inject constructor(
         WatchedKeysTrace.beginLoad()
         DetailPresenceTrace.beginLoad()
         _allReviews.value = emptyList(); _reviewVisibleLimit.value = 60; _reviewTotalCount.value = 0; _tmdbReviewLeg.value = ReviewLegState(); _traktReviewLeg.value = ReviewLegState()
+        _reviewFilteredCount.value = 0
+        _reviewListPublished.value = false
         _simklSeriesWatched.value = false
         _simklPageUrl.value = null
         _resolvedPosterIds.value = emptyMap()
@@ -4175,6 +4189,8 @@ for ((metaAddon, response, error) in probeResults) {
         tmdbReviewsSource = emptyList()
         traktReviewsSource = emptyList()
         _allReviews.value = emptyList(); _reviewVisibleLimit.value = 60; _reviewTotalCount.value = 0; _tmdbReviewLeg.value = ReviewLegState(); _traktReviewLeg.value = ReviewLegState()
+        _reviewFilteredCount.value = 0
+        _reviewListPublished.value = false
         _episodeRatings.value = emptyMap()
         _episodeMalRatings.value = emptyMap()
         _ratingsSeasonEpisodes.value = emptyMap()
@@ -4264,6 +4280,15 @@ for ((metaAddon, response, error) in probeResults) {
 
     internal fun traktReviewFailed() {
         _traktReviewLeg.value = _traktReviewLeg.value.copy(loading = false, failed = true)
+    }
+
+    /** A2: re-reads the English-only toggle when the screen resumes. */
+    fun refreshReviewLanguageFence() {
+        val enabled = AppPreferences.getBrowseEnglishOnly(app)
+        if (enabled != reviewEnglishOnlySeen) {
+            reviewEnglishOnlySeen = enabled
+            publishReviews()
+        }
     }
 
     /** D1: the sort control changes order without dropping loaded pages. */
@@ -4377,12 +4402,31 @@ for ((metaAddon, response, error) in probeResults) {
         if (_kidsBlocked.value || kidsCeiling.value != null) {
             _allReviews.value = emptyList(); _reviewVisibleLimit.value = 60; _reviewTotalCount.value = 0; _tmdbReviewLeg.value = ReviewLegState(); _traktReviewLeg.value = ReviewLegState()
             _reviewTotalCount.value = 0
+            _reviewFilteredCount.value = 0
+            _reviewListPublished.value = true
             return
         }
         val bundled = _tmdbDetail.value?.reviews?.results.orEmpty()
+        val rawTmdb = tmdbReviewsSource.ifEmpty { bundled }
+        val rawTrakt = traktReviewsSource
+        val targetLanguage = ReviewLanguageRules.targetLanguage(
+            AppPreferences.getAppLanguage(app)
+        )
+        val englishOnly = AppPreferences.getBrowseEnglishOnly(app)
+        reviewEnglishOnlySeen = englishOnly
+        val tmdbFilter = ReviewLanguageRules.filterReviews(
+            rawTmdb,
+            targetLanguage,
+            englishOnly
+        )
+        val traktFilter = ReviewLanguageRules.filterReviews(
+            rawTrakt,
+            targetLanguage,
+            englishOnly
+        )
         val merged = ReviewRailRules.mergeReviews(
-            tmdb = tmdbReviewsSource.ifEmpty { bundled },
-            trakt = traktReviewsSource,
+            tmdb = tmdbFilter.kept,
+            trakt = traktFilter.kept,
             sort = _reviewSort.value
         )
         _allReviews.value = merged
@@ -4390,11 +4434,20 @@ for ((metaAddon, response, error) in probeResults) {
         val estimated = if (knownTotal != null) {
             maxOf(0, knownTotal - tmdbReviewsSource.size) +
                 (if (tmdbReviewsSource.isNotEmpty()) merged.size else 0) +
-                if (tmdbReviewsSource.isEmpty()) traktReviewsSource.size else 0
+                if (tmdbReviewsSource.isEmpty()) traktFilter.kept.size else 0
         } else {
             merged.size
         }
         _reviewTotalCount.value = maxOf(merged.size, estimated)
+        val filteredCount = tmdbFilter.filteredCount + traktFilter.filteredCount
+        _reviewFilteredCount.value = filteredCount
+        _reviewListPublished.value = true
+        ReviewsTrace.noteLanguageFence(
+            language = TmdbLanguage.reviewLanguage(),
+            targetLanguage = targetLanguage,
+            englishOnly = englishOnly,
+            filtered = filteredCount
+        )
     }
 
     /**

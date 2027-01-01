@@ -3999,6 +3999,8 @@
     <string name="reviews_load_failed_retry">No se pudieron cargar las reseñas. Reintentar</string>
     <string name="reviews_spoiler_free_reveal">Sin spoilers: toca para ver la reseña</string>
     <string name="reviews_language_english">Reseñas en inglés</string>
+    <string name="reviews_language_foreign">Idioma: %1$s</string>
+    <string name="reviews_filtered_empty">No hay reseñas en tu idioma. Desactiva el filtro de idioma en Ajustes para ver todas las reseñas.</string>
     <string name="reviews_likes_count">%1$d me gusta</string>
     <string name="reviews_replies_count">%1$d respuestas</string>
     <string name="ratings_votes_count">%1$s votos</string>

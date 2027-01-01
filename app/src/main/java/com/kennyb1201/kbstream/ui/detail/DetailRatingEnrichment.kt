@@ -249,16 +249,18 @@ internal object DetailRatingEnrichment {
             slug.equals(username, ignoreCase = true) ||
                 slug.equals(authorName, ignoreCase = true)
         } == true
+        val body = comment.orEmpty()
         return TmdbReview(
             id = "trakt:$id",
             author = authorName,
-            content = comment.orEmpty(),
+            content = body,
             createdAt = createdAt,
             spoiler = spoiler,
             likes = likes,
             replies = replies,
             sources = listOf("Trakt"),
-            own = own
+            own = own,
+            detectedLanguage = ReviewLanguageRules.detectLanguage(body)
         )
     }
 
@@ -359,6 +361,8 @@ internal object DetailRatingEnrichment {
         // carries. Without it a slow page fetch for the title the viewer just
         // left published its pages under whatever title is on screen now.
         val requestParentId = vm.imdbId
+        // A1: one explicit review language for every page this leg requests.
+        val reviewLanguage = TmdbLanguage.reviewLanguage()
         vm.tmdbReviewLoading()
 
         vm.viewModelScope.launch {
@@ -367,9 +371,10 @@ internal object DetailRatingEnrichment {
             var totalResults = detail.reviews?.totalResults
             var fallbackBundled: List<TmdbReview> = emptyList()
 
-            // G2: every app-language page asks for the app language (page 1
-            // comes bundled from the localized detail call, pages 2-3 here).
-            val second = vm.tmdbRepository.getReviews(tmdbId, normalizedType, 2)
+            // A1/G2: every page asks explicitly - app language normally, en-US
+            // English/Auto. Page 1 arrives bundled from the detail call above
+            // using the same review language profile.
+            val second = vm.tmdbRepository.getReviews(tmdbId, normalizedType, 2, reviewLanguage)
             if (second == null || second.results.isEmpty()) {
                 if (second?.results != null) {
                     lastPage = second.totalPages ?: 1
@@ -392,7 +397,8 @@ internal object DetailRatingEnrichment {
                                 vm.tmdbRepository.getReviews(
                                     tmdbId,
                                     normalizedType,
-                                    page
+                                    page,
+                                    reviewLanguage
                                 )?.results.orEmpty()
                             }
                         }
@@ -405,9 +411,15 @@ internal object DetailRatingEnrichment {
 
             // G2: an empty app-language result falls back to English, and
             // every fallback row carries the language so the rail labels it.
-            if (bundled.isEmpty() && extras.isEmpty() && TmdbLanguage.metadataLanguage() != null) {
+            // A3: only a non-English app language has an English fallback.
+            if (
+                bundled.isEmpty() && extras.isEmpty() &&
+                reviewLanguage != TmdbLanguage.ENGLISH_REVIEW_LANGUAGE
+            ) {
                 val enFirst = vm.tmdbRepository.getReviews(tmdbId, normalizedType, 1, "en-US")
-                val firstRows = enFirst?.results.orEmpty().map { it.copy(language = "en") }
+                val firstRows = enFirst?.results.orEmpty().map {
+                    it.copy(language = "en", detectedLanguage = "en")
+                }
                 if (firstRows.isNotEmpty()) {
                     fallbackBundled = firstRows
                     lastPage = enFirst?.totalPages ?: 1
@@ -420,7 +432,9 @@ internal object DetailRatingEnrichment {
                     if (enSecond != null) {
                         lastPage = enSecond.totalPages ?: lastPage
                         totalResults = enSecond.totalResults ?: totalResults
-                        extras += enSecond.results.map { it.copy(language = "en") }
+                        extras += enSecond.results.map {
+                            it.copy(language = "en", detectedLanguage = "en")
+                        }
                     }
                     if (lastPage > 2) {
                         val maxPage = minOf(lastPage, REVIEW_RAIL_MAX_PAGE)
@@ -440,7 +454,9 @@ internal object DetailRatingEnrichment {
                         }
                         pages.forEach { pageResults ->
                             if (pageResults.isNotEmpty()) {
-                                extras += pageResults.map { it.copy(language = "en") }
+                                extras += pageResults.map {
+                                    it.copy(language = "en", detectedLanguage = "en")
+                                }
                             }
                         }
                     }
@@ -474,12 +490,18 @@ internal object DetailRatingEnrichment {
         val requestParentId = vm.imdbId
         vm.viewModelScope.launch {
             val englishFallback = vm.tmdbReviewsEnglishFallbackActive()
+            // A1: load-more sends the explicit review language on its page too.
+            val reviewLanguage = if (englishFallback) {
+                TmdbLanguage.ENGLISH_REVIEW_LANGUAGE
+            } else {
+                TmdbLanguage.reviewLanguage()
+            }
             val result = reviewPagesSemaphore.withPermit {
                 vm.tmdbRepository.getReviews(
                     tmdbId,
                     normalizedType,
                     page,
-                    if (englishFallback) "en-US" else null
+                    reviewLanguage
                 )
             }
             if (vm.imdbId != requestParentId) return@launch
@@ -495,7 +517,9 @@ internal object DetailRatingEnrichment {
             )
             vm.appendTmdbReviews(
                 if (englishFallback) {
-                    result.results.map { it.copy(language = "en") }
+                    result.results.map {
+                        it.copy(language = "en", detectedLanguage = "en")
+                    }
                 } else {
                     result.results
                 }
