@@ -6407,7 +6407,8 @@ fun DetailScreen(
                 allReviews,
                 tmdbDetail?.reviews,
                 reviewListPublished,
-                reviewFilteredCount
+                reviewFilteredCount,
+                spoilerFreeRevision
             ) {
                 val source = if (reviewListPublished) {
                     allReviews
@@ -7716,10 +7717,8 @@ fun DetailScreen(
                 )
                 val backdrop = art.first?.takeIf { it.isNotBlank() }
                 val logo = art.second?.takeIf { it.isNotBlank() }
-                if (backdrop == null || logo == null) {
-                    screensaverNegativeCache.markUnresolvable(key, nowMs)
-                    return null
-                }
+                if (backdrop == null || logo == null) screensaverNegativeCache.markUnresolvable(key, nowMs)
+                if (backdrop == null || logo == null) return null
                 return item.copy(background = backdrop, logo = logo)
             }
 

@@ -55,7 +55,7 @@ class SportsHubScrollContractTest {
                 "the hub's composable and a plain rememberLazyGridState came " +
                 "back at the top of a slate the viewer was halfway down",
             flat.contains(
-                "val listState = rememberLazyGridState( initialFirstVisibleItemIndex = " +
+                "val listState = rememberSeededIdleLazyGridState( initialFirstVisibleItemIndex = " +
                     "viewModel.hubScrollIndex, initialFirstVisibleItemScrollOffset = " +
                     "viewModel.hubScrollOffset )"
             )

@@ -524,22 +524,6 @@ internal class ContinueWatchingArrivals(
         )
     }
 
-    /** Coherent copy of the mutable slots, taken under [arrivals]. */
-    private class PublishInputs(
-        val localCards: List<UpNextItem>,
-        val trackerRaw: List<UpNextItem>,
-        val advanceRaw: List<UpNextItem>,
-        val carriedDonors: List<UpNextItem>
-    )
-
-    private fun capturePublishInputsLocked(): PublishInputs =
-        PublishInputs(
-            localCards = this.localCards,
-            trackerRaw = MERGE_ORDER.flatMap { feed -> feeds[feed].orEmpty() },
-            advanceRaw = this.localAdvance,
-            carriedDonors = railDonors + this.lastPublished
-        )
-
     private suspend fun snapshot(inputs: PublishInputs): List<UpNextItem> {
         val trackerCards = locallyFinished(inputs.trackerRaw)
         // Positive evidence (locally-finished) applies to held advance cards too:
@@ -580,6 +564,22 @@ internal class ContinueWatchingArrivals(
 
         return dismiss(result)
     }
+
+    /** Coherent copy of the mutable slots, taken under [arrivals]. */
+    private class PublishInputs(
+        val localCards: List<UpNextItem>,
+        val trackerRaw: List<UpNextItem>,
+        val advanceRaw: List<UpNextItem>,
+        val carriedDonors: List<UpNextItem>
+    )
+
+    private fun capturePublishInputsLocked(): PublishInputs =
+        PublishInputs(
+            localCards = this.localCards,
+            trackerRaw = MERGE_ORDER.flatMap { feed -> feeds[feed].orEmpty() },
+            advanceRaw = this.localAdvance,
+            carriedDonors = railDonors + this.lastPublished
+        )
 
     /**
      * A2: fills a fresh card from same-show cards already held. Playback facts

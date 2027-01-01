@@ -250,8 +250,8 @@ fun PosterCard(
     // this card path performs no preference read at all.
     val syncedRevision = posterTileRevision()
     val hostEyeBadge = LocalPosterTileEyeBadgeEnabled.current
-    val eyeBadgeEnabled = remember(syncedRevision, hostEyeBadge) {
-        hostEyeBadge ?: AppPreferences.getPosterPartialWatchBadge(context)
+    val eyeBadgeEnabled = hostEyeBadge ?: remember(syncedRevision) {
+        AppPreferences.getPosterPartialWatchBadge(context)
     }
     val showEyeBadge = isPartiallyWatched && eyeBadgeEnabled
 

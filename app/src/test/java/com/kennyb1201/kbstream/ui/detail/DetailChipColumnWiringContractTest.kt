@@ -187,11 +187,12 @@ class DetailChipColumnWiringContractTest {
         // top (see focusFirstMediaCard). The second of those two asks is the
         // fallback to column 0 for the case the first cannot cover - the
         // remembered column's slot being the one card the scroll has not
-        // composed yet - and not a second rail deciding its own neighbour, so
-        // the count below is the whole of it: any further site is a change
-        // someone has to make deliberately.
+        // composed yet - and not a second rail deciding its own neighbour. The
+        // reviews rail's header DOWN entry asks for card 0 directly too. The
+        // count below is the whole of it: any further site is a change someone
+        // has to make deliberately.
         assertEquals(
-            6,
+            7,
             Regex("focusChipColumn\\(").findAll(source).count()
         )
         assertTrue(

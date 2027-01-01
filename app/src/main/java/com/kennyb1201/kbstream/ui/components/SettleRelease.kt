@@ -127,6 +127,10 @@ internal class SettleReleaseScheduler(
     }
 
     private suspend fun dispatchLoop() {
+        // Let waiters enqueued in the same tick register before the first pick,
+        // so priority ordering (hero first) is not raced by whichever await
+        // happened to launch the dispatcher first.
+        delay(frameMs().coerceAtLeast(1L))
         while (true) {
             val picked =
                 synchronized(lock) {

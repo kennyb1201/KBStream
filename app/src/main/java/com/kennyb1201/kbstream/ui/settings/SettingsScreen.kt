@@ -4627,7 +4627,6 @@ fun SettingsScreen(
                     label = stringResource(R.string.settings_auto_skip_recaps),
                     description = stringResource(R.string.settings_skip_recap_segments_automatically),
                     checked = autoSkipRecap,
-                    searchKey = "playback.skip-recaps",
                     onToggle = {
                         autoSkipRecap = it
                         AppPreferences.setAutoSkipRecap(context, it)
@@ -4640,7 +4639,6 @@ fun SettingsScreen(
                     label = stringResource(R.string.settings_auto_skip_intros),
                     description = stringResource(R.string.settings_skip_intros_and_recaps_as_they_start),
                     checked = autoSkipIntro,
-                    searchKey = "playback.skip-intros",
                     onToggle = {
                         autoSkipIntro = it
                         AppPreferences.setAutoSkipIntro(context, it)
@@ -4653,7 +4651,6 @@ fun SettingsScreen(
                     label = stringResource(R.string.settings_auto_skip_credits),
                     description = stringResource(R.string.settings_skip_end_credits_and_stop_on_any),
                     checked = autoSkipCredits,
-                    searchKey = "playback.skip-credits",
                     onToggle = {
                         autoSkipCredits = it
                         AppPreferences.setAutoSkipCredits(context, it)
@@ -4666,7 +4663,6 @@ fun SettingsScreen(
                     label = stringResource(R.string.settings_auto_skip_outros),
                     description = stringResource(R.string.settings_skip_outro_segments_automatically),
                     checked = autoSkipOutro,
-                    searchKey = "playback.skip-outros",
                     onToggle = {
                         autoSkipOutro = it
                         AppPreferences.setAutoSkipOutro(context, it)
@@ -4680,7 +4676,6 @@ fun SettingsScreen(
                     label = stringResource(R.string.settings_chapter_scrub_snap),
                     description = stringResource(R.string.settings_chapter_scrub_snap_desc),
                     checked = chapterScrubSnap,
-                    searchKey = "playback.chapter-scrub-snap",
                     onToggle = {
                         chapterScrubSnap = it
                         AppPreferences.setChapterScrubSnap(context, it)

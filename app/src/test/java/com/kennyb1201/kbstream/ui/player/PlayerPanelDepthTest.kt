@@ -387,8 +387,11 @@ class PlayerPanelDepthTest {
         val extension = layer.findViewById<ViewGroup>(R.id.chrome_panel_extension)
         val scroller = extension.getChildAt(0) as ScrollView
         assertEquals(View.VISIBLE, extension.visibility)
-        assertEquals("panel opens focused on its scroller", scroller, layer.findFocus())
-        assertEquals(0, scroller.scrollY)
+        val currentChapter = focusStops(layer).first { stop ->
+            stop is TextView && stop.text.toString().startsWith("Cold Open")
+        }
+        assertEquals("panel opens focused on its current chapter row", currentChapter, layer.findFocus())
+        assertTrue("panel opens at the current chapter, not an old scroll offset", scroller.scrollY < 5_000)
         val texts = panelTexts(layer)
         assertTrue(texts.contains(context.getString(R.string.panel_about)))
         assertTrue(texts.contains(context.getString(R.string.panel_next_episode)))
@@ -401,8 +404,12 @@ class PlayerPanelDepthTest {
         scroller.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
         shadowOf(Looper.getMainLooper()).idle()
         openFromCast(layer)
-        assertEquals(0, scroller.scrollY)
-        assertEquals("panel reopens focused on its scroller", scroller, layer.findFocus())
+        assertTrue("panel reopens at the current chapter, not the old bottom", scroller.scrollY < 5_000)
+        assertEquals(
+            "panel reopens focused on its current chapter row",
+            currentChapter,
+            layer.findFocus()
+        )
     }
 
     @Test

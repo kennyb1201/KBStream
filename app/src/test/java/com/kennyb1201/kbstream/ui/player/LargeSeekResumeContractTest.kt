@@ -51,9 +51,12 @@ class LargeSeekResumeContractTest {
     @Test
     fun `every way a scrub can land records where it landed`() {
         assertTrue(
-            "the surface scrub's exact landing",
+            "the surface scrub's exact landing (snapped since F6)",
             bodyOf("private fun landScrub()", "private fun commitSeekFromBar()")
-                .contains("scrubLandingTargetMs = scrubTargetPosMs")
+                .let { body ->
+                    body.contains("val landed = snapScrubLanding(scrubTargetPosMs)") &&
+                        body.contains("scrubLandingTargetMs = landed")
+                }
         )
         assertTrue(
             "the D-pad bar's commit",

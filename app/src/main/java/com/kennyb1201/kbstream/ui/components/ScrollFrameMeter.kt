@@ -41,11 +41,11 @@ fun TrackScrollFrames(label: String, state: ScrollableState) {
                 // endIf, not end: a WALK can open its own session while a scroll
                 // is still running (the walk label is its own), and that walk's
                 // sample must not be cut short by the scroll stopping.
+                if (scrolling) UiFrameTrace.begin(label) else UiFrameTrace.endIf(label)
                 if (scrolling) {
                     // Round 2 D1: file this surface's scroll-settle and input
                     // samples under its own ring.
                     InputLatency.surface(label)
-                    UiFrameTrace.begin(label)
                     // B2: phone touch scrolls arm the same walk gate as TV
                     // focus steps and glide frames. Re-arm while the scroll
                     // keeps moving, so a long drag never lets bulk work back
@@ -57,7 +57,6 @@ fun TrackScrollFrames(label: String, state: ScrollableState) {
                         walkQuiet.noteMotion()
                     }
                 } else {
-                    UiFrameTrace.endIf(label)
                     InputLatency.scrollNote(scrolling, System.nanoTime())
                 }
             }

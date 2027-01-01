@@ -385,8 +385,8 @@ class IntroDbSourcesContractTest {
             val activity = source(path)
             val panel = if (path == NATIVE) nativePanel else mpvPanel
             assertTrue(
-                "$path's skip button still applies the length guard",
-                activity.replace(panel, "").contains("AutoSkipRules.isSkippableSegment(")
+                "$path's skip button still routes through the shared offer guard",
+                activity.replace(panel, "").contains("AutoSkipRules.activeSegment(")
             )
         }
     }

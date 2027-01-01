@@ -246,7 +246,7 @@ object InputLatency {
     }
 
     private fun percentile(sorted: IntArray, n: Int, p: Int): Int =
-        sorted[((n - 1) * p) / 100]
+        if (n <= 0) 0 else sorted[((n * p + 99) / 100 - 1).coerceIn(0, n - 1)]
 
     /** One `input: ...` line for the default/no-surface ring, or null. */
     @Synchronized

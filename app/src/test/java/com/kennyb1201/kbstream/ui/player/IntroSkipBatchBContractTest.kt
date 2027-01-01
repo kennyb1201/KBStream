@@ -12,7 +12,7 @@ class IntroSkipBatchBContractTest {
     private val helpers = source("ui/player/IntroDbHelpers.kt")
     private val rules = source("ui/player/IntroDbWideningRules.kt")
     private val chainRules = source("ui/player/IntroDbChainRules.kt")
-    private val hub = source("com/kennyb1201/kbstream/data/anime/AnimeIdHub.kt")
+    private val hub = source("data/anime/AnimeIdHub.kt")
     private val mpv = source("ui/player/MpvPlayerActivity.kt")
     private val native = source("ui/player/NativePlayerActivity.kt")
     private val gate = source("ui/player/PlayerKidsGate.kt")
@@ -111,7 +111,7 @@ class IntroSkipBatchBContractTest {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         while (dir != null) {
             for (prefix in listOf("", "app/")) {
-                val root = File(dir, "${prefix}src/main/java")
+                val root = File(dir, "${prefix}src/main/java/com/kennyb1201/kbstream")
                 if (root.isDirectory) {
                     val file = File(root, relative)
                     if (file.isFile) return file.readText()

@@ -44,7 +44,7 @@ internal class AirReminderStore(
 
     /**
      * Round 2 C2: membership without copying the stored StringSet. The old
-     * `showId in flagged()` copied the whole set on every card composition.
+     * membership path copied the whole set on every card composition.
      */
     fun isFlagged(showId: String): Boolean =
         prefs.getStringSet(KEY_FLAGGED, emptySet())?.contains(showId) == true

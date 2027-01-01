@@ -1464,8 +1464,9 @@ private fun editShiftMs(bytes: ByteArray, trak: Mp4Box, timescale: Long): Long {
             ?: return 0L
         val version = (bytes[elst.payloadStart.toInt()].toInt() and 0xFF)
         val entryCountLong = readU32(bytes, elst.payloadStart + 4L)
-        if (entryCountLong < 0L || entryCountLong != 1L) return 0L
+        if (entryCountLong < 0L || entryCountLong > Int.MAX_VALUE) return 0L
         val entryCount = entryCountLong.toInt()
+        if (entryCount != 1) return 0L
         val mediaTimeAt = if (version == 1) elst.payloadStart + 8L + 8L else elst.payloadStart + 8L + 4L
         if (mediaTimeAt + 4 > elst.end) return 0L
         val mediaTime = if (version == 1) {

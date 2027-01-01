@@ -122,8 +122,9 @@ class ScrubPreviewsRemovedContractTest {
             chrome.contains("override fun onStopTrackingTouch(bar: SeekBar?)")
         )
         assertTrue(
-            "and that release must still work out the position it lands on",
-            chrome.contains("host.onChromeSeekTo(durationMs * (bar?.progress ?: 0) / SEEKBAR_MAX)")
+            "and that release must still work out the position it lands on (snapped since F6)",
+            chrome.contains("val released = durationMs * (bar?.progress ?: 0) / SEEKBAR_MAX") &&
+                chrome.contains("host.onChromeSeekTo(landed)")
         )
     }
 }

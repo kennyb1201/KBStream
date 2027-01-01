@@ -288,8 +288,7 @@ class PlayerPanelUiTest {
         val stops = panelFocusStops(layer)
         assertEquals("only the chapter is a focus stop", 1, stops.size)
         val chapter = stops.single()
-        val scroller = (extension as ViewGroup).getChildAt(0) as ScrollView
-        assertEquals("panel opens focused on the scroller, not a heading", scroller, layer.findFocus())
+        assertEquals("panel opens focused on the current chapter row", chapter, layer.findFocus())
         assertEquals(castTiles(layer).first().id, chapter.nextFocusUpId)
         assertEquals(R.id.chrome_seekbar, chapter.nextFocusDownId)
         // No crew, video, keyword, awards, review, origin or previously-on shell.
@@ -394,15 +393,16 @@ class PlayerPanelUiTest {
         assertEquals("Cold Open · Credits", context.text.toString())
 
         // Seek-while-paused across the chapter boundary to a blank-title mark:
-        // no chapter text, segment label only.
+        // the chapter now paints its numbered placeholder, no segment.
         host.segment = null
         chrome.refreshPanelContext(1_300_000L)
-        assertEquals(View.GONE, context.visibility)
+        assertEquals(View.VISIBLE, context.visibility)
+        assertEquals("Chapter 2", context.text.toString())
 
-        // Blank chapter title and no segment -> line omitted, no layout shift.
+        // Blank chapter title plus a segment -> numbered placeholder and segment.
         host.segment = PanelSegment.Recap
         chrome.refreshPanelContext(1_300_000L)
-        assertEquals("Recap", context.text.toString())
+        assertEquals("Chapter 2 · Recap", context.text.toString())
     }
 
     @Test
@@ -484,10 +484,10 @@ class PlayerPanelUiTest {
             .first { it.text.toString() == context.getString(R.string.panel_about) }
         assertFalse("About heading must not be focusable", aboutHeading.isFocusable)
 
-        // The panel opens on its scroller at the top; no heading is a focus stop.
+        // The panel opens on the current chapter row; no heading is a focus stop.
         val scroll = ((extension as ViewGroup).getChildAt(0) as ScrollView)
-        assertEquals(scroll, layer.findFocus())
-        assertEquals(0, scroll.scrollY)
+        assertEquals(chapter0, layer.findFocus())
+        assertTrue("panel opens at the current chapter, not an old scroll offset", scroll.scrollY < 5_000)
         val byId = focusStops.associateBy { it.id }
         assertEquals(tile0.id, crew0.nextFocusUpId)
         assertEquals(tile0.id, crew1.nextFocusUpId)

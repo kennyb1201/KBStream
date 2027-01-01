@@ -131,7 +131,26 @@ class ReviewAnchorDisciplineTest {
     private fun block(source: String, declaration: String): String {
         val at = source.indexOf(declaration)
         require(at >= 0) { "missing: $declaration" }
-        val bodyStart = source.indexOf("{", at)
+        val openParen = source.indexOf('(', at)
+        var bodyStart = -1
+        if (openParen >= 0 && openParen < source.indexOf('{', at).let { if (it < 0) Int.MAX_VALUE else it }) {
+            var parens = 0
+            var closeParen = -1
+            for (i in openParen until source.length) {
+                when (source[i]) {
+                    '(' -> parens++
+                    ')' -> {
+                        parens--
+                        if (parens == 0) {
+                            closeParen = i
+                            break
+                        }
+                    }
+                }
+            }
+            if (closeParen >= 0) bodyStart = source.indexOf("{", closeParen)
+        }
+        if (bodyStart < 0) bodyStart = source.indexOf("{", at)
         require(bodyStart > at) { "no body: $declaration" }
         var depth = 0
         for (i in bodyStart until source.length) {

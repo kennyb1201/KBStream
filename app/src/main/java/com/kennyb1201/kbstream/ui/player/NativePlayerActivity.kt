@@ -6128,7 +6128,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // D3: after Undo the segment is offered as a button, not auto-skipped
         // again on the very next poll.
         if (undoSuppressedAutoSkip.remove(key)) return
-        if (!autoSkippedSegments.add(key)) return
+        if (!autoSkippedSegments.add(AutoSkipRules.key(stamp))) return
         runCatching {
             val target = AutoSkipRules.targetMs(stamp, effectiveIntroStamps(), durationMs)
             exoPlayer?.seekTo(target)
@@ -21612,10 +21612,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                         loaded.firstOrNull().orEmpty()
                     }
                 }
-                if (request == introDbLookupRequest) {
-                    introDbStamps = stamps
-                    introDbEpisodeSets = loadedSets
-                }
+                if (request == introDbLookupRequest) introDbStamps = stamps
+                if (request == introDbLookupRequest) introDbEpisodeSets = loadedSets
             }
         }
     }

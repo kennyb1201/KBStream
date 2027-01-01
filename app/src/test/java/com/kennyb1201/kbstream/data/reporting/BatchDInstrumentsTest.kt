@@ -23,8 +23,8 @@ class BatchDInstrumentsTest {
 
         assertNull("named surfaces do not share the unnamed ring", InputLatency.line())
         val lines = InputLatency.surfaceLines()
-        assertTrue(lines.toString(), lines.contains("input[home]: presses=1 n=1 p50=30ms"))
-        assertTrue(lines.toString(), lines.contains("input[detail]: presses=1 n=1 p50=80ms"))
+        assertTrue(lines.toString(), lines.any { it.contains("input[home]: presses=1 n=1 p50=30ms") })
+        assertTrue(lines.toString(), lines.any { it.contains("input[detail]: presses=1 n=1 p50=80ms") })
     }
 
     @Test

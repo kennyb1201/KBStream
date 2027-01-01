@@ -531,31 +531,31 @@ internal object SettingsSearchIndex {
         SettingSearchEntry(
             "playback.skip-recaps",
             SettingsPane.PLAYBACK,
-            "Auto-skip Recaps",
+            "Auto-skip recaps",
             "skip recap recaps previously automatically"
         ),
         SettingSearchEntry(
             "playback.skip-intros",
             SettingsPane.PLAYBACK,
-            "Auto-skip Intros",
+            "Auto-skip intros",
             "skip intro intros opening automatically"
         ),
         SettingSearchEntry(
             "playback.skip-credits",
             SettingsPane.PLAYBACK,
-            "Auto-skip Credits",
+            "Auto-skip credits",
             "skip credits ending automatically"
         ),
         SettingSearchEntry(
             "playback.skip-outros",
             SettingsPane.PLAYBACK,
-            "Auto-skip Outros",
+            "Auto-skip outros",
             "skip outro outros ending automatically"
         ),
         SettingSearchEntry(
             "playback.chapter-scrub-snap",
             SettingsPane.PLAYBACK,
-            "Snap Scrubs to Chapters",
+            "Snap scrubbing to chapters",
             "chapter scrub snap mark seek bar"
         ),
         SettingSearchEntry(

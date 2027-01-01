@@ -320,7 +320,7 @@ class HomeColdStartPaintFirstContractTest {
     @Test
     fun `both publishes are guarded by the build epoch`() {
         val vm = source(VIEW_MODEL)
-        val helper = vm.substringAfter("private fun publishPinnedInPlace(")
+        val helper = vm.substringAfter("private suspend fun publishPinnedInPlace(")
             .substringBefore("\n    private fun ")
         assertTrue(
             "a stale profile's pinned batch must never stream back in",

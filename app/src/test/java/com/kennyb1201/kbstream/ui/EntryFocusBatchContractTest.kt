@@ -141,7 +141,7 @@ class EntryFocusBatchContractTest {
             "the list is seeded from the ViewModel's memory of it, because the " +
                 "screen does not survive the player",
             sports.contains(
-                "val listState = rememberLazyGridState( " +
+                "val listState = rememberSeededIdleLazyGridState( " +
                     "initialFirstVisibleItemIndex = viewModel.hubScrollIndex, " +
                     "initialFirstVisibleItemScrollOffset = viewModel.hubScrollOffset )"
             )

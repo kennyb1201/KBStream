@@ -164,7 +164,7 @@ class BatchJContrastTest {
     }
 
     private companion object {
-        const val PINNED_ALLOWED_ALPHA_SITES = 97
+        const val PINNED_ALLOWED_ALPHA_SITES = 98
 
         val ALLOWED_ALPHA_SITES = """
 MainActivity.kt#0|decorative border, no text
@@ -208,6 +208,7 @@ ui/home/HomeScreen.kt#0|decorative border, no text
 ui/home/HomeScreen.kt#1|decorative border, no text
 ui/home/HomeScreen.kt#2|decorative border, no text
 ui/home/HomeScreen.kt#3|decorative fill/track, no text
+ui/home/HomeScreensaver.kt#0|provider attribution caption over art, secondary
 ui/iptv/GuideGridView.kt#0|decorative shape/border, no text
 ui/iptv/GuideGridView.kt#1|decorative guide tick, no text
 ui/iptv/GuideGridView.kt#2|decorative shape/border, no text

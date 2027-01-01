@@ -230,15 +230,15 @@ internal fun HomeScreensaver(
             // type and never defaults an unknown type to Movie. Keying the
             // effect on the GENRE means a line landing mid-slide cancels the
             // request instead of asking again.
-            val genreLine = genreOf(slide)
+            val genre = genreOf(slide)
             val typeLabel = when (screensaverMediaKind(slide.type)) {
                 ScreensaverMediaKind.SERIES -> stringResource(R.string.media_type_series)
                 ScreensaverMediaKind.MOVIE -> stringResource(R.string.media_type_movie)
                 null -> null
             }
-            val genre = screensaverEyebrow(typeLabel, genreLine)
-            LaunchedEffect(shownCycle, slide.id, slide.type, genreLine) {
-                if (genreLine == null) onMissingGenre(slide)
+            val genreLabel = screensaverEyebrow(typeLabel, genre)
+            LaunchedEffect(shownCycle, slide.id, slide.type, genre) {
+                if (genre == null) onMissingGenre(slide)
             }
             // The provider is lazy and display-only: OFF costs zero requests,
             // ON reads the warm memo immediately and otherwise asks in the
@@ -347,7 +347,7 @@ internal fun HomeScreensaver(
                             ScreensaverProviderTile(badge)
                             Spacer(Modifier.width(ScreensaverProviderGap))
                         }
-                        genre?.let { line ->
+                        genreLabel?.let { line ->
                             Text(
                                 text = line.uppercase(),
                                 color = KBTextHi,

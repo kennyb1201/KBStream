@@ -108,7 +108,7 @@ class IntroSkipBatchDContractTest {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         while (dir != null) {
             for (prefix in listOf("", "app/")) {
-                val root = File(dir, "${prefix}src/main/java")
+                val root = File(dir, "${prefix}src/main/java/com/kennyb1201/kbstream")
                 if (root.isDirectory) {
                     val file = File(root, relative)
                     if (file.isFile) return file.readText()

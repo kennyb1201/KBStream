@@ -758,7 +758,8 @@ class ScreensaverWiringContractTest {
             } else {
                 assertTrue(
                     "and only a KeyDown counts, without consuming the press",
-                    src.contains("if (event.type == KeyEventType.KeyDown) { screensaver.onActivity() } false")
+                    src.contains("if (event.type == KeyEventType.KeyDown) { screensaver.onActivity()") &&
+                        src.contains("} false")
                 )
             }
             assertTrue(

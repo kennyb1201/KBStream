@@ -652,9 +652,10 @@ class TheSportsDbContractTest {
         assertTrue(
             // Sports M2 (2026-11-18): the ESPN read is chosen by the day chip
             // first, so the badge fill wraps whichever window answered - still
-            // ESPN's cards with only the missing crest filled.
+            // ESPN's cards with only the missing crest filled. Batch C1 makes
+            // the scoreboard path cache-only so badge lookup cannot stall it.
             "an ESPN league's cards still come from ESPN, with only the missing badge filled",
-                            viewModel.contains("theSportsDb.withBadges(theSportsDbKey(), raw)") &&
+                            viewModel.contains("theSportsDb.cachedBadges(theSportsDbKey(), raw)") &&
                 viewModel.contains("espn.scoreboard(league.path, force = force)") &&
                 viewModel.contains("espn.scoreboardForDay(")
         )

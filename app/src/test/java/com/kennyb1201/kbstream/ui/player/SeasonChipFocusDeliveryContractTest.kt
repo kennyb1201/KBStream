@@ -31,10 +31,18 @@ class SeasonChipFocusDeliveryContractTest {
     private val native by lazy { source("ui/player/NativePlayerActivity.kt") }
     private val mpv by lazy { source("ui/player/MpvPlayerActivity.kt") }
     private val nativeGuard by lazy {
-        block(native, "window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener")
+        blockContaining(
+            native,
+            "window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener",
+            "pickerLastFocus"
+        )
     }
     private val mpvGuard by lazy {
-        block(mpv, "window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener")
+        blockContaining(
+            mpv,
+            "window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener",
+            "pickerOpen"
+        )
     }
 
     // ── F1.1/F1.4: one state, written from two observers ──────────────────
@@ -174,6 +182,17 @@ class SeasonChipFocusDeliveryContractTest {
             i++
         }
         throw AssertionError("unbalanced: $declaration")
+    }
+
+    private fun blockContaining(source: String, declaration: String, marker: String): String {
+        var from = 0
+        while (true) {
+            val at = source.indexOf(declaration, from)
+            require(at >= 0) { "missing: $declaration containing $marker" }
+            val body = block(source.substring(at), declaration)
+            if (body.contains(marker)) return body
+            from = at + declaration.length
+        }
     }
 
     private fun source(relativePath: String): String {

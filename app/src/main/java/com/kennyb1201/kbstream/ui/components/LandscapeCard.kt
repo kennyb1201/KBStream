@@ -161,8 +161,8 @@ fun LandscapeCard(
     // Round 2 C2: hoisted by PosterTileHost, no prefs read on this card path.
     val syncedRevision = posterTileRevision()
     val hostEyeBadge = LocalPosterTileEyeBadgeEnabled.current
-    val eyeBadgeEnabled = remember(syncedRevision, hostEyeBadge) {
-        hostEyeBadge ?: AppPreferences.getPosterPartialWatchBadge(context)
+    val eyeBadgeEnabled = hostEyeBadge ?: remember(syncedRevision) {
+        AppPreferences.getPosterPartialWatchBadge(context)
     }
     val showEyeBadge = isPartiallyWatched && eyeBadgeEnabled
     // Logo URL present but unloadable (dead TMDB path, CDN 404), or a mark that

@@ -1994,26 +1994,30 @@ fun DetailScreenMobile(
 
         // The TV's page-1 reviews plus every extra page the ViewModel fetched
         // in the background, in the same order.
+        val bundledReviews = remember(allReviews, tmdbDetail?.reviews) {
+            allReviews.ifEmpty { tmdbDetail?.reviews?.results.orEmpty() }
+        }
+        val reviewLanguage = remember(syncRevision) {
+            ReviewLanguageRules.targetLanguage(AppPreferences.getAppLanguage(context)) to
+                AppPreferences.getBrowseEnglishOnly(context)
+        }
         val rawReviews = remember(
+            bundledReviews,
             allReviews,
-            tmdbDetail?.reviews,
             reviewListPublished,
-            reviewFilteredCount
+            reviewFilteredCount,
+            reviewLanguage
         ) {
             val source = if (reviewListPublished) {
                 allReviews
+            } else if (allReviews.isNotEmpty()) {
+                allReviews
             } else {
-                allReviews.ifEmpty {
-                    val target = ReviewLanguageRules.targetLanguage(
-                        AppPreferences.getAppLanguage(context)
-                    )
-                    val englishOnly = AppPreferences.getBrowseEnglishOnly(context)
-                    ReviewLanguageRules.filterReviews(
-                        tmdbDetail?.reviews?.results.orEmpty(),
-                        target,
-                        englishOnly
-                    ).kept
-                }
+                ReviewLanguageRules.filterReviews(
+                    bundledReviews,
+                    reviewLanguage.first,
+                    reviewLanguage.second
+                ).kept
             }
             source
                 .filter { review -> review.content.isNotBlank() }

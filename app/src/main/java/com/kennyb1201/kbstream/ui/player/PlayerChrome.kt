@@ -2612,7 +2612,7 @@ class PlayerChrome(
 
         // Chapter jump list: every chapter, including untitled ones, which
         // paint "Chapter N" instead of leaving a ticks-only blank (C3).
-        if (chapterStripVisible && chapterStripEligible(chapterMarks)) {
+        if (chapterMarks.isNotEmpty()) {
             addPanelSectionHeading(content, R.string.panel_chapters)
             val chapterKids = host.chromeKidsProfile()
             val chapterSpoilerFree = host.chromeSpoilerFree()

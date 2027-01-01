@@ -1947,7 +1947,9 @@ internal object SportsChannelMatcher {
                     if (brand.contains(target)) return 1
                     return 0
                 }
-                if (canonical.startsWith(target)) return 2
+                if (canonical.startsWith(target)) {
+                    return if (nameWords.size > 1 && nameWords.firstOrNull() == target) 4 else 2
+                }
                 if (canonical.contains(target)) return 1
                 return 0
             }
@@ -2069,12 +2071,6 @@ internal object SportsChannelMatcher {
         private fun networkResolution(network: String): Resolution {
             val target = canonicalNetwork(network)
             if (target.isEmpty()) return Resolution(emptyList())
-            // A streaming exclusive has no cable equivalent, so there is no tier-2
-            // answer to give. Returning nothing here is the point, not a miss: the
-            // caller falls through to the EPG and RSN tiers, which find whatever is
-            // actually airing the game rather than the cable channel with a similar
-            // name.
-            if (target in STREAMING_EXCLUSIVES) return Resolution(emptyList())
             val ranked = facts
                 .mapNotNull { fact ->
                     val strength = fact.strength(target)
@@ -2087,6 +2083,12 @@ internal object SportsChannelMatcher {
                 .sortedWith(
                     compareByDescending<RankedChannel> { it.strength }.thenBy { it.length }
                 )
+            // A streaming exclusive has no cable equivalent: only a playlist
+            // channel with that exact name can answer, never a similarly named
+            // cable or prefix channel.
+            if (target in STREAMING_EXCLUSIVES) {
+                return Resolution(ranked.filter { it.strength >= 5 })
+            }
             return Resolution(ranked)
         }
 

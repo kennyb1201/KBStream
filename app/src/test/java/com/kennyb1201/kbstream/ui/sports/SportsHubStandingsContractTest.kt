@@ -271,7 +271,7 @@ class SportsHubStandingsContractTest {
             "each column keeps its OWN scroll state, and reports it so the " +
                 "D-pad's scroll fallback can ride the focused one instead of a " +
                 "list nothing composes with in this mode",
-            hub.contains("val columnState = rememberLazyGridState()") &&
+            hub.contains("val columnState = rememberIdleLazyGridState()") &&
                 hub.contains("onColumnFocusChanged = onColumnFocusChanged,") &&
                 hub.contains(
                     "val scrollTarget = standingsColumnState.value ?: listState"
