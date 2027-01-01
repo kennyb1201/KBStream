@@ -124,7 +124,7 @@ class GuideEntrySpeedZapWarmContractTest {
         )
         assertTrue(
             "interactive line names the heap delta explicitly",
-            trace.contains("heapDeltaKb=$heapDeltaKb") &&
+            trace.contains("heapDeltaKb=\$heapDeltaKb") &&
                 trace.contains("guide.entry.heap_delta_kb")
         )
     }

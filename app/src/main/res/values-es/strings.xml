@@ -3625,7 +3625,7 @@
     <string name="settings_subtitle_follow_system">Seguir subtítulos del sistema</string>
     <string name="settings_subtitle_follow_system_desc">Igualar modo, idioma, tamaño, fondo, color, borde y tipografía con los ajustes de subtítulos del dispositivo.</string>
     <string name="settings_subtitle_preview">Vista previa</string>
-    <string name="settings_subtitle_preview_sample">El veloz zorro marrón salta sobre el perro perezoso. Los subtítulos largos se ajustan dentro del marco.</string>
+    <string name="settings_subtitle_preview_sample">— El veloz zorro marrón salta sobre el perro perezoso.\n— Los subtítulos largos se ajustan dentro del marco.</string>
     <string name="settings_subtitle_color_white">Blanco</string>
     <string name="settings_subtitle_color_yellow">Amarillo</string>
     <string name="settings_subtitle_color_cyan">Cian</string>

@@ -323,6 +323,11 @@ object Diagnostics {
         // hash in it was checked, so a session with no TorBox traffic keeps the
         // report's length.
         TorBoxFunnel.line()?.let { report.appendLine("torbox: funnel $it") }
+        // Batch E: ResolveStory outcome counts in the paste, so a field report
+        // says how often each resolve answer happened without reading the ring.
+        ResolveStory.outcomeCountsLine().let { counts ->
+            if (counts != "none") report.appendLine("torbox: resolve outcomes $counts")
+        }
         // Why each press-of-Play collection closed (spec F6): `fast-good` is a
         // good-enough source closing it in 1.5 s, `wait-expired` is the viewer's
         // Auto-play Wait being spent, `all-answered` is every add-on having

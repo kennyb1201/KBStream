@@ -71,40 +71,34 @@ class TorBoxBatchBContractTest {
     }
 
     @Test
-    fun `B2 snapshot miss falls through to the live list before create`() {
+    fun `B2 snapshot miss goes straight to cached-only create-first, no mylist walk`() {
         val resolver = source(RESOLVER)
         val body = resolver.substringAfter("private suspend fun knownTorrent(")
             .substringBefore("/**\n     * The account's entry for [hash] as the cloud snapshot")
         val snapshot = body.indexOf("snapshotTorrent(apiKey, hash)?.let { torrent ->")
-        val live = body.indexOf("findInAccount(apiKey, hash)")
-        val create = body.indexOf("createTorrent(apiKey, hash)")
+        val create = body.indexOf("createFirstTorrent(context, apiKey, hash, story)")
         assertTrue("the snapshot is tried first", snapshot >= 0)
-        assertTrue("a miss falls through to the live list", snapshot < live)
-        assertTrue("create is only after the live list answered", live < create)
+        assertTrue("a miss falls straight to cached-only create-first", snapshot < create)
+        assertTrue(
+            "no mylist walk happens on the press path",
+            !body.contains("findInAccount(apiKey, hash)") &&
+                !body.contains("story.account = \"mylist\"")
+        )
     }
 
     @Test
     fun `B3 lookup failures are typed and never create`() {
         val resolver = source(RESOLVER)
-        val body = resolver.substringAfter("private suspend fun knownTorrent(")
-            .substringBefore("/**\n     * The account's entry for [hash] as the cloud snapshot")
-        val failure = body.indexOf("is AccountLookup.Failure -> {")
-        val create = body.indexOf("createTorrent(apiKey, hash)")
-        assertTrue(
-            "a failed lookup throws the named failure before create",
-            failure >= 0 && failure < create &&
-                body.contains("throw Rejection(found.reason)")
-        )
-        assertTrue(
-            "a failed read-back after DUPLICATE_ITEM is named too",
-            body.contains("is AccountLookup.Failure -> throw Rejection(lookup.reason)")
-        )
         val lookup = resolver.substringAfter("private suspend fun findInAccount(")
             .substringBefore("private const val LOOKUP_PAGE_LIMIT")
         assertTrue(
             "HTTP, auth and rate-limit refusals are typed failures",
             lookup.contains("return@use AccountLookup.Failure(named)") &&
                 lookup.contains("failureName(\"mylist\", response.code, response.body?.string())")
+        )
+        assertTrue(
+            "the create-first path only uses add_only_if_cached=true",
+            resolver.contains(".addFormDataPart(\"add_only_if_cached\", \"true\")")
         )
     }
 

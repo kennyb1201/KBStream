@@ -279,12 +279,16 @@ internal object TorBoxResolve {
      * has already proven the row cached and that a resolve of it cannot create
      * (see TorBoxInstantRules.shouldPremint): a pre-mint must never put a
      * torrent in the viewer's account for a row they may not end up playing.
+     *
+     * Kenny ruling 2027-01-01 (Batch C): premint is allowed to run the
+     * cached-only create-first leg (add_only_if_cached=true). It still can
+     * never add an uncached torrent, so no consent gate is needed.
      */
     suspend fun premint(
         context: Context,
         stream: Stream,
         request: TorBoxRequest?
-    ): Stream? = prepare(context, stream, request, premint = true, approvedCreate = false).stream
+    ): Stream? = prepare(context, stream, request, premint = true, approvedCreate = true).stream
 
     /** Records a race outcome on the resolve line (spec F2/F4). */
     fun noteRace(outcome: String) {
@@ -409,23 +413,32 @@ internal object TorBoxResolve {
             // the collection grace. Answering from the memo is the whole point
             // of both - and it is deliberately BELOW the cloud-row branch above:
             // a cloud row names a file, never a hash.
-            rememberedLink(context, hash, stream.fileIdx, request)?.let { entry ->
-                TorBoxTrace.note("resolve · reusing the preloaded link")
-                // `hit` only when a PRE-MINT produced it: a next-episode
-                // preload is an earlier resolve, not this round's overlap.
-                if (entry.premint) {
-                    TorBoxTrace.note(
-                        ResolveStory(
-                            premint = "hit",
-                            outcome = "played",
-                            pick = entry.pick
-                        ).line()
-                    )
-                    // The funnel counts what reached a watch, so the play is
-                    // counted HERE when the pre-mint's link is the one used.
-                    TorBoxFunnel.played()
+            val remembered = rememberedLink(context, hash, stream.fileIdx, request)
+            if (remembered != null) {
+                // Batch E: a warm/memoized CDN link can have died since it was
+                // minted. Probe it; if the CDN refuses to open, forget it and
+                // re-mint ONE fresh link through the normal create-first path.
+                if (probeCdnLink(remembered.url, stream.requestHeaders)) {
+                    val entry = remembered
+                    TorBoxTrace.note("resolve · reusing the preloaded link")
+                    // `hit` only when a PRE-MINT produced it: a next-episode
+                    // preload is an earlier resolve, not this round's overlap.
+                    if (entry.premint) {
+                        TorBoxTrace.note(
+                            ResolveStory(
+                                premint = "hit",
+                                outcome = "played",
+                                pick = entry.pick
+                            ).line()
+                        )
+                        // The funnel counts what reached a watch, so the play is
+                        // counted HERE when the pre-mint's link is the one used.
+                        TorBoxFunnel.played()
+                    }
+                    return@withContext PlayableResult(playable(stream, entry.url), "played", entry.pick)
                 }
-                return@withContext PlayableResult(playable(stream, entry.url), "played", entry.pick)
+                TorBoxTrace.note("resolve · cached CDN link failed probe, re-minting once fresh link")
+                forgetLink(context, stream, request)
             }
             val joined = flights.run(flightKey(context, hash, stream.fileIdx, request)) {
                 resolveHash(context, stream, hash, request, premint, approvedCreate)
@@ -450,7 +463,7 @@ internal object TorBoxResolve {
                 )
             }
             val result = joined.value
-            if (result.stream == null && !premint) {
+            if (result.stream == null && !premint && !result.offerAddToAccount) {
                 TorBoxCachedBadges.notePressFailure(stream)
             }
             result
@@ -500,61 +513,23 @@ internal object TorBoxResolve {
     ): PlayableResult {
             val apiKey = AppPreferences.getTorboxApiKey(context)
             if (apiKey.isBlank()) return PlayableResult(null, "failed:no-key")
-            // D2: create-on still states the account write before it happens.
-            // A manual press passes approvedCreate=false, so the resolver stops
-            // at an add offer and creates nothing until the viewer accepts.
-            val allowCreate = AppPreferences.getTorboxResolveCreate(context) && approvedCreate
-
-            // Shares the badge pass's memo: when the chip is already on screen
-            // this answers without a request, and when it is not (a fresh
-            // process, a list whose badge pass has not finished) it asks once.
-            //
-            // Unavailable is unplayable, exactly as an empty set was: a hash
-            // nobody proved cached cannot be served off TorBox's cache, and this
-            // path adds nothing that is not already there.
-            // Whether the answer below is already in the process memo, which is
-            // the difference between a free chip and a round trip - the first
-            // stage the trace names (spec F7).
+            // Kenny ruling 2027-01-01 (Batch A/B): the create call itself is the
+            // cached answer. There is NO checkcached pre-gate in resolve - the
+            // badge pass keeps checkcached for chips and ranking only, and an
+            // Unavailable badge answer can no longer make a playable row look
+            // unplayable. The create is always cached-only
+            // (add_only_if_cached=true), so an uncached hash is answered by
+            // TorBox as not cached and is never added by this path.
+            val createSettingOn = AppPreferences.getTorboxResolveCreate(context)
             val cachedWasMemo = TorBoxClient.knownCached(listOf(hash)).isNotEmpty()
             val checkStartedAt = System.currentTimeMillis()
-            val cached = when (val answer = TorBoxClient.checkCached(context, listOf(hash))) {
-                is TorBoxCachedAnswer.Answered -> answer.cached
-                TorBoxCachedAnswer.Unavailable -> {
-                    TorBoxTrace.note("resolve · no cached answer, left unplayable")
-                    TorBoxTrace.note(
-                        ResolveStory(
-                            cached = if (cachedWasMemo) "memo" else "net",
-                            cachedMs = System.currentTimeMillis() - checkStartedAt,
-                            outcome = "uncached-unknown"
-                        ).line()
-                    )
-                    return PlayableResult(null, "uncached-unknown")
-                }
-            }
-            if (hash !in cached) {
-                TorBoxTrace.note("resolve · the source is not cached, left unplayable")
-                TorBoxTrace.note(
-                    ResolveStory(
-                        cached = if (cachedWasMemo) "memo" else "net",
-                        cachedMs = System.currentTimeMillis() - checkStartedAt,
-                        outcome = "not-cached"
-                    ).line()
-                )
-                return PlayableResult(null, "not-cached")
-            }
 
-            // One line per resolve (spec F7): every stage named, so a cold play
-            // can say which half cost the seconds and a repeat play can prove
-            // it asked nothing. The story travels into [resolve] so a failure
-            // thrown out of it still prints the stages it got through.
+            // One line per resolve (spec F7): create answers cached/not, so
+            // there is no separate network check stage any more.
             val story = ResolveStory(
-                cached = if (cachedWasMemo) "memo" else "net",
+                cached = if (cachedWasMemo) "memo" else "create",
                 cachedMs = System.currentTimeMillis() - checkStartedAt,
-                // Spec 2026-12-11, F4: `none` on a create-capable resolve used
-                // to read exactly like "no pre-mint was possible". It was
-                // VETOED, and the veto is the invariant (never create for a row
-                // that was not played), not a missing optimisation.
-                premint = if (allowCreate && !premint) "vetoed-create" else "none"
+                premint = if (premint) "run" else "none"
             )
             val resolveStartedAt = System.currentTimeMillis()
             // Cancellable, not plain runCatching: a cancel is not a failed
@@ -563,7 +538,7 @@ internal object TorBoxResolve {
             // pressed Back on the "Finding sources" splash, spending the
             // budget for a result nobody will see (spec 2026-12-01, V4).
             val played = runCatchingCancellable {
-                resolve(context, apiKey, stream, hash, allowCreate, story, premint, request)
+                resolve(context, apiKey, stream, hash, story, premint, request)
             }
                 .onFailure {
                     // Never the key or the hash, and never a raw exception message:
@@ -582,12 +557,16 @@ internal object TorBoxResolve {
             // taken by the caller that uses the link (see [prepare]), so a
             // superseded pre-mint cannot inflate the funnel.
             if (played != null && !premint) TorBoxFunnel.played()
-            // SourcePicker Batch D1: a failed press demotes this row's Cached
-            // claim for the session - what was claimed is not proven playable.
-            // D2: a cached-not-held row is not a false claim; it is an offer.
+            // SourcePicker Batch D1 / Kenny 2027-01-01: a failed press demotes
+            // this row's Cached claim for a TTL, not for the whole session.
+            // Add-offer is only for an uncached true add (the create answered
+            // not-cached) or when the create setting is off; a cached row that
+            // create-first registered plays with no dialog.
+            val missing = story.outcome == "not-cached" || story.outcome == "not-in-account"
             val offerAdd = played == null &&
-                story.outcome == "not-in-account" &&
-                !premint
+                !premint &&
+                missing &&
+                (story.outcome == "not-cached" || !createSettingOn)
             if (played == null && !premint && !offerAdd) {
                 TorBoxCachedBadges.notePressFailure(stream)
             }
@@ -628,6 +607,30 @@ internal object TorBoxResolve {
         if (fileIdx != null && entry.fileIdx != null && fileIdx != entry.fileIdx) return null
         return entry
     }
+
+    /**
+     * Batch E: cheap ranged-OPEN probe for a CDN link. A 2xx/206 answer means
+     * the link opens; anything else (including timeout) means it is dead and
+     * the caller may re-mint one fresh link. Fail-soft and bounded so a probe
+     * can never hold the press longer than the resolve itself.
+     */
+    private suspend fun probeCdnLink(url: String, headers: Map<String, String>): Boolean =
+        withContext(Dispatchers.IO) {
+            if (url.isBlank()) return@withContext false
+            val probeClient = client.newBuilder()
+                .callTimeout(4_000L, TimeUnit.MILLISECONDS)
+                .build()
+            val builder = Request.Builder()
+                .url(url)
+                .header("Range", "bytes=0-0")
+            headers.forEach { (key, value) -> builder.header(key, value) }
+            val request = builder.get().build()
+            runCatchingCancellable {
+                probeClient.newCall(request).execute().use { response ->
+                    response.isSuccessful || response.code == 206
+                }
+            }.getOrDefault(false)
+        }
 
     /**
      * Forgets the link minted for [stream].
@@ -851,7 +854,6 @@ internal object TorBoxResolve {
         apiKey: String,
         stream: Stream,
         hash: String,
-        allowCreate: Boolean,
         story: ResolveStory,
         premint: Boolean = false,
         request: TorBoxRequest? = null
@@ -932,12 +934,18 @@ internal object TorBoxResolve {
         story.accountMs += System.currentTimeMillis() - startedAt
 
         val accountStartedAt = System.currentTimeMillis()
-        val torrent = knownTorrent(context, apiKey, hash, allowCreate, story)
+        val torrent = knownTorrent(context, apiKey, hash, story)
         story.accountMs += System.currentTimeMillis() - accountStartedAt
         if (torrent == null) {
-            if (story.outcome == "not-cached") return null
-            TorBoxTrace.note("resolve · not in the cloud, adding is switched off")
-            story.outcome = "not-in-account"
+            if (story.outcome == "not-cached") {
+                // Uncached: create-first refused it because add_only_if_cached is
+                // true. It is an offer (true add), never an automatic add.
+                return null
+            }
+            if (story.outcome.isNullOrBlank()) {
+                TorBoxTrace.note("resolve · not in the cloud, adding is switched off")
+                story.outcome = "not-in-account"
+            }
             return null
         }
         // F5 deferral: the pick site records verdict + declared S/E for a
@@ -1034,31 +1042,45 @@ internal object TorBoxResolve {
     fun playable(stream: Stream, url: String): Stream = stream.copy(
         url = url,
         infoHash = null,
-        fileIdx = null
+        fileIdx = null,
+        torBoxHash = normalizedHash(stream.infoHash) ?: stream.torBoxHash
     )
 
     /**
-     * The account's torrent for [hash], added first when it is missing and
-     * [allowCreate] permits it. Null when the account does not hold it and may
-     * not be given it.
+     * Batch E: called ONCE by a player after a TorBox CDN link failed to open.
+     * Drops the dead memo entry and re-mints one fresh link for the same source
+     * hash. Returns null when there is no hash to re-mint or the fresh link is
+     * identical (no point looping the player on the same dead address).
      */
+    suspend fun remintAfterOpenFailure(
+        context: Context,
+        stream: Stream,
+        request: TorBoxRequest?
+    ): Stream? {
+        val hash = normalizedHash(stream.torBoxHash ?: stream.infoHash) ?: return null
+        val source = stream.copy(
+            url = null,
+            infoHash = hash,
+            fileIdx = null,
+            torBoxHash = null
+        )
+        forgetLink(context, source, request)
+        TorBoxTrace.note("resolve · CDN open failed, re-minting once fresh link")
+        val fresh = playableResult(context, source, request, approvedCreate = true).stream
+            ?: return null
+        if (fresh.url == stream.url) return null
+        return fresh
+    }
+
     /**
-     * The account's entry for [hash], registering a CACHED one that is not in
-     * the account yet when [allowCreate] permits it (spec S2/D7).
-     *
-     * [allowCreate] no longer means "add an uncached torrent on play": TorBox
-     * Instant serves only torrents its cache already holds, so a hash the walk
-     * got here with is one [TorBoxClient.checkCached] said is cached, and the
-     * only thing ever registered is that cached torrent, under the viewer's
-     * account. An uncached hash never reaches this call - [playableStream] has
-     * already answered null for it - so nothing is downloaded, created or
-     * queued on the viewer's behalf.
+     * The account's entry for [hash]: memo, fresh snapshot, then cached-only
+     * create-first (Batch A/B/C). There is no mylist walk on press. An uncached
+     * hash is answered as `not-cached` by `add_only_if_cached=true`, never added.
      */
     private suspend fun knownTorrent(
         context: Context,
         apiKey: String,
         hash: String,
-        allowCreate: Boolean,
         story: ResolveStory
     ): Torrent? {
         val now = System.currentTimeMillis()
@@ -1093,99 +1115,15 @@ internal object TorBoxResolve {
             return torrent
         }
 
-        // Nuvio-shaped create-first: when this resolve may add a cached torrent,
-        // TorBox itself is the existence check. The create call carries
-        // add_only_if_cached=true so an uncached hash can never be added; a
-        // cached one answers with its id and goes straight to mylist?id +
-        // requestdl, with no full-account walk at all. Manual presses pass
-        // allowCreate=false, so they keep the add-offer consent gate below.
-        if (allowCreate) {
-            return createFirstTorrent(context, apiKey, hash, story)
-        }
-
-        // Batch B2: a snapshot miss is NOT authoritative - stale, truncated or
-        // empty-seeded snapshots included. Always confirm with the live,
-        // paginated account list before any create or not-in-account answer.
-        story.account = "mylist"
-        story.files = "memo"
-        when (val found = findInAccount(apiKey, hash)) {
-            is AccountLookup.Found -> {
-                recordLookupTiming(story, found)
-                // The list read is hash-only (files=false). One `mylist?id`
-                // hydrates the files for the single torrent that matched.
-                val torrent = if (found.torrent.files.isNotEmpty()) {
-                    found.torrent
-                } else {
-                    story.files = "net"
-                    val filesStartedAt = System.currentTimeMillis()
-                    try {
-                        fetchTorrent(apiKey, found.torrent.id) ?: found.torrent
-                    } finally {
-                        story.filesMs += System.currentTimeMillis() - filesStartedAt
-                    }
-                }
-                rememberTorrent(context, apiKey, hash, torrent)
-                return torrent
-            }
-            is AccountLookup.Failure -> {
-                recordLookupTiming(story, found)
-                // B3: HTTP failure, 429, auth refusal and a truncated walk are
-                // typed answers distinct from not-found; none triggers create.
-                throw Rejection(found.reason)
-            }
-            is AccountLookup.Missing -> recordLookupTiming(story, found)
-            AccountLookup.NotFound -> recordLookupTiming(story, found)
-        }
-
-        if (!allowCreate) return null
-
+        // Kenny ruling 2027-01-01 (Batch A/C): Nuvio-shaped cached-only
+        // create-first for EVERY press/resolve (manual, autoplay, premint,
+        // preparer). TorBox is the existence check; the create call always
+        // carries add_only_if_cached=true, so an uncached hash is answered as
+        // not-cached and NEVER added here. There is NO mylist walk on press:
+        // no full account listing on the 7.7k-row path. The setting only
+        // controls the explicit uncached add offer, not this safe cached create.
         story.account = "create"
-        val filesStartedAt = System.currentTimeMillis()
-        val id = createTorrent(apiKey, hash)
-        if (id == null) {
-            // DUPLICATE_ITEM (spec F2): the account already holds it, so the
-            // search above missed it (another device added it, a stale list).
-            // That is success information, not a failed play - read it back
-            // once, by the same snapshot-then-list order, and carry on.
-            TorBoxTrace.note("resolve · the account already held it, reading it back")
-            val existing = snapshotTorrent(apiKey, hash) ?: when (
-                val lookup = findInAccount(apiKey, hash)
-            ) {
-                is AccountLookup.Found -> lookup.torrent
-                // B3: a failed read stays a named failure here too, never a
-                // bare "not found" that hides a rate limit or auth refusal.
-                is AccountLookup.Failure -> throw Rejection(lookup.reason)
-                is AccountLookup.Missing -> null
-                AccountLookup.NotFound -> null
-            }
-            if (existing == null) return null
-            rememberTorrent(context, apiKey, hash, existing)
-            return existing
-        }
-        TorBoxTrace.note("resolve · added the missing torrent to the cloud")
-        // The id is known now, the files are not, so the memo carries the id
-        // with no files and the next resolve pays one `mylist?id` at most.
-        rememberTorrent(context, apiKey, hash, Torrent(id, emptyList()))
-        // A torrent that was just created is listed a beat after the call
-        // returns; the first `mylist?id` can answer with no files at all.
-        // delay, not Thread.sleep: this runs on a coroutine, and the wait has to
-        // be cancellable like the calls around it (spec F2).
-        story.files = "net"
-        try {
-            repeat(TorBoxBackoff.ATTEMPTS) { attempt ->
-                val torrent = fetchTorrent(apiKey, id)
-                if (torrent != null && torrent.files.isNotEmpty()) {
-                    rememberTorrent(context, apiKey, hash, torrent)
-                    return torrent
-                }
-                // Retries are 1-based: attempt 0 is the first try, and the wait
-                // before the second try is delayMs(1) = 300 ms, then 600 ms.
-                if (attempt < TorBoxBackoff.ATTEMPTS - 1) delay(TorBoxBackoff.delayMs(attempt + 1))
-            }
-            return Torrent(id, emptyList())
-        } finally {
-            story.filesMs += System.currentTimeMillis() - filesStartedAt
-        }
+        return createFirstTorrent(context, apiKey, hash, story)
     }
 
     /**
@@ -1216,34 +1154,17 @@ internal object TorBoxResolve {
                     return null
                 }
                 is CreateFirst.Created -> {
-                    TorBoxTrace.note("resolve · added the missing torrent to the cloud")
+                    TorBoxTrace.note("resolve · cached torrent registered, reading its files")
                     return fetchAndRememberCreated(context, apiKey, hash, created.id)
                 }
                 is CreateFirst.Duplicate -> {
                     TorBoxTrace.note("resolve · the account already held it, reading it back")
+                    // No mylist walk on press: a duplicate with no id can only be
+                    // hydrated from the snapshot, otherwise it is an offer.
                     val existing = if (created.id != null) {
                         fetchTorrent(apiKey, created.id)
                     } else {
-                        snapshotTorrent(apiKey, hash) ?: when (
-                            val lookup = findInAccount(apiKey, hash)
-                        ) {
-                            is AccountLookup.Found -> {
-                                recordLookupTiming(story, lookup)
-                                lookup.torrent
-                            }
-                            is AccountLookup.Failure -> {
-                                recordLookupTiming(story, lookup)
-                                throw Rejection(lookup.reason)
-                            }
-                            is AccountLookup.Missing -> {
-                                recordLookupTiming(story, lookup)
-                                null
-                            }
-                            AccountLookup.NotFound -> {
-                                recordLookupTiming(story, lookup)
-                                null
-                            }
-                        }
+                        snapshotTorrent(apiKey, hash)
                     }
                     if (existing == null) {
                         story.outcome = "not-in-account"
@@ -1900,7 +1821,9 @@ internal object TorBoxResolve {
      *     episode of the same season;
      *  4. the add-on's `fileIdx`, only when its filename does not contradict
      *     (F3: opaque names or other/absolute numbering are UNKNOWN and trusted);
-     *  5. null - no largest-video fallback for episode requests.
+     *  5. largest video whose name does not confidently declare DIFFERENT
+     *     (the ambiguous no-file-match fallback, Batch D 2027-01-01);
+     *     otherwise null. Wrong episode/show fixtures are still refused.
      *
      * Within a tier samples/extras are demoted, then the largest file wins, so
      * pack order cannot change the answer. A single video file is the one
@@ -1984,7 +1907,15 @@ internal object TorBoxResolve {
             }
         }
 
-        // 5. No match: never guess, never pick the largest video.
+        // 5. Kenny ruling 2027-01-01 (Batch D): a pack with no declared S/E at
+        // all is ambiguous, not a wrong episode. Fall back to the largest video
+        // only among UNLABELED files. Any file that confidently declares
+        // another episode/show is refused, so wrong episode/show fixtures still
+        // answer null.
+        val ambiguous = parsed.filter { (_, declared) -> declared == null }
+        ambiguous.firstOrNull()?.let { (file, declared) ->
+            return PickResult(file, "ambiguous", declared)
+        }
         return null
     }
 

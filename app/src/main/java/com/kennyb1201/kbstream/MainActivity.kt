@@ -3635,13 +3635,11 @@ fun AppRoot(
                 },
                 // Spec round 2, F2: two hash rows the account already holds, in
                 // the same tier, resolve at the same time and the first link wins.
-                // A press that named a row (a tapped cloud file) never races, and
-                // neither leg may be able to create.
+                // A press that named a row (a tapped cloud file) never races;
+                // cached-only create-first is allowed on either leg (Batch C).
                 canRace = { first, second ->
                     tappedRow == null &&
-                        TorBoxInstantRules.canRace(first, second, walkCached, preferredLanguage) { row ->
-                            TorBoxResolve.mayCreate(context, row)
-                        }
+                        TorBoxInstantRules.canRace(first, second, walkCached, preferredLanguage)
                 },
                 onRace = TorBoxResolve::noteRace
             )

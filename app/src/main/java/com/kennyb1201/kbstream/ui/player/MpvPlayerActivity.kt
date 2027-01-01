@@ -1474,6 +1474,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private var linkCacheInvalidated = false
 
+    /** Batch E: one CDN re-mint probe per TorBox source, never a loop. */
+    private var torBoxOpenRemintTried = false
+
     // --- Session state, read from the launch intent -------------------------
     private var currentUrl = ""
     /** Non-null when this session was launched for a DOWNLOAD (cache-only Exo). */
@@ -2025,6 +2028,12 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 }
                 return@playbackError
             }
+            // Batch E: TorBox CDN open failure gets ONE probe re-mint of a
+            // fresh link before the dead-link ladder spends the row.
+            if (this@MpvPlayerActivity.tryTorBoxRemintOnOpenFailure {
+                    view.onPlaybackError?.invoke(message)
+                }
+            ) return@playbackError
             // A cached link that never opened is dead: forget it now, so the
             // next replay resolves fresh instead of looping back into this card.
             invalidateCachedLinkBeforeFirstFrame()
@@ -5854,9 +5863,38 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         currentAddonLogoUrl = addon?.logo
     }
 
+    /** Batch E: re-mint one fresh CDN link for a TorBox source that failed to open. */
+    private fun tryTorBoxRemintOnOpenFailure(resumeNormal: () -> Unit): Boolean {
+        if (torBoxOpenRemintTried) return false
+        val current = sources.firstOrNull { it.url == currentUrl } ?: return false
+        if (current.torBoxHash.isNullOrBlank()) return false
+        torBoxOpenRemintTried = true
+        invalidateCachedLinkBeforeFirstFrame()
+        val request = TorBoxResolve.TorBoxRequest(
+            season = season,
+            episode = episode,
+            runtimeMinutes = currentEpisodeRuntimeMinutes ?: launchRuntimeMinutes,
+            parentId = parentId.takeIf { it.isNotBlank() }
+        )
+        lifecycleScope.launch {
+            val fresh = runCatchingCancellable {
+                TorBoxResolve.remintAfterOpenFailure(
+                    this@MpvPlayerActivity, current, request
+                )
+            }.getOrNull()
+            if (fresh != null) {
+                switchToSource(fresh, isAutoRecovery = true)
+            } else {
+                resumeNormal()
+            }
+        }
+        return true
+    }
+
     private fun switchToSource(stream: Stream, isAutoRecovery: Boolean = false) {
         val newUrl = stream.url ?: return
         if (newUrl == currentUrl) return
+        if (!isAutoRecovery) torBoxOpenRemintTried = false
         // H1: online results belong to one title/session and never follow a
         // new source; invalidate any in-flight search as well.
         onlineSearchSerial++
@@ -7099,7 +7137,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             AppPreferences.getDefaultSubtitleColor(this),
             AppPreferences.getDefaultSubtitleEdge(this),
             AppPreferences.getDefaultSubtitleOpacity(this),
-            AppPreferences.getDefaultSubtitleTypeface(this)
+            AppPreferences.getDefaultSubtitleTypeface(this),
+            sizeIsDefault = !AppPreferences.hasExplicitSubtitleSize(this)
         )
     }
 

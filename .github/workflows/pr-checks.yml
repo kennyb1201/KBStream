@@ -34,6 +34,15 @@ concurrency:
 permissions:
   contents: read
 
+# Same runner sizing as build.yml: the Kotlin compiler runs inside the Gradle
+# daemon (kotlin.compiler.execution.strategy=in-process), so the daemon's heap
+# must cover a clean compile. GRADLE_OPTS only sizes the throwaway client JVM;
+# the old jobs ran with gradle.properties' 3g dev-container heap and died with
+# OutOfMemoryError in the Kotlin backend on every PR (Dependabot included).
+env:
+  GRADLE_DAEMON_JVMARGS: "-Xmx6g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -XX:ActiveProcessorCount=4 -XX:ReservedCodeCacheSize=256m"
+  GRADLE_MAX_WORKERS: "4"
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -98,6 +107,8 @@ jobs:
         run: >-
           ./gradlew ktlintCheck lintDebug testDebugUnitTest
           --console=plain --no-daemon
+          --max-workers="$GRADLE_MAX_WORKERS"
+          -Dorg.gradle.jvmargs="$GRADLE_DAEMON_JVMARGS"
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
 
@@ -157,5 +168,7 @@ jobs:
           --tests 'com.kennyb1201.kbstream.ui.settings.*'
           --tests 'com.kennyb1201.kbstream.data.kb.HomeBuiltinRailWiringContractTest'
           --console=plain --no-daemon
+          --max-workers="$GRADLE_MAX_WORKERS"
+          -Dorg.gradle.jvmargs="$GRADLE_DAEMON_JVMARGS"
         env:
           GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"

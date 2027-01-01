@@ -30,11 +30,14 @@ internal object TorBoxCachedBadges {
     private val EPISODE = Regex("""(?i)\bS(\d{1,2})[ ._-]?E(\d{1,3})\b""")
 
     /**
-     * Session press-failure demotions, keyed by torrent file (or torrent).
-     * Process-scoped: "for the session" means until the app process restarts,
-     * and clearing it is exposed for tests and profile resets.
+     * Batch D (2027-01-01): a press failure demotes the Cached claim for a TTL,
+     * not for the whole session. A transient CDN/create failure must not hide a
+     * working source until the app process restarts.
      */
-    private val demoted = ConcurrentHashMap.newKeySet<String>()
+    const val DEMOTION_TTL_MS = 10 * 60_000L
+
+    /** Keyed by torrent file (or torrent) -> expiry timestamp in ms. */
+    private val demoted = ConcurrentHashMap<String, Long>()
 
     private fun demotionKey(stream: Stream): String? {
         val hash = StreamDedup.normalizeHash(stream.infoHash) ?: return null
@@ -45,13 +48,18 @@ internal object TorBoxCachedBadges {
         return "$hash|$file"
     }
 
-    fun notePressFailure(stream: Stream) {
-        demotionKey(stream)?.let { demoted += it }
+    fun notePressFailure(stream: Stream, nowMs: Long = System.currentTimeMillis()) {
+        demotionKey(stream)?.let { demoted[it] = nowMs + DEMOTION_TTL_MS }
     }
 
-    fun isDemoted(stream: Stream): Boolean {
+    fun isDemoted(stream: Stream, nowMs: Long = System.currentTimeMillis()): Boolean {
         val key = demotionKey(stream) ?: return false
-        return key in demoted
+        val until = demoted[key] ?: return false
+        if (nowMs >= until) {
+            demoted.remove(key, until)
+            return false
+        }
+        return true
     }
 
     fun clearSessionDemotions() {

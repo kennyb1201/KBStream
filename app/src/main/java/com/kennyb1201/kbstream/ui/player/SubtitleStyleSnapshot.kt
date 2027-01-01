@@ -11,19 +11,21 @@ import com.kennyb1201.kbstream.data.settings.AppPreferences
  * and the ASS tick never touch SharedPreferences.
  */
 internal data class SubtitleStyleSnapshot(
-    val size: Int = SubtitleOverlayStyle.SIZE_NEUTRAL,
-    val background: Int = 0,
-    val position: Int = SubtitleOverlayStyle.POSITION_LOW,
-    val color: Int = SubtitleOverlayStyle.COLOR_WHITE,
-    val edge: Int = SubtitleOverlayStyle.EDGE_SHADOW,
-    val opacity: Int = 100,
-    val typeface: Int = 0
+    val size: Int = SubtitleOverlayStyle.DEFAULT_SIZE,
+    val background: Int = SubtitleOverlayStyle.DEFAULT_BACKGROUND,
+    val position: Int = SubtitleOverlayStyle.DEFAULT_POSITION,
+    val color: Int = SubtitleOverlayStyle.DEFAULT_COLOR,
+    val edge: Int = SubtitleOverlayStyle.DEFAULT_EDGE,
+    val opacity: Int = SubtitleOverlayStyle.DEFAULT_OPACITY,
+    val typeface: Int = SubtitleOverlayStyle.DEFAULT_TYPEFACE,
+    /** True only while no viewer size override is stored (clean default look). */
+    val sizeIsDefault: Boolean = true
 ) {
     fun sameRenderStyle(other: SubtitleStyleSnapshot): Boolean =
         size == other.size && background == other.background &&
             position == other.position && color == other.color &&
             edge == other.edge && opacity == other.opacity &&
-            typeface == other.typeface
+            typeface == other.typeface && sizeIsDefault == other.sizeIsDefault
 }
 
 internal fun readSubtitleStyleSnapshot(context: Context): SubtitleStyleSnapshot =
@@ -34,5 +36,6 @@ internal fun readSubtitleStyleSnapshot(context: Context): SubtitleStyleSnapshot 
         color = AppPreferences.getDefaultSubtitleColor(context),
         edge = AppPreferences.getDefaultSubtitleEdge(context),
         opacity = AppPreferences.getDefaultSubtitleOpacity(context),
-        typeface = AppPreferences.getDefaultSubtitleTypeface(context)
+        typeface = AppPreferences.getDefaultSubtitleTypeface(context),
+        sizeIsDefault = !AppPreferences.hasExplicitSubtitleSize(context)
     )

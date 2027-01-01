@@ -74,6 +74,7 @@ import androidx.media3.extractor.ts.TsExtractor
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.CaptionStyleCompat
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.ui.components.clipToPosterEdge
 import com.kennyb1201.kbstream.ui.components.PosterContextAction
@@ -2002,6 +2003,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     // Playback state
     private var currentUrl = ""
+
+    /** Batch E: one CDN re-mint probe per TorBox source, never a loop. */
+    private var torBoxOpenRemintTried = false
 
     // The open file's chapters (spec 2026-11-29). Read from the container by
     // [ContainerChapters] once the source reaches READY, and paint-only from
@@ -8999,6 +9003,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             // draw a bitmap cue (Cue.bitmap), so the handler makes it visible
             // again for a bitmap cue group and hides it for text (see
             // SubtitleCueHandler.onCues).
+            applyExoCaptionStyle()
             playerView.subtitleView?.setCues(null)
             playerView.subtitleView?.visibility = View.GONE
             // Track positions belong to one track list: a rebuilt player may
@@ -9859,6 +9864,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             // a decoder, container or track failure says something about this
             // box, and forgetting on one of those discarded a link that was
             // alive and made the next replay re-resolve for nothing.
+            if (PlaybackRecoveryRules.isLinkFailure(error) &&
+                this@NativePlayerActivity.tryTorBoxRemintOnOpenFailure {
+                    onPlayerError(error)
+                }
+            ) return
             if (PlaybackRecoveryRules.isLinkFailure(error)) {
                 invalidateCachedLinkBeforeFirstFrame()
                 // ...and mark the addon dead for the REST of this session, so
@@ -14416,6 +14426,27 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     /**
+     * Batch A (Kenny photo 2027-01-01): the Exo CaptionStyle default beside
+     * the custom TextView cue path — white bold sans, thin semi-transparent
+     * black outline, transparent background and window, minimal shadow. The
+     * built-in SubtitleView still draws only authored bitmap cues; those
+     * images stay unchanged.
+     */
+    private fun applyExoCaptionStyle() {
+        val view = playerView.subtitleView ?: return
+        view.setStyle(
+            CaptionStyleCompat(
+                SubtitleOverlayStyle.DEFAULT_COLOR,
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT,
+                CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+                SubtitleOverlayStyle.OUTLINE_COLOR,
+                android.graphics.Typeface.DEFAULT_BOLD
+            )
+        )
+    }
+
+    /**
      * Applies the cached ASS style (Batch I1). Exo no longer scales or lifts
      * the whole finished frame - that flattened top signs and fought MPV's
      * authored placement. Size/position reach the script through the same
@@ -15222,24 +15253,44 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             // here and something else there. getOrElse inside exoTextSp keeps a
             // corrupt/synced index from throwing on the first cue of launch.
             val style = subtitleStyleSnapshot
-            subtitleText.setTextSize(
-                TypedValue.COMPLEX_UNIT_SP,
+            // The untouched install uses the photo-relative default height
+            // (5.33% of the player surface); an explicit viewer size still
+            // overrides it through the shared sp step list.
+            val surfaceHeightPx = (subtitleText.parent as? View)?.height ?: 0
+            val targetSp = if (style.sizeIsDefault) {
+                SubtitleOverlayStyle.defaultTextSizeSp(
+                    surfaceHeightPx.takeIf { it > 0 }
+                        ?: resources.displayMetrics.heightPixels,
+                    resources.displayMetrics.scaledDensity
+                )
+            } else {
                 SubtitleOverlayStyle.exoTextSp(style.size)
-            )
+            }
+            subtitleText.setTextSize(TypedValue.COMPLEX_UNIT_SP, targetSp)
             subtitleText.setTextColor(
                 SubtitleOverlayStyle.applyOpacity(style.color, style.opacity)
             )
             subtitleText.typeface = when (style.typeface) {
                 1 -> android.graphics.Typeface.SERIF
                 2 -> android.graphics.Typeface.MONOSPACE
-                else -> android.graphics.Typeface.DEFAULT
+                else -> android.graphics.Typeface.DEFAULT_BOLD
             }
             val density = resources.displayMetrics.density
             when (style.edge) {
                 SubtitleOverlayStyle.EDGE_OUTLINE ->
-                    subtitleText.setShadowLayer(3f * density, 0f, 0f, 0xFF000000.toInt())
+                    subtitleText.setShadowLayer(
+                        SubtitleOverlayStyle.OUTLINE_SIZE_PX * density,
+                        0f,
+                        0f,
+                        SubtitleOverlayStyle.OUTLINE_COLOR
+                    )
                 SubtitleOverlayStyle.EDGE_SHADOW ->
-                    subtitleText.setShadowLayer(4f * density, 0f, 2f * density, 0xFF000000.toInt())
+                    subtitleText.setShadowLayer(
+                        SubtitleOverlayStyle.OUTLINE_SIZE_PX * density,
+                        0f,
+                        SubtitleOverlayStyle.SOFT_SHADOW_OFFSET_PX * density,
+                        SubtitleOverlayStyle.SOFT_SHADOW_COLOR
+                    )
                 else -> subtitleText.setShadowLayer(0f, 0f, 0f, 0)
             }
             // Embedded styling (ASS BackColour, styled WebVTT) can carry its
@@ -21895,11 +21946,48 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         }
     }
 
+    /**
+     * Batch E: a TorBox CDN link that fails to open gets ONE probe re-mint of a
+     * fresh link. If the fresh link resolves, switch to it and skip the normal
+     * error ladder. If it does not, replay the original error through the
+     * normal ladder with the guard set.
+     */
+    private fun tryTorBoxRemintOnOpenFailure(
+        resumeNormal: () -> Unit
+    ): Boolean {
+        if (torBoxOpenRemintTried) return false
+        val current = sources.firstOrNull { it.url == currentUrl } ?: return false
+        if (current.torBoxHash.isNullOrBlank()) return false
+        torBoxOpenRemintTried = true
+        invalidateCachedLinkBeforeFirstFrame()
+        val request = TorBoxResolve.TorBoxRequest(
+            season = season,
+            episode = episode,
+            runtimeMinutes = currentEpisodeRuntimeMinutes ?: launchRuntimeMinutes,
+            parentId = parentId.takeIf { it.isNotBlank() },
+            tmdbId = resolvedParentTmdbId
+        )
+        lifecycleScope.launch {
+            val fresh = runCatchingCancellable {
+                TorBoxResolve.remintAfterOpenFailure(
+                    this@NativePlayerActivity, current, request
+                )
+            }.getOrNull()
+            if (fresh != null) {
+                switchToSource(fresh, isAutoRecovery = true)
+            } else {
+                resumeNormal()
+            }
+        }
+        return true
+    }
+
     // --- Source Switching ---
     fun switchToSource(stream: Stream, isAutoRecovery: Boolean = false) {
         val newUrl = stream.url ?: return
         claimTuneLease(newUrl)
         if (newUrl == currentUrl) return
+        if (!isAutoRecovery) torBoxOpenRemintTried = false
         // H1: online results belong to one title/session and never follow a
         // new source; invalidate any in-flight search as well.
         onlineSearchSerial++

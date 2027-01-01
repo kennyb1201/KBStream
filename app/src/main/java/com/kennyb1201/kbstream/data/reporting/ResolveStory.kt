@@ -1,5 +1,8 @@
 package com.kennyb1201.kbstream.data.reporting
 
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+
 /**
  * One resolve, stage by stage, as the diagnostics report prints it (spec F7).
  *
@@ -102,6 +105,7 @@ internal data class ResolveStory(
      * a paste reads as `torbox: resolve cached=memo account=memo …`.
      */
     fun line(): String {
+        recordOutcome(outcome)
         val text = "resolve cached=$cached account=$account files=$files " +
             "dl=$dlAttempts total=${totalMs}ms outcome=$outcome premint=$premint" +
             // Only a raced resolve carries the word, so every line that existed
@@ -136,5 +140,27 @@ internal data class ResolveStory(
     internal companion object {
         /** The budget the spec names: a resolve past this is felt. */
         const val SLOW_MS = 3_000L
+
+        /** Batch E (2027-01-01): process-wide outcome counts for COPY DIAGNOSTICS. */
+        private val countsByOutcome = ConcurrentHashMap<String, AtomicLong>()
+
+        fun recordOutcome(outcome: String) {
+            val key = outcome.trim().ifBlank { "failed:unknown" }
+            countsByOutcome.getOrPut(key) { AtomicLong() }.incrementAndGet()
+        }
+
+        fun outcomeCounts(): Map<String, Long> =
+            countsByOutcome.entries
+                .sortedBy { it.key }
+                .associate { it.key to it.value.get() }
+
+        /** `played=2 not-cached=1 failed:...=1`, for the diagnostics paste. */
+        fun outcomeCountsLine(): String =
+            outcomeCounts().entries.joinToString(" ") { "${it.key}=${it.value}" }
+                .ifBlank { "none" }
+
+        fun resetOutcomeCounts() {
+            countsByOutcome.clear()
+        }
     }
 }

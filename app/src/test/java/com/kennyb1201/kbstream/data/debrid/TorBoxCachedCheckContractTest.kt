@@ -144,18 +144,20 @@ class TorBoxCachedCheckContractTest {
     // ── T5: the two existing callers keep their exact outcomes ───────────────
 
     @Test
-    fun `the resolver plays nothing on UNAVAILABLE and nothing on uncached`() {
+    fun `the resolver has no checkcached pre-gate, create answers cached-not`() {
         val resolve = source(RESOLVER).substringAfter("suspend fun playableStream(")
-        assertTrue(
-            "UNAVAILABLE is unplayable: an unproven hash cannot be served off " +
-                "the account's cache",
+        assertFalse(
+            "Batch B: an Unavailable badge answer no longer makes a row unplayable",
             resolve.contains("TorBoxCachedAnswer.Unavailable ->") &&
-                resolve.contains("TorBoxTrace.note(\"resolve · no cached answer, left unplayable\")")
+                resolve.contains("resolve · no cached answer, left unplayable")
+        )
+        assertFalse(
+            "Batch B: create answers cached/not; checkcached is badges/ranking only",
+            resolve.contains("if (hash !in cached)")
         )
         assertTrue(
-            "and an answered set still gates on membership, exactly as before",
-            resolve.contains("is TorBoxCachedAnswer.Answered -> answer.cached") &&
-                resolve.contains("if (hash !in cached)")
+            "the automatic create is cached-only",
+            resolve.contains(".addFormDataPart(\"add_only_if_cached\", \"true\")")
         )
     }
 

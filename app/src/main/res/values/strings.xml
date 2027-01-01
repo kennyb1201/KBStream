@@ -3836,7 +3836,9 @@
     <string name="settings_subtitle_follow_system">Follow system captions</string>
     <string name="settings_subtitle_follow_system_desc">Match mode, locale, size, background, colour, edge and typeface to your device\'s live caption settings.</string>
     <string name="settings_subtitle_preview">Live preview</string>
-    <string name="settings_subtitle_preview_sample">The quick brown fox jumps over the lazy dog. Long captions wrap cleanly inside the frame.</string>
+    <string name="settings_subtitle_preview_sample">— The quick brown fox jumps over the lazy dog.\n— Long captions wrap cleanly inside the frame.</string>
+    <string name="settings_subtitle_preset">Style preset</string>
+    <string name="settings_subtitle_preset_clean_outline">Clean outline</string>
     <string name="settings_poster_preview_sample_title">The Last Horizon</string>
     <string name="settings_poster_preview_sample_year">2024</string>
     <string name="settings_poster_preview_sample_rating">★ 8.4</string>

@@ -90,25 +90,26 @@ class PlaybackMinorsContractTest {
     }
 
     @Test
-    fun `the per-row check and the chipless rows are untouched`() {
+    fun `there is no checkcached pre-gate in resolve and chipless rows stay skipped`() {
         val body = torbox.substringAfter("private suspend fun prepare(")
-        assertTrue(
-            "F1: the resolve still asks per row - the prefetch makes it a memo hit",
+            .substringBefore("private suspend fun resolveHash(")
+        assertFalse(
+            "Batch B: create answers cached/not; checkcached is badges/ranking only",
             body.contains("TorBoxClient.checkCached(context, listOf(hash))")
         )
-        assertTrue(
-            "F1: and still answers an unavailable check as unplayable, as it did",
+        assertFalse(
+            "an unavailable badge answer can no longer make a playable row unplayable",
             body.contains("TorBoxCachedAnswer.Unavailable -> {")
         )
         assertTrue(
-            "F1: a chipless row is not a hash row and never reaches the check",
+            "a chipless row is not a hash row and never reaches the resolve",
             body.contains("if (!isUnresolved(stream)) return@withContext PlayableResult(null, \"skipped\")") &&
                 body.contains("val hash = normalizedHash(stream.infoHash) ?: return@withContext PlayableResult(null, \"skipped\")")
         )
         assertTrue(
-            "F1: a cloud row is prepared from the account, before any cached check",
+            "a cloud row is prepared from the account, before any hash work",
             body.indexOf("TorBoxCloudPicker.refOf(stream.url)") <
-                body.indexOf("TorBoxClient.checkCached(context, listOf(hash))")
+                body.indexOf("if (!isUnresolved(stream))")
         )
     }
 

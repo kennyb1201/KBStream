@@ -190,7 +190,15 @@ data class Stream(
     val instantHint: String? = null,
 
     /** SourcePicker Batch D6: release year carried by a cloud row. */
-    val releaseYear: Int? = null
+    val releaseYear: Int? = null,
+
+    /**
+     * TorBox first-try press (2027-01-01): the infohash a minted link came
+     * from. A resolved row clears [infoHash] so nothing mistakes it for an
+     * unplayable torrent again, but the player keeps this so an open failure
+     * can re-mint one fresh CDN link for the same source.
+     */
+    val torBoxHash: String? = null
 ) {
     /**
      * The link to open in another app when this row is a LINK rather than a

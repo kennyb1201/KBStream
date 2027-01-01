@@ -48,13 +48,13 @@ class TorBoxInstantRoundTwoContractTest {
             loop.contains("fastOpenedAtMs = SystemClock.elapsedRealtime()")
         )
         assertTrue(
-            "the pure rule gates it, so a create is never spent",
-            loop.contains("TorBoxInstantRules.shouldPremint(goodHead, premintMayCreate)")
+            "cached-only premint always starts for a cached hash head (Batch C)",
+            loop.contains("TorBoxInstantRules.shouldPremint(goodHead)")
         )
-        assertTrue(
-            "and a resolve that could create vetoes it through the resolver's own answer",
-            fetch().contains("TorBoxResolve.mayCreate(getApplication(), row)") &&
-                loop.contains("shouldPremint(goodHead, premintMayCreate)")
+        assertFalse(
+            "the old may-create veto is gone from the collection",
+            fetch().contains("premintMayCreate") ||
+                loop.contains("TorBoxResolve.mayCreate")
         )
         assertTrue("the caller's scope starts the work", loop.contains("onPremintHead(goodHead)"))
     }
@@ -116,7 +116,7 @@ class TorBoxInstantRoundTwoContractTest {
     @Test
     fun `the walk races only the pair the rule allows`() {
         val body = walk().substringAfter("val hashCandidate =")
-            .substringBefore("val prepared = withTimeoutOrNull(leftMs) { resolve(candidate) }")
+            .substringBefore("val sliceMs =")
         assertTrue("a rival is the next row the pick would reach", body.contains("pick(rest)"))
         assertTrue("the caller's rule decides", body.contains("canRace(candidate, rival)"))
         assertTrue("one attempt charges the whole race", body.contains("attempts++"))

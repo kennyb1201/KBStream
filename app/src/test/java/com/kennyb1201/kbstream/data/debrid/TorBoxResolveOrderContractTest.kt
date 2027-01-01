@@ -37,16 +37,19 @@ class TorBoxResolveOrderContractTest {
     // ── F1: the memo answers first, and the list is the last resort ──────────
 
     @Test
-    fun `the memo is read before anything is asked of the account`() {
+    fun `the memo is read before create-first, and there is no mylist walk`() {
         val body = knownTorrent()
         val memoHit = body.indexOf("TorBoxResolveMemo.usable(")
         val snapshot = body.indexOf("snapshotTorrent(apiKey, hash)")
-        val list = body.indexOf("findInAccount(apiKey, hash)")
-        val create = body.indexOf("createTorrent(apiKey, hash)")
+        val create = body.indexOf("createFirstTorrent(context, apiKey, hash, story)")
         assertTrue("the memo is consulted at all", memoHit >= 0)
         assertTrue("a usable memo entry is the first answer", memoHit < snapshot)
-        assertTrue("the snapshot saves the download", snapshot < list)
-        assertTrue("a create is the last resort", list < create)
+        assertTrue("the snapshot saves the download", snapshot < create)
+        assertTrue(
+            "press never walks the 7.7k-row account list",
+            !body.contains("findInAccount(apiKey, hash)") &&
+                !body.contains("story.account = \"mylist\"")
+        )
     }
 
     @Test
@@ -74,7 +77,7 @@ class TorBoxResolveOrderContractTest {
         )
         assertTrue(
             "and the live path runs after it, not instead of it",
-            body.indexOf("forgetMemo(context, apiKey, hash)") < body.indexOf("knownTorrent(context, apiKey, hash, allowCreate, story)")
+            body.indexOf("forgetMemo(context, apiKey, hash)") < body.indexOf("knownTorrent(context, apiKey, hash, story)")
         )
         assertFalse(
             "nothing loops back to the memo inside one resolve",
@@ -110,32 +113,26 @@ class TorBoxResolveOrderContractTest {
     }
 
     @Test
-    fun `a duplicate create reads the account instead of failing the play`() {
+    fun `a duplicate create reads the snapshot instead of walking the account`() {
         val body = knownTorrent()
+        val createFirst = resolve().substringAfter("private suspend fun createFirstTorrent(")
+            .substringBefore("private sealed interface CreateFirst")
         assertTrue(
-            "createTorrent answers null for DUPLICATE_ITEM",
-            body.contains("if (id == null) {")
-        )
-        val duplicateBranch = body.substringAfter(
-            "val existing = snapshotTorrent(apiKey, hash) ?: when ("
-        )
-        assertTrue(
-            "and the existing torrent is looked up through the same snapshot-then-live order",
-            body.contains("val existing = snapshotTorrent(apiKey, hash) ?: when (") &&
-                duplicateBranch.contains("val lookup = findInAccount(apiKey, hash)") &&
-                duplicateBranch.contains("is AccountLookup.Found -> lookup.torrent")
-        )
-        assertTrue(
-            "and a failed read-back stays a named failure, never absence (B3)",
-            duplicateBranch.contains("is AccountLookup.Failure -> throw Rejection(lookup.reason)")
+            "a duplicate with an id hydrates that id, without a mylist walk",
+            createFirst.contains("is CreateFirst.Duplicate -> {") &&
+                createFirst.contains("if (created.id != null) {") &&
+                createFirst.contains("snapshotTorrent(apiKey, hash)") &&
+                !createFirst.contains("findInAccount(apiKey, hash)")
         )
         assertTrue(
             "the reason is named, so the next paste can see it",
-            resolve().contains("the account already held it")
+            body.contains("the account already held it") ||
+                createFirst.contains("the account already held it")
         )
         assertTrue(
             "TorBox's code is read as an answer, not a rejection",
-            source(RESOLVER).contains("errorCodeOf(text) == DUPLICATE_CODE")
+            source(RESOLVER).contains("errorCodeOf(text) == DUPLICATE_CODE") ||
+                source(RESOLVER).contains("code == DUPLICATE_CODE")
         )
     }
 
@@ -171,18 +168,20 @@ class TorBoxResolveOrderContractTest {
     }
 
     @Test
-    fun `the cached check still gates every play`() {
-        // The hash path moved into resolveHash in round 2 (the single flight
-        // wraps it), so the pin follows it there: still BEFORE any account work.
+    fun `checkcached is not a pre-gate for resolve, create answers cached-not`() {
         val body = source(RESOLVER).substringAfter("private suspend fun resolveHash(")
+            .substringBefore("private suspend fun resolve(")
         assertTrue(
-            "an uncached hash is still unplayable whatever the memo says",
-            body.contains("if (hash !in cached)") &&
-                body.indexOf("if (hash !in cached)") < body.indexOf("resolve(context, apiKey")
+            "resolve no longer calls checkcached before create",
+            !body.contains("TorBoxClient.checkCached(context, listOf(hash))")
         )
         assertTrue(
-            "and the create setting is read, not assumed",
+            "the setting still feeds the uncached add-offer decision",
             body.contains("AppPreferences.getTorboxResolveCreate(context)")
+        )
+        assertTrue(
+            "create-first is the cached answer",
+            body.contains("resolve(context, apiKey, stream, hash, story, premint, request)")
         )
     }
 

@@ -222,7 +222,7 @@ class PlayerPanelUiTest {
         assertEquals(7, stops.size)
         assertTrue(
             "the rate door is the first stop under the top title/meta block",
-            stops[0].contentDescription.toString().startsWith(context.getString(R.string.player_rate_episode))
+            stops[0].contentDescription.toString().startsWith(context.context.getString(R.string.player_rate_episode))
         )
         assertEquals("Dir One", stops[1].findViewById<TextView>(R.id.cast_member_name).text.toString())
         assertEquals(

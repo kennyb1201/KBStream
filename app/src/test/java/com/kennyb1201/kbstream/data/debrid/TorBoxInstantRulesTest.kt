@@ -46,9 +46,9 @@ class TorBoxInstantRulesTest {
     }
 
     @Test
-    fun `a head whose resolve could create is never pre-minted`() {
-        assertFalse(
-            "a create is a write to the viewer's account for a row they may not play",
+    fun `a head whose resolve could create is still pre-minted cached-only`() {
+        assertTrue(
+            "Batch C: add_only_if_cached=true can never add an uncached torrent",
             TorBoxInstantRules.shouldPremint(hashRow(), alwaysCreates)
         )
     }
@@ -138,12 +138,16 @@ class TorBoxInstantRulesTest {
     }
 
     @Test
-    fun `a leg whose resolve could create stops the race`() {
+    fun `a leg whose resolve could create still races with cached-only create`() {
         val first = hashRow(hash = one)
         val second = hashRow(hash = two)
-        assertFalse(
-            "no create may be spent by either leg",
+        assertTrue(
+            "Batch C: cached-only create-first is allowed on either race leg",
             TorBoxInstantRules.canRace(first, second, setOf(one, two), "en") { row -> row === second }
+        )
+        assertTrue(
+            "and the no-lambda rule agrees",
+            TorBoxInstantRules.canRace(first, second, setOf(one, two), "en")
         )
     }
 

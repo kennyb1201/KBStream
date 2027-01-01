@@ -2,25 +2,30 @@ package com.kennyb1201.kbstream.data.debrid
 
 import android.content.Context
 import com.kennyb1201.kbstream.data.addon.Stream
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Background link preparer for the source picker.
+ * Pre-resolves the rows at the top of a fresh picker, so a press starts from a
+ * warm link instead of paying the whole TorBox chain (spec round 2, F1/F5).
  *
- * When the picker opens, the top candidate(s) are resolved ahead of the press
- * so the CDN link is often already in the resolver's link memo by the time the
- * viewer selects a row. The preparer is deliberately small:
+ * The preparer is deliberately small:
  *
- *  - at most [MAX_TOP_CANDIDATES] rows per picker open;
+ *  - at most [MAX_TOP_CANDIDATES] rows per picker open, run IN PARALLEL;
  *  - one bounded attempt per row, inside an overall budget;
- *  - [PER_MINUTE] / [PER_HOUR] request budget;
+ *  - raised [PER_MINUTE] / [PER_HOUR] request budget for picker opens;
  *  - cached-only create-first (`add_only_if_cached=true`), so it can never add
  *    an uncached torrent to the viewer's account.
+ *
+ * Kenny ruling 2027-01-01 (Batch C): top three, parallel, raised rate, and the
+ * top row's warm link is the one a press reuses.
  */
 internal object TorBoxPreparer {
 
     /** How many top candidates one picker open may pre-resolve. */
-    const val MAX_TOP_CANDIDATES = 2
+    const val MAX_TOP_CANDIDATES = 3
 
     /** Per-candidate ceiling, matching the resolver's own background bound. */
     const val CANDIDATE_BUDGET_MS = TorBoxResolve.BACKGROUND_PREPARE_BUDGET_MS
@@ -28,9 +33,9 @@ internal object TorBoxPreparer {
     /** Overall ceiling for one picker-open preparer pass. */
     const val TOTAL_BUDGET_MS = 12_000L
 
-    /** Rate limit: enough for a few picker opens, never a library-wide sweep. */
-    const val PER_MINUTE = 6
-    const val PER_HOUR = 30
+    /** Rate limit: enough for picker opens and top rows, never a library sweep. */
+    const val PER_MINUTE = 30
+    const val PER_HOUR = 180
 
     private val lock = Any()
     private val starts = java.util.ArrayDeque<Long>()
@@ -63,8 +68,9 @@ internal object TorBoxPreparer {
     }
 
     /**
-     * Pre-resolves the top candidates, answering how many links were ready.
-     * Cancellation (picker closed) propagates; failures are fail-soft.
+     * Pre-resolves the top candidates IN PARALLEL, answering how many links
+     * were ready. Cancellation (picker closed) propagates; failures are
+     * fail-soft and each candidate has its own bounded slice.
      */
     suspend fun prepareTop(
         context: Context,
@@ -74,16 +80,37 @@ internal object TorBoxPreparer {
         val candidates = topCandidates(streams)
         if (candidates.isEmpty()) return 0
         val deadline = System.currentTimeMillis() + TOTAL_BUDGET_MS
-        var ready = 0
-        for (stream in candidates) {
-            val leftMs = deadline - System.currentTimeMillis()
-            if (leftMs <= 0L) break
-            if (!acquire(System.currentTimeMillis())) break
-            val prepared = withTimeoutOrNull(minOf(CANDIDATE_BUDGET_MS, leftMs)) {
-                TorBoxResolve.prepareInBackground(context, stream, request)
+        val started = candidates.filter { acquire(System.currentTimeMillis()) }
+        if (started.isEmpty()) return 0
+        return withTimeoutOrNull(TOTAL_BUDGET_MS) {
+            coroutineScope {
+                started.map { stream ->
+                    async {
+                        val leftMs = deadline - System.currentTimeMillis()
+                        if (leftMs <= 0L) return@async false
+                        withTimeoutOrNull(minOf(CANDIDATE_BUDGET_MS, leftMs)) {
+                            TorBoxResolve.prepareInBackground(context, stream, request) != null
+                        } ?: false
+                    }
+                }.awaitAll().count { it }
             }
-            if (prepared != null) ready++
+        } ?: 0
+    }
+
+    /**
+     * Batch C: warm the top row's link ahead of a press. The normal picker-open
+     * [prepareTop] already starts this for the top three; this helper is the
+     * explicit one-row entry used by surfaces that only need the head.
+     */
+    suspend fun warmTopRow(
+        context: Context,
+        streams: List<Stream>,
+        request: TorBoxResolve.TorBoxRequest?
+    ): Stream? {
+        val top = topCandidates(streams, limit = 1).firstOrNull() ?: return null
+        if (!acquire(System.currentTimeMillis())) return null
+        return withTimeoutOrNull(CANDIDATE_BUDGET_MS) {
+            TorBoxResolve.prepareInBackground(context, top, request)
         }
-        return ready
     }
 }

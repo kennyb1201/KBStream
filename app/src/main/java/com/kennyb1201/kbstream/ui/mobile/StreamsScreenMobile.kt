@@ -362,7 +362,7 @@ fun StreamsScreenMobile(
                             context,
                             selected,
                             torBoxRequest,
-                            approvedCreate = false
+                            approvedCreate = true
                         )
                     }
                     if (result == null) {
@@ -528,16 +528,15 @@ fun StreamsScreenMobile(
                     candidates = ordered,
                     pick = { remaining -> autoplayPickFrom(remaining) },
                     resolve = { TorBoxResolve.playableStream(context, it, torBoxRequest) },
-                    // Spec round 2, F2: the phone's half of the race rule.
+                    // Spec round 2, F2 / Kenny ruling 2027-01-01: the phone's
+                    // half of the race rule, cached-only create allowed.
                     canRace = { first, second ->
                         TorBoxInstantRules.canRace(
                             first,
                             second,
                             walkCached,
                             com.kennyb1201.kbstream.data.settings.AppLanguage.preferredContentLanguage(context)
-                        ) { row ->
-                            TorBoxResolve.mayCreate(context, row)
-                        }
+                        )
                     },
                     onRace = TorBoxResolve::noteRace
                 )
@@ -1348,7 +1347,7 @@ fun StreamsScreenMobile(
                                     context,
                                     offer.stream,
                                     torBoxRequest,
-                                    approvedCreate = false
+                                    approvedCreate = true
                                 )
                                 true
                             }

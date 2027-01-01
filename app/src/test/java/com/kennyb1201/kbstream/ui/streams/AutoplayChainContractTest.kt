@@ -147,27 +147,27 @@ class AutoplayChainContractTest {
     // ── F4/F5: the TorBox chain ───────────────────────────────────────────
 
     @Test
-    fun `a fresh snapshot hit avoids mylist and a miss confirms the live list`() {
+    fun `a fresh snapshot hit avoids mylist and a miss uses cached-only create-first`() {
         assertTrue(
             "a snapshot hit answers from the account snapshot without a full list",
             torbox.contains("snapshotTorrent(apiKey, hash)?.let { torrent ->") &&
                 torbox.contains("story.account = \"snapshot\"")
         )
         assertTrue(
-            "a snapshot miss is confirmed against the live account list before create",
-            torbox.contains("story.account = \"mylist\"") &&
-                torbox.contains("when (val found = findInAccount(apiKey, hash))")
-        )
-        assertTrue(
-            "a failed live list is named, never read as not-found",
-            torbox.contains("throw Rejection(found.reason)")
+            "Batch A: a snapshot miss goes straight to cached-only create-first, no mylist walk",
+            torbox.contains("createFirstTorrent(context, apiKey, hash, story)") &&
+                !torbox.substringAfter("private suspend fun knownTorrent(")
+                    .substringBefore("/**\n     * The account's entry for [hash] as the cloud snapshot")
+                    .contains("findInAccount(apiKey, hash)")
         )
     }
 
     @Test
-    fun `a create-capable resolve says the pre-mint was vetoed`() {
+    fun `cached-only create-first is the pre-mint path and the file-list stage is timed`() {
         assertTrue(
-            torbox.contains("premint = if (allowCreate && !premint) \"vetoed-create\" else \"none\"")
+            "Batch C: premint runs cached-only create-first instead of a vetoed-create line",
+            torbox.contains("premint = if (premint) \"run\" else \"none\"") &&
+                !torbox.contains("vetoed-create")
         )
         assertTrue(
             "and the file-list stage is timed",

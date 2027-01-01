@@ -679,6 +679,14 @@ object AppPreferences {
         syncDisplayPrefsBlob(context)
     }
 
+    /**
+     * True when the viewer (or a synced/backup pref) has chosen a size, or
+     * follow-system supplies one. Only an untouched install uses the clean
+     * photo-relative default; every explicit size still overrides it.
+     */
+    fun hasExplicitSubtitleSize(context: Context): Boolean =
+        getSubtitleFollowSystem(context) || prefs(context).contains(KEY_DEFAULT_SUBTITLE_SIZE)
+
     // ── Subtitle background ──────────────────────────────────────────
     fun getDefaultSubtitleBackground(context: Context): Int {
         if (getSubtitleFollowSystem(context)) {
@@ -728,7 +736,7 @@ object AppPreferences {
             readIntPref(
                 context,
                 KEY_DEFAULT_SUBTITLE_EDGE,
-                com.kennyb1201.kbstream.ui.player.SubtitleOverlayStyle.EDGE_SHADOW
+                com.kennyb1201.kbstream.ui.player.SubtitleOverlayStyle.EDGE_OUTLINE
             )
         }
 

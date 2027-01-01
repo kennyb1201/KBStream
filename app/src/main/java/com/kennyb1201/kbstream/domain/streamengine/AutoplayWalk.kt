@@ -61,6 +61,13 @@ object AutoplayWalk {
     const val DEFAULT_BUDGET_MS = 20_000L
 
     /**
+     * Batch E (2027-01-01): one candidate's slice of the walk budget. A hung
+     * TorBox candidate used to consume the whole 20 s before the next row (often
+     * a free HTTP link) was tried; each candidate now stops at this slice.
+     */
+    const val CANDIDATE_SLICE_MS = 7_000L
+
+    /**
      * What to start.
      *
      * [sources] is [candidates] with the prepared stream substituted in place of
@@ -92,6 +99,8 @@ object AutoplayWalk {
         resolve: suspend (Stream) -> Stream?,
         maxAttempts: Int = MAX_RESOLVE_ATTEMPTS,
         budgetMs: Long = DEFAULT_BUDGET_MS,
+        /** Per-candidate slice of the walk budget (Batch E). */
+        candidateSliceMs: Long = CANDIDATE_SLICE_MS,
         /**
          * Whether the picked row and the row behind it may be resolved at the
          * same time (spec round 2, F2). The caller owns the rule because it is
@@ -112,13 +121,39 @@ object AutoplayWalk {
         // spent budget skipped both count. [sourcesFor] leaves them out of the
         // list the player is handed.
         val abandoned = ArrayList<Stream>()
+        var torBoxFailures = 0
+        val isTorBoxRow: (Stream) -> Boolean = { row ->
+            (row.url.isNullOrBlank() && !row.infoHash.isNullOrBlank()) ||
+                TorBoxCloudPicker.isCloudRow(row)
+        }
+        // Batch E: after the first TorBox failure, look for the best HTTP row
+        // the caller's own pick rules would accept. This interleaves free links
+        // between hash attempts instead of spending the budget on TorBox only.
+        val pickHttpFallback: (List<Stream>) -> Stream? = { pool ->
+            var scan = pool
+            var found: Stream? = null
+            while (true) {
+                val next = pick(scan) ?: break
+                if (!next.url.isNullOrBlank() && !TorBoxCloudPicker.isCloudRow(next)) {
+                    found = next
+                    break
+                }
+                val rest = scan.without(next) ?: break
+                scan = rest
+            }
+            found
+        }
         val sourcesFor: (prepared: Stream?, from: Stream) -> List<Stream> = { prepared, from ->
             candidates
                 .filterNot { row -> abandoned.any { it === row } }
                 .map { row -> if (prepared != null && row === from) prepared else row }
         }
         while (true) {
-            val candidate = pick(remaining) ?: return null
+            val candidate = if (torBoxFailures > 0) {
+                pickHttpFallback(remaining) ?: pick(remaining)
+            } else {
+                pick(remaining)
+            } ?: return null
             // E6: a fuzzy cloud match must confirm with its filename before it
             // plays, so auto-play leaves it to the picker (the manual press that
             // owns the confirm dialog). Exact cloud matches still auto-start.
@@ -165,7 +200,9 @@ object AutoplayWalk {
             attempts++
             if (race) {
                 val second = rival
-                val raced = if (second == null) null else withTimeoutOrNull(leftMs) {
+                val raced = if (second == null) null else withTimeoutOrNull(
+                    minOf(leftMs, candidateSliceMs * 2)
+                ) {
                     raceTopTwo(candidate, second, resolve)
                 }
                 val winner = raced?.winner
@@ -183,16 +220,19 @@ object AutoplayWalk {
                 // are abandoned, and the reasons are already in the trace from
                 // each resolve.
                 onRace("lost")
+                if (isTorBoxRow(candidate) || isTorBoxRow(second)) torBoxFailures++
                 abandoned += candidate
                 if (second != null) abandoned += second
                 val rest = remaining.without(candidate)
                 remaining = (if (second == null) rest else rest?.without(second)) ?: return null
                 continue
             }
-            // The attempt is bounded by what is LEFT of the budget, and a timeout
-            // cancels the resolve (which cancels its HTTP call - see
-            // Call.awaitResponse), so a hung host cannot outlive the budget.
-            val prepared = withTimeoutOrNull(leftMs) { resolve(candidate) }
+            // The attempt is bounded by its own slice (Batch E) AND what is LEFT
+            // of the overall budget. A timeout cancels the resolve (which cancels
+            // its HTTP call - see Call.awaitResponse), so a hung host cannot
+            // outlive the budget and cannot starve a free HTTP row behind it.
+            val sliceMs = minOf(leftMs, candidateSliceMs)
+            val prepared = withTimeoutOrNull(sliceMs) { resolve(candidate) }
             if (prepared != null) {
                 return Start(
                     stream = prepared,
@@ -205,6 +245,7 @@ object AutoplayWalk {
             }
             // Identity, not equality: two add-ons can serve the same torrent,
             // and the rows the picker ranks are the objects in this list.
+            if (isTorBoxRow(candidate)) torBoxFailures++
             abandoned += candidate
             remaining = remaining.without(candidate) ?: return null
         }

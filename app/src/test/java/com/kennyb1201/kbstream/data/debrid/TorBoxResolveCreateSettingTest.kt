@@ -70,13 +70,19 @@ class TorBoxResolveCreateSettingTest {
         // account write the switch exists to prevent.
         val resolver = readSource(RESOLVER)
         assertTrue(
-            "the create path is gated on the preference",
+            "the create setting is still read for the add-offer decision",
             resolver.contains("AppPreferences.getTorboxResolveCreate(context)")
         )
         assertTrue(
-            "and the gate is checked BEFORE the add",
-            resolver.indexOf("if (!allowCreate) return null") in 0 until
-                resolver.indexOf("val id = createTorrent(apiKey, hash)")
+            "the automatic create-first path is ALWAYS cached-only",
+            resolver.contains(".addFormDataPart(\"add_only_if_cached\", \"true\")") &&
+                !resolver.contains("add_only_if_cached\", \"false\")
+        )
+        assertTrue(
+            "the legacy uncached create is no longer on the press path",
+            !resolver.substringAfter("private suspend fun knownTorrent(")
+                .substringBefore("/**\n     * The account's entry for [hash] as the cloud snapshot")
+                .contains("createTorrent(apiKey, hash)")
         )
     }
 

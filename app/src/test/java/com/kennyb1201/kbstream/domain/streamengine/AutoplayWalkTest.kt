@@ -65,7 +65,7 @@ class AutoplayWalkTest {
     }
 
     @Test
-    fun `a failed hash moves the walk to the next candidate`() = runBlocking {
+    fun `a failed hash interleaves the HTTP row before the next hash`() = runBlocking {
         val first = hash("first")
         val second = hash("second")
         val free = link("free")
@@ -75,13 +75,13 @@ class AutoplayWalkTest {
             pick = headPick,
             resolve = { tried += it; null }
         )
-        assertEquals("both hashes were tried, in order", listOf(first, second), tried)
-        assertSame("then the free row started", free, start?.stream)
+        assertEquals("Batch E: the first TorBox failure hands the walk to the HTTP row", listOf(first), tried)
+        assertSame("the free row starts ahead of the second hash", free, start?.stream)
         assertFalse(start!!.resolved)
     }
 
     @Test
-    fun `a spent resolve budget still starts a url row behind the hashes`() = runBlocking {
+    fun `a failed hash still starts a url row behind the hashes, without spending the budget`() = runBlocking {
         val hashes = (1..4).map { hash("h$it") }
         val free = link("free")
         var resolves = 0
@@ -92,8 +92,8 @@ class AutoplayWalkTest {
             maxAttempts = AutoplayWalk.MAX_RESOLVE_ATTEMPTS
         )
         assertEquals(
-            "the budget bounds resolves, not the walk",
-            AutoplayWalk.MAX_RESOLVE_ATTEMPTS,
+            "HTTP interleave means the first TorBox failure is enough",
+            1,
             resolves
         )
         assertSame(

@@ -69,7 +69,7 @@ class TorBoxPackPickContractTest {
                 picker.second.contains("TorBoxResolve.playableResult(") &&
                     picker.second.contains("selected,") &&
                     picker.second.contains("torBoxRequest,") &&
-                    picker.second.contains("approvedCreate = false")
+                    picker.second.contains("approvedCreate = true")
             )
             assertTrue(
                 "${picker.first} picker must use the requested-S/E toast copy",

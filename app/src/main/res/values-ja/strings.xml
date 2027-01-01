@@ -3593,7 +3593,7 @@
     <string name="settings_subtitle_follow_system">システムの字幕に合わせる</string>
     <string name="settings_subtitle_follow_system_desc">モード、言語、サイズ、背景、色、縁取り、書体を端末の字幕設定にライブで一致させます。</string>
     <string name="settings_subtitle_preview">ライブプレビュー</string>
-    <string name="settings_subtitle_preview_sample">素早い茶色の狐が怠け者の犬を飛び越えます。長い字幕はフレーム内で折り返されます。</string>
+    <string name="settings_subtitle_preview_sample">— 素早い茶色の狐が怠け者の犬を飛び越えます。\n— 長い字幕はフレーム内で折り返されます。</string>
     <string name="settings_subtitle_color_white">白</string>
     <string name="settings_subtitle_color_yellow">黄</string>
     <string name="settings_subtitle_color_cyan">シアン</string>

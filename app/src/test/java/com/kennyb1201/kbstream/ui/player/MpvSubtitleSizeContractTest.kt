@@ -160,8 +160,9 @@ class MpvSubtitleSizeContractTest {
             "size, colour, edge, iface/background, bitmap scale and position are all applied",
             setOf(
                 "sub-font-size", "sub-color", "sub-border-color", "sub-border-size",
-                "sub-shadow-offset", "sub-font", "sub-back-color", "sub-scale",
-                "sub-pos", "sub-opacity"
+                "sub-shadow-offset", "sub-shadow-color", "sub-border-style",
+                "sub-align-x", "sub-align-y", "sub-font", "sub-bold",
+                "sub-back-color", "sub-scale", "sub-pos", "sub-opacity"
             ),
             options
         )

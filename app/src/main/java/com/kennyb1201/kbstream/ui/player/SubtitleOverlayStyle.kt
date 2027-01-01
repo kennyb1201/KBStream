@@ -68,6 +68,42 @@ internal object SubtitleOverlayStyle {
     )
 
     /**
+     * Kenny photo 2027-01-01 — the clean Nuvio-style caption look:
+     * white bold sans, a thin ~2px semi-transparent black outline, no window
+     * or background box, minimal soft shadow and a low-centre bottom margin.
+     *
+     * These are the DEFAULTS only. Every stored viewer size, position, colour,
+     * edge, background, opacity and typeface still overrides them; existing
+     * ASS override behaviour and authored bitmap cues stay untouched.
+     */
+    const val DEFAULT_SIZE = SIZE_NEUTRAL
+    const val DEFAULT_BACKGROUND = 0
+    const val DEFAULT_POSITION = POSITION_LOW
+    const val DEFAULT_COLOR = COLOR_WHITE
+    const val DEFAULT_EDGE = EDGE_OUTLINE
+    const val DEFAULT_OPACITY = 100
+    const val DEFAULT_TYPEFACE = 0
+
+    /** Exo/Media3 CaptionStyle edge width, about 2px on the photo scale. */
+    const val OUTLINE_SIZE_PX = 2f
+
+    /** Thin dark outline: black at ~80% alpha, not a hard opaque box. */
+    const val OUTLINE_COLOR = 0xCC000000.toInt()
+    const val OUTLINE_COLOR_MPV = "#CC000000"
+
+    /** Minimal soft shadow, black at ~40% alpha with a one-pixel offset. */
+    const val SOFT_SHADOW_COLOR = 0x66000000.toInt()
+    const val SOFT_SHADOW_COLOR_MPV = "#66000000"
+    const val SOFT_SHADOW_OFFSET_PX = 1f
+
+    /**
+     * Default caption height as a fraction of the player surface, matching
+     * Media3's SubtitleView default (5.33% of frame height). This is the
+     * photo look's relative height; an explicit viewer size still wins.
+     */
+    const val DEFAULT_TEXT_SIZE_FRACTION = 0.0533f
+
+    /**
      * The view scale for a size index. An out-of-range index (a synced blob
      * written by another build) reads as neutral rather than throwing on the
      * first cue of every launch.
@@ -194,6 +230,29 @@ internal object SubtitleOverlayStyle {
         val targetPx = exoTextSp(sizeIndex) * scaledDensity
         return (targetPx * MPV_REFERENCE_HEIGHT_PX / windowHeightPx).toDouble()
     }
+
+    /**
+     * The clean default caption size in pixels for a surface [viewHeightPx]
+     * high: [DEFAULT_TEXT_SIZE_FRACTION] of the frame, so the default look is
+     * the same relative height on phone, 1080p and 4K. Out-of-range heights
+     * answer 0 so callers can fall back to their measured display height.
+     */
+    fun defaultTextSizePx(viewHeightPx: Int): Float =
+        if (viewHeightPx > 0) viewHeightPx * DEFAULT_TEXT_SIZE_FRACTION else 0f
+
+    /** The clean default caption size in sp for Exo's TextView. */
+    fun defaultTextSizeSp(viewHeightPx: Int, scaledDensity: Float): Float {
+        if (viewHeightPx <= 0 || scaledDensity <= 0f) return exoTextSp(DEFAULT_SIZE)
+        return defaultTextSizePx(viewHeightPx) / scaledDensity
+    }
+
+    /**
+     * The clean default caption size for mpv. mpv's sub-font-size is sized at
+     * its 720-reference window and scales with the window, so the same frame
+     * fraction is the same option number on every surface height.
+     */
+    fun mpvDefaultFontSize(): Double =
+        (MPV_REFERENCE_HEIGHT_PX * DEFAULT_TEXT_SIZE_FRACTION).toDouble()
 
     /**
      * mpv's fixed steps for a size index, used only while the video's height is

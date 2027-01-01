@@ -124,11 +124,12 @@ class TorBoxBatchDContractTest {
     fun `D2 cached-not-held press offers add at press time, accept writes and plays, decline writes nothing`() {
         val resolve = source(RESOLVE)
         assertTrue(resolve.contains("val offerAddToAccount: Boolean = false"))
-        assertTrue(resolve.contains("val allowCreate = AppPreferences.getTorboxResolveCreate(context) && approvedCreate"))
+        assertTrue(resolve.contains("val createSettingOn = AppPreferences.getTorboxResolveCreate(context)"))
         assertTrue(
-            "only a resolved not-in-account outcome on a real press becomes an offer",
+            "only uncached true-add or setting-off missing outcomes become an offer",
             resolve.contains("val offerAdd = played == null &&") &&
-                resolve.contains("story.outcome == \"not-in-account\"") &&
+                resolve.contains("val missing = story.outcome == \"not-cached\" || story.outcome == \"not-in-account\"") &&
+                resolve.contains("story.outcome == \"not-cached\" || !createSettingOn") &&
                 resolve.contains("!premint")
         )
         assertTrue(
@@ -159,8 +160,9 @@ class TorBoxBatchDContractTest {
         listOf(TV_SCREEN, MOBILE_SCREEN).forEach { screenPath ->
             val screen = source(screenPath)
             assertTrue(
-                "$screenPath asks for approvedCreate=false on manual press so create-on states first",
-                screen.contains("approvedCreate = false")
+                "$screenPath uses first-try press parity (approvedCreate = true)",
+                screen.contains("approvedCreate = true") &&
+                    !screen.contains("approvedCreate = false")
             )
             assertTrue(
                 "$screenPath paints the offer when the result says cached-not-held",

@@ -11,11 +11,11 @@ import com.kennyb1201.kbstream.domain.streamengine.CachedInstantPromotion
  * early:
  *
  *  - **May this row be pre-minted?** (F1) A pre-mint is a resolve started during
- *    the fast-good grace, before the walk reaches the row. It may never spend a
- *    create, because a create is a write to the viewer's account for a row they
- *    might not end up playing.
- *  - **May these two rows race?** (F2) Two resolves at once is only honest when
- *    both are cached hash rows in the same tier, and neither can create.
+ *    the fast-good grace, before the walk reaches the row. Kenny ruling
+ *    2027-01-01 (Batch C): cached-only create-first is allowed here because
+ *    `add_only_if_cached=true` can never add an uncached torrent.
+ *  - **May these two rows race?** (F2) Two resolves at once is honest when both
+ *    are cached hash rows in the same tier; cached-only create-first is allowed.
  *  - **Which hashes has this press not checked yet?** (F3) so the per-answer
  *    cached check cannot ask the same hash twice, and cannot grow past the
  *    scope the badge pass already covers.
@@ -40,33 +40,37 @@ internal object TorBoxInstantRules {
      * resolved now, during the grace (F1).
      *
      * The caller has already proven it cached (it is what [AutoPlayQuality]
-     * accepted), so the remaining questions are whether there is anything to
-     * resolve at all and whether resolving it could create. A row with its own
-     * link, or a cloud row whose link is minted from a file the viewer already
-     * owns, needs no pre-mint.
+     * accepted), so the remaining question is whether there is anything to
+     * resolve at all. A row with its own link, or a cloud row whose link is
+     * minted from a file the viewer already owns, needs no pre-mint.
      */
-    fun shouldPremint(head: Stream?, mayCreate: (Stream) -> Boolean): Boolean {
+    fun shouldPremint(head: Stream?): Boolean {
         if (head == null) return false
         if (!head.url.isNullOrBlank()) return false
         if (TorBoxCachedOnly.lookupHash(head.infoHash) == null) return false
-        return !mayCreate(head)
+        return true
     }
+
+    /** Compatibility overload: the old may-create veto no longer applies. */
+    fun shouldPremint(
+        head: Stream?,
+        @Suppress("UNUSED_PARAMETER") mayCreate: (Stream) -> Boolean
+    ): Boolean = shouldPremint(head)
 
     /**
      * Whether the walk may resolve [first] and [second] at the same time (F2).
      *
      * Both have to be hash rows the account is proven to hold, in the same tier
-     * ([CachedInstantPromotion.tierOf] - the F5 promotion tier), and neither
-     * resolve may be able to create. A harder row must never win a race against
-     * the row the walk would have started, which is why a tier crossing, a URL
-     * row, or a hash without a cached verdict answers false.
+     * ([CachedInstantPromotion.tierOf] - the F5 promotion tier). A harder row
+     * must never win a race against the row the walk would have started, which
+     * is why a tier crossing, a URL row, or a hash without a cached verdict
+     * answers false. Cached-only create-first is allowed on either leg.
      */
     fun canRace(
         first: Stream?,
         second: Stream?,
         cachedHashes: Set<String>,
-        preferredLanguage: String,
-        mayCreate: (Stream) -> Boolean
+        preferredLanguage: String
     ): Boolean {
         if (first == null || second == null || first === second) return false
         // Both legs must be hash-only rows. A row that already carries its own
@@ -77,13 +81,18 @@ internal object TorBoxInstantRules {
         if (!first.url.isNullOrBlank() || !second.url.isNullOrBlank()) return false
         if (!CachedInstantPromotion.isCachedHash(first, cachedHashes)) return false
         if (!CachedInstantPromotion.isCachedHash(second, cachedHashes)) return false
-        if (CachedInstantPromotion.tierOf(first, preferredLanguage) !=
+        return CachedInstantPromotion.tierOf(first, preferredLanguage) ==
             CachedInstantPromotion.tierOf(second, preferredLanguage)
-        ) {
-            return false
-        }
-        return !mayCreate(first) && !mayCreate(second)
     }
+
+    /** Compatibility overload: the old may-create veto no longer applies. */
+    fun canRace(
+        first: Stream?,
+        second: Stream?,
+        cachedHashes: Set<String>,
+        preferredLanguage: String,
+        @Suppress("UNUSED_PARAMETER") mayCreate: (Stream) -> Boolean
+    ): Boolean = canRace(first, second, cachedHashes, preferredLanguage)
 
     /**
      * The hashes in [rows] this press has not asked about yet (F3), in list

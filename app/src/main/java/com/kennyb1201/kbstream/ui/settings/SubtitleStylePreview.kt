@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -81,9 +82,8 @@ private fun Modifier.previewFocusStop(enabled: Boolean): Modifier {
 /**
  * Batch I2 / E1: live preview of every subtitle style control over a sample
  * frame. Shared by the TV and phone Subtitles panes so both surfaces show the
- * same result before playback. On TV the frame is a focus stop so D-pad focus
- * brings the whole frame into view (E3); on phone it stays a passive touch
- * frame because the pane itself scrolls.
+ * same result before playback. TV and phone both make the frame a focus stop
+ * so D-pad focus or touch keeps long two-line dialogue readable in view (E3).
  */
 @Composable
 internal fun SubtitleStylePreview(
@@ -111,19 +111,34 @@ internal fun SubtitleStylePreview(
         2 -> FontFamily.Monospace
         else -> FontFamily.SansSerif
     }
+    // Clean outline: thin semi-transparent black edge, minimal soft shadow.
     val shadow = when (edge) {
-        SubtitleOverlayStyle.EDGE_OUTLINE -> Shadow(Color.Black, Offset(0f, 0f), blurRadius = 6f)
-        SubtitleOverlayStyle.EDGE_SHADOW -> Shadow(Color.Black, Offset(0f, 3f), blurRadius = 4f)
+        SubtitleOverlayStyle.EDGE_OUTLINE ->
+            Shadow(Color(SubtitleOverlayStyle.OUTLINE_COLOR), Offset(0f, 0f), blurRadius = 3f)
+        SubtitleOverlayStyle.EDGE_SHADOW ->
+            Shadow(Color(SubtitleOverlayStyle.SOFT_SHADOW_COLOR), Offset(0f, 1f), blurRadius = 2f)
         else -> null
     }
-    val fontSize = (SubtitleOverlayStyle.exoTextSp(size) * 1.45f).sp
+    val frameHeight = previewFrameHeight()
+    val frameWidth = previewFrameWidth(frameHeight)
+    // The live sample uses the same relative default height as both players,
+    // so the preview matches the photo on TV and phone instead of showing a
+    // fixed thumbnail-only font size. Explicit size choices still scale it.
+    val density = LocalDensity.current
+    val fontSize = with(density) {
+        (frameHeight.toPx() * SubtitleOverlayStyle.DEFAULT_TEXT_SIZE_FRACTION *
+            SubtitleOverlayStyle.scaleForSize(size)).toSp()
+    }
+    val fontWeight = if (typeface == SubtitleOverlayStyle.DEFAULT_TYPEFACE) {
+        FontWeight.Bold
+    } else {
+        FontWeight.Medium
+    }
     val alignment = when (position) {
         SubtitleOverlayStyle.POSITION_HIGH -> Alignment.TopCenter
         SubtitleOverlayStyle.POSITION_MID -> Alignment.Center
         else -> Alignment.BottomCenter
     }
-    val frameHeight = previewFrameHeight()
-    val frameWidth = previewFrameWidth(frameHeight)
     Box(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center
@@ -136,13 +151,15 @@ internal fun SubtitleStylePreview(
                 .aspectRatio(16f / 9f)
                 .clip(KBShapeRow)
                 .background(
+                    // Bright scene: white subtitles and the thin dark outline
+                    // can be compared against the dark scene used in playback.
                     Brush.verticalGradient(
-                        listOf(Color(0xFF20324A), Color(0xFF0B111A))
+                        listOf(Color(0xFFBFD9EA), Color(0xFFF6E7C8))
                     )
                 )
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
-            PreviewFrameLabel(label)
+            PreviewFrameLabel(label, Color(0xFF26384A))
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -153,11 +170,11 @@ internal fun SubtitleStylePreview(
                     color = textColor,
                     fontSize = fontSize,
                     fontFamily = fontFamily,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = fontWeight,
                     textAlign = TextAlign.Center,
                     style = TextStyle(
                         shadow = shadow,
-                        lineHeight = (fontSize.value * 1.25f).sp
+                        lineHeight = (fontSize.value * 1.20f).sp
                     ),
                     modifier = Modifier
                         .align(alignment)
@@ -309,10 +326,10 @@ internal fun PosterCaptionPreview(
 }
 
 @Composable
-private fun BoxScope.PreviewFrameLabel(label: String) {
+private fun BoxScope.PreviewFrameLabel(label: String, color: Color = Color(0xFF9FB3C8)) {
     Text(
         text = label,
-        color = Color(0xFF9FB3C8),
+        color = color,
         fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier.align(Alignment.TopStart)

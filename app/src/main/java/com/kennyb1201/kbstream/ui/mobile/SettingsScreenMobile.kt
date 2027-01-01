@@ -145,6 +145,7 @@ import com.kennyb1201.kbstream.ui.player.PlayerHdrDim
 import com.kennyb1201.kbstream.ui.player.PlayerTrackBridge
 import com.kennyb1201.kbstream.ui.player.segmentNoun
 import com.kennyb1201.kbstream.ui.player.SubtitleModeRules
+import com.kennyb1201.kbstream.ui.player.SubtitleOverlayStyle
 import com.kennyb1201.kbstream.ui.settings.BackupExportDialog
 import com.kennyb1201.kbstream.ui.settings.BackupImportPassphraseDialog
 import com.kennyb1201.kbstream.ui.settings.BackupProfileConflictDialog
@@ -4078,6 +4079,39 @@ private fun SubtitlesPaneMobile() {
         )
 
         SettingsSectionMobile(stringResource(R.string.settings_section_appearance))
+        // Clean outline preset: white bold sans, thin dark outline, no box,
+        // low-centre; user size and offset stay.
+        val cleanOutlinePreset = !followSystem &&
+            background == SubtitleOverlayStyle.DEFAULT_BACKGROUND &&
+            position == SubtitleOverlayStyle.DEFAULT_POSITION &&
+            color == SubtitleOverlayStyle.DEFAULT_COLOR &&
+            edge == SubtitleOverlayStyle.DEFAULT_EDGE &&
+            opacity == SubtitleOverlayStyle.DEFAULT_OPACITY &&
+            typeface == SubtitleOverlayStyle.DEFAULT_TYPEFACE
+        SettingsChoiceMobile(
+            label = stringResource(R.string.settings_subtitle_preset),
+            searchKey = "subtitles.preset",
+            options = listOf(
+                stringResource(R.string.settings_subtitle_preset_clean_outline) to "clean_outline"
+            ),
+            selected = if (cleanOutlinePreset) "clean_outline" else "",
+            onSelect = {
+                followSystem = false
+                AppPreferences.setSubtitleFollowSystem(context, false)
+                background = SubtitleOverlayStyle.DEFAULT_BACKGROUND
+                AppPreferences.setDefaultSubtitleBackground(context, SubtitleOverlayStyle.DEFAULT_BACKGROUND)
+                position = SubtitleOverlayStyle.DEFAULT_POSITION
+                AppPreferences.setDefaultSubtitlePosition(context, SubtitleOverlayStyle.DEFAULT_POSITION)
+                color = SubtitleOverlayStyle.DEFAULT_COLOR
+                AppPreferences.setDefaultSubtitleColor(context, SubtitleOverlayStyle.DEFAULT_COLOR)
+                edge = SubtitleOverlayStyle.DEFAULT_EDGE
+                AppPreferences.setDefaultSubtitleEdge(context, SubtitleOverlayStyle.DEFAULT_EDGE)
+                opacity = SubtitleOverlayStyle.DEFAULT_OPACITY
+                AppPreferences.setDefaultSubtitleOpacity(context, SubtitleOverlayStyle.DEFAULT_OPACITY)
+                typeface = SubtitleOverlayStyle.DEFAULT_TYPEFACE
+                AppPreferences.setDefaultSubtitleTypeface(context, SubtitleOverlayStyle.DEFAULT_TYPEFACE)
+            }
+        )
         SettingsChoiceMobile(
             label = stringResource(R.string.settings_default_size_2),
             searchKey = "subtitles.size",
@@ -4209,7 +4243,8 @@ private fun SubtitlesPaneMobile() {
             color = color,
             edge = edge,
             opacity = opacity,
-            typeface = typeface
+            typeface = typeface,
+            focusable = true
         )
         Text(
             text = stringResource(R.string.player_sub_styled_note),

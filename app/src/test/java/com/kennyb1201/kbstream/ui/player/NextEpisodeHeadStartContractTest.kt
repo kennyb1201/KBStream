@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.ui.player
 
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -103,10 +104,14 @@ class NextEpisodeHeadStartContractTest {
         // hold, and because that refusal comes BEFORE anything that writes to
         // the account.
         val resolver = source(TORBOX)
-        val refusal = resolver.indexOf("if (hash !in cached)")
+        val cachedOnly = resolver.indexOf(".addFormDataPart(\"add_only_if_cached\", \"true\")")
         val mintLink = resolver.indexOf("requestDownloadUrl(apiKey")
-        assertTrue("the cached-only refusal must exist", refusal > 0)
-        assertTrue("and it must precede the link request", mintLink > refusal)
+        assertTrue("the cached-only create-first refusal must exist", cachedOnly > 0)
+        assertTrue("and it must precede the link request", mintLink > cachedOnly)
+        assertFalse(
+            "pre-resolve never passes add_only_if_cached=false",
+            resolver.contains("add_only_if_cached\", \"false")
+        )
     }
 
     @Test

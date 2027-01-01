@@ -6401,6 +6401,49 @@ fun SettingsScreen(
 
                 SettingsSectionHeader(stringResource(R.string.settings_section_appearance))
 
+                // Clean outline preset: white bold sans, thin dark outline,
+                // no background box, low-centre; user size and offset stay.
+                val cleanOutlinePreset = !subtitleFollowSystem &&
+                    subtitleBg == SubtitleOverlayStyle.DEFAULT_BACKGROUND &&
+                    subtitlePosition == SubtitleOverlayStyle.DEFAULT_POSITION &&
+                    subtitleColor == SubtitleOverlayStyle.DEFAULT_COLOR &&
+                    subtitleEdge == SubtitleOverlayStyle.DEFAULT_EDGE &&
+                    subtitleOpacity == SubtitleOverlayStyle.DEFAULT_OPACITY &&
+                    subtitleTypeface == SubtitleOverlayStyle.DEFAULT_TYPEFACE
+                Text(
+                    text = stringResource(R.string.settings_subtitle_preset),
+                    color = KBTextHi,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier
+                        .searchAnchor(SettingsSearchIndex.entryForLabel("Clean outline"))
+                        .padding(bottom = 4.dp)
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsPillCard(onClick = {
+                        subtitleFollowSystem = false
+                        AppPreferences.setSubtitleFollowSystem(context, false)
+                        subtitleBg = SubtitleOverlayStyle.DEFAULT_BACKGROUND
+                        AppPreferences.setDefaultSubtitleBackground(context, SubtitleOverlayStyle.DEFAULT_BACKGROUND)
+                        subtitlePosition = SubtitleOverlayStyle.DEFAULT_POSITION
+                        AppPreferences.setDefaultSubtitlePosition(context, SubtitleOverlayStyle.DEFAULT_POSITION)
+                        subtitleColor = SubtitleOverlayStyle.DEFAULT_COLOR
+                        AppPreferences.setDefaultSubtitleColor(context, SubtitleOverlayStyle.DEFAULT_COLOR)
+                        subtitleEdge = SubtitleOverlayStyle.DEFAULT_EDGE
+                        AppPreferences.setDefaultSubtitleEdge(context, SubtitleOverlayStyle.DEFAULT_EDGE)
+                        subtitleOpacity = SubtitleOverlayStyle.DEFAULT_OPACITY
+                        AppPreferences.setDefaultSubtitleOpacity(context, SubtitleOverlayStyle.DEFAULT_OPACITY)
+                        subtitleTypeface = SubtitleOverlayStyle.DEFAULT_TYPEFACE
+                        AppPreferences.setDefaultSubtitleTypeface(context, SubtitleOverlayStyle.DEFAULT_TYPEFACE)
+                    }) {
+                        PillChip(
+                            stringResource(R.string.settings_subtitle_preset_clean_outline),
+                            cleanOutlinePreset
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
                 Text(
                     text = stringResource(R.string.settings_default_size),
                     color = KBTextHi,

@@ -221,9 +221,9 @@ class PlaybackOrchestrationContractTest {
     fun `no uncached hash is ever added on play`() {
         val source = readSource(TORBOX_RESOLVE)
         assertTrue(
-            "the gate is the meaning of TorBox Instant (spec S2/D7)",
-            source.contains("if (hash !in cached) {") &&
-                source.contains("left unplayable")
+            "Batch B: create answers cached/not, and create-first is always cached-only",
+            source.contains(".addFormDataPart(\"add_only_if_cached\", \"true\")") &&
+                !source.contains("add_only_if_cached\", \"false")
         )
     }
 

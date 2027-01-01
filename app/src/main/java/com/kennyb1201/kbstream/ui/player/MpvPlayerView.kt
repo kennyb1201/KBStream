@@ -460,6 +460,9 @@ class MpvPlayerView @JvmOverloads constructor(
      */
     private var subtitleSize = SubtitleOverlayStyle.SIZE_NEUTRAL
 
+    /** True only while no viewer size override is stored (clean default look). */
+    private var subtitleSizeIsDefault = false
+
     /**
      * Whether playback is paused, as mpv last reported it.
      *
@@ -1615,10 +1618,11 @@ class MpvPlayerView @JvmOverloads constructor(
         size: Int,
         background: Int,
         position: Int,
-        color: Int = SubtitleOverlayStyle.COLOR_WHITE,
-        edge: Int = SubtitleOverlayStyle.EDGE_SHADOW,
-        opacity: Int = 100,
-        typeface: Int = 0
+        color: Int = SubtitleOverlayStyle.DEFAULT_COLOR,
+        edge: Int = SubtitleOverlayStyle.DEFAULT_EDGE,
+        opacity: Int = SubtitleOverlayStyle.DEFAULT_OPACITY,
+        typeface: Int = SubtitleOverlayStyle.DEFAULT_TYPEFACE,
+        sizeIsDefault: Boolean = false
     ) {
         // The size is COMPUTED, not a fixed table: mpv draws its own cues at a
         // scale sized against the WINDOW it renders into (720-reference), while
@@ -1628,18 +1632,24 @@ class MpvPlayerView @JvmOverloads constructor(
         // surface size that arrives later can re-apply this index (see
         // applySubtitleFontSize).
         subtitleSize = size
+        subtitleSizeIsDefault = sizeIsDefault
         applySubtitleFontSize()
         // Colour, edge and opacity are shared with Exo's text renderer.
         styleOption("sub-color", SubtitleOverlayStyle.argbHex(color, opacity))
-        styleOption("sub-border-color", "#FF000000")
+        styleOption("sub-border-color", SubtitleOverlayStyle.OUTLINE_COLOR_MPV)
+        styleOption("sub-shadow-color", SubtitleOverlayStyle.SOFT_SHADOW_COLOR_MPV)
+        styleOption("sub-border-style", "outline-and-shadow")
+        styleOption("sub-align-x", "center")
+        styleOption("sub-align-y", "bottom")
         when (edge) {
             SubtitleOverlayStyle.EDGE_OUTLINE -> {
-                styleOption("sub-border-size", "3")
-                styleOption("sub-shadow-offset", "0")
+                // Thin ~2px black-alpha outline; only a minimal soft shadow.
+                styleOption("sub-border-size", "2")
+                styleOption("sub-shadow-offset", "1")
             }
             SubtitleOverlayStyle.EDGE_SHADOW -> {
                 styleOption("sub-border-size", "0")
-                styleOption("sub-shadow-offset", "3")
+                styleOption("sub-shadow-offset", "1")
             }
             else -> {
                 styleOption("sub-border-size", "0")
@@ -1647,27 +1657,28 @@ class MpvPlayerView @JvmOverloads constructor(
             }
         }
         when (typeface) {
-            1 -> styleOption("sub-font", "serif")
-            2 -> styleOption("sub-font", "monospace")
-            else -> styleOption("sub-font", "sans-serif")
+            1 -> {
+                styleOption("sub-font", "serif")
+                styleOption("sub-bold", "no")
+            }
+            2 -> {
+                styleOption("sub-font", "monospace")
+                styleOption("sub-bold", "no")
+            }
+            else -> {
+                styleOption("sub-font", "sans-serif")
+                styleOption("sub-bold", "yes")
+            }
         }
         // The three fills are the main player's three, to the byte
         // (NativePlayerActivity.renderText paints 0x80000000, 0xE5000000 and
-        // 0xB3000000): None now keeps the viewer's outline/shadow instead of
-        // zeroing it into a washed-out line on a bright scene.
+        // 0xB3000000). None is a transparent window, never a box: the outline
+        // supplies readability on bright scenes.
         when (background) {
             1 -> styleOption("sub-back-color", "#80000000")
             2 -> styleOption("sub-back-color", "#E5000000")
             3 -> styleOption("sub-back-color", "#B3000000")
-            else -> {
-                // None keeps an outline/shadow so white text never washes out
-                // on a bright scene instead of zeroing both.
-                styleOption("sub-back-color", "#00000000")
-                styleOption(
-                    "sub-border-size",
-                    if (edge == SubtitleOverlayStyle.EDGE_OUTLINE) "3" else "2"
-                )
-            }
+            else -> styleOption("sub-back-color", "#00000000")
         }
         // MPV bitmap scale (Batch I1): the old fence forbade sub-scale so PGS
         // ignored the size setting. Apply it to bitmap tracks only; text is
@@ -1725,7 +1736,13 @@ class MpvPlayerView @JvmOverloads constructor(
         // a fixed step table would be wrong by the panel's own ratio.
         val windowHeight = windowHeightPx.takeIf { it > 0 }
             ?: resources.displayMetrics.heightPixels
-        val font = SubtitleOverlayStyle.mpvFontSize(subtitleSize, pixelsPerSp, windowHeight)
+        val font = if (subtitleSizeIsDefault) {
+            // Clean photo-relative default (5.33% frame height), only while no
+            // explicit viewer size is stored.
+            SubtitleOverlayStyle.mpvDefaultFontSize()
+        } else {
+            SubtitleOverlayStyle.mpvFontSize(subtitleSize, pixelsPerSp, windowHeight)
+        }
         styleOption("sub-font-size", font.toString())
     }
 
@@ -2055,7 +2072,8 @@ class MpvPlayerView @JvmOverloads constructor(
             color = AppPreferences.getDefaultSubtitleColor(context),
             edge = AppPreferences.getDefaultSubtitleEdge(context),
             opacity = AppPreferences.getDefaultSubtitleOpacity(context),
-            typeface = AppPreferences.getDefaultSubtitleTypeface(context)
+            typeface = AppPreferences.getDefaultSubtitleTypeface(context),
+            sizeIsDefault = !AppPreferences.hasExplicitSubtitleSize(context)
         )
 
         // Clean SDH: mpv's own equivalent of the main player's caption filter,

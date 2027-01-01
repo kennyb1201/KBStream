@@ -1287,14 +1287,9 @@ class StreamsViewModel @Inject constructor(
             return ResolvedSources(streams = emptyList(), addons = emptyList())
         }
 
-        // Spec round 2, F1: whether a resolve of a row could create, read ONCE
-        // per press. It is a local answer (the setting, the resolve memo, the
-        // account snapshot) and not a network call, which is why it may sit on
-        // the grace's path at all. Declared outside the collection so the
-        // grace's own no-I/O rule below stays readable.
-        val premintMayCreate: (Stream) -> Boolean = { row ->
-            TorBoxResolve.mayCreate(getApplication(), row)
-        }
+        // Kenny ruling 2027-01-01 (Batch C): premint is cached-only create-first
+        // (add_only_if_cached=true), so there is no may-create veto any more.
+        // It starts for every cached hash head during collection.
 
         // The press's chain clock (spec 2026-12-11, F5). The collection runs in
         // its own nested scope, so the stage it measures is hoisted here where
@@ -1516,10 +1511,10 @@ class StreamsViewModel @Inject constructor(
                         }
                     }
                 }
-                // D5: the may-create veto is inside TorBoxInstantRules.shouldPremint
-                // and is preserved exactly; only the timing moves earlier.
+                // D5/C: cached-only premint always starts for a cached hash head;
+                // only the timing moves earlier.
                 if (goodHead != null && onPremintHead != null && !premintStarted &&
-                    TorBoxInstantRules.shouldPremint(goodHead, premintMayCreate)
+                    TorBoxInstantRules.shouldPremint(goodHead)
                 ) {
                     premintStarted = true
                     onPremintHead(goodHead)
@@ -1548,7 +1543,7 @@ class StreamsViewModel @Inject constructor(
                         // that follows joins this run and a Back press takes it
                         // with the screen.
                         if (!premintStarted && onPremintHead != null &&
-                            TorBoxInstantRules.shouldPremint(goodHead, premintMayCreate)
+                            TorBoxInstantRules.shouldPremint(goodHead)
                         ) {
                             premintStarted = true
                             onPremintHead(goodHead)

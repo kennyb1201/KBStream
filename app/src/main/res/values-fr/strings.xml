@@ -3829,7 +3829,7 @@
     <string name="settings_subtitle_follow_system">Suivre les légendes du système</string>
     <string name="settings_subtitle_follow_system_desc">Faites correspondre le mode, les paramètres régionaux, la taille, l\'arrière-plan, la couleur, le bord et la police aux paramètres de sous-titres en direct de votre appareil.</string>
     <string name="settings_subtitle_preview">Aperçu en direct</string>
-    <string name="settings_subtitle_preview_sample">Le renard brun rapide saute par-dessus le chien paresseux. Les longues légendes s’enroulent proprement à l’intérieur du cadre.</string>
+    <string name="settings_subtitle_preview_sample">— Le renard brun rapide saute par-dessus le chien paresseux.\n— Les longues légendes s’enroulent proprement à l’intérieur du cadre.</string>
     <string name="settings_subtitle_color_white">Blanc</string>
     <string name="settings_subtitle_color_yellow">Jaune</string>
     <string name="settings_subtitle_color_cyan">Cyan</string>

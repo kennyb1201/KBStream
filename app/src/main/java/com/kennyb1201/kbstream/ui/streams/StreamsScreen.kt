@@ -459,7 +459,7 @@ fun StreamsScreen(
                         context,
                         selected,
                         torBoxRequest,
-                        approvedCreate = false
+                        approvedCreate = true
                     )
                 }
                 if (result == null) {
@@ -645,17 +645,16 @@ fun StreamsScreen(
                 candidates = ordered,
                 pick = { remaining -> autoplayPickFrom(remaining) },
                 resolve = { TorBoxResolve.playableStream(context, it, torBoxRequest) },
-                // Spec round 2, F2: two cached hash rows in the same tier
-                // resolve together, and neither leg may create.
+                // Spec round 2, F2 / Kenny ruling 2027-01-01: two cached hash
+                // rows in the same tier resolve together; cached-only create
+                // is allowed on either leg.
                 canRace = { first, second ->
                     TorBoxInstantRules.canRace(
                         first,
                         second,
                         walkCached,
                         com.kennyb1201.kbstream.data.settings.AppLanguage.preferredContentLanguage(context)
-                    ) { row ->
-                        TorBoxResolve.mayCreate(context, row)
-                    }
+                    )
                 },
                 onRace = TorBoxResolve::noteRace
             )
@@ -1774,7 +1773,7 @@ fun StreamsScreen(
                                     context,
                                     offer.stream,
                                     torBoxRequest,
-                                    approvedCreate = false
+                                    approvedCreate = true
                                 )
                                 true
                             }

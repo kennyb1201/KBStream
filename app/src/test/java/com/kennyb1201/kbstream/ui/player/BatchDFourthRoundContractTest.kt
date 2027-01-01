@@ -60,10 +60,11 @@ class BatchDFourthRoundContractTest {
     }
 
     @Test
-    fun `premint overlaps collection and keeps the may-create veto`() {
+    fun `premint overlaps collection and cached-only create is allowed`() {
         val vm = file("com/kennyb1201/kbstream/ui/streams/StreamsViewModel.kt").readText()
         assertTrue(vm.contains("var premintStarted = false"))
-        assertTrue(vm.contains("TorBoxInstantRules.shouldPremint(goodHead, premintMayCreate)"))
+        assertTrue(vm.contains("TorBoxInstantRules.shouldPremint(goodHead)"))
+        assertFalse(vm.contains("premintMayCreate"))
         assertTrue(vm.contains("premintStarted = true"))
         assertTrue(vm.contains("if (!premintStarted && onPremintHead != null"))
     }
