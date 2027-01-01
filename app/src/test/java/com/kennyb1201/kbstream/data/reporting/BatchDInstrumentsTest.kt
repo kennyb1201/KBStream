@@ -111,20 +111,20 @@ class BatchDInstrumentsTest {
         val arbiter = read("ui/components/DecoderArbiter.kt")
         assertTrue(
             "arbiter line names queue, reserved slot and preemptions",
-            arbiter.contains("queue=$queuedTotal queueMax=$maxQueueDepth") &&
-                arbiter.contains("reservedHero=$reservedHeroSlots") &&
-                arbiter.contains("preemptions=$preemptions")
+            arbiter.contains("queue=\$queuedTotal queueMax=\$maxQueueDepth") &&
+                arbiter.contains("reservedHero=\$reservedHeroSlots") &&
+                arbiter.contains("preemptions=\$preemptions")
         )
         val settle = read("ui/components/SettleRelease.kt")
         assertTrue(
             "settle line carries stagger counts",
-            settle.contains("staggerTicks=$staggerTicks releaseBurstMax=$maxBurst") &&
+            settle.contains("staggerTicks=\$staggerTicks releaseBurstMax=\$maxBurst") &&
                 settle.contains("passes=")
         )
         val walk = read("ui/components/WalkQuiet.kt")
         assertTrue(
             "gate coverage is deferred per producer",
-            walk.contains("deferredByProducer") && walk.contains("deferredTotal=$total")
+            walk.contains("deferredByProducer") && walk.contains("deferredTotal=\$total")
         )
     }
 

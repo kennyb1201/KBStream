@@ -391,9 +391,9 @@ class ChapterReaderTest {
     @Test
     fun `a loader that throws is a network failure, not a crash`() = runBlocking {
         val cache = ChapterCache()
-        val loaded = chapterReadCached("https://host/a.mkv", cache) {
+        val loaded = chapterReadCached("https://host/a.mkv", cache, load = {
             throw IllegalStateException("socket closed")
-        }
+        })
         assertEquals(ChapterLoad.Network, loaded)
     }
 
