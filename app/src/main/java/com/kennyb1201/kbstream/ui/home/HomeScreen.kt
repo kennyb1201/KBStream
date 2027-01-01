@@ -223,6 +223,7 @@ import com.kennyb1201.kbstream.ui.components.KBProgressBar
 import com.kennyb1201.kbstream.ui.components.KBSkeletonRailStack
 import com.kennyb1201.kbstream.ui.components.KBSectionHeader
 import com.kennyb1201.kbstream.ui.components.KBStatusMessage
+import com.kennyb1201.kbstream.ui.components.KBButton
 import com.kennyb1201.kbstream.ui.components.KB_EASE
 import com.kennyb1201.kbstream.ui.components.KB_HERO_FADE_MS
 import com.kennyb1201.kbstream.ui.components.TopBarDestination
@@ -5421,6 +5422,58 @@ private fun BuiltinContinueWatchingRail(
  * [BuiltinContinueWatchingRail]. A card here opens the title's details rather
  * than playing anything - an episode that has not aired has nothing to play.
  */
+/**
+ * B4: loading / failed / empty Upcoming states, distinguishable on TV.
+ * The retry button is the only focusable node and never steals focus while
+ * loading, so a D-pad traversal cannot land on a transparent placeholder.
+ */
+@Composable
+private fun BuiltinUpcomingPlaceholder(
+    status: UpcomingRailStatus,
+    title: String,
+    onRetry: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .padding(start = TvSafeAreaHorizontal, end = TvSafeAreaHorizontal)
+            .focusGroup()
+    ) {
+        Text(
+            text = title.uppercase(),
+            style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
+            color = androidx.compose.ui.graphics.Color.White,
+            modifier = Modifier.padding(bottom = 12.dp)
+        )
+        when (status) {
+            UpcomingRailStatus.LOADING -> {
+                Text(
+                    text = stringResource(R.string.home_upcoming_loading),
+                    color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.7f),
+                    modifier = Modifier.padding(bottom = 16.dp)
+                )
+            }
+            UpcomingRailStatus.FAILED -> {
+                Text(
+                    text = stringResource(R.string.home_upcoming_failed),
+                    color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
+                KBButton(label = stringResource(R.string.action_try_again)) {
+                    onRetry()
+                }
+            }
+            UpcomingRailStatus.EMPTY -> {
+                Text(
+                    text = stringResource(R.string.home_upcoming_empty),
+                    color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.7f),
+                    modifier = Modifier.padding(bottom = 16.dp)
+                )
+            }
+            UpcomingRailStatus.READY, UpcomingRailStatus.IDLE -> Unit
+        }
+    }
+}
+
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun BuiltinUpcomingRail(
@@ -6659,6 +6712,7 @@ fun HomeScreen(
     LaunchedEffect(cwFilterLines) { CwFilterTrace.recordAll(cwFilterLines) }
     val upcomingScheduleRaw by
         viewModel.upcomingSchedule.collectAsStateWithLifecycle()
+    val upcomingStatus by viewModel.upcomingStatus.collectAsStateWithLifecycle()
     // ...and the Upcoming rail's own schedule is filtered here too. It is a
     // separate flow from [upNext], so the filter on that list does not reach
     // it: Hide removed a show from the catalog rails and Continue Watching
@@ -6722,7 +6776,7 @@ fun HomeScreen(
     // carries no content of its own - the composables below render it - so the
     // merge is told, exactly as the inline version tested `upNext.isNotEmpty()`
     // and `upcomingSchedule.isNotEmpty()` before drawing each one.
-    val builtinWithContent = remember(upNext, upcomingSchedule, topPicks) {
+    val builtinWithContent = remember(upNext, upcomingSchedule, upcomingStatus, topPicks) {
         buildSet {
             if (upNext.isNotEmpty()) {
                 add(
@@ -6730,7 +6784,7 @@ fun HomeScreen(
                         .BUILTIN_CONTINUE_WATCHING
                 )
             }
-            if (upcomingSchedule.isNotEmpty()) {
+            if (upcomingSchedule.isNotEmpty() || upcomingStatus != UpcomingRailStatus.IDLE) {
                 add(
                     com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs
                         .BUILTIN_UPCOMING_SCHEDULE
@@ -8322,7 +8376,13 @@ fun HomeScreen(
                 com.kennyb1201.kbstream.data.kb.KBHomeOrderPrefs
                     .BUILTIN_UPCOMING_SCHEDULE
             ) {
-                BuiltinUpcomingRail(
+                if (upcomingSchedule.isEmpty()) {
+                    BuiltinUpcomingPlaceholder(
+                        status = upcomingStatus,
+                        title = title,
+                        onRetry = { viewModel.retryUpcoming() }
+                    )
+                } else BuiltinUpcomingRail(
                     episodes = upcomingSchedule,
                     title = title,
                     bringIntoViewSpec = railCardsBringIntoViewSpec,

@@ -147,6 +147,7 @@ import com.kennyb1201.kbstream.data.youtube.signedUrl
 import com.kennyb1201.kbstream.ui.components.TrackScrollFrames
 import com.kennyb1201.kbstream.ui.components.rememberIdleLazyListState
 import com.kennyb1201.kbstream.ui.home.HeroLogoHeight
+import com.kennyb1201.kbstream.ui.home.UpcomingRailStatus
 import com.kennyb1201.kbstream.ui.home.dismissalMirrorScopeSummary
 import com.kennyb1201.kbstream.ui.home.HeroLogoWidth
 import com.kennyb1201.kbstream.ui.home.LibraryHomeRailUi
@@ -519,6 +520,7 @@ fun HomeScreenMobile(
         }
         LaunchedEffect(cwFilterLines) { CwFilterTrace.recordAll(cwFilterLines) }
         val upcomingRaw by viewModel.upcomingSchedule.collectAsStateWithLifecycle()
+        val upcomingStatus by viewModel.upcomingStatus.collectAsStateWithLifecycle()
         // The Upcoming rail's schedule is its own flow - the filter on upNext
         // does not reach it - so a hidden show's next episode used to surface
         // here while the same show was gone from every other row. Same ids as
@@ -548,7 +550,7 @@ fun HomeScreenMobile(
         // toggle used to remove the row on the phone while the television kept
         // it, so one setting produced two different Homes (the TV behaviour is
         // the intended one).
-        val upcomingVisible = upcoming.isNotEmpty()
+        val upcomingVisible = upcoming.isNotEmpty() || upcomingStatus != UpcomingRailStatus.IDLE
         // The personalized row's picks (see HomeViewModel's Top Picks build).
         // Empty means no header and no rail on the phone either.
         val topPicks by viewModel.topPicks.collectAsStateWithLifecycle()
@@ -557,7 +559,7 @@ fun HomeScreenMobile(
         // [HomeViewModel.topPicksArt]).
         val topPicksArt by viewModel.topPicksArt.collectAsStateWithLifecycle()
         val builtinWithContent =
-            remember(upNext.isNotEmpty(), upcomingVisible, topPicks.isNotEmpty()) {
+            remember(upNext.isNotEmpty(), upcomingVisible, upcomingStatus, topPicks.isNotEmpty()) {
                 buildSet {
                     if (upNext.isNotEmpty()) add(KBHomeOrderPrefs.BUILTIN_CONTINUE_WATCHING)
                     if (upcomingVisible) add(KBHomeOrderPrefs.BUILTIN_UPCOMING_SCHEDULE)
@@ -1037,7 +1039,34 @@ fun HomeScreenMobile(
                                             title = upcomingTitle,
                                             onClick = onOpenCalendar
                                         ) {
-                                            LazyRow(
+                                            if (upcoming.isEmpty()) {
+                                                when (upcomingStatus) {
+                                                    UpcomingRailStatus.LOADING ->
+                                                        Text(
+                                                            text = stringResource(R.string.home_upcoming_loading),
+                                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                                                        )
+                                                    UpcomingRailStatus.FAILED ->
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                                                        ) {
+                                                            Text(
+                                                                text = stringResource(R.string.home_upcoming_failed),
+                                                                modifier = Modifier.weight(1f)
+                                                            )
+                                                            KBButton(label = stringResource(R.string.action_try_again)) {
+                                                                viewModel.retryUpcoming()
+                                                            }
+                                                        }
+                                                    UpcomingRailStatus.EMPTY ->
+                                                        Text(
+                                                            text = stringResource(R.string.home_upcoming_empty),
+                                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                                                        )
+                                                    else -> Unit
+                                                }
+                                            } else LazyRow(
                                                 // Half a viewport each way, so a
                                                 // fling into this rail lands on
                                                 // cards that are already composed
