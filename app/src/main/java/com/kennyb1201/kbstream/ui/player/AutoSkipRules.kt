@@ -18,6 +18,13 @@ internal object AutoSkipRules {
     const val MAX_SEGMENT_MS = 10 * 60 * 1000L
 
     /**
+     * F2: credits rolls are longer than intros. The credits-kind cap is raised
+     * to 30 minutes so a normal film roll auto-skips when enabled; every other
+     * kind keeps [MAX_SEGMENT_MS].
+     */
+    const val MAX_CREDITS_SEGMENT_MS = 30 * 60 * 1000L
+
+    /**
      * A reported confidence below this is a guess. The segment is still offered
      * as a button — it is only never skipped without a press.
      */
@@ -25,7 +32,9 @@ internal object AutoSkipRules {
 
     data class Settings(
         val skipIntros: Boolean,
-        val skipCredits: Boolean
+        val skipCredits: Boolean,
+        val skipRecaps: Boolean = skipIntros,
+        val skipOutros: Boolean = skipCredits
     )
 
     /**
@@ -41,8 +50,10 @@ internal object AutoSkipRules {
      * a below-threshold row.
      */
     fun autoSkipsType(type: IntroDbMarkerType, settings: Settings): Boolean = when (type) {
-        IntroDbMarkerType.Intro, IntroDbMarkerType.Recap -> settings.skipIntros
-        IntroDbMarkerType.Outro, IntroDbMarkerType.Credits -> settings.skipCredits
+        IntroDbMarkerType.Intro -> settings.skipIntros
+        IntroDbMarkerType.Recap -> settings.skipRecaps
+        IntroDbMarkerType.Credits -> settings.skipCredits
+        IntroDbMarkerType.Outro -> settings.skipOutros
         IntroDbMarkerType.PostCredits, IntroDbMarkerType.Preview -> false
     }
 
@@ -113,7 +124,12 @@ internal object AutoSkipRules {
      */
     fun isSkippableSegment(stamp: IntroDbStamp, durationMs: Long): Boolean {
         val end = segmentEndMs(stamp, durationMs) ?: return false
-        return end > stamp.startMs && end - stamp.startMs <= MAX_SEGMENT_MS
+        val cap = if (stamp.type == IntroDbMarkerType.Credits) {
+            MAX_CREDITS_SEGMENT_MS
+        } else {
+            MAX_SEGMENT_MS
+        }
+        return end > stamp.startMs && end - stamp.startMs <= cap
     }
 
     /**

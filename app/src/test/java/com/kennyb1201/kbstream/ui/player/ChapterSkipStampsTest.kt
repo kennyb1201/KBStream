@@ -54,6 +54,16 @@ class ChapterSkipStampsTest {
     }
 
     @Test
+    fun `non-English titles classify and Opening Credits is Credits`() {
+        assertEquals(IntroDbMarkerType.Intro, ChapterSkipTitles.kind("Vorspann"))
+        assertEquals(IntroDbMarkerType.Credits, ChapterSkipTitles.kind("Générique"))
+        assertEquals(IntroDbMarkerType.Credits, ChapterSkipTitles.kind("Generique de fin"))
+        assertEquals(IntroDbMarkerType.Intro, ChapterSkipTitles.kind("オープニング"))
+        assertEquals(IntroDbMarkerType.Credits, ChapterSkipTitles.kind("Opening Credits"))
+        assertEquals(IntroDbMarkerType.Credits, ChapterSkipTitles.kind("Opening Credit"))
+    }
+
+    @Test
     fun `titles that only look like one do not match`() {
         listOf(
             "",

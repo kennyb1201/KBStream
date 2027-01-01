@@ -899,8 +899,8 @@
     <string name="settings_auto_play_wait">Automatische Wiedergabe. Warten</string>
     <string name="settings_auto_play_waits_the_billboard_trailer_delay">Auto-Play wartet auf die Verzögerung des Billboard-Trailers. Der Trailer der erweiterten Karte folgt dem gleichen Modus.</string>
     <string name="settings_auto_select_stream">Stream automatisch auswählen</string>
-    <string name="settings_auto_skip_credits">Credits &amp; Abspann automatisch überspringen</string>
-    <string name="settings_auto_skip_intros">Intros &amp; Zusammenfassungen automatisch überspringen</string>
+    <string name="settings_auto_skip_credits">Credits automatisch überspringen</string>
+    <string name="settings_auto_skip_intros">Intros automatisch überspringen</string>
     <string name="settings_automatically_play_the_top_source_when_streams">Spielen Sie automatisch die Top-Quelle ab, wenn Streams geladen werden</string>
     <string name="settings_autoplay_add_ons">Autoplay-Add-ons</string>
     <string name="settings_badge_pack_imported">Abzeichenpaket importiert</string>
@@ -1099,7 +1099,7 @@
     <string name="settings_reset_all_resume_positions_and_watched_markers">Alle Lebenslaufpositionen und beobachteten Markierungen zurücksetzen (Simkl-Link bleibt erhalten)</string>
     <string name="settings_resolve_the_next_episodes_sources_and_cache">Lösen Sie die Quellen der nächsten Episode auf und speichern Sie die Eröffnungssekunden während des Abspanns, damit sie sofort beginnt.</string>
     <string name="settings_restore_from_a_kbstream_backup_file">Wiederherstellung aus einer KBStream-Sicherungsdatei</string>
-    <string name="settings_restore_segments_hidden_with_wrong_timing">Mit falschem Timing ausgeblendete Segmente wiederherstellen. Ausgeblendete Segmente kehren nach 90 Tagen zurück.</string>
+    <string name="settings_restore_segments_hidden_with_wrong_timing">Mit falschem Timing ausgeblendete Segmente wiederherstellen. Ausgeblendete Segmente kehren nach 90 Tagen zurück. Stelle eines unten wieder her oder lösche alle.</string>
     <string name="settings_resync_skipped">Neusynchronisierung übersprungen</string>
     <string name="settings_resync_torbox_cloud">Cloud TorBox neu synchronisieren</string>
     <string name="settings_reuse_binge_group">Binge-Gruppe wiederverwenden</string>
@@ -1139,8 +1139,8 @@
     <string name="settings_show_where_this_title_is_available_on">Zeigen Sie im Detail an, wo dieser Titel verfügbar ist</string>
     <string name="settings_simkl">Simkl</string>
     <string name="settings_simkl_connected_legacy">Simkl: verbunden (Legacy)</string>
-    <string name="settings_skip_end_credits_and_stop_on_any">Überspringt Credits- und Abspannsegmente automatisch und stoppt bei jeder Post-Credits-Szene. Funktioniert bei Filmen und wenn die automatische Wiedergabe aus ist; der externe Player prüft Segmente einmal vor der Übergabe.</string>
-    <string name="settings_skip_intros_and_recaps_as_they_start">Überspringt Intro- und Zusammenfassungssegmente automatisch, wenn eine passende Markierung vorhanden ist. AnimeSkip, Anime Skip, Kapitel-Schätzungen und Zeilen mit geringer Sicherheit bleiben reine Schaltflächen.</string>
+    <string name="settings_skip_end_credits_and_stop_on_any">Überspringt Credits-Segmente automatisch und stoppt bei jeder Post-Credits-Szene. Funktioniert bei Filmen und wenn die automatische Wiedergabe aus ist; der externe Player prüft Segmente einmal vor der Übergabe.</string>
+    <string name="settings_skip_intros_and_recaps_as_they_start">Überspringt Intro-Segmente automatisch, wenn eine passende Markierung vorhanden ist. Zusammenfassungen haben einen eigenen Schalter; AnimeSkip, Anime Skip, Kapitel-Schätzungen und Zeilen mit geringer Sicherheit bleiben reine Schaltflächen.</string>
     <string name="settings_software_image_decoding">Software-Image-Dekodierung</string>
     <string name="settings_spoiler_free_episodes">Spoilerfreie Episoden</string>
     <string name="settings_start_add_on_search_rail_titles_with">Beginnen Sie die Suchleistentitel von Add-ons mit dem Namen des Add-ons.</string>
@@ -1281,8 +1281,8 @@
     <string name="settings_auto_play_next_episode_2">Nächste Folge automatisch abspielen</string>
     <string name="settings_auto_play_wait_2">Autoplay warten</string>
     <string name="settings_auto_select_a_source">Wählen Sie automatisch eine Quelle aus</string>
-    <string name="settings_auto_skip_credits_2">Credits &amp; Abspann automatisch überspringen</string>
-    <string name="settings_auto_skip_intros_2">Intros &amp; Zusammenfassungen automatisch überspringen</string>
+    <string name="settings_auto_skip_credits_2">Credits automatisch überspringen</string>
+    <string name="settings_auto_skip_intros_2">Intros automatisch überspringen</string>
     <string name="settings_backup">Sicherung</string>
     <string name="settings_because_you_watched_point_2">Weil Sie auf den Punkt geachtet haben</string>
     <string name="settings_binge_group_fallback">Binge-Gruppen-Fallback</string>
@@ -1328,7 +1328,7 @@
     <string name="settings_how_far_into_the_episode_the_card_2">Wie weit in der Episode sich die Karte öffnet, als Prozentsatz ihrer Laufzeit. Stattdessen wird ein Titel mit einer eigenen Abspannmarkierung geöffnet, wenn der Abspann beginnt.</string>
     <string name="settings_how_far_into_the_title_the_picks_2">Wie weit im Titel sind die Picks geöffnet?</string>
     <string name="settings_import_backup_2">Backup importieren</string>
-    <string name="settings_jump_to_the_next_episode_at_the">Überspringt Credits- und Abspannsegmente automatisch und stoppt bei jeder Post-Credits-Szene. Funktioniert bei Filmen und wenn die automatische Wiedergabe aus ist; der externe Player prüft Segmente einmal vor der Übergabe.</string>
+    <string name="settings_jump_to_the_next_episode_at_the">Überspringt Credits-Segmente automatisch und stoppt bei jeder Post-Credits-Szene. Funktioniert bei Filmen und wenn die automatische Wiedergabe aus ist; der externe Player prüft Segmente einmal vor der Übergabe.</string>
     <string name="settings_keep_dialogue_and_drop_sound_effects_and">Behalten Sie den Dialog bei und entfernen Sie Soundeffekte und Sprechernamen aus den Untertiteln.</string>
     <string name="settings_keep_using_that_sources_release_group_for">Verwenden Sie für die nächste Episode weiterhin die Veröffentlichungsgruppe dieser Quelle.</string>
     <string name="settings_landscape_home_cards">Landschafts-Home-Karten</string>
@@ -1393,7 +1393,7 @@
     <string name="settings_show_every_clock_in_24_hour_time">Zeigen Sie jede Uhr im 24-Stunden-Format an – den Spieler, den Guide und den Sport-Hub.</string>
     <string name="settings_show_the_add_on_that_provides_each">Zeigen Sie das Add-on an, das jede Schiene bereitstellt.</string>
     <string name="settings_show_the_add_on_that_provides_each_2">Zeigt das Add-on an, das jede Suchleiste bereitstellt.</string>
-    <string name="settings_skip_intro_segments_when_a_matching_marker">Überspringt Intro- und Zusammenfassungssegmente automatisch, wenn eine passende Markierung vorhanden ist. AnimeSkip, Anime Skip, Kapitel-Schätzungen und Zeilen mit geringer Sicherheit bleiben reine Schaltflächen.</string>
+    <string name="settings_skip_intro_segments_when_a_matching_marker">Überspringt Intro-Segmente automatisch, wenn eine passende Markierung vorhanden ist. Zusammenfassungen haben einen eigenen Schalter; AnimeSkip, Anime Skip, Kapitel-Schätzungen und Zeilen mit geringer Sicherheit bleiben reine Schaltflächen.</string>
     <string name="settings_spoiler_free_mode">Spoilerfreier Modus</string>
     <string name="settings_start_the_best_source_without_opening_the">Starten Sie die beste Quelle, ohne den Picker zu öffnen.</string>
     <string name="settings_start_the_next_episode_when_one_finishes">Beginnen Sie mit der nächsten Episode, wenn eine beendet ist.</string>
@@ -4060,4 +4060,21 @@
     <string name="player_pip_action_forward_10">10 Sekunden vor</string>
     <string name="settings_skip_wrong_timing_hint">Halte eine Skip-Schaltfläche gedrückt, um ein falsch getimtes Segment für diese Episode auszublenden. AniSkip-Ablehnungen betreffen alle.</string>
     <string name="player_skipping_button_only_note">Dieses Segment ist reine Schaltfläche: AnimeSkip, Anime Skip, Kapitel-Schätzungen und Zeilen mit geringer Sicherheit werden nie automatisch übersprungen.</string>
+    <string name="settings_auto_skip_recaps">Zusammenfassungen automatisch überspringen</string>
+    <string name="settings_auto_skip_recaps_2">Zusammenfassungen automatisch überspringen</string>
+    <string name="settings_skip_recap_segments_automatically">Überspringt Zusammenfassungssegmente automatisch, wenn eine passende Markierung vorhanden ist. AnimeSkip, Anime Skip, Kapitel-Schätzungen und Zeilen mit geringer Sicherheit bleiben reine Schaltflächen.</string>
+    <string name="settings_auto_skip_outros">Abspann automatisch überspringen</string>
+    <string name="settings_auto_skip_outros_2">Abspann automatisch überspringen</string>
+    <string name="settings_skip_outro_segments_automatically">Überspringt Abspannsegmente automatisch, wenn eine passende Markierung vorhanden ist. Funktioniert bei Filmen und wenn die automatische Wiedergabe aus ist; der externe Player prüft Segmente einmal vor der Übergabe.</string>
+    <string name="settings_restore_hidden_skip_segment">%1$s · %2$s wiederherstellen</string>
+    <string name="settings_restore_hidden_skip_segment_hint">Entfernt dieses ausgeblendete Segment; es kann erneut angeboten werden.</string>
+    <string name="player_section_skipping">Überspringen</string>
+    <string name="player_skipping_current_kind">Aktuelles Segment: %1$s</string>
+    <string name="player_skipping_no_active_segment">Kein aktives Segment zum automatischen Überspringen.</string>
+    <string name="player_skipping_never_auto">Dieser Segmenttyp wird nie automatisch übersprungen.</string>
+    <string name="settings_chapter_scrub_snap">Ziehen an Kapitelmarken einrasten</string>
+    <string name="settings_chapter_scrub_snap_2">Ziehen an Kapitelmarken einrasten</string>
+    <string name="settings_chapter_scrub_snap_desc">Wenn du die Fortschrittsleiste nahe einer Kapitelmarke loslässt, springt sie zur Marke. Standardmäßig aktiviert.</string>
+    <string name="settings_chapter_scrub_snap_desc_2">Wenn du die Fortschrittsleiste nahe einer Kapitelmarke loslässt, springt sie zur Marke. Standardmäßig aktiviert.</string>
+    <string name="player_chapter_1_value">Kapitel: %1$s</string>
 </resources>

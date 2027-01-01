@@ -409,11 +409,16 @@ class IntroDbSourcesContractTest {
             rule.contains("IntroDbMarkerType.Credits") && rule.contains("IntroDbMarkerType.Outro")
         )
         assertTrue(
-            "while the skip guard keeps its ceiling, byte for byte",
+            "while the skip guard keeps its ceiling, type-aware for F2 credits",
             autoSkip.contains(
                 "fun isSkippableSegment(stamp: IntroDbStamp, durationMs: Long): Boolean {" +
                     "\n        val end = segmentEndMs(stamp, durationMs) ?: return false" +
-                    "\n        return end > stamp.startMs && end - stamp.startMs <= MAX_SEGMENT_MS"
+                    "\n        val cap = if (stamp.type == IntroDbMarkerType.Credits) {" +
+                    "\n            MAX_CREDITS_SEGMENT_MS" +
+                    "\n        } else {" +
+                    "\n            MAX_SEGMENT_MS" +
+                    "\n        }" +
+                    "\n        return end > stamp.startMs && end - stamp.startMs <= cap"
             )
         )
     }

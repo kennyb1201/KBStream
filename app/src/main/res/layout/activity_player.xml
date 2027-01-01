@@ -982,6 +982,18 @@
                 android:ellipsize="end" />
 
             <TextView
+                android:id="@+id/info_chapter"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFamily="@font/inter_medium"
+                android:textColor="@color/kb_text_hi"
+                android:textSize="12sp"
+                android:maxLines="2"
+                android:ellipsize="end"
+                android:visibility="gone" />
+
+            <TextView
                 android:id="@+id/info_video_header"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"

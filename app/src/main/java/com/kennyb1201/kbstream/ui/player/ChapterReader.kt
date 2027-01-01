@@ -2,6 +2,12 @@ package com.kennyb1201.kbstream.ui.player
 
 import android.content.Context
 import com.kennyb1201.kbstream.R
+import java.net.URI
+import java.util.Base64
+import kotlin.math.roundToLong
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
 
 /**
  * The container-level chapter reader: a file's chapters, read from its own
@@ -180,6 +186,162 @@ internal fun snapToChapter(
         }
     }
     return best
+}
+
+// ── F7: HLS / DASH manifest chapter parsers (pure) ───────────────────────
+
+/**
+ * F7: HLS Apple chapters are announced by `EXT-X-SESSION-DATA` with
+ * `DATA-ID="com.apple.hls.chapters"` and a URI to the JSON chapter list.
+ */
+internal fun hlsChapterDataUri(manifest: String): String? {
+    manifest.lineSequence().forEach { rawLine ->
+        val line = rawLine.trim()
+        if (!line.startsWith("#EXT-X-SESSION-DATA:", ignoreCase = true)) return@forEach
+        val attrs = parseQuotedAttributes(line.substringAfter(':'))
+        val dataId = attrs["DATA-ID"].orEmpty()
+        if (dataId.equals("com.apple.hls.chapters", ignoreCase = true) ||
+            dataId.contains("chapter", ignoreCase = true)
+        ) {
+            attrs["URI"]?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        }
+    }
+    return null
+}
+
+/** Resolves an HLS chapter URI against the playlist URL. */
+internal fun resolveChapterUri(baseUrl: String, relative: String): String {
+    val trimmed = relative.trim()
+    if (trimmed.isEmpty()) return trimmed
+    return runCatching { URI(baseUrl).resolve(trimmed).toString() }.getOrDefault(trimmed)
+}
+
+/** Parses Apple's HLS chapter JSON; null when the document is not usable. */
+internal fun decodeHlsChaptersJson(json: String): List<ChapterMark>? {
+    val root = runCatching { JSONTokener(json).nextValue() }.getOrNull() ?: return null
+    val array = when (root) {
+        is JSONArray -> root
+        is JSONObject -> root.optJSONArray("chapters") ?: return null
+        else -> return null
+    }
+    val out = ArrayList<ChapterMark>(minOf(array.length(), MAX_CHAPTER_COUNT))
+    for (i in 0 until array.length()) {
+        val item = array.optJSONObject(i) ?: continue
+        val seconds = when (val raw = item.opt("start-time")) {
+            is Number -> raw.toDouble()
+            is String -> raw.trim().toDoubleOrNull()
+            else -> null
+        } ?: continue
+        if (!seconds.isFinite() || seconds < 0.0) continue
+        val timeMs = (seconds * 1000.0).roundToLong()
+        val title = hlsChapterTitle(item.opt("titles")) ?: hlsChapterTitle(item.opt("title"))
+        out += ChapterMark(timeMs, normaliseChapterTitle(title))
+    }
+    return normaliseChapters(out, 0L)
+}
+
+internal fun parseHlsChaptersJson(json: String): List<ChapterMark> =
+    decodeHlsChaptersJson(json).orEmpty()
+
+private fun hlsChapterTitle(value: Any?): String? = when (value) {
+    is String -> value.trim().takeIf { it.isNotEmpty() }
+    is JSONObject -> listOf("title", "value", "name", "text")
+        .firstNotNullOfOrNull { key -> value.optString(key).trim().takeIf { it.isNotEmpty() } }
+    is JSONArray -> (0 until value.length()).firstNotNullOfOrNull { hlsChapterTitle(value.opt(it)) }
+    else -> null
+}
+
+/**
+ * F7: DASH chapter events live in an `<EventStream>` whose scheme names
+ * chapters (or a generic event stream that only carries title events). The
+ * parser is bounded and returns the marks sorted and deduped.
+ */
+internal fun parseDashChapters(manifest: String): List<ChapterMark> {
+    val streamRegex = Regex(
+        "<EventStream\\b([^>]*)>(.*?)</EventStream\\s*>",
+        setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)
+    )
+    val eventRegex = Regex(
+        "<Event\\b([^>]*?)(?:/>|>(.*?)</Event\\s*>)",
+        setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)
+    )
+    val out = ArrayList<ChapterMark>()
+    streamRegex.findAll(manifest).forEach { stream ->
+        val attrs = stream.groupValues[1]
+        val body = stream.groupValues[2]
+        val scheme = xmlAttribute(attrs, "schemeIdUri").orEmpty().lowercase()
+        val isChapter = scheme.contains("chapter") || scheme.contains("toc") ||
+            attrs.contains("chapter", ignoreCase = true) ||
+            body.contains("chapter", ignoreCase = true) ||
+            (scheme.contains("event") && !scheme.contains("scte") && !scheme.contains("ad"))
+        if (!isChapter) return@forEach
+        eventRegex.findAll(body).forEach { event ->
+            if (out.size >= MAX_CHAPTER_COUNT) return@forEach
+            val eventAttrs = event.groupValues[1]
+            val timeMs = parseDashPresentationTime(
+                xmlAttribute(eventAttrs, "presentationTime")
+            ) ?: return@forEach
+            val childText = event.groupValues.getOrNull(2)?.trim()?.takeIf { it.isNotEmpty() }
+            val rawTitle = xmlAttribute(eventAttrs, "messageData")
+                ?: xmlAttribute(eventAttrs, "title")
+                ?: childText
+            val title = decodeDashEventTitle(rawTitle)
+            out += ChapterMark(timeMs, normaliseChapterTitle(title))
+        }
+    }
+    return normaliseChapters(out, 0L)
+}
+
+private fun parseQuotedAttributes(raw: String): Map<String, String> {
+    val out = LinkedHashMap<String, String>()
+    val regex = Regex("([A-Za-z0-9-]+)=((?:\\\"[^\\\"]*\\\")|[^,]*)")
+    regex.findAll(raw).forEach { match ->
+        val key = match.groupValues[1].uppercase()
+        val value = match.groupValues[2].trim().removeSurrounding("\"")
+        out[key] = value
+    }
+    return out
+}
+
+private fun xmlAttribute(attrs: String, name: String): String? {
+    val regex = Regex("(?:^|\\s)${Regex.escape(name)}\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')")
+    val match = regex.find(attrs) ?: return null
+    return (match.groupValues[1].ifEmpty { match.groupValues[2] }).trim().takeIf { it.isNotEmpty() }
+}
+
+private fun parseDashPresentationTime(raw: String?): Long? {
+    val value = raw?.trim().orEmpty()
+    if (value.isEmpty()) return null
+    value.toDoubleOrNull()?.let { seconds ->
+        if (!seconds.isFinite() || seconds < 0.0) return null
+        return (seconds * 1000.0).roundToLong()
+    }
+    val match = Regex(
+        "^P(?:(\\d+)D)?(?:T(?:(\\d+)H)?(?:(\\d+)M)?(?:([\\d.]+)S)?)?$",
+        RegexOption.IGNORE_CASE
+    ).find(value) ?: return null
+    if (match.groupValues.drop(1).all { it.isEmpty() }) return null
+    val days = match.groupValues[1].toLongOrNull() ?: 0L
+    val hours = match.groupValues[2].toLongOrNull() ?: 0L
+    val minutes = match.groupValues[3].toLongOrNull() ?: 0L
+    val seconds = match.groupValues[4].toDoubleOrNull() ?: 0.0
+    val totalMs = ((days * 86_400.0) + (hours * 3_600.0) + (minutes * 60.0) + seconds) * 1000.0
+    if (!totalMs.isFinite() || totalMs < 0.0) return null
+    return totalMs.roundToLong()
+}
+
+private fun decodeDashEventTitle(raw: String?): String? {
+    val text = raw?.trim().orEmpty()
+    if (text.isEmpty()) return null
+    val decoded = runCatching {
+        Base64.getDecoder().decode(text).toString(Charsets.UTF_8)
+    }.getOrNull() ?: runCatching {
+        Base64.getUrlDecoder().decode(text).toString(Charsets.UTF_8)
+    }.getOrNull()
+    val printable = decoded?.takeIf { candidate ->
+        candidate.isNotBlank() && !candidate.contains('\uFFFD')
+    }
+    return (printable ?: text).trim().takeIf { it.isNotEmpty() }
 }
 
 internal fun normaliseChapterTitle(title: String?): String? =

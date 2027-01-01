@@ -899,8 +899,8 @@
     <string name="settings_auto_play_wait">自動再生待機</string>
     <string name="settings_auto_play_waits_the_billboard_trailer_delay">自動再生は、ビルボード トレーラーの遅延を待ちます。拡張カードのトレーラーは同じモードに従います。</string>
     <string name="settings_auto_select_stream">ストリームの自動選択</string>
-    <string name="settings_auto_skip_credits">クレジットとアウトロを自動スキップ</string>
-    <string name="settings_auto_skip_intros">イントロと要約を自動スキップ</string>
+    <string name="settings_auto_skip_credits">クレジットを自動スキップ</string>
+    <string name="settings_auto_skip_intros">イントロを自動スキップ</string>
     <string name="settings_automatically_play_the_top_source_when_streams">ストリームの読み込み時にトップのソースを自動的に再生します</string>
     <string name="settings_autoplay_add_ons">自動再生アドオン</string>
     <string name="settings_badge_pack_imported">バッジパックがインポートされました</string>
@@ -1099,7 +1099,7 @@
     <string name="settings_reset_all_resume_positions_and_watched_markers">すべての再開位置と監視マーカーをリセットします (Simkl リンクは保持されます)</string>
     <string name="settings_resolve_the_next_episodes_sources_and_cache">次のエピソードのソースを解決し、クレジット中にその冒頭の数秒をキャッシュして、即座に開始します。</string>
     <string name="settings_restore_from_a_kbstream_backup_file">KBStream バックアップ ファイルから復元します</string>
-    <string name="settings_restore_segments_hidden_with_wrong_timing">間違ったタイミングで隠れたセグメントを復元します。隠れたセグメントは 90 日後に戻ります。</string>
+    <string name="settings_restore_segments_hidden_with_wrong_timing">間違ったタイミングで隠れたセグメントを復元します。隠れたセグメントは 90 日後に戻ります。下の項目を個別に復元するか、すべて消去してください。</string>
     <string name="settings_resync_skipped">再同期がスキップされました</string>
     <string name="settings_resync_torbox_cloud">TorBox クラウドを再同期します</string>
     <string name="settings_reuse_binge_group">再利用グループ</string>
@@ -1139,8 +1139,8 @@
     <string name="settings_show_where_this_title_is_available_on">このタイトルがどこで入手できるかを詳細で表示します</string>
     <string name="settings_simkl">Simkl</string>
     <string name="settings_simkl_connected_legacy">Simkl: 接続されています (レガシー)</string>
-    <string name="settings_skip_end_credits_and_stop_on_any">クレジットとアウトロ セグメントを自動でスキップし、クレジット後のシーンで停止します。映画や自動再生がオフのときも機能します。外部プレイヤーは引き渡し前に一度だけセグメントを確認します。</string>
-    <string name="settings_skip_intros_and_recaps_as_they_start">一致するマーカーがある場合、イントロと要約セグメントを自動でスキップします。AnimeSkip、Anime Skip、チャプター推測、信頼度の低い行はボタンのみになります。</string>
+    <string name="settings_skip_end_credits_and_stop_on_any">クレジット セグメントを自動でスキップし、クレジット後のシーンで停止します。映画や自動再生がオフのときも機能します。外部プレイヤーは引き渡し前に一度だけセグメントを確認します。</string>
+    <string name="settings_skip_intros_and_recaps_as_they_start">一致するマーカーがある場合、イントロ セグメントを自動でスキップします。要約には専用の切り替えがあります。AnimeSkip、Anime Skip、チャプター推測、信頼度の低い行はボタンのみになります。</string>
     <string name="settings_software_image_decoding">ソフトウェア画像デコード</string>
     <string name="settings_spoiler_free_episodes">ネタバレなしのエピソード</string>
     <string name="settings_start_add_on_search_rail_titles_with">アドオンの名前でアドオン検索レール タイトルを開始します。</string>
@@ -1275,8 +1275,8 @@
     <string name="settings_auto_play_next_episode_2">次のエピソードを自動再生</string>
     <string name="settings_auto_play_wait_2">自動再生待ち</string>
     <string name="settings_auto_select_a_source">ソースを自動選択</string>
-    <string name="settings_auto_skip_credits_2">クレジットとアウトロを自動スキップ</string>
-    <string name="settings_auto_skip_intros_2">イントロと要約を自動スキップ</string>
+    <string name="settings_auto_skip_credits_2">クレジットを自動スキップ</string>
+    <string name="settings_auto_skip_intros_2">イントロを自動スキップ</string>
     <string name="settings_backup">バックアップ</string>
     <string name="settings_because_you_watched_point_2">あなたが見ていたからポイント</string>
     <string name="settings_binge_group_fallback">過食グループのフォールバック</string>
@@ -1322,7 +1322,7 @@
     <string name="settings_how_far_into_the_episode_the_card_2">カードがエピソードのどこまで開くか (実行時間に対する割合)。独自のクレジット マーカーを持つタイトルは、クレジットの開始と同時に開きます。</string>
     <string name="settings_how_far_into_the_title_the_picks_2">タイトルのどこまでピックが開くか。</string>
     <string name="settings_import_backup_2">バックアップのインポート</string>
-    <string name="settings_jump_to_the_next_episode_at_the">クレジットとアウトロ セグメントを自動でスキップし、クレジット後のシーンで停止します。映画や自動再生がオフのときも機能します。外部プレイヤーは引き渡し前に一度だけセグメントを確認します。</string>
+    <string name="settings_jump_to_the_next_episode_at_the">クレジット セグメントを自動でスキップし、クレジット後のシーンで停止します。映画や自動再生がオフのときも機能します。外部プレイヤーは引き渡し前に一度だけセグメントを確認します。</string>
     <string name="settings_keep_dialogue_and_drop_sound_effects_and">ダイアログを維持し、キャプションから効果音と話者の名前を削除します。</string>
     <string name="settings_keep_using_that_sources_release_group_for">次のエピソードでもそのソースのリリース グループを使用し続けます。</string>
     <string name="settings_landscape_home_cards">風景ホームカード</string>
@@ -1387,7 +1387,7 @@
     <string name="settings_show_every_clock_in_24_hour_time">プレーヤー、ガイド、スポーツ ハブなど、すべての時計を 24 時間表示します。</string>
     <string name="settings_show_the_add_on_that_provides_each">各レールを提供するアドオンを表示します。</string>
     <string name="settings_show_the_add_on_that_provides_each_2">各検索レールを提供するアドオンを表示します。</string>
-    <string name="settings_skip_intro_segments_when_a_matching_marker">一致するマーカーがある場合、イントロと要約セグメントを自動でスキップします。AnimeSkip、Anime Skip、チャプター推測、信頼度の低い行はボタンのみになります。</string>
+    <string name="settings_skip_intro_segments_when_a_matching_marker">一致するマーカーがある場合、イントロ セグメントを自動でスキップします。要約には専用の切り替えがあります。AnimeSkip、Anime Skip、チャプター推測、信頼度の低い行はボタンのみになります。</string>
     <string name="settings_spoiler_free_mode">ネタバレなしモード</string>
     <string name="settings_start_the_best_source_without_opening_the">ピッカーを開かずに最適なソースを開始します。</string>
     <string name="settings_start_the_next_episode_when_one_finishes">エピソードが終了したら、次のエピソードを開始します。</string>
@@ -4028,4 +4028,21 @@
     <string name="player_pip_action_forward_10">10 秒進む</string>
     <string name="settings_skip_wrong_timing_hint">スキップ プロンプトを長押しすると、このエピソードのタイミングが間違ったセグメントを非表示にできます。AniSkip の低評価は全員に影響します。</string>
     <string name="player_skipping_button_only_note">このセグメントはボタンのみです。AnimeSkip、Anime Skip、チャプター推測、信頼度の低い行は自動スキップされません。</string>
+    <string name="settings_auto_skip_recaps">要約を自動スキップ</string>
+    <string name="settings_auto_skip_recaps_2">要約を自動スキップ</string>
+    <string name="settings_skip_recap_segments_automatically">一致するマーカーがある場合、要約セグメントを自動でスキップします。AnimeSkip、Anime Skip、チャプター推測、信頼度の低い行はボタンのみになります。</string>
+    <string name="settings_auto_skip_outros">アウトロを自動スキップ</string>
+    <string name="settings_auto_skip_outros_2">アウトロを自動スキップ</string>
+    <string name="settings_skip_outro_segments_automatically">一致するマーカーがある場合、アウトロ セグメントを自動でスキップします。映画や自動再生がオフのときも機能します。外部プレイヤーは引き渡し前に一度だけセグメントを確認します。</string>
+    <string name="settings_restore_hidden_skip_segment">%1$s · %2$s を復元</string>
+    <string name="settings_restore_hidden_skip_segment_hint">この隠れたセグメントを削除します。再び表示できるようになります。</string>
+    <string name="player_section_skipping">スキップ</string>
+    <string name="player_skipping_current_kind">現在のセグメント: %1$s</string>
+    <string name="player_skipping_no_active_segment">自動スキップできるアクティブなセグメントはありません。</string>
+    <string name="player_skipping_never_auto">この種類のセグメントは自動スキップされません。</string>
+    <string name="settings_chapter_scrub_snap">チャプター位置にシークバーをスナップ</string>
+    <string name="settings_chapter_scrub_snap_2">チャプター位置にシークバーをスナップ</string>
+    <string name="settings_chapter_scrub_snap_desc">チャプター マークの近くでシークバーを離すと、マークに移動します。既定ではオンです。</string>
+    <string name="settings_chapter_scrub_snap_desc_2">チャプター マークの近くでシークバーを離すと、マークに移動します。既定ではオンです。</string>
+    <string name="player_chapter_1_value">チャプター: %1$s</string>
 </resources>

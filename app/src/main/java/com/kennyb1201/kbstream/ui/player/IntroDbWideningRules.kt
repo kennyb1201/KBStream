@@ -409,26 +409,35 @@ internal fun collapseIntroDbCandidates(
 
 internal const val INTRO_DB_SUPPRESSION_KEY = "hidden_skip_segments"
 
+/** F3: hidden segments expire after ninety days. */
+internal const val INTRO_DB_SUPPRESSION_TTL_MS = 90L * 24L * 60L * 60L * 1000L
+
 /** One per-profile, per-episode wrong-timing suppression. */
 internal data class IntroDbSuppression(
     val parentId: String,
     val season: Int?,
     val episode: Int?,
     val kind: IntroDbMarkerType,
-    val source: IntroDbSource
+    val source: IntroDbSource,
+    /** 0 means a legacy 5-part entry: kept non-expiring on decode. */
+    val hiddenAtMs: Long = 0L
 ) {
+    fun isExpired(nowMs: Long): Boolean =
+        hiddenAtMs > 0L && nowMs >= hiddenAtMs + INTRO_DB_SUPPRESSION_TTL_MS
+
     fun encode(): String = listOf(
         introDbCanonicalParentId(parentId),
         season?.toString().orEmpty(),
         episode?.toString().orEmpty(),
         kind.name,
-        source.name
+        source.name,
+        hiddenAtMs.toString()
     ).joinToString("|")
 
     companion object {
         fun decode(raw: String): IntroDbSuppression? {
             val parts = raw.split('|')
-            if (parts.size != 5) return null
+            if (parts.size != 5 && parts.size != 6) return null
             val kind = runCatching { IntroDbMarkerType.valueOf(parts[3]) }.getOrNull() ?: return null
             val source = runCatching { IntroDbSource.valueOf(parts[4]) }.getOrNull() ?: return null
             return IntroDbSuppression(
@@ -436,7 +445,8 @@ internal data class IntroDbSuppression(
                 season = parts[1].takeIf { it.isNotEmpty() }?.toIntOrNull(),
                 episode = parts[2].takeIf { it.isNotEmpty() }?.toIntOrNull(),
                 kind = kind,
-                source = source
+                source = source,
+                hiddenAtMs = parts.getOrNull(5)?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
             )
         }
     }
@@ -458,12 +468,14 @@ internal fun filterSuppressedIntroDbStamps(
     suppressed: Set<IntroDbSuppression>,
     parentId: String,
     season: Int?,
-    episode: Int?
+    episode: Int?,
+    nowMs: Long = System.currentTimeMillis()
 ): List<IntroDbStamp> {
-    if (stamps.isEmpty() || suppressed.isEmpty()) return stamps
+    val active = suppressed.filterNot { it.isExpired(nowMs) }
+    if (stamps.isEmpty() || active.isEmpty()) return stamps
     val parent = introDbCanonicalParentId(parentId)
     return stamps.filterNot { stamp ->
-        suppressed.any { item ->
+        active.any { item ->
             introDbCanonicalParentId(item.parentId) == parent &&
                 item.season == season &&
                 item.episode == episode &&

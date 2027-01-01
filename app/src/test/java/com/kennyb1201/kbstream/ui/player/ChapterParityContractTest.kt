@@ -122,7 +122,8 @@ class ChapterParityContractTest {
         )
         assertTrue(
             "it never runs for a source that has moved on",
-            exo.contains("if (url != currentUrl || isLiveChannel || !ContainerChapters.isReadable(url))")
+            exo.contains("if (url != currentUrl || isLiveChannel) return@Runnable") &&
+                exo.contains("!ContainerChapters.isManifestUrl(url)")
         )
         assertTrue(
             "and the larger budget is a real ceiling, still bounded",

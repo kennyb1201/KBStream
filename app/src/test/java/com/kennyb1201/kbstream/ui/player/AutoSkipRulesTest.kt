@@ -470,13 +470,13 @@ class AutoSkipRulesTest {
     private val longCreditsStart = 108 * 60 * 1000L
 
     @Test
-    fun `a long open-ended credits roll times the panel but offers no skip`() {
+    fun `a long open-ended credits roll times the panel and skips under the credits cap`() {
         val credits = stamp(IntroDbMarkerType.Credits, longCreditsStart, null)
 
         assertTrue(AutoSkipRules.isPanelCreditsMarker(credits, filmDuration))
-        // The skip button keeps its length guard: 12 minutes is still refused.
-        assertFalse(AutoSkipRules.isSkippableSegment(credits, filmDuration))
-        assertFalse(AutoSkipRules.shouldAutoSkip(credits, creditsOn, filmDuration))
+        // F2: a 12-minute credits roll is inside the 30-minute credits cap.
+        assertTrue(AutoSkipRules.isSkippableSegment(credits, filmDuration))
+        assertTrue(AutoSkipRules.shouldAutoSkip(credits, creditsOn, filmDuration))
     }
 
     @Test
@@ -488,7 +488,7 @@ class AutoSkipRulesTest {
         )
 
         assertTrue(AutoSkipRules.isPanelCreditsMarker(credits, filmDuration))
-        assertFalse(AutoSkipRules.isSkippableSegment(credits, filmDuration))
+        assertTrue(AutoSkipRules.isSkippableSegment(credits, filmDuration))
     }
 
     @Test
@@ -559,14 +559,34 @@ class AutoSkipRulesTest {
 
     @Test
     fun `the length ceiling still governs every skip decision`() {
-        // Nothing above may have loosened the skip guard: a 12-minute segment is
-        // refused by the predicate, the auto-skip, and the hand-off alike.
-        val longCredits = stamp(IntroDbMarkerType.Credits, longCreditsStart, null)
+        // F2: credits get a 30-minute cap; anything past it is refused by the
+        // predicate, the auto-skip, and the hand-off alike.
+        val tooLongCredits = stamp(
+            IntroDbMarkerType.Credits,
+            60 * 60 * 1000L,
+            95 * 60 * 1000L
+        )
 
-        assertFalse(AutoSkipRules.isSkippableSegment(longCredits, filmDuration))
-        assertFalse(AutoSkipRules.shouldAutoSkip(longCredits, creditsOn, filmDuration))
-        assertNull(AutoSkipRules.handoffSkipTarget(listOf(longCredits), longCreditsStart + 10_000, creditsOn, filmDuration))
+        assertFalse(AutoSkipRules.isSkippableSegment(tooLongCredits, filmDuration))
+        assertFalse(AutoSkipRules.shouldAutoSkip(tooLongCredits, creditsOn, filmDuration))
+        assertNull(
+            AutoSkipRules.handoffSkipTarget(
+                listOf(tooLongCredits),
+                tooLongCredits.startMs + 10_000,
+                creditsOn,
+                filmDuration
+            )
+        )
+        // Other kinds keep the 10-minute sanity cap: a 12-minute non-credits
+        // segment is still refused.
+        val longIntro = stamp(IntroDbMarkerType.Intro, 5_000, 5_000 + 12 * 60 * 1000L)
+        assertFalse(AutoSkipRules.isSkippableSegment(longIntro, filmDuration))
         // ...and a normal segment is still accepted.
-        assertTrue(AutoSkipRules.isSkippableSegment(stamp(IntroDbMarkerType.Credits, longCreditsStart, longCreditsStart + 90_000), filmDuration))
+        assertTrue(
+            AutoSkipRules.isSkippableSegment(
+                stamp(IntroDbMarkerType.Credits, longCreditsStart, longCreditsStart + 90_000),
+                filmDuration
+            )
+        )
     }
 }

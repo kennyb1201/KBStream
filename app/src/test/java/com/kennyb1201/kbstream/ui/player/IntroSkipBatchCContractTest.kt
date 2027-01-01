@@ -82,11 +82,22 @@ class IntroSkipBatchCContractTest {
 
     @Test
     fun `C7 availability limits and identity cache are honest`() {
-        assertTrue(native.contains("if (downloadId != null) {"))
-        assertTrue(native.contains("PlaybackSessionTrace.note(\"CHAPTERS: unsupported reason=local host=\$host\")"))
+        // F7 supersedes the old local-download refusal with a local-bytes leg;
+        // a missing download record is still an honest refusal.
+        assertTrue(
+            native.contains(
+                "ContainerChapters.readDownloaded(this@NativePlayerActivity, localRecord, duration, retryBudgetMs)"
+            )
+        )
+        assertTrue(native.contains("unsupported reason=local-missing host=download"))
         assertTrue(native.contains("CHAPTERS: unsupported reason=\$reason host="))
         assertTrue(container.contains("internal fun unsupportedReason(url: String): String?"))
+        assertTrue(container.contains("internal fun isManifestUrl(url: String): Boolean"))
         assertTrue(container.contains("SourcePickKey.addressOf(url)"))
+        assertTrue(container.contains("suspend fun readDownloaded("))
+        assertTrue(container.contains("DownloadsManager.playbackCacheKey(record)"))
+        assertTrue(container.contains("DownloadsManager.playbackDataSourceFactory(context.applicationContext, record)"))
+        assertTrue(container.contains("unsupported reason=local-adaptive host=download"))
     }
 
     private fun source(relative: String): String {

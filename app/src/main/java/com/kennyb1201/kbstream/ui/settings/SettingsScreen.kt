@@ -195,6 +195,7 @@ import com.kennyb1201.kbstream.ui.player.PlayerAudioTuning
 import com.kennyb1201.kbstream.ui.player.PlayerHdrDim
 import com.kennyb1201.kbstream.ui.screensaver.rememberScreensaver
 import com.kennyb1201.kbstream.ui.player.PlayerTrackBridge
+import com.kennyb1201.kbstream.ui.player.segmentNoun
 import com.kennyb1201.kbstream.ui.player.SubtitleModeRules
 import com.kennyb1201.kbstream.ui.player.SubtitleOverlayStyle
 import com.kennyb1201.kbstream.ui.player.FrameRateDiagnostics
@@ -666,12 +667,22 @@ fun SettingsScreen(
     var autoSkipIntro by remember(syncedRevision) {
         LazySeed { AppPreferences.getAutoSkipIntro(context) }
     }
+    var autoSkipRecap by remember(syncedRevision) {
+        LazySeed { AppPreferences.getAutoSkipRecap(context) }
+    }
     var autoSkipCredits by remember(syncedRevision) {
         LazySeed { AppPreferences.getAutoSkipCredits(context) }
     }
-    var hiddenSkipCount by remember(syncedRevision) {
-        LazySeed { AppPreferences.getHiddenSkipSegments(context).size }
+    var autoSkipOutro by remember(syncedRevision) {
+        LazySeed { AppPreferences.getAutoSkipOutro(context) }
     }
+    var chapterScrubSnap by remember(syncedRevision) {
+        LazySeed { AppPreferences.getChapterScrubSnap(context) }
+    }
+    var hiddenSkipSegments by remember(syncedRevision) {
+        LazySeed { AppPreferences.getHiddenSkipSegments(context) }
+    }
+    val hiddenSkipCount = hiddenSkipSegments.size
     // B5: clearing the hidden list is destructive, so it takes two presses
     // (like Clear eye badges); the first arm explains what the second clears.
     var confirmClearHiddenSkip by remember(profileRowKey, syncedRevision) {
@@ -4610,10 +4621,26 @@ fun SettingsScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SettingsSectionHeader(stringResource(R.string.settings_section_skipping_frame_rate))
 
+                // F1: recap and outro own toggles, migrated from the bundled
+                // intro/credits values; search keys keep each row classed.
+                ToggleRow(
+                    label = stringResource(R.string.settings_auto_skip_recaps),
+                    description = stringResource(R.string.settings_skip_recap_segments_automatically),
+                    checked = autoSkipRecap,
+                    searchKey = "playback.skip-recaps",
+                    onToggle = {
+                        autoSkipRecap = it
+                        AppPreferences.setAutoSkipRecap(context, it)
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
                 ToggleRow(
                     label = stringResource(R.string.settings_auto_skip_intros),
                     description = stringResource(R.string.settings_skip_intros_and_recaps_as_they_start),
                     checked = autoSkipIntro,
+                    searchKey = "playback.skip-intros",
                     onToggle = {
                         autoSkipIntro = it
                         AppPreferences.setAutoSkipIntro(context, it)
@@ -4626,6 +4653,7 @@ fun SettingsScreen(
                     label = stringResource(R.string.settings_auto_skip_credits),
                     description = stringResource(R.string.settings_skip_end_credits_and_stop_on_any),
                     checked = autoSkipCredits,
+                    searchKey = "playback.skip-credits",
                     onToggle = {
                         autoSkipCredits = it
                         AppPreferences.setAutoSkipCredits(context, it)
@@ -4634,8 +4662,36 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // F4: per-profile wrong-timing suppressions; Clear restores
-                // every hidden segment on this profile (synced like the toggles).
+                ToggleRow(
+                    label = stringResource(R.string.settings_auto_skip_outros),
+                    description = stringResource(R.string.settings_skip_outro_segments_automatically),
+                    checked = autoSkipOutro,
+                    searchKey = "playback.skip-outros",
+                    onToggle = {
+                        autoSkipOutro = it
+                        AppPreferences.setAutoSkipOutro(context, it)
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // F6: scrub snap, default on.
+                ToggleRow(
+                    label = stringResource(R.string.settings_chapter_scrub_snap),
+                    description = stringResource(R.string.settings_chapter_scrub_snap_desc),
+                    checked = chapterScrubSnap,
+                    searchKey = "playback.chapter-scrub-snap",
+                    onToggle = {
+                        chapterScrubSnap = it
+                        AppPreferences.setChapterScrubSnap(context, it)
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // F3/F4: per-profile wrong-timing suppressions; Clear restores
+                // every hidden segment on this profile, and each row restores
+                // one item on its own.
                 NavigationRow(
                     label = if (confirmClearHiddenSkip) {
                         stringResource(R.string.settings_tap_again_to_confirm)
@@ -4656,13 +4712,38 @@ fun SettingsScreen(
                             if (confirmClearHiddenSkip) {
                                 confirmClearHiddenSkip = false
                                 AppPreferences.clearHiddenSkipSegments(context)
-                                hiddenSkipCount = 0
+                                hiddenSkipSegments = emptySet()
                             } else {
                                 confirmClearHiddenSkip = true
                             }
                         }
                     }
                 )
+
+                hiddenSkipSegments.sortedWith(
+                    compareBy(
+                        { it.parentId },
+                        { it.season ?: -1 },
+                        { it.episode ?: -1 },
+                        { it.kind.name },
+                        { it.source.name }
+                    )
+                ).forEach { item ->
+                    Spacer(modifier = Modifier.height(4.dp))
+                    NavigationRow(
+                        label = stringResource(
+                            R.string.settings_restore_hidden_skip_segment,
+                            item.kind.segmentNoun(context),
+                            item.source.label
+                        ),
+                        description = stringResource(R.string.settings_restore_hidden_skip_segment_hint),
+                        searchKey = "playback.hidden-skip-segments",
+                        onClick = {
+                            hiddenSkipSegments = hiddenSkipSegments - item
+                            AppPreferences.removeHiddenSkipSegment(context, item)
+                        }
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(8.dp))
 

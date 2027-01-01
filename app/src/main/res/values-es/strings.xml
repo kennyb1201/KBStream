@@ -899,8 +899,8 @@
     <string name="settings_auto_play_wait">Esperar reproducción automática</string>
     <string name="settings_auto_play_waits_the_billboard_trailer_delay">La reproducción automática espera el retraso del avance del cartel publicitario. El tráiler de la tarjeta ampliada sigue el mismo modo.</string>
     <string name="settings_auto_select_stream">Seleccionar secuencia automáticamente</string>
-    <string name="settings_auto_skip_credits">Omitir automáticamente créditos y finales</string>
-    <string name="settings_auto_skip_intros">Omitir automáticamente intros y resúmenes</string>
+    <string name="settings_auto_skip_credits">Omitir automáticamente créditos</string>
+    <string name="settings_auto_skip_intros">Omitir automáticamente intros</string>
     <string name="settings_automatically_play_the_top_source_when_streams">Reproduce automáticamente la fuente principal cuando se cargan las transmisiones</string>
     <string name="settings_autoplay_add_ons">Complementos de reproducción automática</string>
     <string name="settings_badge_pack_imported">Paquete de insignias importado</string>
@@ -1099,7 +1099,7 @@
     <string name="settings_reset_all_resume_positions_and_watched_markers">Restablecer todas las posiciones de currículum y marcadores observados (se mantiene el enlace Simkl)</string>
     <string name="settings_resolve_the_next_episodes_sources_and_cache">Resuelva las fuentes del próximo episodio y almacene en caché sus primeros segundos durante los créditos, para que comience instantáneamente.</string>
     <string name="settings_restore_from_a_kbstream_backup_file">Restaurar desde un archivo de copia de seguridad KBStream</string>
-    <string name="settings_restore_segments_hidden_with_wrong_timing">Restaura los segmentos ocultos con sincronización incorrecta. Los segmentos ocultos vuelven a los 90 días.</string>
+    <string name="settings_restore_segments_hidden_with_wrong_timing">Restaura los segmentos ocultos con sincronización incorrecta. Los segmentos ocultos vuelven a los 90 días. Restaura uno abajo o bórralos todos.</string>
     <string name="settings_resync_skipped">resincronización omitida</string>
     <string name="settings_resync_torbox_cloud">Resincronizar TorBox nube</string>
     <string name="settings_reuse_binge_group">Reutilizar grupo de atracones</string>
@@ -1139,8 +1139,8 @@
     <string name="settings_show_where_this_title_is_available_on">Mostrar dónde está disponible este título en Detalle</string>
     <string name="settings_simkl">Simkl</string>
     <string name="settings_simkl_connected_legacy">Simkl: conectado (heredado)</string>
-    <string name="settings_skip_end_credits_and_stop_on_any">Omite automáticamente los créditos y los segmentos de final, deteniéndote en cualquier escena posterior a los créditos. Funciona en películas y cuando la reproducción automática está desactivada; el reproductor externo comprueba los segmentos una vez antes de ceder el control.</string>
-    <string name="settings_skip_intros_and_recaps_as_they_start">Omite automáticamente las intros y los resúmenes cuando exista un marcador coincidente. AnimeSkip, Anime Skip, las conjeturas de capítulos y las filas de baja confianza solo se ofrecen como botón.</string>
+    <string name="settings_skip_end_credits_and_stop_on_any">Omite automáticamente los segmentos de créditos, deteniéndote en cualquier escena posterior a los créditos. Funciona en películas y cuando la reproducción automática está desactivada; el reproductor externo comprueba los segmentos una vez antes de ceder el control.</string>
+    <string name="settings_skip_intros_and_recaps_as_they_start">Omite automáticamente los segmentos de intro cuando exista un marcador coincidente. Los resúmenes tienen su propio ajuste; AnimeSkip, Anime Skip, las conjeturas de capítulos y las filas de baja confianza solo se ofrecen como botón.</string>
     <string name="settings_software_image_decoding">Software de decodificación de imágenes</string>
     <string name="settings_spoiler_free_episodes">Episodios sin spoilers</string>
     <string name="settings_start_add_on_search_rail_titles_with">Inicie la búsqueda de títulos de carriles de complementos con el nombre del complemento.</string>
@@ -1281,8 +1281,8 @@
     <string name="settings_auto_play_next_episode_2">Reproducir automáticamente el siguiente episodio</string>
     <string name="settings_auto_play_wait_2">Espera de reproducción automática</string>
     <string name="settings_auto_select_a_source">Seleccionar automáticamente una fuente</string>
-    <string name="settings_auto_skip_credits_2">Omitir automáticamente créditos y finales</string>
-    <string name="settings_auto_skip_intros_2">Omitir automáticamente intros y resúmenes</string>
+    <string name="settings_auto_skip_credits_2">Omitir automáticamente créditos</string>
+    <string name="settings_auto_skip_intros_2">Omitir automáticamente intros</string>
     <string name="settings_backup">Copia de seguridad</string>
     <string name="settings_because_you_watched_point_2">Porque miraste el punto</string>
     <string name="settings_binge_group_fallback">Repliegue de grupos compulsivos</string>
@@ -1328,7 +1328,7 @@
     <string name="settings_how_far_into_the_episode_the_card_2">Hasta qué punto del episodio se abre la tarjeta, como porcentaje de su tiempo de ejecución. En su lugar, se abre un título con su propio marcador de créditos cuando comienzan los créditos.</string>
     <string name="settings_how_far_into_the_title_the_picks_2">Hasta qué punto en el título se abren las selecciones.</string>
     <string name="settings_import_backup_2">Importar copia de seguridad</string>
-    <string name="settings_jump_to_the_next_episode_at_the">Omite automáticamente los créditos y los segmentos de final, deteniéndote en cualquier escena posterior a los créditos. Funciona en películas y cuando la reproducción automática está desactivada; el reproductor externo comprueba los segmentos una vez antes de ceder el control.</string>
+    <string name="settings_jump_to_the_next_episode_at_the">Omite automáticamente los segmentos de créditos, deteniéndote en cualquier escena posterior a los créditos. Funciona en películas y cuando la reproducción automática está desactivada; el reproductor externo comprueba los segmentos una vez antes de ceder el control.</string>
     <string name="settings_keep_dialogue_and_drop_sound_effects_and">Mantenga el diálogo y elimine efectos de sonido y nombres de oradores de los subtítulos.</string>
     <string name="settings_keep_using_that_sources_release_group_for">Sigue usando el grupo de lanzamiento de esa fuente para el próximo episodio.</string>
     <string name="settings_landscape_home_cards">Tarjetas de inicio horizontales</string>
@@ -1393,7 +1393,7 @@
     <string name="settings_show_every_clock_in_24_hour_time">Muestra todos los relojes en formato de 24 horas: el jugador, el guía y el centro deportivo.</string>
     <string name="settings_show_the_add_on_that_provides_each">Muestra el complemento que proporciona cada carril.</string>
     <string name="settings_show_the_add_on_that_provides_each_2">Muestra el complemento que proporciona cada carril de búsqueda.</string>
-    <string name="settings_skip_intro_segments_when_a_matching_marker">Omite automáticamente las intros y los resúmenes cuando exista un marcador coincidente. AnimeSkip, Anime Skip, las conjeturas de capítulos y las filas de baja confianza solo se ofrecen como botón.</string>
+    <string name="settings_skip_intro_segments_when_a_matching_marker">Omite automáticamente los segmentos de intro cuando exista un marcador coincidente. Los resúmenes tienen su propio ajuste; AnimeSkip, Anime Skip, las conjeturas de capítulos y las filas de baja confianza solo se ofrecen como botón.</string>
     <string name="settings_spoiler_free_mode">Modo sin spoilers</string>
     <string name="settings_start_the_best_source_without_opening_the">Inicie la mejor fuente sin abrir el selector.</string>
     <string name="settings_start_the_next_episode_when_one_finishes">Comience el siguiente episodio cuando termine uno.</string>
@@ -4060,4 +4060,21 @@
     <string name="player_pip_action_forward_10">Avanzar 10 segundos</string>
     <string name="settings_skip_wrong_timing_hint">Mantén pulsado un aviso de salto para ocultar un segmento con mal timing en este episodio. Los votos negativos de AniSkip afectan a todos.</string>
     <string name="player_skipping_button_only_note">Este segmento solo se ofrece como botón: AnimeSkip, Anime Skip, las conjeturas de capítulos y las filas de baja confianza nunca se omiten automáticamente.</string>
+    <string name="settings_auto_skip_recaps">Omitir automáticamente resúmenes</string>
+    <string name="settings_auto_skip_recaps_2">Omitir automáticamente resúmenes</string>
+    <string name="settings_skip_recap_segments_automatically">Omite automáticamente los segmentos de resumen cuando exista un marcador coincidente. AnimeSkip, Anime Skip, las conjeturas de capítulos y las filas de baja confianza solo se ofrecen como botón.</string>
+    <string name="settings_auto_skip_outros">Omitir automáticamente finales</string>
+    <string name="settings_auto_skip_outros_2">Omitir automáticamente finales</string>
+    <string name="settings_skip_outro_segments_automatically">Omite automáticamente los segmentos de final cuando exista un marcador coincidente. Funciona en películas y cuando la reproducción automática está desactivada; el reproductor externo comprueba los segmentos una vez antes de ceder el control.</string>
+    <string name="settings_restore_hidden_skip_segment">Restaurar %1$s · %2$s</string>
+    <string name="settings_restore_hidden_skip_segment_hint">Quita este segmento oculto; se puede volver a ofrecer.</string>
+    <string name="player_section_skipping">Saltos</string>
+    <string name="player_skipping_current_kind">Segmento actual: %1$s</string>
+    <string name="player_skipping_no_active_segment">No hay ningún segmento activo para omitir automáticamente.</string>
+    <string name="player_skipping_never_auto">Este tipo de segmento nunca se omite automáticamente.</string>
+    <string name="settings_chapter_scrub_snap">Ajustar el desplazamiento a los capítulos</string>
+    <string name="settings_chapter_scrub_snap_2">Ajustar el desplazamiento a los capítulos</string>
+    <string name="settings_chapter_scrub_snap_desc">Al soltar la barra de desplazamiento cerca de una marca de capítulo, salta a la marca. Activado de forma predeterminada.</string>
+    <string name="settings_chapter_scrub_snap_desc_2">Al soltar la barra de desplazamiento cerca de una marca de capítulo, salta a la marca. Activado de forma predeterminada.</string>
+    <string name="player_chapter_1_value">Capítulo: %1$s</string>
 </resources>

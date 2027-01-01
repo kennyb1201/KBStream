@@ -795,7 +795,9 @@ class ExternalPlayerActivity : ComponentActivity() {
 
         val skipSettings = AutoSkipRules.Settings(
             skipIntros = AppPreferences.getAutoSkipIntro(this),
-            skipCredits = AppPreferences.getAutoSkipCredits(this)
+            skipCredits = AppPreferences.getAutoSkipCredits(this),
+            skipRecaps = AppPreferences.getAutoSkipRecap(this),
+            skipOutros = AppPreferences.getAutoSkipOutro(this)
         )
 
         lifecycleScope.launch {

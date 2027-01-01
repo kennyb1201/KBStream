@@ -79,9 +79,12 @@ object AppPreferences {
     private const val KEY_ALLOW_METERED_UPDATES = "allow_metered_updates"
     private const val KEY_ALLOW_METERED_GUIDE_UPDATES = "allow_metered_guide_updates"
     private const val KEY_AUTO_SKIP_CREDITS = "auto_skip_credits"
+    private const val KEY_AUTO_SKIP_RECAP = "auto_skip_recap"
+    private const val KEY_AUTO_SKIP_OUTRO = "auto_skip_outro"
     // Wrong-timing suppressions (spec 2026-12-16, F4): newline-separated
     // (parentId|season|episode|kind|source) keys, per profile and synced.
     private const val KEY_HIDDEN_SKIP_SEGMENTS = "hidden_skip_segments"
+    private const val KEY_CHAPTER_SCRUB_SNAP = "chapter_scrub_snap"
     // Per-install anonymous UUID for AniSkip downvotes; device-local, never logged.
     private const val KEY_ANISKIP_VOTE_INSTALL_ID = "aniskip_vote_install_id"
     private const val KEY_AUTO_SELECT_STREAM = "auto_select_stream"
@@ -785,12 +788,56 @@ object AppPreferences {
         syncDisplayPrefsBlob(context)
     }
 
-    // ── Auto-skip intros / credits ───────────────────────────────────
+    // ── Auto-skip intros / recaps / credits / outros ─────────────────
     fun getAutoSkipIntro(context: Context): Boolean =
         prefs(context).getBoolean(KEY_AUTO_SKIP_INTRO, false)
 
     fun setAutoSkipIntro(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_AUTO_SKIP_INTRO, enabled).apply()
+        syncDisplayPrefsBlob(context)
+    }
+
+    /**
+     * F1: recap has its own toggle; a profile that never wrote one inherits
+     * the bundled intro value once, then keeps its own state.
+     */
+    fun getAutoSkipRecap(context: Context): Boolean {
+        val store = prefs(context)
+        if (store.contains(KEY_AUTO_SKIP_RECAP)) {
+            return store.getBoolean(KEY_AUTO_SKIP_RECAP, false)
+        }
+        val migrated = getAutoSkipIntro(context)
+        store.edit().putBoolean(KEY_AUTO_SKIP_RECAP, migrated).apply()
+        return migrated
+    }
+
+    fun setAutoSkipRecap(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_AUTO_SKIP_RECAP, enabled).apply()
+        syncDisplayPrefsBlob(context)
+    }
+
+    /** F1: outro inherits the bundled credits value once on first read. */
+    fun getAutoSkipOutro(context: Context): Boolean {
+        val store = prefs(context)
+        if (store.contains(KEY_AUTO_SKIP_OUTRO)) {
+            return store.getBoolean(KEY_AUTO_SKIP_OUTRO, false)
+        }
+        val migrated = getAutoSkipCredits(context)
+        store.edit().putBoolean(KEY_AUTO_SKIP_OUTRO, migrated).apply()
+        return migrated
+    }
+
+    fun setAutoSkipOutro(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_AUTO_SKIP_OUTRO, enabled).apply()
+        syncDisplayPrefsBlob(context)
+    }
+
+    /** F6: snap a scrub release to the nearest chapter mark; default on. */
+    fun getChapterScrubSnap(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_CHAPTER_SCRUB_SNAP, true)
+
+    fun setChapterScrubSnap(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_CHAPTER_SCRUB_SNAP, enabled).apply()
         syncDisplayPrefsBlob(context)
     }
 
@@ -831,10 +878,12 @@ object AppPreferences {
     }
 
     // ── Wrong-timing skip suppressions (spec 2026-12-16, F4) ──────────────
-    internal fun getHiddenSkipSegments(context: Context): Set<com.kennyb1201.kbstream.ui.player.IntroDbSuppression> =
-        com.kennyb1201.kbstream.ui.player.decodeIntroDbSuppressions(
+    internal fun getHiddenSkipSegments(context: Context): Set<com.kennyb1201.kbstream.ui.player.IntroDbSuppression> {
+        val now = System.currentTimeMillis()
+        return com.kennyb1201.kbstream.ui.player.decodeIntroDbSuppressions(
             prefs(context).getString(KEY_HIDDEN_SKIP_SEGMENTS, null)
-        )
+        ).filterNot { it.isExpired(now) }.toSet()
+    }
 
     fun getHiddenSkipSegmentCount(context: Context): Int =
         getHiddenSkipSegments(context).size
@@ -844,6 +893,19 @@ object AppPreferences {
         suppression: com.kennyb1201.kbstream.ui.player.IntroDbSuppression
     ) {
         val next = getHiddenSkipSegments(context) + suppression
+        prefs(context).edit().putString(
+            KEY_HIDDEN_SKIP_SEGMENTS,
+            com.kennyb1201.kbstream.ui.player.encodeIntroDbSuppressions(next)
+        ).apply()
+        syncDisplayPrefsBlob(context)
+    }
+
+    /** F3: per-item undo of one hidden segment, without touching the rest. */
+    internal fun removeHiddenSkipSegment(
+        context: Context,
+        suppression: com.kennyb1201.kbstream.ui.player.IntroDbSuppression
+    ) {
+        val next = getHiddenSkipSegments(context) - suppression
         prefs(context).edit().putString(
             KEY_HIDDEN_SKIP_SEGMENTS,
             com.kennyb1201.kbstream.ui.player.encodeIntroDbSuppressions(next)

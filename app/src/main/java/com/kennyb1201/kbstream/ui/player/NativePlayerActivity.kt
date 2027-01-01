@@ -824,6 +824,56 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     private val playerKidsGate = PlayerKidsGateState()
 
+    /** F5: the segment kind the in-player settings panel configures. */
+    internal fun panelSkipType(): IntroDbMarkerType? =
+        activeIntroStamp?.type ?: lastAutoSkippedStamp?.type
+
+    internal fun panelSkipSource(): IntroDbSource? =
+        activeIntroStamp?.source ?: lastAutoSkippedStamp?.source
+
+    internal fun autoSkipForKind(type: IntroDbMarkerType): Boolean = when (type) {
+        IntroDbMarkerType.Intro -> autoSkipIntros
+        IntroDbMarkerType.Recap -> autoSkipRecaps
+        IntroDbMarkerType.Credits -> autoSkipCredits
+        IntroDbMarkerType.Outro -> autoSkipOutros
+        else -> false
+    }
+
+    private fun reloadAutoSkipPrefs() {
+        autoSkipIntros = AppPreferences.getAutoSkipIntro(this)
+        autoSkipRecaps = AppPreferences.getAutoSkipRecap(this)
+        autoSkipCredits = AppPreferences.getAutoSkipCredits(this)
+        autoSkipOutros = AppPreferences.getAutoSkipOutro(this)
+    }
+
+    /**
+     * F5: flips auto-skip for the current kind without leaving playback and
+     * without touching the play/pause state. Kids profiles sit behind the
+     * parent PIN; Guest passes through like any other non-kids profile.
+     */
+    internal fun setAutoSkipForKind(
+        type: IntroDbMarkerType,
+        enabled: Boolean,
+        onChanged: () -> Unit = {}
+    ) {
+        if (type != IntroDbMarkerType.Intro && type != IntroDbMarkerType.Recap &&
+            type != IntroDbMarkerType.Credits && type != IntroDbMarkerType.Outro
+        ) {
+            return
+        }
+        playerKidsGate.gate(this, PlayerKidsGateRules.skipKeyFor(type)) {
+            when (type) {
+                IntroDbMarkerType.Intro -> AppPreferences.setAutoSkipIntro(this, enabled)
+                IntroDbMarkerType.Recap -> AppPreferences.setAutoSkipRecap(this, enabled)
+                IntroDbMarkerType.Credits -> AppPreferences.setAutoSkipCredits(this, enabled)
+                IntroDbMarkerType.Outro -> AppPreferences.setAutoSkipOutro(this, enabled)
+                else -> Unit
+            }
+            reloadAutoSkipPrefs()
+            onChanged()
+        }
+    }
+
     internal fun chooseAudioOutput(mode: Int) {
         playerKidsGate.gate(this, PlayerKidsGateRules.KEY_AUDIO_OUTPUT) {
             AppPreferences.setAudioOutput(this@NativePlayerActivity, mode)
@@ -1373,6 +1423,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private lateinit var infoSource: TextView
     private lateinit var infoEngine: TextView
     private lateinit var infoFile: TextView
+    private lateinit var infoChapter: TextView
     private lateinit var infoVideo: TextView
     /** The panel's live half: buffer, dropped frames, speed, A/V offset. */
     private lateinit var infoPlayback: TextView
@@ -4085,7 +4136,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     // Auto-skip (Settings > Playback). The intro poller only ever *offers* a
     // segment; these decide whether it is taken without a press.
     private var autoSkipIntros = false
+    private var autoSkipRecaps = false
     private var autoSkipCredits = false
+    private var autoSkipOutros = false
 
     // Segments already auto-skipped this session, so deliberately seeking back
     // into an intro is never fought.
@@ -5570,7 +5623,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         subtitlePosition = subtitleStyleSnapshot.position
         autoPlayNext = AppPreferences.getAutoPlayNext(this)
         autoSkipIntros = AppPreferences.getAutoSkipIntro(this)
+        autoSkipRecaps = AppPreferences.getAutoSkipRecap(this)
         autoSkipCredits = AppPreferences.getAutoSkipCredits(this)
+        autoSkipOutros = AppPreferences.getAutoSkipOutro(this)
         // bindViews() already ran, so the cue view exists; placement can only
         // be applied once the pref above is known.
         applySubtitlePosition()
@@ -6062,7 +6117,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private fun onIntroStampOffered(stamp: IntroDbStamp) {
         val durationMs = exoPlayer?.duration ?: 0L
-        val settings = AutoSkipRules.Settings(autoSkipIntros, autoSkipCredits)
+        val settings = AutoSkipRules.Settings(
+            skipIntros = autoSkipIntros,
+            skipCredits = autoSkipCredits,
+            skipRecaps = autoSkipRecaps,
+            skipOutros = autoSkipOutros
+        )
         if (!AutoSkipRules.shouldAutoSkip(stamp, settings, durationMs)) return
         val key = AutoSkipRules.key(stamp)
         // D3: after Undo the segment is offered as a button, not auto-skipped
@@ -6335,6 +6395,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         infoSource = findViewById(R.id.info_source)
         infoEngine = findViewById(R.id.info_engine)
         infoFile = findViewById(R.id.info_file)
+        infoChapter = findViewById(R.id.info_chapter)
         infoVideo = findViewById(R.id.info_video)
         infoPlayback = findViewById(R.id.info_playback)
         infoAudio = findViewById(R.id.info_audio)
@@ -7389,6 +7450,20 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { exoPlayer?.seekForward(); return true }
             KeyEvent.KEYCODE_MEDIA_REWIND -> { exoPlayer?.seekBack(); return true }
             KeyEvent.KEYCODE_MEDIA_STOP -> { finish(); return true }
+            // F6: dedicated chapter keys step the strip where the device has
+            // them; with no chapter strip the press is a harmless no-op.
+            KeyEvent.KEYCODE_MEDIA_STEP_FORWARD -> {
+                if ((event?.repeatCount ?: 0) == 0 && chapterStripEligible(chapterMarks)) {
+                    stepToChapter(1)
+                }
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_STEP_BACKWARD -> {
+                if ((event?.repeatCount ?: 0) == 0 && chapterStripEligible(chapterMarks)) {
+                    stepToChapter(-1)
+                }
+                return true
+            }
             // CH+/CH- channel zapping — live channels only. Banner shows
             // channel identity + NOW (title, air time, synopsis) and NEXT so
             // you can see where you landed. The D-pad changes channel too
@@ -12033,6 +12108,19 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         }?.takeIf { it.isNotBlank() && it.contains('.') }
             ?: currentSourceLabel
         infoFile.text = getString(R.string.player_file_1_value, fileLabel)
+        val chapterLine = if (isLiveChannel) {
+            null
+        } else {
+            infoChapterLine(
+                this,
+                exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L,
+                chapterMarks,
+                activeKidsMaxAge() != null,
+                AppPreferences.getSpoilerFree(this)
+            )
+        }
+        infoChapter.text = chapterLine.orEmpty()
+        infoChapter.visibility = if (chapterLine != null) View.VISIBLE else View.GONE
 
         // VIDEO block
         infoVideo.text = PlayerInfoUi.localizeBlock(this, buildString {
@@ -13291,16 +13379,19 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // A different source: the previous file's marks are not this one's.
         chapterMarks = emptyList()
         applyChapterStrip()
-        // C7: downloaded bytes are local; never re-fetch a remote head for
-        // chapters. The local/download leg lands in Batch F, so say so now.
-        if (downloadId != null) {
+        // F7: downloaded bytes are local; read chapters from the download
+        // cache only, never a network head, and use the manifest leg for
+        // HLS/DASH manifests that have no container to parse.
+        val localRecord = downloadId?.let { DownloadsManager.playbackRecord(this, it) }
+        if (downloadId != null && localRecord == null) {
             chaptersReadFor = url
-            val host = runCatching { android.net.Uri.parse(url).host }.getOrNull() ?: "?"
-            Log.i("PLAYER_CHAPTERS", "read not launched: local download (host=$host)")
-            PlaybackSessionTrace.note("CHAPTERS: unsupported reason=local host=$host")
+            Log.i("PLAYER_CHAPTERS", "read not launched: download record missing")
+            PlaybackSessionTrace.note("CHAPTERS: unsupported reason=local-missing host=download")
             return
         }
-        if (isLiveChannel || !ContainerChapters.isReadable(url)) {
+        if (isLiveChannel || (localRecord == null &&
+                !ContainerChapters.isReadable(url) && !ContainerChapters.isManifestUrl(url))
+        ) {
             // Nothing to retry: the refusal is a property of the URL, not of the
             // attempt. Marking it keeps the READY path from re-asking forever.
             chaptersReadFor = url
@@ -13324,13 +13415,17 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         val duration = chromeDurationMs()
         chapterReadInFlightFor = readUrl
         lifecycleScope.launch {
-            val marks = ContainerChapters.read(
-                readUrl,
-                readHeaders,
-                cacheDir,
-                duration,
-                budgetOverrideMs = retryBudgetMs
-            )
+            val marks = if (localRecord != null) {
+                ContainerChapters.readDownloaded(this@NativePlayerActivity, localRecord, duration, retryBudgetMs)
+            } else {
+                ContainerChapters.read(
+                    readUrl,
+                    readHeaders,
+                    cacheDir,
+                    duration,
+                    budgetOverrideMs = retryBudgetMs
+                )
+            }
             // A source switch while this read was in flight owns the strips now.
             if (readUrl != currentUrl) {
                 if (chapterReadInFlightFor == readUrl) chapterReadInFlightFor = null
@@ -13376,7 +13471,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         val url = chapterRetryFor ?: return@Runnable
         chapterRetryFor = null
         // Only while the SAME source is still the one playing.
-        if (url != currentUrl || isLiveChannel || !ContainerChapters.isReadable(url)) {
+        if (url != currentUrl || isLiveChannel) return@Runnable
+        if (downloadId == null &&
+            !ContainerChapters.isReadable(url) && !ContainerChapters.isManifestUrl(url)
+        ) {
             return@Runnable
         }
         if (chaptersReadFor == url || chapterReadInFlightFor == url) return@Runnable
@@ -13674,11 +13772,19 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * lands where the bar showed rather than wherever the decoder happened to
      * keep up with.
      */
+    private fun snapScrubLanding(positionMs: Long): Long =
+        if (AppPreferences.getChapterScrubSnap(this)) {
+            snapToChapter(positionMs, chapterMarks)
+        } else {
+            positionMs
+        }
+
     private fun landScrub() {
         if (!scrubMoved) return
         scrubMoved = false
-        scrubLandingTargetMs = scrubTargetPosMs
-        exoPlayer?.seekTo(scrubTargetPosMs)
+        val landed = snapScrubLanding(scrubTargetPosMs)
+        scrubLandingTargetMs = landed
+        exoPlayer?.seekTo(landed)
     }
 
     private fun commitSeekFromBar() {
@@ -13686,7 +13792,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (durationMs > 0) {
             // The shared bar's own resolution is 1000 (PlayerChrome), not the
             // 10000 this engine's private bar used to declare.
-            val posMs = (seekbar.progress.toLong() * durationMs) / 1_000L
+            val posMs = snapScrubLanding((seekbar.progress.toLong() * durationMs) / 1_000L)
             scrubLandingTargetMs = posMs
             exoPlayer?.seekTo(posMs)
         }
@@ -21607,7 +21713,14 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         stampSeason: Int?,
         stampEpisode: Int?
     ) {
-        val suppression = IntroDbSuppression(parent, stampSeason, stampEpisode, stamp.type, stamp.source)
+        val suppression = IntroDbSuppression(
+            parent,
+            stampSeason,
+            stampEpisode,
+            stamp.type,
+            stamp.source,
+            System.currentTimeMillis()
+        )
         hiddenSkipSegments = hiddenSkipSegments + suppression
         AppPreferences.hideSkipSegment(this, suppression)
         val isCurrent = activeIntroStamp?.let {

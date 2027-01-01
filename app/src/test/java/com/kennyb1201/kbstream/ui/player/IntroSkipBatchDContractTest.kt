@@ -12,6 +12,7 @@ class IntroSkipBatchDContractTest {
     private val native = source("ui/player/NativePlayerActivity.kt")
     private val chrome = source("ui/player/PlayerChrome.kt")
     private val rules = source("ui/player/AutoSkipRules.kt")
+    private val model = source("ui/player/IntroDbModel.kt")
     private val pip = source("ui/player/PipSupport.kt")
     private val xml = resource("layout/player_chrome.xml")
 
@@ -73,9 +74,9 @@ class IntroSkipBatchDContractTest {
         assertTrue(pip.contains("skipLabel: String? = null"))
         assertTrue(pip.contains("skipLabel"))
         assertFalse(pip.contains("?: \"Skip intro\""))
-        assertTrue(rules.contains("val buttonLabel"))
-        assertTrue(mpv.contains("val skipLabel = skipStamp?.type?.buttonLabel"))
-        assertTrue(native.contains("val skipLabel = skipStamp?.type?.buttonLabel"))
+        assertTrue(model.contains("internal fun IntroDbMarkerType.buttonLabel(context: Context)"))
+        assertTrue(mpv.contains("val skipLabel = skipStamp?.type?.buttonLabel(this)"))
+        assertTrue(native.contains("val skipLabel = skipStamp?.type?.buttonLabel(this)"))
     }
 
     @Test

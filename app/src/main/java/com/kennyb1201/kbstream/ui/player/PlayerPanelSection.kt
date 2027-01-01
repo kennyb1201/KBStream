@@ -64,6 +64,9 @@ internal class PlayerPanelSection(
     private var audioDelayZeroPill: TextView? = null
     private var dialogueValue: TextView? = null
     private var speedLiveNote: TextView? = null
+    private var skipLabel: TextView? = null
+    private var skipNote: TextView? = null
+    private val skipPills = mutableListOf<Pair<TextView, Boolean>>()
 
     /** Guards against re-entering [refresh] from a layout pass it caused. */
     private var refreshing = false
@@ -316,6 +319,23 @@ internal class PlayerPanelSection(
                 refresh()
             }
         }
+
+        // ── SKIPPING (F5) ─────────────────────────────────────────────
+        column.addView(header(context.getString(R.string.player_section_skipping), topMarginDp = 16))
+        skipLabel = label("", topMarginDp = 2).also { column.addView(it) }
+        addPillGrid(
+            column,
+            4,
+            listOf(
+                context.getString(R.string.player_toggle_off) to false,
+                context.getString(R.string.player_toggle_on) to true
+            ),
+            skipPills
+        ) { enabled ->
+            val type = activity.panelSkipType() ?: return@addPillGrid
+            activity.setAutoSkipForKind(type, enabled) { refresh() }
+        }
+        skipNote = label("", topMarginDp = 4).also { column.addView(it) }
     }
 
     /** Re-renders every pill and label from the bridge's current state. */
@@ -426,9 +446,47 @@ internal class PlayerPanelSection(
             )
 
             rebuildTrackRows(force = false)
+            refreshSkipPanel()
         } finally {
             refreshing = false
         }
+    }
+
+    /** F5: paints the current kind's auto-skip state honestly. */
+    private fun refreshSkipPanel() {
+        val label = skipLabel ?: return
+        val type = activity.panelSkipType()
+        val source = activity.panelSkipSource()
+        if (type == null) {
+            label.text = context.getString(R.string.player_skipping_no_active_segment)
+            skipPills.forEach { (view, _) -> view.visibility = View.GONE }
+            skipNote?.text = ""
+            skipNote?.visibility = View.GONE
+            return
+        }
+        label.text = context.getString(
+            R.string.player_skipping_current_kind,
+            type.segmentNoun(context)
+        )
+        val canToggle = source?.buttonOnly != true &&
+            (type == IntroDbMarkerType.Intro || type == IntroDbMarkerType.Recap ||
+                type == IntroDbMarkerType.Credits || type == IntroDbMarkerType.Outro)
+        skipPills.forEach { (view, enabled) ->
+            view.visibility = if (canToggle) View.VISIBLE else View.GONE
+            view.isEnabled = canToggle
+            view.isFocusable = canToggle
+            view.alpha = if (canToggle) 1f else 0.35f
+            stylePill(view, canToggle && activity.autoSkipForKind(type) == enabled)
+            view.contentDescription = view.text
+        }
+        val note = when {
+            source?.buttonOnly == true ->
+                context.getString(R.string.player_skipping_button_only_note)
+            !canToggle -> context.getString(R.string.player_skipping_never_auto)
+            else -> ""
+        }
+        skipNote?.text = note
+        skipNote?.visibility = if (note.isBlank()) View.GONE else View.VISIBLE
     }
 
     /**

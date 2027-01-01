@@ -224,8 +224,9 @@ class ChapterSeekBarWiringContractTest {
             )
         )
         assertTrue(
-            "live channels and playlist URLs are refused before any bytes are asked for",
-            activity.contains("isLiveChannel || !ContainerChapters.isReadable(url)")
+            "live channels and unsupported URLs are refused before any bytes are asked for",
+            activity.contains("isLiveChannel || (localRecord == null &&") &&
+                activity.contains("!ContainerChapters.isReadable(url) && !ContainerChapters.isManifestUrl(url)")
         )
         assertTrue(
             "a result that lands after a source switch is discarded (and releases its " +

@@ -1005,8 +1005,8 @@
     <string name="settings_auto_play_wait">Auto-play Wait</string>
     <string name="settings_auto_play_waits_the_billboard_trailer_delay">Auto-play waits the billboard trailer delay. The expanded card\'s trailer follows the same mode.</string>
     <string name="settings_auto_select_stream">Auto-select Stream</string>
-    <string name="settings_auto_skip_credits">Auto-skip credits &amp; outros</string>
-    <string name="settings_auto_skip_intros">Auto-skip intros &amp; recaps</string>
+    <string name="settings_auto_skip_credits">Auto-skip credits</string>
+    <string name="settings_auto_skip_intros">Auto-skip intros</string>
     <string name="settings_automatically_play_the_top_source_when_streams">Automatically play the top source when streams load</string>
     <string name="settings_autoplay_add_ons">Autoplay Add-ons</string>
     <string name="settings_badge_pack_imported">Badge pack imported</string>
@@ -1205,7 +1205,7 @@
     <string name="settings_reset_all_resume_positions_and_watched_markers">Reset all resume positions and watched markers (Simkl link is kept)</string>
     <string name="settings_resolve_the_next_episodes_sources_and_cache">Resolve the next episode\'s sources and cache its opening seconds during the credits, so it starts instantly.</string>
     <string name="settings_restore_from_a_kbstream_backup_file">Restore from a KBStream backup file</string>
-    <string name="settings_restore_segments_hidden_with_wrong_timing">Restore segments hidden with Wrong timing. Hidden segments return after 90 days.</string>
+    <string name="settings_restore_segments_hidden_with_wrong_timing">Restore segments hidden with Wrong timing. Hidden segments return after 90 days. Restore one below or clear all.</string>
     <string name="settings_resync_skipped">resync skipped</string>
     <string name="settings_resync_torbox_cloud">Resync TorBox cloud</string>
     <string name="settings_reuse_binge_group">Reuse Binge Group</string>
@@ -1245,8 +1245,8 @@
     <string name="settings_show_where_this_title_is_available_on">Show where this title is available on Detail</string>
     <string name="settings_simkl">Simkl</string>
     <string name="settings_simkl_connected_legacy">Simkl: connected (legacy)</string>
-    <string name="settings_skip_end_credits_and_stop_on_any">Skip credits and outro segments automatically, stopping at any post-credits scene. Works for movies and when autoplay is off; the external player checks segments once before hand-off.</string>
-    <string name="settings_skip_intros_and_recaps_as_they_start">Skip intro and recap segments automatically when a matching marker exists. AnimeSkip, Anime Skip, chapter guesses and low-confidence rows stay button-only.</string>
+    <string name="settings_skip_end_credits_and_stop_on_any">Skip credits segments automatically, stopping at any post-credits scene. Works for movies and when autoplay is off; the external player checks segments once before hand-off.</string>
+    <string name="settings_skip_intros_and_recaps_as_they_start">Skip intro segments automatically when a matching marker exists. Recaps have their own toggle; AnimeSkip, Anime Skip, chapter guesses and low-confidence rows stay button-only.</string>
     <string name="settings_software_image_decoding">Software Image Decoding</string>
     <string name="settings_spoiler_free_episodes">Spoiler-free Episodes</string>
     <string name="settings_start_add_on_search_rail_titles_with">Start add-on search rail titles with the add-on\'s name.</string>
@@ -1393,8 +1393,8 @@
     <string name="settings_auto_play_next_episode_2">Auto-play next episode</string>
     <string name="settings_auto_play_wait_2">Auto-play wait</string>
     <string name="settings_auto_select_a_source">Auto-select a source</string>
-    <string name="settings_auto_skip_credits_2">Auto-skip credits &amp; outros</string>
-    <string name="settings_auto_skip_intros_2">Auto-skip intros &amp; recaps</string>
+    <string name="settings_auto_skip_credits_2">Auto-skip credits</string>
+    <string name="settings_auto_skip_intros_2">Auto-skip intros</string>
     <string name="settings_backup">Backup</string>
     <string name="settings_because_you_watched_point_2">Because You Watched point</string>
     <string name="settings_binge_group_fallback">Binge-group fallback</string>
@@ -1440,7 +1440,7 @@
     <string name="settings_how_far_into_the_episode_the_card_2">How far into the episode the card opens, as a percentage of its runtime. A title with its own credits marker opens as the credits start instead.</string>
     <string name="settings_how_far_into_the_title_the_picks_2">How far into the title the picks open.</string>
     <string name="settings_import_backup_2">Import backup</string>
-    <string name="settings_jump_to_the_next_episode_at_the">Skip credits and outro segments automatically, stopping at any post-credits scene. Works for movies and when autoplay is off; the external player checks segments once before hand-off.</string>
+    <string name="settings_jump_to_the_next_episode_at_the">Skip credits segments automatically, stopping at any post-credits scene. Works for movies and when autoplay is off; the external player checks segments once before hand-off.</string>
     <string name="settings_keep_dialogue_and_drop_sound_effects_and">Keep dialogue and drop sound effects and speaker names from captions.</string>
     <string name="settings_keep_using_that_sources_release_group_for">Keep using that source\'s release group for the next episode.</string>
     <string name="settings_landscape_home_cards">Landscape Home cards</string>
@@ -1505,7 +1505,7 @@
     <string name="settings_show_every_clock_in_24_hour_time">Show every clock in 24-hour time - the player, the guide and the sports hub.</string>
     <string name="settings_show_the_add_on_that_provides_each">Show the add-on that provides each rail.</string>
     <string name="settings_show_the_add_on_that_provides_each_2">Show the add-on that provides each search rail.</string>
-    <string name="settings_skip_intro_segments_when_a_matching_marker">Skip intro and recap segments automatically when a matching marker exists. AnimeSkip, Anime Skip, chapter guesses and low-confidence rows stay button-only.</string>
+    <string name="settings_skip_intro_segments_when_a_matching_marker">Skip intro segments automatically when a matching marker exists. Recaps have their own toggle; AnimeSkip, Anime Skip, chapter guesses and low-confidence rows stay button-only.</string>
     <string name="settings_spoiler_free_mode">Spoiler-free mode</string>
     <string name="settings_start_the_best_source_without_opening_the">Start the best source without opening the picker.</string>
     <string name="settings_start_the_next_episode_when_one_finishes">Start the next episode when one finishes.</string>
@@ -4264,4 +4264,21 @@
     <string name="player_pip_action_forward_10">Forward 10 seconds</string>
     <string name="settings_skip_wrong_timing_hint">Long-press a skip prompt to hide a wrongly timed segment for this episode. AniSkip downvotes affect everyone.</string>
     <string name="player_skipping_button_only_note">This segment is button-only: AniSkip, Anime Skip, chapter guesses and low-confidence rows never auto-skip.</string>
+    <string name="settings_auto_skip_recaps">Auto-skip recaps</string>
+    <string name="settings_auto_skip_recaps_2">Auto-skip recaps</string>
+    <string name="settings_skip_recap_segments_automatically">Skip recap segments automatically when a matching marker exists. AnimeSkip, Anime Skip, chapter guesses and low-confidence rows stay button-only.</string>
+    <string name="settings_auto_skip_outros">Auto-skip outros</string>
+    <string name="settings_auto_skip_outros_2">Auto-skip outros</string>
+    <string name="settings_skip_outro_segments_automatically">Skip outro segments automatically when a matching marker exists. Works for movies and when autoplay is off; the external player checks segments once before hand-off.</string>
+    <string name="settings_restore_hidden_skip_segment">Restore %1$s · %2$s</string>
+    <string name="settings_restore_hidden_skip_segment_hint">Removes this hidden segment; it can be offered again.</string>
+    <string name="player_section_skipping">Skipping</string>
+    <string name="player_skipping_current_kind">Current segment: %1$s</string>
+    <string name="player_skipping_no_active_segment">No active segment to auto-skip.</string>
+    <string name="player_skipping_never_auto">This segment kind never auto-skips.</string>
+    <string name="settings_chapter_scrub_snap">Snap scrubbing to chapters</string>
+    <string name="settings_chapter_scrub_snap_2">Snap scrubbing to chapters</string>
+    <string name="settings_chapter_scrub_snap_desc">When you release the scrub bar near a chapter mark, seek to the mark. On by default.</string>
+    <string name="settings_chapter_scrub_snap_desc_2">When you release the scrub bar near a chapter mark, seek to the mark. On by default.</string>
+    <string name="player_chapter_1_value">Chapter: %1$s</string>
 </resources>

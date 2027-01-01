@@ -1005,8 +1005,8 @@
     <string name="settings_auto_play_wait">Lecture automatique Attendre</string>
     <string name="settings_auto_play_waits_the_billboard_trailer_delay">La lecture automatique attend le délai de la bande-annonce du panneau d\'affichage. La bande-annonce de la carte étendue suit le même mode.</string>
     <string name="settings_auto_select_stream">Flux de sélection automatique</string>
-    <string name="settings_auto_skip_credits">Crédits et génériques de fin sautés automatiquement</string>
-    <string name="settings_auto_skip_intros">Intros et récapitulatifs sautés automatiquement</string>
+    <string name="settings_auto_skip_credits">Crédits sautés automatiquement</string>
+    <string name="settings_auto_skip_intros">Intros sautées automatiquement</string>
     <string name="settings_automatically_play_the_top_source_when_streams">Lire automatiquement la première source lors du chargement des flux</string>
     <string name="settings_autoplay_add_ons">Modules complémentaires de lecture automatique</string>
     <string name="settings_badge_pack_imported">Pack de badges importé</string>
@@ -1205,7 +1205,7 @@
     <string name="settings_reset_all_resume_positions_and_watched_markers">Réinitialiser toutes les positions de reprise et les marqueurs surveillés (le lien Simkl est conservé)</string>
     <string name="settings_resolve_the_next_episodes_sources_and_cache">Résolvez les sources du prochain épisode et mettez en cache ses secondes d\'ouverture pendant le générique, pour qu\'il démarre instantanément.</string>
     <string name="settings_restore_from_a_kbstream_backup_file">Restaurer à partir d\'un fichier de sauvegarde KBStream</string>
-    <string name="settings_restore_segments_hidden_with_wrong_timing">Restaurez les segments masqués avec un mauvais timing. Les segments masqués reviennent après 90 jours.</string>
+    <string name="settings_restore_segments_hidden_with_wrong_timing">Restaurez les segments masqués avec un mauvais timing. Les segments masqués reviennent après 90 jours. Restaurez-en un ci-dessous ou effacez tout.</string>
     <string name="settings_resync_skipped">resynchronisation ignorée</string>
     <string name="settings_resync_torbox_cloud">Resynchroniser le cloud TorBox</string>
     <string name="settings_reuse_binge_group">Réutiliser le groupe Binge</string>
@@ -1245,8 +1245,8 @@
     <string name="settings_show_where_this_title_is_available_on">Afficher où ce titre est disponible sur Détail</string>
     <string name="settings_simkl">Simkl</string>
     <string name="settings_simkl_connected_legacy">Simkl : connecté (ancien)</string>
-    <string name="settings_skip_end_credits_and_stop_on_any">Saute automatiquement les crédits et les segments de fin, en s\'arrêtant sur toute scène post-générique. Fonctionne pour les films et lorsque la lecture automatique est désactivée ; le lecteur externe vérifie les segments une fois avant la remise.</string>
-    <string name="settings_skip_intros_and_recaps_as_they_start">Saute automatiquement les segments d\'introduction et de récapitulatif lorsqu\'un marqueur correspondant existe. AnimeSkip, Anime Skip, les suppositions de chapitres et les lignes à faible confiance restent uniquement des boutons.</string>
+    <string name="settings_skip_end_credits_and_stop_on_any">Saute automatiquement les segments de crédits, en s\'arrêtant sur toute scène post-générique. Fonctionne pour les films et lorsque la lecture automatique est désactivée ; le lecteur externe vérifie les segments une fois avant la remise.</string>
+    <string name="settings_skip_intros_and_recaps_as_they_start">Saute automatiquement les segments d\'introduction lorsqu\'un marqueur correspondant existe. Les récapitulatifs ont leur propre réglage ; AnimeSkip, Anime Skip, les suppositions de chapitres et les lignes à faible confiance restent uniquement des boutons.</string>
     <string name="settings_software_image_decoding">Décodage d\'images par logiciel</string>
     <string name="settings_spoiler_free_episodes">Épisodes sans spoiler</string>
     <string name="settings_start_add_on_search_rail_titles_with">Démarrez la recherche des titres de rail du module complémentaire avec le nom du module complémentaire.</string>
@@ -1393,8 +1393,8 @@
     <string name="settings_auto_play_next_episode_2">Lecture automatique du prochain épisode</string>
     <string name="settings_auto_play_wait_2">Attendre la lecture automatique</string>
     <string name="settings_auto_select_a_source">Sélectionner automatiquement une source</string>
-    <string name="settings_auto_skip_credits_2">Crédits et génériques de fin sautés automatiquement</string>
-    <string name="settings_auto_skip_intros_2">Intros et récapitulatifs sautés automatiquement</string>
+    <string name="settings_auto_skip_credits_2">Crédits sautés automatiquement</string>
+    <string name="settings_auto_skip_intros_2">Intros sautées automatiquement</string>
     <string name="settings_backup">Sauvegarde</string>
     <string name="settings_because_you_watched_point_2">Parce que tu as regardé le point</string>
     <string name="settings_binge_group_fallback">Repli du groupe Binge</string>
@@ -1440,7 +1440,7 @@
     <string name="settings_how_far_into_the_episode_the_card_2">Jusqu\'où la carte s\'ouvre dans l\'épisode, en pourcentage de sa durée d\'exécution. Un titre avec son propre marqueur de générique s\'ouvre au début du générique.</string>
     <string name="settings_how_far_into_the_title_the_picks_2">Jusqu’où s’ouvrent les choix dans le titre.</string>
     <string name="settings_import_backup_2">Importer une sauvegarde</string>
-    <string name="settings_jump_to_the_next_episode_at_the">Saute automatiquement les crédits et les segments de fin, en s\'arrêtant sur toute scène post-générique. Fonctionne pour les films et lorsque la lecture automatique est désactivée ; le lecteur externe vérifie les segments une fois avant la remise.</string>
+    <string name="settings_jump_to_the_next_episode_at_the">Saute automatiquement les segments de crédits, en s\'arrêtant sur toute scène post-générique. Fonctionne pour les films et lorsque la lecture automatique est désactivée ; le lecteur externe vérifie les segments une fois avant la remise.</string>
     <string name="settings_keep_dialogue_and_drop_sound_effects_and">Gardez le dialogue et supprimez les effets sonores et les noms des intervenants des légendes.</string>
     <string name="settings_keep_using_that_sources_release_group_for">Continuez à utiliser le groupe de diffusion de cette source pour le prochain épisode.</string>
     <string name="settings_landscape_home_cards">Cartes Maison Paysage</string>
@@ -1505,7 +1505,7 @@
     <string name="settings_show_every_clock_in_24_hour_time">Affichez chaque horloge au format 24 heures : le joueur, le guide et le centre sportif.</string>
     <string name="settings_show_the_add_on_that_provides_each">Affichez le module complémentaire qui fournit chaque rail.</string>
     <string name="settings_show_the_add_on_that_provides_each_2">Affichez le module complémentaire qui fournit chaque rail de recherche.</string>
-    <string name="settings_skip_intro_segments_when_a_matching_marker">Saute automatiquement les segments d\'introduction et de récapitulatif lorsqu\'un marqueur correspondant existe. AnimeSkip, Anime Skip, les suppositions de chapitres et les lignes à faible confiance restent uniquement des boutons.</string>
+    <string name="settings_skip_intro_segments_when_a_matching_marker">Saute automatiquement les segments d\'introduction lorsqu\'un marqueur correspondant existe. Les récapitulatifs ont leur propre réglage ; AnimeSkip, Anime Skip, les suppositions de chapitres et les lignes à faible confiance restent uniquement des boutons.</string>
     <string name="settings_spoiler_free_mode">Mode sans spoiler</string>
     <string name="settings_start_the_best_source_without_opening_the">Démarrez la meilleure source sans ouvrir le sélecteur.</string>
     <string name="settings_start_the_next_episode_when_one_finishes">Commencez le prochain épisode quand on a fini.</string>
@@ -4265,4 +4265,21 @@
     <string name="player_pip_action_forward_10">Avancer de 10 secondes</string>
     <string name="settings_skip_wrong_timing_hint">Appuyez longuement sur une invite de saut pour masquer un segment mal synchronisé dans cet épisode. Les votes négatifs AniSkip affectent tout le monde.</string>
     <string name="player_skipping_button_only_note">Ce segment est uniquement un bouton : AnimeSkip, Anime Skip, les suppositions de chapitres et les lignes à faible confiance ne sont jamais sautés automatiquement.</string>
+    <string name="settings_auto_skip_recaps">Récapitulatifs sautés automatiquement</string>
+    <string name="settings_auto_skip_recaps_2">Récapitulatifs sautés automatiquement</string>
+    <string name="settings_skip_recap_segments_automatically">Saute automatiquement les segments de récapitulatif lorsqu\'un marqueur correspondant existe. AnimeSkip, Anime Skip, les suppositions de chapitres et les lignes à faible confiance restent uniquement des boutons.</string>
+    <string name="settings_auto_skip_outros">Génériques de fin sautés automatiquement</string>
+    <string name="settings_auto_skip_outros_2">Génériques de fin sautés automatiquement</string>
+    <string name="settings_skip_outro_segments_automatically">Saute automatiquement les segments de générique de fin lorsqu\'un marqueur correspondant existe. Fonctionne pour les films et lorsque la lecture automatique est désactivée ; le lecteur externe vérifie les segments une fois avant la remise.</string>
+    <string name="settings_restore_hidden_skip_segment">Restaurer %1$s · %2$s</string>
+    <string name="settings_restore_hidden_skip_segment_hint">Supprime ce segment masqué ; il pourra de nouveau être proposé.</string>
+    <string name="player_section_skipping">Sauts</string>
+    <string name="player_skipping_current_kind">Segment actuel : %1$s</string>
+    <string name="player_skipping_no_active_segment">Aucun segment actif à sauter automatiquement.</string>
+    <string name="player_skipping_never_auto">Ce type de segment n\'est jamais sauté automatiquement.</string>
+    <string name="settings_chapter_scrub_snap">Aligner le glissement sur les chapitres</string>
+    <string name="settings_chapter_scrub_snap_2">Aligner le glissement sur les chapitres</string>
+    <string name="settings_chapter_scrub_snap_desc">Lorsque vous relâchez la barre de progression près d\'une marque de chapitre, la lecture s\'y cale. Activé par défaut.</string>
+    <string name="settings_chapter_scrub_snap_desc_2">Lorsque vous relâchez la barre de progression près d\'une marque de chapitre, la lecture s\'y cale. Activé par défaut.</string>
+    <string name="player_chapter_1_value">Chapitre : %1$s</string>
 </resources>

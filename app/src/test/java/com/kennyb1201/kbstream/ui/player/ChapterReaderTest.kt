@@ -482,15 +482,15 @@ class ChapterReaderTest {
         assertTrue(chapterStripEligible(listOf(ChapterMark(0L, "A"), ChapterMark(1000L, "B"))))
         assertEquals(
             "Chapter 2",
-            chapterDisplayTitle(ChapterMark(1000L, null), index = 1)
+            chapterDisplayTitle(ChapterMark(1000L, null), index = 1) { "Chapter $it" }
         )
         assertEquals(
             "Chapter 1",
-            chapterDisplayTitle(ChapterMark(0L, "Spoiler"), index = 0, spoilerFree = true)
+            chapterDisplayTitle(ChapterMark(0L, "Spoiler"), index = 0, spoilerFree = true) { "Chapter $it" }
         )
         assertEquals(
             "Chapter 1",
-            chapterDisplayTitle(ChapterMark(0L, "Spoiler"), index = 0, kids = true)
+            chapterDisplayTitle(ChapterMark(0L, "Spoiler"), index = 0, kids = true) { "Chapter $it" }
         )
     }
 

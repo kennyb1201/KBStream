@@ -40,6 +40,30 @@ internal object PlayerKidsGateRules {
     const val KEY_NIGHT_MODE = "video.night-mode"
     const val KEY_AUDIO_OUTPUT = "video.audio-output"
     const val KEY_SKIP_SEGMENTS = "playback.skip-segments"
+    const val KEY_SKIP_INTROS = "playback.skip-intros"
+    const val KEY_SKIP_RECAPS = "playback.skip-recaps"
+    const val KEY_SKIP_CREDITS = "playback.skip-credits"
+    const val KEY_SKIP_OUTROS = "playback.skip-outros"
+    const val KEY_HIDDEN_SKIP_SEGMENTS = "playback.hidden-skip-segments"
+
+    /** F4: every segment/chapter skip write shares the kids PIN lock. */
+    internal val SKIPPING_ROW_KEYS: Set<String> = setOf(
+        KEY_SKIP_SEGMENTS,
+        KEY_SKIP_INTROS,
+        KEY_SKIP_RECAPS,
+        KEY_SKIP_CREDITS,
+        KEY_SKIP_OUTROS,
+        KEY_HIDDEN_SKIP_SEGMENTS
+    )
+
+    /** F4/F5: the lock key for one segment kind's auto-skip toggle. */
+    fun skipKeyFor(type: IntroDbMarkerType): String = when (type) {
+        IntroDbMarkerType.Intro -> KEY_SKIP_INTROS
+        IntroDbMarkerType.Recap -> KEY_SKIP_RECAPS
+        IntroDbMarkerType.Credits -> KEY_SKIP_CREDITS
+        IntroDbMarkerType.Outro -> KEY_SKIP_OUTROS
+        else -> KEY_SKIP_SEGMENTS
+    }
 
     /** Global/audio-display writes that require a parent PIN on kids profiles. */
     internal val GATED_WRITES: Set<String> = setOf(
@@ -48,7 +72,12 @@ internal object PlayerKidsGateRules {
         KEY_TUNNELING,
         KEY_NIGHT_MODE,
         KEY_AUDIO_OUTPUT,
-        KEY_SKIP_SEGMENTS
+        KEY_SKIP_SEGMENTS,
+        KEY_SKIP_INTROS,
+        KEY_SKIP_RECAPS,
+        KEY_SKIP_CREDITS,
+        KEY_SKIP_OUTROS,
+        KEY_HIDDEN_SKIP_SEGMENTS
     )
 
     fun requiresPin(profile: ProfileManager.Profile?, key: String): Boolean =

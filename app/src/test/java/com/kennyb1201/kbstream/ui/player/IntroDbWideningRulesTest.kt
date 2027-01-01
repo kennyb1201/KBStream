@@ -349,7 +349,7 @@ class IntroDbWideningRulesTest {
     @Test
     fun `diagnostics line is counts and reason words only`() {
         val line = formatIntroDbLookupDiagnostic(
-            cache = "hit",
+            cache = "miss",
             legsAnswered = 2,
             legsAsked = 3,
             stamps = listOf(
@@ -357,13 +357,20 @@ class IntroDbWideningRulesTest {
                 IntroDbStamp(800_000L, null, IntroDbMarkerType.Credits, source = IntroDbSource.SkipDb)
             ),
             mapping = "dvd",
-            ms = 412L
+            ms = 412L,
+            legOutcomes = listOf(
+                IntroDbLegRecord("introdb.app", IntroDbLegWord.NOT_FOUND),
+                IntroDbLegRecord("theintrodb", IntroDbLegWord.ANSWERED),
+                IntroDbLegRecord("skipdb", IntroDbLegWord.TIMEOUT)
+            )
         )
         assertEquals(
-            "intro.lookup cache=hit legs=2/3 kinds=intro,credits sources=theintrodb,skipdb " +
-                "mapping=dvd ms=412",
+            "intro.lookup cache=miss write=partial-never-cached legs=2/3 " +
+                "kinds=intro,credits sources=theintrodb,skipdb mapping=dvd ms=412 " +
+                "introdb.app=404 theintrodb=answered skipdb=timeout",
             line
         )
         assertFalse(line.contains("tt"))
+        assertTrue(line.contains("write=partial-never-cached"))
     }
 }

@@ -529,6 +529,12 @@ internal object SettingsSearchIndex {
             "still there idle pause prompt watch"
         ),
         SettingSearchEntry(
+            "playback.skip-recaps",
+            SettingsPane.PLAYBACK,
+            "Auto-skip Recaps",
+            "skip recap recaps previously automatically"
+        ),
+        SettingSearchEntry(
             "playback.skip-intros",
             SettingsPane.PLAYBACK,
             "Auto-skip Intros",
@@ -538,7 +544,19 @@ internal object SettingsSearchIndex {
             "playback.skip-credits",
             SettingsPane.PLAYBACK,
             "Auto-skip Credits",
-            "skip credits outro ending automatically"
+            "skip credits ending automatically"
+        ),
+        SettingSearchEntry(
+            "playback.skip-outros",
+            SettingsPane.PLAYBACK,
+            "Auto-skip Outros",
+            "skip outro outros ending automatically"
+        ),
+        SettingSearchEntry(
+            "playback.chapter-scrub-snap",
+            SettingsPane.PLAYBACK,
+            "Snap Scrubs to Chapters",
+            "chapter scrub snap mark seek bar"
         ),
         SettingSearchEntry(
             "playback.hidden-skip-segments",

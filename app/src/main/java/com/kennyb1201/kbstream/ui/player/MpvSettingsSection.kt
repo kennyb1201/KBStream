@@ -60,6 +60,9 @@ internal class MpvSettingsSection(
     private val bufferPills = mutableListOf<Pair<TextView, Int>>()
     private var bufferNote: TextView? = null
     private var externalSubtitleLabel: TextView? = null
+    private var skipLabel: TextView? = null
+    private var skipNote: TextView? = null
+    private val skipPills = mutableListOf<Pair<TextView, Boolean>>()
     private var audioDelayZeroPill: TextView? = null
     private var subtitleOffsetZeroPill: TextView? = null
 
@@ -455,6 +458,23 @@ internal class MpvSettingsSection(
                 refresh()
             }
         }
+
+        // ── SKIPPING (F5) ─────────────────────────────────────────────
+        column.addView(ui.header(activity.getString(R.string.player_section_skipping), topMarginDp = 16))
+        skipLabel = ui.label("", topMarginDp = 2).also { column.addView(it) }
+        ui.addPillGrid(
+            column,
+            4,
+            listOf(
+                activity.getString(R.string.player_toggle_off) to false,
+                activity.getString(R.string.player_toggle_on) to true
+            ),
+            skipPills
+        ) { enabled ->
+            val type = activity.panelSkipType() ?: return@addPillGrid
+            activity.setAutoSkipForKind(type, enabled) { refresh() }
+        }
+        skipNote = ui.label("", topMarginDp = 4).also { column.addView(it) }
     }
 
     /**
@@ -593,9 +613,47 @@ internal class MpvSettingsSection(
             }
 
             rebuildTrackRows()
+            refreshSkipPanel()
         } finally {
             refreshing = false
         }
+    }
+
+    /** F5: paints the current kind's auto-skip state honestly. */
+    private fun refreshSkipPanel() {
+        val label = skipLabel ?: return
+        val type = activity.panelSkipType()
+        val source = activity.panelSkipSource()
+        if (type == null) {
+            label.text = activity.getString(R.string.player_skipping_no_active_segment)
+            skipPills.forEach { (view, _) -> view.visibility = View.GONE }
+            skipNote?.text = ""
+            skipNote?.visibility = View.GONE
+            return
+        }
+        label.text = activity.getString(
+            R.string.player_skipping_current_kind,
+            type.segmentNoun(activity)
+        )
+        val canToggle = source?.buttonOnly != true &&
+            (type == IntroDbMarkerType.Intro || type == IntroDbMarkerType.Recap ||
+                type == IntroDbMarkerType.Credits || type == IntroDbMarkerType.Outro)
+        skipPills.forEach { (view, enabled) ->
+            view.visibility = if (canToggle) View.VISIBLE else View.GONE
+            view.isEnabled = canToggle
+            view.isFocusable = canToggle
+            view.alpha = if (canToggle) 1f else 0.35f
+            ui.stylePill(view, canToggle && activity.autoSkipForKind(type) == enabled)
+            view.contentDescription = view.text
+        }
+        val note = when {
+            source?.buttonOnly == true ->
+                activity.getString(R.string.player_skipping_button_only_note)
+            !canToggle -> activity.getString(R.string.player_skipping_never_auto)
+            else -> ""
+        }
+        skipNote?.text = note
+        skipNote?.visibility = if (note.isBlank()) View.GONE else View.VISIBLE
     }
 
     /**

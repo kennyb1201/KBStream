@@ -389,6 +389,9 @@ object PrefsPayloadBuilder {
         "default_subtitle_position",
         "auto_skip_intro",                   // skipping behavior, not device-specific
         "auto_skip_credits",
+        "auto_skip_recap",
+        "auto_skip_outro",
+        "chapter_scrub_snap",
         "preferred_audio_language",          // preferred track languages: same on every device
         "prefer_descriptive_audio",           // descriptive-audio preference: per profile
         "preferred_subtitle_language",

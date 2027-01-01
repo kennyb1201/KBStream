@@ -100,10 +100,25 @@ internal object SettingsKidsLock {
         "interface.landscape-everywhere"
     )
 
-    fun requiresPin(profile: ProfileManager.Profile?, key: String?): Boolean =
-        isLockedProfile(profile) &&
-            key != "integrations.profiles" &&
-            key !in OWN_PROFILE_APPEARANCE_KEYS
+    /**
+     * F4: the skipping controls (split auto-skip toggles and hidden segments)
+     * are explicitly in the kids PIN lock list; Guest and adult profiles pass
+     * through untouched.
+     */
+    internal val SKIPPING_ROW_KEYS: Set<String> = setOf(
+        "playback.skip-intros",
+        "playback.skip-recaps",
+        "playback.skip-credits",
+        "playback.skip-outros",
+        "playback.hidden-skip-segments",
+        "playback.skip-segments"
+    )
+
+    fun requiresPin(profile: ProfileManager.Profile?, key: String?): Boolean {
+        if (!isLockedProfile(profile)) return false
+        if (key in SKIPPING_ROW_KEYS) return true
+        return key != "integrations.profiles" && key !in OWN_PROFILE_APPEARANCE_KEYS
+    }
 
     fun lockAffordance(profile: ProfileManager.Profile?): Boolean = isLockedProfile(profile)
 }

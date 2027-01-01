@@ -143,6 +143,7 @@ import com.kennyb1201.kbstream.ui.player.NightStrength
 import com.kennyb1201.kbstream.ui.player.PlayerAudioTuning
 import com.kennyb1201.kbstream.ui.player.PlayerHdrDim
 import com.kennyb1201.kbstream.ui.player.PlayerTrackBridge
+import com.kennyb1201.kbstream.ui.player.segmentNoun
 import com.kennyb1201.kbstream.ui.player.SubtitleModeRules
 import com.kennyb1201.kbstream.ui.settings.BackupExportDialog
 import com.kennyb1201.kbstream.ui.settings.BackupImportPassphraseDialog
@@ -2404,12 +2405,22 @@ private fun PlaybackPaneMobile() {
     var autoSkipIntro by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getAutoSkipIntro(context))
     }
+    var autoSkipRecap by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getAutoSkipRecap(context))
+    }
     var autoSkipCredits by remember(syncedRevision) {
         mutableStateOf(AppPreferences.getAutoSkipCredits(context))
     }
-    var hiddenSkipCount by remember(syncedRevision) {
-        mutableStateOf(AppPreferences.getHiddenSkipSegments(context).size)
+    var autoSkipOutro by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getAutoSkipOutro(context))
     }
+    var chapterScrubSnap by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getChapterScrubSnap(context))
+    }
+    var hiddenSkipSegments by remember(syncedRevision) {
+        mutableStateOf(AppPreferences.getHiddenSkipSegments(context))
+    }
+    val hiddenSkipCount = hiddenSkipSegments.size
     // B5: clearing the hidden list is destructive, so it takes two presses.
     var confirmClearHiddenSkip by remember(profileRowKey, syncedRevision) {
         mutableStateOf(false)
@@ -3052,10 +3063,23 @@ private fun PlaybackPaneMobile() {
         // auto-play: these two rows answer "what do I skip", not "what plays
         // next".
         SettingsSectionMobile(stringResource(R.string.settings_section_skipping_frame_rate))
+        // F1: recap and outro own toggles, migrated from the bundled
+        // intro/credits values; search keys keep each row classed.
+        SettingsToggleMobile(
+            label = stringResource(R.string.settings_auto_skip_recaps_2),
+            description = stringResource(R.string.settings_skip_recap_segments_automatically),
+            checked = autoSkipRecap,
+            searchKey = "playback.skip-recaps",
+            onChange = {
+                autoSkipRecap = it
+                AppPreferences.setAutoSkipRecap(context, it)
+            }
+        )
         SettingsToggleMobile(
             label = stringResource(R.string.settings_auto_skip_intros_2),
             description = stringResource(R.string.settings_skip_intro_segments_when_a_matching_marker),
             checked = autoSkipIntro,
+            searchKey = "playback.skip-intros",
             onChange = {
                 autoSkipIntro = it
                 AppPreferences.setAutoSkipIntro(context, it)
@@ -3065,13 +3089,34 @@ private fun PlaybackPaneMobile() {
             label = stringResource(R.string.settings_auto_skip_credits_2),
             description = stringResource(R.string.settings_jump_to_the_next_episode_at_the),
             checked = autoSkipCredits,
+            searchKey = "playback.skip-credits",
             onChange = {
                 autoSkipCredits = it
                 AppPreferences.setAutoSkipCredits(context, it)
             }
         )
-        // F4: per-profile wrong-timing suppressions; Clear restores every
-        // hidden segment on this profile (synced like the toggles above).
+        SettingsToggleMobile(
+            label = stringResource(R.string.settings_auto_skip_outros_2),
+            description = stringResource(R.string.settings_skip_outro_segments_automatically),
+            checked = autoSkipOutro,
+            searchKey = "playback.skip-outros",
+            onChange = {
+                autoSkipOutro = it
+                AppPreferences.setAutoSkipOutro(context, it)
+            }
+        )
+        SettingsToggleMobile(
+            label = stringResource(R.string.settings_chapter_scrub_snap_2),
+            description = stringResource(R.string.settings_chapter_scrub_snap_desc_2),
+            checked = chapterScrubSnap,
+            searchKey = "playback.chapter-scrub-snap",
+            onChange = {
+                chapterScrubSnap = it
+                AppPreferences.setChapterScrubSnap(context, it)
+            }
+        )
+        // F3/F4: per-profile wrong-timing suppressions; Clear restores every
+        // hidden segment on this profile, and each row restores one item.
         SettingsNavRowMobile(
             label = if (confirmClearHiddenSkip) {
                 stringResource(R.string.settings_tap_again_to_confirm)
@@ -3089,13 +3134,36 @@ private fun PlaybackPaneMobile() {
                     if (confirmClearHiddenSkip) {
                         confirmClearHiddenSkip = false
                         AppPreferences.clearHiddenSkipSegments(context)
-                        hiddenSkipCount = 0
+                        hiddenSkipSegments = emptySet()
                     } else {
                         confirmClearHiddenSkip = true
                     }
                 }
             }
         )
+        hiddenSkipSegments.sortedWith(
+            compareBy(
+                { it.parentId },
+                { it.season ?: -1 },
+                { it.episode ?: -1 },
+                { it.kind.name },
+                { it.source.name }
+            )
+        ).forEach { item ->
+            SettingsNavRowMobile(
+                label = stringResource(
+                    R.string.settings_restore_hidden_skip_segment,
+                    item.kind.segmentNoun(context),
+                    item.source.label
+                ),
+                description = stringResource(R.string.settings_restore_hidden_skip_segment_hint),
+                searchKey = "playback.hidden-skip-segments",
+                onClick = {
+                    hiddenSkipSegments = hiddenSkipSegments - item
+                    AppPreferences.removeHiddenSkipSegment(context, item)
+                }
+            )
+        }
 
         // ── Stream badges ────────────────────────────────────────────────
         // Moved out of Integrations (settings reorg §4.5, Q2): stream badges

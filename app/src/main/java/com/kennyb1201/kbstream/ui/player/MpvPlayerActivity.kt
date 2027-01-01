@@ -107,6 +107,7 @@ import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
 import com.kennyb1201.kbstream.domain.streamengine.RowMediaType
 import com.kennyb1201.kbstream.domain.streamengine.SourceAddonPreference
 import com.kennyb1201.kbstream.domain.streamengine.StreamRanker
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import com.kennyb1201.kbstream.data.watched.ContinueWatchingRefreshBus
@@ -477,6 +478,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private var infoSource: TextView? = null
     private var infoEngine: TextView? = null
     private var infoFile: TextView? = null
+    private var infoChapter: TextView? = null
     private var infoVideo: TextView? = null
     /**
      * The panel's live half: buffer, frame rate, dropped frames, speed
@@ -2813,6 +2815,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         infoSource = findViewById(R.id.info_source)
         infoEngine = findViewById(R.id.info_engine)
         infoFile = findViewById(R.id.info_file)
+        infoChapter = findViewById(R.id.info_chapter)
         infoVideo = findViewById(R.id.info_video)
         infoPlayback = findViewById(R.id.info_playback)
         infoAudio = findViewById(R.id.info_audio)
@@ -6204,6 +6207,19 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             this,
             MpvInfoLines.fileRow(currentUrl, currentSourceLabel)
         )
+        val chapterLine = if (isLiveContent) {
+            null
+        } else {
+            infoChapterLine(
+                this,
+                (surface?.positionMs() ?: positionMs).coerceAtLeast(0L),
+                chapterMarks,
+                activeKidsMaxAge() != null,
+                AppPreferences.getSpoilerFree(this)
+            )
+        }
+        infoChapter?.text = chapterLine.orEmpty()
+        infoChapter?.visibility = if (chapterLine != null) View.VISIBLE else View.GONE
 
         val report = surface?.fileReport()
         // Null means the instance itself is not up yet (see [fileReport]); once
@@ -7116,6 +7132,48 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     private val playerKidsGate = PlayerKidsGateState()
+
+    /** F5: the segment kind the in-player settings panel configures. */
+    internal fun panelSkipType(): IntroDbMarkerType? =
+        activeSkipStamp?.type ?: lastAutoSkippedStamp?.type
+
+    internal fun panelSkipSource(): IntroDbSource? =
+        activeSkipStamp?.source ?: lastAutoSkippedStamp?.source
+
+    internal fun autoSkipForKind(type: IntroDbMarkerType): Boolean = when (type) {
+        IntroDbMarkerType.Intro -> AppPreferences.getAutoSkipIntro(this)
+        IntroDbMarkerType.Recap -> AppPreferences.getAutoSkipRecap(this)
+        IntroDbMarkerType.Credits -> AppPreferences.getAutoSkipCredits(this)
+        IntroDbMarkerType.Outro -> AppPreferences.getAutoSkipOutro(this)
+        else -> false
+    }
+
+    /**
+     * F5: flips auto-skip for the current kind without leaving playback and
+     * without touching the play/pause state. Kids profiles sit behind the
+     * parent PIN; Guest passes through like any other non-kids profile.
+     */
+    internal fun setAutoSkipForKind(
+        type: IntroDbMarkerType,
+        enabled: Boolean,
+        onChanged: () -> Unit = {}
+    ) {
+        if (type != IntroDbMarkerType.Intro && type != IntroDbMarkerType.Recap &&
+            type != IntroDbMarkerType.Credits && type != IntroDbMarkerType.Outro
+        ) {
+            return
+        }
+        playerKidsGate.gate(this, PlayerKidsGateRules.skipKeyFor(type)) {
+            when (type) {
+                IntroDbMarkerType.Intro -> AppPreferences.setAutoSkipIntro(this, enabled)
+                IntroDbMarkerType.Recap -> AppPreferences.setAutoSkipRecap(this, enabled)
+                IntroDbMarkerType.Credits -> AppPreferences.setAutoSkipCredits(this, enabled)
+                IntroDbMarkerType.Outro -> AppPreferences.setAutoSkipOutro(this, enabled)
+                else -> Unit
+            }
+            onChanged()
+        }
+    }
 
     internal fun chooseAudioOutput(mode: Int) {
         playerKidsGate.gate(this, PlayerKidsGateRules.KEY_AUDIO_OUTPUT) {
@@ -8530,8 +8588,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private fun autoSkipSegment(stamp: IntroDbStamp, durationMs: Long): Boolean {
         val settings = AutoSkipRules.Settings(
-            AppPreferences.getAutoSkipIntro(this),
-            AppPreferences.getAutoSkipCredits(this)
+            skipIntros = AppPreferences.getAutoSkipIntro(this),
+            skipCredits = AppPreferences.getAutoSkipCredits(this),
+            skipRecaps = AppPreferences.getAutoSkipRecap(this),
+            skipOutros = AppPreferences.getAutoSkipOutro(this)
         )
         if (!AutoSkipRules.shouldAutoSkip(stamp, settings, durationMs)) return false
         val key = AutoSkipRules.key(stamp)
@@ -8611,7 +8671,14 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         stampSeason: Int?,
         stampEpisode: Int?
     ) {
-        val suppression = IntroDbSuppression(parent, stampSeason, stampEpisode, stamp.type, stamp.source)
+        val suppression = IntroDbSuppression(
+            parent,
+            stampSeason,
+            stampEpisode,
+            stamp.type,
+            stamp.source,
+            System.currentTimeMillis()
+        )
         hiddenSkipSegments = hiddenSkipSegments + suppression
         AppPreferences.hideSkipSegment(this, suppression)
         if (activeSkipStamp?.type == stamp.type && activeSkipStamp?.source == stamp.source) {
@@ -11325,6 +11392,20 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             }
             return super.dispatchKeyEvent(event)
         }
+        // F6: dedicated chapter keys step the strip where the device exposes
+        // them; with no chapter strip the press is a harmless no-op.
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_MEDIA_STEP_FORWARD -> {
+                    if (chapterStripEligible(chapterMarks)) stepToChapter(1)
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_STEP_BACKWARD -> {
+                    if (chapterStripEligible(chapterMarks)) stepToChapter(-1)
+                    return true
+                }
+            }
+        }
         // A visible skip prompt owns OK while the chrome is down: pressing OK
         // during an intro should skip it, not pause underneath the prompt (the
         // same rule the main player uses). With the overlay up the prompt is an
@@ -11942,7 +12023,23 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         }
         val view = surface ?: return
         val generation = ++chapterSyncGeneration
+        val manifestUrl = currentUrl.takeIf { ContainerChapters.isManifestUrl(it) }
+        val manifestHeaders = streamHeaders
         chapterReadExecutor.execute {
+            if (manifestUrl != null) {
+                // F7: MPV has no container chapter index for HLS/DASH; read
+                // the manifest's own chapter list and apply it through the
+                // same normalised path.
+                val marks = runBlocking {
+                    ContainerChapters.read(manifestUrl, manifestHeaders, cacheDir, durationMs)
+                }.orEmpty()
+                runOnUiThread {
+                    if (generation == chapterSyncGeneration) {
+                        applySyncedChapters(marks, marks.size)
+                    }
+                }
+                return@execute
+            }
             val rawMarks = runCatching { view.readChapters() }.getOrDefault(emptyList())
             val rawCount = runCatching { view.readChapterCount() }.getOrDefault(0)
             runOnUiThread {

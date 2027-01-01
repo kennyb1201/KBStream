@@ -1305,8 +1305,17 @@ class PlayerChrome(
                 scrubbing = false
                 val durationMs = host.chromeDurationMs()
                 if (durationMs > 0L) {
-                    // The release is the exact landing, whatever the follow did.
-                    host.onChromeSeekTo(durationMs * (bar?.progress ?: 0) / SEEKBAR_MAX)
+                    // F6: the release lands on the nearby chapter mark when the
+                    // setting is on; the engines keep their exact landing seek.
+                    val released = durationMs * (bar?.progress ?: 0) / SEEKBAR_MAX
+                    val landed = if (AppPreferences.getChapterScrubSnap(root.context)) {
+                        snapToChapter(released, chapterMarks)
+                    } else {
+                        released
+                    }
+                    positionView?.text = formatMillis(landed)
+                    syncSeekAccessibility(landed, durationMs)
+                    host.onChromeSeekTo(landed)
                 }
                 host.onChromeScrubEnd()
                 refreshPanelContext()
@@ -3881,6 +3890,27 @@ internal fun ensurePhoneTouchTarget(view: TextView, center: Boolean = true) {
 internal fun noteStillThereInteraction(context: Context) {
     if (AppPreferences.getConsecutiveAutoplays(context) != 0) {
         AppPreferences.resetConsecutiveAutoplays(context)
+    }
+}
+
+/** F7: INFO overlay chapter line, behind the existing INFO button. */
+internal fun infoChapterLine(
+    context: Context,
+    positionMs: Long,
+    marks: List<ChapterMark>,
+    kids: Boolean,
+    spoilerFree: Boolean
+): String? {
+    if (marks.isEmpty()) return null
+    val index = marks.indexOfLast { it.timeMs <= positionMs }
+    if (index < 0) return null
+    val mark = marks.getOrNull(index) ?: return null
+    val raw = mark.title?.trim().orEmpty()
+    val title = displayChapterTitle(context, raw, index, kids, spoilerFree)
+    return if (raw.isEmpty() || kids || spoilerFree) {
+        title
+    } else {
+        context.getString(R.string.player_chapter_1_value, title)
     }
 }
 

@@ -1,7 +1,13 @@
 package com.kennyb1201.kbstream.ui.player
 
+import android.content.Context
+import android.net.Uri
 import android.util.Log
 import androidx.media3.common.MimeTypes
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import com.kennyb1201.kbstream.data.download.DownloadRecord
+import com.kennyb1201.kbstream.data.download.DownloadsManager
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
 import com.kennyb1201.kbstream.data.player.SourcePickKey
 import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
@@ -68,6 +74,9 @@ internal object ContainerChapters {
      */
     private const val MAX_BODY_BYTES = 8_388_608L
 
+    /** F7: manifests and chapter JSON are small; cap them tightly. */
+    private const val MAX_MANIFEST_BYTES = 1_048_576L
+
     /** How long the whole read (warm-up + head + parse) may take. */
     @Volatile
     internal var budgetMs: Long = 6_000L
@@ -122,16 +131,22 @@ internal object ContainerChapters {
      */
     fun isReadable(url: String): Boolean = FrameRateProbe.isProbeable(url)
 
+    /** F7: HLS/DASH manifest URLs now have a chapter leg of their own. */
+    internal fun isManifestUrl(url: String): Boolean {
+        val clean = url.substringBefore('#').substringBefore('?').lowercase()
+        return clean.endsWith(".m3u8") || clean.endsWith(".mpd")
+    }
+
     /**
-     * Why a source cannot be read here (C7): the Exo chapter leg has no
-     * HLS/DASH or local-file implementation yet, and says so in diagnostics
-     * instead of pretending the read was a network failure.
+     * Why a source cannot be read here: local files are read through
+     * [readDownloaded] from the download cache, and HLS/DASH through their
+     * manifests. This only names URLs with no supported leg.
      */
     internal fun unsupportedReason(url: String): String? {
         val clean = url.substringBefore('#').substringBefore('?').lowercase()
         return when {
             clean.startsWith("http://") || clean.startsWith("https://") ->
-                if (FrameRateProbe.isProbeable(url)) null else "hls/dash"
+                if (FrameRateProbe.isProbeable(url) || isManifestUrl(url)) null else "unsupported"
             else -> "local"
         }
     }
@@ -161,7 +176,8 @@ internal object ContainerChapters {
         budgetOverrideMs: Long? = null
     ): List<ChapterMark>? {
         val budget = budgetOverrideMs ?: budgetMs
-        if (!isReadable(url)) {
+        val manifest = isManifestUrl(url)
+        if (!isReadable(url) && !manifest) {
             val reason = unsupportedReason(url) ?: "hls/dash"
             Log.i(TAG, "read skipped: unsupported source ($reason, host=${hostOf(url)})")
             note("unsupported reason=$reason host=${hostOf(url)}")
@@ -176,9 +192,13 @@ internal object ContainerChapters {
         // never a failure, which is the rule the whole retry story rests on.
         val loaded = chapterReadCached(key, cache, load = {
             withTimeoutOrNull(budget) {
-                runCatchingCancellable { downloadAndRead(url, headers, cacheDir, budget) }
-                    .onFailure { Log.w(TAG, "chapter read failed", it) }
-                    .getOrNull()
+                runCatchingCancellable {
+                    if (manifest) {
+                        manifestAndRead(url, headers, budget)
+                    } else {
+                        downloadAndRead(url, headers, cacheDir, budget)
+                    }
+                }.onFailure { Log.w(TAG, "chapter read failed", it) }.getOrNull()
             } ?: ChapterLoad.Network
         }, durationMs = durationMs)
         return when (loaded) {
@@ -229,6 +249,256 @@ internal object ContainerChapters {
 
     private fun clearFailure(url: String) {
         synchronized(failures) { failures.remove(url) }
+    }
+
+    // ── F7: HLS/DASH manifest chapter leg ────────────────────────────────
+
+    private suspend fun manifestAndRead(
+        url: String,
+        headers: Map<String, String>,
+        budgetMs: Long
+    ): ChapterLoad = withContext(Dispatchers.IO) {
+        val clean = url.substringBefore('#').substringBefore('?').lowercase()
+        val deadlineAt = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(budgetMs)
+        val manifest = fetchManifestText(url, headers, budgetMs) ?: return@withContext ChapterLoad.Network
+        val trimmed = manifest.trimStart()
+        val isHls = clean.endsWith(".m3u8") || trimmed.startsWith("#EXTM3U")
+        val isDash = clean.endsWith(".mpd") || manifest.contains("<MPD", ignoreCase = true)
+        when {
+            isHls -> {
+                val relative = hlsChapterDataUri(manifest)
+                    ?: return@withContext ChapterLoad.Marks(emptyList())
+                val remaining = TimeUnit.NANOSECONDS.toMillis(deadlineAt - System.nanoTime())
+                if (remaining <= 0L) return@withContext ChapterLoad.Network
+                val chapterUrl = resolveChapterUri(url, relative)
+                val json = fetchManifestText(chapterUrl, headers, remaining)
+                    ?: return@withContext ChapterLoad.Network
+                val marks = decodeHlsChaptersJson(json) ?: return@withContext ChapterLoad.Unusable
+                note("manifest=hls marks=${marks.size} host=${hostOf(url)}")
+                ChapterLoad.Marks(marks)
+            }
+            isDash -> {
+                val marks = parseDashChapters(manifest)
+                note("manifest=dash marks=${marks.size} host=${hostOf(url)}")
+                ChapterLoad.Marks(marks)
+            }
+            else -> ChapterLoad.Unusable
+        }
+    }
+
+    private suspend fun fetchManifestText(
+        url: String,
+        headers: Map<String, String>,
+        budgetMs: Long
+    ): String? = withContext(Dispatchers.IO) {
+        if (budgetMs <= 0L) return@withContext null
+        val builder = Request.Builder().url(url).get().header("Accept", "*/*")
+        headers.forEach { (name, value) -> builder.header(name, value) }
+        val response = runCatching { executeWithTimeout(builder.build(), budgetMs) }.getOrNull()
+            ?: return@withContext null
+        response.use { resp ->
+            lastHttpCode = resp.code
+            if (!resp.isSuccessful) return@withContext null
+            val input = resp.body?.byteStream() ?: return@withContext ""
+            input.use { readBoundedText(it) }
+        }
+    }
+
+    private fun readBoundedText(input: InputStream): String {
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        var total = 0L
+        while (total < MAX_MANIFEST_BYTES) {
+            val read = try {
+                input.read(buffer)
+            } catch (_: Exception) {
+                break
+            }
+            if (read <= 0) break
+            val keep = minOf(read.toLong(), MAX_MANIFEST_BYTES - total).toInt()
+            out.write(buffer, 0, keep)
+            total += keep
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+
+    // ── F7: downloaded files read from local cache bytes only ────────────
+
+    suspend fun readDownloaded(
+        context: Context,
+        record: DownloadRecord,
+        durationMs: Long = 0L,
+        budgetOverrideMs: Long? = null
+    ): List<ChapterMark>? {
+        val cacheKey = "download:${record.id}"
+        cache.get(cacheKey, durationMs)?.let { cached ->
+            Log.i(TAG, "cache hit: ${cached.size} chapter mark(s) (local download)")
+            return cached
+        }
+        if (DownloadsManager.playbackCacheKey(record) == null) {
+            Log.i(TAG, "read skipped: adaptive local download")
+            note("unsupported reason=local-adaptive host=download")
+            return null
+        }
+        val factory = DownloadsManager.playbackDataSourceFactory(context.applicationContext, record)
+        if (factory == null) {
+            Log.w(TAG, "read failed: local download cache unavailable")
+            note("unusable host=download")
+            return null
+        }
+        val budget = budgetOverrideMs ?: budgetMs
+        val marks = withTimeoutOrNull(budget) {
+            withContext(Dispatchers.IO) {
+                runCatchingCancellable { readLocalContainer(factory, record, durationMs) }
+                    .onFailure { Log.w(TAG, "local chapter read failed", it) }
+                    .getOrNull()
+            }
+        }
+        if (marks == null) {
+            Log.w(TAG, "local chapter read failed")
+            note("unusable local host=download")
+            return null
+        }
+        cache.put(cacheKey, marks)
+        note("local marks=${marks.size} host=download")
+        return normaliseChapters(marks, durationMs)
+    }
+
+    private fun readLocalContainer(
+        factory: DataSource.Factory,
+        record: DownloadRecord,
+        durationMs: Long
+    ): List<ChapterMark>? {
+        val total = record.totalBytes.takeIf { it > 0L }
+        val headLen = minOf(FIRST_STAGE_BYTES, total ?: FIRST_STAGE_BYTES)
+        var head = readLocalRange(factory, record, 0L, headLen) ?: return null
+        val kind = containerKind(record.sourceUrl, head)
+        var scan: ChapterScan = when (kind) {
+            ContainerKind.MATROSKA -> scanMatroska(head)
+            ContainerKind.MP4 -> scanMp4(head)
+            ContainerKind.UNKNOWN -> ChapterScan.Unreadable
+        }
+        if (scan is ChapterScan.Truncated && kind != ContainerKind.MP4 && HEAD_BYTES > head.size) {
+            readLocalRange(factory, record, 0L, HEAD_BYTES)?.let { extended ->
+                if (extended.size > head.size) {
+                    head = extended
+                    scan = scanMatroska(head)
+                }
+            }
+        }
+        val hint = scan as? ChapterScan.Elsewhere
+        if (hint != null) {
+            var chaptersAt = hint.chaptersAt
+            var infoAt = hint.infoAt
+            var scale = hint.timestampScale
+            hint.seekHeadAt?.let { hopAt ->
+                readLocalRange(factory, record, hopAt, INDEX_WINDOW_BYTES)?.let { parseSeekHeadAt(it, 0) }?.let { hop ->
+                    chaptersAt = chaptersAt ?: hop.chaptersAt?.let { hint.segmentDataStart + it }
+                    infoAt = infoAt ?: hop.infoAt?.let { hint.segmentDataStart + it }
+                }
+            }
+            infoAt?.let { at ->
+                readLocalRange(factory, record, at, INDEX_WINDOW_BYTES)
+                    ?.let { parseInfoTimestampScaleAt(it, 0) }
+                    ?.takeIf { it > 0L }
+                    ?.let { scale = it }
+            }
+            scan = if (chaptersAt == null) {
+                ChapterScan.Marks(emptyList())
+            } else {
+                val header = readLocalRange(factory, record, chaptersAt, INDEX_WINDOW_BYTES)
+                val declared = header?.let { ebmlElementPayloadSize(it, 0) }
+                if (header == null || declared == null || declared > MAX_CHAPTERS_ELEMENT) {
+                    ChapterScan.Unreadable
+                } else {
+                    val exact = if (declared > header.size - 2) {
+                        readLocalRange(factory, record, chaptersAt, declared + 32L)
+                    } else {
+                        header
+                    }
+                    exact?.let { parseChaptersElementAt(it, 0, scale) }
+                        ?.let { ChapterScan.Marks(it) }
+                        ?: ChapterScan.Unreadable
+                }
+            }
+        }
+        var moovBytes: ByteArray? = if (scan is ChapterScan.Marks) head else null
+        val looksMp4 = kind == ContainerKind.MP4 ||
+            (kind == ContainerKind.UNKNOWN && looksLikeMp4(head))
+        if (looksMp4 && scan !is ChapterScan.Marks && total != null) {
+            val windowStart = (total - TAIL_BYTES).coerceAtLeast(0L)
+            val tail = readLocalRange(factory, record, windowStart, total - windowStart)
+            val span = tail?.let { findMoovInTail(it, windowStart, total) }
+            if (span != null) {
+                val boxSize = span.endExclusive - span.start
+                val box = if (span.start >= windowStart && boxSize <= tail.size.toLong()) {
+                    val off = (span.start - windowStart).toInt()
+                    tail.copyOfRange(off, off + boxSize.toInt())
+                } else {
+                    readLocalRange(factory, record, span.start, boxSize)
+                }
+                if (box != null) {
+                    scan = parseMp4MoovBox(box)
+                    moovBytes = box
+                }
+            }
+        }
+        val marksScan = scan as? ChapterScan.Marks
+        if (marksScan != null && moovBytes != null) {
+            val samples = parseMp4ChapterSamples(moovBytes)
+            if (!samples.isNullOrEmpty()) {
+                mp4ChapterTitleWindow(samples, TITLE_WINDOW_CAP)?.let { window ->
+                    readLocalRange(factory, record, window.first, window.second - window.first + 1L)
+                        ?.let { titleBytes ->
+                            scan = ChapterScan.Marks(mp4ChapterMarks(samples, titleBytes, window.first))
+                        }
+                }
+            }
+        }
+        return (scan as? ChapterScan.Marks)?.marks?.let { normaliseChapters(it, durationMs) }
+    }
+
+    private fun readLocalRange(
+        factory: DataSource.Factory,
+        record: DownloadRecord,
+        from: Long,
+        length: Long
+    ): ByteArray? {
+        if (length <= 0L) return null
+        val capped = minOf(length, MAX_BODY_BYTES)
+        val dataSource = runCatching { factory.createDataSource() }.getOrNull() ?: return null
+        val spec = DataSpec.Builder()
+            .setUri(Uri.parse(record.sourceUrl))
+            .setPosition(from.coerceAtLeast(0L))
+            .setLength(capped)
+            .apply {
+                DownloadsManager.playbackCacheKey(record)
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { setKey(it) }
+            }
+            .build()
+        return try {
+            dataSource.open(spec)
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(64 * 1024)
+            var remaining = capped
+            while (remaining > 0L) {
+                val want = minOf(buffer.size.toLong(), remaining).toInt()
+                val read = try {
+                    dataSource.read(buffer, 0, want)
+                } catch (_: Exception) {
+                    -1
+                }
+                if (read <= 0) break
+                out.write(buffer, 0, read)
+                remaining -= read
+            }
+            out.toByteArray().takeIf { it.isNotEmpty() }
+        } catch (_: Exception) {
+            null
+        } finally {
+            runCatching { dataSource.close() }
+        }
     }
 
     /**
