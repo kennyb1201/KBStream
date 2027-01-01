@@ -206,6 +206,9 @@ internal class WalkQuietGate(
 /** How long one press keeps a bulk pass out of the way. */
 internal const val WALK_QUIET_WINDOW_MS = 400L
 
+/** How often a held touch scroll re-arms the walk gate while it keeps moving. */
+internal const val WALK_QUIET_REARM_MS = 100L
+
 /**
  * The most one yield waits.
  *
@@ -232,6 +235,7 @@ internal suspend fun yieldToWalk(maxWaitMs: Long = WALK_QUIET_MAX_WAIT_MS) {
     // because callers and source contracts name it.
     walkQuiet.awaitQuiet("background", SettlePriority.RAIL)
 }
+
 
 /**
  * Named yield: stands [pass] aside, records it in the gate coverage line, and

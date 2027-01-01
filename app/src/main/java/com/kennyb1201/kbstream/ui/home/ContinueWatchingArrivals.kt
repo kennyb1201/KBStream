@@ -1,7 +1,8 @@
 package com.kennyb1201.kbstream.ui.home
 
 import com.kennyb1201.kbstream.data.settings.ResumeAuthority
-import com.kennyb1201.kbstream.ui.components.walkQuiet
+import com.kennyb1201.kbstream.ui.components.SettlePriority
+import com.kennyb1201.kbstream.ui.components.yieldToWalk
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -159,6 +160,15 @@ internal class ContinueWatchingArrivals(
      */
     private val arrivals = Mutex()
 
+    /**
+     * Round 2 B3: serialises actual publish/sink calls in FIFO order, SEPARATE
+     * from [arrivals]. A publish waits for a walk in [publishNow] without
+     * holding [arrivals], so feed slots keep landing while the viewer walks
+     * and feeds queue fairly behind a long walk (no starvation; each turn sees
+     * the latest slots and makes bounded visible progress).
+     */
+    private val publishGate = Mutex()
+
     init {
         // Each feed is seeded with ITS OWN previous cards, taken from the rail
         // that is already on screen. Everything used to be seeded into the SIMKL
@@ -256,17 +266,26 @@ internal class ContinueWatchingArrivals(
 
     /** Publishes the local cards plus whatever trackers already answered. */
     suspend fun publishLocal() {
-        arrivals.withLock { publishNow("local") }
+        publishNow("local")
     }
 
-    /** One publish, and the bookkeeping every line needs. Held under the lock. */
+    /**
+     * One publish, and the bookkeeping every line needs.
+     *
+     * B3: the walk gate is waited on BEFORE any lock (never while holding
+     * [arrivals]); [publishGate] then gives each caller a fair FIFO turn. Only
+     * the small slot capture and the `lastPublished` write hold [arrivals].
+     */
     private suspend fun publishNow(source: String): List<UpNextItem> {
         // B1: every CW arrival publish stands aside until a walk settles.
-        walkQuiet.awaitQuiet()
-        val result = snapshot()
-        publish(result, source)
-        lastPublished = result
-        return result
+        yieldToWalk("cw-publish", SettlePriority.VISIBLE)
+        return publishGate.withLock {
+            val inputs = arrivals.withLock { capturePublishInputsLocked() }
+            val result = snapshot(inputs)
+            publish(result, source)
+            arrivals.withLock { lastPublished = result }
+            result
+        }
     }
 
     /**
@@ -296,10 +315,11 @@ internal class ContinueWatchingArrivals(
             localCards = cards.map { card -> withCarriedFields(card, previousLocal) }
         }
         if (coalesceMs > 0L) kotlinx.coroutines.delay(coalesceMs)
-        arrivals.withLock {
-            if (seq != arrivalSeq.get()) return@withLock
-            publishNow("local")
+        val shouldPublish = arrivals.withLock {
+            if (seq != arrivalSeq.get()) return@withLock false
+            true
         }
+        if (shouldPublish) publishNow("local")
     }
 
     /**
@@ -349,8 +369,9 @@ internal class ContinueWatchingArrivals(
                     trace("advance held=${heldIds.size}")
                 }
             }
-            publishNow("advance")
         }
+        // B3: publish outside the arrivals lock, after the walk gate.
+        publishNow("advance")
     }
 
     /**
@@ -393,13 +414,16 @@ internal class ContinueWatchingArrivals(
         // C1: a tracker card never paints before the local suppression
         // state that could hide it has been loaded.
         awaitSuppressionReady()
-        arrivals.withLock {
+        val rejected = arrivals.withLock {
             rejectionReason(legProfileId)?.let { reason ->
                 recordRejected(feed, legProfileId, reason)
-                return
+                return@withLock true
             }
-            publishNow("feed:${feed.name}")
+            false
         }
+        // B3: publish outside the arrivals lock; the walk gate and the fair
+        // publish queue live in publishNow.
+        if (!rejected) publishNow("feed:${feed.name}")
     }
 
     /**
@@ -442,16 +466,19 @@ internal class ContinueWatchingArrivals(
         }
         awaitSuppressionReady()
         if (coalesceMs > 0L) kotlinx.coroutines.delay(coalesceMs)
-        arrivals.withLock {
+        val shouldPublish = arrivals.withLock {
             rejectionReason(legProfileId)?.let { reason ->
                 recordRejected(feed, legProfileId, reason)
-                return
+                return@withLock false
             }
             // A newer arrival inside the window owns the publish that follows.
             // Not an early return: the seed write below must happen for EVERY
             // answer, including one whose publish a sibling arrival folded in.
-            if (seq != arrivalSeq.get()) return@withLock
-            val previous = lastPublished
+            if (seq != arrivalSeq.get()) return@withLock false
+            true
+        }
+        if (shouldPublish) {
+            val previous = arrivals.withLock { lastPublished }
             val result = publishNow("feed:${feed.name}")
             trace(
                 cwFeedLine(
@@ -497,20 +524,32 @@ internal class ContinueWatchingArrivals(
         )
     }
 
-    private suspend fun snapshot(): List<UpNextItem> {
+    /** Coherent copy of the mutable slots, taken under [arrivals]. */
+    private class PublishInputs(
+        val localCards: List<UpNextItem>,
+        val trackerRaw: List<UpNextItem>,
+        val advanceRaw: List<UpNextItem>,
+        val carriedDonors: List<UpNextItem>
+    )
 
-        val trackerCards =
-            locallyFinished(
-                MERGE_ORDER.flatMap { feed -> feeds[feed].orEmpty() }
-            )
+    private fun capturePublishInputsLocked(): PublishInputs =
+        PublishInputs(
+            localCards = this.localCards,
+            trackerRaw = MERGE_ORDER.flatMap { feed -> feeds[feed].orEmpty() },
+            advanceRaw = this.localAdvance,
+            carriedDonors = railDonors + this.lastPublished
+        )
+
+    private suspend fun snapshot(inputs: PublishInputs): List<UpNextItem> {
+        val trackerCards = locallyFinished(inputs.trackerRaw)
         // Positive evidence (locally-finished) applies to held advance cards too:
         // a card Kenny just finished must never resurrect while a partial leg
         // carries it (spec 2026-12-17, Batch C). An empty advance slot skips
         // the call so a publish without advance cards runs the filter once.
-        val advanceCards = if (localAdvance.isEmpty()) {
+        val advanceCards = if (inputs.advanceRaw.isEmpty()) {
             emptyList()
         } else {
-            locallyFinished(localAdvance)
+            locallyFinished(inputs.advanceRaw)
         }
 
         // The advance slot sits INSIDE the local half, after the resume slices
@@ -518,12 +557,11 @@ internal class ContinueWatchingArrivals(
         // in the final publish, so the dedupe keeps the same card it always kept
         // (a `nextup:` card still beats its `simkl:` twin) and the merged publish's
         // contents are unchanged for the same inputs. Only the timing moved.
-        val carriedDonors = railDonors + lastPublished
         val merged =
             dedupeAndSortUpNext(
-                localCards + advanceCards + trackerCards,
+                inputs.localCards + advanceCards + trackerCards,
                 resumeAuthority,
-                carriedCards = carriedDonors
+                carriedCards = inputs.carriedDonors
             )
 
         // The merged publish's own fallback: a rail of local cards is worth
@@ -531,11 +569,11 @@ internal class ContinueWatchingArrivals(
         val result =
             when {
                 merged.isNotEmpty() -> merged
-                localCards.isNotEmpty() || advanceCards.isNotEmpty() ->
+                inputs.localCards.isNotEmpty() || advanceCards.isNotEmpty() ->
                     dedupeAndSortUpNext(
-                        localCards + advanceCards,
+                        inputs.localCards + advanceCards,
                         resumeAuthority,
-                        carriedCards = carriedDonors
+                        carriedCards = inputs.carriedDonors
                     )
                 else -> emptyList()
             }

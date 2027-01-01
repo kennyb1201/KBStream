@@ -820,7 +820,7 @@ class LibraryListSyncContractTest {
         // own, because the walk starts after it.
         assertContains(
             reconcile,
-            "while (waited < WALK_YIELD_MAX_MS && UiFrameTrace.inWalkWindow())",
+            "while (UiFrameTrace.inWalkWindow() || walkQuiet.isQuiet()) {",
             "the launch pass waits a walk out instead of reading under it"
         )
         assertContains(
@@ -835,12 +835,11 @@ class LibraryListSyncContractTest {
             "private const val WALK_YIELD_STEP_MS = 60L",
             "same 60ms step as the behind-the-row verdict pass"
         )
-        // Bounded, or a meter that never closed would keep every pin on the
-        // device unreconciled for the life of the process.
-        assertContains(
-            reconcile,
-            "private const val WALK_YIELD_MAX_MS = 20_000L",
-            "a bounded wait, not a pure one"
+        // Round 2 B1: no mid-walk cap. The pass keeps waiting until the
+        // gesture actually settles (or the pass is cancelled).
+        assertTrue(
+            "the reconcile wait has no mid-walk cap resume",
+            !reconcile.contains("while (waited < WALK_YIELD_MAX_MS")
         )
         // Every source read, not just the first: the reads are what must give
         // way. Since the sources are read in parallel (spec 2026-12-11, F5) the

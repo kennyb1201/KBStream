@@ -1589,7 +1589,10 @@ class HomeViewModel @Inject constructor(
                                 diag = false
                             )
                             if (epochAtStart == upcomingBuildEpoch && early.isNotEmpty()) {
-                                _upcomingSchedule.value = early
+                                yieldToWalk("upcoming-early", SettlePriority.RAIL)
+                                if (epochAtStart == upcomingBuildEpoch) {
+                                    _upcomingSchedule.value = early
+                                }
                                 stats.earlyCards = early.size
                                 stats.earlyAtMs = SystemClock.elapsedRealtime() - buildStartedAtMs
                                 if (UPCOMING_DIAGNOSTICS) {
@@ -1700,6 +1703,7 @@ class HomeViewModel @Inject constructor(
                     // next `_upNext` emission rebuilds; there is no timer, and
                     // none is wanted (a retry would re-run every expensive leg
                     // with no evidence it would succeed).
+                    yieldToWalk("upcoming-publish", SettlePriority.RAIL)
                     if (epochAtStart == upcomingBuildEpoch && !buildFailed) {
                         _upcomingSchedule.value = built
                         // One summary line per COMPLETED build (F0), inside the
@@ -1833,6 +1837,9 @@ class HomeViewModel @Inject constructor(
             val picks = runCatchingCancellable { buildTopPicks() }
                 .getOrDefault(emptyList())
             if (epoch == topPicksBuildEpoch) {
+                yieldToWalk("top-picks", SettlePriority.RAIL)
+            }
+            if (epoch == topPicksBuildEpoch) {
                 _topPicks.value = picks
                 if (picks.isEmpty()) _topPicksArt.value = emptyMap()
                 // Re-ask for the watched markers now that the row exists. The
@@ -1852,7 +1859,10 @@ class HomeViewModel @Inject constructor(
                 val art = runCatchingCancellable { resolveTopPicksArt(picks) }
                     .getOrDefault(emptyMap())
                 if (epoch == topPicksBuildEpoch && art.isNotEmpty()) {
-                    _topPicksArt.value = art
+                    yieldToWalk("top-picks-art", SettlePriority.RAIL)
+                    if (epoch == topPicksBuildEpoch && art.isNotEmpty()) {
+                        _topPicksArt.value = art
+                    }
                 }
             }
         }
@@ -4550,6 +4560,8 @@ Log.d(
                 coroutineScope {
                     toWarm.mapIndexed { index, item ->
                         async {
+                            // B1: the 60-card bulk prefetch stands aside for a walk.
+                            yieldToWalk("hero-art-prefetch", SettlePriority.BACKGROUND)
                             val artwork =
                                 heroUrlWarmSemaphore.withPermit {
                                     try {
@@ -4637,6 +4649,7 @@ Log.d(
     private suspend fun warmHeroArtImages(artwork: HeroArtwork?) {
         val targets = heroArtWarmTargets(artwork)
         if (targets.isEmpty()) return
+        yieldToWalk("hero-art-images", SettlePriority.BACKGROUND)
 
         val application = getApplication<Application>()
         val imageLoader = coil3.SingletonImageLoader.get(application)
@@ -4959,6 +4972,8 @@ Log.d(
             delay(detailPrefetchSettleMs)
             // The walk moved on: the card under focus now warms itself.
             if (lastDetailPrefetchKey != key) return@launch
+            yieldToWalk("detail-prefetch", SettlePriority.BACKGROUND)
+            if (lastDetailPrefetchKey != key) return@launch
             val addons = runCatchingCancellable { addonManager.getEnabledAddons() }
                 .getOrDefault(emptyList())
             val candidate = runCatching {
@@ -5170,6 +5185,9 @@ Log.d(
                     toWarm.map { item ->
                         async {
                             try {
+                                // B1: bulk URL prefetch is gated too, one
+                                // stand-aside per item boundary.
+                                yieldToWalk("hero-url-prefetch", SettlePriority.BACKGROUND)
                                 heroUrlWarmSemaphore.withPermit {
                                     resolveHeroArtworkForPrefetch(item)
                                 }
@@ -5929,6 +5947,7 @@ Log.d(
                     // profile's own catalogs finished fetching. Drop them
                     // now so Home shows the loading state instead of the
                     // previous profile's content.
+                    yieldToWalk("rails-profile-reset", SettlePriority.VISIBLE)
                     _rails.value = emptyList()
                     // And the art filed beside them, or a rail of the same key on
                     // the profile just entered would paint the outgoing one's
@@ -12338,7 +12357,7 @@ Log.d(
                     }
 
                     // Batch 5: coalesce/defer a page append to the settle of a walk.
-                    walkQuiet.awaitQuiet()
+                    yieldToWalk("rail-load-more", SettlePriority.RAIL)
                     _rails.value =
                         _rails.value.map { rail ->
 
@@ -13564,7 +13583,7 @@ Log.d(
                     recordCwLegCounts(safeCards)
                     // B1: a snapshot seed publish waits for the walk to settle,
                     // then re-checks the profile before painting.
-                    yieldToWalk()
+                    yieldToWalk("cw-snapshot-seed", SettlePriority.VISIBLE)
                     if (activeCwProfileId() != snapshotProfile) return
                     _upNext.value = safeCards
                     upNextTrackerProfileId = snapshotProfile
@@ -13698,7 +13717,7 @@ Log.d(
         // Only seed when nothing is showing yet (cold start / fresh entry);
         // never clobber a live enriched list with the raw snapshot.
         // B1: the history seed publishes after the walk settles.
-        yieldToWalk()
+        yieldToWalk("cw-history-seed", SettlePriority.VISIBLE)
         if (_upNext.value.isEmpty()) {
             val seeded = applyContinueWatchingDismissals(
                 dedupeAndSortUpNext(
@@ -13754,7 +13773,7 @@ Log.d(
                     completedRowsSnapshot = completedRowsSnapshot
                 )
                 // B1: an exit-delta publish also waits for the walk to settle.
-                yieldToWalk()
+                yieldToWalk("cw-exit-delta", SettlePriority.VISIBLE)
                 _upNext.value = merged
                 upNextTrackerProfileId = activeCwProfileId()
                 noteCwPublished(merged, source = "exit-delta")
@@ -21944,7 +21963,7 @@ private suspend fun calculateEpisodesRemaining(
                 for (rail in orderRailsForWarm(rails)) {
                     if (generation != landscapeWarmGeneration) return@launch
                     if (buildEpoch != railBuildEpoch) return@launch
-                    yieldToWalk()
+                    yieldToWalk("landscape-warm", SettlePriority.RAIL)
                     if (generation != landscapeWarmGeneration) return@launch
                     applyLandscapeArt(
                         railKey = railKeyOf(rail),
@@ -22045,7 +22064,8 @@ private suspend fun calculateEpisodesRemaining(
             val art = resolveLandscapeArt(metas = missing, tmdbOnly = tmdbOnly)
             if (art.isEmpty()) return
             if (buildEpoch != railBuildEpoch) return
-            walkQuiet.awaitQuiet()
+            yieldToWalk("rail-art", SettlePriority.RAIL)
+            if (buildEpoch != railBuildEpoch) return
             mergeRailArt(railKey, art)
             return
         }
@@ -22056,12 +22076,13 @@ private suspend fun calculateEpisodesRemaining(
         for (chunk in missing.chunked(LANDSCAPE_WARM_CHUNK)) {
             if (generation != 0L && generation != landscapeWarmGeneration) return
             if (buildEpoch != railBuildEpoch) return
-            yieldToWalk()
+            yieldToWalk("rail-art-chunk", SettlePriority.RAIL)
             if (generation != 0L && generation != landscapeWarmGeneration) return
             val art = resolveLandscapeArt(metas = chunk, tmdbOnly = tmdbOnly)
             if (art.isEmpty()) continue
             if (buildEpoch != railBuildEpoch) return
-            walkQuiet.awaitQuiet()
+            yieldToWalk("rail-art", SettlePriority.RAIL)
+            if (buildEpoch != railBuildEpoch) return
             mergeRailArt(railKey, art)
         }
     }
@@ -22964,6 +22985,7 @@ private suspend fun calculateEpisodesRemaining(
                                     // That keeps the app-built rows at the head
                                     // of Home, exactly as the final publish
                                     // draws them.
+                                    yieldToWalk("rails-stream", SettlePriority.RAIL)
                                     streamGate.offer(rail) { batch ->
                                         _rails.update { current ->
                                             batch.fold(current) { next, streamed ->
@@ -23107,7 +23129,8 @@ private suspend fun calculateEpisodesRemaining(
                 ensureCatalogRailInfo(finalRails, hideUpcoming, landscapeCards)
 
                 // Batch 5: coalesce/defer the rail publish to the settle of a walk.
-                walkQuiet.awaitQuiet()
+                yieldToWalk("rails-publish", SettlePriority.RAIL)
+                if (buildEpochAtStart != railBuildEpoch) return
                 _rails.value =
                     finalRails.distinctBy { railKeyOf(it) }
 
@@ -23699,6 +23722,8 @@ private suspend fun calculateEpisodesRemaining(
             existing.orEmpty() + hidden
         }
 
+        yieldToWalk("catalog-filter", SettlePriority.RAIL)
+        if (buildEpoch != railBuildEpoch) return null
         _rails.update { current ->
             if (kept.isEmpty()) {
                 // Every title was filtered: the blocking version never
@@ -23964,7 +23989,9 @@ private suspend fun calculateEpisodesRemaining(
     }
 
     /** Upsert one kids rail in place at its built-in slot (targeted retry). */
-    private fun publishKidsRailInPlace(rail: Rail, buildEpoch: Long) {
+    private suspend fun publishKidsRailInPlace(rail: Rail, buildEpoch: Long) {
+        if (buildEpoch != railBuildEpoch) return
+        yieldToWalk("rails-kids", SettlePriority.RAIL)
         if (buildEpoch != railBuildEpoch) return
         val newKey = railKeyOf(rail)
         _rails.update { current ->
@@ -23996,11 +24023,13 @@ private suspend fun calculateEpisodesRemaining(
     }
 
     /** Publish targeted retry outcomes: built replace, hidden/empty remove, failed hold. */
-    private fun publishKidsTargetedInPlace(
+    private suspend fun publishKidsTargetedInPlace(
         builtRails: List<Rail>,
         outcomes: List<KidsRailOutcome>,
         buildEpoch: Long
     ) {
+        if (buildEpoch != railBuildEpoch || outcomes.isEmpty()) return
+        yieldToWalk("rails-kids-targeted", SettlePriority.RAIL)
         if (buildEpoch != railBuildEpoch || outcomes.isEmpty()) return
         val builtByRailKey = builtRails
             .filter { rail -> rail.addonName == KIDS_ADDON_NAME }
@@ -24268,13 +24297,15 @@ private suspend fun calculateEpisodesRemaining(
         launchKidsTargetedRefresh("resume", missing, railBuildEpoch)
     }
 
-    private fun publishPinnedInPlace(
+    private suspend fun publishPinnedInPlace(
         pinnedRails: List<Rail>,
         buildEpochAtStart: Long,
         replacing: Set<String> = emptySet()
     ) {
         if (buildEpochAtStart != railBuildEpoch) return
         if (pinnedRails.isEmpty()) return
+        yieldToWalk("rails-pinned", SettlePriority.RAIL)
+        if (buildEpochAtStart != railBuildEpoch) return
         _rails.update { current ->
             PinnedRailMerge.merge(
                 current = current,
@@ -24324,7 +24355,7 @@ private suspend fun calculateEpisodesRemaining(
         }
     }
 
-    private fun publishCatalogSnapshotInPlace(
+    private suspend fun publishCatalogSnapshotInPlace(
         catalogRails: List<Rail>,
         buildEpochAtStart: Long,
         hideUpcoming: Boolean = false,
@@ -24333,6 +24364,8 @@ private suspend fun calculateEpisodesRemaining(
         if (buildEpochAtStart != railBuildEpoch) return
         if (catalogRails.isEmpty()) return
         ensureCatalogRailInfo(catalogRails, hideUpcoming, landscapeCards)
+        yieldToWalk("rails-snapshot", SettlePriority.RAIL)
+        if (buildEpochAtStart != railBuildEpoch) return
         _rails.update { current ->
             val byKey = current.associateBy { rail -> railKeyOf(rail) }
             // Same identity rule as the pinned merge (spec 2026-12-08, F4): an
@@ -25713,7 +25746,7 @@ private suspend fun calculateEpisodesRemaining(
                 // hid this profile's OWN state - the Paw Patrol eye report was
                 // a stale premise, not a leak.
                 // Batch 5: defer the bulk watched publish to the settle of a walk.
-                walkQuiet.awaitQuiet()
+                yieldToWalk("watched-status", SettlePriority.BACKGROUND)
                 _watchedKeys.value = resolvedWatchedKeys
 
                 _partialWatchedKeys.value =
@@ -25897,7 +25930,7 @@ private suspend fun calculateEpisodesRemaining(
                 // the rail HERE - before the re-merge below, and whatever the
                 // tracker feeds (or a failed fetch) still say about it.
                 // B1: completion refresh publishes after the walk settles.
-                yieldToWalk()
+                yieldToWalk("cw-completion-refresh", SettlePriority.VISIBLE)
                 _upNext.value =
                     dropJustCompletedTrackerCards(
                         _upNext.value

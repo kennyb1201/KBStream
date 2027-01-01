@@ -14,6 +14,8 @@ import com.kennyb1201.kbstream.data.publiclists.PublicListCard
 import com.kennyb1201.kbstream.data.publiclists.PublicListsAnswer
 import com.kennyb1201.kbstream.data.reporting.RailReconcileTrace
 import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
+import com.kennyb1201.kbstream.ui.components.SettlePriority
+import com.kennyb1201.kbstream.ui.components.settleRelease
 import com.kennyb1201.kbstream.ui.components.walkQuiet
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.trakt.TraktRepository
@@ -71,18 +73,6 @@ object LibraryHomeRailReconcile {
      * background legs concede on the same cadence instead of inventing one each.
      */
     private const val WALK_YIELD_STEP_MS = 60L
-
-    /**
-     * The longest one source will stand aside for a walk before it goes anyway.
-     *
-     * A bound rather than a pure wait, because the walk's own meter ends 350 ms
-     * after its last step and a session that never closed would otherwise keep
-     * every pin on this device unreconciled for the life of the process. Twenty
-     * seconds is longer than any Home walk a viewer makes and shorter than a
-     * launch, so the common case is "waited for the walk, then read", and the
-     * stuck one is "read late" rather than "never read".
-     */
-    private const val WALK_YIELD_MAX_MS = 20_000L
 
     /** How many sources may be read at once (spec 2026-12-11, F5). */
     private const val SOURCE_FANOUT = 3
@@ -205,7 +195,11 @@ object LibraryHomeRailReconcile {
      */
     private suspend fun yieldToWalk(): Long {
         var waited = 0L
-        while (waited < WALK_YIELD_MAX_MS && UiFrameTrace.inWalkWindow()) {
+        // B1: no mid-walk cap. A long walk keeps the reconcile parked until
+        // the gesture actually settles (or the pass is cancelled), instead of
+        // resuming at 20s in the middle of it. It also watches walkQuiet, so
+        // a phone touch scroll arms the same gate as a TV walk.
+        while (UiFrameTrace.inWalkWindow() || walkQuiet.isQuiet()) {
             delay(WALK_YIELD_STEP_MS)
             waited += WALK_YIELD_STEP_MS
         }
@@ -218,6 +212,10 @@ object LibraryHomeRailReconcile {
         // aside" from "nothing asked", and a pass that stood aside for 8 s
         // while reporting zero makes that line a lie.
         if (waited > 0L) walkQuiet.noteYield(waited)
+        if (waited > 0L) {
+            walkQuiet.noteProducerDeferred("library-reconcile")
+            settleRelease.await("library-reconcile", SettlePriority.BACKGROUND)
+        }
         // Returned, not dropped: this wait is most of what a slow-looking
         // `homeRailReconcile` figure is made of, and the report beside it has
         // to be able to say so (see RailReconcileTrace).

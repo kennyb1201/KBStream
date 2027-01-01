@@ -36,12 +36,26 @@ fun TrackScrollFrames(label: String, state: ScrollableState) {
     LaunchedEffect(state, label) {
         snapshotFlow { state.isScrollInProgress }
             .distinctUntilChanged()
-            .collect { scrolling ->
+            .collectLatest { scrolling ->
                 // endIf, not end: a WALK can open its own session while a scroll
                 // is still running (the walk label is its own), and that walk's
                 // sample must not be cut short by the scroll stopping.
-                if (scrolling) UiFrameTrace.begin(label) else UiFrameTrace.endIf(label)
-                InputLatency.scrollNote(scrolling, System.nanoTime())
+                if (scrolling) {
+                    UiFrameTrace.begin(label)
+                    // B2: phone touch scrolls arm the same walk gate as TV
+                    // focus steps and glide frames. Re-arm while the scroll
+                    // keeps moving, so a long drag never lets bulk work back
+                    // in after the first 400ms window drains.
+                    walkQuiet.noteMotion()
+                    InputLatency.scrollNote(true, System.nanoTime())
+                    while (true) {
+                        delay(WALK_QUIET_REARM_MS)
+                        walkQuiet.noteMotion()
+                    }
+                } else {
+                    UiFrameTrace.endIf(label)
+                    InputLatency.scrollNote(false, System.nanoTime())
+                }
             }
     }
 }
