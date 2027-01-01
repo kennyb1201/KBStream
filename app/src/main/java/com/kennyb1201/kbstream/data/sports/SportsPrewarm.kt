@@ -27,8 +27,13 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal const val SPORTS_PREWARM_PREFS = "iptv_prefs"
 private const val SPORTS_PREWARM_KEY_PLAYLIST = "playlist_url"
@@ -115,6 +120,7 @@ internal suspend fun buildSportsGuideIndex(
     channels: List<IptvChannel>,
     epgUrls: List<String>,
     tag: String,
+    playlistUrl: String = "",
 ): Map<String, IptvChannel> {
     if (epgUrls.isEmpty()) return emptyMap()
     val queries = ArrayList<GuideMatchQuery>(channels.size)
@@ -137,7 +143,18 @@ internal suspend fun buildSportsGuideIndex(
         }
     }
     if (queries.isEmpty()) return emptyMap()
-    val resolved = iptv.resolveGuideChannelIds(queries)
+    // Batch B1: reuse persisted PlaylistEpgMatch verdicts and negatives so a
+    // cold guide-index build does not re-probe a channel the guide already
+    // answered for this lineup.
+    val resolved = if (playlistUrl.isNotBlank()) {
+        iptv.resolveGuideChannelIdsCached(
+            queries = queries,
+            playlistUrl = playlistUrl,
+            playlistChannelIds = channels.map { it.id }
+        )
+    } else {
+        iptv.resolveGuideChannelIds(queries)
+    }
     if (resolved.isEmpty()) return emptyMap()
     val byChannelId = channels.associateBy { it.id }
     val byGuideKey = LinkedHashMap<String, IptvChannel>(resolved.size)
@@ -164,13 +181,22 @@ class SportsPrewarm @Inject constructor(
     private val lock = Any()
     private var bundle: SportsWarmBundle? = null
     private var warming = false
+    private var warmingKey: SportsWarmKey? = null
+    private var warmJob: Job? = null
     private var generation = 0L
+
+    /** Published on every finished build so a late hub entry can adopt it. */
+    private val completedBundles = MutableStateFlow<SportsWarmBundle?>(null)
 
     init {
         active = WeakReference(this)
     }
 
-    /** Starts a local warm if every gate allows one and none is already running. */
+    /**
+     * Starts a local warm if every gate allows one, or joins the warm already
+     * running for the same key (Batch B3). A request for a DIFFERENT key
+     * cancels the stale build instead of queueing a duplicate one behind it.
+     */
     fun warmInBackground() {
         val app = context.applicationContext
         // Gates: a playlist, at least one enabled league, no active playback,
@@ -184,23 +210,62 @@ class SportsPrewarm @Inject constructor(
         synchronized(lock) {
             val current = bundle
             if (current != null && current.key == key && !current.isExpired(now)) return
-            if (warming) return
+            // Hub entry joins the in-flight warm instead of starting a second.
+            if (warming && warmingKey == key) return
+            if (warming) {
+                warmJob?.cancel()
+                warmJob = null
+                generation++
+            }
             bundle = null
             warming = true
+            warmingKey = key
             startedGeneration = generation
         }
-        scope.launch {
+        val job = scope.launch {
             try {
-                val built = buildBundle(app, key)
+                val built = runCatchingCancellable { buildBundle(app, key) }.getOrNull()
                 if (built != null && sportsWarmKey(app) == key) {
                     synchronized(lock) {
-                        if (generation == startedGeneration) bundle = built
+                        if (generation == startedGeneration) {
+                            bundle = built
+                            completedBundles.value = built
+                        }
                     }
                 }
             } finally {
-                synchronized(lock) { warming = false }
+                synchronized(lock) {
+                    if (warmingKey == key && generation == startedGeneration) {
+                        warming = false
+                        warmingKey = null
+                        warmJob = null
+                    }
+                }
             }
         }
+        synchronized(lock) {
+            if (warmingKey == key && generation == startedGeneration) warmJob = job
+        }
+    }
+
+    /**
+     * Batch B3: waits for the in-flight (or just-finished) warm matching
+     * [expectedKey] so a hub entered mid-warm adopts the bundle when it lands.
+     * Consumes the one bundle on delivery, like [take].
+     */
+    suspend fun awaitBundle(
+        expectedKey: SportsWarmKey,
+        timeoutMs: Long = LATE_ADOPT_WAIT_MS,
+    ): SportsWarmBundle? {
+        val found = withTimeoutOrNull(timeoutMs) {
+            completedBundles.filterNotNull().firstOrNull { candidate ->
+                candidate.key == expectedKey && !candidate.isExpired(System.currentTimeMillis())
+            }
+        } ?: return null
+        synchronized(lock) {
+            if (bundle === found) bundle = null
+        }
+        return found.takeIf { !it.isExpired(System.currentTimeMillis()) }
     }
 
     /** Adopts and consumes the bundle only on an exact identity match. */
@@ -218,6 +283,11 @@ class SportsPrewarm @Inject constructor(
         synchronized(lock) {
             generation++
             bundle = null
+            warmJob?.cancel()
+            warmJob = null
+            warming = false
+            warmingKey = null
+            completedBundles.value = null
         }
     }
 
@@ -252,7 +322,7 @@ class SportsPrewarm @Inject constructor(
         if (channels.isEmpty()) return null
         val visible = KidsLiveTvFilter.visible(channels)
         val guideIndex = runCatchingCancellable {
-            buildSportsGuideIndex(iptv, visible, key.epgUrls, TAG)
+            buildSportsGuideIndex(iptv, visible, key.epgUrls, TAG, primaryUrl)
         }.getOrDefault(emptyMap())
         return SportsWarmBundle(
             key = key,
@@ -275,6 +345,9 @@ class SportsPrewarm @Inject constructor(
 
         /** One bundle TTL: stale warm data is never adopted. */
         const val TTL_MS = 30L * 60L * 1000L
+
+        /** Batch B3: how long a late hub entry waits for an in-flight warm. */
+        const val LATE_ADOPT_WAIT_MS = 20_000L
 
         @Volatile
         private var active: WeakReference<SportsPrewarm>? = null

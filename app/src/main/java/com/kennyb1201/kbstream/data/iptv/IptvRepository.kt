@@ -1642,6 +1642,131 @@ class IptvRepository(
         out
     }
 
+    /**
+     * Batch B1 (spec 2026-12-31): [resolveGuideChannelIds], also reading and
+     * writing the persisted [PlaylistEpgMatchEntity] verdicts.
+     *
+     * The sports hub's cold guide-index build asks about every visible channel
+     * at once. A channel the guide already answered - matched OR known
+     * unmatched for this lineup and guide stamp - is not probed again, and a
+     * new verdict is filed so the next cold build starts warm too.
+     */
+    suspend fun resolveGuideChannelIdsCached(
+        queries: List<GuideMatchQuery>,
+        playlistUrl: String,
+        playlistChannelIds: List<String>,
+    ): Map<String, String> = withContext(Dispatchers.IO) {
+        if (queries.isEmpty()) return@withContext emptyMap()
+        val normalizedPlaylist = playlistUrl.trim()
+        if (normalizedPlaylist.isEmpty() || playlistChannelIds.isEmpty()) {
+            return@withContext resolveGuideChannelIds(queries)
+        }
+        val epgUrls = queries.map { it.epgUrl.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (epgUrls.isEmpty()) return@withContext emptyMap()
+        runCatchingCancellable { backfillGuideChannelAliasesIfNeeded() }
+        val cachedMatches = loadCachedMatchesAcrossSources(
+            playlistUrl = normalizedPlaylist,
+            epgUrls = epgUrls,
+            playlistChannelIds = playlistChannelIds
+        )
+        val negativeKey = GuideMatchKey.negative(
+            playlistUrl = normalizedPlaylist,
+            playlistFingerprint = GuideMatchKey.playlistFingerprint(playlistChannelIds),
+            guideUrls = epgUrls,
+            guideStamp = { url -> GuideImportStamp.of(appContext, url) }
+        )
+        val cachedNegative = loadCachedMatches(
+            playlistUrl = normalizedPlaylist,
+            epgUrl = negativeKey,
+            playlistChannelIds = playlistChannelIds.filterNot { it in cachedMatches }
+        )
+        val out = HashMap<String, String>(queries.size)
+        val toProbe = ArrayList<GuideMatchQuery>()
+        queries.forEach { query ->
+            val cached = cachedMatches[query.key]
+            val guideId = cached?.epgChannelId?.takeIf { it.isNotBlank() }
+            when {
+                guideId != null -> out[query.key] = guideId
+                cachedNegative.containsKey(query.key) -> Unit
+                else -> toProbe += query
+            }
+        }
+        if (toProbe.isEmpty()) return@withContext out
+        val updatedAt = System.currentTimeMillis()
+        val records = ArrayList<PlaylistEpgMatchEntity>()
+        toProbe.groupBy { it.epgUrl.trim() }.forEach { (epgUrl, group) ->
+            if (epgUrl.isBlank()) return@forEach
+            val probeKeys = HashSet<String>(group.size * 12)
+            group.forEach { query ->
+                query.idCandidates.forEach { candidate ->
+                    candidate?.trim()?.takeIf { it.isNotEmpty() }
+                        ?.let { probeKeys.add(epgLookupKey(it)) }
+                }
+                query.nameCandidates.forEach { candidate ->
+                    candidate?.trim()?.takeIf { it.isNotEmpty() }?.let { name ->
+                        probeKeys.add(epgLookupKey(name))
+                        simplifyEpgChannelName(name)?.let(probeKeys::add)
+                        probeKeys.addAll(numberedVariantKeys(name))
+                        probeKeys.addAll(platformAffixKeys(name))
+                    }
+                }
+                query.callsignCandidates.forEach { candidate ->
+                    candidate?.trim()?.takeIf { it.isNotEmpty() }
+                        ?.let { probeKeys.add(epgLookupKey(it)) }
+                }
+            }
+            if (probeKeys.isEmpty()) return@forEach
+            val rows = ArrayList<GuideAliasMatchRow>()
+            probeKeys.filter { it.isNotBlank() }.chunked(ALIAS_QUERY_BATCH_SIZE).forEach { batch ->
+                rows.addAll(dao.getGuideAliasMatches(epgUrl, batch))
+            }
+            val maps = if (rows.isEmpty()) null else buildAliasMaps(rows)
+            group.forEach { query ->
+                val matched = maps?.let {
+                    matchEpgChannel(
+                        idCandidates = query.idCandidates,
+                        nameCandidates = query.nameCandidates,
+                        byId = it.first,
+                        byName = it.second,
+                        callsignCandidates = query.callsignCandidates
+                    )?.first?.id
+                }
+                if (matched != null) {
+                    out[query.key] = matched
+                    records += PlaylistEpgMatchEntity(
+                        playlistUrl = normalizedPlaylist,
+                        playlistChannelId = query.key,
+                        epgUrl = epgUrl,
+                        epgChannelId = matched,
+                        matchType = EpgMatchType.NAME_MATCH.name,
+                        updatedAtUtcMillis = updatedAt
+                    )
+                } else {
+                    records += PlaylistEpgMatchEntity(
+                        playlistUrl = normalizedPlaylist,
+                        playlistChannelId = query.key,
+                        epgUrl = negativeKey,
+                        epgChannelId = null,
+                        matchType = EpgMatchType.NO_MATCH.name,
+                        updatedAtUtcMillis = updatedAt
+                    )
+                }
+            }
+        }
+        if (records.isNotEmpty()) {
+            runCatchingCancellable {
+                writeMatchRecords(
+                    playlistUrl = normalizedPlaylist,
+                    recordsToSave = records,
+                    negativeKey = negativeKey,
+                    traceChunk = "",
+                    entryRequestId = null
+                )
+            }
+        }
+        out
+    }
+
     fun observeLineupWithGuides(
         playlist: IptvPlaylist,
         epgUrls: List<String>,

@@ -40,6 +40,8 @@ import com.kennyb1201.kbstream.data.sports.SportsLeagues
 import com.kennyb1201.kbstream.data.sports.SportsMatchSeed
 import com.kennyb1201.kbstream.data.sports.SportsPrewarm
 import com.kennyb1201.kbstream.data.sports.SportsTeam
+import com.kennyb1201.kbstream.data.sports.SportsWarmBundle
+import com.kennyb1201.kbstream.data.sports.SportsWarmKey
 import com.kennyb1201.kbstream.data.sports.buildSportsGuideIndex
 import com.kennyb1201.kbstream.data.sports.sportsEpgUrls
 import com.kennyb1201.kbstream.data.sports.sportsProfileIdentity
@@ -748,6 +750,9 @@ class SportsHubViewModel @Inject constructor(
      */
     private var guideIndexSourceKey: String? = null
 
+    /** Batch B2: key of a cached empty guide-index build (guide stamp + lineup). */
+    private var guideIndexEmptyKey: String? = null
+
     /**
      * The card ids the last completed match pass ran against, and the lineup it
      * ran with. See [resolveMatches]' skip: a beat that moved only a score leaves
@@ -811,9 +816,13 @@ class SportsHubViewModel @Inject constructor(
     }
 
     init {
+        // Batch B3: entering the hub also starts (or joins) the local warm, so
+        // a quick Sports tap shares the Guide entry's in-flight build.
+        sportsPrewarm.warmInBackground()
         // Adopt the app-scoped local warm bundle on an exact identity match
         // before starting any read. A mismatch is a miss and today's path runs.
         adoptPrewarm()
+        joinPrewarmLate()
         // The lineup read goes out NOW, alongside the refresh below rather than
         // behind it: the two are independent (a playlist cache and an ESPN
         // scoreboard), and serializing them added the lineup's whole read to the
@@ -834,6 +843,10 @@ class SportsHubViewModel @Inject constructor(
         val app = getApplication<Application>()
         val key = sportsWarmKey(app) ?: return
         val bundle = sportsPrewarm.take(key) ?: return
+        adoptWarmBundle(bundle, key)
+    }
+
+    private fun adoptWarmBundle(bundle: SportsWarmBundle, key: SportsWarmKey) {
         playlistChannels = bundle.channels
         guideIndexCache = bundle.guideIndex.takeIf { it.isNotEmpty() }
         guideIndexSourceKey = if (guideIndexCache != null) key.epgUrls.joinToString("\n") else null
@@ -843,6 +856,36 @@ class SportsHubViewModel @Inject constructor(
         channelIndexCacheProfileIdentity = bundle.key.profileIdentity
         channelIndexCacheVisibleIds = bundle.visibleChannels.map { it.id }
         prewarmedAdopted = true
+    }
+
+    /** Batch B3: adopts an in-flight warm when it lands after the hub opened. */
+    private fun joinPrewarmLate() {
+        val app = getApplication<Application>()
+        val key = sportsWarmKey(app) ?: return
+        viewModelScope.launch {
+            val bundle = sportsPrewarm.awaitBundle(key) ?: return@launch
+            if (key != sportsWarmKey(getApplication())) return@launch
+            if (!adoptLateWarmBundle(bundle, key)) return@launch
+            lastMatchKey = null
+            lastMatchLineupGeneration = -1
+            lastMatchGuideGeneration = -1
+            val sections = _sections.value
+            if (sections.isNotEmpty()) resolveMatches(sections)
+        }
+    }
+
+    private fun adoptLateWarmBundle(bundle: SportsWarmBundle, key: SportsWarmKey): Boolean {
+        if (playlistChannels != null) {
+            if (guideIndexCache == null && bundle.guideIndex.isNotEmpty()) {
+                guideIndexCache = bundle.guideIndex
+                guideIndexSourceKey = key.epgUrls.joinToString("\n")
+                guideIndexEmptyKey = null
+                return true
+            }
+            return false
+        }
+        adoptWarmBundle(bundle, key)
+        return true
     }
 
     /**
@@ -878,6 +921,7 @@ class SportsHubViewModel @Inject constructor(
                 // after the player rebuilds it too.
                 guideIndexCache = null
                 guideIndexSourceKey = null
+                guideIndexEmptyKey = null
                 dropChannelCaches()
                 SportsMatchSeed.clear(getApplication())
                 sportsPrewarm.evict()
@@ -1307,6 +1351,7 @@ class SportsHubViewModel @Inject constructor(
         playlistChannels = null
         guideIndexCache = null
         guideIndexSourceKey = null
+        guideIndexEmptyKey = null
         dropChannelCaches()
         SportsMatchSeed.clear(getApplication())
         sportsPrewarm.evict()
@@ -2857,12 +2902,20 @@ class SportsHubViewModel @Inject constructor(
         if (guideIndexSourceKey == sourceKey) {
             guideIndexCache?.let { return Result.success(it) }
         }
+        val emptyKey = "$sourceKey|${epgGuideStampKey()}|${currentSportsProfileIdentity()}|" +
+            channels.size
+        if (guideIndexEmptyKey == emptyKey) return Result.success(emptyMap())
         val built = runCatchingCancellable { guideChannelIndex(channels, epgUrls) }
         if (built.isFailure) return built
         val index = built.getOrDefault(emptyMap())
         if (index.isNotEmpty()) {
             guideIndexCache = index
             guideIndexSourceKey = sourceKey
+            guideIndexEmptyKey = null
+        } else {
+            // Batch B2: an empty build is cached for this guide stamp and
+            // lineup, so passes do not rebuild it until the guide changes.
+            guideIndexEmptyKey = emptyKey
         }
         return built
     }
@@ -2997,7 +3050,8 @@ class SportsHubViewModel @Inject constructor(
         if (epgUrls.isEmpty()) return emptyMap()
         // One shared builder for the hub and the app-scoped warmer, so an
         // adopted guide index is byte-for-byte the one this pass would build.
-        return buildSportsGuideIndex(iptv, channels, epgUrls, TAG)
+        val playlistUrl = prefs.getString(KEY_PLAYLIST_URL, "").substringBefore('|').trim()
+        return buildSportsGuideIndex(iptv, channels, epgUrls, TAG, playlistUrl)
     }
 
     /**
