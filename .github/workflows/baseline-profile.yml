@@ -28,6 +28,9 @@
 name: Baseline profile
 
 on:
+  push:
+    paths:
+      - .github/workflows/baseline-profile.yml
   workflow_dispatch:
     inputs:
       device:
