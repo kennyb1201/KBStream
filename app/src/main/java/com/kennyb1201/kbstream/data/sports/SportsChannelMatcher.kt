@@ -39,12 +39,26 @@ data class MatcherProgram(
      * tokenize the same string twice.
      */
     internal val titleTokens: List<String> by lazy(LazyThreadSafetyMode.NONE) {
-        SportsChannelMatcher.words(title)
+        tokensFor(title)
     }
 
     /** [description]'s tokens, cached for the same reason as [titleTokens]. */
     internal val descriptionTokens: List<String> by lazy(LazyThreadSafetyMode.NONE) {
-        SportsChannelMatcher.words(description.orEmpty())
+        tokensFor(description.orEmpty())
+    }
+
+    internal companion object {
+        /** Batch D2: token lists survive across the pass's phase-1/phase-2 rows. */
+        private const val MAX_TOKEN_CACHE = 2048
+        private val tokenCache = object : LinkedHashMap<String, List<String>>(256, 0.75f, true) {
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<String, List<String>>?,
+            ): Boolean = size > MAX_TOKEN_CACHE
+        }
+
+        private fun tokensFor(raw: String): List<String> = synchronized(tokenCache) {
+            tokenCache.getOrPut(raw) { SportsChannelMatcher.words(raw) }
+        }
     }
 }
 
@@ -60,6 +74,9 @@ data class MatcherProgram(
 data class TeamVariants(
     val away: List<List<String>>,
     val home: List<List<String>>,
+    /** Batch D2: city tokens hoisted once beside the variants (null = derive once). */
+    val awayCity: List<String>? = null,
+    val homeCity: List<String>? = null,
 )
 
 /**
@@ -838,8 +855,19 @@ internal object SportsChannelMatcher {
         variants: TeamVariants,
         channelIndex: ChannelIndex,
     ): GuideFeeds {
-        val titleHits = guideHits(game, programs, channelById, variants, title = true)
-        val descriptionHits = guideHits(game, programs, channelById, variants, title = false)
+        val awayCity = variants.awayCity ?: cityOf(game.away)
+        val homeCity = variants.homeCity ?: cityOf(game.home)
+        val index = programIndexFor(programs)
+        val titleHits = guideHits(
+            game, index, channelById, variants, awayCity, homeCity, title = true
+        )
+        val titleChannels = titleHits.mapTo(HashSet()) { it.channel.id }
+        // Batch D1: the description is read only when the title named nothing
+        // for that channel.
+        val descriptionHits = guideHits(
+            game, index, channelById, variants, awayCity, homeCity,
+            title = false, skipChannels = titleChannels
+        )
         if (titleHits.isEmpty() && descriptionHits.isEmpty()) return GuideFeeds.EMPTY
 
         val agreement = broadcastAgreement(game, channelIndex)
@@ -1063,10 +1091,14 @@ internal object SportsChannelMatcher {
         // kick-off: the tiebreak under the grade, the same one guideFeeds ranks a
         // stranger's rows by.
         val guideDistance = HashMap<String, Long>()
-        programs.forEach { program ->
-            if (!overlapsWindow(program, game.dateMs)) return@forEach
+        val awayCity = variants.awayCity ?: cityOf(game.away)
+        val homeCity = variants.homeCity ?: cityOf(game.home)
+        val candidateTokens = gameCandidateTokens(variants, awayCity, homeCity)
+        programIndexFor(programs).candidates(game.dateMs, candidateTokens).forEach { program ->
             val titleTokens = program.titleTokens
-            val titleStrength = teamNameStrength(titleTokens, game.away, game.home, variants)
+            val titleStrength = teamNameStrength(
+                titleTokens, game.away, game.home, variants, awayCity, homeCity
+            )
             val descriptionTokens = if (titleStrength == TeamNameStrength.NONE) {
                 program.descriptionTokens
             } else {
@@ -1075,7 +1107,9 @@ internal object SportsChannelMatcher {
             val strength = if (titleStrength != TeamNameStrength.NONE) {
                 titleStrength
             } else {
-                teamNameStrength(descriptionTokens, game.away, game.home, variants)
+                teamNameStrength(
+                    descriptionTokens, game.away, game.home, variants, awayCity, homeCity
+                )
             }
             if (strength == TeamNameStrength.NONE) {
                 val namesATeam =
@@ -1313,6 +1347,8 @@ internal object SportsChannelMatcher {
     ): NameHits {
         val strong = ArrayList<IptvChannel>()
         val weak = ArrayList<IptvChannel>()
+        val awayCity = variants.awayCity ?: cityOf(game.away)
+        val homeCity = variants.homeCity ?: cityOf(game.home)
         // Only the channels that COULD name this game are graded. [nameGrade]
         // needs a whole name form (or a city) of one of the two teams inside the
         // channel's own name, so a channel that contains none of those words can
@@ -1325,8 +1361,8 @@ internal object SportsChannelMatcher {
         // words is exactly the set of names that could grade. The visit order is
         // still playlist order (the index walks its facts and filters), so the
         // feeds a card lists keep the precedence they had.
-        channelIndex.forEachNamedMatching(nameCandidateTokens(game, variants)) { nameWords, channel ->
-            when (nameGrade(nameWords, game, variants)) {
+        channelIndex.forEachNamedMatching(gameCandidateTokens(variants, awayCity, homeCity)) { nameWords, channel ->
+            when (nameGrade(nameWords, game, variants, awayCity, homeCity)) {
                 NameGrade.BOTH -> strong += channel
                 NameGrade.ONE -> weak += channel
                 NameGrade.NONE -> Unit
@@ -1344,12 +1380,15 @@ internal object SportsChannelMatcher {
      * [TeamVariants]) and a team's city. Their union is what the channel-name
      * index is asked for; see [nameHits].
      */
-    private fun nameCandidateTokens(game: SportsGame, variants: TeamVariants): Set<String> =
-        buildSet {
-            (variants.away + variants.home).forEach { addAll(it) }
-            cityOf(game.away)?.let { addAll(it) }
-            cityOf(game.home)?.let { addAll(it) }
-        }
+    private fun gameCandidateTokens(
+        variants: TeamVariants,
+        awayCity: List<String>?,
+        homeCity: List<String>?,
+    ): Set<String> = buildSet {
+        (variants.away + variants.home).forEach { addAll(it) }
+        awayCity?.let(::addAll)
+        homeCity?.let(::addAll)
+    }
 
     /** What the channel-name tier found, in the two strengths [matches] orders by. */
     private data class NameHits(
@@ -1382,12 +1421,14 @@ internal object SportsChannelMatcher {
         tokens: List<String>,
         game: SportsGame,
         variants: TeamVariants,
+        awayCity: List<String>?,
+        homeCity: List<String>?,
     ): NameGrade {
         val awayStrong = namesStrongTeam(tokens, variants.away)
         val homeStrong = namesStrongTeam(tokens, variants.home)
         val namesBoth =
-            (awayStrong || cityNamesTeam(tokens, game.away)) &&
-                (homeStrong || cityNamesTeam(tokens, game.home))
+            (awayStrong || cityNamesTeam(tokens, awayCity)) &&
+                (homeStrong || cityNamesTeam(tokens, homeCity))
         return when {
             namesBoth -> NameGrade.BOTH
             awayStrong || homeStrong -> NameGrade.ONE
@@ -1402,20 +1443,34 @@ internal object SportsChannelMatcher {
      */
     private fun guideHits(
         game: SportsGame,
-        programs: List<MatcherProgram>,
+        index: ProgramIndex,
         channelById: Map<String, IptvChannel>,
         variants: TeamVariants,
+        awayCity: List<String>?,
+        homeCity: List<String>?,
         title: Boolean,
-    ): List<GuideHit> = programs
+        skipChannels: Set<String> = emptySet(),
+    ): List<GuideHit> = index
+        .candidates(game.dateMs, gameCandidateTokens(variants, awayCity, homeCity))
         .asSequence()
-        .filter { overlapsWindow(it, game.dateMs) }
+        .filter { it.channelId !in skipChannels }
         .mapNotNull { program ->
             // Read the row's cached tokens rather than re-tokenizing its title
             // and synopsis for every card on the slate. The cache is NONE: a
             // pass grades on its one match thread (EPG *lookups* may run in
             // parallel, grading does not).
+            val titleStrength = teamNameStrength(
+                program.titleTokens, game.away, game.home, variants, awayCity, homeCity
+            )
+            // Batch D1: a non-empty title answer stops the description read for
+            // this row.
+            if (!title && titleStrength != TeamNameStrength.NONE) return@mapNotNull null
             val tokens = if (title) program.titleTokens else program.descriptionTokens
-            val strength = teamNameStrength(tokens, game.away, game.home, variants)
+            val strength = if (title) {
+                titleStrength
+            } else {
+                teamNameStrength(tokens, game.away, game.home, variants, awayCity, homeCity)
+            }
             if (strength == TeamNameStrength.NONE) return@mapNotNull null
             val channel = channelById[program.channelId] ?: return@mapNotNull null
             GuideHit(
@@ -1531,7 +1586,8 @@ internal object SportsChannelMatcher {
     ): List<IptvChannel> {
         val eventWords = words(event.name)
         if (eventWords.isEmpty()) return emptyList()
-        val hits = programs.filter { program ->
+        val index = programIndexFor(programs)
+        val hits = index.anyTimeCandidates(eventWords).filter { program ->
             program.titleTokens.containsSequence(eventWords)
         }
         if (hits.isEmpty()) return emptyList()
@@ -1584,13 +1640,15 @@ internal object SportsChannelMatcher {
         away: SportsTeam,
         home: SportsTeam,
         variants: TeamVariants,
+        awayCity: List<String>?,
+        homeCity: List<String>?,
     ): TeamNameStrength {
         if (tokens.isEmpty()) return TeamNameStrength.NONE
         val awayStrong = namesStrongTeam(tokens, variants.away)
         val homeStrong = namesStrongTeam(tokens, variants.home)
         if (awayStrong && homeStrong) return TeamNameStrength.STRONG
-        val awayNamed = awayStrong || cityNamesTeam(tokens, away)
-        val homeNamed = homeStrong || cityNamesTeam(tokens, home)
+        val awayNamed = awayStrong || cityNamesTeam(tokens, awayCity)
+        val homeNamed = homeStrong || cityNamesTeam(tokens, homeCity)
         // Both sides named, and at least one of them only by its city.
         return if (awayNamed && homeNamed) TeamNameStrength.WEAK else TeamNameStrength.NONE
     }
@@ -1645,10 +1703,13 @@ internal object SportsChannelMatcher {
      * Whether [tokens] name the team by its CITY alone ("Tampa Bay" for the Tampa
      * Bay Lightning). A one-word display name has no city and never matches here.
      */
-    private fun cityNamesTeam(tokens: List<String>, team: SportsTeam): Boolean {
-        val city = cityOf(team) ?: return false
+    private fun cityNamesTeam(tokens: List<String>, city: List<String>?): Boolean {
+        if (city.isNullOrEmpty()) return false
         return tokens.containsSequence(city)
     }
+
+    /** Batch D2: city tokens hoisted beside a team's variants. */
+    internal fun cityTokens(team: SportsTeam): List<String>? = cityOf(team)
 
     private fun cityOf(team: SportsTeam): List<String>? {
         val parts = team.displayName.trim().split(' ').filter { it.isNotBlank() }
@@ -1934,6 +1995,88 @@ internal object SportsChannelMatcher {
                     )
                 }
         }
+    }
+
+    /**
+     * Batch F4 fence: demote a remembered foreign-region pick below a domestic
+     * exact feed when both are present (Kenny ruling not recorded yet).
+     */
+    internal const val DEMOTE_REGION_VARIANT_PICK = true
+
+    /**
+     * Batch D1: the pass's guide rows indexed by team token and window, built
+     * once per programs list and reused by every card in the pass.
+     */
+    internal class ProgramIndex private constructor(
+        private val rows: List<MatcherProgram>,
+        private val byToken: Map<String, List<Int>>,
+    ) {
+        /** Rows overlapping [dateMs] within [EPG_WINDOW_MS] that carry a token. */
+        fun candidates(dateMs: Long, tokens: Set<String>): List<MatcherProgram> {
+            if (rows.isEmpty()) return emptyList()
+            val lower = dateMs - EPG_WINDOW_MS
+            val upper = dateMs + EPG_WINDOW_MS
+            val matched = HashSet<Int>()
+            if (tokens.isEmpty()) {
+                rows.forEachIndexed { index, row ->
+                    if (row.startMs <= upper && row.endMs >= lower) matched += index
+                }
+            } else {
+                tokens.forEach { token ->
+                    byToken[token]?.forEach { index ->
+                        val row = rows[index]
+                        if (row.startMs <= upper && row.endMs >= lower) matched += index
+                    }
+                }
+            }
+            if (matched.isEmpty()) return emptyList()
+            return matched.sorted().map { rows[it] }
+        }
+
+        /** Rows carrying any token, with no time filter (tournament name match). */
+        fun anyTimeCandidates(tokens: Collection<String>): List<MatcherProgram> {
+            if (rows.isEmpty() || tokens.isEmpty()) return emptyList()
+            val matched = HashSet<Int>()
+            tokens.forEach { token -> byToken[token]?.let(matched::addAll) }
+            if (matched.isEmpty()) return emptyList()
+            return matched.sorted().map { rows[it] }
+        }
+
+        companion object {
+            val EMPTY = ProgramIndex(emptyList(), emptyMap())
+
+            fun of(programs: List<MatcherProgram>): ProgramIndex {
+                if (programs.isEmpty()) return EMPTY
+                val buckets = HashMap<String, MutableList<Int>>(programs.size * 4)
+                programs.forEachIndexed { index, program ->
+                    val tokens = HashSet<String>(
+                        program.titleTokens.size + program.descriptionTokens.size
+                    )
+                    tokens += program.titleTokens
+                    tokens += program.descriptionTokens
+                    tokens.forEach { token ->
+                        buckets.getOrPut(token) { ArrayList(2) } += index
+                    }
+                }
+                return ProgramIndex(programs, buckets)
+            }
+        }
+    }
+
+    @Volatile
+    private var cachedIndexSource: List<MatcherProgram>? = null
+    @Volatile
+    private var cachedIndex: ProgramIndex? = null
+
+    /** Identity-cached index for one pass's programs list; rebuilt when it changes. */
+    private fun programIndexFor(programs: List<MatcherProgram>): ProgramIndex {
+        if (programs.isEmpty()) return ProgramIndex.EMPTY
+        val current = cachedIndex
+        if (current != null && cachedIndexSource === programs) return current
+        val built = ProgramIndex.of(programs)
+        cachedIndexSource = programs
+        cachedIndex = built
+        return built
     }
 
     /**

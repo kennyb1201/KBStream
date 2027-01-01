@@ -61,6 +61,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SportsScore
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -308,6 +309,7 @@ fun SportsHubScreen(
     val gameReminderRequests by viewModel.gameReminderRequests.collectAsStateWithLifecycle()
     val lineupStatus by viewModel.lineupStatus.collectAsStateWithLifecycle()
     val matchingDone by viewModel.matchingDone.collectAsStateWithLifecycle()
+    val provisionalCardIds by viewModel.provisionalCardIds.collectAsStateWithLifecycle()
     // The open sheet's live stats - team stats, win probability, the last play.
     // Null for every game without them, which is why the sheet needs no loading
     // or error state of its own (see the ViewModel's openDetail).
@@ -731,6 +733,7 @@ fun SportsHubScreen(
         }
     }
 
+    CompositionLocalProvider(LocalSportsProvisionalCardIds provides provisionalCardIds) {
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -1359,7 +1362,11 @@ fun SportsHubScreen(
             )
         }
     }
+    }
 }
+
+/** Batch D3: cards phase 1 left empty stop saying "Finding channel...". */
+internal val LocalSportsProvisionalCardIds = compositionLocalOf<Set<String>> { emptySet() }
 
 // ── Header and tabs ─────────────────────────────────────────────────────
 
@@ -2708,6 +2715,9 @@ private fun GameCard(
     onEditFavorites: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Batch D3: a provisional empty is an honest answer, not still searching.
+    val provisionalIds = LocalSportsProvisionalCardIds.current
+    val cardMatchingDone = matchingDone || game.id in provisionalIds
     // "Week 6" where the feed numbers the week, the venue otherwise. The note
     // chip is suppressed when it says the same thing, which NFL notes often do.
     val context = game.week?.takeIf { it.isNotBlank() } ?: game.venue?.takeIf { it.isNotBlank() }
@@ -2727,7 +2737,7 @@ private fun GameCard(
             null
         },
         channel?.let { it.displayName.ifBlank { it.name } } ?: when {
-            !matchingDone -> stringResource(R.string.sports_finding_channel)
+            !cardMatchingDone -> stringResource(R.string.sports_finding_channel)
             lineupMissing -> stringResource(R.string.sports_lineup_not_loaded)
             else -> stringResource(R.string.sports_not_in_your_playlist)
         },
@@ -2831,7 +2841,7 @@ private fun GameCard(
             ChannelLine(
                 channel = channel,
                 lineupMissing = lineupMissing,
-                matchingDone = matchingDone
+                matchingDone = cardMatchingDone
             )
         }
     }

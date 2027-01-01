@@ -578,6 +578,10 @@ class SportsHubViewModel @Inject constructor(
      */
     private val _matchingDone = MutableStateFlow(false)
     val matchingDone: StateFlow<Boolean> = _matchingDone.asStateFlow()
+    // Batch D3: priority cards phase 1 left empty. They publish as provisional
+    // answers (honest not-in-playlist/lineup state) instead of "Finding channel...".
+    private val _provisionalCardIds = MutableStateFlow<Set<String>>(emptySet())
+    val provisionalCardIds: StateFlow<Set<String>> = _provisionalCardIds.asStateFlow()
 
     private var refreshJob: Job? = null
 
@@ -2662,7 +2666,8 @@ class SportsHubViewModel @Inject constructor(
                 return
             }
         }
-        _matchingDone.value = false
+        if (!reconcile) _matchingDone.value = false
+        if (!reconcile) _provisionalCardIds.value = emptySet()
         if (games.isEmpty() && events.isEmpty()) {
             if (!subsetPass) {
                 _matches.value = emptyMap()
@@ -2730,6 +2735,8 @@ class SportsHubViewModel @Inject constructor(
                 game.id to TeamVariants(
                     away = SportsChannelMatcher.strongVariants(game.away),
                     home = SportsChannelMatcher.strongVariants(game.home),
+                    awayCity = SportsChannelMatcher.cityTokens(game.away),
+                    homeCity = SportsChannelMatcher.cityTokens(game.home),
                 )
             }
             var epgQueryAccum = 0L
@@ -2910,22 +2917,33 @@ class SportsHubViewModel @Inject constructor(
             PerfTrace.record("sports.match.epg_query", epgMs)
             PerfTrace.recordCount("sports.match.epg_failed", if (epgFailed) 1L else 0L)
             PerfTrace.recordCount("sports.match.epg_parallel", epgParallelCount.toLong())
+            val epgStats = tier1Lookup.stats()
+            recordEpgSplitStats("sports.match.", epgStats)
+            PerfTrace.recordCount("sports.match.pass_id", refreshGeneration.toLong())
+            epgDeadlineHit = epgStats.deadlineHit
 
             val found = HashMap<String, List<IptvChannel>>()
             var lastProgressPublishMs = 0L
+            val priorityPoolChanged = programs != priorityPrograms
             val finalMatchStarted = SystemClock.elapsedRealtime()
             games.forEach { game ->
                 ensureActive()
-                val matchedFeeds = SportsChannelMatcher.matches(
-                    game = game,
-                    channels = channels,
-                    programs = programs,
-                    remembered = remembered,
-                    rememberedMatchup = rememberedMatchup,
-                    channelById = channelById,
-                    variants = gameVariants.getValue(game.id),
-                    channelIndex = channelIndex
-                )
+                // Batch D3: priority cards only re-match when the pool changed.
+                val reusePhase1 = game.id in partition.priorityGameIds && !priorityPoolChanged
+                val matchedFeeds = if (reusePhase1) {
+                    phase1Feeds[game.id].orEmpty()
+                } else {
+                    SportsChannelMatcher.matches(
+                        game = game,
+                        channels = channels,
+                        programs = programs,
+                        remembered = remembered,
+                        rememberedMatchup = rememberedMatchup,
+                        channelById = channelById,
+                        variants = gameVariants.getValue(game.id),
+                        channelIndex = channelIndex
+                    )
+                }
                 tier1.game(gameTraceLabel(game)) {
                     SportsChannelMatcher.traceTier1(
                         game,
@@ -2948,7 +2966,12 @@ class SportsHubViewModel @Inject constructor(
             }
             events.forEach { event ->
                 ensureActive()
-                val matchedFeeds = SportsChannelMatcher.matches(event, channels, programs, remembered, channelById, channelIndex)
+                val reusePhase1 = event.id in partition.priorityEventIds && !priorityPoolChanged
+                val matchedFeeds = if (reusePhase1) {
+                    phase1Feeds[event.id].orEmpty()
+                } else {
+                    SportsChannelMatcher.matches(event, channels, programs, remembered, channelById, channelIndex)
+                }
                 tier1.event(event.name) {
                     SportsChannelMatcher.traceTier1(
                         event,
