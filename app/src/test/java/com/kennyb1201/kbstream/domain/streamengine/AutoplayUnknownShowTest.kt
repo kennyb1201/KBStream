@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.domain.streamengine
 
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.addon.StreamBehaviorHints
+import com.kennyb1201.kbstream.ui.home.UNKNOWN_SHOW_NAME
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -10,8 +11,8 @@ import org.junit.Test
 /**
  * Ticket 2027-01-01, Batch A: a placeholder/raw id is never the expected title.
  *
- * Field case: an autoplay launch that started nameless carried "Unknown Show"
- * as its display name, the title fence compared every real release against that
+ * Field case: an autoplay launch that started nameless carried the placeholder
+ * name as its display name, the title fence compared every real release against that
  * placeholder, called it DIFFERENT, and handed the viewer the picker. These
  * tests pin the no-title verdict and the fixture (The Studio S01E03 picks under
  * the placeholder, still refuses under a genuine different show).
@@ -33,9 +34,9 @@ class AutoplayUnknownShowTest {
             null,
             "",
             "   ",
-            "Unknown Show",
-            "unknown show",
-            "UNKNOWN SHOW",
+            UNKNOWN_SHOW_NAME,
+            UNKNOWN_SHOW_NAME.lowercase(),
+            UNKNOWN_SHOW_NAME.uppercase(),
             "tmdb:12345",
             "tt1234567",
             "12345",
@@ -53,7 +54,7 @@ class AutoplayUnknownShowTest {
 
     @Test
     fun `The Studio S01E03 is picked under Unknown Show and refused under Breaking Bad`() {
-        val placeholderContext = EpisodeMatch.Context(showTitle = "Unknown Show")
+        val placeholderContext = EpisodeMatch.Context(showTitle = UNKNOWN_SHOW_NAME)
         assertEquals(
             EpisodeMatch.Verdict.UNKNOWN,
             EpisodeMatch.titleVerdict(studio, placeholderContext)
@@ -109,7 +110,7 @@ class AutoplayUnknownShowTest {
             EpisodeMatch.Verdict.MATCHES,
             EpisodeMatch.titleVerdict(studio, "The Studio")
         )
-        assertTrue(EpisodeMatch.isNoTitleShowName("Unknown Show"))
+        assertTrue(EpisodeMatch.isNoTitleShowName(UNKNOWN_SHOW_NAME))
         assertTrue(EpisodeMatch.isNoTitleShowName("tmdb:42"))
         assertTrue(!EpisodeMatch.isNoTitleShowName("The Studio"))
     }

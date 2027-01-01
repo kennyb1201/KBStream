@@ -10,8 +10,8 @@ class ShowNameHealTest {
     @Test
     fun `displayName classes split real, placeholder and raw id`() {
         assertEquals("real", showNameDisplayClass("The Studio"))
-        assertEquals("placeholder", showNameDisplayClass("Unknown Show"))
-        assertEquals("placeholder", showNameDisplayClass("unknown show"))
+        assertEquals("placeholder", showNameDisplayClass(UNKNOWN_SHOW_NAME))
+        assertEquals("placeholder", showNameDisplayClass(UNKNOWN_SHOW_NAME.lowercase()))
         assertEquals("placeholder", showNameDisplayClass("   "))
         assertEquals("placeholder", showNameDisplayClass(null))
         assertEquals("raw-id", showNameDisplayClass("tmdb:12345"))
@@ -22,7 +22,7 @@ class ShowNameHealTest {
     @Test
     fun `usableShowName rejects placeholder and id but keeps real titles`() {
         assertEquals("The Studio", usableShowName("The Studio"))
-        assertNull(usableShowName("Unknown Show"))
+        assertNull(usableShowName(UNKNOWN_SHOW_NAME))
         assertNull(usableShowName("tmdb:12345"))
         assertNull(usableShowName(""))
     }

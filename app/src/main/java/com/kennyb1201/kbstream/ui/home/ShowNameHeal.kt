@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.ui.home
 
 import android.content.Context
 import com.kennyb1201.kbstream.data.history.WatchHistoryDatabase
+import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
 import com.kennyb1201.kbstream.data.tmdb.TmdbDetailLookup
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 
@@ -20,7 +21,11 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 internal fun showNameDisplayClass(raw: String?): String {
     val trimmed = raw?.trim().orEmpty()
     if (trimmed.isEmpty() || upNextNameIsPlaceholder(trimmed)) return "placeholder"
-    if (looksLikeRawMediaId(trimmed, hasArtwork = false)) return "raw-id"
+    if (looksLikeRawMediaId(trimmed, hasArtwork = false) ||
+        EpisodeMatch.matchableShowTitle(trimmed) == null
+    ) {
+        return "raw-id"
+    }
     return "real"
 }
 

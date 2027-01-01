@@ -11,9 +11,9 @@ import org.junit.Test
  */
 class PickerFocusGeometryContractTest {
 
-    private val screen by lazy { source("ui/streams/StreamsScreen.kt") }
-    private val card by lazy { source("ui/components/KBCard.kt") }
-    private val theme by lazy { source("ui/theme/Theme.kt") }
+    private val screen by lazy { source("com/kennyb1201/kbstream/ui/streams/StreamsScreen.kt") }
+    private val card by lazy { source("com/kennyb1201/kbstream/ui/components/KBCard.kt") }
+    private val theme by lazy { source("com/kennyb1201/kbstream/ui/theme/Theme.kt") }
 
     @Test
     fun `the theme owns a uniform ring inset token`() {

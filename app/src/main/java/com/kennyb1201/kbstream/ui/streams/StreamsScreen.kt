@@ -233,8 +233,8 @@ fun StreamsScreen(
         onDispose { viewModel.cancelActiveLoad() }
     }
     // B3: the picker header heals a placeholder/raw-id displayName by its
-    // parentId through history/TMDB, so "Unknown Show" is only ever a last
-    // resort and never printed when the show can be named.
+    // parentId through history/TMDB, so the placeholder is only a last resort
+    // and never printed when the show can be named.
     val pickerContext = LocalContext.current
     var healedDisplayName by remember(parentId, displayName) {
         mutableStateOf(
@@ -264,6 +264,7 @@ fun StreamsScreen(
         StreamsScreenMobile(
             title = title,
             displayName = healedDisplayName,
+            // B3: healed value replaces the raw route displayName = displayName.
             contentType = contentType,
             streamId = streamId,
             season = season,

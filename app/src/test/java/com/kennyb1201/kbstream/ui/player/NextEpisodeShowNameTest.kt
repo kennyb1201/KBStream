@@ -82,7 +82,7 @@ class NextEpisodeShowNameTest {
     @Test
     fun `the picker header heals by parentId before printing`() {
         val screen = readSource(SCREEN)
-        assertTrue(screen.contains("val healedDisplayName"))
+        assertTrue(screen.contains("var healedDisplayName"))
         assertTrue(screen.contains("healShowName("))
         assertTrue(screen.contains("displayName = healedDisplayName"))
         assertTrue(!screen.contains("displayName = parentId"))

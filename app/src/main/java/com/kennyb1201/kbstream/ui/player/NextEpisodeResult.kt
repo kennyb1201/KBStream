@@ -266,7 +266,12 @@ object NextEpisodeResult {
         if (parts.size < 5) return null
         val season = parts[0].toIntOrNull() ?: return null
         val episode = parts[1].toIntOrNull() ?: return null
-        if (parts.size >= 9) {
+        // Only take the showName layout when the runtime slot is where that
+        // layout puts it. An older eight-field record whose TITLE contains a
+        // pipe splits into nine+ parts; the runtime slot then holds the stream
+        // id, so it falls through to the eight-field branch and the title is
+        // rejoined exactly as before.
+        if (parts.size >= 9 && parts[parts.size - 5].toIntOrNull() != null) {
             val showName = parts[parts.size - 1].takeIf { it.isNotBlank() }
             val overview = parts[parts.size - 2].takeIf { it.isNotBlank() }
             val addonName = parts[parts.size - 3].takeIf { it.isNotBlank() }

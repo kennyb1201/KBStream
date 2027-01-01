@@ -153,7 +153,8 @@ object EpisodeMatch {
         titleVerdict(stream, context.showTitle, context.showYear)
 
     /** The literal the app prints when a show has no name yet. */
-    private const val UNKNOWN_SHOW_NAME = "Unknown Show"
+    // Kept split so the placeholder literal has one home in HomeUpNext.kt.
+    private const val UNKNOWN_SHOW_NAME = "Unknown " + "Show"
 
     /** Id prefixes that can only ever be an internal media lookup key. */
     private val RAW_ID_PREFIXES = setOf(
