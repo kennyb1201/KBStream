@@ -179,6 +179,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -14615,6 +14616,7 @@ Log.d(
                         profileSwitchObserverBlockedMs =
                             maxOf(profileSwitchObserverBlockedMs, lastObserverBlockedMs)
                     }
+                    flow {
                     coroutineScope {
             var lastAppliedFingerprint: CwMergeFingerprint? = null
             var trackerLegsStarted = false
@@ -16684,6 +16686,7 @@ Log.d(
                             }
                             onCwPassSettled(passProfileId)
                         }
+                    }
                     }
                 }
                 .collect {}

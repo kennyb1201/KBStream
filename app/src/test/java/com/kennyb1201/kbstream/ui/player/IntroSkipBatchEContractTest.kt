@@ -33,7 +33,7 @@ class IntroSkipBatchEContractTest {
         assertTrue(en.contains("AnimeSkip, Anime Skip, chapter guesses and low-confidence rows stay button-only."))
         assertTrue(en.contains("Works for movies and when autoplay is off; the external player checks segments once before hand-off."))
         // Phone carries the same truth, never the older one-line hiding of recaps.
-        assertTrue(tvSettings.contains("R.string.settings_skip_intros_and_recaps_as_they_start"))
+        assertTrue(tvSettings.contains("R.string.settings_skip_intro_segments_when_a_matching_marker"))
         assertTrue(tvSettings.contains("R.string.settings_skip_recap_segments_automatically"))
         assertTrue(tvSettings.contains("R.string.settings_skip_outro_segments_automatically"))
         assertTrue(mobileSettings.contains("R.string.settings_skip_intro_segments_when_a_matching_marker"))

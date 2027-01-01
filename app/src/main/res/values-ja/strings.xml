@@ -4047,4 +4047,9 @@
     <string name="settings_chapter_scrub_snap_desc">チャプター マークの近くでシークバーを離すと、マークに移動します。既定ではオンです。</string>
     <string name="settings_chapter_scrub_snap_desc_2">チャプター マークの近くでシークバーを離すと、マークに移動します。既定ではオンです。</string>
     <string name="player_chapter_1_value">チャプター: %1$s</string>
+    <string name="home_upcoming_loading">近日公開のエピソードを読み込み中…</string>
+    <string name="home_upcoming_failed">近日公開のエピソードを読み込めませんでした。もう一度お試しください。</string>
+    <string name="home_upcoming_empty">現在、近日公開のエピソードはありません。</string>
+    <string name="detail_episodes_read_paused">エピソードは一時停止中です。もう一度お試しください。</string>
+    <string name="detail_episodes_try_again_shortly">エピソードがまだ届いていません。しばらくしてからもう一度お試しください。</string>
 </resources>

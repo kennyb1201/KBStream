@@ -4079,4 +4079,9 @@
     <string name="settings_chapter_scrub_snap_desc">Wenn du die Fortschrittsleiste nahe einer Kapitelmarke loslässt, springt sie zur Marke. Standardmäßig aktiviert.</string>
     <string name="settings_chapter_scrub_snap_desc_2">Wenn du die Fortschrittsleiste nahe einer Kapitelmarke loslässt, springt sie zur Marke. Standardmäßig aktiviert.</string>
     <string name="player_chapter_1_value">Kapitel: %1$s</string>
+    <string name="home_upcoming_loading">Kommende Folgen werden geladen…</string>
+    <string name="home_upcoming_failed">Kommende Folgen konnten nicht geladen werden. Versuche es erneut.</string>
+    <string name="home_upcoming_empty">Derzeit keine kommenden Folgen.</string>
+    <string name="detail_episodes_read_paused">Folgen sind kurz pausiert. Versuche es erneut.</string>
+    <string name="detail_episodes_try_again_shortly">Folgen sind noch nicht eingetroffen. Versuche es gleich erneut.</string>
 </resources>

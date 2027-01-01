@@ -4284,4 +4284,9 @@
     <string name="settings_chapter_scrub_snap_desc">Lorsque vous relâchez la barre de progression près d\'une marque de chapitre, la lecture s\'y cale. Activé par défaut.</string>
     <string name="settings_chapter_scrub_snap_desc_2">Lorsque vous relâchez la barre de progression près d\'une marque de chapitre, la lecture s\'y cale. Activé par défaut.</string>
     <string name="player_chapter_1_value">Chapitre : %1$s</string>
+    <string name="home_upcoming_loading">Chargement des prochains épisodes…</string>
+    <string name="home_upcoming_failed">Impossible de charger les prochains épisodes. Réessayez.</string>
+    <string name="home_upcoming_empty">Aucun prochain épisode pour le moment.</string>
+    <string name="detail_episodes_read_paused">Les épisodes sont en pause un instant. Réessayez.</string>
+    <string name="detail_episodes_try_again_shortly">Les épisodes ne sont pas encore arrivés. Réessayez dans un instant.</string>
 </resources>

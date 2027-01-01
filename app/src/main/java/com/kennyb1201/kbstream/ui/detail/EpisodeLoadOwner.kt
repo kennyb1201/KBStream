@@ -21,7 +21,7 @@ internal data class EpisodeLoadKey(
     val season: Int
 )
 
-internal enum class EpisodeLoadTrigger(val traceName: String) {
+enum class EpisodeLoadTrigger(val traceName: String) {
     DETAIL_ARRIVAL("detail-arrival"),
     EPISODES_TAB("episodes-tab"),
     SEASON_CHANGE("season-change"),

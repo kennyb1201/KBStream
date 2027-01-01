@@ -5532,11 +5532,13 @@ for ((metaAddon, response, error) in probeResults) {
             if (state == EpisodeListingState.ANSWERED &&
                 healedFutureMarkSeasons.add("$imdbId:$season")
             ) {
-                healFutureDatedMarks(
-                    parentId = imdbId,
-                    season = season,
-                    episodes = publishedEpisodes
-                )
+                viewModelScope.launch {
+                    healFutureDatedMarks(
+                        parentId = imdbId,
+                        season = season,
+                        episodes = publishedEpisodes
+                    )
+                }
             }
         }
 

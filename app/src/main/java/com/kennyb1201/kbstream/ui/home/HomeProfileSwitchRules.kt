@@ -4,7 +4,7 @@ package com.kennyb1201.kbstream.ui.home
  * Profile-switch Home rules kept pure so the atomic switch turn, Upcoming
  * progressive states and retry schedule can be tested without Android.
  */
-internal enum class UpcomingRailStatus(val traceName: String) {
+enum class UpcomingRailStatus(val traceName: String) {
     IDLE("idle"),
     LOADING("loading"),
     READY("ready"),

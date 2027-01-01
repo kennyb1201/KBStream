@@ -4079,4 +4079,9 @@
     <string name="settings_chapter_scrub_snap_desc">Al soltar la barra de desplazamiento cerca de una marca de capítulo, salta a la marca. Activado de forma predeterminada.</string>
     <string name="settings_chapter_scrub_snap_desc_2">Al soltar la barra de desplazamiento cerca de una marca de capítulo, salta a la marca. Activado de forma predeterminada.</string>
     <string name="player_chapter_1_value">Capítulo: %1$s</string>
+    <string name="home_upcoming_loading">Cargando próximos episodios…</string>
+    <string name="home_upcoming_failed">No se pudieron cargar los próximos episodios. Inténtalo de nuevo.</string>
+    <string name="home_upcoming_empty">No hay próximos episodios por ahora.</string>
+    <string name="detail_episodes_read_paused">Los episodios están en pausa por un momento. Inténtalo de nuevo.</string>
+    <string name="detail_episodes_try_again_shortly">Los episodios aún no han llegado. Inténtalo de nuevo en breve.</string>
 </resources>
