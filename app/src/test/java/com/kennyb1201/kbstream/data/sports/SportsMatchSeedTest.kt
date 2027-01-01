@@ -75,6 +75,32 @@ class SportsMatchSeedTest {
     }
 
     @Test
+    fun `per-card broadcast digests round-trip without storing broadcast names`() {
+        val now = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 23, 12, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val raw = SportsMatchSeed.encode(
+            key = key(),
+            dayOffset = 0,
+            matches = mapOf("card1" to listOf(channel("ch1"))),
+            nowMs = now,
+            broadcasts = mapOf("card1" to listOf("ESPN", "ESPN2")),
+        )!!
+        assertFalse("broadcast names are only stored as digests", raw.contains("ESPN"))
+        val store = SportsMatchSeed.decode(raw)!!
+        assertEquals(
+            SportsMatchSeed.broadcastDigest(listOf("ESPN", "ESPN2")),
+            store.broadcasts["card1"],
+        )
+        assertNotEquals(
+            SportsMatchSeed.broadcastDigest(listOf("ESPN")),
+            store.broadcasts["card1"],
+        )
+        assertTrue("a legacy store without digests still decodes", store.broadcasts.isNotEmpty())
+    }
+
+    @Test
     fun `every identity term changes the key`() {
         val base = key()
         listOf(

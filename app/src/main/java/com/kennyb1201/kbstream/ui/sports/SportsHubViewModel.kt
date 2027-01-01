@@ -2710,7 +2710,31 @@ class SportsHubViewModel @Inject constructor(
             favoriteKeys = _favoriteTeamKeys.value,
         )
         var epgFailed = false
+        var epgDeadlineHit = false
+        val currentCardIds = (games.map { it.id } + events.map { it.id }).toSet()
+        val currentBroadcasts = games.associate { it.id to it.broadcastNames } +
+            events.associate { it.id to it.broadcastNames }
         val matches = withContext(Dispatchers.Default) {
+            var seededMap: Map<String, List<IptvChannel>> = emptyMap()
+            var seedApplied = false
+            // Batch E1: paint the stored seed before any local build. It is a
+            // paint seed only; _matchingDone stays false until the pass reconciles.
+            val seedKey = matchSeedKey(matchKey, playlistChannelsNow, channels, dayAtPassStart)
+            if (!subsetPass) {
+                val loaded = SportsMatchSeed.loadForSlate(
+                    context = getApplication(),
+                    expectedKey = seedKey,
+                    currentCardIds = currentCardIds,
+                    dayOffset = dayAtPassStart,
+                    channelById = channels.associateBy { it.id },
+                    currentBroadcasts = currentBroadcasts,
+                )
+                if (loaded != null && loaded.isNotEmpty()) {
+                    seededMap = loaded
+                    seedApplied = true
+                    _matches.update { it + loaded }
+                }
+            }
             val guideStarted = SystemClock.elapsedRealtime()
             val indexResult = cachedGuideIndex(channels)
             val guideIndex = indexResult.getOrDefault(emptyMap())
@@ -2744,8 +2768,7 @@ class SportsHubViewModel @Inject constructor(
             var epgParallelCount = 0
             var lastPhase1PublishMs = 0L
             val phase1Feeds = HashMap<String, List<IptvChannel>>()
-            var seededMap: Map<String, List<IptvChannel>> = emptyMap()
-            var seedApplied = false
+            val phase1EmptyIds = HashSet<String>()
             val gamesBudget = EpgLookups(MAX_EPG_LOOKUPS)
             val tournamentsBudget = EpgLookups(MAX_EPG_LOOKUPS)
             val tier1 = SportsTier1Ledger()
@@ -2778,23 +2801,6 @@ class SportsHubViewModel @Inject constructor(
                 }
                 if (epgResult.isFailure) epgFailed = true
                 return epgResult.getOrDefault(emptyList())
-            }
-
-            // Batch F: paint the stored seed before any matching. It is a paint
-            // seed only; _matchingDone stays false until the pass reconciles.
-            val seedKey = matchSeedKey(matchKey, playlistChannelsNow, channels, dayAtPassStart)
-            if (!subsetPass) {
-                val loaded = SportsMatchSeed.load(
-                    context = getApplication(),
-                    expectedKey = seedKey,
-                    dayOffset = dayAtPassStart,
-                    channelById = channelById,
-                )
-                if (loaded != null && loaded.isNotEmpty()) {
-                    seededMap = loaded
-                    seedApplied = true
-                    _matches.update { it + loaded }
-                }
             }
 
             // Phase 1: priority cards' EPG lookups, then priority cards.
@@ -3024,13 +3030,34 @@ class SportsHubViewModel @Inject constructor(
                 if (matches.isEmpty()) {
                     SportsMatchSeed.clear(getApplication())
                 } else {
-                    val outcome = SportsMatchSeed.save(getApplication(), seedKey, dayAtPassStart, matches)
+                    val outcome = SportsMatchSeed.save(
+                        getApplication(),
+                        seedKey,
+                        dayAtPassStart,
+                        matches,
+                        broadcasts = currentBroadcasts,
+                    )
                     if (outcome == SportsMatchSeed.SaveOutcome.OVERSIZE) {
                         SportsMatchSeed.clear(getApplication())
                     }
                 }
             }
+            if (epgDeadlineHit && !epgFailed) {
+                // Batch A4: a deadline-truncated pass publishes what it has,
+                // and stays re-openable so the late answers reconcile.
+                lastMatchKey = null
+                lastMatchLineupGeneration = -1
+                lastMatchGuideGeneration = -1
+            }
             _matchingDone.value = true
+            _provisionalCardIds.value = emptySet()
+            if (epgDeadlineHit && !reconcile) {
+                lateReconcileJob?.cancel()
+                lateReconcileJob = viewModelScope.launch {
+                    delay(LATE_RECONCILE_DELAY_MS)
+                    resolveMatches(_sections.value, reconcile = true)
+                }
+            }
         } else {
             // A subset pass adds its early results and never files or claims done.
             if (expectedGeneration == null || expectedGeneration == refreshGeneration) {

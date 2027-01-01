@@ -42,6 +42,8 @@ internal object SportsMatchSeed {
         val savedAtMs: Long = 0L,
         val dayOffset: Int = 0,
         val matches: Map<String, List<String>> = emptyMap(),
+        /** Batch E1: per-card broadcast digest, so one flexed card filters alone. */
+        val broadcasts: Map<String, String> = emptyMap(),
     )
 
     internal enum class SaveOutcome { SAVED, EMPTY, OVERSIZE }
@@ -79,17 +81,30 @@ internal object SportsMatchSeed {
         dayOffset: Int,
         matches: Map<String, List<IptvChannel>>,
         nowMs: Long,
+        broadcasts: Map<String, List<String>> = emptyMap(),
     ): String? {
         if (matches.size > MAX_CARDS) return null
         val ids = LinkedHashMap<String, List<String>>(matches.size)
         matches.forEach { (cardId, channels) ->
             ids[cardId] = channels.take(SportsChannelMatcher.MAX_MATCHES).map { it.id }
         }
+        val broadcastDigests = broadcasts
+            .filterKeys { it in ids }
+            .mapValues { (_, names) -> broadcastDigest(names) }
         return json.encodeToString(
             Store.serializer(),
-            Store(key = key, savedAtMs = nowMs, dayOffset = dayOffset, matches = ids)
+            Store(
+                key = key,
+                savedAtMs = nowMs,
+                dayOffset = dayOffset,
+                matches = ids,
+                broadcasts = broadcastDigests,
+            )
         )
     }
+
+    internal fun broadcastDigest(names: List<String>): String =
+        digest(names.joinToString("\u001f"))
 
     internal fun decode(raw: String): Store? =
         runCatching { json.decodeFromString(Store.serializer(), raw) }.getOrNull()
@@ -156,9 +171,9 @@ internal object SportsMatchSeed {
     }
 
     /**
-     * Partial-slate paint for an incremental refresh: the full key (slate
-     * included) must match, so a flexed-broadcast slate never seeds stale
-     * channels, and only cards present on the landed slate are seeded.
+     * Partial-slate paint for an incremental refresh (Batch E1): the identity
+     * segments other than the slate must match, and each card must still name
+     * the same broadcast list. One flexed or reordered card drops only itself.
      */
     suspend fun loadForSlate(
         context: Context,
@@ -166,6 +181,7 @@ internal object SportsMatchSeed {
         currentCardIds: Set<String>,
         dayOffset: Int,
         channelById: Map<String, IptvChannel>,
+        currentBroadcasts: Map<String, List<String>> = emptyMap(),
         nowMs: Long = System.currentTimeMillis(),
     ): Map<String, List<IptvChannel>>? {
         val prefs = prefs(context)
@@ -176,8 +192,18 @@ internal object SportsMatchSeed {
             return null
         }
         if (!isFreshIdentity(store, dayOffset, nowMs)) return null
-        if (store.key != expectedKey) return null
-        return resolve(store, channelById).filterKeys { it in currentCardIds }
+        val fullKeyMatches = store.key == expectedKey
+        if (!fullKeyMatches && !sameIdentityExceptSlate(store.key, expectedKey)) return null
+        return resolve(store, channelById).filter { (cardId, _) ->
+            if (cardId !in currentCardIds) return@filter false
+            val stored = store.broadcasts[cardId]
+            val current = currentBroadcasts[cardId]
+            if (stored != null && current != null) {
+                return@filter stored == broadcastDigest(current)
+            }
+            // A legacy store without a card digest only seeds on a full match.
+            fullKeyMatches
+        }
     }
 
     /** Writes only a completely filed pass. */
@@ -186,11 +212,12 @@ internal object SportsMatchSeed {
         key: String,
         dayOffset: Int,
         matches: Map<String, List<IptvChannel>>,
+        broadcasts: Map<String, List<String>> = emptyMap(),
         nowMs: Long = System.currentTimeMillis(),
     ): SaveOutcome {
         if (matches.isEmpty()) return SaveOutcome.EMPTY
         if (matches.size > MAX_CARDS) return SaveOutcome.OVERSIZE
-        val raw = encode(key, dayOffset, matches, nowMs) ?: return SaveOutcome.OVERSIZE
+        val raw = encode(key, dayOffset, matches, nowMs, broadcasts) ?: return SaveOutcome.OVERSIZE
         runCatching { prefs(context).edit().putString(KEY_STORE, raw).apply() }
         return SaveOutcome.SAVED
     }
