@@ -1979,6 +1979,7 @@ fun DetailScreenMobile(
         var revealedReviewIds by remember(detailKey) { mutableStateOf(setOf<String>()) }
         val reviewRowState = rememberIdleLazyListState()
         var reviewAnchorId by remember(detailKey) { mutableStateOf<String?>(null) }
+        var reviewAnchorScrollPending by remember(detailKey) { mutableStateOf(false) }
         // The review composer, exactly as the TV page keeps it: the dialog owns
         // its text, this body owns open/in-flight/outcome, so a failed post
         // leaves the text where the viewer left it (E2/F4).
@@ -2030,16 +2031,36 @@ fun DetailScreenMobile(
         val reviewLegsPending =
             (!tmdbReviewLeg.loaded && !tmdbReviewLeg.failed) ||
                 (!traktReviewLeg.loaded && !traktReviewLeg.failed)
-        val latestReviews by rememberUpdatedState(reviews)
-        LaunchedEffect(reviewRowState) {
-            snapshotFlow { reviewRowState.firstVisibleItemIndex }.collect { index ->
-                latestReviews.getOrNull(index)?.let { reviewAnchorId = it.id }
+        // B4: phone parity - anchor clears on tab/title entry and starts card 0;
+        // scroll only on a user sort/load-more action, never leg publish.
+        LaunchedEffect(detailKey, activeTab) {
+            reviewAnchorId = null
+            reviewAnchorScrollPending = false
+            if (activeTab == DetailTab.REVIEWS) {
+                runCatching { reviewRowState.scrollToItem(0) }
             }
         }
-        LaunchedEffect(reviews.map { it.id }, reviewSort, reviewVisibleLimit) {
-            val anchor = reviewAnchorId ?: return@LaunchedEffect
-            val index = reviews.indexOfFirst { it.id == anchor }
-            if (index >= 0) reviewRowState.scrollToItem(index)
+        fun captureReviewAnchorForUserAction() {
+            val visibleId = reviewRowState.layoutInfo.visibleItemsInfo
+                .firstOrNull()?.key as? String
+            reviewAnchorId = visibleId
+            reviewAnchorScrollPending = reviewAnchorId != null
+        }
+        LaunchedEffect(
+            reviews.map { it.id },
+            reviewSort,
+            reviewVisibleLimit,
+            reviewAnchorScrollPending
+        ) {
+            if (!reviewAnchorScrollPending) return@LaunchedEffect
+            val anchor = reviewAnchorId
+            if (anchor != null) {
+                val index = reviews.indexOfFirst { it.id == anchor }
+                if (index >= 0) {
+                    runCatching { reviewRowState.scrollToItem(index) }
+                }
+            }
+            reviewAnchorScrollPending = false
         }
         // Whether this profile can post a review (E2/F5). Read once per page
         // composition; returning from the connect page rebuilds the page, which
@@ -3926,17 +3947,26 @@ fun DetailScreenMobile(
                             TouchChoiceChip(
                                 label = stringResource(R.string.reviews_sort_newest),
                                 selected = reviewSort == ReviewSort.NEWEST,
-                                onClick = { viewModel.setReviewSort(ReviewSort.NEWEST) }
+                                onClick = {
+                                    captureReviewAnchorForUserAction()
+                                    viewModel.setReviewSort(ReviewSort.NEWEST)
+                                }
                             )
                             TouchChoiceChip(
                                 label = stringResource(R.string.reviews_sort_oldest),
                                 selected = reviewSort == ReviewSort.OLDEST,
-                                onClick = { viewModel.setReviewSort(ReviewSort.OLDEST) }
+                                onClick = {
+                                    captureReviewAnchorForUserAction()
+                                    viewModel.setReviewSort(ReviewSort.OLDEST)
+                                }
                             )
                             TouchChoiceChip(
                                 label = stringResource(R.string.reviews_sort_helpful),
                                 selected = reviewSort == ReviewSort.HELPFUL,
-                                onClick = { viewModel.setReviewSort(ReviewSort.HELPFUL) }
+                                onClick = {
+                                    captureReviewAnchorForUserAction()
+                                    viewModel.setReviewSort(ReviewSort.HELPFUL)
+                                }
                             )
                             if (anyReviewFailed) {
                                 TouchChoiceChip(
@@ -3951,7 +3981,10 @@ fun DetailScreenMobile(
                                 TouchChoiceChip(
                                     label = stringResource(R.string.reviews_load_more),
                                     selected = false,
-                                    onClick = { viewModel.loadMoreReviews() }
+                                    onClick = {
+                                        captureReviewAnchorForUserAction()
+                                        viewModel.loadMoreReviews()
+                                    }
                                 )
                             }
                         }

@@ -2464,8 +2464,21 @@ fun DetailScreen(
     // while the card in that column happened to be composed already.
     val reviewsRowState = rememberIdleLazyListState()
     LaunchedEffect(detailKey) { reviewsRowState.scrollToItem(0) }
-    // D6: page/sort changes preserve the reading anchor by review identity.
+    // B1/B2/B5: the reading anchor is captured ONLY by a user sort/load-more
+    // action and consumed once. Leg arrival and reordering never scroll it.
+    // Tab entry and title change clear it and start at review card 0.
     var reviewAnchorId by remember(profileDetailKey) { mutableStateOf<String?>(null) }
+    var reviewFocusedId by remember(profileDetailKey) { mutableStateOf<String?>(null) }
+    var reviewAnchorScrollPending by remember(profileDetailKey) { mutableStateOf(false) }
+    val reviewHeaderFirstFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(detailKey, activeTab) {
+        reviewAnchorId = null
+        reviewFocusedId = null
+        reviewAnchorScrollPending = false
+        if (activeTab == DetailTab.REVIEWS) {
+            runCatching { reviewsRowState.scrollToItem(0) }
+        }
+    }
     val episodeOrderRowState = rememberIdleLazyListState()
 
     /**
@@ -4935,7 +4948,16 @@ fun DetailScreen(
         DetailRow.MEDIA -> {
             val targetKey = detailRowKey(target)
             val anchorKey = detailRowKey(from)
-            val targetColumn = fromColumn
+            // B3: tab/header entry into the review rail is clamped to card 0;
+            // column aim from another card rail keeps its column.
+            val targetColumn = if (
+                target == DetailRow.REVIEWS &&
+                (from == DetailRow.TABS || from == DetailRow.HEADER)
+            ) {
+                0
+            } else {
+                fromColumn
+            }
             // Does this page actually have the row the press aims at? A row
             // that is not there is stepped over by the chain already, but the
             // answer also decides whether an unanswered ask is a race worth a
@@ -6415,10 +6437,40 @@ fun DetailScreen(
             val reviewLegsPending =
                 (!tmdbReviewLeg.loaded && !tmdbReviewLeg.failed) ||
                     (!traktReviewLeg.loaded && !traktReviewLeg.failed)
-            LaunchedEffect(reviews.map { it.id }, reviewSort, reviewVisibleLimit) {
-                val anchor = reviewAnchorId ?: return@LaunchedEffect
-                val index = reviews.indexOfFirst { it.id == anchor }
-                if (index >= 0) reviewsRowState.scrollToItem(index)
+            fun captureReviewAnchorForUserAction() {
+                val focused = reviewFocusedId?.takeIf { id ->
+                    reviews.any { it.id == id }
+                }
+                val visible = reviewsRowState.layoutInfo.visibleItemsInfo
+                    .firstOrNull { info ->
+                        (info.key as? String)?.startsWith("review:") == true
+                    }
+                    ?.key as? String
+                reviewAnchorId = focused ?: visible?.removePrefix("review:")
+                reviewAnchorScrollPending = reviewAnchorId != null
+            }
+            fun focusReviewRailEntry() {
+                scope.launch {
+                    if (!focusChipColumn(REVIEWS_ROW_KEY, 0)) {
+                        revealAndFocusChipColumn(REVIEWS_ROW_KEY, "reviews-header", 0)
+                    }
+                }
+            }
+            LaunchedEffect(
+                reviews.map { it.id },
+                reviewSort,
+                reviewVisibleLimit,
+                reviewAnchorScrollPending
+            ) {
+                if (!reviewAnchorScrollPending) return@LaunchedEffect
+                val anchor = reviewAnchorId
+                if (anchor != null) {
+                    val index = reviews.indexOfFirst { it.id == anchor }
+                    if (index >= 0) {
+                        runCatching { reviewsRowState.scrollToItem(index) }
+                    }
+                }
+                reviewAnchorScrollPending = false
             }
             // Whether this profile can post a review (spec 2026-11-29, E2/F5).
             // Read once per page composition: the tile is honest either way, and
@@ -11309,14 +11361,47 @@ fun DetailScreen(
                                         )
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        ReviewRailControl(stringResource(R.string.reviews_sort_newest), reviewSort == ReviewSort.NEWEST) { viewModel.setReviewSort(ReviewSort.NEWEST) }
-                                        ReviewRailControl(stringResource(R.string.reviews_sort_oldest), reviewSort == ReviewSort.OLDEST) { viewModel.setReviewSort(ReviewSort.OLDEST) }
-                                        ReviewRailControl(stringResource(R.string.reviews_sort_helpful), reviewSort == ReviewSort.HELPFUL) { viewModel.setReviewSort(ReviewSort.HELPFUL) }
+                                        ReviewRailControl(
+                                            stringResource(R.string.reviews_sort_newest),
+                                            reviewSort == ReviewSort.NEWEST,
+                                            modifier = Modifier.focusRequester(
+                                                reviewHeaderFirstFocusRequester
+                                            ),
+                                            onDown = { focusReviewRailEntry() }
+                                        ) {
+                                            captureReviewAnchorForUserAction()
+                                            viewModel.setReviewSort(ReviewSort.NEWEST)
+                                        }
+                                        ReviewRailControl(
+                                            stringResource(R.string.reviews_sort_oldest),
+                                            reviewSort == ReviewSort.OLDEST,
+                                            onDown = { focusReviewRailEntry() }
+                                        ) {
+                                            captureReviewAnchorForUserAction()
+                                            viewModel.setReviewSort(ReviewSort.OLDEST)
+                                        }
+                                        ReviewRailControl(
+                                            stringResource(R.string.reviews_sort_helpful),
+                                            reviewSort == ReviewSort.HELPFUL,
+                                            onDown = { focusReviewRailEntry() }
+                                        ) {
+                                            captureReviewAnchorForUserAction()
+                                            viewModel.setReviewSort(ReviewSort.HELPFUL)
+                                        }
                                         if (anyReviewFailed) {
-                                            ReviewRailControl(stringResource(R.string.reviews_retry)) { viewModel.retryReviews() }
+                                            ReviewRailControl(
+                                                stringResource(R.string.reviews_retry),
+                                                onDown = { focusReviewRailEntry() }
+                                            ) { viewModel.retryReviews() }
                                         }
                                         if (reviews.isNotEmpty() && reviews.size < maxOf(reviewCountTotal, rawReviews.size)) {
-                                            ReviewRailControl(stringResource(R.string.reviews_load_more)) { viewModel.loadMoreReviews() }
+                                            ReviewRailControl(
+                                                stringResource(R.string.reviews_load_more),
+                                                onDown = { focusReviewRailEntry() }
+                                            ) {
+                                                captureReviewAnchorForUserAction()
+                                                viewModel.loadMoreReviews()
+                                            }
                                         }
                                     }
                                 }
@@ -11360,6 +11445,7 @@ fun DetailScreen(
                                 }
                             }
                             item(key = REVIEWS_ROW_KEY, contentType = "section-row") {
+                                key(detailKey) {
                                 RailRow(
                                     // The rail's own scroll state, so the
                                     // reveal can scroll a card in the press's
@@ -11439,11 +11525,30 @@ fun DetailScreen(
                                             },
                                             modifier = Modifier
                                                 .onFocusChanged { focusState ->
-                                                    if (focusState.isFocused) reviewAnchorId = review.id
+                                                    if (focusState.isFocused) {
+                                                        reviewFocusedId = review.id
+                                                    }
                                                 }
                                                 .focusRequester(
                                                     reviewFocusRequester
                                                 )
+                                                // B3: the first review card's UP reaches the
+                                                // header controls painted above it, and its
+                                                // DOWN stays on the chain below.
+                                                .onPreviewKeyEvent { event ->
+                                                    if (
+                                                        reviewIndex == 0 &&
+                                                        event.type == KeyEventType.KeyDown &&
+                                                        event.key == Key.DirectionUp
+                                                    ) {
+                                                        runCatching {
+                                                            reviewHeaderFirstFocusRequester
+                                                                .requestFocus()
+                                                        }.getOrDefault(false)
+                                                    } else {
+                                                        false
+                                                    }
+                                                }
                                                 // The review rail is a chain row
                                                 // of its own now, so its cards
                                                 // answer UP and DOWN through the
@@ -11510,6 +11615,7 @@ fun DetailScreen(
                                                 )
                                         )
                                     }
+                                }
                                 }
                             }
                         }
@@ -13801,11 +13907,24 @@ private fun ReviewRailControl(
     text: String,
     selected: Boolean = false,
     modifier: Modifier = Modifier,
+    onDown: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
     Box(
         modifier = modifier
+            .onPreviewKeyEvent { event ->
+                if (
+                    onDown != null &&
+                    event.type == KeyEventType.KeyDown &&
+                    event.key == Key.DirectionDown
+                ) {
+                    onDown()
+                    true
+                } else {
+                    false
+                }
+            }
             .clip(KBShapePill)
             .background(if (selected) KBSurfaceRaised else KBSurface)
             .border(
