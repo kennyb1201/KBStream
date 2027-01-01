@@ -14616,7 +14616,7 @@ Log.d(
                         profileSwitchObserverBlockedMs =
                             maxOf(profileSwitchObserverBlockedMs, lastObserverBlockedMs)
                     }
-                    flow {
+                    flow<Unit> {
                     coroutineScope {
             var lastAppliedFingerprint: CwMergeFingerprint? = null
             var trackerLegsStarted = false
