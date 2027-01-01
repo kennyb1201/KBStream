@@ -491,7 +491,9 @@ internal fun upNextTitleKeyFor(title: String?, parentType: String?): String? {
 }
 
 /** Id prefixes that are internal lookup keys, never part of a title. */
-private val RAW_ID_PREFIXES = setOf("tmdb", "imdb", "simkl", "tvdb", "trakt")
+private val RAW_ID_PREFIXES = setOf(
+    "tmdb", "imdb", "simkl", "tvdb", "trakt", "kitsu", "mal", "anilist", "anidb"
+)
 
 /**
  * True when [value] is an internal media id rather than a name.

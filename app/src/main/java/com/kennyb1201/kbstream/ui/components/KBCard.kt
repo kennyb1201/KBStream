@@ -178,6 +178,13 @@ fun KBCard(
     // taller than a tile -- a full-width list or guide row -- passes its own
     // class so that growing it does not shove the rows around it.
     focusedScale: Float = KBFocusCard,
+    // D1: picker chrome pills turn the settled glow off so the ring is the
+    // only focus cue and its bounds are the pill's explicit geometry.
+    glowEnabled: Boolean = true,
+    // D1: transparent container lets the child paint the visible pill inside
+    // its own bounds (including an explicit ring inset), while the Card's
+    // focused border wraps that pill at the uniform token inset.
+    chrome: Boolean = false,
     // The corner shape, and the shape the focused border follows. Defaults to
     // the app's card shape; a poster tile passes the viewer's chosen edge
     // (see PosterEdge) so its artwork and its focus ring stay in step.
@@ -268,22 +275,28 @@ fun KBCard(
             pressedScale = KBFocusPressed
         )
     }
-    val cardGlow = remember(glowArmed, gliding, KBAccent) {
-        CardDefaults.glow(
-            focusedGlow = Glow(
-                elevationColor = KBAccent,
-                elevation = if (glowArmed && !gliding) KBFocusGlow else 0.dp
+    val cardGlow = remember(glowArmed, gliding, KBAccent, glowEnabled) {
+        if (glowEnabled) {
+            CardDefaults.glow(
+                focusedGlow = Glow(
+                    elevationColor = KBAccent,
+                    elevation = if (glowArmed && !gliding) KBFocusGlow else 0.dp
+                )
             )
-        )
+        } else {
+            CardDefaults.glow(
+                focusedGlow = Glow(elevationColor = KBAccent, elevation = 0.dp)
+            )
+        }
     }
 
     Card(
         onClick = onClick,
         shape = cardShape,
         colors = CardDefaults.colors(
-            containerColor = KBSurface,
+            containerColor = if (chrome) Color.Transparent else KBSurface,
             contentColor = KBTextHi,
-            focusedContainerColor = KBSurfaceRaised,
+            focusedContainerColor = if (chrome) Color.Transparent else KBSurfaceRaised,
             // Focus is spoken by the ring, the lift and the glow - not by the
             // label. Turning the text accent-colored on focus made a card's
             // own copy change color every time the D-pad crossed it, and it

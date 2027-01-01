@@ -154,12 +154,14 @@ internal object PlayerSourcePicker {
                 addonOf = addonOf,
                 debridAddons = DebridAddons.forDevice(context),
                 parentId = parentId.takeIf { it.isNotBlank() },
-                episodeContext = if (showTitle.isNullOrBlank()) null else EpisodeMatch.Context(
-                    runtimeMinutes = runtimeMinutes,
-                    preferredLanguage = preferredLanguage,
-                    showTitle = showTitle,
-                    showYear = showYear
-                )
+                episodeContext = EpisodeMatch.matchableShowTitle(showTitle)?.let { safe ->
+                    EpisodeMatch.Context(
+                        runtimeMinutes = runtimeMinutes,
+                        preferredLanguage = preferredLanguage,
+                        showTitle = safe,
+                        showYear = showYear
+                    )
+                }
             )
         }.getOrNull() ?: return null
         return SourcePickMemory.identityOf(picked)

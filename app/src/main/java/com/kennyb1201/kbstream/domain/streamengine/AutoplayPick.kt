@@ -123,6 +123,7 @@ internal object AutoplayPick {
         showTitle: String? = null,
         showYear: Int? = null
     ): Stream? {
+        val safeShowTitle = EpisodeMatch.matchableShowTitle(showTitle)
         val matchContext = (episodeContext ?: episodeMatchContext(
             context = context,
             parentId = parentId,
@@ -131,14 +132,15 @@ internal object AutoplayPick {
             season = season,
             seasonCount = seasonCount,
             streams = remaining,
-            showTitle = showTitle,
+            showTitle = safeShowTitle,
             showYear = showYear,
             episode = episode
         ))
             .let {
-                if (!showTitle.isNullOrBlank() || showYear != null) {
+                val safeContextTitle = EpisodeMatch.matchableShowTitle(it.showTitle)
+                if (safeShowTitle != null || safeContextTitle != it.showTitle || showYear != null) {
                     it.copy(
-                        showTitle = showTitle?.takeIf { value -> value.isNotBlank() } ?: it.showTitle,
+                        showTitle = safeShowTitle ?: safeContextTitle,
                         showYear = showYear ?: it.showYear
                     )
                 } else {
@@ -394,7 +396,9 @@ internal object AutoplayPick {
                     .knownCached(listOf(row.infoHash))
             )
         } ?: AutoPlayQuality.CLASS_NONE
-        val titleContext = context?.takeIf { !it.showTitle.isNullOrBlank() }
+        val titleContext = context?.let { ctx ->
+            EpisodeMatch.matchableShowTitle(ctx.showTitle)?.let { ctx.copy(showTitle = it) }
+        }
         val titleVerdict = when {
             picked == null || titleContext == null -> "none"
             else -> EpisodeMatch.titleVerdict(picked, titleContext).name

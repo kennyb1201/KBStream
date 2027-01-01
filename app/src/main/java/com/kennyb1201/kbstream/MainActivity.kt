@@ -183,6 +183,9 @@ import com.kennyb1201.kbstream.ui.profiles.ProfilePickerScreen
 import com.kennyb1201.kbstream.ui.home.HomeLayout
 import com.kennyb1201.kbstream.ui.home.HomeScreen
 import com.kennyb1201.kbstream.ui.home.HomeViewModel
+import com.kennyb1201.kbstream.ui.home.cachedHealedShowName
+import com.kennyb1201.kbstream.ui.home.healShowName
+import com.kennyb1201.kbstream.ui.home.showNameDisplayClass
 import com.kennyb1201.kbstream.ui.home.upNextPlayerNameOrUnknown
 import com.kennyb1201.kbstream.widget.CwWidgetTap
 import com.kennyb1201.kbstream.widget.cwWidgetDetailScreen
@@ -969,7 +972,9 @@ private data class PendingPlay(
 /** The paste-visible identity line for one pending autoplay launch. */
 private fun handoffPendingSetLine(pending: PendingPlay): String =
     "handoff: pending set s=${pending.target.season} e=${pending.target.episode} " +
-        "id=${pending.target.streamId} advance=${pending.isNextEpisodeAdvance}"
+        "id=${pending.target.streamId} advance=${pending.isNextEpisodeAdvance} " +
+        "displayName=${pending.target.displayName} " +
+        "displayNameClass=${showNameDisplayClass(pending.target.displayName)}"
 
 /**
  * The art a guide channel launch hands its load splashes: the channel's own
@@ -2703,11 +2708,20 @@ fun AppRoot(
         val safeShowId = pendingShow.takeIf {
             it.startsWith("tt", ignoreCase = true) || it.contains(':')
         } ?: current.parentId
+        // B2: a dropped handoff never turns its raw id into a display name.
+        // Use the session's real name (or a cached TMDB heal) and fall back to
+        // the placeholder when nothing names the show.
+        val droppedShowName = cachedHealedShowName(
+            context = context,
+            parentId = safeShowId.ifBlank { current.parentId },
+            preferred = current.itemName,
+            hasArtwork = !(current.backdropUrl ?: current.itemPoster).isNullOrBlank()
+        )
         val target = StreamsTarget(
             contentType = current.parentType,
             streamId = pendingStreamId,
             title = pendingTitle.orEmpty(),
-            displayName = safeShowId.ifBlank { current.itemName },
+            displayName = droppedShowName,
             season = pendingSeason ?: current.season,
             episode = pendingEpisode ?: current.episode,
             resumePositionMs = 0L,
@@ -2840,13 +2854,19 @@ fun AppRoot(
                 "firing=none$diagnosticTail"
         }
         com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(routedLine)
+        // B2: heal the recovered handoff's name by parentId before building
+        // either target - recovery must never print or carry the raw show id.
+        val recoveredShowName = healShowName(
+            context = context,
+            parentId = showId,
+            preferred = pending.showName,
+            hasArtwork = false
+        )
         val recoveredTarget = StreamsTarget(
             contentType = "series",
             streamId = pending.streamId,
             title = pending.title,
-            // Cosmetic placeholder; DetailScreen loads the real display
-            // name from the meta source.
-            displayName = showId,
+            displayName = recoveredShowName,
             season = pending.season,
             episode = pending.episode,
             resumePositionMs = 0L,
@@ -2878,7 +2898,7 @@ fun AppRoot(
                     contentType = "series",
                     streamId = pending.streamId,
                     title = pending.title,
-                    displayName = showId,
+                    displayName = recoveredShowName,
                     season = pending.season,
                     episode = pending.episode,
                     resumePositionMs = 0L,
@@ -3056,7 +3076,7 @@ fun AppRoot(
             runtimeMinutes = pending.target.runtimeMinutes,
             season = pending.target.season,
             seasonCount = pending.totalEpisodesInSeason ?: pending.target.totalEpisodesInSeason,
-            showTitle = pending.target.displayName,
+            showTitle = EpisodeMatch.matchableShowTitle(pending.target.displayName),
             showYear = pending.target.year,
             episode = pending.target.episode
         )
@@ -3164,7 +3184,7 @@ fun AppRoot(
                     season = pending.target.season,
                     seasonCount = pending.totalEpisodesInSeason ?: pending.target.totalEpisodesInSeason,
                     streams = cached.sources,
-                    showTitle = pending.target.displayName,
+                    showTitle = EpisodeMatch.matchableShowTitle(pending.target.displayName),
                     showYear = pending.target.year,
                     episode = pending.target.episode
                 )
@@ -3275,7 +3295,7 @@ fun AppRoot(
             onPremintHead = { row -> launch { TorBoxResolve.premint(context, row, torBoxRequest) } },
             tmdbId = ImageOverrides.tmdbIdOf(pending.parentId),
             seasonCount = pending.totalEpisodesInSeason ?: pending.target.totalEpisodesInSeason,
-            showTitle = pending.target.displayName,
+            showTitle = EpisodeMatch.matchableShowTitle(pending.target.displayName),
             showYear = pending.target.year
         )
         val resolveMs = System.currentTimeMillis() - resolveStartedAt
@@ -3346,7 +3366,7 @@ fun AppRoot(
         val bingeEpisodeContext = EpisodeMatch.Context(
             runtimeMinutes = pending.target.runtimeMinutes,
             preferredLanguage = preferredLanguage,
-            showTitle = pending.target.displayName,
+            showTitle = EpisodeMatch.matchableShowTitle(pending.target.displayName),
             showYear = pending.target.year
         )
         val hasBingeContext = !(bingeGroupWanted.isNullOrBlank() && addonWanted.isNullOrBlank())
@@ -3465,11 +3485,17 @@ fun AppRoot(
             season = pending.target.season,
             seasonCount = pendingSeasonCount,
             streams = walkCandidates,
-            showTitle = pending.target.displayName,
+            showTitle = EpisodeMatch.matchableShowTitle(pending.target.displayName),
             showYear = pending.target.year,
             episode = pending.target.episode
         )
+        // C1: what the walk's pick calls saw, so a no-start line can name the
+        // cause instead of the generic reason=no-start alone.
+        var walkPickCalls = 0
+        var walkPickedAny = false
+        var walkPickNullTitleDemoted = false
         val autoplayPick: (List<Stream>) -> Stream? = { remaining ->
+            walkPickCalls++
             // A tapped file is a press on ONE file, so it is picked ahead of
             // every rule - the episode tiers, the binge tie-break, the ceiling
             // - the same latitude a manual press on a picker row has. The
@@ -3477,7 +3503,7 @@ fun AppRoot(
             // dialog's season/episode came from the same fileSpan parse), so
             // there is nothing here for the wrong-episode guard to catch.
             val tapped = remaining.firstOrNull { row -> row === tappedRow }
-            tapped ?: AutoplayPick.pick(
+            val picked = tapped ?: AutoplayPick.pick(
                 context = context,
                 remaining = remaining,
                 season = pending.target.season,
@@ -3496,6 +3522,14 @@ fun AppRoot(
                 seasonCount = pendingSeasonCount,
                 episodeContext = pendingMatchContext
             )
+            if (picked == null) {
+                walkPickNullTitleDemoted = remaining.isNotEmpty() && remaining.all { row ->
+                    EpisodeMatch.titleVerdict(row, pendingMatchContext) == EpisodeMatch.Verdict.DIFFERENT
+                }
+            } else {
+                walkPickedAny = true
+            }
+            picked
         }
         // Warm the cached-answer memo for the WHOLE candidate set in one request
         // (m19): the badge pass is fire-and-forget, so an autoplay launched from
@@ -3553,7 +3587,9 @@ fun AppRoot(
         // withTimeoutOrNull(leftMs) (and its race runs under the same slice),
         // with TorBoxResolve's HTTP call timeouts inside that; the total budget
         // is AutoplayWalk.DEFAULT_BUDGET_MS.
+        var noStartReason: String? = null
         val start = if (!bingeAllowsAutoplay) {
+            noStartReason = "binge-fallback-off"
             null
         } else {
             AutoplayWalk.start(
@@ -3582,6 +3618,13 @@ fun AppRoot(
                 },
                 onRace = TorBoxResolve::noteRace
             )
+        }
+        if (start == null && noStartReason == null) {
+            noStartReason = when {
+                walkPickedAny -> "walk-exhausted"
+                walkPickNullTitleDemoted -> "titleDemoted"
+                else -> "pick-null"
+            }
         }
         val walkSpentMs = System.currentTimeMillis() - walkStartedAt
         // The walk's own attempt boundary is `withTimeoutOrNull`, and a preparer
@@ -3666,6 +3709,9 @@ fun AppRoot(
             handoffStages.noteStage(pending, "picker")
             com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
                 "handoff: picker reason=no-start"
+            )
+            com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
+                "handoff: picker no-start cause=${noStartReason ?: "pick-null"}"
             )
         }
         pendingAutoPlay = null
@@ -3903,7 +3949,7 @@ fun AppRoot(
                 parentType = intent.getStringExtra(CwWidgetTap.EXTRA_PARENT_TYPE),
                 parentId = widgetParentId,
                 streamId = intent.getStringExtra(CwWidgetTap.EXTRA_STREAM_ID),
-                showTitle = intent.getStringExtra(CwWidgetTap.EXTRA_TITLE),
+                showTitle = EpisodeMatch.matchableShowTitle(intent.getStringExtra(CwWidgetTap.EXTRA_TITLE)),
                 episodeTitle = intent.getStringExtra(CwWidgetTap.EXTRA_EPISODE_TITLE),
                 season = if (intent.hasExtra(CwWidgetTap.EXTRA_SEASON)) {
                     intent.getIntExtra(CwWidgetTap.EXTRA_SEASON, 0)
@@ -4404,7 +4450,7 @@ fun AppRoot(
                     parentType = plan.mediaType,
                     parentId = plan.id,
                     streamId = resume.streamId,
-                    showTitle = resume.title,
+                    showTitle = EpisodeMatch.matchableShowTitle(resume.title),
                     episodeTitle = resume.episodeTitle,
                     season = resume.season,
                     episode = resume.episode,
@@ -6258,7 +6304,7 @@ fun AppRoot(
                         displayYear = current.target.year,
                         tmdbId = ImageOverrides.tmdbIdOf(current.parentId),
                         seasonCount = current.target.totalEpisodesInSeason,
-                        showTitle = current.target.displayName,
+                        showTitle = EpisodeMatch.matchableShowTitle(current.target.displayName),
                         showYear = current.target.year
                     )
                 }
@@ -6522,7 +6568,7 @@ fun AppRoot(
                                 season = current.target.season,
                                 seasonCount = current.target.totalEpisodesInSeason,
                                 streams = allSources,
-                                showTitle = current.target.displayName,
+                                showTitle = EpisodeMatch.matchableShowTitle(current.target.displayName),
                                 showYear = current.target.year,
                                 episode = current.target.episode
                             )
@@ -6572,6 +6618,7 @@ fun AppRoot(
 
         is Screen.Player -> {
             val context = LocalContext.current
+            val handoffResultScope = rememberCoroutineScope()
             val playerResultLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
                 contract = androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
             ) { result ->
@@ -6759,17 +6806,22 @@ fun AppRoot(
                         )
                         return@rememberLauncherForActivityResult
                     }
+                    handoffResultScope.launch {
+                            // B1: prefer the handler's showName; a placeholder
+                            // or raw id is healed by parentId (history/TMDB)
+                            // before the target is built.
+                            val nextShowName = healShowName(
+                                context = context,
+                                parentId = current.parentId,
+                                preferred = next.showName ?: current.itemName,
+                                hasArtwork = !(current.backdropUrl ?: current.itemPoster).isNullOrBlank()
+                            )
                             val nextTarget = StreamsTarget(
                         contentType = current.parentType,
                         streamId = next.streamId,
                         title = next.title,
-                        // Belt-and-braces on the handoff: the session's own name
-                        // can be an internal id when its card had none (see
-                        // upNextPlayerDisplayName on the sending side). Copying
-                        // it raw is what carried the id into every episode
-                        // after this one.
                         displayName = upNextPlayerNameOrUnknown(
-                            current.itemName,
+                            nextShowName,
                             !(current.backdropUrl ?: current.itemPoster).isNullOrBlank()
                         ),
                         season = next.season,
@@ -6832,6 +6884,7 @@ fun AppRoot(
                             "handoff: picker opened reason=auto-select-off id=${next.streamId}"
                         )
                     }
+                    }
                 } else {
                     // Feed the same branches from the persisted ticket when one
                     // exists: its identity is the press's truth, while result
@@ -6859,6 +6912,7 @@ fun AppRoot(
                             val nextBingeGroup = data.getStringExtra("next_binge_group")
                             val nextAddonName = data.getStringExtra("next_addon_name")
                             val nextOverview = data.getStringExtra("next_overview")
+                            val nextShowNameExtra = data.getStringExtra("next_show_name")
                             // Same drop rule as the persisted branch above: this
                             // result-extras shape is the external engine's
                             // handoff, and it carries the same "built from the
@@ -6915,14 +6969,21 @@ fun AppRoot(
                                 )
                                 return@rememberLauncherForActivityResult
                             }
+                            handoffResultScope.launch {
+                            // B1: prefer the handler's showName extra; heal a
+                            // placeholder/raw id by parentId before the target.
+                            val extrasShowName = healShowName(
+                                context = context,
+                                parentId = current.parentId,
+                                preferred = nextShowNameExtra ?: current.itemName,
+                                hasArtwork = !(current.backdropUrl ?: current.itemPoster).isNullOrBlank()
+                            )
                             val nextTarget = StreamsTarget(
                                 contentType = current.parentType,
                                 streamId = nextStreamId.orEmpty(),
                                 title = nextTitle.orEmpty(),
-                                // Same handoff guard as the persisted-next path
-                                // above.
                                 displayName = upNextPlayerNameOrUnknown(
-                                    current.itemName,
+                                    extrasShowName,
                                     !(current.backdropUrl ?: current.itemPoster).isNullOrBlank()
                                 ),
                                 season = nextSeason,
@@ -6979,6 +7040,7 @@ fun AppRoot(
                                     "handoff: picker opened reason=auto-select-off " +
                                         "id=${nextStreamId.orEmpty()}"
                                 )
+                            }
                             }
                         }
                         "play_now" -> {

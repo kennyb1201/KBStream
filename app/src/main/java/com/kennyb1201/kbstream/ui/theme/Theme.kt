@@ -673,6 +673,14 @@ val KBFocusGlowSmall = 8.dp
 val KBFocusBorder: BorderStroke get() = BorderStroke(2.dp, KBAccentFocus)
 val KBFocusBorderSelected: BorderStroke get() = BorderStroke(1.dp, KBAccent.copy(alpha = 0.35f))
 
+/**
+ * D1 (2027-01-01): uniform inset between a picker chrome pill's visible bounds
+ * and its focus ring. Picker chrome chips use no focus scale and no glow, so
+ * ring bounds = pill bounds + this token on every side (never inflated by
+ * KBFocusChip or a blurred shadow).
+ */
+val KBFocusRingInset = 4.dp
+
 // The modernize language (2026-12-17): one translucent pill fill, one dialog
 // plate fill, one selected wash, and the neutral hairline every plate carries.
 val KBPillSurface: Color get() = KBSurfaceRaised.copy(alpha = 0.82f)

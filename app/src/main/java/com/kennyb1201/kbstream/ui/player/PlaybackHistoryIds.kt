@@ -460,7 +460,7 @@ object PlaybackHistoryIds {
             ?.take(120)
             ?.takeIf { it.isNotBlank() }
         val titleContext = showTitle?.takeIf { it.isNotBlank() }?.let {
-            EpisodeMatch.Context(showTitle = it, showYear = showYear)
+            EpisodeMatch.Context(showTitle = EpisodeMatch.matchableShowTitle(it), showYear = showYear)
         }
         val titleLabel = source?.let { stream ->
             titleContext?.let { ctx -> EpisodeMatch.titleDiagnosticLabel(stream, ctx) }

@@ -125,6 +125,9 @@ import com.kennyb1201.kbstream.ui.components.LocalGlideRowRegistry
 import com.kennyb1201.kbstream.ui.browse.landFocusOn
 import com.kennyb1201.kbstream.ui.browse.rememberFocusHandBack
 import com.kennyb1201.kbstream.ui.home.GlideAxis
+import com.kennyb1201.kbstream.ui.home.UNKNOWN_SHOW_NAME
+import com.kennyb1201.kbstream.ui.home.cachedHealedShowName
+import com.kennyb1201.kbstream.ui.home.healShowName
 import com.kennyb1201.kbstream.ui.home.rememberHoldToGlide
 import com.kennyb1201.kbstream.ui.settings.rememberProfileRowKey
 import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
@@ -154,8 +157,9 @@ import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.data.sync.PrefsPayloadApplier
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
 import com.kennyb1201.kbstream.ui.theme.KBVoid
-import com.kennyb1201.kbstream.ui.theme.KBFocusChip
 import com.kennyb1201.kbstream.ui.theme.KBFocusChipInset
+import com.kennyb1201.kbstream.ui.theme.KBFocusNone
+import com.kennyb1201.kbstream.ui.theme.KBFocusRingInset
 import com.kennyb1201.kbstream.ui.home.failedAddonsMessage
 import com.kennyb1201.kbstream.ui.theme.KBShapeCard
 import com.kennyb1201.kbstream.ui.theme.KBShapePanel
@@ -228,13 +232,38 @@ fun StreamsScreen(
     DisposableEffect(viewModel) {
         onDispose { viewModel.cancelActiveLoad() }
     }
+    // B3: the picker header heals a placeholder/raw-id displayName by its
+    // parentId through history/TMDB, so "Unknown Show" is only ever a last
+    // resort and never printed when the show can be named.
+    val pickerContext = LocalContext.current
+    var healedDisplayName by remember(parentId, displayName) {
+        mutableStateOf(
+            cachedHealedShowName(
+                context = pickerContext,
+                parentId = parentId,
+                preferred = displayName,
+                hasArtwork = true
+            )
+        )
+    }
+    LaunchedEffect(parentId, displayName) {
+        val healed = healShowName(
+            context = pickerContext,
+            parentId = parentId,
+            preferred = displayName,
+            hasArtwork = true
+        )
+        if (healed != UNKNOWN_SHOW_NAME || healedDisplayName == UNKNOWN_SHOW_NAME) {
+            healedDisplayName = healed
+        }
+    }
     // Phase 2's screen rule: one branch at the entry, the phone layout in a
     // separate tv-free file, the same ViewModel and the same auto-play rules
     // behind both. The D-pad picker below is untouched by the port.
     if (!FormFactor.isTv) {
         StreamsScreenMobile(
             title = title,
-            displayName = displayName,
+            displayName = healedDisplayName,
             contentType = contentType,
             streamId = streamId,
             season = season,
@@ -1214,7 +1243,7 @@ fun StreamsScreen(
                 .padding(horizontal = 24.dp, vertical = 1.dp)
         ) {
             StreamsHeader(
-                displayName = displayName,
+                displayName = healedDisplayName,
                 clearLogoUrl = clearLogoUrl,
                 episodeLabel = episodeLabel,
                 episodeTitle = episodeTitle,
@@ -1833,7 +1862,7 @@ fun StreamsScreen(
             val target = downloadTargetFor(
                 parentId = tvParentId,
                 parentType = tvParentType,
-                title = displayName,
+                title = healedDisplayName,
                 qualityLabel = StreamRanker.labelOf(pressed.stream),
                 episodeLabel = episodeLabel,
                 season = season,
@@ -2090,11 +2119,14 @@ private fun FilterCycleChip(
 ) {
     KBCard(
         onClick = onClick,
-        focusedScale = KBFocusChip,
+        focusedScale = KBFocusNone,
+        glowEnabled = false,
+        chrome = true,
         shape = KBShapePill
     ) {
         Box(
             modifier = Modifier
+                .padding(KBFocusRingInset)
                 .background(
                     if (selected) KBAccent.copy(alpha = 0.20f) else KBSurface.copy(alpha = 0.78f),
                     KBShapePill
@@ -2275,7 +2307,9 @@ private fun PickerNoticeText(notice: String) {
             if (hasOverflow || expanded) {
                 KBCard(
                     onClick = { expanded = !expanded },
-                    focusedScale = KBFocusChip,
+                    focusedScale = KBFocusNone,
+                    glowEnabled = false,
+                    chrome = true,
                     shape = KBShapePill
                 ) {
                     Text(
@@ -2286,6 +2320,7 @@ private fun PickerNoticeText(notice: String) {
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
+                            .padding(KBFocusRingInset)
                             .background(KBSurface.copy(alpha = 0.82f), KBShapePill)
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     )
@@ -2644,16 +2679,23 @@ private fun StreamRefreshChip(
 
     KBCard(
         onClick = onRefresh,
-        focusedScale = KBFocusChip,
+        focusedScale = KBFocusNone,
+        glowEnabled = false,
+        chrome = true,
         shape = KBShapePill,
         modifier = (if (focusRequester != null) {
             Modifier.focusRequester(focusRequester)
         } else {
             Modifier
-        }).sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+        })
     ) {
         Row(
             modifier = Modifier
+                // D1: the 48dp minimum target lives inside the ring's inset,
+                // so the visible pill's bounds + KBFocusRingInset are the ring
+                // bounds on every side (no min-height gap between ring and pill).
+                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                .padding(KBFocusRingInset)
                 .background(KBSurface.copy(alpha = 0.82f), KBShapePill)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -2677,7 +2719,8 @@ private fun StreamRefreshChip(
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 160.dp)
             )
         }
     }
@@ -2729,7 +2772,9 @@ private fun StreamTabChip(
     val scope = rememberCoroutineScope()
     KBCard(
         onClick = onSelect,
-        focusedScale = KBFocusChip,
+        focusedScale = KBFocusNone,
+        glowEnabled = false,
+        chrome = true,
         shape = KBShapePill,
         semanticsRole = Role.Tab,
         // Focus on a KBCard lives on the Card's own focus target, so a
@@ -2770,6 +2815,7 @@ private fun StreamTabChip(
         }
         Box(
             modifier = Modifier
+                .padding(KBFocusRingInset)
                 .widthIn(max = 190.dp)
                 .background(
                     if (selected) KBAccent.copy(alpha = 0.18f) else KBSurface.copy(alpha = 0.82f),

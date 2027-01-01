@@ -152,15 +152,86 @@ object EpisodeMatch {
     fun titleVerdict(stream: Stream, context: Context): Verdict =
         titleVerdict(stream, context.showTitle, context.showYear)
 
+    /** The literal the app prints when a show has no name yet. */
+    private const val UNKNOWN_SHOW_NAME = "Unknown Show"
+
+    /** Id prefixes that can only ever be an internal media lookup key. */
+    private val RAW_ID_PREFIXES = setOf(
+        "tmdb", "imdb", "simkl", "tvdb", "trakt", "kitsu", "mal", "anilist", "anidb"
+    )
+
+    /**
+     * A1: whether [raw] is the placeholder or an internal raw id rather than a
+     * title. Both are "no name", exactly like blank: a placeholder/id can never
+     * become the expected title a release is judged against, or every real file
+     * for the show would read as DIFFERENT and be refused.
+     */
+    fun isNoTitleShowName(raw: String?): Boolean {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return true
+        if (trimmed.equals(UNKNOWN_SHOW_NAME, ignoreCase = true)) return true
+        return looksLikeRawShowId(trimmed)
+    }
+
+    /** The raw-id shapes the app itself emits for a parent/stream id. */
+    private fun looksLikeRawShowId(value: String): Boolean {
+        val trimmed = value.trim()
+        if (trimmed.isEmpty()) return false
+        if (
+            trimmed.startsWith("tt", ignoreCase = true) &&
+            trimmed.length > 2 &&
+            trimmed.substring(2).all { it.isDigit() }
+        ) {
+            return true
+        }
+        // Bare numeric ids are lookup keys too in this context. Titles that are
+        // years ("1923") lose only the title fence, never their episode match.
+        if (trimmed.all { it.isDigit() }) return true
+        val segments = trimmed.split(':')
+        if (segments.size >= 2 && segments.all(::numericIdSegment)) return true
+        val prefix = segments.first().lowercase()
+        return prefix in RAW_ID_PREFIXES && segments.drop(1).let { rest ->
+            rest.isNotEmpty() && rest.all(::numericIdSegment)
+        }
+    }
+
+    private fun numericIdSegment(segment: String): Boolean {
+        if (segment.isEmpty()) return false
+        if (segment.all { it.isDigit() }) return true
+        return segment.startsWith("tt", ignoreCase = true) &&
+            segment.length > 2 &&
+            segment.substring(2).all { it.isDigit() }
+    }
+
+    /**
+     * A2: the show title a matcher may use, or null when the producer only had
+     * a placeholder/raw id. One helper for every producer, so the pending
+     * handoff, picker and manual-mismatch paths cannot drift apart.
+     */
+    fun matchableShowTitle(raw: String?): String? {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        if (trimmed.equals(UNKNOWN_SHOW_NAME, ignoreCase = true)) return null
+        if (looksLikeRawShowId(trimmed)) return null
+        val heading = TorBoxCloudRules.showTitleOf(trimmed).trim()
+        if (heading.isNotEmpty() && heading != trimmed) {
+            if (heading.equals(UNKNOWN_SHOW_NAME, ignoreCase = true)) return null
+            if (looksLikeRawShowId(heading)) return null
+        }
+        return trimmed
+    }
+
     fun titleCheck(
         stream: Stream,
         showTitle: String?,
         year: Int? = null
     ): TitleCheck {
-        val rawExpected = showTitle?.takeIf { it.isNotBlank() } ?: return TitleCheck(Verdict.UNKNOWN)
+        val rawExpected = matchableShowTitle(showTitle) ?: return TitleCheck(Verdict.UNKNOWN)
         val expectedSource = TorBoxCloudRules.showTitleOf(rawExpected)
+        if (isNoTitleShowName(expectedSource)) return TitleCheck(Verdict.UNKNOWN)
         val expectedParsed = TorBoxCloudRules.parseName(expectedSource)
         val expectedClean = expectedParsed?.title?.takeIf { it.isNotBlank() } ?: expectedSource
+        if (isNoTitleShowName(expectedClean)) return TitleCheck(Verdict.UNKNOWN)
         val expectedNorm = TorBoxCloudRules.normalizedTitle(expectedClean)
         val expectedYear = year ?: expectedParsed?.year
         if (expectedNorm.isBlank()) return TitleCheck(Verdict.UNKNOWN, expectedTitle = expectedClean)
@@ -255,7 +326,7 @@ object EpisodeMatch {
 
     /** Paste-safe title verdict/label for rank and session diagnostics. */
     fun titleDiagnosticLabel(stream: Stream, context: Context): String? {
-        val expected = context.showTitle?.takeIf { it.isNotBlank() } ?: return null
+        val expected = matchableShowTitle(context.showTitle) ?: return null
         val check = titleCheck(stream, expected, context.showYear)
         val declared = check.declaredTitle?.replace(Regex("\\s+"), "_")?.take(64) ?: "none"
         val from = check.declaredFrom ?: "none"
@@ -961,9 +1032,11 @@ object EpisodeMatch {
     ): Stream? {
         val effectiveContext = context
             .let {
-                if (!showTitle.isNullOrBlank() || showYear != null) {
+                val safeShowTitle = matchableShowTitle(showTitle)
+                val safeContextTitle = matchableShowTitle(it.showTitle)
+                if (safeShowTitle != null || safeContextTitle != it.showTitle || showYear != null) {
                     it.copy(
-                        showTitle = showTitle?.takeIf { value -> value.isNotBlank() } ?: it.showTitle,
+                        showTitle = safeShowTitle ?: safeContextTitle,
                         showYear = showYear ?: it.showYear
                     )
                 } else {

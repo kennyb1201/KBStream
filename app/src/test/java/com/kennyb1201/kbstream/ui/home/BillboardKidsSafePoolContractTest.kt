@@ -141,7 +141,7 @@ class BillboardKidsSafePoolContractTest {
             "the catalog's ceiling asks that one rule, fed by the US-only rating",
             source(TMDB).contains("KidsMode.allowed(") &&
                 source(TMDB).contains(
-                    "gateCertification(meta.id, meta.type, isSeries, detail)"
+                    "gateCertification(meta.id, normalizedType, isSeries, detail)"
                 )
         )
         assertFalse(

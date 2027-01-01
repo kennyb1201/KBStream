@@ -19575,7 +19575,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             overview = episodeOverview,
             // Random mode rides along: the handoff starts a NEW player, which
             // would otherwise read its intent as a normal (arithmetic) chain.
-            randomEpisodes = randomEpisodes
+            randomEpisodes = randomEpisodes,
+            // B1: carry the session's own show name; the shell prefers it and
+            // heals a placeholder/raw id by parentId before the next target.
+            showName = itemName.takeIf { it.isNotBlank() }
         )
         // The handoff itself, into the same report: which episode this session
         // was, and which one it is chaining to. Read against the session line
@@ -19609,6 +19612,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 putExtra("next_addon_name", pendingNext.addonName)
                 putExtra("next_overview", pendingNext.overview)
                 putExtra("next_random", pendingNext.randomEpisodes)
+                putExtra("next_show_name", pendingNext.showName)
             }
         )
         // Release the media session synchronously so it is unregistered from the

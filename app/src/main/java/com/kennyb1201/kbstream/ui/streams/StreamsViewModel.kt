@@ -794,7 +794,7 @@ class StreamsViewModel @Inject constructor(
                     bingeGroup = bingeGroup,
                     bingeAddonName = bingeAddonName,
                     forceRefresh = forceRefresh,
-                    showTitle = showTitle ?: lastRequest?.showTitle,
+                    showTitle = EpisodeMatch.matchableShowTitle(showTitle) ?: lastRequest?.showTitle,
                     showYear = showYear ?: lastRequest?.showYear
                 )
 
@@ -943,12 +943,13 @@ class StreamsViewModel @Inject constructor(
     ) {
         // A1: the show/movie identity comes from the explicit target title when
         // present, otherwise from the picker heading with its episode tail cut.
-        val derivedShowTitle = showTitle?.takeIf { it.isNotBlank() }
+        val derivedShowTitle = EpisodeMatch.matchableShowTitle(showTitle)
             ?: displayTitle?.takeIf { it.isNotBlank() }?.let { heading ->
-                if (contentType == "movie") heading.trim()
+                val candidate = if (contentType == "movie") heading.trim()
                 else TorBoxCloudRules.showTitleOf(heading)
+                EpisodeMatch.matchableShowTitle(candidate)
             }
-        val effectiveShowTitle = derivedShowTitle
+        val effectiveShowTitle = EpisodeMatch.matchableShowTitle(derivedShowTitle)
         val effectiveShowYear = showYear ?: displayYear
         lastRequest = StreamsRequest(
             contentType = contentType,
@@ -1116,7 +1117,7 @@ class StreamsViewModel @Inject constructor(
                 // in Settings applies to the next Play without a restart.
                 firstResultGraceMs = AppPreferences.getAutoPlayWaitMs(getApplication()),
                 onPremintHead = onPremintHead,
-                showTitle = if (showTitle != null) showTitle else lastRequest?.showTitle,
+                showTitle = EpisodeMatch.matchableShowTitle(showTitle) ?: lastRequest?.showTitle,
                 showYear = showYear ?: lastRequest?.showYear
             )
 

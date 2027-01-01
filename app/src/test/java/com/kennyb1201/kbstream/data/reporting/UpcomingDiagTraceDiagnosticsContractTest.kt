@@ -190,15 +190,15 @@ class UpcomingDiagTraceDiagnosticsContractTest {
             )
         }
         assertEquals(
-            "one twin per UPCOMING_DIAG site in Home - thirteen of them: the ten " +
+            "one twin per UPCOMING_DIAG site in Home - sixteen of them: the ten " +
                 "this spec pinned, the build's timing line, the second-source scope " +
-                "line (2026-12-03), and the early publish's own line (2026-12-04)",
-            13,
+                "line, the early publish line, and the progressive/leg/cancel lines",
+            16,
             home.count("UPCOMING_DIAG\"")
         )
         assertEquals(
-            "and thirteen notes, so no site was left logcat-only",
-            13,
+            "and eighteen notes: every log has its twin plus the switch and partial-failure notes",
+            18,
             home.count("UpcomingDiagTrace.note(")
         )
     }
@@ -206,9 +206,9 @@ class UpcomingDiagTraceDiagnosticsContractTest {
     @Test
     fun `the two whole-rail failure lines are recorded too`() {
         assertEquals(
-            "the build failure and the leg (c) fallback each discriminate a whole-rail " +
-                "miss, so both messages reach the paste",
-            2,
+            "the build failure, the completed-leg failure and the leg (c) fallback " +
+                "each discriminate a whole-rail miss, so all three messages reach the paste",
+            3,
             home.count("UpcomingDiagTrace.note(failedLine)")
         )
         assertEquals(

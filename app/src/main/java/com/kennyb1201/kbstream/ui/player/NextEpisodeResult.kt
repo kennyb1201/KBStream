@@ -79,7 +79,14 @@ object NextEpisodeResult {
          * the chain keeps picking random aired episodes instead of the
          * arithmetic next one.
          */
-        val randomEpisodes: Boolean = false
+        val randomEpisodes: Boolean = false,
+        /**
+         * B1: the show's own name as the player held it (`itemName`). Trailing
+         * and optional so every older persisted handoff still decodes: when the
+         * launch was nameless this can be the placeholder/raw id, and the shell
+         * heals it by parentId before building the next target.
+         */
+        val showName: String? = null
     )
 
     // -- In-memory handoff (same process) -----------------------------------
@@ -237,6 +244,9 @@ object NextEpisodeResult {
             "|${p.bingeGroup?.replace("|", "") ?: ""}" +
             "|${p.addonName?.replace("|", "") ?: ""}" +
             "|${p.overview?.replace("|", "") ?: ""}" +
+            // B1: trailing optional field. Omitted when blank so the wire
+            // string stays byte-identical to the pre-showName format.
+            (p.showName?.replace("|", "")?.takeIf { it.isNotBlank() }?.let { "|$it" } ?: "") +
             if (p.randomEpisodes) "|$RANDOM_MARKER" else ""
 
     /** The [encode] counterpart. Internal for the same reason. */
@@ -245,16 +255,38 @@ object NextEpisodeResult {
         // Titles can contain '|'; streamId and the trailing runtime/binge/
         // addon-name/overview fields never do (a pipe in the overview is
         // stripped by encode), so the fixed fields are taken from the END and
-        // everything in between is the title. Eight fields = current format;
-        // seven = pre-overview format (overview stays null, and the caller's
-        // fallback covers it); six = pre-addon-name (that stays null too);
-        // five = pre-binge-group.
+        // everything in between is the title. Nine fields = current format with
+        // the trailing showName; eight = pre-showName (showName stays null,
+        // overview still present); seven = pre-overview format (overview stays
+        // null, and the caller's fallback covers it); six = pre-addon-name
+        // (that stays null too); five = pre-binge-group.
         val rawParts = raw.split("|")
         val randomEpisodes = rawParts.lastOrNull() == RANDOM_MARKER
         val parts = if (randomEpisodes) rawParts.dropLast(1) else rawParts
         if (parts.size < 5) return null
         val season = parts[0].toIntOrNull() ?: return null
         val episode = parts[1].toIntOrNull() ?: return null
+        if (parts.size >= 9) {
+            val showName = parts[parts.size - 1].takeIf { it.isNotBlank() }
+            val overview = parts[parts.size - 2].takeIf { it.isNotBlank() }
+            val addonName = parts[parts.size - 3].takeIf { it.isNotBlank() }
+            val bingeGroup = parts[parts.size - 4].takeIf { it.isNotBlank() }
+            val runtime = parts[parts.size - 5].toIntOrNull()?.takeIf { it >= 0 }
+            val streamId = parts[parts.size - 6]
+            val title = parts.subList(2, parts.size - 6).joinToString("|")
+            return PendingNext(
+                season = season,
+                episode = episode,
+                title = title,
+                streamId = streamId,
+                runtimeMinutes = runtime,
+                bingeGroup = bingeGroup,
+                addonName = addonName,
+                overview = overview,
+                randomEpisodes = randomEpisodes,
+                showName = showName
+            )
+        }
         if (parts.size >= 8) {
             val overview = parts[parts.size - 1].takeIf { it.isNotBlank() }
             val addonName = parts[parts.size - 2].takeIf { it.isNotBlank() }

@@ -264,7 +264,7 @@ class UpcomingLegARepairTest {
     fun `only the caught-up cards are repaired`() {
         val call = source(SLICE).slice(
             "val caughtUp = items.filter(::isCaughtUpForUpcoming)",
-            "}.getOrElse { error ->"
+            "val moviesDeferred = async {"
         )
 
         assertTrue(

@@ -9335,7 +9335,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             bingeGroup = currentBingeGroup,
             addonName = currentAddonName,
             overview = episodeOverview,
-            randomEpisodes = randomEpisodes
+            randomEpisodes = randomEpisodes,
+            // B1: carry the session's own show name; the shell prefers it and
+            // heals a placeholder/raw id by parentId before the next target.
+            showName = itemName.takeIf { it.isNotBlank() }
         )
         com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace.note(
             "next: s=$targetSeason e=$targetEpisode from s=${season ?: "-"} e=${episode ?: "-"} id=${pending.streamId} " +
@@ -9358,6 +9361,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 putExtra("next_addon_name", pending.addonName)
                 putExtra("next_overview", pending.overview)
                 putExtra("next_random", pending.randomEpisodes)
+                putExtra("next_show_name", pending.showName)
             }
         )
         finish()

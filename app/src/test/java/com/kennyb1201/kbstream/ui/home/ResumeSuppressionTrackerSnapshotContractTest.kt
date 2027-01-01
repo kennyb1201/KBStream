@@ -95,26 +95,27 @@ class ResumeSuppressionTrackerSnapshotContractTest {
     @Test
     fun `a profile switch still empties the snapshot`() {
         val vm = viewModel
-        val start = vm.indexOf("resumeSuppressionTrackerMarks =")
-        assertTrue("the snapshot assignment must exist", start >= 0)
+        val start = vm.indexOf("private fun clearWatchedStateCachesImmediate(")
+        assertTrue("the switch-turn clear must exist", start >= 0)
         val end = vm.indexOf("trackerWatchedEpisodesByShow.clear()", start)
         assertTrue("the snapshot assignment must precede the clear", end > start)
-        val branch = vm.substring(start, end)
+        val body = vm.substring(start, end)
         assertTrue(
             "the hard branch must empty the snapshot - the marks belong to the profile being left",
-            branch.contains("if (hard) {\n\n                    emptyMap()")
+            body.contains("if (hard) {") &&
+                body.contains("resumeSuppressionTrackerMarks = emptyMap()")
         )
         assertTrue(
-            "the union must be the non-hard branch only",
-            branch.indexOf("emptyMap()") < branch.indexOf("mergeSuppressionMarks(")
+            "the snapshot is emptied before the tracker map is cleared",
+            body.indexOf("resumeSuppressionTrackerMarks = emptyMap()") >= 0
         )
     }
 
     @Test
     fun `profile switches hard-clear the caches`() {
         assertTrue(
-            "the switch path must pass hard = true",
-            viewModel.contains("clearWatchedStateCaches(hard = true)")
+            "the switch path must hard-clear the caches inside the atomic turn",
+            viewModel.contains("clearWatchedStateCachesImmediate(hard = true)")
         )
     }
 

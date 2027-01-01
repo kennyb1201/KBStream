@@ -163,8 +163,14 @@ class ProfileSwitchOrderContractTest {
         val switches = home.substringAfter("observeProfileSwitches")
             .substringBefore("private fun")
         assertTrue(
-            "F3: the clear-and-rebuild on a genuine switch is untouched",
-            switches.contains("railBuildEpoch") && switches.contains("upcomingBuildEpoch")
+            "A1: the genuine switch runs the one atomic clear turn",
+            switches.contains("beginProfileSwitchTurn(profile?.id)")
+        )
+        val turn = home.substringAfter("private fun beginProfileSwitchTurn(")
+            .substringBefore("private fun clearWatchedStateCachesImmediate")
+        assertTrue(
+            "F3: the clear-and-rebuild on a genuine switch bumps both epochs",
+            turn.contains("railBuildEpoch += 1") && turn.contains("upcomingBuildEpoch += 1")
         )
         assertTrue(
             "F4: and so is the cloud pull's own scope rule",

@@ -181,7 +181,7 @@ class CwMergeGateTest {
         assertTrue(pass.contains("completedStampFlow()"))
         assertTrue(pass.contains("cwHoldBypass(lastAppliedFingerprint, fingerprint)"))
         assertTrue(pass.contains("awaitPlaybackIdle(CW_PLAYER_HOLD_MAX_MS)"))
-        assertTrue(pass.contains("walkQuiet.awaitQuiet()"))
+        assertFalse("A2: CW pass must not wait on the walk gate", pass.contains("walkQuiet.awaitQuiet()"))
         assertTrue(pass.contains("CwLoadTrace.noteHeld("))
         assertTrue(pass.contains("CwLoadTrace.noteSeen()"))
         assertTrue(pass.contains("CwLoadTrace.noteChanged()"))

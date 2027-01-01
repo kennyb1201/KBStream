@@ -175,7 +175,8 @@ internal fun episodeMatchContext(
         orderActive = orderActive,
         seasonDeclarations = declarations,
         preferredLanguage = AppLanguage.preferredContentLanguage(context),
-        showTitle = showTitle,
+        // A2: the matcher never receives a placeholder or raw id as a title.
+        showTitle = EpisodeMatch.matchableShowTitle(showTitle),
         showYear = showYear
     )
 }

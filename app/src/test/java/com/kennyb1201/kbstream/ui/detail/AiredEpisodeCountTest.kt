@@ -146,7 +146,7 @@ class AiredEpisodeCountTest {
         val src = source()
         assertTrue(
             "the count must go through airedEpisodeCount",
-            src.contains("airedEpisodeCount(\n            episodes = episodes,")
+            src.contains("airedEpisodeCount(\n            episodes = seasonEpisodes,")
         )
         assertEquals(
             "defined once and used once, by that value",

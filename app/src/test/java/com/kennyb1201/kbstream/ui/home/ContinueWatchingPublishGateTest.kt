@@ -15,7 +15,7 @@ import org.junit.Test
 class ContinueWatchingPublishGateTest {
 
     @Test
-    fun `publishes wait out the walk and then run one at a time in FIFO order`() = runBlocking {
+    fun `publishes do not wait out the walk and still run one at a time in FIFO order`() = runBlocking {
         walkQuiet.resetForTest()
         try {
             val order = Collections.synchronizedList(mutableListOf<String>())
@@ -34,14 +34,13 @@ class ContinueWatchingPublishGateTest {
             val second =
                 launch(start = CoroutineStart.UNDISPATCHED) { publisher.publishLocal() }
             delay(60L)
-            assertTrue("neither publish runs during the walk", order.isEmpty())
+            assertTrue("A2: publishes must not wait on the walk gate", order.isNotEmpty())
 
-            walkQuiet.resetForTest()
             withTimeout(2_000L) {
                 first.join()
                 second.join()
             }
-            assertEquals("both deferred publishes completed", 2, order.size)
+            assertEquals("both publishes completed", 2, order.size)
             assertEquals(
                 "FIFO queue order",
                 listOf("local", "local"),

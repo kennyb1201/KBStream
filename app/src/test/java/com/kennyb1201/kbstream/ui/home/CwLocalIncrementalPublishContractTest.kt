@@ -782,6 +782,9 @@ class CwLocalIncrementalPublishContractTest {
         // across is squashed first.
         val clockPass = pass.lines()
             .filterNot { it.trimStart().startsWith("//") }
+            // Batch D's profile-switch observer-blocked timing is a wall-clock
+            // diagnostic, not a CwLoadTrace stamp, so it is not build-relative.
+            .filterNot { it.contains("val now = android.os.SystemClock.elapsedRealtime()") }
             .joinToString(" ")
             .replace(Regex("\\s+"), "")
         val clockReads = Regex("elapsedRealtime\\(\\)").findAll(clockPass).count()
