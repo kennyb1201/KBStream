@@ -39,6 +39,8 @@ import com.squareup.moshi.Types
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -541,7 +543,9 @@ enum class SeasonEpisodesShape(val traceName: String) {
 /** A season listing paired with its typed answer shape. */
 data class SeasonEpisodesAnswer(
     val episodes: List<ResolvedEpisode>,
-    val shape: SeasonEpisodesShape
+    val shape: SeasonEpisodesShape,
+    /** How long until a parked/negative answer may be re-asked, when known. */
+    val retryAfterMs: Long? = null
 )
 
 /**
@@ -4560,12 +4564,23 @@ class TmdbRepository private constructor(context: Context) :
         tvId: Int,
         season: Int,
         imdbId: String,
-        leg: String = "ui"
+        leg: String = "ui",
+        /** Explicit retry/order arrival: re-ask a season inside its negative window. */
+        forceRefresh: Boolean = false
     ): SeasonEpisodesAnswer {
-        val coalesceKey = "$tvId:$season:$imdbId"
+        // The coalescing key is the cache key (root + scheme included), not
+        // just tvId:season:imdbId: two route ids resolving to the same show
+        // must share one read, and two different shows must never share one.
+        val streamRootId = streamRootIdFor(imdbId, tvId, "series")
+        val coalesceKey =
+            "$tvId:$season:$streamRootId:${episodeSchemeTag(streamRootId, tvId)}"
         val lock = seasonLoadLocks.getOrPut(coalesceKey) { Mutex() }
         return lock.withLock {
-            loadSeasonEpisodes(tvId, season, imdbId, leg)
+            if (forceRefresh) {
+                loadSeasonEpisodes(tvId, season, imdbId, leg, forceRefresh = true)
+            } else {
+                loadSeasonEpisodes(tvId, season, imdbId, leg)
+            }
         }
     }
 
@@ -4573,7 +4588,8 @@ class TmdbRepository private constructor(context: Context) :
         tvId: Int,
         season: Int,
         imdbId: String,
-        leg: String
+        leg: String,
+        forceRefresh: Boolean = false
     ): SeasonEpisodesAnswer {
         if (apiKey.isBlank()) {
             throw IllegalStateException("TMDB API key is missing")
@@ -4678,31 +4694,57 @@ class TmdbRepository private constructor(context: Context) :
             }
         }
 
-        // Parked, and neither cache could answer: do not ask. The gate would
-        // refuse the request anyway; answering the empty list keeps this leg's
-        // contract (a list, never a throw) and saves the in-flight machinery.
+        // Parked, and neither cache could answer: do not ask. The park is
+        // sampled at the moment of the answer, not at the start of the call:
+        // a park that expired while the request waited must not keep returning
+        // READ_PARKED against a fresh clock.
         if (parked) {
-            return SeasonEpisodesAnswer(emptyList(), SeasonEpisodesShape.READ_PARKED)
+            val publishNow = System.currentTimeMillis()
+            val parkedRemaining = tmdbReadParkRemainingMs(publishNow)
+            if (parkedRemaining > 0L) {
+                return SeasonEpisodesAnswer(
+                    emptyList(),
+                    SeasonEpisodesShape.READ_PARKED,
+                    retryAfterMs = parkedRemaining
+                )
+            }
         }
 
         // A season another leg just failed or found empty is not asked again
         // inside the negative window (spec 2026-12-08, F3): one build would
-        // otherwise pay for the same hopeless lookup once per walk.
-        val negativeAt = seasonNegative[key]
-        if (negativeAt != null) {
-            if (seasonNegativeStillHeld(negativeAt, now)) {
-                return SeasonEpisodesAnswer(emptyList(), SeasonEpisodesShape.NEGATIVE_CACHE)
+        // otherwise pay for the same hopeless lookup once per walk. An explicit
+        // retry / order arrival bypasses this window so a transient failure can
+        // recover before the 90s expiry.
+        if (forceRefresh) {
+            seasonNegative.remove(key)
+        } else {
+            val negativeAt = seasonNegative[key]
+            if (negativeAt != null) {
+                val negativeNow = System.currentTimeMillis()
+                if (seasonNegativeStillHeld(negativeAt, negativeNow)) {
+                    return SeasonEpisodesAnswer(
+                        emptyList(),
+                        SeasonEpisodesShape.NEGATIVE_CACHE,
+                        retryAfterMs = (SEASON_NEGATIVE_TTL_MS - (negativeNow - negativeAt))
+                            .coerceAtLeast(1L)
+                    )
+                }
+                seasonNegative.remove(key, negativeAt)
             }
-            seasonNegative.remove(key, negativeAt)
         }
 
         countSeasonLeg(leg, fetched = true)
         val seasonDetail = try {
             fetchSeasonDetailOnce(key, tvId, season)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            // Cancellation is not a failed lookup: it must never negative-stamp
+            // the season and turn a cancelled request into a 90s empty answer.
+            throw cancelled
         } catch (e: Throwable) {
             // Failed, not empty: remembered for the same short window so a
             // retry storm cannot grow out of one bad answer (spec 2026-12-08).
-            seasonNegative[key] = now
+            currentCoroutineContext().ensureActive()
+            seasonNegative[key] = System.currentTimeMillis()
             throw e
         }
 
@@ -4755,8 +4797,10 @@ class TmdbRepository private constructor(context: Context) :
         } else {
             // An empty answer is still a MISS, as [seasonEpisodesAreAnAnswer]
             // says - it is never cached - but it is not re-asked inside the
-            // negative window (spec 2026-12-08, F3).
-            seasonNegative[key] = now
+            // negative window (spec 2026-12-08, F3). A cancelled collector
+            // must not stamp that window on its way out.
+            currentCoroutineContext().ensureActive()
+            seasonNegative[key] = System.currentTimeMillis()
         }
         // F2 cached TVDB gap-fill applies on the way out, so CW/Upcoming date
         // decisions see a known date without a TVDB request from this path.

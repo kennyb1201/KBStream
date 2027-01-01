@@ -2933,6 +2933,8 @@
     <string name="detail_load_failed_plain">Failed to load. Try again.</string>
     <string name="detail_load_unavailable">Couldn\'t load details for this title. Check that your add-ons are reachable, then try again.</string>
     <string name="detail_episodes_load_failed">Couldn\'t load episodes</string>
+    <string name="detail_episodes_read_paused">Episodes are paused for a moment. Try again.</string>
+    <string name="detail_episodes_try_again_shortly">Episodes didn\'t arrive yet. Try again shortly.</string>
     <string name="detail_media_backdrop">Backdrop</string>
     <string name="detail_media_poster">Poster</string>
     <string name="detail_media_banner">Banner</string>

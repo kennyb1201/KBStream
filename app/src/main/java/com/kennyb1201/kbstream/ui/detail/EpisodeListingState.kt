@@ -11,6 +11,7 @@ package com.kennyb1201.kbstream.ui.detail
  * silent no-state return (CW empty-listing fix, Batch A2/B1).
  */
 enum class EpisodeListingState(val traceName: String) {
+    REQUESTED("requested"),
     ANSWERED("answered"),
     READ_PARKED("read-parked"),
     NEGATIVE_CACHE("negative-cache"),

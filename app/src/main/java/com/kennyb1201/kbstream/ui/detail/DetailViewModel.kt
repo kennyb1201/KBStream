@@ -44,6 +44,9 @@ import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
 import com.kennyb1201.kbstream.data.player.fileEpisodeStreamId
 import com.kennyb1201.kbstream.data.tmdb.ResolvedEpisode
 import com.kennyb1201.kbstream.data.tmdb.SeasonEpisodesShape
+import com.kennyb1201.kbstream.data.tmdb.SeasonEpisodesAnswer
+import com.kennyb1201.kbstream.data.tmdb.SEASON_NEGATIVE_TTL_MS
+import com.kennyb1201.kbstream.data.tmdb.tmdbReadParkRemainingMs
 import com.kennyb1201.kbstream.data.tmdb.DetailGenreResolution
 import com.kennyb1201.kbstream.data.tmdb.DetailGenreResolver
 import com.kennyb1201.kbstream.data.tmdb.TmdbCollectionDetail
@@ -105,6 +108,7 @@ import com.kennyb1201.kbstream.data.watched.WatchedTickFallback
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -823,6 +827,14 @@ class DetailViewModel @Inject constructor(
     val episodeListingState: StateFlow<EpisodeListingState?> =
         _episodeListingState.asStateFlow()
 
+    /** The season the load owner was last asked for, for the paste line. */
+    private val _episodeRequestedSeason = MutableStateFlow<Int?>(null)
+    val episodeRequestedSeason: StateFlow<Int?> = _episodeRequestedSeason.asStateFlow()
+
+    /** Which entry point made the latest request, for the paste line. */
+    private val _episodeLoadTrigger = MutableStateFlow<EpisodeLoadTrigger?>(null)
+    val episodeLoadTrigger: StateFlow<EpisodeLoadTrigger?> = _episodeLoadTrigger.asStateFlow()
+
     private val _resumeInfo = MutableStateFlow<WatchHistoryEntity?>(null)
     val resumeInfo: StateFlow<WatchHistoryEntity?> = _resumeInfo.asStateFlow()
 
@@ -1022,6 +1034,7 @@ class DetailViewModel @Inject constructor(
                     )
                 }
                 _episodeOrder.value = chosen
+                reloadEpisodesAfterOrderArrival()
                 _loadedSeason.value?.let { season -> loadEpisodesForSeason(season) }
             }
         }
@@ -1086,6 +1099,17 @@ class DetailViewModel @Inject constructor(
 
     internal var imdbId: String = ""
     private var latestEpisodeSeasonRequest: Int? = null
+    private val episodeLoadOwner = EpisodeLoadOwner()
+    private var episodeLoadJob: Job? = null
+    private var episodeRetryJob: Job? = null
+    private var pendingEpisodeSeason: Int? = null
+    private var pendingEpisodeTrigger: EpisodeLoadTrigger? = null
+
+    /** Makes the next load effect a real fetch instead of a fresh revisit. */
+    fun invalidateDetailFreshnessForRetry() {
+        loadedDetailKey = null
+        loadedDetailAtMs = 0L
+    }
 
     /** One-shot latch for the Ratings tab's SeriesGraph leg. */
     private var ratingsTabRequested = false
@@ -2947,7 +2971,20 @@ class DetailViewModel @Inject constructor(
         ratingsTabRequested = false
         _episodeError.value = null
         _episodeListingState.value = null
+        _episodeRequestedSeason.value = initialSeason
+        _episodeLoadTrigger.value = null
         _episodesLoading.value = false
+        episodeLoadOwner.reset()
+        episodeLoadJob?.cancel()
+        episodeLoadJob = null
+        episodeRetryJob?.cancel()
+        episodeRetryJob = null
+        pendingEpisodeSeason = initialSeason
+        pendingEpisodeTrigger = if (initialSeason != null) {
+            EpisodeLoadTrigger.DETAIL_ARRIVAL
+        } else {
+            null
+        }
         _inProgressByStreamId.value = emptyMap()
         // Stop the previous title's progress observer with the state it was
         // feeding; a new one starts once this load knows the id twins.
@@ -4481,16 +4518,32 @@ for ((metaAddon, response, error) in probeResults) {
     ) {
         if (detail == null) return
 
-        val seasons = detail.seasons
+        val allSeasons = detail.seasons
             ?.mapNotNull { it.seasonNumber }
-            ?.filter { it > 0 }
+            ?.distinct()
+            ?.sorted()
             .orEmpty()
 
-        if (seasons.isEmpty()) return
+        if (allSeasons.isEmpty()) {
+            // The detail arrived without seasons: stop the requested loading
+            // state and let the seasons-empty placeholder offer RETRY, instead
+            // of parking forever on an empty list.
+            episodeLoadOwner.settleAwaitingDetailWithoutSeasons()
+            episodeLoadJob?.cancel()
+            episodeLoadJob = null
+            _episodesLoading.value = false
+            pendingEpisodeSeason = null
+            pendingEpisodeTrigger = null
+            return
+        }
+        val seasons = allSeasons.filter { it > 0 }.ifEmpty { allSeasons }
 
+        val pendingTarget = pendingEpisodeSeason?.takeIf { it in allSeasons || it == 0 }
+        val pendingT = pendingEpisodeTrigger
         val resumeSeason = _resumeInfo.value?.season?.takeIf { it > 0 && it in seasons }
         val targetSeason = when {
-            initialSeason != null && initialSeason in seasons -> initialSeason
+            pendingTarget != null -> pendingTarget
+            initialSeason != null && (initialSeason in seasons || initialSeason == 0) -> initialSeason
             resumeSeason != null -> resumeSeason
             else -> {
                 val latestLocal = localCompletedEntries
@@ -4526,7 +4579,10 @@ for ((metaAddon, response, error) in probeResults) {
         // screen's own season-selection effect) independently decided on a
         // season, which is why episodes could show empty until the user
         // manually switched seasons.
-        loadEpisodesForSeason(targetSeason)
+        val trigger = pendingT ?: EpisodeLoadTrigger.DETAIL_ARRIVAL
+        pendingEpisodeSeason = null
+        pendingEpisodeTrigger = null
+        requestEpisodes(targetSeason, trigger)
     }
 
     /**
@@ -4928,6 +4984,21 @@ for ((metaAddon, response, error) in probeResults) {
         }
     }
 
+    /**
+     * An alternate order arrived after a listing failed/empty: retry the
+     * requested season with the new numbering. If the listing already
+     * succeeded, the order's new numbers still need one reload so they apply
+     * now rather than on the next open.
+     */
+    private fun reloadEpisodesAfterOrderArrival() {
+        val season = episodeLoadOwner.currentRequestedSeason
+            ?: episodeLoadOwner.currentPendingSeason
+            ?: _loadedSeason.value
+            ?: return
+        if (episodeDetailIdForOwner() == null) return
+        requestEpisodes(season, EpisodeLoadTrigger.ORDER_ARRIVAL, force = true)
+    }
+
     private fun loadEpisodeOrders() {
         // Movies have no episodes; a synthetic (addon-videos) detail has no TMDB
         // season list to join to, so it has no order to offer either. Both are
@@ -5023,6 +5094,7 @@ for ((metaAddon, response, error) in probeResults) {
                 // screen was numbered before it existed. One reload is the
                 // difference between "the order applies" and "the order applies
                 // the next time you open the show".
+                reloadEpisodesAfterOrderArrival()
                 _loadedSeason.value?.let { season -> loadEpisodesForSeason(season) }
             }
         }
@@ -5097,6 +5169,7 @@ for ((metaAddon, response, error) in probeResults) {
                 if (!ok) return@launch
 
                 _episodeOrder.value = TvdbOrderRepository.chosen(getApplication(), stable)
+                reloadEpisodesAfterOrderArrival()
                 _loadedSeason.value?.let { season -> loadEpisodesForSeason(season) }
             } finally {
                 _episodeOrderBusy.value = false
@@ -5104,25 +5177,100 @@ for ((metaAddon, response, error) in probeResults) {
         }
     }
 
-    fun loadEpisodesForSeason(season: Int) {
-        // Synthetic (addon-videos) detail: build the episode list from the
-        // Stremio Meta.videos entries instead of a TMDB season endpoint so
-        // TVDB/anime titles without a TMDB match still get a full browser.
-        // streamId uses the same "<parentId>:<s>:<e>" shape TMDB episodes
-        // use, so stream addons and watch-history keys stay compatible.
-        if (_isSyntheticDetail.value) {
-            latestEpisodeSeasonRequest = season
-            // NO blanking (round four F1). The row keeps the season that is on
-            // screen until this season's episodes are published - a walk across
-            // the season posters used to empty and refill the row on every
-            // single step, and the emptiness was the visible half of the cost.
-            // _episodesLoading still says a load is in flight, so the row can
-            // say so over the old cards instead of going blank.
-            _episodeError.value = null
-            _episodeListingState.value = null
+    private fun episodeDetailIdForOwner(): String? {
+        if (_isSyntheticDetail.value) return "synthetic:$imdbId"
+        val tvId = _tmdbDetail.value?.id?.takeIf { it > 0 } ?: return null
+        return "tmdb:$tvId"
+    }
 
-            viewModelScope.launch {
+    /** The single error-string producer for both Detail surfaces. */
+    private fun episodeFailureMessage(reason: String?): String {
+        val base = app.getString(R.string.detail_couldnt_load_episodes)
+        val duplicate = app.getString(R.string.detail_episodes_load_failed)
+        val cleaned = reason?.trim()?.takeIf {
+            it.isNotBlank() && it != base && it != duplicate
+        }
+        return episodeErrorText(base, cleaned)
+    }
+
+    fun loadEpisodesForSeason(season: Int) {
+        requestEpisodes(season, EpisodeLoadTrigger.SEASON_CHANGE)
+    }
+
+    /** Explicit retry: bypasses the repository's short negative window. */
+    fun retryEpisodesForSeason(season: Int) {
+        requestEpisodes(season, EpisodeLoadTrigger.RETRY, force = true)
+    }
+
+    private fun requestEpisodes(
+        season: Int,
+        trigger: EpisodeLoadTrigger,
+        force: Boolean = false
+    ) {
+        val synthetic = _isSyntheticDetail.value
+        val detail = _tmdbDetail.value
+        // Validate the selected rung against the detail's own seasons. An
+        // unknown season is ignored rather than painted as an empty answer;
+        // season 0 (TVDB specials) is always allowed.
+        if (!synthetic && detail != null) {
+            val known = detail.seasons.mapNotNull { it.seasonNumber }.distinct()
+            if (known.isNotEmpty() && season != 0 && season !in known) {
+                Log.w("KBStream", "episodes request ignored: season=$season not in $known")
+                return
+            }
+        }
+
+        val detailId = episodeDetailIdForOwner()
+        val decision = episodeLoadOwner.request(detailId, season, trigger, force)
+        _episodeRequestedSeason.value = season
+        _episodeLoadTrigger.value = trigger
+
+        when (decision.start) {
+            EpisodeLoadStart.DEDUPED_IN_FLIGHT,
+            EpisodeLoadStart.ALREADY_ANSWERED -> return
+
+            EpisodeLoadStart.AWAITING_DETAIL -> {
+                // Reported synchronously and never as MISSING_TMDB_DETAIL: the
+                // detail has not arrived, so a terminal empty here is the false
+                // empty a CW open used to show.
+                episodeRetryJob?.cancel()
+                episodeRetryJob = null
+                if (decision.cancelInFlight) {
+                    episodeLoadJob?.cancel()
+                    episodeLoadJob = null
+                }
+                latestEpisodeSeasonRequest = season
+                pendingEpisodeSeason = season
+                pendingEpisodeTrigger = trigger
+                _episodeError.value = null
+                _episodeListingState.value = EpisodeListingState.REQUESTED
                 _episodesLoading.value = true
+                Log.i("KBStream", "episodes pending detail season=$season trigger=${trigger.traceName}")
+                return
+            }
+
+            EpisodeLoadStart.STARTED -> Unit
+        }
+
+        val key = decision.key ?: return
+        val generation = decision.generation
+        episodeRetryJob?.cancel()
+        episodeRetryJob = null
+        if (decision.cancelInFlight || episodeLoadJob?.isActive == true) {
+            episodeLoadJob?.cancel()
+        }
+        latestEpisodeSeasonRequest = season
+        // Synchronous requested state: loading=true and error=null happen
+        // BEFORE the coroutine starts. The previous list and loadedSeason are
+        // kept so a season switch never flashes empty; the render checks
+        // loadedSeason == effectiveSeason so the old list cannot paint under
+        // the new season.
+        _episodeError.value = null
+        _episodeListingState.value = EpisodeListingState.REQUESTED
+        _episodesLoading.value = true
+
+        if (synthetic) {
+            episodeLoadJob = viewModelScope.launch {
                 try {
                     val videos = _meta.value?.videos.orEmpty()
                         .filter {
@@ -5133,15 +5281,9 @@ for ((metaAddon, response, error) in probeResults) {
                     val parentId = imdbId
                     val syntheticEpisodes = videos.mapNotNull { v ->
                         val episodeNumber =
-                            namedEpisodeNumber(
-                                v.episode
-                            )
+                            namedEpisodeNumber(v.episode)
                                 ?: return@mapNotNull null
                         ResolvedEpisode(
-                            // FILE numbering - the same convention the TMDB
-                            // season listing builds, so a synthetic title's
-                            // cards and its history rows keep binding (see
-                            // EpisodeScheme). The episode number stays TMDB's.
                             streamId = fileEpisodeStreamId(
                                 context = getApplication(),
                                 rootId = parentId,
@@ -5158,23 +5300,25 @@ for ((metaAddon, response, error) in probeResults) {
                             voteAverage = null
                         )
                     }
-                    // Same stale-season guard as the TMDB branch below: two
-                    // rapid season switches used to leave the earlier season's
-                    // episodes under the later season's chip. The window is
-                    // small (a local map over already-loaded videos), which is
-                    // exactly why it went unnoticed - not a reason to publish.
-                    if (latestEpisodeSeasonRequest != season) return@launch
-                    _episodes.value = applyAirDateCorrections(syntheticEpisodes, season)
-                    _episodeListingState.value = if (_episodes.value.isEmpty()) {
+                    if (!episodeLoadOwner.isCurrent(generation, key)) return@launch
+                    val corrected = applyAirDateCorrections(syntheticEpisodes, season)
+                    val state = if (corrected.isEmpty()) {
                         EpisodeListingState.SYNTHETIC_EMPTY
                     } else {
                         EpisodeListingState.ANSWERED
                     }
-                    EpisodePanelStore.publishSeason(parentId, season, _episodes.value)
+                    if (!episodeLoadOwner.complete(generation, key, state, corrected.isNotEmpty())) {
+                        return@launch
+                    }
+                    _episodes.value = corrected
                     _loadedSeason.value = season
+                    _episodeListingState.value = state
+                    _episodeError.value = null
+                    _episodesLoading.value = false
+                    EpisodePanelStore.publishSeason(parentId, season, corrected)
                     updateBingeEstimate()
                     loadEpisodeRatings(season = season, parentId = parentId)
-                    val targetEp = _episodes.value.firstOrNull { ep ->
+                    val targetEp = corrected.firstOrNull { ep ->
                         val isWatched = computeEpisodeWatched(
                             parentId = imdbId,
                             season = season,
@@ -5184,18 +5328,22 @@ for ((metaAddon, response, error) in probeResults) {
                             watchedKeys = _watchedEpisodeKeys.value
                         )
                         !isWatched
-                    } ?: _episodes.value.firstOrNull()
+                    } ?: corrected.firstOrNull()
                     _targetEpisode.value = targetEp
                     publishPlayButtonLabel()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
-                    if (latestEpisodeSeasonRequest == season) {
-                        _episodes.value = emptyList()
-                        _episodeError.value = e.message
-                            ?: app.getString(R.string.detail_episodes_load_failed)
-                        _episodeListingState.value = EpisodeListingState.FAILED
-                    }
+                    Log.e("KBStream", "episodes synthetic load failed season=$season imdbId=$imdbId", e)
+                    if (!episodeLoadOwner.isCurrentGeneration(generation)) return@launch
+                    publishEpisodeFailure(
+                        generation = generation,
+                        key = key,
+                        season = season,
+                        message = episodeFailureMessage(e.message)
+                    )
                 } finally {
-                    if (latestEpisodeSeasonRequest == season) {
+                    if (episodeLoadOwner.isCurrentGeneration(generation)) {
                         _episodesLoading.value = false
                     }
                 }
@@ -5203,234 +5351,338 @@ for ((metaAddon, response, error) in probeResults) {
             return
         }
 
-        val tvId = _tmdbDetail.value?.id
+        val tvId = _tmdbDetail.value?.id?.takeIf { it > 0 }
         if (tvId == null) {
-            // A2: never return with no state. The gate can decide on the
-            // typed answer, and a deep-link target proceeds instead of
-            // parking on an empty list that has no error to wake it.
-            latestEpisodeSeasonRequest = season
-            _episodesLoading.value = false
-            _episodes.value = emptyList()
-            _episodeError.value = app.getString(R.string.detail_episodes_load_failed)
-            _episodeListingState.value = EpisodeListingState.MISSING_TMDB_DETAIL
-            Log.e("KBStream", "episodes skipped: tmdbDetail id is null for imdbId=$imdbId season=$season")
+            // The detail owner is present but has no usable TMDB id: publish
+            // the honest typed shape with RETRY, never a silent return.
+            if (episodeLoadOwner.complete(
+                    generation,
+                    key,
+                    EpisodeListingState.MISSING_TMDB_DETAIL,
+                    false
+                )
+            ) {
+                _episodes.value = emptyList()
+                _loadedSeason.value = season
+                _episodeError.value = episodeFailureMessage(null)
+                _episodeListingState.value = EpisodeListingState.MISSING_TMDB_DETAIL
+                _episodesLoading.value = false
+            }
             return
         }
 
-        latestEpisodeSeasonRequest = season
-        // Same no-blank rule as the synthetic branch above (round four F1).
-        // The season listing is cached for 12h, so on a season the viewer has
-        // walked past before the answer is already there - but the row was
-        // emptied before the (cache-hit) read began, which is why a repeat
-        // focus still flashed the rail. The stale-season guard below still
-        // stops a slow answer for an abandoned season from publishing, and a
-        // FAILED load still clears the row: keeping the previous season's
-        // episodes under this season's label would be a lie.
-        _episodeError.value = null
-        _episodeListingState.value = null
-
-        viewModelScope.launch {
-            _episodesLoading.value = true
+        episodeLoadJob = viewModelScope.launch {
             try {
-                val answer = tmdbRepository.getSeasonEpisodesAnswer(tvId, season, imdbId)
-                val seasonEpisodes = answer.episodes
-                if (latestEpisodeSeasonRequest == season) {
-                    _episodes.value = applyAirDateCorrections(seasonEpisodes, season)
-                    EpisodePanelStore.publishSeason(imdbId, season, _episodes.value)
-                    _episodeError.value = null
-                    _episodeListingState.value = when (answer.shape) {
-                        SeasonEpisodesShape.READ_PARKED -> EpisodeListingState.READ_PARKED
-                        SeasonEpisodesShape.NEGATIVE_CACHE -> EpisodeListingState.NEGATIVE_CACHE
-                        SeasonEpisodesShape.ZERO_NAMED -> EpisodeListingState.ZERO_NAMED
-                        SeasonEpisodesShape.FAILED -> EpisodeListingState.FAILED
-                        SeasonEpisodesShape.ANSWERED ->
-                            if (seasonEpisodes.isEmpty()) {
-                                EpisodeListingState.ZERO_NAMED
-                            } else {
-                                EpisodeListingState.ANSWERED
-                            }
-                    }
-                    _loadedSeason.value = season
-                    updateBingeEstimate()
-                    // After the row, not before it: the cards must not wait on
-                    // OMDb, and a season whose scores never arrive is the
-                    // screen this page already had.
-                    loadEpisodeRatings(season = season, parentId = imdbId)
-                    // F4: the page opens on a season whose listing is now in
-                    // hand, so its own dates can be checked against the marks
-                    // this show already carries. Once per season per screen, so
-                    // a switch back and forth does not re-run the read.
-                    if (healedFutureMarkSeasons.add("$imdbId:$season")) {
-                        healFutureDatedMarks(
-                            parentId = imdbId,
-                            season = season,
-                            episodes = _episodes.value
-                        )
-                    }
-                    // How long the viewer waited for the episode row, counted
-                    // from the moment the page appeared. `detail.tail` cannot
-                    // show this: it stops when the LOAD stops, which is after
-                    // the add-on probes and the recs filter, so a row that
-                    // arrived first and a row that arrived last produced the
-                    // same tail. Compare this to `http.addon.<name>`: it must
-                    // no longer track the slowest probe.
-                    val paintedAt = detailFirstPaintAtMs
-                    if (paintedAt >= 0) {
-                        PerfTrace.record(
-                            "detail.episodes",
-                            SystemClock.elapsedRealtime() - paintedAt,
-                            ok = true
-                        )
-                    }
-
-                    val resume = _resumeInfo.value
-                    // A resume row's 0 is "no episode" (see EpisodeNumbering):
-                    // read as 0 it matched the season list's own 0 row - when
-                    // that list came from a cache written before the rule - and
-                    // parked the whole page on an episode with no name and no
-                    // still, which is the blank EPISODE 0 chip the report
-                    // describes.
-                    val resumeEpisode = namedEpisodeNumber(resume?.episode)
-                    val targetEp = if (
-                        resume != null &&
-                        resumeEpisode != null &&
-                        resume.season == season
-                    ) {
-                        seasonEpisodes.firstOrNull { it.episodeNumber == resumeEpisode }
-                    } else {
-                        seasonEpisodes.firstOrNull { ep ->
-                            val eNum = ep.episodeNumber
-                            val isWatched = computeEpisodeWatched(
-                                parentId = imdbId,
-                                season = season,
-                                episode = eNum,
-                                episodeStreamId = ep.streamId,
-                                completedIds = _completedEpisodeIds.value,
-                                watchedKeys = _watchedEpisodeKeys.value
-                            )
-                            !isWatched
-                        } ?: seasonEpisodes.firstOrNull()
-                    }
-
-                    _targetEpisode.value = targetEp
-                    publishPlayButtonLabel()
-
-                    // F2: TVDB gap-fill / specials run after the row is already
-                    // published, so the episode list never waits on TVDB. A
-                    // cached TVDB answer was already applied by the season
-                    // reader (for CW/Upcoming date decisions too).
-                    val publishedEpisodes = _episodes.value
-                    viewModelScope.launch {
-                        val stableId = resolvedStableShowId
-                            ?: runCatching { awaitStreamRootId(imdbId) }
-                                .getOrDefault(imdbId)
-                                .ifBlank { imdbId }
-                                .let { EpisodeSchemeStore.stableShowId(it, tvId) }
-                            ?: return@launch
-                        val fillTvdbId = resolveTvdbIdOnce(tvId) ?: return@launch
-                        val chosen = TvdbOrderRepository.chosen(getApplication(), stableId)
-                        if (season == 0) {
-                            val specials = loadTvdbSpecialsOnly(imdbId, tvId)
-                            if (specials.isNotEmpty() && latestEpisodeSeasonRequest == season) {
-                                _tvdbSpecials.value = true
-                                val existing = _episodes.value
-                                val numbers = existing.map { it.episodeNumber }.toSet()
-                                val missing = specials.filter { it.episodeNumber !in numbers }
-                                if (missing.isNotEmpty()) {
-                                    _tvdbAttribution.value = true
-                                    _episodes.value = applyAirDateCorrections(
-                                        (existing + missing).sortedBy { it.episodeNumber },
-                                        season
-                                    )
-                                    updateBingeEstimate()
-                                }
-                            }
-                            return@launch
-                        }
-                        val filled = runCatching {
-                            TvdbEpisodeGapRepository.fillSeason(
-                                context = getApplication(),
-                                stableShowId = stableId,
-                                tvdbId = fillTvdbId,
-                                season = season,
-                                seasonType = chosen,
-                                episodes = publishedEpisodes
-                            )
-                        }.getOrNull() ?: return@launch
-                        if (latestEpisodeSeasonRequest == season) {
-                            if (!TvdbEpisodeGapRepository.cachedSpecials(getApplication(), stableId).isNullOrEmpty()) {
-                                _tvdbSpecials.value = true
-                            }
-                            if (filled != publishedEpisodes) {
-                                _tvdbAttribution.value = true
-                                _episodes.value = applyAirDateCorrections(filled, season)
-                                updateBingeEstimate()
-                            }
-                        }
-                        // F11/F8: episode credits and translations fill lazily
-                        // after the row is painted, bounded and cached.
-                        val language = runCatching {
-                            AppPreferences.getPreferredAudioLanguage(getApplication())
-                        }.getOrNull()
-                        val hydrated = runCatching {
-                            TvdbEpisodeGapRepository.fillSeasonExtras(
-                                context = getApplication(),
-                                stableShowId = stableId,
-                                tvdbId = fillTvdbId,
-                                season = season,
-                                seasonType = chosen,
-                                episodes = _episodes.value,
-                                language = language
-                            )
-                        }.getOrNull()
-                        if (
-                            hydrated != null &&
-                            hydrated != _episodes.value &&
-                            latestEpisodeSeasonRequest == season
-                        ) {
-                            _tvdbAttribution.value = true
-                            _episodes.value = applyAirDateCorrections(hydrated, season)
-                            updateBingeEstimate()
-                        }
-                    }
-
-                } else {
+                val answer = tmdbRepository.getSeasonEpisodesAnswer(
+                    tvId,
+                    season,
+                    imdbId,
+                    forceRefresh = decision.forceRepository
+                )
+                if (!episodeLoadOwner.isCurrent(generation, key)) {
                     Log.e("KBStream", "episodes ignored stale result for season=$season imdbId=$imdbId")
+                    return@launch
                 }
+                publishTmdbAnswer(generation, key, tvId, season, answer)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // Cancellation is not a failure and must never publish a
+                // failure over a newer load or stamp a negative answer.
+                throw e
             } catch (e: Exception) {
                 Log.e("KBStream", "episodes load failed for season=$season imdbId=$imdbId", e)
-                if (latestEpisodeSeasonRequest == season) {
-                    // F2: a show TMDB has no S0 row for still gets TVDB's
-                    // specials instead of an error screen.
-                    val tmdbId = _tmdbDetail.value?.id
-                    val tvdbSpecialsOnly = if (season == 0 && tmdbId != null) {
+                if (!episodeLoadOwner.isCurrentGeneration(generation)) return@launch
+                // F2: a show TMDB has no S0 row for still gets TVDB's
+                // specials instead of an error screen.
+                val tmdbId = _tmdbDetail.value?.id
+                val tvdbSpecialsOnly = if (season == 0 && tmdbId != null) {
+                    try {
                         loadTvdbSpecialsOnly(imdbId, tmdbId)
-                    } else {
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
                         emptyList()
                     }
-                    if (tvdbSpecialsOnly.isNotEmpty()) {
-                        _tvdbSpecials.value = true
-                        _tvdbAttribution.value = true
-                        _episodes.value = applyAirDateCorrections(tvdbSpecialsOnly, season)
-                        _episodeError.value = null
-                        _episodeListingState.value = EpisodeListingState.ANSWERED
-                        updateBingeEstimate()
-                        val targetEp = _episodes.value.firstOrNull()
-                        _targetEpisode.value = targetEp
-                        publishPlayButtonLabel()
-                    } else {
-                        _episodes.value = emptyList()
-                        _tvdbBingeLabel.value = null
-                        _episodeError.value = e.message
-                            ?: app.getString(R.string.detail_episodes_load_failed)
-                        _episodeListingState.value = EpisodeListingState.FAILED
-                    }
+                } else {
+                    emptyList()
+                }
+                if (tvdbSpecialsOnly.isNotEmpty()) {
+                    val corrected = applyAirDateCorrections(tvdbSpecialsOnly, season)
+                    if (!episodeLoadOwner.complete(
+                            generation,
+                            key,
+                            EpisodeListingState.ANSWERED,
+                            true
+                        )
+                    ) return@launch
+                    _tvdbSpecials.value = true
+                    _tvdbAttribution.value = true
+                    _episodes.value = corrected
+                    _loadedSeason.value = season
+                    _episodeError.value = null
+                    _episodeListingState.value = EpisodeListingState.ANSWERED
+                    _episodesLoading.value = false
+                    updateBingeEstimate()
+                    _targetEpisode.value = corrected.firstOrNull()
+                    publishPlayButtonLabel()
+                } else {
+                    publishEpisodeFailure(
+                        generation = generation,
+                        key = key,
+                        season = season,
+                        message = episodeFailureMessage(e.message)
+                    )
                 }
             } finally {
-                if (latestEpisodeSeasonRequest == season) {
+                if (episodeLoadOwner.isCurrentGeneration(generation)) {
                     _episodesLoading.value = false
                 }
             }
+        }
+    }
+
+    private fun publishEpisodeFailure(
+        generation: Long,
+        key: EpisodeLoadKey,
+        season: Int,
+        message: String
+    ) {
+        val stale = _loadedSeason.value == season && _episodes.value.isNotEmpty()
+        val published = if (stale) _episodes.value else emptyList()
+        if (!episodeLoadOwner.complete(
+                generation,
+                key,
+                EpisodeListingState.FAILED,
+                published.isNotEmpty()
+            )
+        ) return
+        _loadedSeason.value = season
+        _episodes.value = published
+        _episodeListingState.value = EpisodeListingState.FAILED
+        // A stale list is better than a hard empty for the same season, but a
+        // failure on a new season must not leave the previous season's rows up.
+        _episodeError.value = if (stale) null else message
+        _episodesLoading.value = false
+        if (!stale) {
+            _tvdbBingeLabel.value = null
+            _targetEpisode.value = null
+            publishPlayButtonLabel()
+        }
+        updateBingeEstimate()
+    }
+
+    private fun publishTmdbAnswer(
+        generation: Long,
+        key: EpisodeLoadKey,
+        tvId: Int,
+        season: Int,
+        answer: SeasonEpisodesAnswer
+    ) {
+        val seasonEpisodes = applyAirDateCorrections(answer.episodes, season)
+        val state = when (answer.shape) {
+            SeasonEpisodesShape.READ_PARKED -> EpisodeListingState.READ_PARKED
+            SeasonEpisodesShape.NEGATIVE_CACHE -> EpisodeListingState.NEGATIVE_CACHE
+            SeasonEpisodesShape.ZERO_NAMED -> EpisodeListingState.ZERO_NAMED
+            SeasonEpisodesShape.FAILED -> EpisodeListingState.FAILED
+            SeasonEpisodesShape.ANSWERED ->
+                if (seasonEpisodes.isEmpty()) {
+                    EpisodeListingState.ZERO_NAMED
+                } else {
+                    EpisodeListingState.ANSWERED
+                }
+        }
+        val stale = _loadedSeason.value == season && _episodes.value.isNotEmpty()
+        val nonDefinitive = state == EpisodeListingState.READ_PARKED ||
+            state == EpisodeListingState.NEGATIVE_CACHE ||
+            state == EpisodeListingState.FAILED
+        val keepStale = nonDefinitive && stale
+        val publishedEpisodes = when {
+            state == EpisodeListingState.ANSWERED && seasonEpisodes.isNotEmpty() -> seasonEpisodes
+            keepStale -> _episodes.value
+            else -> emptyList()
+        }
+        if (!episodeLoadOwner.complete(
+                generation,
+                key,
+                state,
+                publishedEpisodes.isNotEmpty()
+            )
+        ) {
+            Log.e("KBStream", "episodes ignored stale completion for season=$season imdbId=$imdbId")
+            return
+        }
+        _episodes.value = publishedEpisodes
+        _loadedSeason.value = season
+        _episodeListingState.value = state
+        _episodeError.value = if (state == EpisodeListingState.FAILED && !keepStale) {
+            episodeFailureMessage(null)
+        } else {
+            null
+        }
+        _episodesLoading.value = false
+        EpisodePanelStore.publishSeason(imdbId, season, publishedEpisodes)
+        if (state == EpisodeListingState.FAILED && !keepStale) {
+            _tvdbBingeLabel.value = null
+            _targetEpisode.value = null
+            publishPlayButtonLabel()
+        }
+        updateBingeEstimate()
+
+        if (publishedEpisodes.isNotEmpty()) {
+            loadEpisodeRatings(season = season, parentId = imdbId)
+            if (state == EpisodeListingState.ANSWERED &&
+                healedFutureMarkSeasons.add("$imdbId:$season")
+            ) {
+                healFutureDatedMarks(
+                    parentId = imdbId,
+                    season = season,
+                    episodes = publishedEpisodes
+                )
+            }
+        }
+
+        val paintedAt = detailFirstPaintAtMs
+        if (paintedAt >= 0) {
+            PerfTrace.record(
+                "detail.episodes",
+                SystemClock.elapsedRealtime() - paintedAt,
+                ok = state == EpisodeListingState.ANSWERED
+            )
+        }
+
+        val resume = _resumeInfo.value
+        val resumeEpisode = namedEpisodeNumber(resume?.episode)
+        val targetEp = if (
+            resume != null &&
+            resumeEpisode != null &&
+            resume.season == season
+        ) {
+            publishedEpisodes.firstOrNull { it.episodeNumber == resumeEpisode }
+        } else {
+            publishedEpisodes.firstOrNull { ep ->
+                val eNum = ep.episodeNumber
+                val isWatched = computeEpisodeWatched(
+                    parentId = imdbId,
+                    season = season,
+                    episode = eNum,
+                    episodeStreamId = ep.streamId,
+                    completedIds = _completedEpisodeIds.value,
+                    watchedKeys = _watchedEpisodeKeys.value
+                )
+                !isWatched
+            } ?: publishedEpisodes.firstOrNull()
+        }
+        _targetEpisode.value = targetEp
+        publishPlayButtonLabel()
+
+        val retryAfterMs = when (answer.shape) {
+            SeasonEpisodesShape.READ_PARKED ->
+                answer.retryAfterMs
+                    ?: tmdbReadParkRemainingMs().takeIf { it > 0L }
+                    ?: 5_000L
+            SeasonEpisodesShape.NEGATIVE_CACHE ->
+                answer.retryAfterMs ?: SEASON_NEGATIVE_TTL_MS
+            else -> null
+        }
+        if (retryAfterMs != null &&
+            (state == EpisodeListingState.READ_PARKED ||
+                state == EpisodeListingState.NEGATIVE_CACHE)
+        ) {
+            scheduleEpisodeRetry(season, retryAfterMs, generation)
+        }
+
+        if (state == EpisodeListingState.ANSWERED && publishedEpisodes.isNotEmpty()) {
+            // F2: TVDB gap-fill / specials run after the row is already
+            // published, so the episode list never waits on TVDB. A cached
+            // TVDB answer was already applied by the season reader (for
+            // CW/Upcoming date decisions too).
+            viewModelScope.launch {
+                val stableId = resolvedStableShowId
+                    ?: runCatching { awaitStreamRootId(imdbId) }
+                        .getOrDefault(imdbId)
+                        .ifBlank { imdbId }
+                        .let { EpisodeSchemeStore.stableShowId(it, tvId) }
+                    ?: return@launch
+                val fillTvdbId = resolveTvdbIdOnce(tvId) ?: return@launch
+                val chosen = TvdbOrderRepository.chosen(getApplication(), stableId)
+                if (season == 0) {
+                    val specials = loadTvdbSpecialsOnly(imdbId, tvId)
+                    if (specials.isNotEmpty() && latestEpisodeSeasonRequest == season) {
+                        if (episodeLoadOwner.isCurrentGeneration(generation)) {
+                            _tvdbSpecials.value = true
+                            val existing = _episodes.value
+                            val numbers = existing.map { it.episodeNumber }.toSet()
+                            val missing = specials.filter { it.episodeNumber !in numbers }
+                            if (missing.isNotEmpty()) {
+                                _tvdbAttribution.value = true
+                                _episodes.value = applyAirDateCorrections(
+                                    (existing + missing).sortedBy { it.episodeNumber },
+                                    season
+                                )
+                                updateBingeEstimate()
+                            }
+                        }
+                    }
+                    return@launch
+                }
+                val filled = runCatching {
+                    TvdbEpisodeGapRepository.fillSeason(
+                        context = getApplication(),
+                        stableShowId = stableId,
+                        tvdbId = fillTvdbId,
+                        season = season,
+                        seasonType = chosen,
+                        episodes = publishedEpisodes
+                    )
+                }.getOrNull() ?: return@launch
+                if (latestEpisodeSeasonRequest == season) {
+                    if (episodeLoadOwner.isCurrentGeneration(generation)) {
+                        if (!TvdbEpisodeGapRepository.cachedSpecials(getApplication(), stableId).isNullOrEmpty()) {
+                            _tvdbSpecials.value = true
+                        }
+                        if (filled != publishedEpisodes) {
+                            _tvdbAttribution.value = true
+                            _episodes.value = applyAirDateCorrections(filled, season)
+                            updateBingeEstimate()
+                        }
+                    }
+                }
+                // F11/F8: episode credits and translations fill lazily after
+                // the row is painted, bounded and cached.
+                val language = runCatching {
+                    AppPreferences.getPreferredAudioLanguage(getApplication())
+                }.getOrNull()
+                val hydrated = runCatching {
+                    TvdbEpisodeGapRepository.fillSeasonExtras(
+                        context = getApplication(),
+                        stableShowId = stableId,
+                        tvdbId = fillTvdbId,
+                        season = season,
+                        seasonType = chosen,
+                        episodes = _episodes.value,
+                        language = language
+                    )
+                }.getOrNull()
+                if (
+                    hydrated != null &&
+                    hydrated != _episodes.value &&
+                    latestEpisodeSeasonRequest == season &&
+                    episodeLoadOwner.isCurrentGeneration(generation)
+                ) {
+                    _tvdbAttribution.value = true
+                    _episodes.value = applyAirDateCorrections(hydrated, season)
+                    updateBingeEstimate()
+                }
+            }
+        }
+    }
+
+    private fun scheduleEpisodeRetry(season: Int, retryAfterMs: Long, generation: Long) {
+        episodeRetryJob?.cancel()
+        val waitMs = retryAfterMs.coerceAtLeast(1L) + 250L
+        episodeRetryJob = viewModelScope.launch {
+            delay(waitMs)
+            if (!episodeLoadOwner.isCurrentGeneration(generation)) return@launch
+            requestEpisodes(season, EpisodeLoadTrigger.TIMER, force = true)
         }
     }
 
