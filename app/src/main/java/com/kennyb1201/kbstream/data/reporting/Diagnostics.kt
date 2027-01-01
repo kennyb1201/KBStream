@@ -1297,6 +1297,37 @@ object Diagnostics {
             append("live ").append(count("sports.live.count")).append(", ")
             append("favorites ").append(count("sports.favorites.count")).append(", ")
             append("epg_parallel ").append(count("sports.match.epg_parallel"))
+            // Batch A6: FTS/LIKE split, budget and deadline facts, appended only
+            // when an EPG batch actually ran so the base line is unchanged.
+            val ftsCalls = count("sports.match.epg_fts_calls")
+            val likeCalls = count("sports.match.epg_like_calls")
+            if (ftsCalls + likeCalls > 0) {
+                append(", epg_fts ").append(ftsCalls).append("/")
+                    .append(ms("sports.match.epg_fts_ms"))
+                append(" (").append(count("sports.match.epg_fts_hits")).append(" hit, ")
+                    .append(count("sports.match.epg_fts_empty")).append(" empty)")
+                append(", epg_like ").append(likeCalls).append("/")
+                    .append(ms("sports.match.epg_like_ms"))
+                append(" (").append(count("sports.match.epg_like_hits")).append(" hit, ")
+                    .append(count("sports.match.epg_like_empty")).append(" empty)")
+                append(", epg_memo ").append(count("sports.match.epg_memo"))
+                append(", epg_slowest ").append(count("sports.match.epg_slowest_ms"))
+                    .append("ms ")
+                    .append(
+                        if (count("sports.match.epg_slowest_stage_like") > 0) "like" else "fts"
+                    )
+                append(", pass_id ").append(count("sports.match.pass_id"))
+                if (count("sports.match.epg_budget_exhausted") > 0) {
+                    append(" \u2014 LIKE BUDGET EXHAUSTED")
+                }
+                if (count("sports.match.epg_deadline") > 0) {
+                    append(" \u2014 EPG DEADLINE PARTIAL")
+                }
+            }
+            if (stages.containsKey("sports.match.subset_visible")) {
+                append(", subset_wall ").append(ms("sports.match.subset_visible"))
+                append(", subset_pass_id ").append(count("sports.match.subset_pass_id"))
+            }
             if (count("sports.match.epg_failed") > 0) {
                 append(" \u2014 EPG FAILED, tier 2/3 only")
             }

@@ -49,7 +49,7 @@ class EpgTermLookupStagedTest {
     }
 
     @Test
-    fun `abbreviation rows answer when the nickname FTS and LIKE are empty`() = runBlocking {
+    fun `abbreviation rows answer and skip the LIKE scan`() = runBlocking {
         var likes = 0
         val lookup = EpgTermLookup(
             indexed = { terms, _ ->
@@ -71,7 +71,73 @@ class EpgTermLookupStagedTest {
         ).single()
         assertEquals(listOf("c2"), result.hit.rows.map { it.channelId })
         assertFalse(result.hit.fallback)
-        assertEquals("one LIKE fallback for the empty nickname stage, then the abbreviation answered", 1, likes)
+        assertEquals("an abbreviation answer never spends a LIKE scan", 0, likes)
+    }
+
+    @Test
+    fun `the memo answers the same question for the same guide without a lookup`() = runBlocking {
+        var indexes = 0
+        var likes = 0
+        val memo = EpgOutcomeMemo()
+        val lookup = EpgTermLookup(
+            indexed = { _, _ ->
+                indexes++
+                emptyList()
+            },
+            like = { _, _ ->
+                likes++
+                emptyList()
+            },
+            memo = memo,
+            guideKey = { "guide-1" },
+        )
+        val question = EpgTermLookup.Question(
+            terms = listOf("jets", "lightning"),
+            abbreviationTerms = listOf("wpg", "tb"),
+        )
+        lookup.rowsStaged(listOf(question), 60)
+        val firstIndexes = indexes
+        val firstLikes = likes
+        lookup.resetBudget()
+        val memoHit = lookup.rowsStaged(listOf(question), 60).single()
+        assertEquals("the second pass issued no SQL lookup", firstIndexes, indexes)
+        assertEquals("and spent no LIKE budget again", firstLikes, likes)
+        assertEquals("the memo hit is counted", 1, lookup.stats().memoHits)
+        assertTrue(memoHit.hit.rows.isEmpty())
+        // A new guide stamp invalidates the remembered answer.
+        val otherGuide = EpgTermLookup(
+            indexed = { _, _ ->
+                indexes++
+                emptyList()
+            },
+            like = { _, _ -> emptyList() },
+            memo = memo,
+            guideKey = { "guide-2" },
+        )
+        otherGuide.rowsStaged(listOf(question), 60)
+        assertEquals("a new guide stamp asks again", firstIndexes + 2, indexes)
+    }
+
+    @Test
+    fun `a deadline cut returns the answers already in hand`() = runBlocking {
+        val lookup = EpgTermLookup(
+            indexed = { terms, _ ->
+                if (terms == listOf("jets", "lightning")) listOf(row("c1", "Jets at Lightning")) else {
+                    delay(200)
+                    emptyList()
+                }
+            },
+            like = { _, _ -> emptyList() },
+            deadlineMs = 50L,
+        )
+        val questions = listOf(
+            EpgTermLookup.Question(terms = listOf("jets", "lightning"), likeFallback = false),
+            EpgTermLookup.Question(terms = listOf("slow", "team"), likeFallback = false),
+        )
+        val results = lookup.rowsStaged(questions, 60, maxParallel = 1)
+        assertEquals(listOf("c1"), results[0].hit.rows.map { it.channelId })
+        assertTrue("the cut is reported", lookup.stats().deadlineHit)
+        assertTrue(lookup.stats().slowestMs >= 0)
     }
 
     @Test

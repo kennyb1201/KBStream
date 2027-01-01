@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.kennyb1201.kbstream.data.iptv.EpgOutcomeMemo
 import com.kennyb1201.kbstream.data.iptv.EpgTermLookup
 import com.kennyb1201.kbstream.data.iptv.GuideImportProgress
 import com.kennyb1201.kbstream.data.iptv.GuideImportStamp
@@ -204,6 +205,8 @@ class SportsHubViewModel @Inject constructor(
      * a lookup is an optimisation over the tiers below it and may never fail the
      * pass.
      */
+    private val epgMemo = EpgOutcomeMemo()
+
     private val tier1Lookup = EpgTermLookup(
         indexed = { terms, limit ->
             runCatchingCancellable {
@@ -215,6 +218,9 @@ class SportsHubViewModel @Inject constructor(
                 iptv.searchProgramsByTitleTermsLike(terms, limit)
             }.getOrDefault(emptyList())
         },
+        memo = epgMemo,
+        guideKey = { epgGuideStampKey() },
+        deadlineMs = EPG_STAGE_DEADLINE_MS,
     )
 
     // Var, not val: the prefs FILE is per-profile (see [onProfileSwitched]).
@@ -1691,6 +1697,8 @@ class SportsHubViewModel @Inject constructor(
         subsetMatchJob?.cancel()
         subsetMatchJob = null
         subsetPassStarted = false
+        lateReconcileJob?.cancel()
+        lateReconcileJob = null
         _matchingDone.value = false
         refreshGeneration++
         val generation = refreshGeneration
@@ -2102,6 +2110,7 @@ class SportsHubViewModel @Inject constructor(
         livePollJob?.cancel()
         detailJob?.cancel()
         subsetMatchJob?.cancel()
+        lateReconcileJob?.cancel()
         super.onCleared()
     }
 
@@ -3091,6 +3100,32 @@ class SportsHubViewModel @Inject constructor(
     }
 
     private fun allEpgUrls(): List<String> = sportsEpgUrls(prefs)
+
+    /** Guide identity for the EPG answer memo: a new import stamp invalidates it. */
+    private fun epgGuideStampKey(): String {
+        val app = getApplication<Application>()
+        return allEpgUrls().joinToString("\n") { url -> "$url#${GuideImportStamp.of(app, url)}" }
+    }
+
+    /** Records the FTS/LIKE split and budget diagnostics from one EPG batch. */
+    private fun recordEpgSplitStats(prefix: String, stats: EpgTermLookup.Stats) {
+        PerfTrace.record("${prefix}epg_fts_ms", stats.ftsMs)
+        PerfTrace.record("${prefix}epg_like_ms", stats.likeMs)
+        PerfTrace.recordCount("${prefix}epg_fts_calls", stats.ftsCalls.toLong())
+        PerfTrace.recordCount("${prefix}epg_fts_hits", stats.ftsHits.toLong())
+        PerfTrace.recordCount("${prefix}epg_fts_empty", stats.ftsEmpty.toLong())
+        PerfTrace.recordCount("${prefix}epg_like_calls", stats.likeCalls.toLong())
+        PerfTrace.recordCount("${prefix}epg_like_hits", stats.likeHits.toLong())
+        PerfTrace.recordCount("${prefix}epg_like_empty", stats.likeEmpty.toLong())
+        PerfTrace.recordCount("${prefix}epg_memo", stats.memoHits.toLong())
+        PerfTrace.recordCount("${prefix}epg_slowest_ms", stats.slowestMs)
+        PerfTrace.recordCount("${prefix}epg_budget_exhausted", if (stats.budgetExhausted) 1L else 0L)
+        PerfTrace.recordCount("${prefix}epg_deadline", if (stats.deadlineHit) 1L else 0L)
+        PerfTrace.recordCount(
+            "${prefix}epg_slowest_stage_like",
+            if (stats.slowestStage == "like") 1L else 0L
+        )
+    }
 
     /**
      * A ceiling on indexed EPG lookups for one matching pass, per kind of card.

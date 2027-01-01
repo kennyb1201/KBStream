@@ -540,21 +540,25 @@ class SportsTier1TraceTest {
     }
 
     @Test
-    fun `the LIKE statement asks for every term, in the title or the description`() {
+    fun `the LIKE statement asks for every term in the title only`() {
         val query = likeTermsQuery(listOf("jets", "lightning"), fromMillis = 1_000L, limit = 60)
         assertTrue("a single-term query is not a matchup question", likeTermsQuery(listOf("jets"), 1_000L, 60) == null)
         val prepared = query!!
         assertEquals(
-            "one title-or-description test per term, ANDed, so a row must name both sides somewhere",
+            "one title test per term, ANDed, so a row must name both sides in the title",
             2,
-            Regex("""\(p\.title LIKE \? ESCAPE '\\' OR p\.description LIKE \? ESCAPE '\\'\)""")
+            Regex("""p\.title LIKE \? ESCAPE '\\'""")
                 .findAll(prepared.sql).count()
+        )
+        assertFalse(
+            "Batch A1: the description is excluded from the fallback scan",
+            prepared.sql.contains("p.description LIKE")
         )
         assertTrue("only programs that have not finished", prepared.sql.contains("p.endUtcMillis > ?"))
         assertTrue("soonest first, and limited, exactly as the indexed stage is", prepared.sql.contains("ORDER BY p.startUtcMillis ASC") && prepared.sql.contains("LIMIT ?"))
         assertTrue(
-            "the bind arguments are the clock, then a pattern per column per term, then the limit",
-            prepared.args.toList() == listOf<Any?>(1_000L, "%jets%", "%jets%", "%lightning%", "%lightning%", 60)
+            "the bind arguments are the clock, then one title pattern per term, then the limit",
+            prepared.args.toList() == listOf<Any?>(1_000L, "%jets%", "%lightning%", 60)
         )
     }
 

@@ -67,7 +67,7 @@ internal class SqlWithArgs(
 
 /**
  * The sports hub's second-stage term search: every term must appear inside the
- * title OR the description, of programs that have not finished yet.
+ * TITLE of programs that have not finished yet.
  *
  * The unindexed twin of the FTS expression above, and it exists for one reason:
  * the FTS index can answer nothing for a matchup the guide is in fact carrying
@@ -75,6 +75,11 @@ internal class SqlWithArgs(
  * an empty answer used to end the question. `LIKE` cannot use an index, so this
  * is a scan and only ever runs after the index came back empty - see
  * `EpgTermLookup`.
+ *
+ * The description is deliberately excluded from this scan (spec 2026-12-31,
+ * Batch A1): a synopsis mentions far more text than a guide title, so scanning
+ * both columns doubled the cost of the one query that cannot use an index. The
+ * description is still searched by the indexed FTS stage, which is cheap.
  *
  * Null when there is nothing to ask (fewer than two terms, or every term blank),
  * which is also what keeps a bare `%%` pattern from matching the whole guide.
@@ -88,14 +93,12 @@ internal fun likeTermsQuery(
     val wanted = terms.map { it.trim() }.filter { it.isNotEmpty() }
     if (wanted.size < 2) return null
     val conditions = wanted.joinToString(" AND ") {
-        "(p.title LIKE ? ESCAPE '\\' OR p.description LIKE ? ESCAPE '\\')"
+        "p.title LIKE ? ESCAPE '\\'"
     }
-    val args = ArrayList<Any?>(wanted.size * 2 + 2)
+    val args = ArrayList<Any?>(wanted.size + 2)
     args += fromMillis
     wanted.forEach { term ->
-        val pattern = likeContainsPattern(term)
-        args += pattern
-        args += pattern
+        args += likeContainsPattern(term)
     }
     args += limit
     return SqlWithArgs(

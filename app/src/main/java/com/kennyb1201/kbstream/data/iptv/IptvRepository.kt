@@ -3470,7 +3470,12 @@ class IptvRepository(
             ?: return@withContext emptyList()
         runCatchingCancellable {
             dao.searchProgramsByTitleFts(
-                ftsSearchQuery(expression, System.currentTimeMillis(), limit)
+                ftsSearchQuery(
+                    expression = expression,
+                    fromMillis = System.currentTimeMillis(),
+                    limit = limit,
+                    sourceUrls = configuredGuideUrls()
+                )
             )
         }.getOrElse { t ->
             Log.w(TAG, "term program search failed: ${t.message}")
@@ -3512,25 +3517,47 @@ class IptvRepository(
     private fun ftsSearchQuery(
         expression: String,
         fromMillis: Long,
-        limit: Int
-    ): SupportSQLiteQuery = SimpleSQLiteQuery(
-        """
-        SELECT
-            p.channelId AS channelId,
-            p.title AS title,
-            p.description AS description,
-            p.category AS category,
-            p.startUtcMillis AS startUtcMillis,
-            p.endUtcMillis AS endUtcMillis
-        FROM `${EpgSearchIndex.TABLE}`
-        JOIN epg_programs AS p ON p.id = `${EpgSearchIndex.TABLE}`.rowid
-        WHERE ${EpgSearchIndex.TABLE} MATCH ?
-          AND p.endUtcMillis > ?
-        ORDER BY p.startUtcMillis ASC
-        LIMIT ?
-        """.trimIndent(),
-        arrayOf<Any?>(expression, fromMillis, limit)
-    )
+        limit: Int,
+        sourceUrls: List<String> = emptyList()
+    ): SupportSQLiteQuery {
+        // Batch A5: an upper window bound keeps the index from ranking programs
+        // weeks ahead of the slate, and an optional source scope keeps matches
+        // to the guide URLs this profile is configured to read (a guide DB may
+        // still hold rows from a source that was removed).
+        val upperMs = fromMillis + FTS_FUTURE_WINDOW_MS
+        val urls = sourceUrls.map(String::trim).filter(String::isNotEmpty).distinct()
+        val sourceClause = if (urls.isEmpty()) {
+            ""
+        } else {
+            "\n          AND p.sourceId IN (SELECT id FROM epg_sources WHERE url IN (" +
+                urls.joinToString(",") { "?" } + "))"
+        }
+        val args = ArrayList<Any?>(3 + urls.size)
+        args += expression
+        args += fromMillis
+        args += upperMs
+        args.addAll(urls)
+        args += limit
+        return SimpleSQLiteQuery(
+            """
+            SELECT
+                p.channelId AS channelId,
+                p.title AS title,
+                p.description AS description,
+                p.category AS category,
+                p.startUtcMillis AS startUtcMillis,
+                p.endUtcMillis AS endUtcMillis
+            FROM `${EpgSearchIndex.TABLE}`
+            JOIN epg_programs AS p ON p.id = `${EpgSearchIndex.TABLE}`.rowid
+            WHERE ${EpgSearchIndex.TABLE} MATCH ?
+              AND p.endUtcMillis > ?
+              AND p.startUtcMillis < ?$sourceClause
+            ORDER BY p.startUtcMillis ASC
+            LIMIT ?
+            """.trimIndent(),
+            args.toTypedArray()
+        )
+    }
 
     /**
      * Catch-up entries for one channel: the channel's last programs that
@@ -3779,6 +3806,9 @@ class IptvRepository(
         // matches most of the guide and would block the query thread for no
         // useful result.
         private const val MIN_PROGRAM_SEARCH_LENGTH = 2
+
+        /** Batch A5: FTS results stop this far past the query clock (14 days). */
+        private const val FTS_FUTURE_WINDOW_MS = 14L * 24L * 60L * 60L * 1000L
 
         /** Bound on memoized lineup windows (the guide paginates 80 at a time). */
         /**
