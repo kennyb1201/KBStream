@@ -53,11 +53,11 @@ class DetailSilentDeadEndsContractTest {
     }
 
     private val unreleasedBranch by lazy {
-        tv.slice("seasonUnavailable(effectiveSeason) -> {", "episodes.isEmpty() -> {")
+        tv.slice("seasonUnavailable(effectiveSeason) -> {", "seasonEpisodes.isEmpty() -> {")
     }
 
     private val emptyBranch by lazy {
-        tv.slice("episodes.isEmpty() -> {", "else -> {")
+        tv.slice("seasonEpisodes.isEmpty() -> {", "else -> {")
     }
 
     /** The auto-play effect: its keys and the wait that decides to proceed. */
@@ -87,7 +87,7 @@ class DetailSilentDeadEndsContractTest {
     // ── F1: the TV episode error gets the affordance ───────────────────────
 
     @Test
-    fun `the episode error offers a retry and the other states do not`() {
+    fun `the episode error and typed empty branches offer a retry`() {
         assertTrue(
             "F1: the status card forwards an action to KBStatusMessage, the affordance the " +
                 "title-load error on this screen already uses",
@@ -95,23 +95,28 @@ class DetailSilentDeadEndsContractTest {
                 statusMessage.contains("onRetry = onRetry,")
         )
         assertTrue(
-            "F1: the error branch re-asks for the season it is already on - the same call a " +
-                "season change makes",
+            "F1/B1: the error branch retries the season it is already on through the one owner",
             errorBranch.contains("onRetry = effectiveSeason?.let { season ->") &&
-                errorBranch.contains("{ viewModel.loadEpisodesForSeason(season) }")
+                errorBranch.contains("{ viewModel.retryEpisodesForSeason(season) }")
         )
         assertTrue(
-            "F1: and the branch's message keeps its localized prefix and the episode error",
-            errorBranch.contains("\"\${stringResource(R.string.detail_couldnt_load_episodes)}: \" +") &&
+            "B4: the branch prints the ViewModel's single error text, not a second prefix",
+            errorBranch.contains("message = episodeError.orEmpty()") &&
+                !errorBranch.contains("detail_couldnt_load_episodes)}: ") &&
                 errorBranch.contains("episodeError")
+        )
+        assertTrue(
+            "B1: every empty branch uses the shared typed copy and offers RETRY",
+            emptyBranch.contains("episodeListingMessageRes(episodeListingState)") &&
+                emptyBranch.contains("onRetry = effectiveSeason?.let { season ->") &&
+                emptyBranch.contains("{ viewModel.retryEpisodesForSeason(season) }")
         )
         listOf(
             "loading" to loadingBranch,
-            "unreleased season" to unreleasedBranch,
-            "empty season" to emptyBranch
+            "unreleased season" to unreleasedBranch
         ).forEach { (state, branch) ->
             assertFalse(
-                "F1: the $state state is not a failure, so it offers no retry",
+                "$state is not a failure/empty state, so it offers no retry",
                 branch.contains("onRetry")
             )
         }

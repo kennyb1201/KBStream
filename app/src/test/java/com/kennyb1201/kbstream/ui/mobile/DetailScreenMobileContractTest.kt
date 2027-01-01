@@ -872,7 +872,7 @@ class DetailScreenMobileContractTest {
                 "if (normalizedType == \"series\" && episodesLoading) " +
                     "return@LaunchedEffect"
             ) &&
-                mobile.contains("val episode = if (resumeHere) targetEpisode else episodes.firstOrNull()")
+                mobile.contains("val episode = if (resumeHere) targetEpisode else seasonEpisodes.firstOrNull()")
         )
     }
 

@@ -73,7 +73,7 @@ class TvdbBatch2ContractTest {
                 gapRepo.contains("TvdbOrderStore.putEpisodes(context, key, type, read.episodes)") &&
                 gapRepo.contains("if (episodes.isEmpty()) return episodes")
         )
-        val publishAt = detailVm.indexOf("_episodes.value = applyAirDateCorrections(seasonEpisodes, season)")
+        val publishAt = detailVm.indexOf("val seasonEpisodes = applyAirDateCorrections(answer.episodes, season)")
         val fillAt = detailVm.indexOf("TvdbEpisodeGapRepository.fillSeason(")
         assertTrue(
             "the TMDB row is published before the TVDB gap-fill runs",

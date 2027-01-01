@@ -28,44 +28,44 @@ class DetailSeasonNoBlankContractTest {
         viewModel.substringAfter(from).substringBefore(to)
 
     @Test
-    fun `the TMDB branch does not empty the row before the fetch`() {
+    fun `the owner reports the request synchronously and keeps the previous list`() {
         val branch = body(
-            "latestEpisodeSeasonRequest = season\n        // Same no-blank rule as the synthetic branch above",
-            "val answer = tmdbRepository.getSeasonEpisodesAnswer"
+            "        latestEpisodeSeasonRequest = season\n        // Synchronous requested state:",
+            "if (synthetic) {"
         )
         assertTrue(
-            "no synchronous emptyList before the launch: $branch",
-            !branch.contains("_episodes.value = emptyList()") &&
-                branch.contains("_episodesLoading.value = true")
+            "loading and requested state are set before the coroutine starts: $branch",
+            branch.contains("_episodesLoading.value = true") &&
+                branch.contains("_episodeListingState.value = EpisodeListingState.REQUESTED") &&
+                branch.contains("_episodeError.value = null") &&
+                !branch.contains("_episodes.value = emptyList()")
         )
     }
 
     @Test
-    fun `the synthetic branch does not either`() {
-        val branch = body(
-            "if (_isSyntheticDetail.value) {\n            latestEpisodeSeasonRequest = season",
-            "viewModelScope.launch {"
+    fun `the render only paints episodes whose loaded season matches the effective season`() {
+        val screen = source("com/kennyb1201/kbstream/ui/detail/DetailScreen.kt")
+        val phone = source("com/kennyb1201/kbstream/ui/mobile/DetailScreenMobile.kt")
+        assertTrue(
+            "TV gates the painted list on loadedSeason == effectiveSeason",
+            screen.contains("if (effectiveSeason != null && vmLoadedSeason == effectiveSeason)")
         )
         assertTrue(
-            "no synchronous emptyList in the synthetic branch: $branch",
-            !branch.contains("_episodes.value = emptyList()") &&
-                branch.contains("_episodeError.value = null")
+            "phone gates the painted list on loadedSeason == currentSeason",
+            phone.contains("if (loadedSeason == currentSeason) episodes else emptyList()")
         )
     }
 
     @Test
-    fun `the publish still replaces and a failure still clears`() {
-        assertTrue(
-            "the new season's list is published over the old one",
-            viewModel.contains("_episodes.value = applyAirDateCorrections(seasonEpisodes, season)")
-        )
+    fun `a failure keeps a same-season stale list but clears a wrong-season one`() {
         val failure = viewModel
-            .substringAfter("} catch (e: Exception) {\n                Log.e(\"KBStream\", \"episodes load failed")
-            .substringBefore("} finally {")
+            .substringAfter("private fun publishEpisodeFailure(")
+            .substringBefore("private fun publishTmdbAnswer(")
         assertTrue(
-            "and a failed load does not leave the previous season's episodes up: $failure",
-            failure.contains("_episodes.value = emptyList()") &&
-                failure.contains("_episodeError.value = e.message")
+            "the previous list survives only for the same season, and is not shown under a new one: $failure",
+            failure.contains("val stale = _loadedSeason.value == season && _episodes.value.isNotEmpty()") &&
+                failure.contains("val published = if (stale) _episodes.value else emptyList()") &&
+                failure.contains("_episodeError.value = if (stale) null else message")
         )
     }
 
