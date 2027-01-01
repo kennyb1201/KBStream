@@ -1404,12 +1404,16 @@ class MainActivity : ComponentActivity() {
                 System.nanoTime(),
                 event.keyCode
             )
-            if (event.repeatCount == 0) {
-                com.kennyb1201.kbstream.data.reporting.InputLatency.press(System.nanoTime())
-            } else {
-                com.kennyb1201.kbstream.data.reporting.InputLatency.repeat(System.nanoTime())
+            // Round 2 D1: only D-pad navigation keys are input samples; volume,
+            // power and menu keys must not appear in the press ring.
+            if (com.kennyb1201.kbstream.data.reporting.InputLatency.isDpadKey(event.keyCode)) {
+                if (event.repeatCount == 0) {
+                    com.kennyb1201.kbstream.data.reporting.InputLatency.press(System.nanoTime())
+                } else {
+                    com.kennyb1201.kbstream.data.reporting.InputLatency.repeat(System.nanoTime())
+                }
+                android.view.Choreographer.getInstance().postFrameCallback(inputLatencyFrame)
             }
-            android.view.Choreographer.getInstance().postFrameCallback(inputLatencyFrame)
         }
         return super.dispatchKeyEvent(event)
     }

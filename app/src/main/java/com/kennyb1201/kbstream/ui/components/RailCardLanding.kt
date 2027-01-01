@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import com.kennyb1201.kbstream.data.reporting.RailLandingTrace
 import kotlin.math.abs
 
 /**
@@ -129,6 +130,7 @@ internal suspend fun LazyListState.landComposedRailTarget(
     landingDeltaPx: Float
 ) {
     val composed = layoutInfo.visibleItemsInfo.any { it.index == targetIndex }
+    val startedNs = System.nanoTime()
     if (composed) {
         animateScrollBy(
             value = landingDeltaPx,
@@ -140,6 +142,10 @@ internal suspend fun LazyListState.landComposedRailTarget(
     } else {
         scrollToItem(targetIndex)
     }
+    RailLandingTrace.note(
+        snap = !composed,
+        durationMs = (System.nanoTime() - startedNs) / 1_000_000L
+    )
 }
 
 internal class RailCardLandingSpec(private val insetPx: Float) : BringIntoViewSpec {

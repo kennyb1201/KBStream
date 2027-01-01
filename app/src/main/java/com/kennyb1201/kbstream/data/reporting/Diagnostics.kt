@@ -843,6 +843,12 @@ object Diagnostics {
         // so "taps feel laggy" has a number that either agrees or does not.
         report.begin("input")
         InputLatency.line()?.let { report.appendLine(it) }
+        // Round 2 D1: one line per named surface ring, so Home/Detail/Guide/
+        // Settings each answer with their own samples.
+        InputLatency.surfaceLines().forEach { report.appendLine(it) }
+        // Round 2 D1: snap vs tween rail landing latency, measured at the one
+        // landing helper every rail row uses.
+        RailLandingTrace.line()?.let { report.appendLine(it) }
         // What the hero switch cost, which nothing else can say: from focus stop to
         // the new backdrop on screen, split into a warm hit and a cold decode. The
         // 2026-12-10 report was "the hero takes forever to switch", and every

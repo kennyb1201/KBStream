@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.drop
 @Composable
 fun TrackScrollFrames(label: String, state: ScrollableState) {
     LaunchedEffect(state, label) {
+        InputLatency.surface(label)
         snapshotFlow { state.isScrollInProgress }
             .distinctUntilChanged()
             .collectLatest { scrolling ->
@@ -41,20 +42,23 @@ fun TrackScrollFrames(label: String, state: ScrollableState) {
                 // is still running (the walk label is its own), and that walk's
                 // sample must not be cut short by the scroll stopping.
                 if (scrolling) {
+                    // Round 2 D1: file this surface's scroll-settle and input
+                    // samples under its own ring.
+                    InputLatency.surface(label)
                     UiFrameTrace.begin(label)
                     // B2: phone touch scrolls arm the same walk gate as TV
                     // focus steps and glide frames. Re-arm while the scroll
                     // keeps moving, so a long drag never lets bulk work back
                     // in after the first 400ms window drains.
                     walkQuiet.noteMotion()
-                    InputLatency.scrollNote(true, System.nanoTime())
+                    InputLatency.scrollNote(scrolling, System.nanoTime())
                     while (true) {
                         delay(WALK_QUIET_REARM_MS)
                         walkQuiet.noteMotion()
                     }
                 } else {
                     UiFrameTrace.endIf(label)
-                    InputLatency.scrollNote(false, System.nanoTime())
+                    InputLatency.scrollNote(scrolling, System.nanoTime())
                 }
             }
     }
@@ -104,6 +108,9 @@ fun TrackScrollFrames(label: String, state: ScrollableState) {
 @Composable
 fun TrackFocusSteps(label: String, step: () -> Any?) {
     LaunchedEffect(label) {
+        // Round 2 D1: this surface's D-pad samples and keydown-to-focus wait
+        // belong in its own input ring (Detail/Settings included).
+        InputLatency.surface(label)
         // What this walk's sessions are filed under. The guard below still asks
         // about the BASE label: only a scroll is yielded to, never another walk.
         val walkLabel = walkLabel(label)
@@ -120,6 +127,7 @@ fun TrackFocusSteps(label: String, step: () -> Any?) {
                 // it (see [WalkQuietGate]). The Compose step is also the honest
                 // keydown-to-focus gain for this instrument (B5).
                 walkQuiet.noteMotion()
+                InputLatency.surface(label)
                 InputLatency.focusGain(System.nanoTime())
                 if (!ownsSession) {
                     // Someone else's session - a scroll - is running: it wins,

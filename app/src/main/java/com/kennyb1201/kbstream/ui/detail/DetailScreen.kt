@@ -10106,12 +10106,22 @@ fun DetailScreen(
                                                     // belongs to is applied, so
                                                     // an item Compose skips is
                                                     // not counted.
+                                                    // Round 2 D1: split first composition
+                                                    // from invalidation on Detail's rail,
+                                                    // like Home's railItems line.
+                                                    val detailFirstTick = remember(ep.streamId) {
+                                                        intArrayOf(1)
+                                                    }
                                                     androidx.compose.runtime.SideEffect {
+                                                        val firstComposition =
+                                                            detailFirstTick[0] == 1
+                                                        detailFirstTick[0] = 0
                                                         com.kennyb1201.kbstream.data.reporting
                                                             .RecompositionTrace.noteItem(
                                                                 com.kennyb1201.kbstream.data.reporting
                                                                     .RecompositionTrace.SURFACE_DETAIL,
-                                                                android.os.SystemClock.elapsedRealtime()
+                                                                android.os.SystemClock.elapsedRealtime(),
+                                                                firstComposition = firstComposition
                                                             )
                                                     }
 
