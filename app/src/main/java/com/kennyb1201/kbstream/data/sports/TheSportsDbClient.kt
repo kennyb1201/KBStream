@@ -290,30 +290,67 @@ class TheSportsDbClient(
      * makes no request at all, which is the common case: the fixture payload
      * already carries the two badges, and an image URL costs no API call.
      */
-    suspend fun withBadges(key: String, games: List<SportsGame>): List<SportsGame> {
+    /**
+     * Batch C1: cache-only badge fill for the scoreboard path.
+     *
+     * Runs no network and never waits on the TSDB 429 cool-down: the fetch
+     * path only applies badges already cached today, so badge lookup can never
+     * gate building or matching the slate.
+     */
+    fun cachedBadges(key: String, games: List<SportsGame>): List<SportsGame> {
         if (games.isEmpty()) return games
         syncKey(key)
-        val missing = ArrayList<String>()
+        val found = HashMap<String, String>()
         games.forEach { game ->
             listOf(game.away, game.home).forEach { side ->
                 if (side.logoUrl.isNullOrBlank()) {
                     val badgeKey = theSportsDbBadgeKey(side.displayName)
-                    if (!badges.containsKey(badgeCacheKey(key, badgeKey))) missing += badgeKey
+                    val cached = badges[badgeCacheKey(key, badgeKey)]
+                    if (cached != null && clock() < cached.expiresAtMs) {
+                        cached.value?.let { found[badgeKey] = it }
+                    }
                 }
             }
         }
-        if (missing.isEmpty()) return games
+        if (found.isEmpty()) return games
+        return theSportsDbFillBadges(games, found)
+    }
 
+    /**
+     * Batch C1: async badge fill, off the match path.
+     *
+     * Answers cache-only immediately while a 429 cool-down holds the shared key,
+     * so a rate-limited TSDB never turns into a match stall. Bounded per round
+     * so the shared 30/min budget is not burst.
+     */
+    suspend fun refreshBadges(key: String, games: List<SportsGame>): List<SportsGame> {
+        if (games.isEmpty()) return games
+        syncKey(key)
+        if (clock() < blockedUntilMs) return cachedBadges(key, games)
+        val missing = ArrayList<String>()
         val found = HashMap<String, String>()
+        games.forEach { game ->
+            listOf(game.away, game.home).forEach { side ->
+                if (side.logoUrl.isNullOrBlank()) {
+                    val badgeKey = theSportsDbBadgeKey(side.displayName)
+                    val cacheKey = badgeCacheKey(key, badgeKey)
+                    val cached = badges[cacheKey]
+                    if (cached != null && clock() < cached.expiresAtMs) {
+                        cached.value?.let { found[badgeKey] = it }
+                    } else if (!badges.containsKey(cacheKey)) {
+                        missing += badgeKey
+                    }
+                }
+            }
+        }
+        if (missing.isEmpty()) {
+            return if (found.isEmpty()) games else theSportsDbFillBadges(games, found)
+        }
+
         // Batch E7: bounded per round so badge fill cannot burst the shared
         // 30/min TSDB budget or stall sections; the rest fill on later calls.
         missing.distinct().take(MAX_BADGE_LOOKUPS_PER_ROUND).forEach { badgeKey ->
             val cacheKey = badgeCacheKey(key, badgeKey)
-            val cached = badges[cacheKey]
-            if (cached != null && clock() < cached.expiresAtMs) {
-                cached.value?.let { found[badgeKey] = it }
-                return@forEach
-            }
             if (clock() < blockedUntilMs) return@forEach
             val body = httpGet(
                 key,
@@ -333,6 +370,10 @@ class TheSportsDbClient(
         }
         return theSportsDbFillBadges(games, found)
     }
+
+    /** Kept for callers/tests: the same async fill. */
+    suspend fun withBadges(key: String, games: List<SportsGame>): List<SportsGame> =
+        refreshBadges(key, games)
 
     /** The cache identity of one badge lookup; the name is already normalised. */
     private fun badgeCacheKey(key: String, badgeKey: String) = "$key:badge:$badgeKey"

@@ -73,6 +73,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import com.kennyb1201.kbstream.data.reporting.PollerRegistry
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -712,6 +713,19 @@ class SportsHubViewModel @Inject constructor(
     private var subsetMatchJob: Job? = null
     private var subsetPassStarted = false
 
+    /** One deferred pass after an EPG deadline so late answers reconcile. */
+    private var lateReconcileJob: Job? = null
+
+    /** Batch C3: ready-set key of the last subset pass, so new landings re-trigger. */
+    private var lastSubsetReadyKey: String? = null
+
+    /** Batch C4: one partial-seed paint per refresh generation. */
+    private var partialSeedPaintedGeneration = -1
+    private var partialSeedJob: Job? = null
+
+    /** Batch C1: badge fills running off the match path, one per league. */
+    private val badgeFillInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     /** True while a full refresh still has leagues in flight (Favorites waits). */
     private val _sectionsPending = MutableStateFlow(false)
     val sectionsPending: StateFlow<Boolean> = _sectionsPending.asStateFlow()
@@ -1048,10 +1062,12 @@ class SportsHubViewModel @Inject constructor(
         subsetMatchJob?.cancel()
         subsetMatchJob = null
         subsetPassStarted = false
+        lastSubsetReadyKey = null
         SportsMatchSeed.clear(getApplication())
         sportsPrewarm.evict()
         guideIndexCache = null
         guideIndexSourceKey = null
+        guideIndexEmptyKey = null
         dropChannelCaches()
         prewarmedAdopted = false
         lastMatchKey = null
@@ -1077,11 +1093,13 @@ class SportsHubViewModel @Inject constructor(
         playlistChannels = null
         guideIndexCache = null
         guideIndexSourceKey = null
+        guideIndexEmptyKey = null
         dropChannelCaches()
         sportsPrewarm.evict()
         subsetMatchJob?.cancel()
         subsetMatchJob = null
         subsetPassStarted = false
+        lastSubsetReadyKey = null
         _matches.value = emptyMap()
         _matchingDone.value = false
         prewarmedAdopted = false
@@ -1774,6 +1792,8 @@ class SportsHubViewModel @Inject constructor(
         // A same-session reopen still skips via lastMatchKey and must not read
         // the persisted seed. Cold opens (empty matches) may seed as sections land.
         partialSeedAllowed = _matches.value.isEmpty()
+        partialSeedPaintedGeneration = -1
+        lastSubsetReadyKey = null
         _sectionsPending.value = true
         // Full-screen spinner only when there is nothing to show at all; a
         // refresh of a populated hub keeps its cards up and updates them.
@@ -2182,10 +2202,43 @@ class SportsHubViewModel @Inject constructor(
             val base = refreshBaseSections.associateBy { it.league.path }
             val landed = LinkedHashMap<String, LeagueSection>()
             val landedLock = Any()
-            val sections = leagues.map { league ->
+            // Batch C2: selected / live / favorite leagues go first; the rest
+            // are staggered behind them so the feeds the viewer is waiting for
+            // are not queued behind irrelevant leagues on the same host.
+            val favoriteKeys = _favoriteTeamKeys.value
+            val selected = effectiveSelectedPath(
+                selectedPath = _selectedLeaguePath.value,
+                leagues = leagues,
+                favoriteKeys = favoriteKeys,
+            )
+            val existingSections = _sections.value
+            val livePaths = existingSections.filter { section ->
+                section.games.any { it.state == GameState.LIVE } ||
+                    section.tournaments.any { it.state == GameState.LIVE }
+            }.mapTo(HashSet()) { it.league.path }
+            val favoritePaths = existingSections.filter { section ->
+                section.games.any { it.involvesFavorite(favoriteKeys) }
+            }.mapTo(HashSet()) { it.league.path }
+            fun priorityRank(league: SportsLeague): Int = when {
+                league.path == selected -> 0
+                league.path in livePaths -> 1
+                league.path in favoritePaths -> 2
+                else -> 3
+            }
+            val orderedLeagues = leagues.sortedBy { priorityRank(it) }
+            val sections = orderedLeagues.mapIndexed { position, league ->
                 async {
+                    val rank = priorityRank(league)
+                    if (rank > 0) {
+                        delay(
+                            ((position - orderedLeagues.indexOfFirst { priorityRank(it) > 0 } + 1) *
+                                LEAGUE_STAGGER_MS).coerceAtMost(MAX_LEAGUE_STAGGER_MS)
+                        )
+                    }
                     val previous = _sections.value.firstOrNull { it.league.path == league.path }
-                    val section = fetchSection(league, previous, day, force = league.path in forcePaths)
+                    val section = withTimeoutOrNull(LEAGUE_FETCH_TIMEOUT_MS) {
+                        fetchSection(league, previous, day, force = league.path in forcePaths)
+                    } ?: timedOutSection(league, previous)
                     val snapshot = synchronized(landedLock) {
                         landed[league.path] = section
                         LinkedHashMap(landed)
@@ -2257,7 +2310,7 @@ class SportsHubViewModel @Inject constructor(
         }
         _isLoading.value = false
         val landedSections = merged.filter { it.league.path in landedPaths }
-        paintPartialSeed(generation, day, merged)
+        schedulePartialSeedPaint(generation, day, merged)
         if (allLanded) return
         // When the selected league has landed, its visible-first phase can
         // match while the remaining leagues are still in flight. A subset pass
@@ -2276,12 +2329,23 @@ class SportsHubViewModel @Inject constructor(
                     tournaments = emptyList(),
                 )
             }.filter { it.games.isNotEmpty() }
+            selected == SportsLeagues.LIVE_PATH -> landedSections.map { section ->
+                section.copy(
+                    games = section.games.filter { it.state == GameState.LIVE },
+                    tournaments = section.tournaments.filter { it.state == GameState.LIVE },
+                )
+            }.filter { it.games.isNotEmpty() || it.tournaments.isNotEmpty() }
             selected != null && selected in landedPaths ->
                 landedSections.filter { it.league.path == selected }
             else -> emptyList()
         }
         if (ready.isEmpty()) return
-        if (subsetPassStarted) return
+        // Batch C3: a new league landing re-triggers the subset pass for the
+        // ready set, serialized behind the previous one and generation-guarded.
+        val readyKey = ready.joinToString(",") { it.league.path } + "|" +
+            ready.sumOf { it.games.size + it.tournaments.size }
+        if (readyKey == lastSubsetReadyKey) return
+        lastSubsetReadyKey = readyKey
         subsetPassStarted = true
         val previous = subsetMatchJob
         subsetMatchJob = viewModelScope.launch {
@@ -2291,16 +2355,68 @@ class SportsHubViewModel @Inject constructor(
         }
     }
 
+    /** Batch C4: partial seed paint runs off Main and at most once per refresh. */
+    private fun schedulePartialSeedPaint(
+        generation: Int,
+        day: Int,
+        sections: List<LeagueSection>,
+    ) {
+        if (!partialSeedAllowed) return
+        if (partialSeedPaintedGeneration == generation) return
+        partialSeedPaintedGeneration = generation
+        partialSeedJob?.cancel()
+        partialSeedJob = viewModelScope.launch(Dispatchers.IO) {
+            paintPartialSeed(generation, day, sections)
+        }
+    }
+
+    /** Batch C1: async TSDB badge fill after the slate has painted. */
+    private fun scheduleBadgeFill(leaguePath: String, games: List<SportsGame>) {
+        if (games.isEmpty()) return
+        val key = theSportsDbKey()
+        if (theSportsDb.isRateLimited()) return
+        if (!badgeFillInFlight.add(leaguePath)) return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val filled = runCatchingCancellable {
+                    theSportsDb.refreshBadges(key, games)
+                }.getOrNull() ?: return@launch
+                if (filled == games) return@launch
+                val byId = filled.associateBy { it.id }
+                withContext(Dispatchers.Main.immediate) {
+                    val updated = _sections.value.map { section ->
+                        if (section.league.path != leaguePath) {
+                            section
+                        } else {
+                            section.copy(games = section.games.map { game -> byId[game.id] ?: game })
+                        }
+                    }
+                    if (updated != _sections.value) _sections.value = updated
+                }
+            } finally {
+                badgeFillInFlight.remove(leaguePath)
+            }
+        }
+    }
+
+    /** Batch C2: a league cut by its own fetch timeout keeps its previous cards. */
+    private fun timedOutSection(league: SportsLeague, previous: LeagueSection?): LeagueSection =
+        if (previous != null) {
+            previous.copy(league = league, failed = false, partialFailed = true)
+        } else {
+            LeagueSection(league = league)
+        }
+
     /** Paint the stored seed for the cards that have landed, without claiming done. */
     private suspend fun paintPartialSeed(
         generation: Int,
         day: Int,
         sections: List<LeagueSection>,
-    ) {
-        if (sections.isEmpty()) return
-        if (!partialSeedAllowed) return
+    ) = withContext(Dispatchers.IO) {
+        if (sections.isEmpty()) return@withContext
+        if (!partialSeedAllowed) return@withContext
         val raw = channelsOrEmpty()
-        if (raw.isEmpty()) return
+        if (raw.isEmpty()) return@withContext
         val visible = KidsLiveTvFilter.visible(raw)
         val games = sections.flatMap { it.games }
         val events = sections.flatMap { it.tournaments }
@@ -2320,8 +2436,8 @@ class SportsHubViewModel @Inject constructor(
             currentCardIds = cardIds,
             dayOffset = day,
             channelById = visible.associateBy { it.id },
-        ) ?: return
-        if (generation != refreshGeneration || day != _selectedDay.value) return
+        ) ?: return@withContext
+        if (generation != refreshGeneration || day != _selectedDay.value) return@withContext
         if (seeded.isNotEmpty()) _matches.update { it + seeded }
     }
 
@@ -2432,7 +2548,8 @@ class SportsHubViewModel @Inject constructor(
                         SportsDayRules.containsMs(day, System.currentTimeMillis(), game.dateMs)
                     }
             }
-            val games = theSportsDb.withBadges(theSportsDbKey(), raw)
+            val games = theSportsDb.cachedBadges(theSportsDbKey(), raw)
+            scheduleBadgeFill(league.path, raw)
             LeagueSection(
                 league = league,
                 games = games,
@@ -2517,6 +2634,7 @@ class SportsHubViewModel @Inject constructor(
         sections: List<LeagueSection>,
         subsetPass: Boolean = false,
         expectedGeneration: Int? = null,
+        reconcile: Boolean = false,
     ) {
         if (subsetPass && expectedGeneration != null && expectedGeneration != refreshGeneration) return
         // The guide generation this pass will actually READ with. Captured here,
@@ -2701,11 +2819,14 @@ class SportsHubViewModel @Inject constructor(
                 matchedFeeds.takeIf { it.isNotEmpty() }?.let { feeds ->
                     phase1Feeds[game.id] = feeds
                     val nowMs = SystemClock.elapsedRealtime()
-                    if (nowMs - lastPhase1PublishMs >= MATCH_PROGRESS_PUBLISH_MS) {
+                    if ((expectedGeneration == null || expectedGeneration == refreshGeneration) &&
+                        nowMs - lastPhase1PublishMs >= MATCH_PROGRESS_PUBLISH_MS
+                    ) {
                         lastPhase1PublishMs = nowMs
                         _matches.update { it + (game.id to feeds) }
                     }
                 }
+                if (matchedFeeds.isEmpty()) phase1EmptyIds += game.id
             }
             partition.priorityEvents.forEach { event ->
                 ensureActive()
@@ -2720,27 +2841,47 @@ class SportsHubViewModel @Inject constructor(
                 matchedFeeds.takeIf { it.isNotEmpty() }?.let { feeds ->
                     phase1Feeds[event.id] = feeds
                     val nowMs = SystemClock.elapsedRealtime()
-                    if (nowMs - lastPhase1PublishMs >= MATCH_PROGRESS_PUBLISH_MS) {
+                    if ((expectedGeneration == null || expectedGeneration == refreshGeneration) &&
+                        nowMs - lastPhase1PublishMs >= MATCH_PROGRESS_PUBLISH_MS
+                    ) {
                         lastPhase1PublishMs = nowMs
                         _matches.update { it + (event.id to feeds) }
                     }
                 }
+                if (matchedFeeds.isEmpty()) phase1EmptyIds += event.id
             }
             // Flush every priority card before phase 2 so the selected tab is
             // complete before the rest of the slate runs.
-            if (phase1Feeds.isNotEmpty()) _matches.update { it + phase1Feeds }
+            if (phase1Feeds.isNotEmpty() &&
+                (expectedGeneration == null || expectedGeneration == refreshGeneration)
+            ) {
+                _matches.update { it + phase1Feeds }
+            }
+            if (phase1EmptyIds.isNotEmpty() &&
+                (expectedGeneration == null || expectedGeneration == refreshGeneration)
+            ) {
+                _provisionalCardIds.update { it + phase1EmptyIds }
+            }
             matchLoopAccum += SystemClock.elapsedRealtime() - phase1MatchStarted
-            PerfTrace.record(
-                "sports.match.visible",
-                SystemClock.elapsedRealtime() - passStartedElapsed,
-            )
+            if (!subsetPass) {
+                PerfTrace.record(
+                    "sports.match.visible",
+                    SystemClock.elapsedRealtime() - passStartedElapsed,
+                )
+            }
             if (subsetPass) {
                 val epgMs = epgQueryAccum
-                PerfTrace.record("sports.match.epg_query", epgMs)
+                PerfTrace.record("sports.match.subset_epg_query", epgMs)
                 val matchMs = matchLoopAccum
-                PerfTrace.record("sports.match.match_loop", matchMs)
+                PerfTrace.record("sports.match.subset_match_loop", matchMs)
+                PerfTrace.record(
+                    "sports.match.subset_visible",
+                    SystemClock.elapsedRealtime() - passStartedElapsed,
+                )
                 PerfTrace.recordCount("sports.match.epg_parallel", epgParallelCount.toLong())
                 PerfTrace.recordCount("sports.match.epg_failed", if (epgFailed) 1L else 0L)
+                recordEpgSplitStats("sports.match.subset_", tier1Lookup.stats())
+                PerfTrace.recordCount("sports.match.subset_pass_id", refreshGeneration.toLong())
                 return@withContext phase1Feeds
             }
 
@@ -3463,6 +3604,19 @@ class SportsHubViewModel @Inject constructor(
 
         /** Rows per matchup from the indexed title search. */
         const val EPG_SEARCH_LIMIT = 60
+
+        /** Batch A4: one EPG batch cannot hold the matching pass past this. */
+        const val EPG_STAGE_DEADLINE_MS = 15_000L
+
+        /** Batch A4: delay before the reconcile pass after a deadline cut. */
+        const val LATE_RECONCILE_DELAY_MS = 2_000L
+
+        /** Batch C2: one league fetch cannot hold the full pass past this. */
+        const val LEAGUE_FETCH_TIMEOUT_MS = 12_000L
+
+        /** Batch C2: lower-priority league launches are staggered behind these. */
+        const val LEAGUE_STAGGER_MS = 120L
+        const val MAX_LEAGUE_STAGGER_MS = 1_200L
 
         /**
          * Ceiling on the indexed EPG lookups one pass makes, per kind of card.

@@ -45,7 +45,9 @@ internal fun effectiveSelectedPath(
     favoriteKeys: Set<String>,
 ): String? {
     val valid = selectedPath != null &&
-        (selectedPath == SportsLeagues.FAVORITES_PATH || leagues.any { it.path == selectedPath })
+        (selectedPath == SportsLeagues.FAVORITES_PATH ||
+            selectedPath == SportsLeagues.LIVE_PATH ||
+            leagues.any { it.path == selectedPath })
     return if (valid) selectedPath else defaultSportsTabPath(leagues, favoriteKeys)
 }
 

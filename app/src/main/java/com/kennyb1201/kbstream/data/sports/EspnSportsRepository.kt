@@ -847,7 +847,22 @@ class EspnSportsRepository(
         private fun defaultClient(): OkHttpClient = BaseHttpClient.derived {
             connectTimeout(15L, TimeUnit.SECONDS)
             readTimeout(15L, TimeUnit.SECONDS)
+            // Batch C2: a whole-call ceiling, so a stalled league cannot hold
+            // the full pass open past the connect/read windows.
+            callTimeout(25L, TimeUnit.SECONDS)
+            // Batch C2: the ESPN fan-out is many leagues against one host.
+            // OkHttp's default 5/host queued 16 leagues into four waves; ten
+            // is enough to clear them in about two while staying bounded.
+            dispatcher(
+                okhttp3.Dispatcher().apply {
+                    maxRequestsPerHost = ESPN_MAX_REQUESTS_PER_HOST
+                    maxRequests = ESPN_MAX_REQUESTS
+                }
+            )
         }
+
+        private const val ESPN_MAX_REQUESTS_PER_HOST = 10
+        private const val ESPN_MAX_REQUESTS = 24
 
         @Volatile
         private var sharedInstance: EspnSportsRepository? = null
