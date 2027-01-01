@@ -178,6 +178,24 @@ class ChapterSkipStampsTest {
     }
 
     @Test
+    fun `position bounds reject an intro at 90 percent and credits before halfway`() {
+        assertTrue(
+            "Intro at 90% of the file is not an intro",
+            ChapterSkipTitles.stamps(
+                listOf(ChapterTitleSpan(900_000L, "Intro"), ChapterTitleSpan(1_000_000L, "End")),
+                durationMs = 1_000_000L
+            ).isEmpty()
+        )
+        assertTrue(
+            "Credits before 50% are not the end credits",
+            ChapterSkipTitles.stamps(
+                listOf(ChapterTitleSpan(100_000L, "Credits"), ChapterTitleSpan(900_000L, "End")),
+                durationMs = 1_000_000L
+            ).isEmpty()
+        )
+    }
+
+    @Test
     fun `one row per kind, the earliest chapter wins`() {
         val stamps = ChapterSkipTitles.stamps(
             listOf(

@@ -31,7 +31,7 @@ class AutoSkipRulesTest {
         type: IntroDbMarkerType,
         startMs: Long,
         endMs: Long?,
-        confidence: Double? = null
+        confidence: Double? = 1.0
     ) = IntroDbStamp(startMs, endMs, type, confidence)
 
     // ── What may be skipped ───────────────────────────────────────────────
@@ -81,8 +81,72 @@ class AutoSkipRulesTest {
         val trusted = stamp(IntroDbMarkerType.Intro, 0, 60_000, confidence = 1.0)
         assertFalse(AutoSkipRules.shouldAutoSkip(guess, introsOn, runtime))
         assertTrue(AutoSkipRules.shouldAutoSkip(trusted, introsOn, runtime))
-        // Not stated is treated as fine: most rows carry no confidence field.
-        assertTrue(AutoSkipRules.shouldAutoSkip(stamp(IntroDbMarkerType.Intro, 0, 60_000), introsOn, runtime))
+        // Not stated is a guess: button-only, never auto-skipped.
+        assertFalse(
+            AutoSkipRules.shouldAutoSkip(
+                stamp(IntroDbMarkerType.Intro, 0, 60_000, confidence = null),
+                introsOn,
+                runtime
+            )
+        )
+    }
+
+    @Test
+    fun `unknown duration never auto-skips even with stated confidence`() {
+        val intro = stamp(IntroDbMarkerType.Intro, 10_000, 40_000)
+        assertFalse(AutoSkipRules.shouldAutoSkip(intro, introsOn, 0L))
+    }
+
+    @Test
+    fun `a long intro is offered button-only and never auto-skipped`() {
+        val longIntro = stamp(IntroDbMarkerType.Intro, 0, 11 * 60 * 1000L)
+        val movieRuntime = 90 * 60 * 1000L
+        assertTrue(AutoSkipRules.isOfferableSegment(longIntro, movieRuntime))
+        assertFalse(AutoSkipRules.shouldAutoSkip(longIntro, introsOn, movieRuntime))
+    }
+
+    @Test
+    fun `chapter-guessed credits never time the end panel`() {
+        val chapterCredits = IntroDbStamp(
+            startMs = 1_000_000L,
+            endMs = null,
+            type = IntroDbMarkerType.Credits,
+            source = IntroDbSource.ChapterTitles
+        )
+        assertFalse(AutoSkipRules.isPanelCreditsMarker(chapterCredits, 1_500_000L))
+    }
+
+    @Test
+    fun `overlap resolves by kind not source order`() {
+        val recap = stamp(IntroDbMarkerType.Recap, 0, 90_000)
+        val intro = stamp(IntroDbMarkerType.Intro, 40_000, 130_000)
+        // Earliest start wins the label; the recap press lands past the intro.
+        assertEquals(recap, AutoSkipRules.activeSegment(listOf(intro, recap), 60_000, runtime))
+        assertEquals(130_000L, AutoSkipRules.targetMs(recap, listOf(recap, intro), runtime))
+        // Inside the intro alone the intro is the active segment.
+        assertEquals(intro, AutoSkipRules.activeSegment(listOf(recap, intro), 100_000, runtime))
+
+        val credits = stamp(IntroDbMarkerType.Credits, 2_000_000, 2_600_000)
+        val outro = stamp(IntroDbMarkerType.Outro, 2_050_000, 2_300_000)
+        assertEquals(credits, AutoSkipRules.activeSegment(listOf(outro, credits), 2_100_000, runtime))
+
+        val post = stamp(IntroDbMarkerType.PostCredits, 2_100_000, 2_140_000)
+        assertEquals(
+            "PostCredits inside Credits never wins the containing Credits",
+            credits,
+            AutoSkipRules.activeSegment(listOf(post, credits), 2_120_000, runtime)
+        )
+    }
+
+    @Test
+    fun `a post-credits stamp never targets itself`() {
+        val credits = stamp(IntroDbMarkerType.Credits, 2_000_000, null)
+        val scene = stamp(IntroDbMarkerType.PostCredits, 2_300_000, 2_340_000)
+        val end = 2_400_000L
+        assertEquals(2_300_000L, AutoSkipRules.targetMs(credits, listOf(credits, scene), end))
+        // Pressing inside the post-credits stamp itself moves to the file end,
+        // never backwards or to a no-op at its own start.
+        assertEquals(end, AutoSkipRules.targetMs(scene, listOf(credits, scene), end))
     }
 
     @Test
@@ -329,7 +393,13 @@ class AutoSkipRulesTest {
             IntroDbSource.TheIntroDb,
             IntroDbSource.SkipDb
         ).forEach { source ->
-            val op = IntroDbStamp(5_000, 95_000, IntroDbMarkerType.Intro, source = source)
+            val op = IntroDbStamp(
+                5_000,
+                95_000,
+                IntroDbMarkerType.Intro,
+                confidence = 1.0,
+                source = source
+            )
             assertTrue("$source still auto-skips an intro", AutoSkipRules.shouldAutoSkip(op, bothOn, runtime))
         }
     }

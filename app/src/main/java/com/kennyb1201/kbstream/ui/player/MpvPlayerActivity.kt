@@ -1167,6 +1167,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * source's kind. Wrong-timing suppressions filter before any offer (F4).
      */
     private fun effectiveIntroStamps(): List<IntroDbStamp> {
+        if (isLiveContent) return emptyList()
         val merged = if (chapterMarks.isEmpty()) {
             introDbStamps
         } else {
@@ -8238,6 +8239,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * intent carried and nothing more.
      */
     private fun setupIntroDb() {
+        if (isLiveContent) {
+            introDbStamps = emptyList()
+            return
+        }
         hiddenSkipSegments = AppPreferences.getHiddenSkipSegments(this)
         introDbPrefetchJob?.cancel()
         introDbPrefetchJob = null
@@ -8293,6 +8298,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * lookup so SkipDB gets the real stream length instead of a miss.
      */
     private fun maybeLookupIntroDbWithDuration() {
+        if (isLiveContent) return
         if (introDbDurationRetryDone) return
         if (durationMs <= 0L) return
         runOnUiThread {
@@ -8304,6 +8310,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     /** Fires one cancellable next-episode prefetch when the end panel arms (F2.4). */
     private fun prefetchIntroDbNextEpisode(targetSeason: Int, targetEpisode: Int) {
+        if (isLiveContent) return
         val showTitle = itemName.takeIf { it.isNotBlank() }
         val animeSkipClientId = AppPreferences.getAnimeSkipClientId(this)
         val streamId = episodeStreamId
@@ -8343,8 +8350,18 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * what comes next), it draws over the prompt, and it owns OK - so the prompt
      * there would be a button with no way to press it.
      */
+    private fun skipPromptCoveredByPanel(): Boolean =
+        nextUpPanel?.visibility == View.VISIBLE || bywUi?.isVisible == true
+
     private fun updateSkipPrompt(positionMs: Long, durationMs: Long) {
         val bar = chrome ?: return
+        if (isLiveContent) {
+            if (activeSkipStamp != null) {
+                activeSkipStamp = null
+                hideSkipPrompt()
+            }
+            return
+        }
         // Only while the file is actually playing. A segment starting at 0 (a
         // recap, usually) would otherwise match during the load splash, when the
         // playhead is still 0 - the prompt must never appear before the first
@@ -8352,18 +8369,18 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         val offers = fileLoaded &&
             surface?.isPaused() != true &&
             !scrubbing &&
-            !settingsOpen &&
-            nextUpPanel?.visibility != View.VISIBLE &&
-            bywUi?.isVisible != true
+            !settingsOpen
         val matching = if (offers) {
-            effectiveIntroStamps().firstOrNull { stamp ->
-                AutoSkipRules.isInside(stamp, positionMs) &&
-                    AutoSkipRules.isSkippableSegment(stamp, durationMs)
-            }
+            AutoSkipRules.activeSegment(effectiveIntroStamps(), positionMs, durationMs)
         } else {
             null
         }
-        if (matching == activeSkipStamp) return
+        // Panels suppress the button only; auto-skip still runs under them (A1).
+        val covered = skipPromptCoveredByPanel()
+        if (matching == activeSkipStamp) {
+            if (matching == null || (covered && bar.isSkipIntroVisible)) hideSkipPrompt()
+            return
+        }
         activeSkipStamp = matching
         if (matching == null) {
             hideSkipPrompt()
@@ -8372,7 +8389,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // Auto-skip before showing anything, so a skipped segment never flashes
         // its prompt up: the playhead is past it by the next tick.
         if (autoSkipSegment(matching, durationMs)) return
-        bar.setSkipIntro(matching.type.buttonLabel)
+        if (covered) hideSkipPrompt() else bar.setSkipIntro(matching.type.buttonLabel)
     }
 
     /**
@@ -8391,6 +8408,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (!autoSkippedSegments.add(AutoSkipRules.key(stamp))) return false
         seekPastSegment(stamp, durationMs)
         Log.i(TAG, "auto-skipped ${stamp.type.name} ${stamp.startMs}..${stamp.endMs ?: "eof"}")
+        // Clear the active row: if a keyframe lands near the segment end the
+        // next tick re-derives it instead of stranding a prompt-less segment.
+        activeSkipStamp = null
         // Take the prompt down with it: the segment is behind the playhead now,
         // and the button would otherwise linger over the scene after it.
         hideSkipPrompt()
@@ -8401,6 +8421,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private fun performSkip() {
         val stamp = activeSkipStamp ?: return
         seekPastSegment(stamp, durationMs)
+        activeSkipStamp = null
         hideSkipPrompt()
     }
 
@@ -8417,7 +8438,9 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             confirmLabel = "Hide",
             alpha = hdrDimAlpha
         ) {
-            hideWrongTimingSegment(stamp, capturedParent, capturedSeason, capturedEpisode)
+            playerKidsGate.gate(this, PlayerKidsGateRules.KEY_SKIP_SEGMENTS) {
+                hideWrongTimingSegment(stamp, capturedParent, capturedSeason, capturedEpisode)
+            }
         }
     }
 
@@ -11722,8 +11745,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
      * engine would refuse to step.
      */
     private fun syncChapters() {
-        chapterMarks = surface?.readChapters().orEmpty()
-        nativeChapterCount = surface?.readChapterCount() ?: 0
+        chapterMarks = if (isLiveContent) emptyList() else surface?.readChapters().orEmpty()
+        nativeChapterCount = if (isLiveContent) 0 else surface?.readChapterCount() ?: 0
         val hasChapters = chapterMarks.isNotEmpty() || nativeChapterCount > 0
         // A partial read is never a final answer (F6), and the paste has to see
         // it: mark count vs mpv's own count, host-free (spec 2026-12-08, F5).

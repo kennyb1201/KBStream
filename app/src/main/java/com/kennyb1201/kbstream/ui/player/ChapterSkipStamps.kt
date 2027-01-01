@@ -91,6 +91,17 @@ internal object ChapterSkipTitles {
      * the fansub convention, and it is unambiguous in a way `op` inside a
      * sentence is not.
      */
+    /**
+     * Position bounds for chapter-guessed stamps: an Intro must sit in the
+     * first quarter and Credits/Outro in the second half of the file.
+     */
+    private fun plausiblePosition(kind: IntroDbMarkerType, startMs: Long, durationMs: Long): Boolean =
+        when (kind) {
+            IntroDbMarkerType.Intro -> startMs <= durationMs / 4
+            IntroDbMarkerType.Credits, IntroDbMarkerType.Outro -> startMs >= durationMs / 2
+            else -> true
+        }
+
     fun kind(title: String?): IntroDbMarkerType? {
         val normalized = normalize(title) ?: return null
         // "Post-credits scene" / "After credits" is content the viewer is
@@ -177,6 +188,9 @@ internal object ChapterSkipTitles {
         spans.forEachIndexed { index, chapter ->
             val kind = kind(chapter.title) ?: return@forEachIndexed
             if (durationMs > 0L && chapter.startMs >= durationMs) return@forEachIndexed
+            if (durationMs > 0L && !plausiblePosition(kind, chapter.startMs, durationMs)) {
+                return@forEachIndexed
+            }
             val end = spans.getOrNull(index + 1)?.startMs
                 ?: durationMs.takeIf { it > 0L }
                 ?: return@forEachIndexed

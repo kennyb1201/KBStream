@@ -39,6 +39,7 @@ internal object PlayerKidsGateRules {
     const val KEY_TUNNELING = "video.tunneling"
     const val KEY_NIGHT_MODE = "video.night-mode"
     const val KEY_AUDIO_OUTPUT = "video.audio-output"
+    const val KEY_SKIP_SEGMENTS = "playback.skip-segments"
 
     /** Global/audio-display writes that require a parent PIN on kids profiles. */
     internal val GATED_WRITES: Set<String> = setOf(
@@ -46,7 +47,8 @@ internal object PlayerKidsGateRules {
         KEY_AUTOPLAY_NEXT,
         KEY_TUNNELING,
         KEY_NIGHT_MODE,
-        KEY_AUDIO_OUTPUT
+        KEY_AUDIO_OUTPUT,
+        KEY_SKIP_SEGMENTS
     )
 
     fun requiresPin(profile: ProfileManager.Profile?, key: String): Boolean =

@@ -70,7 +70,12 @@ internal object AutoSkipRules {
     fun isInside(stamp: IntroDbStamp, positionMs: Long): Boolean =
         positionMs >= stamp.startMs && (stamp.endMs?.let { positionMs < it } ?: true)
 
-    /** True when [stamp] should be skipped automatically right now. */
+    /**
+     * True when [stamp] should be skipped automatically right now.
+     *
+     * A null confidence is a guess and stays button-only; an unknown duration
+     * can never auto-skip either.
+     */
     fun shouldAutoSkip(
         stamp: IntroDbStamp,
         settings: Settings,
@@ -82,9 +87,21 @@ internal object AutoSkipRules {
         // a confidence the threshold below could act on.
         if (stamp.source.buttonOnly) return false
         if (!autoSkipsType(stamp.type, settings)) return false
-        val confidence = stamp.confidence
-        if (confidence != null && confidence < MIN_CONFIDENCE) return false
+        if (durationMs <= 0L) return false
+        val confidence = stamp.confidence ?: return false
+        if (confidence < MIN_CONFIDENCE) return false
         return isSkippableSegment(stamp, durationMs)
+    }
+
+    /**
+     * Button offerability: any real window, including a long intro row over
+     * the ten-minute auto-skip cap (which is offered button-only).
+     */
+    fun isOfferableSegment(stamp: IntroDbStamp, durationMs: Long): Boolean {
+        val end = segmentEndMs(stamp, durationMs) ?: return false
+        if (end <= stamp.startMs) return false
+        if (durationMs > 0L && stamp.startMs >= durationMs) return false
+        return true
     }
 
     /**
@@ -111,15 +128,65 @@ internal object AutoSkipRules {
      */
     fun targetMs(stamp: IntroDbStamp, all: List<IntroDbStamp>, durationMs: Long): Long {
         val resolved = segmentEndMs(stamp, durationMs) ?: return stamp.startMs
+        // Pressing inside the post-credits stamp itself moves to the file end,
+        // never to its own start (a no-op) or backwards.
+        if (stamp.type == IntroDbMarkerType.PostCredits) {
+            return if (durationMs > resolved) durationMs else resolved
+        }
         // A stated end past the runtime is a bad row or an unclamped one: never
         // seek beyond the file.
         val end = if (durationMs > 0L) resolved.coerceAtMost(durationMs) else resolved
 
         val scene = all
-            .filter { it.type == IntroDbMarkerType.PostCredits }
-            .filter { it.startMs >= stamp.startMs && it.startMs < end }
-            .minByOrNull { it.startMs }
-        return scene?.startMs?.coerceAtMost(end) ?: end
+            .filter { it.type == IntroDbMarkerType.PostCredits && it != stamp }
+            .filter { it.startMs > stamp.startMs && it.startMs < end }
+            .minOfOrNull { it.startMs }
+        val base = scene?.coerceAtMost(end) ?: end
+        // A recap pressed while it overlaps an intro jumps past the intro too,
+        // so one press never lands mid-intro.
+        if (stamp.type == IntroDbMarkerType.Recap) {
+            val intro = all
+                .filter { it.type == IntroDbMarkerType.Intro && it.startMs < base }
+                .mapNotNull { candidate ->
+                    val introEnd = segmentEndMs(candidate, durationMs) ?: return@mapNotNull null
+                    val clamped = if (durationMs > 0L) introEnd.coerceAtMost(durationMs) else introEnd
+                    if (clamped > base) clamped else null
+                }
+                .maxOrNull()
+            if (intro != null) return intro
+        }
+        return base
+    }
+
+    /**
+     * The segment that owns [positionMs]: earliest start wins label and target,
+     * ties resolve by kind priority, and PostCredits never wins over a Credits
+     * containing it. Unofferable rows (unknown duration, bad bounds) are skipped.
+     */
+    fun activeSegment(
+        stamps: List<IntroDbStamp>,
+        positionMs: Long,
+        durationMs: Long
+    ): IntroDbStamp? {
+        val inside = stamps.filter {
+            isInside(it, positionMs) && isOfferableSegment(it, durationMs)
+        }
+        if (inside.isEmpty()) return null
+        val nonPost = inside.filter { it.type != IntroDbMarkerType.PostCredits }
+        val candidates = if (nonPost.isNotEmpty()) nonPost else inside
+        return candidates.minWithOrNull(
+            compareBy<IntroDbStamp> { it.startMs }
+                .thenBy { kindPriority(it.type) }
+        )
+    }
+
+    private fun kindPriority(type: IntroDbMarkerType): Int = when (type) {
+        IntroDbMarkerType.Recap -> 0
+        IntroDbMarkerType.Intro -> 1
+        IntroDbMarkerType.Credits -> 2
+        IntroDbMarkerType.Outro -> 3
+        IntroDbMarkerType.Preview -> 4
+        IntroDbMarkerType.PostCredits -> 5
     }
 
     /**
@@ -149,6 +216,8 @@ internal object AutoSkipRules {
         if (stamp.type != IntroDbMarkerType.Credits &&
             stamp.type != IntroDbMarkerType.Outro
         ) return false
+        // Chapter titles are guesses: button-only everywhere, never panel timing.
+        if (stamp.source == IntroDbSource.ChapterTitles) return false
         if (stamp.startMs <= 0L) return false
         if (durationMs > 0L && stamp.startMs >= durationMs) return false
         return true

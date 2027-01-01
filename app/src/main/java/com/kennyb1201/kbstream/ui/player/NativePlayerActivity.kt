@@ -4014,6 +4014,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     private fun effectiveIntroStamps(): List<IntroDbStamp> {
+        if (isLiveChannel) return emptyList()
         val merged = if (chapterMarks.isEmpty()) {
             introDbStamps
         } else {
@@ -4044,6 +4045,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private var skipLongPressRunnable: Runnable? = null
     private var skipLongPressFired = false
     private var activeIntroStampBacking: IntroDbStamp? = null
+    private var skipPromptFocusReturn: View? = null
 
     /**
      * The segment currently on screen. A property rather than a plain field
@@ -5142,22 +5144,16 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         setContentView(R.layout.activity_player)
         bindViews()
         installVisualNightOverlay()
-        // An overlay that was already up when a segment became skippable comes
-        // down with the prompt's arrival, so a skip segment never has one on
-        // screen - whether it was opened before the segment or through the key
-        // paths this class does not own (a touch tap on the video). A panel,
-        // picker or info view is left alone: those are deliberate, and their
-        // owner tears them down.
-        btnSkipIntro.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            if (btnSkipIntro.visibility == View.VISIBLE &&
-                controlsVisible &&
-                !showSettingsPanel &&
-                !isPickerShowing &&
-                infoPanel.visibility != View.VISIBLE
-            ) {
-                hideControls()
+        // Remember whichever element had focus before the prompt took it, so a
+        // prompt expiry hands focus back instead of guessing the surface (A7).
+        window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { oldFocus, newFocus ->
+            if (newFocus === btnSkipIntro && oldFocus != null && oldFocus !== btnSkipIntro) {
+                skipPromptFocusReturn = oldFocus
             }
         }
+        // Prompt appearance never steals focus from raised chrome: the old
+        // layout listener hid the controls the moment the pill appeared, which
+        // moved focus under the viewer.
         addonSubtitleController = AddonSubtitleController(
             context = this,
             addonManager = addonManager,
@@ -5987,21 +5983,37 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         val durationMs = exoPlayer?.duration ?: 0L
         val settings = AutoSkipRules.Settings(autoSkipIntros, autoSkipCredits)
         if (!AutoSkipRules.shouldAutoSkip(stamp, settings, durationMs)) return
+        if (!autoSkippedSegments.add(AutoSkipRules.key(stamp))) return
         runCatching {
-            if (autoSkippedSegments.add(AutoSkipRules.key(stamp))) {
-                val target = AutoSkipRules.targetMs(stamp, effectiveIntroStamps(), durationMs)
-                exoPlayer?.seekTo(target)
-                Log.i(
-                    "INTRO_DB",
-                    "auto-skipped ${stamp.type.name} ${stamp.startMs}.." +
-                        "${stamp.endMs ?: "eof"} -> $target"
-                )
-            }
+            val target = AutoSkipRules.targetMs(stamp, effectiveIntroStamps(), durationMs)
+            exoPlayer?.seekTo(target)
+            Log.i(
+                "INTRO_DB",
+                "auto-skipped ${stamp.type.name} ${stamp.startMs}.." +
+                    "${stamp.endMs ?: "eof"} -> $target"
+            )
         }.onFailure { Log.w("INTRO_DB", "auto-skip failed", it) }
+        activeIntroStampBacking = null
         handler.post {
             btnSkipIntro.visibility = View.GONE
-            if (btnSkipIntro.isFocused) parkFocusAfterSkipPrompt()
+            if (btnSkipIntro.isFocused) restoreFocusAfterSkipPromptHide()
         }
+    }
+
+    private fun skipPromptCoveredByPanel(): Boolean =
+        (::nextUpPanel.isInitialized && nextUpPanel.visibility == View.VISIBLE) ||
+            creditsPanelForeground()
+
+    /** Prompt expiry returns focus to what had it before, then falls back. */
+    private fun restoreFocusAfterSkipPromptHide() {
+        val target = skipPromptFocusReturn
+        skipPromptFocusReturn = null
+        if (target != null && target.isAttachedToWindow &&
+            target.visibility == View.VISIBLE && target.requestFocus()
+        ) {
+            return
+        }
+        parkFocusAfterSkipPrompt()
     }
 
     /**
@@ -19528,25 +19540,31 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             // runtime is unknown for the first ticks of a session - so the
             // lookup simply waits for it instead of guessing an end.
             val durationMs = player.duration.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
-            val matching = if (player.isPlaying && player.playbackState == Player.STATE_READY) {
-                effectiveIntroStamps().firstOrNull { stamp ->
-                    AutoSkipRules.isInside(stamp, posMs) &&
-                        AutoSkipRules.isSkippableSegment(stamp, durationMs)
-                }
+            val matching = if (!isLiveChannel && player.isPlaying &&
+                player.playbackState == Player.STATE_READY
+            ) {
+                AutoSkipRules.activeSegment(effectiveIntroStamps(), posMs, durationMs)
             } else null
+            val covered = skipPromptCoveredByPanel()
             if (matching != activeIntroStamp) {
                 activeIntroStamp = matching
-                if (matching != null) {
-                    btnSkipIntro.text = matching.type.buttonLabel
-                    // Same entrance the shared chrome uses, so the legacy
-                    // native path and PlayerChrome's setSkipIntro agree: a fade
-                    // in place, never a slide. A translated pill is composited
-                    // from a render node still offset by the slide, which clips
-                    // a sliver off the plate's leading corner (see
-                    // PlayerChrome.setSkipIntro).
-                    btnSkipIntro.translationX = 0f
-                    KbViewMotion.fadeIn(btnSkipIntro)
-                } else {
+                if (matching != null && activeIntroStamp == matching) {
+                    if (covered) {
+                        val wasFocused = btnSkipIntro.isFocused
+                        btnSkipIntro.visibility = View.GONE
+                        if (wasFocused) restoreFocusAfterSkipPromptHide()
+                    } else {
+                        btnSkipIntro.text = matching.type.buttonLabel
+                        // Same entrance the shared chrome uses, so the legacy
+                        // native path and PlayerChrome's setSkipIntro agree: a
+                        // fade in place, never a slide. A translated pill is
+                        // composited from a render node still offset by the
+                        // slide, which clips a sliver off the plate's leading
+                        // corner (see PlayerChrome.setSkipIntro).
+                        btnSkipIntro.translationX = 0f
+                        KbViewMotion.fadeIn(btnSkipIntro)
+                    }
+                } else if (matching == null) {
                     val wasFocused = btnSkipIntro.isFocused
                     btnSkipIntro.translationX = 0f
                     KbViewMotion.fadeOut(btnSkipIntro)
@@ -19554,8 +19572,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     // the user paused mid-intro), pull it back so no ghost
                     // focus target remains - to the credits panel when it is
                     // the thing now up, not to the surface underneath it.
-                    if (wasFocused) parkFocusAfterSkipPrompt()
+                    if (wasFocused) restoreFocusAfterSkipPromptHide()
                 }
+            } else if (covered && btnSkipIntro.visibility == View.VISIBLE) {
+                val wasFocused = btnSkipIntro.isFocused
+                btnSkipIntro.visibility = View.GONE
+                if (wasFocused) restoreFocusAfterSkipPromptHide()
             }
             handler.postDelayed(this, 750L)
     }
@@ -21333,7 +21355,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             confirmLabel = "Hide",
             alpha = hdrDimAlpha
         ) {
-            hideWrongTimingSegment(stamp, capturedParent, capturedSeason, capturedEpisode)
+            playerKidsGate.gate(this, PlayerKidsGateRules.KEY_SKIP_SEGMENTS) {
+                hideWrongTimingSegment(stamp, capturedParent, capturedSeason, capturedEpisode)
+            }
         }
     }
 
@@ -21352,7 +21376,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (isCurrent) {
             activeIntroStamp = null
             btnSkipIntro.visibility = View.GONE
-            if (btnSkipIntro.isFocused) parkFocusAfterSkipPrompt()
+            if (btnSkipIntro.isFocused) restoreFocusAfterSkipPromptHide()
         }
         if (stamp.source == IntroDbSource.AniSkip && !stamp.skipId.isNullOrBlank()) {
             val skipId = stamp.skipId
@@ -21556,6 +21580,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // on a file that has its own timeline. MPV already clears this on a
         // handoff; the 750 ms poller's own bookkeeping is unchanged.
         autoSkippedSegments.clear()
+        activeIntroStamp = null
+        btnSkipIntro.visibility = View.GONE
         // A manual source switch is a fresh, actively-playing load — drop
         // the actor-return pause semantics so the new source starts
         // playing like any other switch.
@@ -22279,15 +22305,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     override fun onChromeSkipIntro() {
         val stamp = activeIntroStamp ?: return
-        val durationMs = exoPlayer?.duration ?: 0L
-        // An open-ended segment ends where the file does, so its target IS the
-        // runtime; with the runtime unknown there is no target to name.
-        val endMs = AutoSkipRules.segmentEndMs(stamp, durationMs) ?: return
-        val targetMs = if (durationMs > 0L && durationMs != C.TIME_UNSET) {
-            endMs.coerceAtMost(durationMs)
-        } else {
-            endMs
-        }
+        val durationMs = exoPlayer?.duration
+            ?.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
+        // Same target rule as MPV and auto-skip: stop at a post-credits scene
+        // and never jump backwards or no-op inside the current stamp.
+        val targetMs = AutoSkipRules.targetMs(stamp, effectiveIntroStamps(), durationMs)
+        if (targetMs <= stamp.startMs && stamp.endMs == null && durationMs <= 0L) return
         exoPlayer?.seekTo(targetMs)
         activeIntroStamp = null
         btnSkipIntro.visibility = View.GONE

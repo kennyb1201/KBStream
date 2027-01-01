@@ -376,6 +376,7 @@ class PlayerChrome(
     private val skipButton: TextView? = root.findViewById(R.id.chrome_skip_intro)
     private var skipHoldRunnable: Runnable? = null
     private var skipLongFired = false
+    private var skipFocusReturn: View? = null
     private val playPauseButton: ImageView? = root.findViewById(R.id.chrome_btn_play_pause)
     private val nextButton: ImageView? = root.findViewById(R.id.chrome_btn_next)
     private val sourceButton: View? = root.findViewById(R.id.chrome_btn_source)
@@ -659,7 +660,21 @@ class PlayerChrome(
     fun focusSkipIntro(): Boolean {
         val button = skipButton ?: return false
         if (button.visibility != View.VISIBLE) return false
+        val previous = root.findFocus()
+        if (previous != null && previous !== button) skipFocusReturn = previous
         return button.requestFocus()
+    }
+
+    /** Restores focus to the element the prompt took it from, then the bar. */
+    private fun restoreSkipPromptFocus() {
+        val target = skipFocusReturn
+        skipFocusReturn = null
+        if (target != null && target !== skipButton && target.isAttachedToWindow &&
+            target.visibility == View.VISIBLE && target.requestFocus()
+        ) {
+            return
+        }
+        playPauseButton?.requestFocus()
     }
 
     /**
@@ -952,7 +967,7 @@ class PlayerChrome(
             // cancelled by this hide - and the NEXT show would inherit the
             // offset. Clearing it here makes the plate's box its own.
             button.translationX = 0f
-            if (wasFocused && isVisible) playPauseButton?.requestFocus()
+            if (wasFocused && isVisible) restoreSkipPromptFocus()
             // The bar's UP target goes back to the host's other answer (the
             // scrub bar on both engines) - a link aimed at the prompt that just
             // went would drop the press (audit P4).
