@@ -1269,7 +1269,7 @@ internal object SportsChannelMatcher {
             val name = channel.displayName.ifBlank { channel.name }
             listedIds += channel.id
             val grade = guideGrade[channel.id]
-            val nameTier = when (nameGrade(words(name), game, variants)) {
+            val nameTier = when (nameGrade(words(name), game, variants, awayCity, homeCity)) {
                 NameGrade.BOTH -> "name-matchup"
                 NameGrade.ONE -> "name-team"
                 NameGrade.NONE -> null

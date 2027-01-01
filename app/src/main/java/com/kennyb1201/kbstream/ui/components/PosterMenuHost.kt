@@ -71,7 +71,7 @@ class PosterMenuHostState {
         clearListPicker(notify = false)
         clearRating(notify = false)
         lastInvokerKey = null
-        reminderFlagsRevision = Long.MIN_VALUE
+        reminderFlagsRevision = Int.MIN_VALUE
         reminderFlags = emptySet()
     }
 
@@ -106,7 +106,7 @@ class PosterMenuHostState {
      * composition asks [isReminderFlagged] instead of opening the reminder prefs
      * and copying its set per tile.
      */
-    private var reminderFlagsRevision: Long = Long.MIN_VALUE
+    private var reminderFlagsRevision: Int = Int.MIN_VALUE
     private var reminderFlags: Set<String> = emptySet()
 
     fun isReminderFlagged(context: android.content.Context, showId: String): Boolean {

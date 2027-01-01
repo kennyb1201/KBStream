@@ -1237,7 +1237,7 @@ class PlayerChrome(
                     return host.performLongClick()
                 }
                 if (action == android.view.accessibility.AccessibilityNodeInfo.ACTION_DISMISS) {
-                    host.onChromeSkipDismiss()
+                    this@PlayerChrome.host.onChromeSkipDismiss()
                     return true
                 }
                 return super.performAccessibilityAction(host, action, args)

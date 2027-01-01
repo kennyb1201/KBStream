@@ -26197,7 +26197,6 @@ private suspend fun calculateEpisodesRemaining(
          * that is still moving cancels the timer before it ever decodes.
          */
         private const val HERO_WARM_AFTER_ART_MS = 80L
-        private const val HERO_SPECULATION_CADENCE_MS = 32L
 
         /**
          * The head card of the row above and of the row below: the card a

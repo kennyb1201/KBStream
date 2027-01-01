@@ -3241,7 +3241,7 @@ class SportsHubViewModel @Inject constructor(
         if (epgUrls.isEmpty()) return emptyMap()
         // One shared builder for the hub and the app-scoped warmer, so an
         // adopted guide index is byte-for-byte the one this pass would build.
-        val playlistUrl = prefs.getString(KEY_PLAYLIST_URL, "").substringBefore('|').trim()
+        val playlistUrl = prefs.getString(KEY_PLAYLIST_URL, "").orEmpty().substringBefore('|').trim()
         return buildSportsGuideIndex(iptv, channels, epgUrls, TAG, playlistUrl)
     }
 

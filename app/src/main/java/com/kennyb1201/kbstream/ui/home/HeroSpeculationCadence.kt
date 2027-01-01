@@ -102,6 +102,9 @@ internal class HeroSpeculationCadence(
     }
 }
 
+/** Longest hero speculation timer the settled walk will ask for. */
+internal const val HERO_SPECULATION_CADENCE_MS = 32L
+
 /** Fastest speculation timer the settled walk will ask for. */
 internal const val HERO_MIN_SPECULATION_CADENCE_MS = 8L
 

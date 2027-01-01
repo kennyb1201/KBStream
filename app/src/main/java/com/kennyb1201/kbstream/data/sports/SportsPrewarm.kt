@@ -253,7 +253,7 @@ class SportsPrewarm @Inject constructor(
      * [expectedKey] so a hub entered mid-warm adopts the bundle when it lands.
      * Consumes the one bundle on delivery, like [take].
      */
-    suspend fun awaitBundle(
+    internal suspend fun awaitBundle(
         expectedKey: SportsWarmKey,
         timeoutMs: Long = LATE_ADOPT_WAIT_MS,
     ): SportsWarmBundle? {
