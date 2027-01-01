@@ -20,6 +20,10 @@ name: Refresh CA bundle
 # demand without waiting for the schedule.
 
 on:
+  push:
+    paths:
+      - .github/workflows/refresh-ca-bundle.yml
+      - app/src/main/assets/cacert.pem
   schedule:
     # Monthly, on the 1st, off the hour.
     - cron: "17 4 1 * *"
