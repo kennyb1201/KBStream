@@ -1,5 +1,8 @@
 package com.kennyb1201.kbstream.ui.player
 
+import android.content.Context
+import com.kennyb1201.kbstream.R
+
 /**
  * The container-level chapter reader: a file's chapters, read from its own
  * bytes (spec 2026-11-29, "Exo chapter marks").
@@ -121,29 +124,63 @@ internal fun chapterStripEligible(marks: List<ChapterMark>): Boolean = marks.siz
 
 /**
  * The title painted for [mark] at [index], with the untitled / kids / spoiler
- * gates applied. The "Chapter N" wording is copy debt into Batch E.
+ * gates applied through the localized chapter-number string.
  */
 internal fun chapterDisplayTitle(
     mark: ChapterMark,
     index: Int,
     kids: Boolean = false,
-    spoilerFree: Boolean = false
-): String = displayChapterTitle(mark.title, index, kids, spoilerFree)
+    spoilerFree: Boolean = false,
+    chapterNumber: (Int) -> String
+): String = displayChapterTitle(mark.title, index, kids, spoilerFree, chapterNumber)
 
 internal fun displayChapterTitle(
     title: String?,
     index: Int,
     kids: Boolean = false,
-    spoilerFree: Boolean = false
+    spoilerFree: Boolean = false,
+    chapterNumber: (Int) -> String
 ): String {
     val raw = title?.trim().orEmpty()
-    if (raw.isEmpty() || kids || spoilerFree) return "Chapter ${index + 1}"
+    if (raw.isEmpty() || kids || spoilerFree) return chapterNumber(index + 1)
     return raw.take(MAX_CHAPTER_TITLE_CHARS)
 }
 
+internal fun displayChapterTitle(
+    context: Context,
+    title: String?,
+    index: Int,
+    kids: Boolean = false,
+    spoilerFree: Boolean = false
+): String = displayChapterTitle(title, index, kids, spoilerFree) { number ->
+    context.getString(R.string.player_chapter_number, number)
+}
+
 /** "PREV 2/10" / "NEXT 3/10": position and count for the strip controls. */
-internal fun chapterStepDescription(label: String, position: Int, count: Int): String =
-    "$label $position/$count"
+internal fun chapterStepDescription(context: Context, label: String, position: Int, count: Int): String =
+    context.getString(R.string.player_chapter_step, label, position, count)
+
+/** F6: how close a scrub release must be to snap to a chapter mark. */
+internal const val CHAPTER_SCRUB_SNAP_MS = 2_500L
+
+/** F6: the nearest chapter mark within [windowMs], else the released position. */
+internal fun snapToChapter(
+    positionMs: Long,
+    marks: List<ChapterMark>,
+    windowMs: Long = CHAPTER_SCRUB_SNAP_MS
+): Long {
+    if (windowMs <= 0L || marks.isEmpty()) return positionMs
+    var best = positionMs
+    var bestDistance = Long.MAX_VALUE
+    marks.forEach { mark ->
+        val distance = kotlin.math.abs(mark.timeMs - positionMs)
+        if (distance <= windowMs && distance < bestDistance) {
+            best = mark.timeMs
+            bestDistance = distance
+        }
+    }
+    return best
+}
 
 internal fun normaliseChapterTitle(title: String?): String? =
     title?.trim()?.take(MAX_CHAPTER_TITLE_CHARS)?.takeIf { it.isNotEmpty() }

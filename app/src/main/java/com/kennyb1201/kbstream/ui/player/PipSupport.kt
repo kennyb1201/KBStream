@@ -13,6 +13,7 @@ import android.os.Build
 import android.util.Log
 import android.util.Rational
 import androidx.core.content.ContextCompat
+import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.player.AspectRatioRules
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 
@@ -130,7 +131,9 @@ internal fun pipRemoteActions(
     actions += pipAction(
         context,
         if (playing) PIP_ACTION_PLAY_PAUSE else PIP_ACTION_PLAY_PAUSE,
-        if (playing) "Pause" else "Play",
+        context.getString(
+            if (playing) R.string.player_pip_action_pause else R.string.player_pip_action_play
+        ),
         if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
         1
     )
@@ -138,13 +141,14 @@ internal fun pipRemoteActions(
         actions += pipAction(
             context,
             PIP_ACTION_NEXT,
-            "Next episode",
+            context.getString(R.string.player_pip_action_next_episode),
             android.R.drawable.ic_media_next,
             2
         )
     }
     if (skipIntroAvailable) {
-        val label = skipLabel?.takeIf { it.isNotBlank() } ?: "Skip"
+        val label = skipLabel?.takeIf { it.isNotBlank() }
+            ?: context.getString(R.string.player_pip_action_skip)
         actions += pipAction(
             context,
             PIP_ACTION_SKIP_INTRO,
@@ -156,14 +160,14 @@ internal fun pipRemoteActions(
     actions += pipAction(
         context,
         PIP_ACTION_SEEK_BACK,
-        "Rewind 10 seconds",
+        context.getString(R.string.player_pip_action_rewind_10),
         android.R.drawable.ic_media_rew,
         4
     )
     actions += pipAction(
         context,
         PIP_ACTION_SEEK_FORWARD,
-        "Forward 10 seconds",
+        context.getString(R.string.player_pip_action_forward_10),
         android.R.drawable.ic_media_ff,
         5
     )

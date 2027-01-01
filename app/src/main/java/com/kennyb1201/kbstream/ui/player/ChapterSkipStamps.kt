@@ -70,9 +70,14 @@ internal object ChapterSkipTitles {
         "intro" to IntroDbMarkerType.Intro,
         "introduction" to IntroDbMarkerType.Intro,
         "opening" to IntroDbMarkerType.Intro,
+        "vorspann" to IntroDbMarkerType.Intro,
+        "オープニング" to IntroDbMarkerType.Intro,
         "recap" to IntroDbMarkerType.Recap,
         "previously" to IntroDbMarkerType.Recap,
         "credits" to IntroDbMarkerType.Credits,
+        "générique" to IntroDbMarkerType.Credits,
+        "generique" to IntroDbMarkerType.Credits,
+        "abspann" to IntroDbMarkerType.Credits,
         "ending" to IntroDbMarkerType.Credits,
         "outro" to IntroDbMarkerType.Outro,
         "preview" to IntroDbMarkerType.Preview
@@ -109,6 +114,13 @@ internal object ChapterSkipTitles {
         // it into a SKIP CREDITS button that eats the scene.
         if (normalized.contains("post credit") || normalized.contains("after credit")) {
             return null
+        }
+        // E3: "Opening Credits" is the credits, not the intro (it used to win
+        // on "opening" because that word came first in the word list).
+        if (normalized.contains("opening credit") ||
+            normalized.contains("closing credit")
+        ) {
+            return IntroDbMarkerType.Credits
         }
         bareKind(title.orEmpty())?.let { return it }
         if (normalized.contains("next episode") || normalized.contains("next time")) {

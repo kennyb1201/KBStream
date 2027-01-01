@@ -639,6 +639,8 @@
         android:id="@+id/chrome_skip_notice"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:accessibilityLiveRegion="polite"
+        android:importantForAccessibility="yes"
         android:layout_gravity="start|bottom"
         android:layout_marginStart="48dp"
         android:layout_marginBottom="152dp"

@@ -340,7 +340,9 @@ internal fun formatIntroDbLookupDiagnostic(
     legsAsked: Int,
     stamps: List<IntroDbStamp>,
     mapping: String,
-    ms: Long
+    ms: Long,
+    legOutcomes: List<IntroDbLegRecord> = emptyList(),
+    write: String = ""
 ): String {
     val kinds = IntroDbMarkerType.entries.map { it.name.lowercase(Locale.ROOT) }
         .filter { name -> stamps.any { it.type.name.lowercase(Locale.ROOT) == name } }
@@ -348,13 +350,25 @@ internal fun formatIntroDbLookupDiagnostic(
     val sources = IntroDbSource.entries.map { it.label }
         .filter { label -> stamps.any { it.source.label == label } }
         .ifEmpty { listOf("none") }
+    val writeWord = write.ifEmpty {
+        when {
+            cache != "miss" -> "none"
+            legsAsked > 0 && legsAnswered < legsAsked -> "partial-never-cached"
+            stamps.isNotEmpty() -> "positive"
+            else -> "negative"
+        }
+    }
     return buildString {
         append("intro.lookup cache=").append(cache)
+        append(" write=").append(writeWord)
         append(" legs=").append(legsAnswered).append('/').append(legsAsked)
         append(" kinds=").append(kinds.joinToString(","))
         append(" sources=").append(sources.joinToString(","))
         append(" mapping=").append(mapping)
         append(" ms=").append(ms.coerceAtLeast(0L))
+        legOutcomes.forEach { record ->
+            append(' ').append(record.leg).append('=').append(record.word.word)
+        }
     }
 }
 

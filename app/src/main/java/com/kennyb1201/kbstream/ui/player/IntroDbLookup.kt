@@ -160,13 +160,20 @@ internal object IntroDbLookup {
                 legsAsked = 0,
                 stamps = hit.entry.stamps,
                 mapping = introDbMappingDiagnostic(identity),
-                ms = 0L
+                ms = 0L,
+                write = "none"
             )
             return@withContext hit.entry.stamps
         }
 
         val result = coalescedChain(key, identity, showTitle, animeSkipClientId)
-        if (introDbCacheWritable(identity, result.fullAnswer, result.stamps.isNotEmpty())) {
+        val writable = introDbCacheWritable(identity, result.fullAnswer, result.stamps.isNotEmpty())
+        val writeWord = when {
+            !result.fullAnswer && result.legsAsked > 0 -> "partial-never-cached"
+            writable -> if (result.stamps.isNotEmpty()) "positive" else "negative"
+            else -> "none"
+        }
+        if (writable) {
             val entry = IntroDbCacheEntry(
                 createdAtMs = System.currentTimeMillis(),
                 ttlMs = introDbCacheTtlMs(result.stamps.isNotEmpty()),
@@ -181,7 +188,9 @@ internal object IntroDbLookup {
             legsAsked = result.legsAsked,
             stamps = result.stamps,
             mapping = result.mappingDiagnostic,
-            ms = result.elapsedMs
+            ms = result.elapsedMs,
+            legOutcomes = result.legOutcomes,
+            write = writeWord
         )
         result.stamps
     }
@@ -223,7 +232,9 @@ internal object IntroDbLookup {
         legsAsked: Int,
         stamps: List<IntroDbStamp>,
         mapping: String,
-        ms: Long
+        ms: Long,
+        legOutcomes: List<IntroDbLegRecord> = emptyList(),
+        write: String = ""
     ) {
         IntroDbLookupDiagnostics.record(
             formatIntroDbLookupDiagnostic(
@@ -232,7 +243,9 @@ internal object IntroDbLookup {
                 legsAsked = legsAsked,
                 stamps = stamps,
                 mapping = mapping,
-                ms = ms
+                ms = ms,
+                legOutcomes = legOutcomes,
+                write = write
             )
         )
     }

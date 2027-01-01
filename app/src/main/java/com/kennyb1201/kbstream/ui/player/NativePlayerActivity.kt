@@ -4056,7 +4056,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         } else {
             baseStamps.withChapterStamps(
                 chapterMarks.mapIndexed { index, mark ->
-                    val title = displayChapterTitle(mark.title, index, kids, spoilerFree)
+                    val title = displayChapterTitle(this@NativePlayerActivity, mark.title, index, kids, spoilerFree)
                     ChapterTitleSpan(
                         mark.timeMs,
                         title.takeIf { !kids && !spoilerFree && !mark.title.isNullOrBlank() }
@@ -13424,9 +13424,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         val position = exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L
         val current = chapterMarks.indexOfLast { it.timeMs <= position }.coerceAtLeast(0)
         chapterRow?.findViewById<TextView>(R.id.chapter_prev)?.contentDescription =
-            chapterStepDescription(getString(R.string.player_chapter_prev), current + 1, count)
+            chapterStepDescription(this, getString(R.string.player_chapter_prev), current + 1, count)
         chapterRow?.findViewById<TextView>(R.id.chapter_next)?.contentDescription =
             chapterStepDescription(
+                this,
                 getString(R.string.player_chapter_next),
                 (current + 2).coerceAtMost(count),
                 count
@@ -13469,6 +13470,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         }
         val index = chapterMarks.indexOf(current).coerceAtLeast(0)
         label.text = displayChapterTitle(
+            this,
             rawTitle,
             index,
             kids = activeKidsMaxAge() != null,
@@ -19739,7 +19741,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                         btnSkipIntro.visibility = View.GONE
                         if (wasFocused) restoreFocusAfterSkipPromptHide()
                     } else {
-                        btnSkipIntro.text = matching.type.buttonLabel
+                        btnSkipIntro.text = matching.type.buttonLabel(this@NativePlayerActivity)
+                        btnSkipIntro.contentDescription = skipPromptAnnouncement(
+                            this@NativePlayerActivity,
+                            matching.type,
+                            matching.endMs
+                        )
                         // Same entrance the shared chrome uses, so the legacy
                         // native path and PlayerChrome's setSkipIntro agree: a
                         // fade in place, never a slide. A translated pill is
@@ -21032,7 +21039,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         val playing = exoPlayer?.isPlaying == true && !playbackEndedHandled
         val skipStamp = activeIntroStamp
         val skipAvailable = skipStamp != null
-        val skipLabel = skipStamp?.type?.buttonLabel
+        val skipLabel = skipStamp?.type?.buttonLabel(this)
         if (pipActionReceiver == null) {
             pipActionReceiver = registerPipActionReceiver(this) { action ->
                 onPipAction(action)
@@ -21584,8 +21591,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         showPlayerConfirmDialog(
             activity = this,
             title = getString(R.string.player_wrong_timing_hide_for_this_episode),
-            message = "Hide this ${stamp.type.buttonLabel.lowercase()} segment for this episode?",
-            confirmLabel = "Hide",
+            message = wrongTimingConfirmMessage(this, stamp),
+            confirmLabel = getString(R.string.player_wrong_timing_hide_confirm),
             alpha = hdrDimAlpha
         ) {
             playerKidsGate.gate(this, PlayerKidsGateRules.KEY_SKIP_SEGMENTS) {

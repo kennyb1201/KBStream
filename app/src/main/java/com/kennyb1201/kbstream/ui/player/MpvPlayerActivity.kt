@@ -1212,7 +1212,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         } else {
             baseStamps.withChapterStamps(
                 chapterMarks.mapIndexed { index, mark ->
-                    val title = displayChapterTitle(mark.title, index, kids, spoilerFree)
+                    val title = displayChapterTitle(this@MpvPlayerActivity, mark.title, index, kids, spoilerFree)
                     ChapterTitleSpan(
                         mark.timeMs,
                         title.takeIf { !kids && !spoilerFree && !mark.title.isNullOrBlank() }
@@ -8515,7 +8515,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // Auto-skip before showing anything, so a skipped segment never flashes
         // its prompt up: the playhead is past it by the next tick.
         if (autoSkipSegment(matching, durationMs)) return
-        if (covered) hideSkipPrompt() else bar.setSkipIntro(matching.type.buttonLabel)
+        if (covered) hideSkipPrompt() else bar.setSkipIntro(
+            matching.type.buttonLabel(this),
+            skipPromptAnnouncement(this, matching.type, matching.endMs)
+        )
     }
 
     /**
@@ -8592,8 +8595,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         showPlayerConfirmDialog(
             activity = this,
             title = getString(R.string.player_wrong_timing_hide_for_this_episode),
-            message = "Hide this ${stamp.type.buttonLabel.lowercase()} segment for this episode?",
-            confirmLabel = "Hide",
+            message = wrongTimingConfirmMessage(this, stamp),
+            confirmLabel = getString(R.string.player_wrong_timing_hide_confirm),
             alpha = hdrDimAlpha
         ) {
             playerKidsGate.gate(this, PlayerKidsGateRules.KEY_SKIP_SEGMENTS) {
@@ -12025,9 +12028,10 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (count == 0) return
         val current = chapterMarks.indexOfLast { it.timeMs <= positionMs }.coerceAtLeast(0)
         chapterRow?.findViewById<TextView>(R.id.chapter_prev)?.contentDescription =
-            chapterStepDescription(getString(R.string.player_chapter_prev), current + 1, count)
+            chapterStepDescription(this, getString(R.string.player_chapter_prev), current + 1, count)
         chapterRow?.findViewById<TextView>(R.id.chapter_next)?.contentDescription =
             chapterStepDescription(
+                this,
                 getString(R.string.player_chapter_next),
                 (current + 2).coerceAtMost(count),
                 count
@@ -12104,6 +12108,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         val index = chapterMarks.indexOfLast { it.timeMs <= position }
         if (index < 0) return null
         return displayChapterTitle(
+            this,
             rawTitle,
             index,
             kids = activeKidsMaxAge() != null,
@@ -12372,7 +12377,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             }
         }
         val skipStamp = activeSkipStamp
-        val skipLabel = skipStamp?.type?.buttonLabel
+        val skipLabel = skipStamp?.type?.buttonLabel(this)
         val skipAvailable = skipStamp != null
         val actions = if (playing) {
             pipRemoteActions(

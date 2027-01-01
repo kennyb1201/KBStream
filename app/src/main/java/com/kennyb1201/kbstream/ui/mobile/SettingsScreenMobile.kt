@@ -3078,11 +3078,11 @@ private fun PlaybackPaneMobile() {
             } else {
                 stringResource(R.string.settings_hidden_skip_segments_clear, hiddenSkipCount)
             },
-            description = if (hiddenSkipCount > 0) {
+            description = (if (hiddenSkipCount > 0) {
                 stringResource(R.string.settings_restore_segments_hidden_with_wrong_timing)
             } else {
                 stringResource(R.string.settings_no_skip_segments_are_hidden_for_this)
-            },
+            }) + "\n" + stringResource(R.string.settings_skip_wrong_timing_hint),
             searchKey = stringResource(R.string.settings_playback_hidden_skip_segments),
             onClick = {
                 if (hiddenSkipCount > 0) {

@@ -1,5 +1,8 @@
 package com.kennyb1201.kbstream.ui.player
 
+import android.content.Context
+import com.kennyb1201.kbstream.R
+
 /**
  * Where a [IntroDbStamp] came from.
  *
@@ -54,16 +57,27 @@ internal enum class IntroDbSource(val label: String) {
         get() = this == AniSkip || this == AnimeSkip || this == ChapterTitles
 }
 
-internal enum class IntroDbMarkerType(val buttonLabel: String) {
-    Intro("SKIP INTRO"), Recap("SKIP RECAP"), Outro("SKIP OUTRO"),
-    Credits("SKIP CREDITS"), Preview("SKIP PREVIEW"),
+internal enum class IntroDbMarkerType(val buttonLabelRes: Int, val nounRes: Int) {
+    Intro(R.string.player_skip_intro, R.string.player_segment_intro),
+    Recap(R.string.player_skip_recap, R.string.player_segment_recap),
+    Outro(R.string.player_skip_outro, R.string.player_segment_outro),
+    Credits(R.string.player_skip_credits, R.string.player_segment_credits),
+    Preview(R.string.player_skip_preview, R.string.player_segment_preview),
 
     /**
      * The scene after the end credits. It is content, not filler — the button
      * skips *past* it (to the end of the file), and auto-skip never touches it.
      */
-    PostCredits("SKIP TO END")
+    PostCredits(R.string.player_skip_post_credits, R.string.player_segment_post_credits)
 }
+
+/** E4: the only place a segment's painted button label is resolved. */
+internal fun IntroDbMarkerType.buttonLabel(context: Context): String =
+    context.getString(buttonLabelRes)
+
+/** E4: the noun used in wrong-timing and TalkBack sentences. */
+internal fun IntroDbMarkerType.segmentNoun(context: Context): String =
+    context.getString(nounRes)
 
 internal data class IntroDbStamp(
     val startMs: Long,

@@ -969,6 +969,7 @@ class PlayerChrome(
         skipNoticeHideRunnable?.let(handler::removeCallbacks)
         skipNoticeUndo = onUndo
         notice.text = label
+        notice.contentDescription = label
         notice.visibility = View.VISIBLE
         val hide = Runnable {
             if (skipNoticeUndo != null) {
@@ -998,7 +999,7 @@ class PlayerChrome(
     }
 
     /** The skip prompt, driven by the activity's own segment logic. */
-    fun setSkipIntro(label: String?) {
+    fun setSkipIntro(label: String?, announcement: String? = null) {
         val button = skipButton ?: return
         if (label.isNullOrBlank()) {
             skipHoldRunnable?.let(button::removeCallbacks)
@@ -1026,6 +1027,9 @@ class PlayerChrome(
             applyFocusUpTarget()
         } else {
             button.text = label
+            // E6: TalkBack hears the kind and the target time ("Skip intro,
+            // 1:24"), while the pill itself keeps its short painted label.
+            button.contentDescription = announcement ?: label
             // A plain fade, in place - deliberately NOT the slide the panels
             // use. The prompt appears on nearly every television episode, and
             // it used to pop into a focused-looking button mid-frame; the slide
@@ -1215,6 +1219,13 @@ class PlayerChrome(
                         root.context.getString(R.string.player_wrong_timing_hide_for_this_episode)
                     )
                 )
+                // E4/E6: the swipe-away dismiss has a named TalkBack action too.
+                info.addAction(
+                    android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
+                        android.view.accessibility.AccessibilityNodeInfo.ACTION_DISMISS,
+                        root.context.getString(R.string.player_skip_prompt_dismiss)
+                    )
+                )
             }
 
             override fun performAccessibilityAction(
@@ -1224,6 +1235,10 @@ class PlayerChrome(
             ): Boolean {
                 if (action == android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK) {
                     return host.performLongClick()
+                }
+                if (action == android.view.accessibility.AccessibilityNodeInfo.ACTION_DISMISS) {
+                    host.onChromeSkipDismiss()
+                    return true
                 }
                 return super.performAccessibilityAction(host, action, args)
             }
@@ -2594,12 +2609,21 @@ class PlayerChrome(
             val chapterSpoilerFree = host.chromeSpoilerFree()
             chapterMarks.forEachIndexed { index, mark ->
                 val title = displayChapterTitle(
+                    ctx,
                     mark.title,
                     index,
                     chapterKids,
                     chapterSpoilerFree
                 )
                 val rowText = title + sep + panelChapterClock(mark.timeMs)
+                val announcement = chapterRowAnnouncement(
+                    ctx,
+                    mark.title,
+                    index,
+                    chapterKids,
+                    chapterSpoilerFree,
+                    panelChapterClock(mark.timeMs)
+                )
                 val row = panelBody(
                     rowText,
                     sizeSp = 12f,
@@ -2615,7 +2639,7 @@ class PlayerChrome(
                     background = panelRowBackground()
                     setPadding(panelDp(10), panelDp(7), panelDp(10), panelDp(7))
                     ensurePhoneTouchTarget(this)
-                    contentDescription = rowText
+                    contentDescription = announcement
                     setOnClickListener {
                         hidePanel(returnFocus = true)
                         host.onChromeSeekTo(mark.timeMs)
@@ -3398,6 +3422,7 @@ class PlayerChrome(
             if (chapterMarks.size >= 2) {
                 val index = chapterMarks.indexOf(mark).coerceAtLeast(0)
                 parts += displayChapterTitle(
+                    root.context,
                     mark.title,
                     index,
                     host.chromeKidsProfile(),
@@ -3856,6 +3881,55 @@ internal fun ensurePhoneTouchTarget(view: TextView, center: Boolean = true) {
 internal fun noteStillThereInteraction(context: Context) {
     if (AppPreferences.getConsecutiveAutoplays(context) != 0) {
         AppPreferences.resetConsecutiveAutoplays(context)
+    }
+}
+
+/** E2: wrong-timing confirm, with the AniSkip downvote disclosure when a vote is sent. */
+internal fun wrongTimingConfirmMessage(context: Context, stamp: IntroDbStamp): String {
+    val base = context.getString(
+        R.string.player_wrong_timing_confirm_message,
+        stamp.type.segmentNoun(context)
+    )
+    return if (stamp.source == IntroDbSource.AniSkip && !stamp.skipId.isNullOrBlank()) {
+        base + "\n\n" + context.getString(R.string.player_wrong_timing_confirm_aniskip)
+    } else {
+        base
+    }
+}
+
+/** E6: TalkBack announces the prompt's kind and target time. */
+internal fun skipPromptAnnouncement(
+    context: Context,
+    type: IntroDbMarkerType,
+    targetMs: Long?
+): String {
+    val target = formatMillis((targetMs ?: 0L).coerceAtLeast(0L))
+    return context.getString(
+        R.string.player_skip_prompt_announcement,
+        type.segmentNoun(context),
+        target
+    )
+}
+
+/** E6: chapter rows announce number, title and position. */
+internal fun chapterRowAnnouncement(
+    context: Context,
+    titleText: String?,
+    index: Int,
+    kids: Boolean,
+    spoilerFree: Boolean,
+    clock: String
+): String {
+    val raw = titleText?.trim().orEmpty()
+    return if (raw.isEmpty() || kids || spoilerFree) {
+        context.getString(R.string.player_chapter_row_untitled, index + 1, clock)
+    } else {
+        context.getString(
+            R.string.player_chapter_row_announcement,
+            index + 1,
+            raw,
+            clock
+        )
     }
 }
 
