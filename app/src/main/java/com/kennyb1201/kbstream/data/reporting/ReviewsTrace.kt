@@ -33,6 +33,16 @@ internal object ReviewsTrace {
     private var targetLanguage: String? = null
     private var englishOnly: Boolean? = null
 
+    /** C1: per-leg counts before and after the language filter. */
+    private var tmdbPre: Int? = null
+    private var tmdbPost: Int? = null
+    private var traktPre: Int? = null
+    private var traktPost: Int? = null
+
+    /** C1: anchor index and scroll offset applied on entry/user action. */
+    private var anchorIndex: Int? = null
+    private var anchorScroll: Int? = null
+
     /** A new Detail load owns the line: the previous title's legs are not it. */
     fun beginLoad() {
         synchronized(lock) {
@@ -42,6 +52,12 @@ internal object ReviewsTrace {
             filtered = null
             targetLanguage = null
             englishOnly = null
+            tmdbPre = null
+            tmdbPost = null
+            traktPre = null
+            traktPost = null
+            anchorIndex = null
+            anchorScroll = null
         }
     }
 
@@ -78,6 +94,24 @@ internal object ReviewsTrace {
         }
     }
 
+    /** C1: leg counts before/after filter, counts only. */
+    fun noteLegCounts(tmdbPre: Int, tmdbPost: Int, traktPre: Int, traktPost: Int) {
+        synchronized(lock) {
+            this.tmdbPre = tmdbPre
+            this.tmdbPost = tmdbPost
+            this.traktPre = traktPre
+            this.traktPost = traktPost
+        }
+    }
+
+    /** C1: anchor index/scroll applied on entry or a user sort/load-more. */
+    fun noteAnchor(index: Int, scroll: Int) {
+        synchronized(lock) {
+            anchorIndex = index
+            anchorScroll = scroll
+        }
+    }
+
     /** `reviews: tmdb=3 trakt=12 ...`, or null before a load has answered. */
     fun summary(): String? =
         synchronized(lock) {
@@ -87,7 +121,10 @@ internal object ReviewsTrace {
                 "reviews: tmdb=${tmdb ?: "pending"} trakt=${trakt ?: "pending"}" +
                     " lang=${language ?: "pending"} target=${targetLanguage ?: "pending"}" +
                     " englishOnly=${englishOnly?.let { if (it) 1 else 0 } ?: "pending"}" +
-                    " filtered=${filtered ?: 0}"
+                    " filtered=${filtered ?: 0}" +
+                    " tmdbPre=${tmdbPre ?: "pending"} tmdbPost=${tmdbPost ?: "pending"}" +
+                    " traktPre=${traktPre ?: "pending"} traktPost=${traktPost ?: "pending"}" +
+                    " anchor=${anchorIndex ?: "pending"} scroll=${anchorScroll ?: "pending"}"
             }
         }
 

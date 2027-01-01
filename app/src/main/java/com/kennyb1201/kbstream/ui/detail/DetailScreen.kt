@@ -153,6 +153,7 @@ import com.kennyb1201.kbstream.data.airdates.AirDateCorrections
 import com.kennyb1201.kbstream.data.reporting.DetailPresenceTrace
 import com.kennyb1201.kbstream.data.reporting.DetailTrace
 import com.kennyb1201.kbstream.data.reporting.PlaybackSessionTrace
+import com.kennyb1201.kbstream.data.reporting.ReviewsTrace
 import com.kennyb1201.kbstream.data.reporting.UiFrameTrace
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.spoiler.SpoilerFree
@@ -2477,6 +2478,7 @@ fun DetailScreen(
         reviewAnchorScrollPending = false
         if (activeTab == DetailTab.REVIEWS) {
             runCatching { reviewsRowState.scrollToItem(0) }
+            ReviewsTrace.noteAnchor(index = 0, scroll = 0)
         }
     }
     val episodeOrderRowState = rememberIdleLazyListState()
@@ -6468,6 +6470,7 @@ fun DetailScreen(
                     val index = reviews.indexOfFirst { it.id == anchor }
                     if (index >= 0) {
                         runCatching { reviewsRowState.scrollToItem(index) }
+                        ReviewsTrace.noteAnchor(index = index, scroll = 0)
                     }
                 }
                 reviewAnchorScrollPending = false

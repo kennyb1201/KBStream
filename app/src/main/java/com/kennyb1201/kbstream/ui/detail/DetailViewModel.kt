@@ -4448,6 +4448,12 @@ for ((metaAddon, response, error) in probeResults) {
             englishOnly = englishOnly,
             filtered = filteredCount
         )
+        ReviewsTrace.noteLegCounts(
+            tmdbPre = rawTmdb.size,
+            tmdbPost = tmdbFilter.kept.size,
+            traktPre = rawTrakt.size,
+            traktPost = traktFilter.kept.size
+        )
     }
 
     /**

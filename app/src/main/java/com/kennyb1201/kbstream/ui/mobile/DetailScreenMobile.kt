@@ -193,6 +193,7 @@ import com.kennyb1201.kbstream.ui.detail.DetailMediaArt
 import com.kennyb1201.kbstream.ui.detail.DetailMediaRow
 import com.kennyb1201.kbstream.ui.detail.DetailRatingEnrichment
 import com.kennyb1201.kbstream.data.reporting.DetailPresenceTrace
+import com.kennyb1201.kbstream.data.reporting.ReviewsTrace
 import com.kennyb1201.kbstream.ui.detail.DetailHistoryPresence
 import com.kennyb1201.kbstream.ui.detail.DetailTabEntryKind
 import com.kennyb1201.kbstream.ui.detail.DetailRatingsPhone
@@ -2038,6 +2039,7 @@ fun DetailScreenMobile(
             reviewAnchorScrollPending = false
             if (activeTab == DetailTab.REVIEWS) {
                 runCatching { reviewRowState.scrollToItem(0) }
+                ReviewsTrace.noteAnchor(index = 0, scroll = 0)
             }
         }
         fun captureReviewAnchorForUserAction() {
@@ -2058,6 +2060,7 @@ fun DetailScreenMobile(
                 val index = reviews.indexOfFirst { it.id == anchor }
                 if (index >= 0) {
                     runCatching { reviewRowState.scrollToItem(index) }
+                    ReviewsTrace.noteAnchor(index = index, scroll = 0)
                 }
             }
             reviewAnchorScrollPending = false
