@@ -2106,6 +2106,11 @@ object Diagnostics {
         // `yields=0` beside a walk line is the finding - either nothing armed the
         // window or no bulk pass reached an item boundary to ask.
         lines += com.kennyb1201.kbstream.ui.components.walkQuiet.line()
+        // Round 2 D2: gate coverage per producer, settle-release stagger, and
+        // the shared decoder arbiter's queue/reserved slot/preemptions.
+        lines += com.kennyb1201.kbstream.ui.components.walkQuiet.coverageLine()
+        lines += com.kennyb1201.kbstream.ui.components.settleRelease.line()
+        lines += com.kennyb1201.kbstream.ui.components.decoderArbiter.line()
         profiles.forEach { profile ->
             val marker = if (profile.id == activeId) "*" else " "
             // The three later tracker sessions sit beside Simkl's for the reason

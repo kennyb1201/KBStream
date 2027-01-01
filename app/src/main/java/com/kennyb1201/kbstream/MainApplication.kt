@@ -991,6 +991,10 @@ class MainApplication : Application(), SingletonImageLoader.Factory, Configurati
             // decoder those badges silently fail to render (blank chips).
             .components {
                 add(SvgDecoder.Factory())
+                // Round 2 A2: one shared decoder budget for every producer
+                // (hero, card, ArtWarm, tile, logo, billboard, prefetch) with
+                // a reserved hero slot and step/preemption cancellation.
+                add(com.kennyb1201.kbstream.ui.components.DecoderArbiterInterceptor())
                 // F4 (2026-11-20): art gets its own HTTP client - wide
                 // dispatcher, IPv4-first DNS, TCP_NODELAY, 4/5/8s timeouts and
                 // one tighter retry - instead of the shared default one sized

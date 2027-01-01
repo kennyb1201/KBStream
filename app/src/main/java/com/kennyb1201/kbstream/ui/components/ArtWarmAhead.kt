@@ -173,7 +173,7 @@ internal object ArtWarm {
         try {
             // B1/B3: background warms defer to a walk and to the hero lane
             // before they spend a decoder slot; the hero draw keeps priority.
-            walkQuiet.awaitQuiet()
+            walkQuiet.awaitQuiet("art-warm", SettlePriority.RAIL)
             com.kennyb1201.kbstream.ui.home.awaitHeroIdle("art-warm")
             val gateStarted = System.nanoTime()
             semaphore.withPermit {
@@ -185,13 +185,15 @@ internal object ArtWarm {
                         traceLaneWaitCount += 1
                     }
                 }
-                val result = SingletonImageLoader.get(context).execute(
-                    ImageRequest.Builder(context)
-                        .data(url)
-                        .size(widthPx, heightPx)
-                        .allowRgb565(allowRgb565)
-                        .build()
-                )
+                val result = decodeAs("art-warm", DecodePriority.RAIL) {
+                    SingletonImageLoader.get(context).execute(
+                        ImageRequest.Builder(context)
+                            .data(url)
+                            .size(widthPx, heightPx)
+                            .allowRgb565(allowRgb565)
+                            .build()
+                    )
+                }
                 // Counted only when the warm really decoded: a warm that hit the
                 // memory cache bought nothing. `cardDiskDecodes - tileWarms` is
                 // what a paste leaves as remaining first-sight decodes.

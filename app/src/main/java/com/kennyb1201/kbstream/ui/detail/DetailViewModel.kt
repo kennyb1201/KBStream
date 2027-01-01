@@ -417,15 +417,23 @@ class DetailViewModel @Inject constructor(
                         // Batch 3: walk gate. Stills stand aside while the
                         // viewer is moving the row instead of decoding under
                         // the focus frames.
-                        com.kennyb1201.kbstream.ui.components.walkQuiet.awaitQuiet()
+                        com.kennyb1201.kbstream.ui.components.walkQuiet.awaitQuiet(
+                            "episode-stills",
+                            com.kennyb1201.kbstream.ui.components.SettlePriority.RAIL
+                        )
                         episodeStillWarmSemaphore.withPermit {
                             runCatchingCancellable {
-                                coil3.SingletonImageLoader.get(app).execute(
-                                    coil3.request.ImageRequest.Builder(app)
-                                        .data(url)
-                                        .size(widthPx, heightPx)
-                                        .build()
-                                )
+                                com.kennyb1201.kbstream.ui.components.decodeAs(
+                                    "episode-stills",
+                                    com.kennyb1201.kbstream.ui.components.DecodePriority.PREFETCH
+                                ) {
+                                    coil3.SingletonImageLoader.get(app).execute(
+                                        coil3.request.ImageRequest.Builder(app)
+                                            .data(url)
+                                            .size(widthPx, heightPx)
+                                            .build()
+                                    )
+                                }
                             }
                         }
                     } finally {

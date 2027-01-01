@@ -1613,6 +1613,9 @@ private fun HeroBackdropArt(url: String?, switchKey: String? = null) {
     }
     AsyncImage(
         model = remember(url, drawWidthPx, drawHeightPx) {
+            if (!url.isNullOrBlank()) {
+                com.kennyb1201.kbstream.ui.components.decoderArbiter.noteHeroUrls(listOf(url))
+            }
             ImageRequest.Builder(context)
                 .data(url)
                 .size(drawWidthPx, drawHeightPx)

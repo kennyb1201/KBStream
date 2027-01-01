@@ -196,7 +196,14 @@ internal class CwWidgetFactory(
                     .data(url)
                     .size(POSTER_WIDTH_PX, POSTER_HEIGHT_PX)
                     .build()
-                when (val result = kotlinx.coroutines.runBlocking { loader.execute(request) }) {
+                when (
+                    val result = kotlinx.coroutines.runBlocking {
+                        com.kennyb1201.kbstream.ui.components.decodeAs(
+                            "widget-poster",
+                            com.kennyb1201.kbstream.ui.components.DecodePriority.PREFETCH
+                        ) { loader.execute(request) }
+                    }
+                ) {
                     is SuccessResult -> result.image.toBitmap()
                     else -> null
                 }

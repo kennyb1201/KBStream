@@ -178,13 +178,21 @@ internal object HeroLogoWarm {
         scope.launch {
             try {
                 runCatching {
-                    val result = coil3.SingletonImageLoader.get(app).execute(
-                        coil3.request.ImageRequest.Builder(app)
-                            .data(url)
-                            .size(widthPx, heightPx)
-                            .allowRgb565(false)
-                            .build()
-                    )
+                    com.kennyb1201.kbstream.ui.components.decoderArbiter
+                        .noteHeroUrls(listOf(url))
+                    val result =
+                        com.kennyb1201.kbstream.ui.components.decodeAs(
+                            "hero-logo",
+                            com.kennyb1201.kbstream.ui.components.DecodePriority.PREFETCH
+                        ) {
+                            coil3.SingletonImageLoader.get(app).execute(
+                                coil3.request.ImageRequest.Builder(app)
+                                    .data(url)
+                                    .size(widthPx, heightPx)
+                                    .allowRgb565(false)
+                                    .build()
+                            )
+                        }
                     if (result is coil3.request.SuccessResult) markPainted(url)
                 }
             } finally {

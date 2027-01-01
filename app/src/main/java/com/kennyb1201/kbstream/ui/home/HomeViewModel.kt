@@ -110,6 +110,7 @@ import com.kennyb1201.kbstream.data.watched.applyWatchStateBatch
 import com.kennyb1201.kbstream.data.watched.launchWatchStateUpdates
 import com.kennyb1201.kbstream.data.watched.WatchedEpisodeState
 import com.kennyb1201.kbstream.ui.components.ArtWarm
+import com.kennyb1201.kbstream.ui.components.DecodePriority
 import com.kennyb1201.kbstream.ui.components.LandscapeArt
 import com.kennyb1201.kbstream.ui.components.LandscapeArtRequest
 import com.kennyb1201.kbstream.ui.components.LandscapeArtSources
@@ -119,6 +120,10 @@ import com.kennyb1201.kbstream.ui.components.landscapeArtMemoKey
 import com.kennyb1201.kbstream.ui.components.landscapeArtKey
 import com.kennyb1201.kbstream.data.tvdb.TvdbArtworkRepository
 import com.kennyb1201.kbstream.data.network.TmdbLane
+import com.kennyb1201.kbstream.ui.components.SettlePriority
+import com.kennyb1201.kbstream.ui.components.decodeAs
+import com.kennyb1201.kbstream.ui.components.decoderArbiter
+import com.kennyb1201.kbstream.ui.components.settleRelease
 import com.kennyb1201.kbstream.ui.components.walkQuiet
 import com.kennyb1201.kbstream.ui.components.yieldToWalk
 import com.kennyb1201.kbstream.ui.screensaver.ScreensaverProviderStore
@@ -2752,15 +2757,17 @@ class HomeViewModel @Inject constructor(
             ?: (HERO_LOGO_BOX_WIDTH_DP * density).roundToInt()
         val heightPx = HeroDrawSize.logoHeightPx.takeIf { it > 0 }
             ?: (HERO_LOGO_BOX_HEIGHT_DP * density).roundToInt()
+        decoderArbiter.noteHeroUrls(listOf(logo))
         return runCatchingCancellable {
-            val result = coil3.SingletonImageLoader.get(application).execute(
-                coil3.request.ImageRequest.Builder(application)
-                    .data(logo)
-                    .size(widthPx, heightPx)
-                    .allowRgb565(false)
-                    // B2: the hero logo is the priority decoder lane.
-                    .build()
-            )
+            val result = decodeAs("hero-logo", DecodePriority.HERO) {
+                coil3.SingletonImageLoader.get(application).execute(
+                    coil3.request.ImageRequest.Builder(application)
+                        .data(logo)
+                        .size(widthPx, heightPx)
+                        .allowRgb565(false)
+                        .build()
+                )
+            }
             if (result is coil3.request.SuccessResult) {
                 HeroLogoWarm.markPainted(logo)
                 true
@@ -2784,17 +2791,19 @@ class HomeViewModel @Inject constructor(
     private suspend fun heroBackdropDecoded(artwork: HeroArtwork?): Boolean {
         val url = TmdbRepository.backdropAtWidth(artwork?.backdropUrl) ?: return false
         val application = getApplication<Application>()
+        decoderArbiter.noteHeroUrls(listOfNotNull(url, artwork?.backdropUrl))
         return runCatchingCancellable {
-            val result = coil3.SingletonImageLoader.get(application).execute(
-                coil3.request.ImageRequest.Builder(application)
-                    .data(url)
-                    .size(HeroDrawSize.widthPx, HeroDrawSize.heightPx)
-                    // The draw's own config: a software warm writes an entry the
-                    // hardware draw never reads (see [warmHeroArtBitmap]).
-                    .allowBackdropHardware(application)
-                    // B2: hero draw decode runs on the priority lane.
-                    .build()
-            )
+            val result = decodeAs("hero-draw", DecodePriority.HERO) {
+                coil3.SingletonImageLoader.get(application).execute(
+                    coil3.request.ImageRequest.Builder(application)
+                        .data(url)
+                        .size(HeroDrawSize.widthPx, HeroDrawSize.heightPx)
+                        // The draw's own config: a software warm writes an entry the
+                        // hardware draw never reads (see [warmHeroArtBitmap]).
+                        .allowBackdropHardware(application)
+                        .build()
+                )
+            }
             result is coil3.request.SuccessResult
         }.getOrDefault(false)
     }
@@ -4633,19 +4642,21 @@ Log.d(
         val imageLoader = coil3.SingletonImageLoader.get(application)
 
         targets.forEach { target ->
+            decoderArbiter.noteHeroUrls(listOf(target.url))
             runCatchingCancellable {
-                imageLoader.execute(
-                    coil3.request.ImageRequest.Builder(application)
-                        .data(target.url)
-                        .size(target.width, target.height)
-                        // The logo arm is warmed at the format the hero DRAWS:
-                        // a 565 warm of a transparent wordmark is the entry
-                        // that draws as a solid block (see HeroPrewarm).
-                        .allowRgb565(!target.logo)
-                        .memoryCachePolicy(coil3.request.CachePolicy.DISABLED)
-                        // B3: background prefetch yields to the hero draw.
-                        .build()
-                )
+                decodeAs("hero-art-prefetch", DecodePriority.PREFETCH) {
+                    imageLoader.execute(
+                        coil3.request.ImageRequest.Builder(application)
+                            .data(target.url)
+                            .size(target.width, target.height)
+                            // The logo arm is warmed at the format the hero DRAWS:
+                            // a 565 warm of a transparent wordmark is the entry
+                            // that draws as a solid block (see HeroPrewarm).
+                            .allowRgb565(!target.logo)
+                            .memoryCachePolicy(coil3.request.CachePolicy.DISABLED)
+                            .build()
+                    )
+                }
             }
         }
     }
@@ -4688,24 +4699,26 @@ Log.d(
     private suspend fun warmHeroArtBitmap(artwork: HeroArtwork?): Boolean {
         val url = TmdbRepository.backdropAtWidth(artwork?.backdropUrl) ?: return false
         val application = getApplication<Application>()
+        decoderArbiter.noteHeroUrls(listOfNotNull(url, artwork?.backdropUrl))
         return runCatchingCancellable {
-            val result = coil3.SingletonImageLoader.get(application).execute(
-                coil3.request.ImageRequest.Builder(application)
-                    .data(url)
-                    // Batch 4: decode-to-box measured x density, shared with the
-                    // draw site (HeroDrawSize) so the cache entry matches exactly.
-                    .size(HeroDrawSize.widthPx, HeroDrawSize.heightPx)
-                    // The SAME bitmap config as the draw this exists to serve
-                    // (2026-11-21). Coil keys the memory cache by the decoded
-                    // config as well as by url and size, so a warm that asks for
-                    // software while [HeroBackdropArt] asks for hardware writes
-                    // an entry the hero never reads - the 0.9.393 url bug again,
-                    // one field further along, and it would show up as `image:
-                    // hero hits=0` with every backdrop decoding twice.
-                    .allowBackdropHardware(application)
-                    // B2: hero-sized warm sits in the hero priority lane.
-                    .build()
-            )
+            val result = decodeAs("hero-warm", DecodePriority.HERO) {
+                coil3.SingletonImageLoader.get(application).execute(
+                    coil3.request.ImageRequest.Builder(application)
+                        .data(url)
+                        // Batch 4: decode-to-box measured x density, shared with the
+                        // draw site (HeroDrawSize) so the cache entry matches exactly.
+                        .size(HeroDrawSize.widthPx, HeroDrawSize.heightPx)
+                        // The SAME bitmap config as the draw this exists to serve
+                        // (2026-11-21). Coil keys the memory cache by the decoded
+                        // config as well as by url and size, so a warm that asks for
+                        // software while [HeroBackdropArt] asks for hardware writes
+                        // an entry the hero never reads - the 0.9.393 url bug again,
+                        // one field further along, and it would show up as `image:
+                        // hero hits=0` with every backdrop decoding twice.
+                        .allowBackdropHardware(application)
+                        .build()
+                )
+            }
             // Dig four §1c: a warm is counted only when it actually decoded.
             // The global loader funnel counts a 1280x720 decode with no call-site
             // identity, so `heroDecodes` today mixes this - never displayed -
@@ -4758,16 +4771,17 @@ Log.d(
             try {
                 heroArtPrefetchSemaphore.withPermit {
                     runCatchingCancellable {
-                        coil3.SingletonImageLoader.get(application).execute(
-                            coil3.request.ImageRequest.Builder(application)
-                                .data(url)
-                                .size(
-                                    BILLBOARD_LOOKAHEAD_BITMAP_WIDTH,
-                                    BILLBOARD_LOOKAHEAD_BITMAP_HEIGHT
-                                )
-                                // B3: billboard lookahead is background warmth.
-                                        .build()
-                        )
+                        decodeAs("billboard", DecodePriority.PREFETCH) {
+                            coil3.SingletonImageLoader.get(application).execute(
+                                coil3.request.ImageRequest.Builder(application)
+                                    .data(url)
+                                    .size(
+                                        BILLBOARD_LOOKAHEAD_BITMAP_WIDTH,
+                                        BILLBOARD_LOOKAHEAD_BITMAP_HEIGHT
+                                    )
+                                    .build()
+                            )
+                        }
                     }
                 }
             } finally {
@@ -4853,6 +4867,13 @@ Log.d(
         // index build and URL/bitmap work never run on the main focus frame.
         heroFocusSerial += 1
         val serial = heroFocusSerial
+        // Round 2 A3: measure the walk before scheduling anything. A settled
+        // step walk gets a cadence that beats the next step; a continuous glide
+        // is the only phase whose cancelled warms count as skippedWalk.
+        heroSpeculation.onFocus(SystemClock.elapsedRealtime())
+        // Round 2 A2: each step cancels lower decode work (rail tile, episode
+        // still, logo, detail prefetch) so the focused card's decode has the box.
+        decoderArbiter.beginStep("hero-focus")
         // B2: a new focus arrival cancels the previous step's focus job and
         // per-step speculation jobs/in-flight slot, so a fast walk cannot stack
         // decodes for cards it already passed. The new arrival starts again.
@@ -4917,6 +4938,9 @@ Log.d(
      *  - a bounded stamp map.
      */
     private fun prefetchDetailMeta(item: MetaPreview) {
+        // Round 2 A2: a new focus step cancels the previous detail-prefetch
+        // child job, so only the focused title can still ask for its meta.
+        detailPrefetchJob?.cancel()
         val id = item.id.trim().takeIf { it.isNotBlank() } ?: return
         val type = item.type.trim().lowercase().takeIf { it.isNotBlank() } ?: return
         val key = "$type:$id"
@@ -4931,7 +4955,7 @@ Log.d(
                 .take(detailPrefetchStamps.size - detailPrefetchMax)
                 .forEach { detailPrefetchStamps.remove(it) }
         }
-        viewModelScope.launch {
+        detailPrefetchJob = viewModelScope.launch {
             delay(detailPrefetchSettleMs)
             // The walk moved on: the card under focus now warms itself.
             if (lastDetailPrefetchKey != key) return@launch
@@ -4944,6 +4968,9 @@ Log.d(
             runCatchingCancellable { repository.getMeta(baseUrl, type, id) }
         }
     }
+
+    /** Round 2 A2: the current detail-meta prefetch child job. */
+    private var detailPrefetchJob: kotlinx.coroutines.Job? = null
 
     /** See [prefetchDetailMeta]: the title the walk was last on. */
     private var lastDetailPrefetchKey: String? = null
@@ -5102,6 +5129,9 @@ Log.d(
 
     /** Batch 4: focus arrival's dwell-gated warm job and walk direction. */
     private var heroFocusSerial = 0L
+
+    /** Round 2 A3: derives the speculation timer from the measured walk. */
+    private val heroSpeculation = HeroSpeculationCadence()
     private var lastHeroFocusRail = -1
     private var lastHeroFocusIndex = -1
 
@@ -5226,10 +5256,13 @@ Log.d(
                     // speculation for the card the walk may stop on, so it
                     // stands aside for a hero that is already resolving (F2).
                     awaitHeroIdle("walk-ahead")
-                    // B2: warm-ahead cadence. One speculative decode per step,
-                    // paced after the hero lane gives it a clear window, instead
-                    // of firing a burst across the rail.
-                    delay(HERO_SPECULATION_CADENCE_MS)
+                    // Round 2 A3: warm-ahead cadence derived from the measured
+                    // step interval. Settled steps get a timer that starts
+                    // before the next step; glides do not start one.
+                    val speculationCadence =
+                        if (heroSpeculation.isContinuousGlide()) heroSpeculation.cadenceMs()
+                        else minOf(HERO_SPECULATION_CADENCE_MS, heroSpeculation.cadenceMs())
+                    delay(speculationCadence)
                     // Resolve under the URL permits, decode under the bitmap
                     // permits: a slow lookup must not hold the memory ceiling.
                     val artwork = heroUrlWarmSemaphore.withPermit {
@@ -5276,6 +5309,9 @@ Log.d(
                         }.awaitAll()
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                if (heroSpeculation.shouldCountSkippedWalk()) {
+                    ImageLoadTrace.noteHeroWarmSkippedWalk()
+                }
                 throw cancelled
             } catch (_: Exception) {
                 // Best-effort: the focus path resolves it properly.
@@ -5343,11 +5379,11 @@ Log.d(
                 val urlKnown = !HeroArtWarmCache.peek(item.id, item.type)?.backdropUrl.isNullOrBlank()
                 if (!urlKnown) delay(HERO_WARM_AFTER_ART_MS)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                // The next step took the slot back before it was spent - the
-                // debounce working, not a warm lost. Counted apart from a card
-                // with no art, because only the second is unfixable by timing
-                // (`skippedWalk`/`skippedNoArt` on the hero line).
-                ImageLoadTrace.noteHeroWarmSkippedWalk()
+                // Round 2 A3: a settled step that moves on is rescheduling,
+                // not a skipped walk. Only a continuous glide counts here.
+                if (heroSpeculation.shouldCountSkippedWalk()) {
+                    ImageLoadTrace.noteHeroWarmSkippedWalk()
+                }
                 throw cancelled
             }
             if (!heroArtPrefetchInFlight.add(key)) {
@@ -5399,7 +5435,10 @@ Log.d(
                 // the walk did not spend. Counted here too, or `skippedWalk`
                 // quietly stops meaning that once the delay is short enough
                 // that most cancellations land mid-work (2026-11-27).
-                ImageLoadTrace.noteHeroWarmSkippedWalk()
+                // Round 2 A3: only continuous glide counts a skipped walk.
+                if (heroSpeculation.shouldCountSkippedWalk()) {
+                    ImageLoadTrace.noteHeroWarmSkippedWalk()
+                }
                 throw e
             } catch (_: Exception) {
                 // Best-effort: the focus path resolves it properly.
@@ -5496,7 +5535,12 @@ Log.d(
             // its 1407 ms disk decode for a 640x360 tile are exactly this work
             // landing in the frame the walk was drawing.
             awaitHeroIdle("rail-tiles")
+            val walked = walkQuiet.isQuiet()
             walkQuiet.awaitQuiet()
+            if (walked) {
+                walkQuiet.noteProducerDeferred("rail-tiles")
+                settleRelease.await("rail-tiles", SettlePriority.RAIL)
+            }
             neighbours.map { next ->
                 async {
                     val key = "${next.type}:${next.id}"
@@ -5551,14 +5595,14 @@ Log.d(
 
         val application = getApplication<Application>()
         runCatchingCancellable {
-            val result = coil3.SingletonImageLoader.get(application).execute(
-                coil3.request.ImageRequest.Builder(application)
-                    .data(url)
-                    .size(widthPx, heightPx)
-                    // B3: rail-tile warm is LOW; hero draw is HIGH.
-
-                    .build()
-            )
+            val result = decodeAs("rail-tile", DecodePriority.RAIL) {
+                coil3.SingletonImageLoader.get(application).execute(
+                    coil3.request.ImageRequest.Builder(application)
+                        .data(url)
+                        .size(widthPx, heightPx)
+                        .build()
+                )
+            }
             // Counted only when the warm really decoded (see noteRailTileWarm):
             // this decode is the one the card would have paid on the frame it
             // appeared, so `cardDiskDecodes` does not fall when the warm works -

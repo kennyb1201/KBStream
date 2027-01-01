@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.ui.components
 
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.delay
 
@@ -55,6 +56,7 @@ internal class WalkQuietGate(
     private val yields = AtomicLong(0L)
     private val waitedMs = AtomicLong(0L)
     private val deferred = AtomicLong(0L)
+    private val deferredByProducer = ConcurrentHashMap<String, AtomicLong>()
 
     /**
      * A key was pressed, or a glide drew a frame: keep the window open from now.
@@ -134,6 +136,28 @@ internal class WalkQuietGate(
         if (deferredAfterCap) deferred.incrementAndGet()
     }
 
+    /**
+     * Stands a named background producer aside and returns through the shared
+     * settle-release scheduler, so deferred work does not resume as a herd.
+     *
+     * [producer] is the paste-visible name (for example `art-warm`, `rail-tiles`,
+     * `library-reconcile`); [priority] decides release order after the walk.
+     */
+    suspend fun awaitQuiet(
+        producer: String,
+        priority: SettlePriority = SettlePriority.RAIL
+    ) {
+        if (!isQuiet()) return
+        awaitQuiet()
+        noteProducerDeferred(producer)
+        settleRelease.await(producer, priority)
+    }
+
+    /** Counts one deferred pass for [producer] (gate coverage in the paste). */
+    fun noteProducerDeferred(producer: String) {
+        deferredByProducer.computeIfAbsent(producer) { AtomicLong(0L) }.incrementAndGet()
+    }
+
     /** Records one yield of [waitedForMs], for the report. */
     fun noteYield(waitedForMs: Long) {
         yields.incrementAndGet()
@@ -153,11 +177,29 @@ internal class WalkQuietGate(
     fun line(): String = "walkQuiet: yields=$yieldCount waited=${totalWaitedMs}ms" +
         if (deferredCount > 0L) " deferred=$deferredCount" else ""
 
+    /**
+     * Gate coverage: how many deferred passes each producer took. The paste
+     * prints this next to `walkQuiet:` so a producer that never wired the gate
+     * is visible instead of being assumed covered.
+     */
+    fun coverageLine(): String {
+        val total = deferredByProducer.values.sumOf { it.get() }
+        val producers =
+            if (deferredByProducer.isEmpty()) "none"
+            else deferredByProducer.entries.sortedBy { it.key }
+                .joinToString(",") { (name, count) -> "$name:${count.get()}" }
+        return "walkGate: deferredTotal=$total deferredByProducer=$producers"
+    }
+
+    fun deferredForProducer(producer: String): Long =
+        deferredByProducer[producer]?.get() ?: 0L
+
     fun resetForTest() {
         quietUntilMs.set(0L)
         yields.set(0L)
         waitedMs.set(0L)
         deferred.set(0L)
+        deferredByProducer.clear()
     }
 }
 
@@ -188,5 +230,16 @@ internal suspend fun yieldToWalk(maxWaitMs: Long = WALK_QUIET_MAX_WAIT_MS) {
     // B1: production yields wait for the walk to settle; the cap cannot let a
     // bulk pass resume mid-walk. Kept as an overload-shaped function signature
     // because callers and source contracts name it.
-    walkQuiet.awaitQuiet()
+    walkQuiet.awaitQuiet("background", SettlePriority.RAIL)
+}
+
+/**
+ * Named yield: stands [pass] aside, records it in the gate coverage line, and
+ * releases it through [settleRelease] at [priority] after the walk stops.
+ */
+internal suspend fun yieldToWalk(
+    pass: String,
+    priority: SettlePriority = SettlePriority.RAIL
+) {
+    walkQuiet.awaitQuiet(pass, priority)
 }

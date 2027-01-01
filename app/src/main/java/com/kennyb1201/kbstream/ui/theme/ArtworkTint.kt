@@ -19,6 +19,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import coil3.SingletonImageLoader
+import com.kennyb1201.kbstream.ui.components.DecodePriority
+import com.kennyb1201.kbstream.ui.components.decodeAs
 import com.kennyb1201.kbstream.ui.components.rememberMotionMs
 import com.kennyb1201.kbstream.ui.components.yieldToWalk
 import coil3.request.CachePolicy
@@ -292,7 +294,9 @@ internal fun sampleFromCache(context: Context, url: String): ArtworkTint? = runC
     // tint answer its own question forever (see ArtworkTintArrivalLedger).
     ArtworkTintArrivalLedger.beginProbe(url)
     try {
-        val result = runBlocking { loader.execute(request) }
+        val result = runBlocking {
+            decodeAs("tint", DecodePriority.PREFETCH) { loader.execute(request) }
+        }
         val bitmap: Bitmap = (result as? SuccessResult)?.image?.toBitmap() ?: return null
         sampleTint(bitmap)
     } finally {
