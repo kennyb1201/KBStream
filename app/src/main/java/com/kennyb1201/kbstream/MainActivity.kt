@@ -67,6 +67,8 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -1639,7 +1641,9 @@ class MainActivity : ComponentActivity() {
             com.kennyb1201.kbstream.ui.theme.refreshThemeMirrors(this)
             KBStreamTheme {
                 Surface(
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .semantics { testTagsAsResourceId = true }
                 ) {
                     // Safe area for a FINGER, not for a TV: the window is
                     // edge-to-edge (setDecorFitsSystemWindows(false)) because
