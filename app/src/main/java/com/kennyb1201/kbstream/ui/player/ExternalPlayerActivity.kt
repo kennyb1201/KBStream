@@ -105,6 +105,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  *  - The in-player panel (sources, tracks, subtitle styling, DV layers) belongs
  *    to the engine that owns the video, and that engine is no longer ours.
+ *  - The in-player rate door is excluded by name: this activity builds no
+ *    PlayerChrome and cannot inject a panel into the third-party player.
+ *    Local ratings stay available on the title's Detail/Home surfaces.
  *  - Custom request headers travel as a best-effort extra that many players
  *    ignore, and DRM streams cannot be handed to another app at all. Both are
  *    reported rather than silently failed.

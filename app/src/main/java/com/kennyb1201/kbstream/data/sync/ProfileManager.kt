@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.kennyb1201.kbstream.data.mdblist.MdbListClient
 import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.data.settings.prefs.DataStorePrefs
 import com.kennyb1201.kbstream.data.simkl.SimklDailyBudget
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -88,7 +89,8 @@ object ProfileManager {
     @Volatile
     var lastSyncApplyResult: String = "never"
 
-    private const val PREFS = "kbstream_profiles"
+    internal const val PREFS_NAME = "kbstream_profiles"
+    private const val PREFS = PREFS_NAME
     private const val KEY_PROFILES = "profiles_json"
     private const val KEY_ACTIVE = "active_profile_id"
     // D1/D2: an explicit "nothing is active" marker after deleting the active
@@ -103,6 +105,8 @@ object ProfileManager {
     internal const val TOMBSTONE_TTL_MS = 30L * 24 * 60 * 60 * 1000
     internal const val MERGE_STAMP_TTL_MS = 180L * 24 * 60 * 60 * 1000
     private fun deletedAtKey(id: String) = "deleted_profile_at:$id"
+    private fun profileAvatarClearedKey(id: String) = "profile_avatar_cleared_at:$id"
+    private fun profileAvatarDataClearedKey(id: String) = "profile_avatar_data_cleared_at:$id"
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -150,8 +154,43 @@ object ProfileManager {
     /** One read's answer: the list, and whether the blob could be understood. */
     private class ProfileLoad(
         val profiles: List<Profile>,
-        val unreadable: Boolean = false
+        val unreadable: Boolean = false,
+        val unloaded: Boolean = false
     )
+
+    @Volatile
+    private var observedLoadContext: Context? = null
+    private val storeLoadListener: () -> Unit = {
+        observedLoadContext?.let { context ->
+            runCatching { refreshFromLoadedStore(context) }
+                .onFailure { Log.w(TAG, "profile load refresh failed: ${it.javaClass.simpleName}") }
+        }
+    }
+
+    private fun observeStoreLoad(context: Context) {
+        val app = context.applicationContext
+        if (observedLoadContext === app) return
+        observedLoadContext = app
+        Prefs.addLoadListener(app, PREFS) { storeLoadListener() }
+    }
+
+    /** B1: a late identity load re-emits both profiles and active. */
+    @Synchronized
+    private fun refreshFromLoadedStore(context: Context) {
+        val load = readProfiles(context)
+        if (load.unloaded) return
+        idsCache = null
+        _profiles.value = ordered(load.profiles)
+        if (load.unreadable) {
+            _activeProfile.value = null
+            return
+        }
+        val prefs = Prefs.file(context, PREFS)
+        val noActive = prefs.getBoolean(KEY_NO_ACTIVE, false)
+        val activeId = prefs.getString(KEY_ACTIVE, null)
+        _activeProfile.value = if (noActive) null else
+            (load.profiles.firstOrNull { it.id == activeId } ?: load.profiles.firstOrNull())
+    }
 
     /**
      * True once at least one profile exists — gates the first-launch picker.
@@ -244,14 +283,17 @@ object ProfileManager {
     }
 
     fun init(context: Context) {
+        observeStoreLoad(context)
         val list = loadProfiles(context)
-        _profiles.value = list
+        idsCache = null
+        _profiles.value = ordered(list)
 
         val prefs = Prefs.file(context, PREFS)
         val noActive = prefs.getBoolean(KEY_NO_ACTIVE, false)
         val activeId = prefs.getString(KEY_ACTIVE, null)
         _activeProfile.value = if (noActive) null else
             (list.firstOrNull { it.id == activeId } ?: list.firstOrNull())
+        IdentityPreload.noteProfilesInit(_profiles.value.size, _activeProfile.value != null)
 
         migrateLegacyDataIfNeeded(context)
 
@@ -503,6 +545,10 @@ object ProfileManager {
         Prefs.file(context, PREFS).getLong(profileEditKey(profileId), 0L)
 
     private fun commitMutation(context: Context, updated: List<Profile>, activateId: String? = null): Boolean {
+        if (!Prefs.isLoaded(context, PREFS)) {
+            Log.e(TAG, "Refusing profile mutation: identity store not loaded")
+            return false
+        }
         val tx = pendingTx.get()
         if (tx != null) {
             tx.list = updated
@@ -553,6 +599,7 @@ object ProfileManager {
         } else {
             AvatarRules.safeRemoteUrl(customAvatarUrl) ?: return
         }
+        if (current.none { it.id == profileId }) return
         val updated = current.map { p ->
             when {
                 p.id != profileId -> p
@@ -563,7 +610,12 @@ object ProfileManager {
                 )
             }
         }
-        commitMutation(context, updated)
+        if (commitMutation(context, updated) && safeUrl != null) {
+            Prefs.file(context, PREFS).edit()
+                .remove(profileAvatarClearedKey(profileId))
+                .remove(profileAvatarDataClearedKey(profileId))
+                .apply()
+        }
     }
 
     /** Persists the picker's user order (Batch G3). */
@@ -767,6 +819,7 @@ object ProfileManager {
     @Synchronized
     fun setCustomAvatar(context: Context, profileId: String, url: String?) {
         val current = writableCurrent(context) ?: return
+        if (current.none { it.id == profileId }) return
         // G2: only https avatars are stored/fetched; anything else is refused.
         val safe = if (url == null) null else AvatarRules.safeRemoteUrl(url) ?: return
         val updated = current.map { p ->
@@ -776,18 +829,39 @@ object ProfileManager {
                 else -> p.copy(customAvatarUrl = safe)
             }
         }
-        commitMutation(context, updated)
+        if (!commitMutation(context, updated)) return
+        val markers = Prefs.file(context, PREFS).edit()
+        if (safe == null) {
+            // Explicit clear stamp mirrors the PIN clear stamp; an absent
+            // remote avatar field alone can never erase this local avatar.
+            val now = System.currentTimeMillis()
+            markers.putLong(profileAvatarClearedKey(profileId), now)
+            markers.putLong(profileAvatarDataClearedKey(profileId), now)
+        } else {
+            markers.remove(profileAvatarClearedKey(profileId))
+            markers.remove(profileAvatarDataClearedKey(profileId))
+        }
+        markers.apply()
     }
 
     /** Sets the uploaded-avatar payload (data URL) for a profile. */
     @Synchronized
     fun setAvatarData(context: Context, profileId: String, dataUrl: String?) {
         val current = writableCurrent(context) ?: return
+        if (current.none { it.id == profileId }) return
         val safe = if (dataUrl == null) null else AvatarRules.safeAvatarData(dataUrl) ?: return
         val updated = current.map { p ->
             if (p.id != profileId) p else p.copy(avatarData = safe)
         }
-        commitMutation(context, updated)
+        if (!commitMutation(context, updated)) return
+        val markers = Prefs.file(context, PREFS).edit()
+        if (safe == null) {
+            markers.putLong(profileAvatarDataClearedKey(profileId), System.currentTimeMillis())
+        } else {
+            markers.remove(profileAvatarClearedKey(profileId))
+            markers.remove(profileAvatarDataClearedKey(profileId))
+        }
+        markers.apply()
     }
 
     /**
@@ -926,7 +1000,7 @@ object ProfileManager {
             }.getOrNull()
 
         val updated = current.filterNot { it.id == profileId }
-        saveProfiles(context, updated)
+        if (!saveProfiles(context, updated)) return
         _profiles.value = updated
         // A delete has to SYNC as a delete. The merge only ever adds, so a
         // sibling that still holds this profile would re-publish it on its next
@@ -1089,8 +1163,34 @@ object ProfileManager {
      * published to the picker instead of being silently reported as "none".
      */
     private fun readProfiles(context: Context): ProfileLoad {
-        val raw = Prefs.file(context, PREFS)
-            .getString(KEY_PROFILES, null)
+        val store = Prefs.file(context, PREFS)
+        if (store is DataStorePrefs && !store.isLoaded()) {
+            if (store.isOnMainLooperThread()) {
+                // Never block composition on a cold store. Wake a decode so a
+                // listener can re-emit; this read is an explicit "unloaded",
+                // never "empty".
+                store.warmAsync()
+                return ProfileLoad(emptyList(), unloaded = true)
+            }
+            if (!store.preloadBlocking()) {
+                if (store.lastLoadFailed()) {
+                    servingUnreadableBlob = true
+                    _profilesUnreadable.value = true
+                    Log.e(
+                        TAG,
+                        "Profiles store could not be decoded; treating it as unreadable"
+                    )
+                    return ProfileLoad(emptyList(), unreadable = true, unloaded = true)
+                }
+                return ProfileLoad(emptyList(), unloaded = true)
+            }
+        }
+        if (store is DataStorePrefs && store.lastLoadFailed() && !store.isLoaded()) {
+            servingUnreadableBlob = true
+            _profilesUnreadable.value = true
+            return ProfileLoad(emptyList(), unreadable = true, unloaded = true)
+        }
+        val raw = store.getString(KEY_PROFILES, null)
         if (raw == null) {
             servingUnreadableBlob = false
             _profilesUnreadable.value = false
@@ -1136,7 +1236,9 @@ object ProfileManager {
                     customAvatarUrl = AvatarRules.safeRemoteUrl(p.customAvatarUrl),
                     avatarData = AvatarRules.safeAvatarData(p.avatarData)
                 )
-                if (safeAvatar != p) adopted = true
+                // Batch E: invalid avatar fields degrade in MEMORY only. The
+                // stored JSON payload is untouched unless a separate vault/PIN
+                // adoption legitimately rewrites it below.
                 val normalized =
                     if (safeAvatar.kidsMaxAge == null) safeAvatar else safeAvatar.copy(
                         kidsMaxAge = KidsMode.normalize(safeAvatar.kidsMaxAge)
@@ -1183,7 +1285,21 @@ object ProfileManager {
      * is changed, nothing is published, and the blob stays intact.
      */
     private fun writableProfiles(context: Context): List<Profile>? {
+        if (!Prefs.isLoaded(context, PREFS)) {
+            Log.e(
+                TAG,
+                "Refusing to change profiles: the identity store has not loaded yet"
+            )
+            return null
+        }
         val load = readProfiles(context)
+        if (load.unloaded) {
+            Log.e(
+                TAG,
+                "Refusing to change profiles: the store is not loaded (treated as unreadable)"
+            )
+            return null
+        }
         if (load.unreadable) {
             Log.e(
                 TAG,
@@ -1216,6 +1332,13 @@ object ProfileManager {
          */
         stampEdits: Boolean = true
     ): Boolean {
+        if (!Prefs.isLoaded(context, PREFS)) {
+            Log.e(
+                TAG,
+                "Refusing to save profiles: the identity store has not loaded yet"
+            )
+            return false
+        }
         if (servingUnreadableBlob && !cloudRepair) {
             Log.e(
                 TAG,
@@ -1275,34 +1398,59 @@ object ProfileManager {
                 editor.putLong(profileEditKey(profile.id), now)
             }
         }
-        editor.apply()
+        // Batch C1: return the real durability outcome. A dropped/failed save
+        // must never look like success to callers that publish or push.
+        val saved = editor.commit()
+        if (!saved) {
+            Log.e(TAG, "Profiles save was dropped or failed; refusing to publish")
+            return false
+        }
         if (cloudRepair) {
             // The blob just became readable, and this session has to know it: a
             // stale flag would refuse the NEXT edit the viewer makes.
             servingUnreadableBlob = false
             _profilesUnreadable.value = false
         }
-        return true
+        return saved
     }
 
-    fun profilesSyncBlob(context: Context): JsonObject =
-        buildJsonObject {
+    fun profilesSyncBlob(context: Context): JsonObject {
+        // Batch F: an unloaded or unreadable store cannot contribute a blob.
+        if (!Prefs.isLoaded(context, PREFS)) {
+            Log.w(TAG, "profilesSyncBlob refused: identity store not loaded")
+            return JsonObject(emptyMap())
+        }
+        val load = readProfiles(context)
+        if (load.unloaded || load.unreadable) {
+            Log.w(TAG, "profilesSyncBlob refused: profiles are unreadable/unloaded")
+            return JsonObject(emptyMap())
+        }
+        val profiles = load.profiles
+        val deleted = deletedIds(context)
+        // Never publish an empty account state: empty profiles with no
+        // tombstones is how a sibling's account gets overwritten with nothing.
+        // This also covers the known-signed-in empty-account case.
+        if (profiles.isEmpty() && deleted.isEmpty()) {
+            Log.w(TAG, "profilesSyncBlob refused: empty profiles with no tombstones")
+            return JsonObject(emptyMap())
+        }
+        val profileStamps = Prefs.file(context, PREFS)
+        return buildJsonObject {
             put("updatedAt", System.currentTimeMillis())
             // Per-record stamps (spec 2026-12-11, F3). The blob-level
             // `updatedAt` above is the payload's age; the merge below it is the
             // per-id LWW, so each record carries its own edit time and its PIN
             // removal when it has one.
-            val profileStamps = Prefs.file(context, PREFS)
             // The removals ride along with the list: without them a sibling
             // cannot tell "this profile was deleted" from "this blob was built
             // by a device that never had it" and puts it back (see
             // [recordDeletion]). Sorted, so the same set always serializes to
             // the same text.
             putJsonArray("deletedProfiles") {
-                deletedIds(context).sorted().forEach { add(JsonPrimitive(it)) }
+                deleted.sorted().forEach { add(JsonPrimitive(it)) }
             }
             putJsonArray("profiles") {
-                loadProfiles(context).forEach { p ->
+                profiles.forEach { p ->
                     add(
                         buildJsonObject {
                             put("id", p.id)
@@ -1381,18 +1529,29 @@ object ProfileManager {
                             profileStamps.getLong(profilePinClearedKey(p.id), 0L)
                                 .takeIf { it > 0L }
                                 ?.let { put("pinClearedAtMs", it) }
+                            profileStamps.getLong(profileAvatarClearedKey(p.id), 0L)
+                                .takeIf { it > 0L }
+                                ?.let { put("avatarClearedAtMs", it) }
+                            profileStamps.getLong(profileAvatarDataClearedKey(p.id), 0L)
+                                .takeIf { it > 0L }
+                                ?.let { put("avatarDataClearedAtMs", it) }
                         }
                     )
                 }
             }
         }
+    }
 
     private fun pushProfilesBlob(context: Context, profiles: List<Profile>) {
+        if (profiles.isEmpty() && deletedIds(context).isEmpty()) return
+        if (!Prefs.isLoaded(context, PREFS)) return
         com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext?.let { appContext ->
+            val blob = profilesSyncBlob(appContext)
+            if (blob.isEmpty()) return@let
             SupabaseSync.enqueuePrefs(
                 appContext,
                 PrefsPayloadBuilder.KEY_PROFILES,
-                profilesSyncBlob(appContext)
+                blob
             )
         }
     }
@@ -1557,6 +1716,25 @@ object ProfileManager {
             val cleared = str("pinClearedAtMs")?.toLongOrNull() ?: 0L
             if (cleared <= 0L) null else id to cleared
         }.toMap()
+        val remoteAvatarCleared = arr.mapNotNull { el ->
+            val obj = el as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+            fun str(k: String) = (obj[k] as? JsonPrimitive)?.content
+            val id = str("id") ?: return@mapNotNull null
+            val cleared = str("avatarClearedAtMs")?.toLongOrNull() ?: 0L
+            if (cleared <= 0L) null else id to cleared
+        }.toMap()
+        val remoteAvatarDataCleared = arr.mapNotNull { el ->
+            val obj = el as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+            fun str(k: String) = (obj[k] as? JsonPrimitive)?.content
+            val id = str("id") ?: return@mapNotNull null
+            val cleared = str("avatarDataClearedAtMs")?.toLongOrNull() ?: 0L
+            if (cleared <= 0L) null else id to cleared
+        }.toMap()
+        val remoteHasAvatarIndex = arr.mapNotNull { el ->
+            val obj = el as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+            val id = (obj["id"] as? JsonPrimitive)?.content ?: return@mapNotNull null
+            id to (obj["avatarIndex"] != null)
+        }.toMap()
         // The usage each profile's blob carried, applied AFTER the merge so a
         // pulled blob can never hand a child a fresh budget (Settings M1).
         val usage = arr.mapNotNull { el ->
@@ -1624,8 +1802,6 @@ object ProfileManager {
             lastSyncApplyResult = "refused(last-profile)"
             return
         }
-        recordDeletions(context, remoteDeleted)
-
         val localById = local.associateBy { it.id }
         val remoteById = list.associateBy { it.id }
         val stampPrefs = Prefs.file(context, PREFS)
@@ -1639,6 +1815,8 @@ object ProfileManager {
         }
         val adoptedStamps = mutableMapOf<String, Long>()
         val adoptedPinClears = mutableMapOf<String, Long>()
+        val adoptedAvatarClears = mutableMapOf<String, Long>()
+        val adoptedAvatarDataClears = mutableMapOf<String, Long>()
         // Per-id LWW (release blocker spec 2026-12-11, F3). The old merge was
         // "remote wins per id" with an absent `pinHash` kept from local: a stale
         // blob reverted a ceiling/name/PIN, and a CLEARED PIN never propagated.
@@ -1665,15 +1843,43 @@ object ProfileManager {
                         )
                         if (chosen == ProfileMergeRules.TAKE_REMOTE) {
                             val cleared = ProfileStampRules.sanitize(remotePinCleared[id] ?: 0L, nowStamp)
+                            val avatarCleared = ProfileStampRules.sanitize(
+                                remoteAvatarCleared[id] ?: 0L,
+                                nowStamp
+                            )
+                            val avatarDataCleared = ProfileStampRules.sanitize(
+                                remoteAvatarDataCleared[id] ?: 0L,
+                                nowStamp
+                            )
                             if (remoteStamp > 0L) adoptedStamps[id] = remoteStamp
                             if (cleared > 0L) adoptedPinClears[id] = cleared
+                            if (avatarCleared > 0L) adoptedAvatarClears[id] = avatarCleared
+                            if (avatarDataCleared > 0L) {
+                                adoptedAvatarDataClears[id] = avatarDataCleared
+                            }
+                            val avatar = ProfileMergeRules.avatarFor(
+                                chosen = chosen,
+                                localCustomAvatarUrl = localProfile.customAvatarUrl,
+                                localAvatarData = localProfile.avatarData,
+                                remoteCustomAvatarUrl = remote.customAvatarUrl,
+                                remoteAvatarData = remote.avatarData,
+                                remoteAvatarClearedAtMs = avatarCleared,
+                                remoteAvatarDataClearedAtMs = avatarDataCleared
+                            )
                             remote.copy(
                                 pinHash = ProfileMergeRules.pinFor(
                                     chosen = chosen,
                                     localPinHash = localProfile.pinHash,
                                     remotePinHash = remote.pinHash,
                                     remotePinClearedAtMs = cleared
-                                )
+                                ),
+                                avatarIndex = if (remoteHasAvatarIndex[id] == true) {
+                                    remote.avatarIndex
+                                } else {
+                                    localProfile.avatarIndex
+                                },
+                                customAvatarUrl = avatar.first,
+                                avatarData = avatar.second
                             )
                         } else {
                             localProfile
@@ -1691,24 +1897,40 @@ object ProfileManager {
             }.getOrNull()
         }
 
-        // The adopted stamps land BEFORE the save so the write below cannot
-        // restamp a record this device only received (that would make a pull
-        // look like a local edit and beat the sibling on the next round trip).
-        if (adoptedStamps.isNotEmpty() || adoptedPinClears.isNotEmpty()) {
-            val stampEditor = stampPrefs.edit()
+        // cloudRepair: a pulled payload is a COMPLETE list, not "the local list
+        // plus a change", so writing it over a blob this build could not read is
+        // the repair that flag exists to allow - and it clears the flag. The
+        // stamps were handled after the save, so this write must not claim them
+        // as edits.
+        val saved = saveProfiles(context, merged, cloudRepair = true, stampEdits = false)
+        if (!saved) {
+            // Batch F: an adopted rewrite must respect the submit outcome. No
+            // stamps, no tombstones and no in-memory publish on a dropped write.
+            lastSyncApplyResult = "save-failed"
+            Log.w(TAG, "refusing to adopt profiles: save was dropped or failed")
+            return
+        }
+        recordDeletions(context, remoteDeleted)
+        // Adopted stamps land only after the durable save succeeds, so a pull
+        // cannot restamp a record this device only received.
+        if (adoptedStamps.isNotEmpty() || adoptedPinClears.isNotEmpty() ||
+            adoptedAvatarClears.isNotEmpty() || adoptedAvatarDataClears.isNotEmpty()
+        ) {
+            val stampEditor = Prefs.file(context, PREFS).edit()
             adoptedStamps.forEach { (id, stamp) ->
                 stampEditor.putLong(profileEditKey(id), stamp)
             }
             adoptedPinClears.forEach { (id, stamp) ->
                 stampEditor.putLong(profilePinClearedKey(id), stamp)
             }
+            adoptedAvatarClears.forEach { (id, stamp) ->
+                stampEditor.putLong(profileAvatarClearedKey(id), stamp)
+            }
+            adoptedAvatarDataClears.forEach { (id, stamp) ->
+                stampEditor.putLong(profileAvatarDataClearedKey(id), stamp)
+            }
             stampEditor.apply()
         }
-
-        // cloudRepair: a pulled payload is a COMPLETE list, not "the local list
-        // plus a change", so writing it over a blob this build could not read is
-        // the repair that flag exists to allow - and it clears the flag. The
-        // stamps were handled above, so this write must not claim them as edits.
         // A3: a PIN cleared on a sibling must clear this device's vault entry in
         // the same apply, or vault-wins-on-read would resurrect the old PIN.
         merged.forEach { p ->
@@ -1720,7 +1942,6 @@ object ProfileManager {
                 }
             }
         }
-        saveProfiles(context, merged, cloudRepair = true, stampEdits = false)
         _profiles.value = merged
         // Today's usage, per profile, MAX-merged into this device's counters
         // (Settings M1). Nothing here can lower a counter: a pull is a

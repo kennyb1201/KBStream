@@ -9,6 +9,7 @@ import com.kennyb1201.kbstream.data.tmdb.bestLogoPath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -149,20 +150,20 @@ class LandscapeArtTest {
     }
 
     @Test
-    fun `an untagged or foreign logo is never offered`() {
-        // TMDB's `null` is "language not set" (the default on upload), NOT
-        // "textless" - so an untagged logo is often the title's
-        // original-language wordmark, which is what put foreign clearlogos on
-        // the cards and in the hero. Only an `en` logo may be drawn; with none
-        // the card falls to the add-on's logo or its plain title.
+    fun `an untagged logo is offered as neutral but a foreign logo is never offered`() {
+        // Batch B1: English first, then TMDB's `null` (language not set) as a
+        // neutral fallback; foreign-tagged art is still dropped.
         val untaggedOnly = TmdbDetail(
             id = 603,
             images = TmdbImagesResponse(
                 logos = listOf(TmdbImageAsset(filePath = "/native.png", iso6391 = null))
             )
         )
-        assertNull(untaggedOnly.bestLogoPath())
-        assertNull(untaggedOnly.landscapeArtUrls().second)
+        assertEquals("/native.png", untaggedOnly.bestLogoPath())
+        assertEquals(
+            TmdbRepository.LOGO_CARD_BASE + "/native.png",
+            untaggedOnly.landscapeArtUrls().second
+        )
 
         val foreignOnly = TmdbDetail(
             id = 603,
@@ -186,6 +187,61 @@ class LandscapeArtTest {
             )
         )
         assertEquals("/en.png", detail.bestLogoPath())
+    }
+
+    @Test
+    fun `a neutral logo source is carried into the verdict`() {
+        val detail = TmdbDetail(
+            id = 603,
+            images = TmdbImagesResponse(
+                logos = listOf(TmdbImageAsset(filePath = "/native.png", iso6391 = null))
+            )
+        )
+        val sources = detail.landscapeArtSources()
+        assertEquals(LandscapeLogoSource.NEUTRAL, sources.tmdbLogoSource)
+        val art = decideLandscapeArt(sources, request())
+        assertEquals(LandscapeLogoSource.NEUTRAL, art.logoSource)
+    }
+
+    @Test
+    fun `diagnostics count verdicts, suppression causes and logo sources`() {
+        LandscapeArtTelemetry.resetForTest()
+        try {
+            decideLandscapeArt(
+                LandscapeArtSources(tmdbClean = "clean", tmdbLogo = "en"),
+                request()
+            )
+            decideLandscapeArt(LandscapeArtSources(tmdbClean = "clean"), request())
+            decideLandscapeArt(
+                LandscapeArtSources(
+                    tmdbFallback = "en",
+                    tmdbLogo = "neutral",
+                    tmdbLogoSource = LandscapeLogoSource.NEUTRAL
+                ),
+                request()
+            )
+            decideLandscapeArt(
+                LandscapeArtSources(fanartThumb = "thumb", fanartLogo = "fanart-logo"),
+                request()
+            )
+            decideLandscapeArt(
+                LandscapeArtSources(),
+                request(addonBackdrop = "addon")
+            )
+            decideLandscapeArt(LandscapeArtSources(), request())
+            val line = LandscapeArtTelemetry.line()
+            assertTrue(
+                line,
+                line.contains(
+                    "clean+logo=1 clean+title=1 en-rescue=1 baked-known=1 " +
+                        "baked-no-logo=1 unresolved=1"
+                )
+            )
+            assertTrue(line, line.contains("thumb=1"))
+            assertTrue(line, line.contains("logo-src[en=1 neutral=1 fanart=1]"))
+        } finally {
+            LandscapeArtTelemetry.resetForTest()
+        }
     }
 
     // ---- the merge -------------------------------------------------------
@@ -254,7 +310,7 @@ class LandscapeArtTest {
     }
 
     @Test
-    fun `clean art with corner logo is the house style and baked fallbacks suppress the corner`() {
+    fun `clean art with corner logo is the house style and an en fallback rescues a known logo`() {
         val clean = decideLandscapeArt(
             LandscapeArtSources(tmdbClean = "clean", tmdbLogo = "logo", tmdbFallback = "en"),
             request()
@@ -262,12 +318,21 @@ class LandscapeArtTest {
         assertEquals("clean" to "logo", clean.toPair())
         assertEquals(false, clean.baked)
 
-        val englishOnly = decideLandscapeArt(
+        val rescued = decideLandscapeArt(
             LandscapeArtSources(tmdbFallback = "en", tmdbLogo = "logo"),
             request()
         )
-        assertEquals("en" to null, englishOnly.toPair())
-        assertEquals(true, englishOnly.baked)
+        assertEquals("en" to "logo", rescued.toPair())
+        assertEquals(false, rescued.baked)
+        assertEquals(LandscapeArtSource.TMDB_EN_RESCUE, rescued.source)
+
+        val noKnownLogo = decideLandscapeArt(
+            LandscapeArtSources(tmdbFallback = "en"),
+            request()
+        )
+        assertEquals("en" to null, noKnownLogo.toPair())
+        assertEquals(true, noKnownLogo.baked)
+        assertEquals(LandscapeArtSource.TMDB_BAKED, noKnownLogo.source)
     }
 
     @Test

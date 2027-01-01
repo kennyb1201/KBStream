@@ -54,6 +54,9 @@ class DataStorePrefsTest {
             .commit()
 
         val shim = store("kbstream_shim_adopt")
+        // Main-Looper first touches never block now (the Robolectric exemption
+        // is closed); the identity gate joins stores before composition.
+        assertTrue(Prefs.instance(context, "kbstream_shim_adopt").preloadBlocking())
 
         assertEquals("string", "kenny", shim.getString("viewer", null))
         assertEquals("int", 7, shim.getInt("volume", 0))
@@ -76,6 +79,7 @@ class DataStorePrefsTest {
     @Test
     fun `an applied write is visible to the next read`() {
         val shim = store("kbstream_shim_apply")
+        assertTrue(shim.edit().putString("seed", "1").commit())
 
         shim.edit().putString("pane", "playback").apply()
 
@@ -120,6 +124,7 @@ class DataStorePrefsTest {
             if (key != null) heard.add(key)
         }
 
+        assertTrue(shim.edit().putBoolean("seed", true).commit())
         shim.registerOnSharedPreferenceChangeListener(listener)
         shim.edit().putBoolean("kids", true).apply()
         shim.unregisterOnSharedPreferenceChangeListener(listener)

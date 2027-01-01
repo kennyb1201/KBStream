@@ -262,6 +262,19 @@ internal fun pickFanartLandscapeImage(
         ?.first
 }
 
+/** Whether a parsed Fanart bundle carries any allowed landscape logo candidate. */
+internal fun fanartHasLogoCandidate(art: FanartArt): Boolean =
+    pickFanartLandscapeImage(art.logos, FanartLandscapeSlot.Logo)
+        ?.url
+        ?.isNotBlank() == true
+
+/**
+ * Disk freshness for a found bundle: a bundle without an allowed logo candidate
+ * is re-asked after 24 hours rather than pinning a logo-less answer for 30 days.
+ */
+internal fun fanartDiskTtlMs(art: FanartArt): Long =
+    if (fanartHasLogoCandidate(art)) FANART_DISK_TTL_MS else FANART_MISS_TTL_MS
+
 /**
  * The same English-first pick, with HD entries ahead of legacy ones for a type
  * whose lists mix both. Only used where HD is a meaningful quality rung.

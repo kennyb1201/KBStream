@@ -139,13 +139,18 @@ internal fun landscapeCardArt(
             )
         } else {
             val cornerLogo = resolved.logoUrl ?: resolved.cornerLogoUrl
+            val cornerSource = resolved.logoSource ?: resolved.cornerLogoSource
             LandscapeArt(
                 backdropUrl = TmdbRepository.cardBackdropUrl(chosen),
                 logoUrl = cornerLogo,
                 baked = false,
                 source = LandscapeArtSource.OVERRIDE_TMDB,
-                suppressedBy = null
-            ).also { it.cornerLogoUrl = cornerLogo }
+                suppressedBy = null,
+                logoSource = cornerSource
+            ).also {
+                it.cornerLogoUrl = cornerLogo
+                it.cornerLogoSource = cornerSource
+            }
         }
     }
     if (resolved.backdropUrl.isNullOrBlank()) {

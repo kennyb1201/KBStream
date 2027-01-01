@@ -29,6 +29,7 @@ import com.kennyb1201.kbstream.data.memory.ImageCacheComposition
 import com.kennyb1201.kbstream.data.memory.MemoryPressure
 import com.kennyb1201.kbstream.data.sync.AuthSyncTrace
 import com.kennyb1201.kbstream.data.sync.HomeOrderSyncTrace
+import com.kennyb1201.kbstream.data.sync.IdentityPreload
 import com.kennyb1201.kbstream.data.sync.PrefsPayloadBuilder
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.sync.homeOrderSyncLine
@@ -191,6 +192,8 @@ object Diagnostics {
         report.appendLine(accountLine(app))
         report.appendLine(SupabaseSync.authDiagnosticsLine())
         report.appendLine(profileLine())
+        report.appendLine(IdentityPreload.line(app))
+        report.appendLine(avatarLine())
         report.appendLine(cleanupLine(app))
         // What each repeating poll is doing, and when it last fired (spec
         // 2026-12-08). Beside cleanup and sync because that is the question it
@@ -407,6 +410,9 @@ object Diagnostics {
         // anyway (F2). Absent until a bulk pass has asked.
         HeroLaneWorkTrace.line()?.let { report.appendLine(it) }
         playbackLine()?.let { report.appendLine(it) }
+        // D1: live TV state, preview lease hand-off, zap never-ready span,
+        // micro/real stall split and trims that landed during playback.
+        report.appendLine(LivePlaybackDiagnostics.line())
         // Playback heap breakdown: allocator / image / GC delta / buffer bytes,
         // plus fetch-lane and DV pending-copy profiling counters.
         playbackHeapLine(app)?.let { report.appendLine(it) }
@@ -746,6 +752,9 @@ object Diagnostics {
         report.appendLine(
             com.kennyb1201.kbstream.data.fanart.FanartArtTelemetry.landscapeCountsLine()
         )
+        // Clearlogo remainder (Batch D): verdict counts, baked suppression
+        // cause, and chosen logo source (en/neutral/fanart). Counts only.
+        report.appendLine(com.kennyb1201.kbstream.ui.components.LandscapeArtTelemetry.line())
         // Where to Watch state: counts/region only, never title ids, URLs or keys.
         report.appendLine(
             com.kennyb1201.kbstream.data.tmdb.WatchProvidersTelemetry.line(
@@ -1189,19 +1198,31 @@ object Diagnostics {
         val ready = PerfTrace.latestByPrefix("playback.source_ready").firstOrNull()?.second
         val firstFrame = PerfTrace.latestByPrefix("playback.first_frame").firstOrNull()?.second
         val zapReady = PerfTrace.latestByPrefix("playback.zap_ready").firstOrNull()?.second
+        val zapNeverReady = PerfTrace.latestByPrefix("playback.zap_never_ready").firstOrNull()?.second
         val stalls = PerfTrace.count("playback.stall")
+        val stallsMicro = PerfTrace.count("playback.stall_micro")
+        val stallsReal = PerfTrace.count("playback.stall_real")
+        val trimsPlaying = PerfTrace.count("playback.trim_playing")
         val rebuilds = PerfTrace.count("playback.rebuild")
         // Live zaps whose channel the guide prefetch had warmed, over all zaps
         // (see LiveChannelPrefetch). `warm` counts the 1s; the total counts
         // every zap that recorded one.
         val zapWarm = PerfTrace.sumMs("live.prefetch_warm")
         val zapCount = PerfTrace.count("live.prefetch_warm")
+        // B2: count every terminal prefetch decision so warm=0/15 names whether
+        // focus never fired, the lease gate skipped it, or the request missed.
+        val prefetchReasons =
+            com.kennyb1201.kbstream.ui.player.LiveChannelPrefetchDiagnostics.line()
+        val prefetchHasData =
+            com.kennyb1201.kbstream.ui.player.LiveChannelPrefetchDiagnostics.hasData()
         // The play-to-player leg and the session's own facts (spec 2026-11-15,
         // Play-to-first-frame F1): read from the trace rather than the ring, so
         // a long session cannot evict the launch this line is describing.
         val session = com.kennyb1201.kbstream.data.player.PlaybackSessionTrace.facts()
         if (ready == null && firstFrame == null && zapReady == null &&
-            stalls == 0 && rebuilds == 0 && zapCount == 0 && session == null
+            zapNeverReady == null && stalls == 0 && stallsMicro == 0 && stallsReal == 0 &&
+            trimsPlaying == 0 && rebuilds == 0 && zapCount == 0 &&
+            !prefetchHasData && session == null
         ) {
             return null
         }
@@ -1210,12 +1231,21 @@ object Diagnostics {
             append(" ready→firstFrame=").append(firstFrame?.let { "${it}ms" } ?: "—")
             // Only a zap records this; a VOD session has nothing to show.
             if (zapReady != null) append(" zap→ready=").append(zapReady).append("ms")
+            if (zapNeverReady != null) {
+                append(" zap-never-ready=").append(zapNeverReady).append("ms")
+            }
             append(" stalls=").append(stalls)
             if (stalls > 0) {
                 append("/").append(PerfTrace.maxMs("playback.stall")).append("ms worst")
             }
+            append(" stalls-micro=").append(stallsMicro)
+            append(" stalls-real=").append(stallsReal)
+            append(" trims-playing=").append(trimsPlaying)
             append(" rebuilds=").append(rebuilds)
             if (zapCount > 0) append(" zaps-warm=").append(zapWarm).append("/").append(zapCount)
+            if (prefetchHasData) {
+                append(" prefetch-warm[").append(prefetchReasons).append("]")
+            }
             // Everything above starts at player creation, so it is the SECOND
             // half of the wait. This is the first: the press, the probes, the
             // TorBox mint, the "Finding sources" splash. A dash means the
@@ -1455,6 +1485,22 @@ object Diagnostics {
         return "profiles: count=${profiles.size} · active=$activeLabel · " +
             "states=${states.ifEmpty { "none" }} · parentPin=$parent · " +
             "lastSyncApply=${ProfileManager.lastSyncApplyResult}"
+    }
+
+    /** Batch H: per-profile avatar presence and decode outcomes (no URLs/data). */
+    private fun avatarLine(): String {
+        val profiles = ProfileManager.profiles.value
+        val states = profiles.mapIndexed { index, p ->
+            val kind = when {
+                !p.customAvatarUrl.isNullOrBlank() ->
+                    "url(len=${p.customAvatarUrl.length})"
+                !p.avatarData.isNullOrBlank() ->
+                    "data(len=${p.avatarData.length})"
+                else -> "none"
+            }
+            "profile/${index + 1}=$kind"
+        }.joinToString(",")
+        return "avatars: ${states.ifEmpty { "none" }} · ${AvatarRenderDiagnostics.line()}"
     }
 
     /**

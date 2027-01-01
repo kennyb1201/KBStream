@@ -2773,6 +2773,22 @@ object SupabaseSync {
         profileId: String? = currentProfileId()
     ) {
         if (!isSignedIn()) return
+        // Batch F: an empty payload, or a profiles blob with no profiles and no
+        // tombstones, must never enter the outbox (empty-account-known).
+        if (payload.isEmpty()) {
+            Log.i(TAG, "prefs $prefKey: empty payload not published")
+            return
+        }
+        if (prefKey == PrefsPayloadBuilder.KEY_PROFILES) {
+            val profileCount =
+                (payload["profiles"] as? kotlinx.serialization.json.JsonArray)?.size ?: 0
+            val deletedCount =
+                (payload["deletedProfiles"] as? kotlinx.serialization.json.JsonArray)?.size ?: 0
+            if (profileCount == 0 && deletedCount == 0) {
+                Log.i(TAG, "prefs $prefKey: empty profiles and no tombstones not published")
+                return
+            }
+        }
         // F1 (release blocker spec 2026-12-11): a SECRET row is only queued when
         // this device holds a data key for the account, because a row that
         // cannot be sealed would either go up in the clear or erase the
@@ -4372,6 +4388,7 @@ object SupabaseSync {
         if (!PushScopeRules.scopeStillActive(pid, currentProfileId())) return false
         val published = mutableListOf<String>()
         blobs.forEach { (key, payload) ->
+            if (payload.isEmpty()) return@forEach
             // Belt-and-braces guard: an empty local profiles list must never
             // reach the cloud. A fresh device pushing before its first pull
             // would otherwise erase the account's profiles for every other
@@ -4385,9 +4402,9 @@ object SupabaseSync {
             // every sibling (the merge only ever adds).
             if (key == PrefsPayloadBuilder.KEY_PROFILES &&
                 (payload["profiles"] as? kotlinx.serialization.json.JsonArray)
-                    ?.isEmpty() == true &&
+                    .let { it == null || it.isEmpty() } &&
                 (payload["deletedProfiles"] as? kotlinx.serialization.json.JsonArray)
-                    ?.isEmpty() != false
+                    .let { it == null || it.isEmpty() }
             ) {
                 return@forEach
             }

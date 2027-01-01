@@ -1723,6 +1723,12 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     private var tuneLease: com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.Lease? = null
 
     private fun claimTuneLease(url: String) {
+        if (isLiveChannel) {
+            val previewHeld = com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
+                .activeRole(url) == com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.Role.PREVIEW
+            com.kennyb1201.kbstream.data.reporting.LivePlaybackDiagnostics
+                .notePreviewAtTune(previewHeld)
+        }
         tuneLease?.release()
         tuneLease = if (isLiveChannel) {
             com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
@@ -3010,6 +3016,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // covers everything the viewer waits through. Consumed on the next
         // STATE_READY (see createPlayerListener).
         zapTraceStartMs = System.currentTimeMillis()
+        com.kennyb1201.kbstream.data.reporting.LivePlaybackDiagnostics.noteTuneStarted()
 
         // Every live channel change comes through here, so this is where the
         // previous-channel pair is kept: the channel being left becomes the
@@ -8558,15 +8565,14 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // duration - is what bounds it (a 40 Mbps stream is capped at roughly
         // 13s of media either way), so the cushion is only added where it was
         // missing. At 6 Mbps, 60s is ~45MB, well under the budget.
-        // The low profile's START gate is 3_000, not the 1_500 it was. A gate
-        // is a promise about the runway playback gets, and 1.5s is shorter than
-        // any source's jitter: the session started on it, the buffer drained a
-        // second in, and the viewer got exactly the stall this profile exists
-        // to avoid - on live channels, where a zap is the only thing that gate
-        // was ever buying speed for. Matching the after-rebuffer figure keeps
-        // the low profile's own contract (it never resumes on less than it
-        // starts on) and costs a zap half a second.
-        val bufferDurations = if (resolvedBufferMode == 1) intArrayOf(5_000, 10_000, 3_000, 3_000)
+        // C1: the live profile is 10/30/4/4, not 5/10/3/3. The field paste
+        // showed a thin bursty provider producing 385 micro-stalls in a couple
+        // of minutes: ten seconds of max cushion was smaller than the gaps the
+        // provider leaves between bursts. Thirty seconds rides those gaps out;
+        // the 4s start gate keeps a zap under the <=4s budget while still never
+        // resuming on less than it starts on (min 10s >= start 4s). VOD keeps
+        // its 15/60/6/5 profile unchanged.
+        val bufferDurations = if (resolvedBufferMode == 1) intArrayOf(10_000, 30_000, 4_000, 4_000)
         else intArrayOf(15_000, 60_000, 6_000, 5_000)
 
         // Media3 buffers sample data as JAVA-HEAP byte[] blocks (DefaultAllocator
@@ -9264,6 +9270,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // player instance; fresh ones are armed when the new session is ready.
         stallWatchdogToken++
         liveWatchdogToken++
+        startupWatchdogToken++
         subtitleCueHandler?.cancelPending()
         subtitleCueHandler = null
         // Anything an earlier rebuild queued is stale once this one runs.
@@ -9455,6 +9462,16 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                                 "playback.stall",
                                 stalledMs
                             )
+                            // D1: split short provider micro-stalls from real
+                            // stalls so the next paste says whether the cushion
+                            // is being nibbled or actually collapsing.
+                            if (stalledMs < REBUFFER_DOWNSHIFT_MIN_STALL_MS) {
+                                com.kennyb1201.kbstream.data.reporting.LivePlaybackDiagnostics
+                                    .noteStallMicro(stalledMs)
+                            } else {
+                                com.kennyb1201.kbstream.data.reporting.LivePlaybackDiagnostics
+                                    .noteStallReal(stalledMs)
+                            }
                             // A source that keeps stalling is handed to the
                             // next-ranked one; true means that switch already
                             // started and the rest of this READY belongs to a
@@ -10584,9 +10601,13 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // levels. MODERATE / COMPLETE are never delivered on API 34+.
         if (level < ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) return
         runCatching {
+            val levelName = trimLevelName(level)
+            val duringPlayback = exoPlayer != null && (firstFrameRendered || hasPlayedOnce)
+            com.kennyb1201.kbstream.data.reporting.LivePlaybackDiagnostics
+                .noteTrim(levelName, duringPlayback)
             // Read before dropping: the line is about what was held when the box
             // asked, not about what is left afterwards.
-            val line = memoryTrimLine(level)
+            val line = memoryTrimLine(level, duringPlayback)
             if (::splashBackdrop.isInitialized && splashContainer.visibility != View.VISIBLE) {
                 splashBackdrop.setImageDrawable(null)
             }
@@ -10599,23 +10620,26 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     @Suppress("DEPRECATION")
-    private fun memoryTrimLine(level: Int): String {
-        val name = when (level) {
-            ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> "running_low"
-            ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> "running_critical"
-            ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> "ui_hidden"
-            ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> "background"
-            ComponentCallbacks2.TRIM_MEMORY_MODERATE -> "moderate"
-            ComponentCallbacks2.TRIM_MEMORY_COMPLETE -> "complete"
-            else -> "level_$level"
-        }
+    private fun trimLevelName(level: Int): String = when (level) {
+        ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> "running_low"
+        ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> "running_critical"
+        ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> "ui_hidden"
+        ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> "background"
+        ComponentCallbacks2.TRIM_MEMORY_MODERATE -> "moderate"
+        ComponentCallbacks2.TRIM_MEMORY_COMPLETE -> "complete"
+        else -> "level_$level"
+    }
+
+    @Suppress("DEPRECATION")
+    private fun memoryTrimLine(level: Int, duringPlayback: Boolean = false): String {
+        val name = trimLevelName(level)
         val held = if (bufferBudgetBytes > 0) bufferBudgetBytes / (1024 * 1024) else 0
         val splash = if (::splashBackdrop.isInitialized && splashBackdrop.drawable != null) {
             ", splash art held"
         } else {
             ""
         }
-        return "Memory trim ($name): buffer budget ${held}MB$splash"
+        return "Memory trim ($name): buffer budget ${held}MB$splash duringPlayback=$duringPlayback"
     }
 
     /**
@@ -10932,6 +10956,15 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // A live channel is watched FROM here: the keep-alive's clock starts on
         // the first painted frame, so a launch that legitimately takes a while
         // is the startup watchdog's business and not a stall.
+        if (isLiveChannel) {
+            com.kennyb1201.kbstream.data.reporting.LivePlaybackDiagnostics.noteLiveState(
+                firstFrame = true,
+                positionMs = exoPlayer?.currentPosition ?: 0L,
+                bufferedMs = exoPlayer?.bufferedPosition ?: 0L,
+                quietMs = 0L,
+                watchdog = "live"
+            )
+        }
         armLiveWatchdog()
         // One actionable startup line. The right-hand gap is the decoder/GPU,
         // the left-hand one is the network + extractor (the DV strip rewrites
@@ -11140,17 +11173,24 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     private fun armStartupWatchdog() {
-        // VOD only: live channels have their own recovery paths and an HLS
-        // playlist legitimately sits in BUFFERING while it loads — that must
-        // not trip this.
-        if (isLiveChannel) return
         if (errorContainer.visibility == View.VISIBLE) return
+        com.kennyb1201.kbstream.data.reporting.LivePlaybackDiagnostics
+            .noteLiveSession(isLiveChannel)
         val token = ++startupWatchdogToken
         startupStartedAtMs = System.currentTimeMillis()
         startupLastProgressAtMs = startupStartedAtMs
         startupLastPositionMs = -1L
         startupLastBufferedMs = -1L
         startupSawData = false
+        if (isLiveChannel) {
+            com.kennyb1201.kbstream.data.reporting.LivePlaybackDiagnostics.noteLiveState(
+                firstFrame = false,
+                positionMs = exoPlayer?.currentPosition ?: 0L,
+                bufferedMs = exoPlayer?.bufferedPosition ?: 0L,
+                quietMs = 0L,
+                watchdog = "startup"
+            )
+        }
         handler.postDelayed({ tickStartupWatchdog(token) }, startupWatchdogTickMs)
     }
 
@@ -11161,7 +11201,6 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         if (firstFrameRendered || blackVideoNoticeShown) return
         val player = exoPlayer ?: return
         val state = player.playbackState
-        if (state == Player.STATE_READY || state == Player.STATE_ENDED) return
         // Audio-only content has no video start to wait on.
         if (player.currentTracks.groups.isNotEmpty() && !videoTrackPresent) return
 
@@ -11178,6 +11217,69 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         startupLastPositionMs = positionMs
         startupLastBufferedMs = bufferedMs
 
+        // B1: live channels no longer skip startup. A live stream that never
+        // reaches READY has no first frame for the stall/live keep-alive to
+        // watch, so a quiet provider left the viewer on a black spinner with
+        // no recovery. The pure rule owns the thresholds; a reconnect goes
+        // through the retry ladder, never straight to the error card.
+        if (isLiveChannel) {
+            val quietMs = now - startupLastProgressAtMs
+            val elapsedMs = now - startupStartedAtMs
+            com.kennyb1201.kbstream.data.reporting.LivePlaybackDiagnostics.noteLiveState(
+                firstFrame = false,
+                positionMs = positionMs,
+                bufferedMs = bufferedMs,
+                quietMs = quietMs,
+                watchdog = "startup"
+            )
+            val action = liveStartupWatchdogAction(
+                live = true,
+                finishing = isFinishing || isDestroyed,
+                reconnecting = reconnectingContainer.visibility == View.VISIBLE,
+                playWhenReady = player.playWhenReady,
+                playbackState = state,
+                firstFrameRendered = false,
+                quietMs = quietMs,
+                elapsedMs = elapsedMs
+            )
+            when (action) {
+                LiveStartupAction.IGNORE -> return
+                LiveStartupAction.KEEP_WAITING -> {
+                    handler.postDelayed({ tickStartupWatchdog(token) }, startupWatchdogTickMs)
+                    return
+                }
+                LiveStartupAction.RECONNECT -> {
+                    startupWatchdogToken++
+                    val span = if (zapTraceStartMs > 0L) now - zapTraceStartMs else 0L
+                    if (span > 0L) {
+                        com.kennyb1201.kbstream.data.reporting.PerfTrace.record(
+                            "playback.zap_never_ready",
+                            span
+                        )
+                        com.kennyb1201.kbstream.data.reporting.LivePlaybackDiagnostics
+                            .noteZapNeverReady(span)
+                        zapTraceStartMs = 0L
+                    }
+                    com.kennyb1201.kbstream.data.reporting.LivePlaybackDiagnostics.noteLiveState(
+                        firstFrame = false,
+                        positionMs = positionMs,
+                        bufferedMs = bufferedMs,
+                        quietMs = quietMs,
+                        watchdog = "startup-reconnect"
+                    )
+                    Log.w(
+                        "PLAYER_LIVE",
+                        "Live startup watchdog: no first frame after ${elapsedMs}ms " +
+                            "(quiet=${quietMs}ms pos=${positionMs}ms buf=${bufferedMs}ms " +
+                            "state=$state) — re-tuning"
+                    )
+                    scheduleRetry()
+                    return
+                }
+            }
+        }
+
+        if (state == Player.STATE_READY || state == Player.STATE_ENDED) return
         val quietMs = if (startupSawData) startupQuietAfterDataMs else startupQuietNoDataMs
 
         // A video track exists and nothing has progressed — run the black-video
@@ -11724,6 +11826,13 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             lastBufferedMs = liveLastBufferedMs,
             quietMs = now - liveLastProgressAtMs
         )
+        com.kennyb1201.kbstream.data.reporting.LivePlaybackDiagnostics.noteLiveState(
+            firstFrame = firstFrameRendered,
+            positionMs = positionMs,
+            bufferedMs = bufferedMs,
+            quietMs = now - liveLastProgressAtMs,
+            watchdog = "live"
+        )
         when (action) {
             LiveWatchdogAction.IGNORE -> return
             LiveWatchdogAction.RETUNE -> {
@@ -11743,6 +11852,19 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     "playback.live_stall",
                     quietMs
                 )
+                com.kennyb1201.kbstream.data.reporting.PerfTrace.record(
+                    "playback.stall",
+                    quietMs
+                )
+                com.kennyb1201.kbstream.data.reporting.LivePlaybackDiagnostics
+                    .noteStallReal(quietMs)
+                com.kennyb1201.kbstream.data.reporting.LivePlaybackDiagnostics.noteLiveState(
+                    firstFrame = firstFrameRendered,
+                    positionMs = positionMs,
+                    bufferedMs = bufferedMs,
+                    quietMs = quietMs,
+                    watchdog = "live-retune"
+                )
                 scheduleRetry()
                 return
             }
@@ -11758,6 +11880,13 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     liveLastProgressAtMs = now
                     liveLastPositionMs = positionMs
                     liveLastBufferedMs = bufferedMs
+                    com.kennyb1201.kbstream.data.reporting.LivePlaybackDiagnostics.noteLiveState(
+                        firstFrame = firstFrameRendered,
+                        positionMs = positionMs,
+                        bufferedMs = bufferedMs,
+                        quietMs = 0L,
+                        watchdog = "live"
+                    )
                 }
                 handler.postDelayed({ tickLiveWatchdog(token) }, LIVE_STALL_TICK_MS)
             }
@@ -17599,6 +17728,32 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * first open and retained for the activity's life; closing only hides the
      * ComposeView, so the player is never paused or rebuffered.
      */
+    /**
+     * B1 (2027-01-01): the guide grid's focused row/cell. Resolve it against
+     * the published lineup and hand it to the prefetcher; the row focus was
+     * the missing production call site behind the field `zap warm 0/15`.
+     */
+    private fun notifyGuideChannelFocused(item: IptvChannelWithEpg) {
+        if (!isGuideOverlayShowing || !isLiveChannel) return
+        val key = item.channel.id.ifBlank { item.channel.streamUrl }
+        val index = LiveChannelZapRegistry.indexOfChannel(key)
+        val channel = if (index >= 0) LiveChannelZapRegistry.channelAt(index) else null
+        liveChannelPrefetch.onChannelFocused(
+            channel ?: LiveChannelZapRegistry.ZapChannel(
+                channelId = key,
+                name = item.channel.displayName.ifBlank { "Live Channel" },
+                streamUrl = item.channel.streamUrl,
+                logoUrl = item.channel.logoUrl ?: item.epgChannel?.iconUrl,
+                headers = item.channel.headers,
+                chno = item.channel.tvgChno?.trim()?.takeIf { it.isNotBlank() },
+                epgChannelId = item.epgChannel?.id,
+                tvgId = item.channel.tvgId,
+                tvgName = item.channel.tvgName,
+                providerChannelId = item.channel.providerChannelId
+            )
+        )
+    }
+
     private fun showChannelGuide() {
         if (!channelGuideCanOpen()) return
         // The picker and the settings sheet are the same "one panel at a time"
@@ -17631,6 +17786,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                         onPlayCatchup = { item, program ->
                             playCatchupFromOverlay(item, program)
                         },
+                        onChannelFocused = { item -> notifyGuideChannelFocused(item) },
                         onOpenSports = null,
                         playerActive = false,
                         defaultPlaylistUrl = "",
@@ -22021,6 +22177,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // is the one that can be pending here.)
         stallWatchdogToken++
         liveWatchdogToken++
+        startupWatchdogToken++
         // [armBlackVideoWatchdog] early-returns while [firstFrameRendered] is
         // true, and the Dolby Vision re-route gate checks the same flag. A zapped
         // channel therefore re-armed neither: a channel that came up with audio
@@ -22060,6 +22217,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         player.prepare()
         player.playWhenReady = true
         sessionPlayIntent = true
+        // B1: the light zap never rebuilds, so it must arm the live startup
+        // watchdog itself; the previous channel's startup token was dropped
+        // above and this channel starts a fresh quiet/cap window.
+        armStartupWatchdog()
     }
 
     /**

@@ -34,7 +34,7 @@ import java.util.Locale
  * New generation: no row with this prefix has ever been written, so there is
  * nothing to migrate.
  */
-internal const val LANDSCAPE_ART_DISK_PREFIX = "landscape_art_v4:"
+internal const val LANDSCAPE_ART_DISK_PREFIX = "landscape_art_v5:"
 
 /** Default language segment when no explicit artwork language is supplied. */
 internal const val LANDSCAPE_ART_DEFAULT_LANGUAGE = TmdbLanguage.ENGLISH_IMAGE_LANGUAGE
@@ -72,18 +72,20 @@ internal const val LANDSCAPE_ART_MISS_TTL_MS = 24L * 60L * 60L * 1000L
 internal data class LandscapeArtDiskEntry(
     /** Clean (textless/null) TMDB backdrop URL, or a clean override. */
     val backdrop: String? = null,
-    /** TMDB English wordmark URL. */
+    /** TMDB allowed wordmark URL (English first, then neutral). */
     val logo: String? = null,
     /** English/primary TMDB backdrop URL (baked fallback, corner suppressed). */
     val fallbackBackdrop: String? = null,
     /** Clean Fanart background URL (textless-first). */
     val fanartBackground: String? = null,
-    /** Fanart English logo URL. */
+    /** Fanart allowed logo URL (English first, then neutral). */
     val fanartLogo: String? = null,
     /** Baked Fanart thumb URL (last-resort fallback). */
     val fanartThumb: String? = null,
     /** Baked Fanart banner URL (last-resort fallback). */
-    val fanartBanner: String? = null
+    val fanartBanner: String? = null,
+    /** Origin of [logo]: [LandscapeLogoSource] name, for diagnostics. */
+    val tmdbLogoSource: String? = null
 ) {
 
     /** Whether every consulted service answered nothing - takes the miss TTL. */
@@ -112,7 +114,8 @@ internal data class LandscapeArtDiskEntry(
         fanartBackground = fanartBackground,
         fanartLogo = fanartLogo,
         fanartThumb = fanartThumb,
-        fanartBanner = fanartBanner
+        fanartBanner = fanartBanner,
+        tmdbLogoSource = LandscapeLogoSource.fromWire(tmdbLogoSource)
     )
 
     companion object {
@@ -129,7 +132,8 @@ internal data class LandscapeArtDiskEntry(
                 fanartBackground = sources.fanartBackground,
                 fanartLogo = sources.fanartLogo,
                 fanartThumb = sources.fanartThumb,
-                fanartBanner = sources.fanartBanner
+                fanartBanner = sources.fanartBanner,
+                tmdbLogoSource = sources.tmdbLogoSource?.name
             )
     }
 }

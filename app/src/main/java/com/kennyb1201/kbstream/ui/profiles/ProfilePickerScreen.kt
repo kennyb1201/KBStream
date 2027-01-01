@@ -63,6 +63,8 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.kennyb1201.kbstream.R
+import com.kennyb1201.kbstream.data.reporting.AvatarRenderDiagnostics
+import com.kennyb1201.kbstream.ui.components.decoderArbiter
 import com.kennyb1201.kbstream.data.sync.KidsGate
 import com.kennyb1201.kbstream.data.sync.KidsTimeGuard
 import com.kennyb1201.kbstream.data.sync.ProfileManager
@@ -893,8 +895,18 @@ private fun ProfileAvatarTile(
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    var avatarFailed by remember(customAvatarUrl) { mutableStateOf(false) }
+    val avatarKind = AvatarRenderDiagnostics.kindOf(customAvatarUrl)
+    var avatarAttempt by remember(customAvatarUrl) { mutableStateOf(0) }
+    var avatarFailed by remember(customAvatarUrl, avatarAttempt) { mutableStateOf(false) }
     val tileContext = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(customAvatarUrl) { decoderArbiter.noteAvatarUrl(customAvatarUrl) }
+    LaunchedEffect(customAvatarUrl, avatarFailed, avatarAttempt) {
+        if (avatarFailed && customAvatarUrl != null) {
+            kotlinx.coroutines.delay(15_000L)
+            AvatarRenderDiagnostics.recordRetry()
+            avatarAttempt += 1
+        }
+    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -957,27 +969,33 @@ private fun ProfileAvatarTile(
                 contentAlignment = Alignment.Center
             ) {
                 if (customAvatarUrl != null && !avatarFailed) {
-                    AsyncImage(
-                        // Batch E (fifth sweep): remember the avatar request.
-                        model = remember(tileContext, customAvatarUrl) {
-                            ImageRequest.Builder(tileContext)
-                                .data(customAvatarUrl)
-                                .size(252)
-                                .crossfade(false)
-                                .build()
-                        },
-                        contentDescription = null,
-                        onError = { avatarFailed = true },
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(84.dp)
-                            .clip(CircleShape)
-                            .border(
-                                width = if (selected) 3.dp else 0.dp,
-                                color = KBTextHi,
-                                shape = CircleShape
-                            )
-                    )
+                    key(customAvatarUrl, avatarAttempt) {
+                        AsyncImage(
+                            // Batch E (fifth sweep): remember the avatar request.
+                            model = remember(tileContext, customAvatarUrl, avatarAttempt) {
+                                ImageRequest.Builder(tileContext)
+                                    .data(customAvatarUrl)
+                                    .size(252)
+                                    .crossfade(false)
+                                    .build()
+                            },
+                            contentDescription = null,
+                            onSuccess = { AvatarRenderDiagnostics.recordSuccess(avatarKind) },
+                            onError = {
+                                AvatarRenderDiagnostics.recordError(avatarKind)
+                                avatarFailed = true
+                            },
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(84.dp)
+                                .clip(CircleShape)
+                                .border(
+                                    width = if (selected) 3.dp else 0.dp,
+                                    color = KBTextHi,
+                                    shape = CircleShape
+                                )
+                        )
+                    }
                 } else if (avatarIndex >= 0 || customAvatarUrl != null) {
                     val (bg, fg) = ProfileManager.AVATAR_COLORS[
                         avatarIndex.coerceIn(0, ProfileManager.AVATAR_COUNT - 1)

@@ -368,6 +368,8 @@ internal fun GuideGridView(
     previewMuted: Boolean = true,
     /** Batch D1: true only when the viewer explicitly chose this preview. */
     previewExplicit: Boolean = false,
+    /** B1: a row/cell took focus, so the player host can prefetch its channel. */
+    onChannelFocused: ((IptvChannelWithEpg) -> Unit)? = null,
     /** The header control Up out of the first row lands on. */
     headerFocusRequester: FocusRequester,
     /**
@@ -1552,6 +1554,15 @@ internal fun GuideGridView(
     // as the sidebar composes, independent of program rows. This effect only
     // runs while rows are still empty; the original grab above keeps owning
     // the rows-present and cell/channel fallback cases.
+    // A1: mark the sidebar's first composition without waiting on program
+    // rows. This effect has no `rows` key, so the 9.7 s entry measured the
+    // sidebar itself rather than the slowest query.
+    LaunchedEffect(sidebarVisible, overlayMode) {
+        if (sidebarVisible && !overlayMode) {
+            GuideEntryTrace.markElapsed("sidebarCompose")
+        }
+    }
+
     LaunchedEffect(entryFocusArmed, rows, sidebarVisible) {
         if (sidebarVisible && !overlayMode) {
             GuideEntryTrace.markElapsed("sidebarCompose")
@@ -2345,6 +2356,9 @@ internal fun GuideGridView(
                     focusHome = GridFocusHome.CHANNEL
                     gridOwnedFocus = true
                     headerVisitHeld = false
+                    onChannelFocused?.let { notify ->
+                        rows.getOrNull(rowIndex)?.item?.let(notify)
+                    }
                 }
                 val stableOnRowFocus = remember {
                     { rowIndex: Int -> onRowFocusState.value(rowIndex) }
@@ -2357,6 +2371,9 @@ internal fun GuideGridView(
                     // not ask for is a loss and is reclaimed (2026-12-05).
                     gridOwnedFocus = true
                     headerVisitHeld = false
+                    onChannelFocused?.let { notify ->
+                        rows.getOrNull(rowIndex)?.item?.let(notify)
+                    }
                 }
                 val stableOnCellFocus = remember {
                     { rowIndex: Int, cell: GridCell -> onCellFocusState.value(rowIndex, cell) }
@@ -3535,10 +3552,13 @@ private fun GridPreview(
     }
     var buffering by remember(previewSource) { mutableStateOf(false) }
 
-    // F13g: created when the grid opens, released when it closes, when the
-    // toggle turns it off and when full-screen playback starts - the guide
-    // leaves the composition for all three, which is the onDispose below.
-    val previewPlayer = remember(previewSource, explicit) {
+    // F13g/A1: created when the grid opens and released when it closes, when
+    // the toggle turns it off and when full-screen playback starts. Keying on
+    // playerActive makes that last case a real release: the composable stays
+    // under the overlay, so pause-only kept the decoder, surface, buffer and
+    // socket held during live playback. Returning to the guide builds a fresh
+    // player and prepares it once.
+    val previewPlayer = remember(previewSource, explicit, playerActive) {
         if (channel.streamUrl.isBlank() || !streamAllowed) {
             null
         } else {
@@ -3580,6 +3600,10 @@ private fun GridPreview(
         // prefetcher skips this host and a tune supersedes the lease.
         val previewLease = com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
             .claimPreview(channel.streamUrl)
+        if (previewLease != null) {
+            com.kennyb1201.kbstream.data.reporting.LivePlaybackDiagnostics
+                .notePreviewLeaseClaimed()
+        }
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 failed = true
@@ -3611,9 +3635,14 @@ private fun GridPreview(
             runCatching {
                 player.removeListener(listener)
                 player.stop()
+                player.clearMediaItems()
                 player.release()
             }
             previewLease?.release()
+            if (previewLease != null) {
+                com.kennyb1201.kbstream.data.reporting.LivePlaybackDiagnostics
+                    .notePreviewLeaseReleased()
+            }
         }
     }
 
@@ -3623,15 +3652,17 @@ private fun GridPreview(
     //  - the app leaving the foreground (TV Home, an input switch) STOPS the
     //    activity with the composition retained, so the release above never ran
     //    and the audio kept playing over the launcher - the picture had no
-    //    surface to survive, the audio did;
-    //  - a fullscreen player starting. It is an OVERLAY arm above the host, not
-    //    a destination, so the guide stays composed underneath it and again
-    //    nothing is released - the reported double audio.
+    //    surface to survive, the audio did. This state still pauses rather than
+    //    releasing, so returning from Home does not re-buffer;
+    //  - a fullscreen player starting. It is an OVERLAY arm above the host, so
+    //    the guide stays composed underneath it; playerActive now removes the
+    //    preview player entirely (releasing decoder and socket), which fixes
+    //    the reported double audio and the held resource.
     //
-    // Pause/resume, not release, so coming back does not re-buffer. One gate for
-    // both reasons: a failed preview stopped itself and is never restarted
-    // (F13h), and a resume while the app is still in the background (the player
-    // cleared there) must not happen.
+    // Backgrounding pauses rather than releases, so returning from Home does
+    // not re-buffer; playerActive releases the player above. One gate covers
+    // both: a failed preview stopped itself and is never restarted (F13h), and
+    // a resume while the app is still in the background must not happen.
     val lifecycleOwner = LocalLifecycleOwner.current
     var inForeground by remember(lifecycleOwner) {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))

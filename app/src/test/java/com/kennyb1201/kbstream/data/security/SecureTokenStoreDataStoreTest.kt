@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.data.security
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.kennyb1201.kbstream.data.settings.prefs.DataStorePrefs
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -75,6 +76,9 @@ class SecureTokenStoreDataStoreTest {
         assertTrue("fixture: the plaintext file must exist", legacyFile(name).isFile)
 
         val store = SecureTokenStore.prefs(context, name, legacyPlaintext = true)
+        if (store is DataStorePrefs) {
+            assertTrue("identity gate preload", store.preloadBlocking())
+        }
 
         assertEquals("abc", store.getString("access_token", null))
         assertEquals(1234L, store.getLong("expires_at", 0L))

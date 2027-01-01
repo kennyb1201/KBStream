@@ -15,7 +15,15 @@ import java.util.concurrent.atomic.AtomicLong
  * clear the newer one. Best-effort coalescing, never a correctness gate: an
  * explicit tune always proceeds.
  */
-internal class LiveStreamConnectionGate {
+internal class LiveStreamConnectionGate(
+    /**
+     * Provider `max_connections` for one stream host. Default is one: the
+     * same account/provider may not be opened twice by prefetch + tune. The
+     * gate enforces this budget for PREFETCH leases and always reserves an
+     * exclusive slot for PREVIEW/TUNE.
+     */
+    private val maxConnectionsPerHost: Int = 1,
+) {
 
     enum class Role { PREFETCH, PREVIEW, TUNE }
 
@@ -31,13 +39,27 @@ internal class LiveStreamConnectionGate {
     private data class Active(val role: Role, val token: Long)
 
     private val lock = Any()
-    private val active = HashMap<String, Active>()
+    private val active = HashMap<String, MutableList<Active>>()
     private val tokens = AtomicLong(0L)
+
+    /** Provider connection cap for [url]'s host, clamped to at least one. */
+    fun maxConnectionsFor(url: String): Int = maxConnectionsPerHost.coerceAtLeast(1)
+
+    fun activeConnectionCount(url: String): Int = hostKey(url)?.let { host ->
+        synchronized(lock) { active[host]?.size ?: 0 }
+    } ?: 0
 
     fun tryClaimPrefetch(url: String): Lease? {
         val host = hostKey(url) ?: return null
         synchronized(lock) {
-            if (active.containsKey(host)) return null
+            val current = active[host].orEmpty()
+            // Preview yields/owns the socket: never prefetch beside it. A
+            // tune owns the playing stream and is never superseded; a
+            // prefetch may share only when provider max_connections leaves a
+            // free slot (default 1 refuses it outright).
+            if (current.any { it.role == Role.PREVIEW }) return null
+            val limit = maxConnectionsPerHost.coerceAtLeast(1)
+            if (current.size >= limit) return null
             return newLeaseLocked(host, Role.PREFETCH)
         }
     }
@@ -47,32 +69,44 @@ internal class LiveStreamConnectionGate {
         if (role == Role.PREFETCH) return tryClaimPrefetch(url)
         val host = hostKey(url) ?: return null
         synchronized(lock) {
+            active.remove(host)
             return newLeaseLocked(host, role)
         }
     }
 
     private fun newLeaseLocked(host: String, role: Role): Lease {
         val token = tokens.incrementAndGet()
-        active[host] = Active(role, token)
+        active.getOrPut(host) { ArrayList(1) }.add(Active(role, token))
         return Lease(this, host, role, token)
     }
 
     internal fun release(lease: Lease) {
         synchronized(lock) {
-            val current = active[lease.host]
-            if (current != null && current.token == lease.token) {
-                active.remove(lease.host)
-            }
+            val list = active[lease.host] ?: return
+            list.removeAll { it.role == lease.role && it.token == lease.token }
+            if (list.isEmpty()) active.remove(lease.host)
         }
     }
 
     fun activeRole(url: String): Role? = hostKey(url)?.let { host ->
-        synchronized(lock) { active[host]?.role }
+        synchronized(lock) {
+            active[host].orEmpty().maxByOrNull { rolePriority(it.role) }?.role
+        }
+    }
+
+    private fun rolePriority(role: Role): Int = when (role) {
+        Role.TUNE -> 3
+        Role.PREVIEW -> 2
+        Role.PREFETCH -> 1
     }
 
     fun shouldSkipPrefetch(url: String): Boolean {
-        val role = activeRole(url) ?: return false
-        return role == Role.PREVIEW || role == Role.TUNE
+        val host = hostKey(url) ?: return false
+        synchronized(lock) {
+            val current = active[host].orEmpty()
+            if (current.any { it.role == Role.PREVIEW }) return true
+            return current.size >= maxConnectionsPerHost.coerceAtLeast(1)
+        }
     }
 
     /** Host key for a stream URL; null for a URL with no parseable host. */

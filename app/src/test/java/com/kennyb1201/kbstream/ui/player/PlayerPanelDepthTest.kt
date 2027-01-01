@@ -387,11 +387,11 @@ class PlayerPanelDepthTest {
         val extension = layer.findViewById<ViewGroup>(R.id.chrome_panel_extension)
         val scroller = extension.getChildAt(0) as ScrollView
         assertEquals(View.VISIBLE, extension.visibility)
-        val currentChapter = focusStops(layer).first { stop ->
-            stop is TextView && stop.text.toString().startsWith("Cold Open")
+        val rateDoor = focusStops(layer).first { stop ->
+            stop.contentDescription.toString().startsWith(context.getString(R.string.player_rate_episode))
         }
-        assertEquals("panel opens focused on its current chapter row", currentChapter, layer.findFocus())
-        assertTrue("panel opens at the current chapter, not an old scroll offset", scroller.scrollY < 5_000)
+        assertEquals("panel opens focused on its top rate door", rateDoor, layer.findFocus())
+        assertTrue("panel opens at the top, not an old scroll offset", scroller.scrollY < 5_000)
         val texts = panelTexts(layer)
         assertTrue(texts.contains(context.getString(R.string.panel_about)))
         assertTrue(texts.contains(context.getString(R.string.panel_next_episode)))
@@ -404,10 +404,10 @@ class PlayerPanelDepthTest {
         scroller.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
         shadowOf(Looper.getMainLooper()).idle()
         openFromCast(layer)
-        assertTrue("panel reopens at the current chapter, not the old bottom", scroller.scrollY < 5_000)
+        assertTrue("panel reopens at the top, not the old bottom", scroller.scrollY < 5_000)
         assertEquals(
-            "panel reopens focused on its current chapter row",
-            currentChapter,
+            "panel reopens focused on its top rate door",
+            rateDoor,
             layer.findFocus()
         )
     }

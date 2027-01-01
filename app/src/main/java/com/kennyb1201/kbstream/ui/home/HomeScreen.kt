@@ -83,6 +83,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
@@ -206,6 +207,8 @@ import com.kennyb1201.kbstream.data.library.HiddenTitles
 import com.kennyb1201.kbstream.data.library.LibraryIds
 import com.kennyb1201.kbstream.data.library.key
 import com.kennyb1201.kbstream.data.library.libraryRailTypeSuffix
+import com.kennyb1201.kbstream.data.reporting.AvatarRenderDiagnostics
+import com.kennyb1201.kbstream.ui.components.decoderArbiter
 import com.kennyb1201.kbstream.data.reporting.CwFilterTrace
 import com.kennyb1201.kbstream.data.reporting.HeroSwitchTrace
 import com.kennyb1201.kbstream.data.reporting.ImageLoadTrace
@@ -686,6 +689,19 @@ private fun TopProfileItem(
         avatarIndex.coerceIn(0, ProfileManager.AVATAR_COUNT - 1)
     ]
     val avatarSize = 32.dp
+    val avatarKind = AvatarRenderDiagnostics.kindOf(customAvatarUrl)
+    var avatarAttempt by remember(customAvatarUrl) { mutableStateOf(0) }
+    var avatarFailed by remember(customAvatarUrl, avatarAttempt) { mutableStateOf(false) }
+    LaunchedEffect(customAvatarUrl) {
+        decoderArbiter.noteAvatarUrl(customAvatarUrl)
+    }
+    LaunchedEffect(customAvatarUrl, avatarFailed, avatarAttempt) {
+        if (avatarFailed && customAvatarUrl != null) {
+            delay(15_000L)
+            AvatarRenderDiagnostics.recordRetry()
+            avatarAttempt += 1
+        }
+    }
 
     TopBarItem(
         itemKey = "avatar",
@@ -698,21 +714,28 @@ private fun TopProfileItem(
         onDismiss = onDismiss,
         modifier = modifier.width(44.dp)
     ) {
-        if (customAvatarUrl != null) {
-            AsyncImage(
-                model = remember(itemContext, customAvatarUrl) {
-                    ImageRequest.Builder(itemContext)
-                        .data(customAvatarUrl)
-                        .crossfade(false)
-                        .build()
-                },
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(avatarSize)
-                    .clip(CircleShape)
-                    .border(1.dp, KBTextLo.copy(alpha = 0.18f), CircleShape)
-            )
+        if (customAvatarUrl != null && !avatarFailed) {
+            key(customAvatarUrl, avatarAttempt) {
+                AsyncImage(
+                    model = remember(itemContext, customAvatarUrl, avatarAttempt) {
+                        ImageRequest.Builder(itemContext)
+                            .data(customAvatarUrl)
+                            .crossfade(false)
+                            .build()
+                    },
+                    contentDescription = null,
+                    onSuccess = { AvatarRenderDiagnostics.recordSuccess(avatarKind) },
+                    onError = {
+                        AvatarRenderDiagnostics.recordError(avatarKind)
+                        avatarFailed = true
+                    },
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(avatarSize)
+                        .clip(CircleShape)
+                        .border(1.dp, KBTextLo.copy(alpha = 0.18f), CircleShape)
+                )
+            }
         } else {
             Box(
                 modifier = Modifier

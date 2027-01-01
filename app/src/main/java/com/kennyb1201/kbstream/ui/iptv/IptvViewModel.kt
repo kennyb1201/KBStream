@@ -66,6 +66,7 @@ import com.kennyb1201.kbstream.data.sports.SportsChannelMatcher
 import com.kennyb1201.kbstream.data.sports.SportsGame
 import com.kennyb1201.kbstream.data.sports.gameScoreLine
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -1712,6 +1713,7 @@ class IptvViewModel @Inject constructor(
     )
     @Volatile
     private var persistedGridPaint: GuideGridPaintSnapshot? = null
+    @Volatile
     private var gridPaintCacheLoaded = false
     private var lastHandledGuideRevision =
         com.kennyb1201.kbstream.data.iptv.GuideRevision.total()
@@ -1747,6 +1749,34 @@ class IptvViewModel @Inject constructor(
      */
     private var guideIndexSource: IptvPlaylist? = null
     private var guideChannelIndex: Map<String, IptvChannel> = emptyMap()
+
+    /**
+     * Entry-key fingerprints, computed once per immutable playlist instance.
+     *
+     * These used to allocate a list/joinToString per channel over a 19k
+     * lineup on the main thread on every guide open - the biggest part of the
+     * field `sidebarCompose=9744ms` and the +100MB entry heap churn.
+     */
+    private var guideFingerprintSource: IptvPlaylist? = null
+    private var guideMatchFingerprintCache: String = ""
+    private var guideIdFingerprintCache: String = ""
+
+    @Synchronized
+    private fun playlistMatchFingerprintFor(playlist: IptvPlaylist): String {
+        if (guideFingerprintSource === playlist) return guideMatchFingerprintCache
+        val match = GuideMatchKey.playlistMatchFingerprint(playlist.channels)
+        val ids = GuideMatchKey.playlistFingerprint(playlist.channels.map { it.id })
+        guideFingerprintSource = playlist
+        guideMatchFingerprintCache = match
+        guideIdFingerprintCache = ids
+        return match
+    }
+
+    @Synchronized
+    private fun playlistIdFingerprintFor(playlist: IptvPlaylist): String {
+        if (guideFingerprintSource !== playlist) playlistMatchFingerprintFor(playlist)
+        return guideIdFingerprintCache
+    }
 
     /**
      * Reads the grid window for [channelIds] (the rows on screen plus a page of
@@ -1790,21 +1820,37 @@ class IptvViewModel @Inject constructor(
         val requestId = "guide-entry-$guideEntryRequestSeq"
         GuideEntryTrace.attachRequest(requestId)
         GuideEntryTrace.markIntent()
-        val current = _playlist.value
-        if (current != null) {
-            GuideEntryTrace.markElapsed("playlistWait")
-            requestGuideEntryWindowFor(current, entryGroup, requestId)
-            return
-        }
+        val prep = CompletableDeferred<Unit>()
+        guideEntryPrepGate = prep
+        guideEntryPrepPending = true
         viewModelScope.launch {
-            val playlist = _playlist.first { it != null } ?: return@launch
-            GuideEntryTrace.markElapsed("playlistWait")
-            requestGuideEntryWindowFor(playlist, entryGroup, requestId)
+            try {
+                val current = _playlist.value
+                if (current != null) {
+                    GuideEntryTrace.markElapsed("playlistWait")
+                    withContext(Dispatchers.Default) {
+                        requestGuideEntryWindowFor(current, entryGroup, requestId)
+                    }
+                } else {
+                    val playlist = _playlist.first { it != null } ?: return@launch
+                    GuideEntryTrace.markElapsed("playlistWait")
+                    withContext(Dispatchers.Default) {
+                        requestGuideEntryWindowFor(playlist, entryGroup, requestId)
+                    }
+                }
+            } finally {
+                guideEntryPrepPending = false
+                prep.complete(Unit)
+            }
         }
     }
 
     private var guideEntryIntentStarted = false
     private var guideEntryRequestSeq = 0
+    @Volatile
+    private var guideEntryPrepPending = false
+    @Volatile
+    private var guideEntryPrepGate: CompletableDeferred<Unit>? = null
 
     /** A key is in [gridWindowInFlight] from request launch until its chunk settles. */
     private val gridWindowInFlight = HashSet<String>()
@@ -1878,6 +1924,28 @@ class IptvViewModel @Inject constructor(
     ) {
         val playlist = _playlist.value ?: return
         if (channelIds.isEmpty() || windowEnd <= windowStart) return
+        // A grid request that arrives while the intent prep is still loading
+        // the persisted paint must wait for it, so cached rows always publish
+        // before the database query and the grid's later request dedupes.
+        val prepGate = if (entryRequestId == null && guideEntryPrepPending) {
+            guideEntryPrepGate
+        } else {
+            null
+        }
+        if (prepGate != null) {
+            viewModelScope.launch {
+                prepGate.await()
+                requestGuideGridWindow(
+                    channelIds = channelIds,
+                    windowStart = windowStart,
+                    windowEnd = windowEnd,
+                    perChannelLimit = perChannelLimit,
+                    headOnly = headOnly,
+                    entryRequestId = entryRequestId
+                )
+            }
+            return
+        }
 
         val hiddenIds = _hiddenChannelIds.value
         // A map lookup per id, not a scan per id (F2). The map keeps the FIRST
@@ -1937,7 +2005,9 @@ class IptvViewModel @Inject constructor(
             // F3: every chunk files its verdicts under the FULL lineup's identity,
             // not the eight-channel slice it was handed - see
             // [IptvRepository.loadGuideGridWindow]'s playlistIdentity.
-            val playlistIdentity = GuideMatchKey.playlistMatchFingerprint(playlist.channels)
+            val playlistIdentity = withContext(Dispatchers.Default) {
+                playlistMatchFingerprintFor(playlist)
+            }
 
             /**
              * One chunk's read and publish. Returns the ids it ANSWERED, or null
@@ -2261,6 +2331,7 @@ class IptvViewModel @Inject constructor(
         )
     }
 
+    @Synchronized
     private fun ensurePersistedGridPaintLoaded(): GuideGridPaintSnapshot? {
         if (!gridPaintCacheLoaded) {
             gridPaintCacheLoaded = true
@@ -2281,7 +2352,7 @@ class IptvViewModel @Inject constructor(
             epgUpdatedAt = prefs.getLong(KEY_EPG_UPDATED_AT, 0L),
             stamps = stamps
         )
-        val lineupRevision = GuideMatchKey.playlistFingerprint(playlist.channels.map { it.id }) +
+        val lineupRevision = playlistIdFingerprintFor(playlist) +
             "|" + playlist.sourceUrl.orEmpty() +
             "|" + lineage
         val group = entryGroup?.trim()?.takeIf { it.isNotEmpty() }
@@ -2656,10 +2727,7 @@ class IptvViewModel @Inject constructor(
         // Batch E: preload the persisted first-paint grid window off the entry
         // path so a cold entry can paint it without touching disk on UI.
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { gridPaintCache.load() }.getOrNull()?.let { snapshot ->
-                persistedGridPaint = snapshot
-                gridPaintCacheLoaded = true
-            }
+            ensurePersistedGridPaintLoaded()
         }
         viewModelScope.launch {
             lineupSource.collect { lineup ->

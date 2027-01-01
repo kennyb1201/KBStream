@@ -75,6 +75,41 @@ internal object ProfileMergeRules {
     }
 
     /**
+     * Batch E: the merged avatar fields, with the same explicit-clear rule as
+     * the PIN.
+     *
+     * When the remote record wins, an absent `customAvatarUrl` or `avatarData`
+     * from an older sibling blob is NOT a statement that the avatar was
+     * cleared: it is just a field that build did not carry. Keep the local
+     * non-null value unless the sender attached its explicit `avatarClearedAtMs`
+     * / `avatarDataClearedAtMs` stamp. A newer remote avatar value always wins.
+     */
+    fun avatarFor(
+        chosen: String,
+        localCustomAvatarUrl: String?,
+        localAvatarData: String?,
+        remoteCustomAvatarUrl: String?,
+        remoteAvatarData: String?,
+        remoteAvatarClearedAtMs: Long,
+        remoteAvatarDataClearedAtMs: Long
+    ): Pair<String?, String?> {
+        if (chosen != TAKE_REMOTE) return localCustomAvatarUrl to localAvatarData
+        val url = remoteCustomAvatarUrl ?: if (remoteAvatarClearedAtMs > 0L) {
+            null
+        } else {
+            localCustomAvatarUrl
+        }
+        val data = remoteAvatarData ?: if (
+            remoteAvatarClearedAtMs > 0L || remoteAvatarDataClearedAtMs > 0L
+        ) {
+            null
+        } else {
+            localAvatarData
+        }
+        return url to data
+    }
+
+    /**
      * Whether a payload record may be treated as a statement at all.
      *
      * A record with no `updatedAtMs` came from a build that predates the stamp

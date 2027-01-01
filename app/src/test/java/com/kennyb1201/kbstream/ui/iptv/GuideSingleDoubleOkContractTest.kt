@@ -223,7 +223,7 @@ class GuideSingleDoubleOkContractTest {
             "player and failure state are keyed on channel id, URL, headers and explicit tune",
             preview.contains("remember(channel.id, channel.streamUrl, channel.headers)") &&
                 preview.contains("var failed by remember(previewSource, explicit)") &&
-                preview.contains("val previewPlayer = remember(previewSource, explicit)")
+                preview.contains("val previewPlayer = remember(previewSource, explicit, playerActive)")
         )
         assertTrue(
             "headers are applied to the factory every time a player is built",

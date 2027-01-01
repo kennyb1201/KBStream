@@ -219,6 +219,81 @@ class LiveStallWatchdogTest {
         assertEquals(false, liveProgressed(90_000L, 90_000L, 100_000L, 104_000L))
     }
 
+    // --- B1: live startup (never READY) -----------------------------------
+
+    private fun startup(
+        live: Boolean = true,
+        finishing: Boolean = false,
+        reconnecting: Boolean = false,
+        playWhenReady: Boolean = true,
+        playbackState: Int = Player.STATE_BUFFERING,
+        firstFrameRendered: Boolean = false,
+        quietMs: Long = 0L,
+        elapsedMs: Long = 0L
+    ) = liveStartupWatchdogAction(
+        live = live,
+        finishing = finishing,
+        reconnecting = reconnecting,
+        playWhenReady = playWhenReady,
+        playbackState = playbackState,
+        firstFrameRendered = firstFrameRendered,
+        quietMs = quietMs,
+        elapsedMs = elapsedMs
+    )
+
+    @Test
+    fun `the live startup thresholds stay inside the field contract`() {
+        assertEquals(true, LIVE_STARTUP_QUIET_MS in 15_000L..20_000L)
+        assertEquals(45_000L, LIVE_STARTUP_CAP_MS)
+    }
+
+    @Test
+    fun `a quiet live startup reconnects instead of sitting on a black spinner`() {
+        assertEquals(LiveStartupAction.KEEP_WAITING, startup(quietMs = LIVE_STARTUP_QUIET_MS - 1L))
+        assertEquals(LiveStartupAction.RECONNECT, startup(quietMs = LIVE_STARTUP_QUIET_MS))
+    }
+
+    @Test
+    fun `a progressing live startup is left alone until the absolute cap`() {
+        assertEquals(
+            LiveStartupAction.KEEP_WAITING,
+            startup(quietMs = 4_000L, elapsedMs = 44_999L)
+        )
+        assertEquals(
+            LiveStartupAction.RECONNECT,
+            startup(quietMs = 1_000L, elapsedMs = LIVE_STARTUP_CAP_MS)
+        )
+    }
+
+    @Test
+    fun `a live startup that drops to IDLE or ENDED reconnects`() {
+        assertEquals(
+            LiveStartupAction.RECONNECT,
+            startup(playbackState = Player.STATE_IDLE, quietMs = 1_000L)
+        )
+        assertEquals(
+            LiveStartupAction.RECONNECT,
+            startup(playbackState = Player.STATE_ENDED, quietMs = 1_000L)
+        )
+    }
+
+    @Test
+    fun `READY with no frame stays with the black-video ladder`() {
+        assertEquals(
+            LiveStartupAction.IGNORE,
+            startup(playbackState = Player.STATE_READY, quietMs = LIVE_STARTUP_QUIET_MS * 5)
+        )
+    }
+
+    @Test
+    fun `a painted frame, VOD, pause, finishing and reconnect are left alone`() {
+        assertEquals(LiveStartupAction.IGNORE, startup(firstFrameRendered = true))
+        assertEquals(LiveStartupAction.IGNORE, startup(live = false))
+        assertEquals(LiveStartupAction.IGNORE, startup(playWhenReady = false))
+        assertEquals(LiveStartupAction.IGNORE, startup(finishing = true))
+        assertEquals(LiveStartupAction.IGNORE, startup(reconnecting = true))
+    }
+
     // --- The spent ladder -------------------------------------------------
 
     @Test

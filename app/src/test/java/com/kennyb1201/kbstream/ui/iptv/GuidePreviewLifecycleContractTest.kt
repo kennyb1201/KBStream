@@ -2,7 +2,6 @@ package com.kennyb1201.kbstream.ui.iptv
 
 import java.io.File
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -14,9 +13,10 @@ import org.junit.Test
  * composition, NOT when the activity stops and not when a fullscreen player
  * starts (that player is an overlay above the host, so the guide stays
  * composed). Backgrounding kept the audio playing over the launcher; playback
- * kept it playing under the player. This half pins the foreground side of the
- * one gate that now covers both; [GuidePreviewPlayerGateTest] pins the player
- * side and the plumbing.
+ * kept it playing under the player. A1 now removes and releases the preview
+ * player (decoder, socket and lease) whenever playerActive is true, while
+ * backgrounding still only pauses. This half pins the lifecycle side;
+ * [GuidePreviewPlayerGateTest] pins the player side and the plumbing.
  *
  * The truth table itself is [previewCanPlay], which runs on the JVM; what is
  * pinned here is the wiring: the lifecycle observer that feeds it, and the one
@@ -100,11 +100,22 @@ class GuidePreviewLifecycleContractTest {
     }
 
     @Test
-    fun `a start is not a release`() {
-        val gate = preview.substringAfter("F13g (2026-11-26)")
-        assertFalse(
-            "pausing must not release: coming back must not re-buffer",
-            gate.substringBefore("Box(").contains("release()"),
+    fun `full-screen playback releases the preview player and its lease`() {
+        assertTrue(
+            "A1: keying player creation on playerActive removes the preview while full screen runs",
+            preview.contains("val previewPlayer = remember(previewSource, explicit, playerActive)"),
+        )
+        val disposeStart = preview.indexOf("onDispose {\n            runCatching {")
+        assertTrue("the preview dispose block must exist", disposeStart >= 0)
+        val dispose = preview.substring(disposeStart).substringBefore("// F13g (2026-11-26)")
+        assertTrue("the preview stops the player", dispose.contains("player.stop()"))
+        assertTrue("A1: and clears its media before releasing", dispose.contains("player.clearMediaItems()"))
+        assertTrue("A1: and releases decoder/socket", dispose.contains("player.release()"))
+        assertTrue("A1: and releases the host lease", dispose.contains("previewLease?.release()"))
+        assertTrue(
+            "stop then clear then release, in that order",
+            dispose.indexOf("player.stop()") < dispose.indexOf("player.clearMediaItems()") &&
+                dispose.indexOf("player.clearMediaItems()") < dispose.indexOf("player.release()"),
         )
         assertEquals(
             "the only release is still the composition's own onDispose",

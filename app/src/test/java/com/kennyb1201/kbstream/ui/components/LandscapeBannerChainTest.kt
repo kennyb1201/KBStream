@@ -80,12 +80,36 @@ class LandscapeBannerChainTest {
     }
 
     @Test
-    fun `english-only TMDB backdrop suppresses the corner instead of doubling`() {
+    fun `en TMDB backdrop with a known corner logo is rescued without doubling`() {
         val art = decision(clean = null, fallback = tmdbFallback, tmdbLogo = logo)
+        assertEquals(tmdbFallback, art.backdropUrl)
+        assertEquals(logo, art.logoUrl)
+        assertFalse(art.baked)
+        assertEquals(LandscapeArtSource.TMDB_EN_RESCUE, art.source)
+    }
+
+    @Test
+    fun `en TMDB backdrop without a known logo stays baked and suppressed`() {
+        val art = decision(clean = null, fallback = tmdbFallback, tmdbLogo = null)
         assertEquals(tmdbFallback, art.backdropUrl)
         assertEquals(null, art.logoUrl)
         assertTrue(art.baked)
         assertEquals(LandscapeArtSource.TMDB_BAKED, art.source)
+        assertEquals("tmdb-baked", art.suppressedBy)
+    }
+
+    @Test
+    fun `fanart clean background ranks ahead of the en TMDB rescue`() {
+        val art = decision(
+            clean = null,
+            fallback = tmdbFallback,
+            tmdbLogo = logo,
+            fanartBackground = background
+        )
+        assertEquals(background, art.backdropUrl)
+        assertEquals(logo, art.logoUrl)
+        assertFalse(art.baked)
+        assertEquals(LandscapeArtSource.FANART_CLEAN, art.source)
     }
 
     @Test
@@ -144,9 +168,9 @@ class LandscapeBannerChainTest {
     }
 
     @Test
-    fun `the disk prefix is v3 with a language segment`() {
-        assertEquals("landscape_art_v4:", LANDSCAPE_ART_DISK_PREFIX)
-        assertTrue(landscapeArtDiskKey("movie:tt1").startsWith("landscape_art_v4:"))
+    fun `the disk prefix is v5 with a language segment`() {
+        assertEquals("landscape_art_v5:", LANDSCAPE_ART_DISK_PREFIX)
+        assertTrue(landscapeArtDiskKey("movie:tt1").startsWith("landscape_art_v5:"))
         assertFalse(landscapeArtDiskKey("movie:tt1").startsWith("landscape_art_v2:"))
         assertTrue(landscapeArtDiskKey("movie:tt1", "de") != landscapeArtDiskKey("movie:tt1", "en,null"))
     }

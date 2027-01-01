@@ -111,8 +111,27 @@ private const val ONBOARDING_FOCUS_ATTEMPTS = 12
  */
 object OnboardingPrefs {
 
-    private const val PREFS = "kbstream_onboarding"
+    internal const val STORE_NAME = "kbstream_onboarding"
+    private const val PREFS = STORE_NAME
     private const val KEY_COMPLETE = "complete"
+
+    fun isLoaded(context: Context): Boolean =
+        Prefs.isLoaded(context, STORE_NAME)
+
+    /** Joins the store before the first composition (identity gate). */
+    suspend fun awaitLoaded(context: Context): Boolean =
+        Prefs.awaitLoaded(context, STORE_NAME)
+
+    /** Re-reads after the store decode lands; no composition state is pinned. */
+    fun reRead(context: Context): Boolean = isComplete(context)
+
+    /** Diagnostic raw value, without exposing any profile/account data. */
+    internal fun rawWord(context: Context): String {
+        if (!Prefs.isLoaded(context, STORE_NAME)) return "unloaded"
+        val prefs = Prefs.file(context, STORE_NAME)
+        if (!prefs.contains(KEY_COMPLETE)) return "absent"
+        return prefs.getBoolean(KEY_COMPLETE, false).toString()
+    }
 
     fun isComplete(context: Context): Boolean =
         Prefs.file(context, PREFS)

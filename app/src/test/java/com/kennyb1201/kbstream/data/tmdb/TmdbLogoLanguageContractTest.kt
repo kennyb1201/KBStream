@@ -68,15 +68,14 @@ class TmdbLogoLanguageContractTest {
     }
 
     @Test
-    fun `the hero resolves the English wordmark and never an untagged one`() {
+    fun `the hero resolves through the shared English-then-neutral logo pick`() {
         assertTrue(
-            "the hero's logo pick must require an explicitly English wordmark",
-            heroRepo.contains("filter { !it.filePath.isNullOrBlank() && it.iso6391 == \"en\" }")
+            "the hero's logo pick must use the shared helper so its ordering matches cards",
+            heroRepo.contains("pickBestTmdbLogo(")
         )
         assertFalse(
-            "and must NOT keep the `null` fallback that served untagged (often " +
-                "original-language) wordmarks whenever a title had no English mark",
-            heroRepo.contains(".thenByDescending { it.iso6391 == null }")
+            "and must not carry its own English-only filter",
+            heroRepo.contains("filter { !it.filePath.isNullOrBlank() && it.iso6391 == \"en\" }")
         )
     }
 
@@ -92,8 +91,8 @@ class TmdbLogoLanguageContractTest {
         // wordmark-free for the month (Kenny's MobLand case, where Detail - a
         // path that never reads this cache - showed the logo the whole time).
         assertTrue(
-            "the hero disk cache prefix must be bumped past the logo-less entries",
-            heroRepo.contains("DISK_KEY_PREFIX = \"hero_artwork_logo2:\"")
+            "the hero disk cache prefix must be bumped for the neutral logo pick",
+            heroRepo.contains("DISK_KEY_PREFIX = \"hero_artwork_logo3:\"")
         )
     }
 
@@ -142,17 +141,22 @@ class TmdbLogoLanguageContractTest {
     }
 
     @Test
-    fun `the shared logo pick is English-only`() {
+    fun `the shared logo pick ranks English then neutral and never foreign`() {
         // bestLogoPath backs the landscape cards, the Detail header, the
         // pre-playback splashes and the Continue Watching picker, so it is the
         // one place the rule has to hold for all of them.
         assertTrue(
-            "bestLogoPath must filter to English logos",
-            models.contains("filter { !it.filePath.isNullOrBlank() && it.iso6391 == \"en\" }")
+            "the shared picker must classify English and neutral explicitly",
+            models.contains("language == \"en\" -> TmdbLogoPickSource.EN") &&
+                models.contains("language.isEmpty() -> TmdbLogoPickSource.NEUTRAL")
+        )
+        assertTrue(
+            "bestLogoPath must delegate to the shared picker",
+            models.contains("pickBestTmdbLogo(images?.logos.orEmpty())?.path")
         )
         assertFalse(
-            "and must not rank untagged logos as a fallback",
-            models.contains(".thenByDescending { it.iso6391 == null }")
+            "and must not keep an English-only filter",
+            models.contains("filter { !it.filePath.isNullOrBlank() && it.iso6391 == \"en\" }")
         )
     }
 

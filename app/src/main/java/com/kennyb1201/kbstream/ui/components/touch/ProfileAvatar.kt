@@ -9,7 +9,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -26,9 +28,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.kennyb1201.kbstream.R
+import com.kennyb1201.kbstream.data.reporting.AvatarRenderDiagnostics
 import com.kennyb1201.kbstream.data.sync.ProfileManager
+import com.kennyb1201.kbstream.ui.components.decoderArbiter
 import com.kennyb1201.kbstream.ui.theme.KBTextHi
 import com.kennyb1201.kbstream.ui.theme.KBTextLo
+import kotlinx.coroutines.delay
+
+/** Failed avatar decodes retry later instead of pinning initials for the session. */
+internal const val AVATAR_FAILED_RETRY_MS = 15_000L
 
 /**
  * The shared profile avatar token: custom image first, then the palette
@@ -42,20 +50,37 @@ fun KBProfileAvatar(
     size: Dp,
     ringWidth: Dp = 0.dp
 ) {
-    var avatarFailed by remember(customAvatarUrl) { mutableStateOf(false) }
-    when {
-        customAvatarUrl != null && !avatarFailed -> AsyncImage(
-            model = customAvatarUrl,
-            contentDescription = null,
-            onError = { avatarFailed = true },
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .size(size)
-                .clip(CircleShape)
-                .border(width = ringWidth, color = KBTextHi, shape = CircleShape)
-        )
+    val avatarKind = AvatarRenderDiagnostics.kindOf(customAvatarUrl)
+    var avatarAttempt by remember(customAvatarUrl) { mutableStateOf(0) }
+    var avatarFailed by remember(customAvatarUrl, avatarAttempt) { mutableStateOf(false) }
+    LaunchedEffect(customAvatarUrl) {
+        decoderArbiter.noteAvatarUrl(customAvatarUrl)
+    }
+    LaunchedEffect(customAvatarUrl, avatarFailed, avatarAttempt) {
+        if (avatarFailed && customAvatarUrl != null) {
+            delay(AVATAR_FAILED_RETRY_MS)
+            AvatarRenderDiagnostics.recordRetry()
+            avatarAttempt += 1
+        }
+    }
+    key(customAvatarUrl, avatarAttempt) {
+        when {
+            customAvatarUrl != null && !avatarFailed -> AsyncImage(
+                model = customAvatarUrl,
+                contentDescription = null,
+                onSuccess = { AvatarRenderDiagnostics.recordSuccess(avatarKind) },
+                onError = {
+                    AvatarRenderDiagnostics.recordError(avatarKind)
+                    avatarFailed = true
+                },
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(size)
+                    .clip(CircleShape)
+                    .border(width = ringWidth, color = KBTextHi, shape = CircleShape)
+            )
 
-        avatarIndex >= 0 || customAvatarUrl != null -> {
+            avatarIndex >= 0 || customAvatarUrl != null -> {
             val (bg, fg) = ProfileManager.AVATAR_COLORS[
                 avatarIndex.coerceIn(0, ProfileManager.AVATAR_COUNT - 1)
             ]
@@ -79,19 +104,20 @@ fun KBProfileAvatar(
             }
         }
 
-        else -> Box(
-            modifier = Modifier
-                .size(size)
-                .clip(CircleShape)
-                .background(com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_profile_manage),
-                contentDescription = stringResource(R.string.profile_picker_manage_description),
-                tint = KBTextLo,
-                modifier = Modifier.size(size * 0.4f)
-            )
+            else -> Box(
+                modifier = Modifier
+                    .size(size)
+                    .clip(CircleShape)
+                    .background(com.kennyb1201.kbstream.ui.theme.KBSurfaceRaised),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_profile_manage),
+                    contentDescription = stringResource(R.string.profile_picker_manage_description),
+                    tint = KBTextLo,
+                    modifier = Modifier.size(size * 0.4f)
+                )
+            }
         }
     }
 }

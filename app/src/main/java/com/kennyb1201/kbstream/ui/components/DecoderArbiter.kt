@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.ui.components
 
 import coil3.intercept.Interceptor
 import coil3.request.ImageResult
+import com.kennyb1201.kbstream.data.reporting.AvatarRenderDiagnostics
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.AbstractCoroutineContextElement
@@ -81,6 +82,7 @@ internal class DecoderArbiter(
     private val active = ArrayList<Lease>()
     private val waiters = ArrayList<Waiter>()
     private val heroUrls = ConcurrentHashMap.newKeySet<String>()
+    private val avatarUrls = ConcurrentHashMap.newKeySet<String>()
     private var seq = 0L
     private var heroRequests = 0L
     private var queuedTotal = 0L
@@ -114,10 +116,30 @@ internal class DecoderArbiter(
     /** True when this URL belongs to the hero the viewer is on. */
     fun isHeroUrl(url: String): Boolean = url.isNotBlank() && heroUrls.contains(url)
 
+    /** Notes an avatar URL so its decode is exempt from the shared lanes. */
+    fun noteAvatarUrl(url: String?) {
+        if (url.isNullOrBlank()) return
+        avatarUrls.add(url)
+        if (avatarUrls.size > MAX_AVATAR_URL_MEMORY) {
+            val it = avatarUrls.iterator()
+            if (it.hasNext()) {
+                it.next()
+                it.remove()
+            }
+        }
+    }
+
+    /** Avatar/data-URI work gets its own path and is never queued here. */
+    fun isAvatarUrl(url: String): Boolean =
+        isAvatarDataUri(url) || (url.isNotBlank() && avatarUrls.contains(url))
+
     /** Classifies an untagged request (AsyncImage in a card) by URL. */
     fun classify(url: String): Pair<String, DecodePriority> =
-        if (isHeroUrl(url)) "hero" to DecodePriority.HERO
-        else "card" to DecodePriority.VISIBLE
+        when {
+            isAvatarUrl(url) -> "avatar" to DecodePriority.HERO
+            isHeroUrl(url) -> "hero" to DecodePriority.HERO
+            else -> "card" to DecodePriority.VISIBLE
+        }
 
     /**
      * Runs [block] holding one shared decoder slot.
@@ -265,6 +287,7 @@ internal class DecoderArbiter(
             waiters.forEach { it.gate.cancel() }
             waiters.clear()
             heroUrls.clear()
+            avatarUrls.clear()
             seq = 0L
             heroRequests = 0L
             queuedTotal = 0L
@@ -292,6 +315,13 @@ internal class DecoderArbiterInterceptor(
         val lane = currentCoroutineContext()[DecoderLane]
         val data = chain.request.data
         val url = if (data is String) data else data?.toString().orEmpty()
+        // Batch G: avatars (data-URI or registered remote avatar URLs) bypass
+        // the shared decoder lanes entirely. They can never be preempted by a
+        // walk step or queued behind a rail warm.
+        if (arbiter.isAvatarUrl(url)) {
+            AvatarRenderDiagnostics.recordArbiterExempt()
+            return chain.proceed()
+        }
         val hero = arbiter.isHeroUrl(url)
         val producer =
             lane?.producer
@@ -311,6 +341,13 @@ internal const val DEFAULT_HERO_RESERVED_SLOTS = 1
 
 /** Bound on remembered hero URLs so the set cannot grow for the session. */
 internal const val MAX_HERO_URL_MEMORY = 64
+
+/** Bound on remembered avatar URLs. */
+internal const val MAX_AVATAR_URL_MEMORY = 32
+
+/** True for a data:image/... avatar payload (never goes through the arbiter). */
+internal fun isAvatarDataUri(url: String): Boolean =
+    url.startsWith("data:image/", ignoreCase = true)
 
 /** The process-wide shared decode arbiter. */
 internal val decoderArbiter = DecoderArbiter()

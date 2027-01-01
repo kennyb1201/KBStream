@@ -1341,31 +1341,55 @@ private fun parseReleaseDate(raw: String?): LocalDate? {
     }.getOrNull()
 }
 
+/** Where a TMDB clearlogo came from: an explicit English mark or an untagged one. */
+enum class TmdbLogoPickSource { EN, NEUTRAL }
+
+/** The winning TMDB clearlogo and its language class. */
+internal data class TmdbLogoPick(
+    val path: String,
+    val source: TmdbLogoPickSource
+)
+
 /**
- * The title's English wordmark, or null when TMDB has none.
+ * Picks a TMDB wordmark without ever choosing foreign-language art.
  *
- * ENGLISH ONLY, and deliberately with no `null`-language fallback. TMDB's
- * `null` is not "textless" - it is "language not set", which is the value
- * TMDB assigns by default when an image is uploaded without one (see
- * developer.themoviedb.org/docs/image-languages: `en,null` returns "those that
- * haven't been set yet"). For a backdrop that is close enough to textless, but
- * for a LOGO it means an untagged wordmark - and a title's untagged wordmark is
- * very often its ORIGINAL-language mark, so falling back to it is what put a
- * foreign clearlogo on the landscape cards and in the hero. This app is
- * English-only by default (Settings > Browse & discover), so a title with no
- * English mark shows NO mark; every caller already falls back (the add-on's own
- * logo, then the plain title), so nothing goes blank.
+ * English wins first; TMDB's `null` (unset language) is the only fallback, so
+ * titles with only an untagged neutral mark keep a clearlogo. Foreign-tagged
+ * logos are excluded entirely. Within one language class, votes and then width
+ * break ties.
+ */
+internal fun pickBestTmdbLogo(logos: List<TmdbImageAsset>): TmdbLogoPick? =
+    logos.asSequence()
+        .filter { !it.filePath.isNullOrBlank() }
+        .mapNotNull { asset ->
+            val language = asset.iso6391?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            val source = when {
+                language == "en" -> TmdbLogoPickSource.EN
+                language.isEmpty() -> TmdbLogoPickSource.NEUTRAL
+                else -> null
+            }
+            source?.let { Triple(asset, it, it.ordinal) }
+        }
+        .sortedWith(
+            compareBy<Triple<TmdbImageAsset, TmdbLogoPickSource, Int>> { it.third }
+                .thenByDescending { it.first.voteAverage ?: 0.0 }
+                .thenByDescending { it.first.width ?: 0 }
+        )
+        .mapNotNull { (asset, source, _) ->
+            asset.filePath?.takeIf(String::isNotBlank)?.let { TmdbLogoPick(it, source) }
+        }
+        .firstOrNull()
+
+/**
+ * The title's best allowed wordmark, or null when TMDB has none.
+ *
+ * English first, then an untagged (`null` language) mark, and never a foreign
+ * one. The language class is carried by [pickBestTmdbLogo] for callers that
+ * report provenance; every caller already falls back (add-on/item logo, then
+ * the plain title), so nothing goes blank.
  */
 fun TmdbDetail.bestLogoPath(): String? =
-    images?.logos
-        ?.asSequence()
-        ?.filter { !it.filePath.isNullOrBlank() && it.iso6391 == "en" }
-        ?.sortedWith(
-            compareByDescending<TmdbImageAsset> { it.voteAverage ?: 0.0 }
-                .thenByDescending { it.width ?: 0 }
-        )
-        ?.mapNotNull { it.filePath }
-        ?.firstOrNull()
+    pickBestTmdbLogo(images?.logos.orEmpty())?.path
 
 /**
  * The best season poster path from a TMDB season images list, or null when no

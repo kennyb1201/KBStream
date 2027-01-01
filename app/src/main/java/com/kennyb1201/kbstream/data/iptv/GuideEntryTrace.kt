@@ -322,10 +322,14 @@ internal object GuideEntryTrace {
         val leg = (atMs - entryAtMs).coerceAtLeast(0L)
         PerfTrace.record("guide.entry.interactive", leg)
         val focusPart = if (focusSpanMs >= 0L) " focusMs=$focusSpanMs" else ""
+        val heapAfterKb = usedHeapKb()
+        val heapDeltaKb = heapAfterKb - heapAtEntryKb
+        PerfTrace.record("guide.entry.heap_delta_kb", heapDeltaKb.coerceAtLeast(0L))
         GuideTrace.note(
             "guide.entry interactive=${leg}ms focus=$focusLanding rows=painted" +
                 focusPart +
-                " heapBeforeKb=$heapAtEntryKb heapAfterKb=${usedHeapKb()}"
+                " heapBeforeKb=$heapAtEntryKb heapAfterKb=${heapAfterKb} " +
+                "heapDeltaKb=$heapDeltaKb"
         )
     }
 

@@ -46,7 +46,7 @@ class LandscapeArtDiskCacheTest {
             LANDSCAPE_ART_DISK_PREFIX + "en_null:" + request.key,
             landscapeArtDiskKey(request.key)
         )
-        assertEquals("landscape_art_v4:", LANDSCAPE_ART_DISK_PREFIX)
+        assertEquals("landscape_art_v5:", LANDSCAPE_ART_DISK_PREFIX)
         assertTrue(
             "a language switch is a different row",
             landscapeArtDiskKey(request.key, "de") != landscapeArtDiskKey(request.key, "en,null")
@@ -149,6 +149,22 @@ class LandscapeArtDiskCacheTest {
             assertEquals("$what must survive the round trip", expected, decoded)
             assertEquals("and must merge back to the same pair", expected.toPair(), decoded?.toPair())
         }
+    }
+
+    @Test
+    fun `the logo source survives the disk round trip`() {
+        val entry = LandscapeArtDiskEntry.ofSources(
+            LandscapeArtSources(
+                tmdbLogo = "https://image.tmdb.org/t/p/w500/neutral.png",
+                tmdbLogoSource = LandscapeLogoSource.NEUTRAL
+            )
+        )
+        val decoded = decodeLandscapeArtDiskEntry(encodeLandscapeArtDiskEntry(entry))
+        assertEquals(entry, decoded)
+        assertEquals(
+            LandscapeLogoSource.NEUTRAL,
+            decoded?.toSources()?.tmdbLogoSource
+        )
     }
 
     @Test

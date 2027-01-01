@@ -836,8 +836,9 @@ class TmdbRepository private constructor(context: Context) :
     private val detailLogoMissDiskTtlMs = 24L * 60L * 60L * 1000L
 
     /**
-     * A2: a detail row without an English logo is re-asked after a day rather
-     * than pinning a logo-absent answer for the full 30-day artwork TTL.
+     * A2: a detail row without an allowed logo (English or neutral) is re-asked
+     * after a day rather than pinning a logo-absent answer for the full 30-day
+     * artwork TTL.
      */
     private fun detailDiskRowFresh(summary: TmdbDetail, ageMs: Long, parked: Boolean): Boolean =
         parked || (ageMs >= 0 && ageMs < if (summary.bestLogoPath().isNullOrBlank()) {

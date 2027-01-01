@@ -11,7 +11,8 @@ import com.kennyb1201.kbstream.data.tmdb.TmdbDetail
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.bestCardBackdropChoice
 import com.kennyb1201.kbstream.data.tmdb.bestCardBackdropPathLegacy
-import com.kennyb1201.kbstream.data.tmdb.bestLogoPath
+import com.kennyb1201.kbstream.data.tmdb.TmdbLogoPickSource
+import com.kennyb1201.kbstream.data.tmdb.pickBestTmdbLogo
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -55,10 +56,23 @@ internal fun isFanartBannerUrl(url: String?): Boolean {
     return path.split('/').any { segment -> segment.contains("banner") }
 }
 
+/** Where the corner clearlogo came from, for diagnostics. */
+enum class LandscapeLogoSource {
+    EN,
+    NEUTRAL,
+    FANART;
+
+    companion object {
+        fun fromWire(value: String?): LandscapeLogoSource? =
+            entries.firstOrNull { it.name.equals(value?.trim(), ignoreCase = true) }
+    }
+}
+
 /** Where a landscape card's artwork came from. */
 enum class LandscapeArtSource {
     NONE,
     TMDB_CLEAN,
+    TMDB_EN_RESCUE,
     TMDB_BAKED,
     FANART_CLEAN,
     FANART_THUMB,
@@ -79,10 +93,14 @@ data class LandscapeArt(
     val logoUrl: String? = null,
     val baked: Boolean = false,
     val source: LandscapeArtSource = LandscapeArtSource.NONE,
-    val suppressedBy: String? = if (baked) "baked" else null
+    val suppressedBy: String? = if (baked) "baked" else null,
+    val logoSource: LandscapeLogoSource? = null
 ) {
     /** Best clean-corner logo fact kept even when this verdict suppresses it. */
     internal var cornerLogoUrl: String? = logoUrl
+
+    /** Language/source of the known corner logo, even when suppressed. */
+    internal var cornerLogoSource: LandscapeLogoSource? = logoSource
 
     val first: String? get() = backdropUrl
     val second: String? get() = logoUrl
@@ -102,7 +120,8 @@ internal data class LandscapeArtSources(
     val fanartBackground: String? = null,
     val fanartLogo: String? = null,
     val fanartThumb: String? = null,
-    val fanartBanner: String? = null
+    val fanartBanner: String? = null,
+    val tmdbLogoSource: LandscapeLogoSource? = null
 ) {
     val isEmpty: Boolean
         get() = tmdbClean.isNullOrBlank() && tmdbFallback.isNullOrBlank() &&
@@ -119,7 +138,7 @@ internal data class LandscapeSourcesAnswer(
 
 /**
  * One item to resolve artwork for. The add-on's own clearlogo is never carried:
- * only TMDB's English wordmark or Fanart's English logo may be drawn.
+ * only TMDB's English/neutral wordmark or Fanart's English/neutral logo may be drawn.
  */
 internal data class LandscapeArtRequest(
     val id: String,
@@ -139,10 +158,11 @@ internal data class LandscapeArtRequest(
  * The one house-style decision over raw candidate facts.
  *
  * Ranking:
- * 1. Clean TMDB backdrop (textless/null) + TMDB English logo; else
- *    clean Fanart background + the English logo (TMDB first, Fanart second).
- * 2. Clean art with no allowed logo: clean + corner title fallback.
- * 3. No clean art: baked-only (suppress corner) in order TMDB fallback,
+ * 1. Clean TMDB backdrop (textless/null) + corner logo; else clean Fanart
+ *    background + corner logo (TMDB first, Fanart second).
+ * 2. No clean art, TMDB fallback + a KNOWN corner logo: en-backdrop rescue
+ *    keeps the corner logo without doubling baked art.
+ * 3. Baked-only (suppress corner) in order TMDB fallback (no known logo),
  *    Fanart thumb, Fanart banner, add-on fallback.
  *
  * `tmdbOnly` preserves the fenced Top 10 rails' legacy pair/logo treatment.
@@ -151,23 +171,47 @@ internal fun decideLandscapeArt(
     sources: LandscapeArtSources,
     request: LandscapeArtRequest
 ): LandscapeArt {
+    val art = landscapeArtVerdict(sources, request)
+    LandscapeArtTelemetry.note(art)
+    return art
+}
+
+private fun landscapeArtVerdict(
+    sources: LandscapeArtSources,
+    request: LandscapeArtRequest
+): LandscapeArt {
+    val cornerLogo = sources.tmdbLogo?.takeIf { it.isNotBlank() }
+        ?: sources.fanartLogo?.takeIf { it.isNotBlank() }
+    val cornerSource = when {
+        !sources.tmdbLogo.isNullOrBlank() ->
+            sources.tmdbLogoSource ?: LandscapeLogoSource.EN
+        !sources.fanartLogo.isNullOrBlank() -> LandscapeLogoSource.FANART
+        else -> null
+    }
     if (request.tmdbOnly) {
         val backdrop = sources.tmdbClean ?: sources.tmdbFallback ?: ""
         val logo = sources.tmdbLogo ?: ""
+        val logoSrc = if (logo.isNotBlank()) {
+            sources.tmdbLogoSource ?: LandscapeLogoSource.EN
+        } else {
+            null
+        }
         return LandscapeArt(
             backdropUrl = backdrop,
             logoUrl = logo,
             baked = false,
             source = LandscapeArtSource.TMDB_CLEAN,
-            suppressedBy = null
-        )
+            suppressedBy = null,
+            logoSource = logoSrc
+        ).also {
+            it.cornerLogoUrl = logo
+            it.cornerLogoSource = logoSrc
+        }
     }
 
     val tmdbClean = sources.tmdbClean?.takeIf { it.isNotBlank() }
     val fanartClean = sources.fanartBackground?.takeIf { it.isNotBlank() }
     val clean = tmdbClean ?: fanartClean
-    val cornerLogo = sources.tmdbLogo?.takeIf { it.isNotBlank() }
-        ?: sources.fanartLogo?.takeIf { it.isNotBlank() }
     if (clean != null) {
         return LandscapeArt(
             backdropUrl = clean,
@@ -178,11 +222,28 @@ internal fun decideLandscapeArt(
             } else {
                 LandscapeArtSource.FANART_CLEAN
             },
-            suppressedBy = null
-        )
+            suppressedBy = null,
+            logoSource = cornerSource
+        ).also {
+            it.cornerLogoUrl = cornerLogo
+            it.cornerLogoSource = cornerSource
+        }
     }
 
     val tmdbFallback = sources.tmdbFallback?.takeIf { it.isNotBlank() }
+    if (tmdbFallback != null && cornerLogo != null) {
+        return LandscapeArt(
+            backdropUrl = tmdbFallback,
+            logoUrl = cornerLogo,
+            baked = false,
+            source = LandscapeArtSource.TMDB_EN_RESCUE,
+            suppressedBy = null,
+            logoSource = cornerSource
+        ).also {
+            it.cornerLogoUrl = cornerLogo
+            it.cornerLogoSource = cornerSource
+        }
+    }
     if (tmdbFallback != null) {
         return LandscapeArt(
             backdropUrl = tmdbFallback,
@@ -190,7 +251,10 @@ internal fun decideLandscapeArt(
             baked = true,
             source = LandscapeArtSource.TMDB_BAKED,
             suppressedBy = "tmdb-baked"
-        ).also { it.cornerLogoUrl = cornerLogo }
+        ).also {
+            it.cornerLogoUrl = cornerLogo
+            it.cornerLogoSource = cornerSource
+        }
     }
     val thumb = sources.fanartThumb?.takeIf { it.isNotBlank() }
     if (thumb != null) {
@@ -200,7 +264,10 @@ internal fun decideLandscapeArt(
             baked = true,
             source = LandscapeArtSource.FANART_THUMB,
             suppressedBy = "thumb"
-        ).also { it.cornerLogoUrl = cornerLogo }
+        ).also {
+            it.cornerLogoUrl = cornerLogo
+            it.cornerLogoSource = cornerSource
+        }
     }
     val banner = sources.fanartBanner?.takeIf { it.isNotBlank() }
     if (banner != null) {
@@ -210,7 +277,10 @@ internal fun decideLandscapeArt(
             baked = true,
             source = LandscapeArtSource.FANART_BANNER,
             suppressedBy = "banner"
-        ).also { it.cornerLogoUrl = cornerLogo }
+        ).also {
+            it.cornerLogoUrl = cornerLogo
+            it.cornerLogoSource = cornerSource
+        }
     }
     val addon = request.addonBackdrop?.takeIf { it.isNotBlank() }
     if (addon != null) {
@@ -220,9 +290,15 @@ internal fun decideLandscapeArt(
             baked = true,
             source = LandscapeArtSource.ADDON,
             suppressedBy = "addon"
-        ).also { it.cornerLogoUrl = cornerLogo }
+        ).also {
+            it.cornerLogoUrl = cornerLogo
+            it.cornerLogoSource = cornerSource
+        }
     }
-    return LandscapeArt()
+    return LandscapeArt().also {
+        it.cornerLogoUrl = cornerLogo
+        it.cornerLogoSource = cornerSource
+    }
 }
 
 /**
@@ -268,6 +344,7 @@ internal fun landscapeArtWinningSource(
     )
     return when (decideLandscapeArt(sources, request).source) {
         LandscapeArtSource.TMDB_CLEAN,
+        LandscapeArtSource.TMDB_EN_RESCUE,
         LandscapeArtSource.TMDB_BAKED -> "tmdb"
         LandscapeArtSource.FANART_CLEAN -> "background"
         LandscapeArtSource.FANART_THUMB -> "thumb"
@@ -280,16 +357,28 @@ internal fun landscapeArtWinningSource(
 
 /**
  * The TMDB candidate facts for a title: clean backdrop (or the override the
- * viewer chose), fallback English/primary backdrop, and TMDB's English logo.
+ * viewer chose), fallback English/primary backdrop, and TMDB's allowed logo
+ * (English first, then neutral).
  */
 internal fun TmdbDetail?.landscapeArtSources(
     overrides: Map<String, String> = ImageOverrides.paths.value,
     legacyRanking: Boolean = false
 ): LandscapeArtSources {
     if (this == null) return LandscapeArtSources()
-    val logo = bestLogoPath()
+    val logoPick = pickBestTmdbLogo(images?.logos.orEmpty())
+    val logo = logoPick
+        ?.path
         ?.takeIf { it.isNotBlank() }
         ?.let { TmdbRepository.LOGO_CARD_BASE + it }
+    val logoSource = if (logo != null) {
+        when (logoPick?.source) {
+            TmdbLogoPickSource.EN -> LandscapeLogoSource.EN
+            TmdbLogoPickSource.NEUTRAL -> LandscapeLogoSource.NEUTRAL
+            null -> null
+        }
+    } else {
+        null
+    }
 
     val chosen = ImageOverrides.backdropPathFor(
         paths = overrides,
@@ -301,12 +390,14 @@ internal fun TmdbDetail?.landscapeArtSources(
         if (fanart != null) {
             return LandscapeArtSources(
                 fanartThumb = fanartBigPreviewUrl(fanart),
-                tmdbLogo = logo
+                tmdbLogo = logo,
+                tmdbLogoSource = logoSource
             )
         }
         return LandscapeArtSources(
             tmdbClean = TmdbRepository.cardBackdropUrl(chosen),
-            tmdbLogo = logo
+            tmdbLogo = logo,
+            tmdbLogoSource = logoSource
         )
     }
 
@@ -318,7 +409,8 @@ internal fun TmdbDetail?.landscapeArtSources(
         )
         return LandscapeArtSources(
             tmdbFallback = path?.let { TmdbRepository.cardBackdropUrl(it) },
-            tmdbLogo = logo
+            tmdbLogo = logo,
+            tmdbLogoSource = logoSource
         )
     }
 
@@ -335,7 +427,8 @@ internal fun TmdbDetail?.landscapeArtSources(
     return LandscapeArtSources(
         tmdbClean = cleanUrl,
         tmdbFallback = fallbackUrl,
-        tmdbLogo = logo
+        tmdbLogo = logo,
+        tmdbLogoSource = logoSource
     )
 }
 
@@ -477,5 +570,77 @@ internal suspend fun landscapeArtFor(
                 request.key to decideLandscapeArt(sources, request)
             }
         }.awaitAll().toMap()
+    }
+}
+
+/**
+ * Counts-only diagnostics for the landscape-card clearlogo remainder (Batch D).
+ * Never stores URLs, titles or keys.
+ */
+internal object LandscapeArtTelemetry {
+    private val verdicts = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val suppressed = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val logoSources = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    private val verdictOrder = listOf(
+        "clean+logo",
+        "clean+title",
+        "en-rescue",
+        "baked-known",
+        "baked-no-logo",
+        "unresolved"
+    )
+    private val suppressedOrder = listOf(
+        "tmdb-baked",
+        "thumb",
+        "banner",
+        "addon",
+        "poster",
+        "override-fanart"
+    )
+
+    fun note(art: LandscapeArt) {
+        val knownCorner = art.logoUrl?.takeIf { it.isNotBlank() }
+            ?: art.cornerLogoUrl?.takeIf { it.isNotBlank() }
+        val logoSource = art.logoSource ?: art.cornerLogoSource
+        if (knownCorner != null && logoSource != null) {
+            logoSources.merge(logoSource.name.lowercase(), 1, Int::plus)
+        }
+        val verdict = when {
+            art.source == LandscapeArtSource.NONE -> "unresolved"
+            art.source == LandscapeArtSource.TMDB_EN_RESCUE -> "en-rescue"
+            !art.baked && knownCorner != null -> "clean+logo"
+            !art.baked -> "clean+title"
+            knownCorner != null -> "baked-known"
+            else -> "baked-no-logo"
+        }
+        verdicts.merge(verdict, 1, Int::plus)
+        if (verdict == "baked-known") {
+            suppressed.merge(art.suppressedBy ?: "baked", 1, Int::plus)
+        }
+    }
+
+    fun line(): String {
+        val verdictText = verdictOrder.joinToString(" ") { key ->
+            "$key=${verdicts[key] ?: 0}"
+        }
+        val extraSuppressed = suppressed.keys
+            .filter { it !in suppressedOrder }
+            .sorted()
+        val suppressedText = (suppressedOrder + extraSuppressed).joinToString(" ") { key ->
+            "$key=${suppressed[key] ?: 0}"
+        }
+        val logoText = listOf("en", "neutral", "fanart").joinToString(" ") { key ->
+            "$key=${logoSources[key] ?: 0}"
+        }
+        return "landscape art $verdictText" +
+            " suppressed[$suppressedText]" +
+            " logo-src[$logoText]"
+    }
+
+    fun resetForTest() {
+        verdicts.clear()
+        suppressed.clear()
+        logoSources.clear()
     }
 }

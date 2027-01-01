@@ -139,6 +139,9 @@ internal class DataStorePrefs(
     private val listeners =
         CopyOnWriteArrayList<SharedPreferences.OnSharedPreferenceChangeListener>()
 
+    /** One-shot listeners waiting for this store's first successful decode. */
+    private val loadListeners = CopyOnWriteArrayList<() -> Unit>()
+
     private val writes = Channel<Write>(Channel.UNLIMITED)
 
     /**
@@ -156,8 +159,35 @@ internal class DataStorePrefs(
     @Volatile
     private var loadFailed = false
 
+    /** Elapsed milliseconds of the last decode attempt (0 until loaded). */
+    @Volatile
+    private var loadMillis: Long = 0L
+
     /** Exposes a failed decode to callers that must not treat it as empty. */
     internal fun lastLoadFailed(): Boolean = loadFailed
+
+    /** True once this store's first decode has landed. */
+    internal fun isLoaded(): Boolean = loaded.get()
+
+    internal fun loadElapsedMs(): Long = loadMillis
+
+    /** Registers a one-shot callback for the first loaded snapshot. */
+    internal fun addLoadListener(listener: () -> Unit) {
+        loadListeners.addIfAbsent(listener)
+    }
+
+    internal fun warmAsync() {
+        if (!loaded.get()) scope.launch { loadNow() }
+    }
+
+    internal fun preloadBlocking(): Boolean = loadNow()
+
+    internal suspend fun awaitLoaded(): Boolean {
+        if (loaded.get()) return true
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { loadNow() }
+    }
+
+    internal fun isOnMainLooperThread(): Boolean = onCompositionThread()
 
     /**
      * The decoded store. Replaced wholesale, never mutated in place, so a read
@@ -287,6 +317,11 @@ internal class DataStorePrefs(
             // A closed store has no writer left to answer, so a commit here is a
             // failure rather than a wait for something that is never coming.
             if (!job.isActive) return false
+            // commit() is the blocking durability fence. Decode first so a
+            // queued commit from a setup/worker path never drops because the
+            // store had not been read yet; a read failure still leaves it
+            // unloaded and submit() refuses below.
+            if (!loaded.get()) loadNow()
             val done = CompletableDeferred<Boolean>()
             submit(values.toMap(), clear, done)
             return runBlocking { done.await() }
@@ -446,40 +481,77 @@ internal class DataStorePrefs(
         ensureLoaded()
     }
 
+    internal data class StoreLoadStats(
+        val name: String,
+        val loaded: Boolean,
+        val failed: Boolean,
+        val loadMs: Long
+    )
+
+    companion object {
+        private val stats = java.util.concurrent.ConcurrentHashMap<String, StoreLoadStats>()
+
+        private fun recordStats(statsValue: StoreLoadStats) {
+            stats[statsValue.name] = statsValue
+        }
+
+        internal fun statsFor(name: String): StoreLoadStats? = stats[name]
+
+        internal fun statsSnapshot(): Map<String, StoreLoadStats> = stats.toMap()
+    }
+
     /**
-     * Whether this call is on the Android main thread under its production
-     * name. Robolectric's test worker owns the main Looper too but is named
-     * differently, so the synchronous test contract (first read adopts the XML
-     * file) keeps its blocking decode.
+     * True on the Android main Looper, whatever the thread is called.
+     *
+     * Closing the old Robolectric name exemption is deliberate: production
+     * code must behave the same in Robolectric and on a Fire Stick, and a test
+     * that names its thread "main" must see the non-blocking composition path
+     * too. Tests that seed a store through XML use commit()/preloadBlocking().
      */
     private fun onCompositionThread(): Boolean =
         Looper.myLooper() != null &&
-            Looper.myLooper() == Looper.getMainLooper() &&
-            Thread.currentThread().name == "main"
+            Looper.myLooper() == Looper.getMainLooper()
 
     private fun ensureLoaded(): Boolean {
         if (loaded.get()) return true
         if (onCompositionThread()) {
             // Round 2 C5: never runBlocking on a first touch from composition.
-            // Decode on the IO scope instead; the warmed stores are already
-            // loaded before the first frame, and a cold store serves defaults
-            // for the frames until this decode lands.
+            // Decode on the IO scope instead; identity stores are joined before
+            // the first frame, and a cold cosmetic store serves defaults for the
+            // frames until this decode lands.
             scope.launch { loadNow() }
             return false
         }
         return loadNow()
     }
 
-    private fun loadNow(): Boolean = synchronized(this) {
-        if (loaded.get()) return true
-        val decoded = readStore()
-        if (decoded == null) {
-            loadFailed = true
-            return false
+    private fun loadNow(): Boolean {
+        var loadedNow = false
+        var keys: Set<String> = emptySet()
+        synchronized(this) {
+            if (loaded.get()) return true
+            val startedNs = System.nanoTime()
+            val decoded = readStore()
+            val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L
+            loadMillis = elapsedMs
+            if (decoded == null) {
+                loadFailed = true
+                recordStats(StoreLoadStats(name, loaded = false, failed = true, loadMs = elapsedMs))
+                return false
+            }
+            snapshot = decoded
+            loadFailed = false
+            loaded.set(true)
+            keys = decoded.keys
+            loadedNow = true
+            recordStats(StoreLoadStats(name, loaded = true, failed = false, loadMs = elapsedMs))
         }
-        snapshot = decoded
-        loadFailed = false
-        loaded.set(true)
+        if (loadedNow) {
+            // A completed load is a visible change to every key: listeners and
+            // ProfileManager's re-emit both wake from here (B1).
+            notifyListeners(keys)
+            loadListeners.toList().forEach { listener -> runCatching { listener() } }
+        }
         return true
     }
 
@@ -547,6 +619,9 @@ internal class DataStorePrefs(
  */
 object Prefs {
 
+    internal const val ONBOARDING_STORE = "kbstream_onboarding"
+    internal const val PROFILES_STORE = "kbstream_profiles"
+
     private const val DIR = "datastore"
 
     private const val SUFFIX = ".preferences_pb"
@@ -591,6 +666,33 @@ object Prefs {
         }
     }
 
+    /** True once store [name] has decoded for this app instance. */
+    internal fun isLoaded(context: Context, name: String): Boolean {
+        val app = context.applicationContext
+        val open = stores[fileFor(app, name).absolutePath]
+        return open != null && open.owner === app && open.prefs.isLoaded()
+    }
+
+    internal fun isMainLooperThread(): Boolean =
+        android.os.Looper.myLooper() != null &&
+            android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+
+    internal fun storeLoadStats(name: String): DataStorePrefs.StoreLoadStats? =
+        DataStorePrefs.statsFor(name)
+
+    internal fun loadStatsSnapshot(): Map<String, DataStorePrefs.StoreLoadStats> =
+        DataStorePrefs.statsSnapshot()
+
+    internal fun addLoadListener(context: Context, name: String, listener: () -> Unit) {
+        instance(context.applicationContext, name).addLoadListener(listener)
+    }
+
+    internal suspend fun awaitLoaded(context: Context, name: String): Boolean =
+        instance(context.applicationContext, name).awaitLoaded()
+
+    internal fun preloadBlocking(context: Context, name: String): Boolean =
+        instance(context.applicationContext, name).preloadBlocking()
+
     /**
      * Decodes [names] off the main thread so the first read of a store the UI
      * draws from does not have to.
@@ -599,6 +701,14 @@ object Prefs {
         val app = context.applicationContext
         names.forEach { name ->
             scope.launch { runCatching { instance(app, name).preload() } }
+        }
+    }
+
+    /** Joins identity stores on the caller's thread; the splash covers it. */
+    internal fun preloadBlocking(context: Context, vararg names: String): Map<String, Boolean> {
+        val app = context.applicationContext
+        return names.associateWith { name ->
+            runCatching { instance(app, name).preloadBlocking() }.getOrDefault(false)
         }
     }
 

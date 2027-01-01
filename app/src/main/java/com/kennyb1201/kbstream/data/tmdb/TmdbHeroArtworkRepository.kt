@@ -462,14 +462,16 @@ class TmdbHeroArtworkRepository @Inject constructor(
 
         // Bumped from "hero_artwork:" when the language filter landed, again to
         // "hero_artwork_enlogo:" when the logo pick stopped falling back to
-        // TMDB's `null` (unset-language) wordmarks, and now to
+        // TMDB's `null` (unset-language) wordmarks, then to
         // "hero_artwork_logo2:" because that second version still PERSISTED
         // logo-less answers for 30 days - so every title whose resolve raced an
-        // empty logos payload was pinned wordmark-free until the month turned.
+        // empty logos payload was pinned wordmark-free until the month turned,
+        // and now to "hero_artwork_logo3:" for the English-then-neutral logo
+        // pick parity with the landscape cards.
         // This cache stores the RESOLVED URL and is keyed BY prefix, so a bump
         // drops every standing entry at once; the short negative TTL above is
         // what stops the next bad resolve from doing the same thing again.
-        private const val DISK_KEY_PREFIX = "hero_artwork_logo2:"
+        private const val DISK_KEY_PREFIX = "hero_artwork_logo3:"
         private const val MEMORY_CACHE_MAX_ENTRIES = 128
 
         /** Files [peek] may hold; a clear is cheap and never wrong. */
@@ -496,7 +498,7 @@ class TmdbHeroArtworkRepository @Inject constructor(
             else -> "movie"
         }
 
-        /** Textless backdrop + English wordmark, from either wire model. */
+        /** Textless backdrop + allowed wordmark (English then neutral), from either wire model. */
         private fun heroArtworkFromImages(images: TmdbImagesResponse): HeroArtwork {
             val backdrop = images.backdrops
                 .filter { !it.filePath.isNullOrBlank() }
@@ -510,23 +512,19 @@ class TmdbHeroArtworkRepository @Inject constructor(
                 ?.filePath
                 ?.let { TmdbRepository.BACKDROP_BASE + it }
 
-            // The English wordmark, and NOTHING else: no `null` fallback.
-            // TMDB's `null` means "language not set" (the default value it
-            // assigns on upload), so a `null` logo is an untagged wordmark -
-            // frequently the title's ORIGINAL-language mark. Preferring
-            // English and then falling through to that is what put a foreign
-            // clearlogo in the hero whenever a title had no English mark.
-            // With no English mark the hero shows no logo and falls to its
-            // next rung (the add-on/item logo, then the plain title), which
-            // is correct for an English-only app.
-            val logo = images.logos
-                .filter { !it.filePath.isNullOrBlank() && it.iso6391 == "en" }
-                .sortedWith(
-                    compareByDescending<TmdbImage> { it.voteAverage ?: 0.0 }
-                        .thenByDescending { it.width ?: 0 }
-                )
-                .firstOrNull()
-                ?.filePath
+            // Same helper parity as the landscape cards: English first, then
+            // an untagged (`null` language) mark, never a foreign one.
+            val logo = pickBestTmdbLogo(
+                images.logos.map { image ->
+                    TmdbImageAsset(
+                        filePath = image.filePath,
+                        iso6391 = image.iso6391,
+                        voteAverage = image.voteAverage,
+                        width = image.width
+                    )
+                }
+            )
+                ?.path
                 ?.let { TmdbRepository.LOGO_BASE + it }
 
             return HeroArtwork(

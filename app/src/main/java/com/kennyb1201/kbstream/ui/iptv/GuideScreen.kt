@@ -183,6 +183,7 @@ import com.kennyb1201.kbstream.work.WorkPolicies
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -290,6 +291,12 @@ fun GuideScreen(
     overlayMode: Boolean = false,
     /** The playing channel's key, for the overlay entry landing. */
     overlayPlayingChannelKey: String? = null,
+    /**
+     * B1 (2027-01-01): a grid row/cell took focus. The player host uses it to
+     * warm the adjacent zap channel after the debounce; standalone guide
+     * entries leave it null.
+     */
+    onChannelFocused: ((IptvChannelWithEpg) -> Unit)? = null,
 ) {
     // Phase 2's screen rule: one branch at the entry, the phone layout in a
     // separate tv-free file, the same ViewModel and callbacks behind both. The
@@ -1217,47 +1224,48 @@ fun GuideScreen(
         // still correct for the moment the user is playing from.
         if (groupedChannels.isEmpty()) return@LaunchedEffect
 
-        // One descriptor per channel, shared by every group that contains it.
-        // Up to now only the browsed group was published, so mapping each group
-        // independently would allocate a copy per group a channel appears in
-        // (categories overlap), for a list the registry only ever reads one
-        // group at a time anyway.
-        val zapByChannelId = HashMap<String, LiveChannelZapRegistry.ZapChannel>()
-
-        fun zapChannelOf(item: IptvChannelWithEpg): LiveChannelZapRegistry.ZapChannel =
-            zapByChannelId.getOrPut(channelKey(item)) {
-                LiveChannelZapRegistry.ZapChannel(
-                    channelId = channelKey(item),
-                    name = item.channel.displayName.ifBlank { "Live Channel" },
-                    streamUrl = item.channel.streamUrl,
-                    logoUrl = item.channel.logoUrl ?: item.epgChannel?.iconUrl,
-                    headers = item.channel.headers,
-                    chno = item.channel.tvgChno?.trim()?.takeIf { it.isNotBlank() },
-                    epgChannelId = item.epgChannel?.id,
-                    epgUrl = guideSourceUrls.firstOrNull(),
-                    epgUrls = guideSourceUrls,
-                    tvgId = item.channel.tvgId,
-                    tvgName = item.channel.tvgName,
-                    providerChannelId = item.channel.providerChannelId
-                )
-            }
-
+        // Building one descriptor per channel over 19k channels is real CPU
+        // and allocation work (A1): it must happen off the main thread so the
+        // sidebar and grid compose before this publication. One descriptor per
+        // channel is shared by every group that contains it.
         val zapAtMs = android.os.SystemClock.elapsedRealtime()
-        LiveChannelZapRegistry.setGroups(
-            groups = groups.map { label ->
-                LiveChannelZapRegistry.ZapGroup(
-                    label = label,
-                    channels = groupChannels(label).map(::zapChannelOf)
-                )
-            },
-            selected = selectedGroup,
-            // F4: typed numbers search the whole visible lineup.
-            numberLineup = unhiddenChannels.map(::zapChannelOf)
-        )
-        // How much of the entry this publication owns (2026-12-07). It runs in
-        // an effect - i.e. between `compose` and `request` - and builds one zap
-        // descriptor for every channel in every group, 18,463 of them on the
-        // Fire TV paste, so it is the largest thing in that gap by construction.
+        withContext(Dispatchers.Default) {
+            val zapByChannelId = HashMap<String, LiveChannelZapRegistry.ZapChannel>()
+
+            fun zapChannelOf(item: IptvChannelWithEpg): LiveChannelZapRegistry.ZapChannel =
+                zapByChannelId.getOrPut(channelKey(item)) {
+                    LiveChannelZapRegistry.ZapChannel(
+                        channelId = channelKey(item),
+                        name = item.channel.displayName.ifBlank { "Live Channel" },
+                        streamUrl = item.channel.streamUrl,
+                        logoUrl = item.channel.logoUrl ?: item.epgChannel?.iconUrl,
+                        headers = item.channel.headers,
+                        chno = item.channel.tvgChno?.trim()?.takeIf { it.isNotBlank() },
+                        epgChannelId = item.epgChannel?.id,
+                        epgUrl = guideSourceUrls.firstOrNull(),
+                        epgUrls = guideSourceUrls,
+                        tvgId = item.channel.tvgId,
+                        tvgName = item.channel.tvgName,
+                        providerChannelId = item.channel.providerChannelId
+                    )
+                }
+
+            if (!isActive) return@withContext
+            LiveChannelZapRegistry.setGroups(
+                groups = groups.map { label ->
+                    LiveChannelZapRegistry.ZapGroup(
+                        label = label,
+                        channels = groupChannels(label).map(::zapChannelOf)
+                    )
+                },
+                selected = selectedGroup,
+                // F4: typed numbers search the whole visible lineup.
+                numberLineup = unhiddenChannels.map(::zapChannelOf)
+            )
+        }
+        // How much of the entry this publication owns. Kept as its own stage
+        // so a paste can still see the cost even though it no longer blocks
+        // composition.
         com.kennyb1201.kbstream.data.iptv.GuideEntryTrace.markStage(
             "zap",
             android.os.SystemClock.elapsedRealtime() - zapAtMs
@@ -2539,6 +2547,7 @@ LaunchedEffect(channelListState, groupedChannelIds) {
                             previewChannel = gridPreviewChannel,
                             previewMuted = gridPreviewMuted,
                             previewExplicit = previewChannelOverrideKey != null,
+                            onChannelFocused = onChannelFocused,
                             onPreviewChannel = { item ->
                                 if (!overlayMode && gridPreviewEnabled) {
                                     val key = channelKey(item)

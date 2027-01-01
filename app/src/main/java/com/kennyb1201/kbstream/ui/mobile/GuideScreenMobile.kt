@@ -386,11 +386,15 @@ fun GuideScreenMobile(
                 )
             )
         }
-        // Guide entry starts here, for the entry-speed measurement (spec
-        // 2026-11-15, guide grid entry F1) - the same stamp the television
-        // screen makes, so the phone's entry is measurable too.
-        LaunchedEffect(Unit) {
+        // Guide entry starts here, in the body (TV+phone parity): an effect
+        // runs after composition, so stamping it there leaves the phone's
+        // composition out of the entry figure - the same reason the TV screen
+        // stamps it in `remember`.
+        remember {
             com.kennyb1201.kbstream.data.iptv.GuideEntryTrace.markEntry()
+            true
+        }
+        LaunchedEffect(Unit) {
             viewModel.onGuideEntryIntent(selectedGroup)
         }
         // F4a: the grid's span is fixed at `GRID_SPAN_HOURS` now, so the old

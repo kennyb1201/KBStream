@@ -39,7 +39,7 @@ class LibraryTombstoneLifecycleTest {
 
     @Before
     fun reset() {
-        libraryPrefs().edit().clear().apply()
+        libraryPrefs().edit().clear().commit()
     }
 
     private fun addStamped(

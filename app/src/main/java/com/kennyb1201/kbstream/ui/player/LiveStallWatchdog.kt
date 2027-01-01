@@ -40,6 +40,68 @@ internal const val LIVE_STALL_NO_PROGRESS_MS = 20_000L
 /** The step in either direction that counts as movement, as on the VOD watchdog. */
 internal const val LIVE_PROGRESS_STEP_MS = 500L
 
+/**
+ * How quiet a live channel may go BEFORE its first frame before startup hands
+ * it to the reconnect ladder.
+ *
+ * Before READY there is no painted frame for the live keep-alive to watch and
+ * the stall watchdog deliberately waits for a first frame, so a provider that
+ * accepts the connection and then stops sending left the viewer on a black
+ * spinner forever. Fifteen seconds is well beyond a healthy HLS/TS join and
+ * well inside the range the field paste showed as stuck-but-not-errored.
+ */
+internal const val LIVE_STARTUP_QUIET_MS = 15_000L
+
+/** Absolute cap on a live startup that keeps trickling but never reaches READY. */
+internal const val LIVE_STARTUP_CAP_MS = 45_000L
+
+/** What one live startup-watchdog tick should do. */
+internal enum class LiveStartupAction {
+    /** Not a live startup this watchdog owns, or another path already owns it. */
+    IGNORE,
+
+    /** Still inside the quiet and absolute windows: check again. */
+    KEEP_WAITING,
+
+    /** Hand the channel to the reconnect ladder instead of an error card. */
+    RECONNECT
+}
+
+/**
+ * Startup verdict for a live channel that has not painted its first frame.
+ *
+ * A READY session without a frame is left to the black-video ladder (it has
+ * its own live arm), while IDLE/ENDED before READY is a dropped provider and
+ * goes straight to reconnect. Slow-but-progressing joins are untouched until
+ * the absolute cap: their caller resets the quiet baseline whenever the
+ * playhead or buffer advances.
+ */
+internal fun liveStartupWatchdogAction(
+    live: Boolean,
+    finishing: Boolean,
+    reconnecting: Boolean,
+    playWhenReady: Boolean,
+    playbackState: Int,
+    firstFrameRendered: Boolean,
+    quietMs: Long,
+    elapsedMs: Long
+): LiveStartupAction {
+    if (!live || finishing || reconnecting) return LiveStartupAction.IGNORE
+    if (firstFrameRendered) return LiveStartupAction.IGNORE
+    // READY-no-frame is the black-video ladder's case, not startup's.
+    if (playbackState == Player.STATE_READY) return LiveStartupAction.IGNORE
+    // A provider that drops the connection before READY leaves IDLE/ENDED;
+    // that is a reconnect even if the player's play intent was not restored.
+    if (playbackState == Player.STATE_IDLE || playbackState == Player.STATE_ENDED) {
+        return LiveStartupAction.RECONNECT
+    }
+    if (!playWhenReady) return LiveStartupAction.IGNORE
+    if (quietMs >= LIVE_STARTUP_QUIET_MS || elapsedMs >= LIVE_STARTUP_CAP_MS) {
+        return LiveStartupAction.RECONNECT
+    }
+    return LiveStartupAction.KEEP_WAITING
+}
+
 /** What one live-watchdog tick should do. */
 internal enum class LiveWatchdogAction {
     /** Not a live session, or not a state to act on: leave it alone. */

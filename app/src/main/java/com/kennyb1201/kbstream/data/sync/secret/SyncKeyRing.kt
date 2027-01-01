@@ -50,6 +50,28 @@ internal object SyncKeyRing {
     private const val KEY_KID = "kid"
     private const val KEY_ACCOUNT = "account"
 
+    /** Identity stores joined before the first composition (Batch A). */
+    internal val PRELOAD_STORES: List<String> = listOf(STORE, BACKUP_STORE)
+
+    /** Joins the keyring stores on the caller's thread; the splash covers it. */
+    internal fun preload(context: Context): Boolean {
+        val app = context.applicationContext
+        var ok = true
+        PRELOAD_STORES.forEach { name ->
+            runCatching {
+                val prefs = SecureTokenStore.prefs(app, name)
+                if (prefs is DataStorePrefs && !prefs.preloadBlocking()) {
+                    ok = false
+                    Log.w(TAG, "keyring preload failed store=$name")
+                }
+            }.onFailure { error ->
+                ok = false
+                Log.w(TAG, "keyring preload error store=$name: ${error.javaClass.simpleName}")
+            }
+        }
+        return ok
+    }
+
     enum class PersistVerdict(val word: String) {
         NEVER("never"),
         VERIFIED_DISK("verified-disk"),

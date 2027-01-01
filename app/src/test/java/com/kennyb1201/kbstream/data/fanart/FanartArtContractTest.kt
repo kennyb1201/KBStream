@@ -198,6 +198,37 @@ class FanartArtContractTest {
     }
 
     @Test
+    fun `a fanart bundle with no allowed logo candidate takes the 24h disk freshness`() {
+        val withLogo = FanartArt(
+            logos = listOf(FanartImage("https://x/logo.png", lang = "en"))
+        )
+        assertEquals(FANART_DISK_TTL_MS, fanartDiskTtlMs(withLogo))
+
+        val noLogo = FanartArt(
+            backgrounds = listOf(FanartImage("https://x/bg.jpg"))
+        )
+        assertEquals(FANART_MISS_TTL_MS, fanartDiskTtlMs(noLogo))
+
+        val foreignOnly = FanartArt(
+            logos = listOf(FanartImage("https://x/fr.png", lang = "fr"))
+        )
+        assertEquals(FANART_MISS_TTL_MS, fanartDiskTtlMs(foreignOnly))
+    }
+
+    @Test
+    fun `a fanart disk hit stamps memory with the disk row time`() {
+        val repository = source("$FANART_PKG/FanartArtRepository.kt")
+        assertTrue(
+            "disk freshness must use the bundle-aware TTL",
+            repository.contains("at - disk.updatedAt < fanartDiskTtlMs(parsed)")
+        )
+        assertTrue(
+            "a disk hit must not restamp memory with now and extend its life",
+            repository.contains("memory[key] = disk.updatedAt to parsed")
+        )
+    }
+
+    @Test
     fun `one key per title, one spelling, and the id spaces cannot collide`() {
         assertEquals("fanart_art_v1:movie:603", fanartCacheKey(FanartKind.Movie, 603))
         assertEquals("fanart_art_v1:tv:603", fanartCacheKey(FanartKind.Tv, 603))

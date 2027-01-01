@@ -14,6 +14,7 @@ import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kennyb1201.kbstream.R
+import com.kennyb1201.kbstream.data.library.EpisodeRatingStore
 import com.kennyb1201.kbstream.data.player.PlayerPanelCast
 import com.kennyb1201.kbstream.data.player.PlayerPanelCrew
 import com.kennyb1201.kbstream.data.player.PlayerPanelData
@@ -216,15 +217,19 @@ class PlayerPanelUiTest {
             texts.any { it.contains("Filmed in", ignoreCase = true) }
         )
 
-        // Interactive stops appear in painted order: crew tiles, rate door, chapters, videos.
+        // Interactive stops appear in painted order: rate door, crew tiles, chapters, videos.
         val stops = interactiveStops(layer)
         assertEquals(7, stops.size)
-        assertEquals("Dir One", stops[0].findViewById<TextView>(R.id.cast_member_name).text.toString())
+        assertTrue(
+            "the rate door is the first stop under the top title/meta block",
+            stops[0].contentDescription.toString().startsWith(context.getString(R.string.player_rate_episode))
+        )
+        assertEquals("Dir One", stops[1].findViewById<TextView>(R.id.cast_member_name).text.toString())
         assertEquals(
             "Director$sep" + "Writer",
-            stops[0].findViewById<TextView>(R.id.cast_member_character).text.toString()
+            stops[1].findViewById<TextView>(R.id.cast_member_character).text.toString()
         )
-        assertEquals("Writer Two", stops[1].findViewById<TextView>(R.id.cast_member_name).text.toString())
+        assertEquals("Writer Two", stops[2].findViewById<TextView>(R.id.cast_member_name).text.toString())
     }
 
     @Test
@@ -266,7 +271,9 @@ class PlayerPanelUiTest {
         assertFalse(texts.contains(context.getString(R.string.panel_previously_on)))
         assertFalse(texts.contains(context.getString(R.string.panel_chapters)))
         assertFalse(texts.contains(context.getString(R.string.panel_bonus_videos)))
-        assertTrue("movie crew tile is interactive", interactiveStops(layer).first().isClickable)
+        val movieCrew = interactiveStops(layer)
+            .first { it.findViewById<TextView>(R.id.cast_member_name) != null }
+        assertTrue("movie crew tile is interactive", movieCrew.isClickable)
     }
 
     @Test
@@ -325,7 +332,12 @@ class PlayerPanelUiTest {
         assertEquals(android.text.TextUtils.TruncateAt.END, castName.ellipsize)
         assertEquals(1, castChar.maxLines)
         assertEquals(android.text.TextUtils.TruncateAt.END, castChar.ellipsize)
-        val crewName = interactiveStops(layer).first().findViewById<TextView>(R.id.cast_member_name)
+        val rateDoor = interactiveStops(layer).first() as TextView
+        assertEquals("long localized rate label fits in two lines", 2, rateDoor.maxLines)
+        assertEquals(android.text.TextUtils.TruncateAt.END, rateDoor.ellipsize)
+        val crewName = interactiveStops(layer)
+            .first { it.findViewById<TextView>(R.id.cast_member_name) != null }
+            .findViewById<TextView>(R.id.cast_member_name)
         assertEquals(2, crewName.maxLines)
         assertEquals(android.text.TextUtils.TruncateAt.END, crewName.ellipsize)
         val chapter = interactiveStops(layer).last() as TextView
@@ -416,7 +428,7 @@ class PlayerPanelUiTest {
         )
         chrome.refreshTitle()
         val stops = interactiveStops(layer)
-        // crew tiles are stops 0/1, rate door 2, chapter rows 3/4, videos 5/6
+        // rate door is stop 0, crew tiles 1/2, chapter rows 3/4, videos 5/6
         val firstChapter = stops[3] as TextView
         val currentChapter = stops[4] as TextView
         assertEquals(host.context.getColor(R.color.kb_text_hi), firstChapter.currentTextColor)
@@ -442,7 +454,8 @@ class PlayerPanelUiTest {
         assertTrue(host.calls.contains("cast:11"))
 
         // Crew tile uses the same person handoff.
-        val crewTile = interactiveStops(layer).first()
+        val crewTile = interactiveStops(layer)
+            .first { it.findViewById<TextView>(R.id.cast_member_name) != null }
         crewTile.performClick()
         assertTrue(host.calls.contains("cast:21"))
 
@@ -473,9 +486,9 @@ class PlayerPanelUiTest {
         val tile0 = castTiles(layer).first()
         val focusStops = panelFocusStops(layer)
         assertEquals(7, focusStops.size)
-        val crew0 = focusStops[0]
-        val crew1 = focusStops[1]
-        val rateDoor = focusStops[2]
+        val rateDoor = focusStops[0]
+        val crew0 = focusStops[1]
+        val crew1 = focusStops[2]
         val chapter0 = focusStops[3]
         val chapter1 = focusStops[4]
         val video0 = focusStops[5]
@@ -484,31 +497,31 @@ class PlayerPanelUiTest {
             .first { it.text.toString() == context.getString(R.string.panel_about) }
         assertFalse("About heading must not be focusable", aboutHeading.isFocusable)
 
-        // The panel opens on the current chapter row; no heading is a focus stop.
+        // A rate door under About takes panel entry instead of scrolling to the chapter.
         val scroll = ((extension as ViewGroup).getChildAt(0) as ScrollView)
-        assertEquals(chapter0, layer.findFocus())
-        assertTrue("panel opens at the current chapter, not an old scroll offset", scroll.scrollY < 5_000)
+        assertEquals(rateDoor, layer.findFocus())
+        assertTrue("panel opens at the top, not an old scroll offset", scroll.scrollY < 5_000)
         val byId = focusStops.associateBy { it.id }
-        assertEquals(tile0.id, crew0.nextFocusUpId)
-        assertEquals(tile0.id, crew1.nextFocusUpId)
+        assertEquals(tile0.id, rateDoor.nextFocusUpId)
+        assertEquals(rateDoor.id, crew0.nextFocusUpId)
+        assertEquals(rateDoor.id, crew1.nextFocusUpId)
         // Horizontal band walks Left/Right inside the crew row.
         assertEquals(crew1.id, crew0.nextFocusRightId)
         assertEquals(crew0.id, crew1.nextFocusLeftId)
         assertEquals(View.NO_ID, crew1.nextFocusRightId)
         // Down walks the vertical stops in painted order from the first group.
         val downWalk = mutableListOf<View>()
-        var cursor: View? = crew0
+        var cursor: View? = rateDoor
         while (cursor != null) {
             downWalk += cursor
             val nextId = cursor.nextFocusDownId
             cursor = if (nextId == R.id.chrome_seekbar) null else byId[nextId]
         }
-        assertEquals(listOf(crew0, rateDoor, chapter0, chapter1, video0, video1), downWalk)
-        assertEquals(rateDoor.id, crew0.nextFocusDownId)
-        assertEquals(rateDoor.id, crew1.nextFocusDownId)
-        assertEquals(crew0.id, rateDoor.nextFocusUpId)
-        assertEquals(chapter0.id, rateDoor.nextFocusDownId)
-        assertEquals(rateDoor.id, chapter0.nextFocusUpId)
+        assertEquals(listOf(rateDoor, crew0, chapter0, chapter1, video0, video1), downWalk)
+        assertEquals(crew0.id, rateDoor.nextFocusDownId)
+        assertEquals(chapter0.id, crew0.nextFocusDownId)
+        assertEquals(chapter0.id, crew1.nextFocusDownId)
+        assertEquals(crew0.id, chapter0.nextFocusUpId)
         assertEquals(chapter1.id, chapter0.nextFocusDownId)
         assertEquals(chapter0.id, chapter1.nextFocusUpId)
         assertEquals(video0.id, chapter1.nextFocusDownId)
@@ -535,6 +548,170 @@ class PlayerPanelUiTest {
         crew0.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
         assertEquals(View.GONE, extension.visibility)
         assertEquals(tile0, layer.findFocus())
+    }
+
+    @Test
+    fun `rate door sits under title meta and keeps option focus Back and saved label`() {
+        val panel = richEpisodePanel().copy(
+            fullCast = listOf(
+                PlayerPanelCast(11, "Guest One", "Mystery Guest", count = 2)
+            ),
+            moreFrom = listOf(
+                PlayerPanelRecommendation(
+                    id = 701,
+                    title = "Other Film",
+                    year = 2021,
+                    credits = listOf(PlayerPanelMoreFromCredit(21, "Dir One", isDirector = true))
+                )
+            ),
+            ratings = com.kennyb1201.kbstream.data.player.PlayerPanelRatings(
+                episodeScore = 8.4,
+                seriesScore = 7.5,
+                imdb = "8.1"
+            )
+        )
+        val host = baseHost(panel)
+        val layer = inflateChrome()
+        val chrome = PlayerChrome(layer, host)
+        chrome.setChapters(
+            listOf(ChapterMark(0L, "Cold Open"), ChapterMark(1_200_000L, "Closing")),
+            3_600_000L
+        )
+        chrome.refreshTitle()
+        layoutAt(layer, 1920, 1080)
+        openPanelFromFirstCast(layer)
+        layoutAt(layer, 1920, 1080)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val extension = layer.findViewById<ViewGroup>(R.id.chrome_panel_extension)
+        val scroller = extension.getChildAt(0) as ScrollView
+        val texts = panelTexts(layer)
+        val rateHeading = texts.indexOf(context.getString(R.string.player_rate_section))
+        assertTrue("rate heading paints", rateHeading >= 0)
+        assertTrue(
+            "rate section sits under About",
+            texts.indexOf(context.getString(R.string.panel_about)) < rateHeading
+        )
+        listOf(
+            R.string.panel_crew,
+            R.string.panel_more_from_director,
+            R.string.panel_full_cast,
+            R.string.panel_ratings,
+            R.string.panel_keywords
+        ).forEach { heading ->
+            val index = texts.indexOf(context.getString(heading))
+            assertTrue("$heading paints after the rate section", index > rateHeading)
+        }
+
+        val baseStops = panelFocusStops(layer)
+        val door = baseStops.first() as TextView
+        assertTrue(
+            "episode door label names the episode rating",
+            door.contentDescription.toString().startsWith(context.getString(R.string.player_rate_episode))
+        )
+        assertEquals("panel entry lands on the top rate door", door, layer.findFocus())
+        val doorRect = Rect()
+        door.getDrawingRect(doorRect)
+        scroller.offsetDescendantRectToMyCoords(door, doorRect)
+        doorRect.offset(0, -scroller.scrollY)
+        val margin = (14 * context.resources.displayMetrics.density).toInt() - 1
+        assertTrue("rate door top is in the first screen", doorRect.top >= scroller.paddingTop - margin)
+        assertTrue(
+            "rate door bottom is in the first screen",
+            doorRect.bottom <= scroller.height - scroller.paddingBottom + margin
+        )
+
+        door.performClick()
+        layoutAt(layer, 1920, 1080)
+        shadowOf(Looper.getMainLooper()).idle()
+        val expanded = panelFocusStops(layer)
+        assertEquals(baseStops.size + 21, expanded.size)
+        val firstChip = expanded[1]
+        val secondChip = expanded[2]
+        val row2First = expanded[6]
+        val lastRowLast = expanded[20]
+        val remove = expanded[21]
+        assertTrue("expanding enters the first half-star chip", firstChip.hasFocus())
+        assertEquals(door.id, firstChip.nextFocusUpId)
+        assertEquals(secondChip.id, firstChip.nextFocusRightId)
+        assertEquals(row2First.id, firstChip.nextFocusDownId)
+        assertEquals(View.NO_ID, firstChip.nextFocusLeftId)
+        assertTrue(
+            "Left at the grid edge stays inside options",
+            firstChip.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT))
+        )
+        assertTrue(
+            "Right at the grid edge stays inside options",
+            expanded[5].dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT))
+        )
+        assertEquals(remove.id, lastRowLast.nextFocusDownId)
+        assertEquals(expanded[18].id, remove.nextFocusUpId)
+
+        // Choosing a value writes the saved label, closes options and returns focus.
+        secondChip.performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(baseStops.size, panelFocusStops(layer).size)
+        assertEquals(door, layer.findFocus())
+        assertEquals(context.getString(R.string.player_rate_saved, "1"), door.text.toString())
+
+        // Back closes options first, then returns focus and hides the panel.
+        door.performClick()
+        layoutAt(layer, 1920, 1080)
+        shadowOf(Looper.getMainLooper()).idle()
+        val reopenedFirstChip = panelFocusStops(layer)[1]
+        assertTrue(
+            "Back on a chip closes only the options",
+            reopenedFirstChip.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
+        )
+        assertEquals(View.VISIBLE, extension.visibility)
+        assertEquals(door, layer.findFocus())
+        assertEquals(baseStops.size, panelFocusStops(layer).size)
+        assertTrue(
+            "Back on the door then hides the panel",
+            door.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
+        )
+        assertEquals(View.GONE, extension.visibility)
+        assertEquals(castTiles(layer).first(), layer.findFocus())
+
+        // Clear the local rating so other tests start from no saved score.
+        EpisodeRatingStore.setRating(
+            context = context,
+            mediaType = "series",
+            ids = listOf("tmdb:100", "tt100"),
+            title = "The Long Goodbye",
+            year = 2026,
+            season = 2,
+            episode = 5,
+            rating = null
+        )
+    }
+
+    @Test
+    fun `rate door is inside the first screen at TV and phone panel viewports`() {
+        listOf(1920 to 1080, 1280 to 720).forEach { (w, h) ->
+            val host = baseHost(richEpisodePanel())
+            val layer = inflateChrome()
+            val chrome = PlayerChrome(layer, host)
+            chrome.setChapters(listOf(ChapterMark(0L, "Cold Open")), 3_600_000L)
+            chrome.refreshTitle()
+            layoutAt(layer, w, h)
+            openPanelFromFirstCast(layer)
+            layoutAt(layer, w, h)
+            shadowOf(Looper.getMainLooper()).idle()
+            val extension = layer.findViewById<ViewGroup>(R.id.chrome_panel_extension)
+            val scroller = extension.getChildAt(0) as ScrollView
+            val door = panelFocusStops(layer).first() as TextView
+            val rect = Rect()
+            door.getDrawingRect(rect)
+            scroller.offsetDescendantRectToMyCoords(door, rect)
+            rect.offset(0, -scroller.scrollY)
+            val margin = (14 * context.resources.displayMetrics.density).toInt() - 1
+            assertTrue("${w}x$h rate door top in first screen", rect.top >= scroller.paddingTop - margin)
+            assertTrue(
+                "${w}x$h rate door bottom in first screen",
+                rect.bottom <= scroller.height - scroller.paddingBottom + margin
+            )
+        }
     }
 
     @Test

@@ -88,9 +88,13 @@ class BufferStartGateContractTest {
             )
         }
 
-        // The low-latency profile is a live profile: its whole budget is 10s.
-        assertTrue("the low profile keeps its short 10s ceiling", low[1] == 10_000L)
+        // C1: the live profile is 10/30/4/4, with a <=4s start gate;
+        // VOD keeps 15/60/6/5.
+        assertTrue("the live profile has a 30s ceiling", low[1] == 30_000L)
+        assertTrue("the live start gate stays <= 4s", low[2] <= 4_000L)
         assertTrue("the balanced profile keeps its 60s ceiling", balanced[1] == 60_000L)
+        assertTrue("the VOD profile keeps its 6s start gate", balanced[2] == 6_000L)
+        assertTrue("the VOD profile keeps its 5s after-rebuffer gate", balanced[3] == 5_000L)
     }
 
     @Test

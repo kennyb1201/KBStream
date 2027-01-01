@@ -162,8 +162,8 @@ class FanartArtRepository private constructor(context: Context) {
                     val at = System.currentTimeMillis()
                     when {
                         parsed != null && !parsed.isEmpty &&
-                            at - disk.updatedAt < FANART_DISK_TTL_MS -> {
-                            mutex.withLock { memory[key] = at to parsed }
+                            at - disk.updatedAt < fanartDiskTtlMs(parsed) -> {
+                            mutex.withLock { memory[key] = disk.updatedAt to parsed }
                             FanartArtTelemetry.noteArt(parsed)
                             Lookup(parsed, answered = true)
                         }

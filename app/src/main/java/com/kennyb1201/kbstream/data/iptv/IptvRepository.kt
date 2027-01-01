@@ -370,6 +370,16 @@ class IptvRepository(
         }
     )
 
+    /**
+     * A2 (2027-01-01): one hot grid window kept across a CRITICAL trim. The
+     * cheap LRU is still cleared as the old contract requires, but the entry
+     * that follows does not pay a cold window query when its window is this
+     * survivor; LOW_MEMORY still drops it.
+     */
+    @Volatile
+    private var criticalGuideWindowSurvivor:
+        Pair<GuideGridWindowKey, CachedGuideGridWindow>? = null
+
     init {
         // These two caches are the largest Java-heap structures the app builds
         // and they are owned by an Activity-scoped ViewModel, so nothing would
@@ -403,6 +413,18 @@ class IptvRepository(
     override fun releaseCaches(tier: ReleaseTier) {
         when (tier) {
             ReleaseTier.CRITICAL -> {
+                // Critical trim drops the cheap LRU but keeps the entry head
+                // window as a survivor (the smallest window is the 8-channel
+                // head the next entry asks for first, not the tail chunk that
+                // may have been touched last). The next entry restores that
+                // exact window instead of paying a cold requery (A2).
+                criticalGuideWindowSurvivor = synchronized(guideGridWindowCache) {
+                    guideGridWindowCache.entries
+                        .minByOrNull { entry ->
+                            entry.key.channelIdentities.count { ch -> ch == '\u0001' }
+                        }
+                        ?.let { it.key to it.value }
+                }
                 guideQueryCache.clear()
                 guideGridWindowCache.clear()
                 lastReleaseNote = "critical:windows"
@@ -411,6 +433,7 @@ class IptvRepository(
                 guideSnapshots.clear()
                 guideQueryCache.clear()
                 guideGridWindowCache.clear()
+                criticalGuideWindowSurvivor = null
                 snapshotDroppedByLowMemory = true
                 snapshotTrimDrops++
                 lastReleaseNote = "lowmem:all"
@@ -426,6 +449,7 @@ class IptvRepository(
         guideSnapshots.clear()
         guideQueryCache.clear()
         guideGridWindowCache.clear()
+        criticalGuideWindowSurvivor = null
         lastWarmNote = "none"
         snapshotDroppedByLowMemory = false
     }
@@ -2059,6 +2083,21 @@ class IptvRepository(
             }
             guideGridWindowCache.remove(windowKey)
         }
+        // A CRITICAL trim cleared the LRU but kept its hottest window. If this
+        // entry asks for that exact window/revision, restore it instead of a
+        // cold requery.
+        criticalGuideWindowSurvivor?.let { (key, cached) ->
+            if (key == windowKey) {
+                if (cached.revision == revisionNow) {
+                    criticalGuideWindowSurvivor = null
+                    guideGridWindowCache[windowKey] = cached
+                    GuideEntryTrace.markFlag("window=critical-survivor", chunk, entryRequestId)
+                    GuideEntryTrace.markStage("query", 0L, chunk, entryRequestId)
+                    return@withContext cached.answers
+                }
+                criticalGuideWindowSurvivor = null
+            }
+        }
 
         var stageAtMs = SystemClock.elapsedRealtime()
         val channelIds = playlist.channels.map { it.id }
@@ -2910,6 +2949,7 @@ class IptvRepository(
         // And every memoized grid window, for the same reason: its rows were
         // read before this import landed.
         guideGridWindowCache.clear()
+        criticalGuideWindowSurvivor = null
     }
 
     /**

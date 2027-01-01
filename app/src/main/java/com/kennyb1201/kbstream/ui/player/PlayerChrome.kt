@@ -408,6 +408,8 @@ class PlayerChrome(
     private var panelShown = false
     private var panelStillViewer: FrameLayout? = null
     private var panelStillReturnFocus: View? = null
+    private var rateDoorView: TextView? = null
+    private var rateDoorBackWhenExpanded: (() -> Boolean)? = null
 
     /** A1: chapter data changed while the panel was not bound; bind on summon. */
     private var panelChaptersDirty = false
@@ -2102,6 +2104,8 @@ class PlayerChrome(
         panelPersonFocusedView = null
         panelPersonSlot = null
         panelPersonCardView = null
+        rateDoorView = null
+        rateDoorBackWhenExpanded = null
         panelPersonRoles.clear()
         panelPersonIds.clear()
         content.removeAllViews()
@@ -2242,6 +2246,13 @@ class PlayerChrome(
                 }
             }
         }
+
+        // A1: the rate door sits directly under the title/meta block so the
+        // first screen carries it before cast, recommendations, ratings, facts
+        // and keywords; scroll depth never decides discoverability.
+        val hasRateIdentity =
+            !data.title.isNullOrBlank() || data.tmdbId != null || !data.imdbId.isNullOrBlank()
+        if (hasRateIdentity) renderPlayerRateDoor(content, data)
 
         // Batch D: focused-person slot (not a chain stop). It sits below About,
         // never above it, and never changes the fixed chrome bounds.
@@ -2395,11 +2406,6 @@ class PlayerChrome(
             val hsv = HorizontalScrollView(ctx)
             addPanelBandRow(content, castBandRow, hsv)
         }
-
-        // H5: in-player half-star rating door for the playing title/episode.
-        val hasRateIdentity =
-            !data.title.isNullOrBlank() || data.tmdbId != null || !data.imdbId.isNullOrBlank()
-        if (hasRateIdentity) renderPlayerRateDoor(content, data)
 
         // Ratings row (Batch F: TMDB episode/series + cached third-party only).
         data.ratings?.let { renderRatingsRow(content, it, sep) }
@@ -2748,8 +2754,14 @@ class PlayerChrome(
                     if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
                     when {
                         keyCode == KeyEvent.KEYCODE_BACK -> {
-                            hidePanel(returnFocus = true)
-                            true
+                            if (row === rateDoorView &&
+                                rateDoorBackWhenExpanded?.invoke() == true
+                            ) {
+                                true
+                            } else {
+                                hidePanel(returnFocus = true)
+                                true
+                            }
                         }
                         // Stay inside a horizontal tile band at its edges
                         // instead of letting geometric search wander into the
@@ -2891,6 +2903,8 @@ class PlayerChrome(
                 else R.string.player_rate_title
             )
             textSize = 12f
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
             setTextColor(ctx.getColor(R.color.kb_text_hi))
             panelFont(R.font.inter_medium)?.let { typeface = it }
             isFocusable = true
@@ -2899,16 +2913,18 @@ class PlayerChrome(
             defaultFocusHighlightEnabled = false
             background = panelRowBackground()
             setPadding(panelDp(12), panelDp(8), panelDp(12), panelDp(8))
+            ensurePhoneTouchTarget(this)
             contentDescription = text
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         }
         val doorLp = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = panelDp(6) }
         content.addView(door, doorLp)
         panelInteractive += door
         panelGroups += mutableListOf(door)
+        rateDoorView = door
 
         if (kids) {
             val note = panelText(
@@ -2932,7 +2948,28 @@ class PlayerChrome(
             visibility = View.GONE
         }
         var expanded = false
+        var savedDoorDownId = View.NO_ID
         val optionViews = ArrayList<View>()
+        val optionRows = ArrayList<MutableList<View>>()
+        val remove = TextView(ctx).apply {
+            id = View.generateViewId()
+            text = ctx.getString(R.string.rating_remove)
+            textSize = 11f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            gravity = Gravity.CENTER
+            setTextColor(ctx.getColor(R.color.kb_text_hi))
+            panelFont(R.font.inter_medium)?.let { typeface = it }
+            isFocusable = false
+            isFocusableInTouchMode = false
+            isClickable = false
+            defaultFocusHighlightEnabled = false
+            background = panelPillBackground(focused = false)
+            setPadding(panelDp(8), panelDp(6), panelDp(8), panelDp(6))
+            ensurePhoneTouchTarget(this)
+            contentDescription = ctx.getString(R.string.rating_remove)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        }
         fun current(): Double? = EpisodeRatingStore.ratingFor(
             context = ctx,
             mediaType = mediaType,
@@ -2966,7 +3003,31 @@ class PlayerChrome(
                 option.isClickable = enabled
             }
         }
+        fun openOptions() {
+            savedDoorDownId = door.nextFocusDownId
+            optionRows.firstOrNull()?.forEach { it.nextFocusUpId = door.id }
+            val first = optionViews.firstOrNull()
+            if (first != null) {
+                door.nextFocusDownId = first.id
+                remove.nextFocusDownId = if (savedDoorDownId == View.NO_ID) {
+                    R.id.chrome_seekbar
+                } else {
+                    savedDoorDownId
+                }
+            }
+            expanded = true
+            options.visibility = View.VISIBLE
+            setOptionsInteractive(true)
+            refreshDoor()
+            if (first != null) {
+                first.requestFocus()
+                root.post { if (expanded) first.requestFocus() }
+            }
+        }
         fun closeOptions(returnFocus: Boolean) {
+            if (expanded && savedDoorDownId != View.NO_ID) {
+                door.nextFocusDownId = savedDoorDownId
+            }
             expanded = false
             options.visibility = View.GONE
             setOptionsInteractive(false)
@@ -3000,12 +3061,16 @@ class PlayerChrome(
             closeOptions(returnFocus = true)
         }
 
+        remove.setOnClickListener { applyRating(null) }
+
         // 20 half-star stops on the 1-10 scale, laid out 5 per row.
         val values = (1..20).map { it * 0.5 }
         values.chunked(5).forEach { rowValues ->
             val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            val rowChips = ArrayList<View>()
             rowValues.forEach { value ->
                 val chip = TextView(ctx).apply {
+                    id = View.generateViewId()
                     text = EpisodeRatingStore.formatRating(value)
                     textSize = 11f
                     gravity = Gravity.CENTER
@@ -3017,6 +3082,7 @@ class PlayerChrome(
                     defaultFocusHighlightEnabled = false
                     background = panelPillBackground(focused = false)
                     setPadding(panelDp(8), panelDp(6), panelDp(8), panelDp(6))
+                    ensurePhoneTouchTarget(this)
                     contentDescription = ctx.getString(
                         R.string.episode_rate_half_star_desc,
                         EpisodeRatingStore.formatRating(value)
@@ -3029,6 +3095,7 @@ class PlayerChrome(
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { marginEnd = panelDp(4); topMargin = panelDp(4) }
                 row.addView(chip, chipLp)
+                rowChips += chip
                 optionViews += chip
             }
             options.addView(
@@ -3038,22 +3105,7 @@ class PlayerChrome(
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 )
             )
-        }
-        val remove = TextView(ctx).apply {
-            text = ctx.getString(R.string.rating_remove)
-            textSize = 11f
-            gravity = Gravity.CENTER
-            setTextColor(ctx.getColor(R.color.kb_text_hi))
-            panelFont(R.font.inter_medium)?.let { typeface = it }
-            isFocusable = false
-            isFocusableInTouchMode = false
-            isClickable = false
-            defaultFocusHighlightEnabled = false
-            background = panelPillBackground(focused = false)
-            setPadding(panelDp(8), panelDp(6), panelDp(8), panelDp(6))
-            contentDescription = ctx.getString(R.string.rating_remove)
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-            setOnClickListener { applyRating(null) }
+            optionRows += rowChips
         }
         val removeLp = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -3067,24 +3119,36 @@ class PlayerChrome(
         ).apply { topMargin = panelDp(2) }
         content.addView(options, optionsLp)
 
-        door.setOnClickListener {
-            expanded = !expanded
-            options.visibility = if (expanded) View.VISIBLE else View.GONE
-            setOptionsInteractive(expanded)
-            if (expanded) {
-                refreshDoor()
-                val first = optionViews.firstOrNull()
-                if (first != null) {
-                    root.post { first.requestFocus() }
+        // A2: explicit D-pad links in every direction. Row 0 Up is wired to
+        // the door at expand time because the panel chain assigns final IDs
+        // after rendering; edges stay inside the chip grid.
+        optionRows.forEachIndexed { rowIndex, rowChips ->
+            rowChips.forEachIndexed { colIndex, chipView ->
+                chipView.nextFocusUpId = if (rowIndex == 0) {
+                    View.NO_ID
+                } else {
+                    optionRows[rowIndex - 1][colIndex].id
                 }
-            } else {
-                door.requestFocus()
+                chipView.nextFocusDownId = if (rowIndex == optionRows.lastIndex) {
+                    remove.id
+                } else {
+                    optionRows[rowIndex + 1][colIndex].id
+                }
+                chipView.nextFocusLeftId =
+                    if (colIndex == 0) View.NO_ID else rowChips[colIndex - 1].id
+                chipView.nextFocusRightId =
+                    if (colIndex == rowChips.lastIndex) View.NO_ID else rowChips[colIndex + 1].id
             }
         }
-        door.setOnKeyListener { _, keyCode, event ->
-            if (event.action == KeyEvent.ACTION_DOWN &&
-                keyCode == KeyEvent.KEYCODE_BACK && expanded
-            ) {
+        remove.nextFocusLeftId = View.NO_ID
+        remove.nextFocusRightId = View.NO_ID
+        remove.nextFocusUpId = optionRows.lastOrNull()?.getOrNull(2)?.id ?: View.NO_ID
+
+        door.setOnClickListener {
+            if (expanded) closeOptions(returnFocus = true) else openOptions()
+        }
+        rateDoorBackWhenExpanded = {
+            if (expanded) {
                 closeOptions(returnFocus = true)
                 true
             } else {
@@ -3092,12 +3156,25 @@ class PlayerChrome(
             }
         }
         optionViews.forEach { option ->
+            option.setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus) {
+                    lastPanelFocused = option
+                    scheduleFocusedPanelViewVisibility(option)
+                }
+            }
             option.setOnKeyListener { _, keyCode, event ->
-                if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_BACK) {
-                    closeOptions(returnFocus = true)
-                    true
-                } else {
-                    false
+                if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                when {
+                    keyCode == KeyEvent.KEYCODE_BACK -> {
+                        closeOptions(returnFocus = true)
+                        true
+                    }
+                    keyCode == KeyEvent.KEYCODE_DPAD_LEFT &&
+                        option.nextFocusLeftId == View.NO_ID -> true
+                    keyCode == KeyEvent.KEYCODE_DPAD_RIGHT &&
+                        option.nextFocusRightId == View.NO_ID -> true
+                    keyCode == KeyEvent.KEYCODE_DPAD_DOWN && option === remove -> true
+                    else -> false
                 }
             }
         }
@@ -3559,15 +3636,22 @@ class PlayerChrome(
         panelPersonOverlay?.visibility = View.GONE
         container.visibility = View.VISIBLE
         panelShown = true
-        // D4/C5: the prompt never paints over the panel, and entry lands on
-        // the current chapter when the panel has chapter rows.
+        // D4/C5: the prompt never paints over the panel. A rate door always
+        // sits under the top title/meta block, so when a current chapter would
+        // otherwise auto-scroll it off the first screen, entry lands on the
+        // door instead. Panels without rate identity keep chapter entry, and
+        // chapter-less panels keep the scroller entry.
         skipButton?.visibility = View.GONE
         hideSkipNotice()
         val current = currentChapter(host.chromePositionMs(), chapterMarks)
         val chapterEntry = current?.let { mark ->
             panelChapterRows.firstOrNull { it.second == mark.timeMs }?.first
         }
-        if (chapterEntry != null) {
+        val rateEntry = rateDoorView
+        if (chapterEntry != null && rateEntry != null) {
+            scroller.scrollTo(0, 0)
+            rateEntry.requestFocus()
+        } else if (chapterEntry != null) {
             chapterEntry.requestFocus()
             scroller.post { scroller.smoothScrollTo(0, chapterEntry.top) }
         } else {

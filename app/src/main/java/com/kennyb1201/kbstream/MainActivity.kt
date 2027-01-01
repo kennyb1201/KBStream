@@ -1589,6 +1589,17 @@ class MainActivity : ComponentActivity() {
         // the app still starts (profiles may be empty → runs unsigned-in as
         // the legacy global store) instead of dying.
         val preCompositionStartedMs = android.os.SystemClock.elapsedRealtime()
+        // Batch A: join onboarding/profiles/active/sync keyring BEFORE the
+        // first composition. The window splash covers this window; the main
+        // thread never serves an empty identity default while the real value
+        // is still decoding.
+        runCatching {
+            com.kennyb1201.kbstream.data.sync.IdentityPreload.join(applicationContext)
+        }.onFailure {
+            com.kennyb1201.kbstream.data.reporting.CrashReporter.recordNonFatal(
+                it, mapOf("source" to "activity_create_identity_preload")
+            )
+        }
         runCatching {
             com.kennyb1201.kbstream.data.sync.ProfileManager.init(applicationContext)
         }.onFailure {
@@ -1958,7 +1969,11 @@ fun AppRoot(
     // LaunchedEffect beside this state, which runs a frame AFTER the first
     // composition — so Home composed, its rail loaders started, and its empty
     // placeholder rails flashed underneath the picker that then replaced it.
-    val profilesExist = remember {
+    val liveProfiles by com.kennyb1201.kbstream.data.sync.ProfileManager.profiles
+        .collectAsStateWithLifecycle()
+    val profilesUnreadable by com.kennyb1201.kbstream.data.sync.ProfileManager.profilesUnreadable
+        .collectAsStateWithLifecycle()
+    val profilesExist = liveProfiles.isNotEmpty() || profilesUnreadable || remember {
         com.kennyb1201.kbstream.data.sync.ProfileManager.hasProfiles(applicationContext)
     }
     // Whether a launch opens on Who's Watching, or goes straight into the last
@@ -2066,8 +2081,20 @@ fun AppRoot(
     // First-run onboarding: shown over the app until the user taps
     // "Start Browsing". The flag lives in SharedPreferences so it survives
     // restarts and process death (and restoring a saved screen can't skip it).
-    var onboardingComplete by rememberSaveable {
-        mutableStateOf(OnboardingPrefs.isComplete(context))
+    // B1: no rememberSaveable pin. The identity gate has already joined the
+    // store before composition; if a cold fallback is still decoding, re-read
+    // on load complete rather than freezing the first default for the session.
+    val onboardingLoadedAtStart = remember { OnboardingPrefs.isLoaded(context) }
+    var onboardingComplete by remember {
+        mutableStateOf(
+            if (onboardingLoadedAtStart) OnboardingPrefs.isComplete(context) else false
+        )
+    }
+    LaunchedEffect(onboardingLoadedAtStart) {
+        if (!onboardingLoadedAtStart) {
+            OnboardingPrefs.awaitLoaded(context)
+            onboardingComplete = OnboardingPrefs.reRead(context)
+        }
     }
     var onboardingCommitFailed by remember { mutableStateOf(false) }
     var onboardingReplay by rememberSaveable { mutableStateOf(false) }

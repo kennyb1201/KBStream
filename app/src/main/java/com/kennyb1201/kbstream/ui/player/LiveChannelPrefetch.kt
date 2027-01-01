@@ -180,6 +180,57 @@ private fun readBoundedBody(response: Response): String? = runCatching {
 }.getOrNull()
 
 /**
+ * Counts-only warm outcome reasons (spec 2027-01-01, Batch B2).
+ *
+ * `live.prefetch_warm` only says whether a zap was warm; when `warm=0/15`
+ * the paste could not tell whether focus never fired the prefetcher or the
+ * lease/playing-stream gate refused every request. Every terminal decision
+ * now increments one named count, printed in COPY DIAGNOSTICS.
+ */
+internal object LiveChannelPrefetchDiagnostics {
+
+    val REASON_KEYS = listOf(
+        "focus",
+        "warm",
+        "miss",
+        "miss-media",
+        "skip-playing",
+        "skip-nonhttp",
+        "skip-closed",
+        "skip-warm",
+        "skip-lease",
+        "skip-gate",
+        "skip-busy",
+        "cancel"
+    )
+
+    private val counts = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicLong>()
+
+    fun record(reason: String) {
+        // Counters only: this runs on every D-pad row focus and must not put a
+        // Sample into the PerfTrace ring or allocate on the input path.
+        counts.getOrPut(reason) { java.util.concurrent.atomic.AtomicLong(0L) }
+            .incrementAndGet()
+    }
+
+    fun count(reason: String): Long = counts[reason]?.get() ?: 0L
+
+    fun snapshot(): Map<String, Long> = REASON_KEYS.associateWith(::count)
+
+    fun reasonCounts(): Map<String, Long> = snapshot()
+
+    fun hasData(): Boolean = counts.isNotEmpty()
+
+    fun line(): String = REASON_KEYS.joinToString(" ") { reason ->
+        "$reason=${count(reason)}"
+    }
+
+    fun resetForTest() {
+        counts.clear()
+    }
+}
+
+/**
  * Warms the provider connection (DNS + TLS + TCP) and, for an HLS master
  * playlist, the media playlist itself for the channel the in-player guide is
  * resting on - so the next tune opens on a live socket.
@@ -201,7 +252,10 @@ internal class LiveChannelPrefetch(
     private val canFire: () -> Boolean,
     private val nowMs: () -> Long,
     private val schedule: (delayMs: Long, block: Runnable) -> Unit,
-    private val cancelScheduled: (Runnable) -> Unit
+    private val cancelScheduled: (Runnable) -> Unit,
+    /** Host connection gate; production shares the process-wide one. */
+    private val gate: com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate =
+        com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
 ) {
 
     /**
@@ -227,6 +281,13 @@ internal class LiveChannelPrefetch(
     // Written off the main thread now that a warm is stamped only once its
     // request connects, and read on the main thread by [recentlyWarmed].
     private val lastFiredAt = ConcurrentHashMap<String, Long>()
+    /** One prefetch connection at a time, across hosts too (one-connection discipline). */
+    private val inFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Reason counts for tests and diagnostics; delegates to the shared counters. */
+    fun outcomeCounts(): Map<String, Long> = LiveChannelPrefetchDiagnostics.snapshot()
+
+    fun reasonCounts(): Map<String, Long> = outcomeCounts()
 
     /**
      * The guide row that just took focus.
@@ -237,10 +298,20 @@ internal class LiveChannelPrefetch(
      */
     fun onChannelFocused(channel: LiveChannelZapRegistry.ZapChannel?) {
         cancel()
-        if (channel == null) return
+        if (channel == null) {
+            if (pending == null) LiveChannelPrefetchDiagnostics.record("cancel")
+            return
+        }
+        LiveChannelPrefetchDiagnostics.record("focus")
         // Nothing to warm for the channel already playing.
-        if (channel.channelId == currentChannelId()) return
-        if (!LiveChannelPrefetchRules.isHttpUrl(channel.streamUrl)) return
+        if (channel.channelId == currentChannelId()) {
+            LiveChannelPrefetchDiagnostics.record("skip-playing")
+            return
+        }
+        if (!LiveChannelPrefetchRules.isHttpUrl(channel.streamUrl)) {
+            LiveChannelPrefetchDiagnostics.record("skip-nonhttp")
+            return
+        }
         val block = Runnable {
             pending = null
             fire(channel)
@@ -251,6 +322,9 @@ internal class LiveChannelPrefetch(
 
     /** Drops the pending fire - the guide closed before the debounce elapsed. */
     fun cancel() {
+        if (pending != null) {
+            LiveChannelPrefetchDiagnostics.record("cancel")
+        }
         pending?.let(cancelScheduled)
         pending = null
     }
@@ -272,27 +346,53 @@ internal class LiveChannelPrefetch(
     }
 
     private fun fire(channel: LiveChannelZapRegistry.ZapChannel) {
-        if (!canFire()) return
+        if (!canFire()) {
+            LiveChannelPrefetchDiagnostics.record("skip-closed")
+            return
+        }
         val now = nowMs()
         // Sitting on a row re-fires focus; a second warm inside the TTL is pure
         // waste, because Media3 fetches the playlist itself either way.
-        if (LiveChannelPrefetchRules.isWarm(lastFiredAt[channel.channelId], now)) return
-        if (com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
-                .shouldSkipPrefetch(channel.streamUrl)
-        ) {
+        if (LiveChannelPrefetchRules.isWarm(lastFiredAt[channel.channelId], now)) {
+            LiveChannelPrefetchDiagnostics.record("skip-warm")
+            return
+        }
+        val providerLimit = gate.maxConnectionsFor(channel.streamUrl)
+        if (providerLimit <= 0 || gate.shouldSkipPrefetch(channel.streamUrl)) {
+            // Preview/tune holds the provider slot (or the host is at its
+            // max_connections budget): never starve the playing stream.
+            LiveChannelPrefetchDiagnostics.record("skip-lease")
+            return
+        }
+        // One connection discipline across hosts too: a previous warm still on
+        // the wire is not overlapped with a second prefetch request.
+        if (!inFlight.compareAndSet(false, true)) {
+            LiveChannelPrefetchDiagnostics.record("skip-busy")
             return
         }
         // H4: take the host lease so a prefetch never opens a second socket
         // beside a preview or tune on a max_connections=1 provider.
-        val lease = com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
-            .tryClaimPrefetch(channel.streamUrl) ?: return
+        val lease = gate.tryClaimPrefetch(channel.streamUrl)
+        if (lease == null) {
+            inFlight.set(false)
+            LiveChannelPrefetchDiagnostics.record("skip-gate")
+            return
+        }
         val headers = resolveHeaders(channel)
         // Stamp the warmth only once the request actually connects. Stamping it
         // up front marked a failed warm as done, so the row was skipped for the
         // whole TTL and the connection it was meant to pay for never happened.
-        warm(channel.streamUrl, headers, deriveMediaPlaylist = true, lease = lease) {
-            recordWarm(channel.channelId, now)
-        }
+        warm(
+            url = channel.streamUrl,
+            headers = headers,
+            deriveMediaPlaylist = true,
+            lease = lease,
+            onConnected = {
+                LiveChannelPrefetchDiagnostics.record("warm")
+                recordWarm(channel.channelId, now)
+            },
+            onFinished = { inFlight.set(false) }
+        )
     }
 
     /**
@@ -324,28 +424,43 @@ internal class LiveChannelPrefetch(
         headers: Map<String, String>,
         deriveMediaPlaylist: Boolean,
         lease: com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.Lease? = null,
-        onConnected: () -> Unit = {}
+        onConnected: () -> Unit = {},
+        onFinished: () -> Unit = {}
     ) {
         if (!LiveChannelPrefetchRules.isHttpUrl(url)) {
             lease?.release()
+            onFinished()
             return
         }
         transport.get(url, headers) { body ->
             if (body == null) {
+                LiveChannelPrefetchDiagnostics.record(if (deriveMediaPlaylist) "miss" else "miss-media")
                 lease?.release()
+                onFinished()
                 return@get
             }
-            onConnected()
+            if (deriveMediaPlaylist) onConnected()
             if (!deriveMediaPlaylist) {
                 lease?.release()
+                onFinished()
                 return@get
             }
             val media = LiveChannelPrefetchRules.mediaPlaylistUri(body, url)
             if (media == null || media == url) {
                 lease?.release()
+                onFinished()
                 return@get
             }
-            warm(media, headers, deriveMediaPlaylist = false, lease = lease)
+            // The nested media-playlist fetch is part of the same lease and
+            // must not count a second warm success.
+            warm(
+                media,
+                headers,
+                deriveMediaPlaylist = false,
+                lease = lease,
+                onConnected = {},
+                onFinished = onFinished
+            )
         }
     }
 
