@@ -76,7 +76,7 @@ class TorBoxResolveCreateSettingTest {
         assertTrue(
             "the automatic create-first path is ALWAYS cached-only",
             resolver.contains(".addFormDataPart(\"add_only_if_cached\", \"true\")") &&
-                !resolver.contains("add_only_if_cached\", \"false\")
+                !resolver.contains("\"add_only_if_cached\", \"false\"")
         )
         assertTrue(
             "the legacy uncached create is no longer on the press path",
