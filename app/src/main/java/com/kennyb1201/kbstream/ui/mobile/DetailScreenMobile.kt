@@ -489,6 +489,7 @@ fun DetailScreenMobile(
         // episodes failed to load painted a blank area under the "Episodes"
         // title - the same picture as a season that has none.
         val episodeError by viewModel.episodeError.collectAsStateWithLifecycle()
+        val episodeListingState by viewModel.episodeListingState.collectAsStateWithLifecycle()
         val resumeInfo by viewModel.resumeInfo.collectAsStateWithLifecycle()
         val targetEpisode by viewModel.targetEpisode.collectAsStateWithLifecycle()
         val playButtonText by viewModel.playButtonText.collectAsStateWithLifecycle()
@@ -879,7 +880,14 @@ fun DetailScreenMobile(
             }
             MobileDetailRules.seasonsInChipOrder(withSpecials)
         }
-        val currentSeason = season ?: loadedSeason ?: seasons.firstOrNull()?.seasonNumber ?: 1
+        val seasonNumbers = seasons.map { it.seasonNumber }
+        val currentSeason = season?.takeIf { it in seasonNumbers }
+            ?: initialTarget?.season?.takeIf { it in seasonNumbers }
+            ?: loadedSeason?.takeIf { it in seasonNumbers }
+            ?: seasons.firstOrNull()?.seasonNumber
+            ?: 1
+        // A4: only paint episodes that belong to the season on screen.
+        val seasonEpisodes = if (loadedSeason == currentSeason) episodes else emptyList()
 
         // Phone tab parity (Batch B): same order/labels as TV, series-only,
         // remembered per title, never defaulting to Ratings.
@@ -912,6 +920,22 @@ fun DetailScreenMobile(
         var tabChosenByViewer by remember(detailKey) { mutableStateOf(false) }
         var mobileJumpEpisode by remember(type, id) {
             mutableStateOf<Pair<Int, Int>?>(null)
+        }
+
+        // A2: detail arrival, Episodes-tab entry and season changes all report
+        // to the one ViewModel load owner. It validates, coalesces and decides
+        // whether a pending request is still waiting for the detail.
+        LaunchedEffect(
+            type,
+            id,
+            tmdbDetail?.id,
+            currentSeason,
+            activeTab,
+            detailRetryTick
+        ) {
+            if (normalizedType == "series" && seasons.isNotEmpty()) {
+                viewModel.loadEpisodesForSeason(currentSeason)
+            }
         }
         LaunchedEffect(detailKey, historyPresence, tabChosenByViewer) {
             val derived =
@@ -1168,9 +1192,9 @@ fun DetailScreenMobile(
         // from this page stores as its season total, and what the episode menu
         // hands the player. An unaired episode is in the listing but not in
         // this count (see [isEpisodeUnavailable]).
-        val airedEpisodesInSeason = remember(episodes, currentSeason, staleSeasons, today) {
+        val airedEpisodesInSeason = remember(seasonEpisodes, currentSeason, staleSeasons, today) {
             seasonNumbersFor(currentSeason)?.size
-                ?: episodes.size
+                ?: seasonEpisodes.size
         }
 
         fun openStreams(
@@ -1326,7 +1350,7 @@ fun DetailScreenMobile(
             // selected season's first episode is the right press.
             val resumeHere = targetEpisode != null &&
                 resumeInfo?.season == currentSeason
-            val episode = if (resumeHere) targetEpisode else episodes.firstOrNull()
+            val episode = if (resumeHere) targetEpisode else seasonEpisodes.firstOrNull()
             episode?.let { openEpisode(it, currentSeason, fromStart = fromStart) }
         }
 
@@ -1379,7 +1403,7 @@ fun DetailScreenMobile(
             }
             val resumeHere = targetEpisode != null &&
                 resumeInfo?.season == currentSeason
-            val episode = if (resumeHere) targetEpisode else episodes.firstOrNull()
+            val episode = if (resumeHere) targetEpisode else seasonEpisodes.firstOrNull()
             episode?.let { openEpisode(it, currentSeason, manual = true) }
         }
 
@@ -2383,7 +2407,7 @@ fun DetailScreenMobile(
             val downloadEpisode = when {
                 normalizedType == "movie" -> null
                 downloadResumeHere -> targetEpisode
-                else -> episodes.firstOrNull()
+                else -> seasonEpisodes.firstOrNull()
             }
             val downloadSeason = if (downloadEpisode != null) currentSeason else null
             val downloadEpisodeNumber = downloadEpisode?.episodeNumber
@@ -2891,13 +2915,16 @@ fun DetailScreenMobile(
                 mobileJumpEpisode,
                 activeTab,
                 currentSeason,
+                loadedSeason,
                 episodesLoading,
-                episodes
+                seasonEpisodes
             ) {
                 val jump = mobileJumpEpisode ?: return@LaunchedEffect
                 if (activeTab != DetailTab.EPISODES) return@LaunchedEffect
-                if (currentSeason != jump.first || episodesLoading) return@LaunchedEffect
-                val target = episodes.firstOrNull { it.episodeNumber == jump.second }
+                if (currentSeason != jump.first || loadedSeason != jump.first || episodesLoading) {
+                    return@LaunchedEffect
+                }
+                val target = seasonEpisodes.firstOrNull { it.episodeNumber == jump.second }
                 if (target == null) {
                     mobileJumpEpisode = null
                     return@LaunchedEffect
@@ -3212,6 +3239,39 @@ fun DetailScreenMobile(
 
                 if (activeTab == DetailTab.EPISODES &&
                     normalizedType != "movie" &&
+                    seasons.isEmpty()
+                ) {
+                    // B3: phone parity with TV's seasons-empty placeholder and
+                    // its RETRY (a failed/empty detail reload).
+                    val loadingPlaceholder = isLoading || episodesLoading
+                    item(key = "seasonsempty") {
+                        MobileStatus(
+                            message = kbResources.getString(
+                                if (loadingPlaceholder) {
+                                    R.string.detail_placeholder_episodes_loading
+                                } else {
+                                    R.string.detail_placeholder_episodes_empty
+                                }
+                            ),
+                            actionLabel = if (loadingPlaceholder) {
+                                null
+                            } else {
+                                kbResources.getString(R.string.action_try_again)
+                            },
+                            onAction = if (loadingPlaceholder) {
+                                null
+                            } else {
+                                {
+                                    viewModel.invalidateDetailFreshnessForRetry()
+                                    detailRetryTick++
+                                }
+                            }
+                        )
+                    }
+                }
+
+                if (activeTab == DetailTab.EPISODES &&
+                    normalizedType != "movie" &&
                     seasons.isNotEmpty()
                 ) {
                     // The season POSTERS (spec 2026-11-15, the poster season
@@ -3404,12 +3464,13 @@ fun DetailScreenMobile(
                             MobileStatus(message = kbResources.getString(R.string.detail_loading_episodes))
                         }
                         episodeError != null -> item(key = "episodeserror") {
+                            // B4: one error string from the ViewModel, one text
+                            // on screen; no duplicated title + message.
                             MobileStatus(
-                                title = kbResources.getString(R.string.detail_couldnt_load_episodes),
                                 message = episodeError.orEmpty(),
                                 actionLabel = kbResources.getString(R.string.action_try_again),
                                 onAction = {
-                                    viewModel.loadEpisodesForSeason(currentSeason)
+                                    viewModel.retryEpisodesForSeason(currentSeason)
                                 }
                             )
                         }
@@ -3435,8 +3496,17 @@ fun DetailScreenMobile(
                                     )
                                 )
                             }
-                        episodes.isEmpty() -> item(key = "episodesempty") {
-                            MobileStatus(message = kbResources.getString(R.string.detail_no_episodes_found_for_this_season))
+                        seasonEpisodes.isEmpty() -> item(key = "episodesempty") {
+                            // B1: typed-empty copy and RETRY on every branch.
+                            MobileStatus(
+                                message = kbResources.getString(
+                                    episodeListingMessageRes(episodeListingState)
+                                ),
+                                actionLabel = kbResources.getString(R.string.action_try_again),
+                                onAction = {
+                                    viewModel.retryEpisodesForSeason(currentSeason)
+                                }
+                            )
                         }
                     }
 
@@ -3446,7 +3516,7 @@ fun DetailScreenMobile(
                         // `episodeVisual` the list row below reads.
                         item(key = "episodeRail") {
                             KBEpisodeRailTouch(
-                                episodes = episodes,
+                                episodes = seasonEpisodes,
                                 // Keyed by the episode, not the file that holds
                                 // it: streamId is file numbering, so a show
                                 // whose files carry two segments gives two rows
@@ -3521,7 +3591,7 @@ fun DetailScreenMobile(
                         }
                     } else {
                         items(
-                            episodes,
+                            seasonEpisodes,
                             // NOT the stream id: it is the FILE that holds the
                             // episode and is shared by every episode of a
                             // segmented show, so two rows carried one key and

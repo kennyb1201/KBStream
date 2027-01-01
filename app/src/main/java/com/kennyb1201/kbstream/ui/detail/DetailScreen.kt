@@ -2981,6 +2981,8 @@ fun DetailScreen(
     val episodeMalRatings by viewModel.episodeMalRatings.collectAsStateWithLifecycle()
     val episodeError by viewModel.episodeError.collectAsStateWithLifecycle()
     val episodeListingState by viewModel.episodeListingState.collectAsStateWithLifecycle()
+    val episodeRequestedSeason by viewModel.episodeRequestedSeason.collectAsStateWithLifecycle()
+    val episodeLoadTrigger by viewModel.episodeLoadTrigger.collectAsStateWithLifecycle()
     val resumeInfo by viewModel.resumeInfo.collectAsStateWithLifecycle()
     // All in-progress rows for this title, keyed by episodeStreamId: lets
     // EVERY in-progress episode card show its own progress bar / time left,
@@ -3634,11 +3636,22 @@ fun DetailScreen(
         if (normalizedType != "series") {
             null
         } else {
-            selectedSeason
+            selectedSeason?.takeIf { it in seasons }
                 ?: initialTarget?.season?.takeIf { it in seasons }
                 ?: resumeInfo?.season?.takeIf { it in seasons }
                 ?: vmLoadedSeason?.takeIf { it in seasons }
                 ?: seasons.firstOrNull { !seasonUnavailable(it) }.takeIf { !isLoading }
+        }
+    }
+
+    // A4: the list may paint ONLY under the season it actually belongs to.
+    // While a new season loads, the previous season's rows stay in the
+    // ViewModel (no blank flash) but are not rendered under the pinned season.
+    val seasonEpisodes = remember(episodes, vmLoadedSeason, effectiveSeason) {
+        if (effectiveSeason != null && vmLoadedSeason == effectiveSeason) {
+            episodes
+        } else {
+            emptyList()
         }
     }
 
@@ -3667,13 +3680,13 @@ fun DetailScreen(
      * (it) }` above is what picks it when the caller names no season.
      */
     val airedEpisodesInSeason = remember(
-        episodes,
+        seasonEpisodes,
         effectiveSeason,
         seasonsWithStaleDates,
         today
     ) {
         airedEpisodeCount(
-            episodes = episodes,
+            episodes = seasonEpisodes,
             airDatesTrusted =
                 effectiveSeason == null || effectiveSeason !in seasonsWithStaleDates,
             today = today
@@ -3684,13 +3697,6 @@ fun DetailScreen(
     // picker): each season names itself under its own poster now, so a heading
     // that repeated the selected season's name above the row would be a second
     // copy of the caption the viewer is looking at.
-
-    val hasExplicitSeasonSource = normalizedType == "series" && (
-        selectedSeason != null ||
-            initialTarget?.season?.takeIf { it in seasons } != null ||
-            resumeInfo?.season?.takeIf { it in seasons } != null ||
-            vmLoadedSeason?.takeIf { it in seasons } != null
-        )
 
     // Bumped by the error card's retry. Both load effects key on this next to
     // their own inputs, because re-running them is what re-opening the screen
@@ -3729,6 +3735,7 @@ fun DetailScreen(
         viewModel.load(
             type = type,
             id = id,
+            initialSeason = initialTarget?.season,
             initialMeta = Meta(
                 id = id,
                 type = type,
@@ -3757,28 +3764,65 @@ fun DetailScreen(
     // `selectedSeason` after the wait.
     LaunchedEffect(pendingSeasonFocus) {
         val next = pendingSeasonFocus ?: return@LaunchedEffect
-        if (selectedSeason == next) return@LaunchedEffect
+        if (selectedSeason == next) {
+            // A5: same-season focus retries a failed/empty listing (the owner
+            // dedupes an in-flight or already-answered one) and clears dwell.
+            pendingSeasonFocus = null
+            viewModel.loadEpisodesForSeason(next)
+            return@LaunchedEffect
+        }
         delay(SEASON_FOCUS_DWELL_MS)
         if (selectedSeason != next) {
             userManuallyChangedSeason = true
             clearEpisodeTransitionState()
             selectedSeason = next
         }
+        viewModel.loadEpisodesForSeason(next)
+        pendingSeasonFocus = null
     }
 
+    // A2/A5: detail arrival, Episodes-tab entry and season changes all report
+    // the same intent to the ViewModel. The owner (not this screen's gate)
+    // decides whether a request is needed, deduped, stale or still waiting on
+    // the detail; a pending request is never turned into an error here.
+    LaunchedEffect(
+        type,
+        id,
+        tmdbDetail?.id,
+        effectiveSeason,
+        activeTab,
+        detailRetryTick
+    ) {
+        if (normalizedType == "series" && effectiveSeason != null) {
+            viewModel.loadEpisodesForSeason(effectiveSeason)
+        }
+    }
+
+    // C1: one paste line naming the episode shape, requested season, trigger,
+    // loaded season and the season currently on screen.
     LaunchedEffect(
         type,
         id,
         effectiveSeason,
-        hasExplicitSeasonSource,
-        detailRetryTick
+        vmLoadedSeason,
+        episodeListingState,
+        episodeRequestedSeason,
+        episodeLoadTrigger,
+        episodeError,
+        episodes.size,
+        activeTab
     ) {
-        if (
-            normalizedType == "series" &&
-            effectiveSeason != null &&
-            hasExplicitSeasonSource
-        ) {
-            viewModel.loadEpisodesForSeason(effectiveSeason)
+        if (normalizedType == "series") {
+            DetailTrace.note(
+                episodeListingDiagnosticLine(
+                    state = episodeListingState,
+                    season = episodeRequestedSeason ?: effectiveSeason,
+                    trigger = episodeLoadTrigger,
+                    loadedSeason = vmLoadedSeason,
+                    effectiveSeason = effectiveSeason,
+                    count = seasonEpisodes.size
+                )
+            )
         }
     }
 
@@ -9737,7 +9781,14 @@ fun DetailScreen(
                                         seasonNum ->
                                         userManuallyChangedSeason =
                                             true
+                                        pendingSeasonFocus = null
                                         clearEpisodeTransitionState()
+                                        if (seasonNum == effectiveSeason) {
+                                            // A5: same-season re-press retries a
+                                            // failed/empty listing; the owner
+                                            // coalesces success and in-flight.
+                                            viewModel.loadEpisodesForSeason(seasonNum)
+                                        }
                                         selectedSeason = seasonNum
                                     },
                                     // A focus move only ASKS for the season; the
@@ -9752,6 +9803,10 @@ fun DetailScreen(
                                         ) {
                                             pendingSeasonFocus =
                                                 seasonNum
+                                        } else {
+                                            // A5: same-season focus retries a
+                                            // failed/empty listing.
+                                            viewModel.loadEpisodesForSeason(seasonNum)
                                         }
                                     },
                                     // The chips answer UP and DOWN here, not
@@ -9842,20 +9897,14 @@ fun DetailScreen(
                                     item(
                                         key = "episodeserror"
                                     ) {
+                                        // B4: the ViewModel already produced the one
+                                        // error text; TV prints it once, with no
+                                        // repeated "Couldn't load episodes" prefix.
                                         EpisodesStatusMessage(
                                             icon = KB_STATUS_ICON_ERROR,
-                                            message =
-                                                "${stringResource(R.string.detail_couldnt_load_episodes)}: " +
-                                                    episodeError,
-                                            // The reload a season change makes: the page
-                                            // re-asks for the season it is already on
-                                            // (see the season effect above). The phone
-                                            // has had TRY AGAIN on this state all along
-                                            // (DetailScreenMobile); on TV the only
-                                            // recovery was switching seasons, which a
-                                            // single-season show cannot do.
+                                            message = episodeError.orEmpty(),
                                             onRetry = effectiveSeason?.let { season ->
-                                                { viewModel.loadEpisodesForSeason(season) }
+                                                { viewModel.retryEpisodesForSeason(season) }
                                             }
                                         )
                                     }
@@ -9884,16 +9933,21 @@ fun DetailScreen(
                                     }
                                 }
 
-                                episodes.isEmpty() -> {
+                                seasonEpisodes.isEmpty() -> {
                                     item(
                                         key = "episodesempty"
                                     ) {
+                                        // B1: each typed empty has its own honest
+                                        // copy and every empty/error branch has a
+                                        // RETRY that bypasses the negative window.
                                         EpisodesStatusMessage(
                                             icon = KB_STATUS_ICON_INBOX,
-                                            message =
-                                                stringResource(
-                                                    R.string.detail_no_episodes_found_for_this_season
-                                                )
+                                            message = stringResource(
+                                                episodeListingMessageRes(episodeListingState)
+                                            ),
+                                            onRetry = effectiveSeason?.let { season ->
+                                                { viewModel.retryEpisodesForSeason(season) }
+                                            }
                                         )
                                     }
                                 }
@@ -9998,7 +10052,7 @@ fun DetailScreen(
                                                             onGlideActiveChange = detailGlide.onActiveChange
                                                         ) { index ->
                                                             val episode =
-                                                                episodes.getOrNull(index)
+                                                                seasonEpisodes.getOrNull(index)
                                                             val season =
                                                                 effectiveSeason
                                                             if (episode != null && season != null) {
@@ -10013,7 +10067,7 @@ fun DetailScreen(
                                                     )
                                             ) {
                                                 items(
-                                                    items = episodes,
+                                                    items = seasonEpisodes,
                                                     // The episode's own identity, not its
                                                     // stream id: the id is the FILE that
                                                     // holds it and is shared by every
@@ -12001,16 +12055,39 @@ fun DetailScreen(
                                     key = "tabplaceholder:${activeTab.name}",
                                     contentType = "status"
                                 ) {
-                                    Text(
-                                        text = stringResource(emptyTabRes),
-                                        color = KBTextLo,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        modifier = Modifier.padding(
-                                            start = 24.dp,
-                                            end = 24.dp,
-                                            top = 12.dp
+                                    if (activeTab == DetailTab.EPISODES) {
+                                        // B3: a series with no seasons gets an
+                                        // honest placeholder WITH RETRY on TV,
+                                        // matching the phone's card.
+                                        val loadingPlaceholder = rowsStillArriving()
+                                        EpisodesStatusMessage(
+                                            icon = if (loadingPlaceholder) {
+                                                KB_STATUS_ICON_WAITING
+                                            } else {
+                                                KB_STATUS_ICON_INBOX
+                                            },
+                                            message = stringResource(emptyTabRes),
+                                            onRetry = if (loadingPlaceholder) {
+                                                null
+                                            } else {
+                                                {
+                                                    viewModel.invalidateDetailFreshnessForRetry()
+                                                    detailRetryTick++
+                                                }
+                                            }
                                         )
-                                    )
+                                    } else {
+                                        Text(
+                                            text = stringResource(emptyTabRes),
+                                            color = KBTextLo,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            modifier = Modifier.padding(
+                                                start = 24.dp,
+                                                end = 24.dp,
+                                                top = 12.dp
+                                            )
+                                        )
+                                    }
                                 }
                             }
                         }
