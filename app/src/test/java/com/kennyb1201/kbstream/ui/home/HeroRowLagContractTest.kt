@@ -144,7 +144,7 @@ class HeroRowLagContractTest {
     fun `profile switch clears every hero resolved field and the request guard`() {
         val handler = between(
             viewModel,
-            "private fun observeProfileSwitches()",
+            "private fun beginProfileSwitchTurn(",
             "private fun observeAddonChanges()"
         )
         listOf(

@@ -65,9 +65,9 @@ class ProfileSwitchRailResetContractTest {
 
     private fun homeVm(): String = source(HOME_VM)
 
-    /** The profile-switch collector, from its declaration to the next observer. */
+    /** A1 switch turn: the non-suspending clear helper plus the collector. */
     private fun switchHandler(): String =
-        between(homeVm(), "private fun observeProfileSwitches()", "private fun observeAddonChanges()")
+        between(homeVm(), "private fun beginProfileSwitchTurn(", "private fun observeAddonChanges()")
 
     // ------------------------------------------- every family, in switch turn --
 

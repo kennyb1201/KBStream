@@ -71,13 +71,13 @@ class CwProfileSwitchSeedContractTest {
     fun `the switch turn bumps the CW request version before it empties the rail`() {
         val switch =
             body(
-                "private fun observeProfileSwitches()",
+                "private fun beginProfileSwitchTurn(",
                 "private fun observeAddonChanges()"
             )
 
-        val bump = switch.indexOf("invalidateUpNextRequests()")
+        val bump = switch.indexOf("invalidateUpNextRequestsNow()")
         assertTrue(
-            "the switch turn must invalidate the outgoing CW pass, not just empty the rail",
+            "A1: the switch turn must invalidate the outgoing CW pass in the clear turn",
             bump >= 0
         )
 
@@ -90,8 +90,9 @@ class CwProfileSwitchSeedContractTest {
         )
 
         assertTrue(
-            "the invalidation must be the mutex bump, shared with the next-pass bump",
+            "the suspend bump still exists for the next-pass version",
             viewModel.contains("private suspend fun invalidateUpNextRequests(): Long") &&
+                viewModel.contains("private fun invalidateUpNextRequestsNow(): Long") &&
                 viewModel.contains(
                     "private suspend fun nextUpNextRequestVersion(): Long =\n" +
                         "        invalidateUpNextRequests()"
@@ -177,8 +178,10 @@ class CwProfileSwitchSeedContractTest {
     @Test
     fun `the pass carries its own profile id into the seed and the publisher`() {
         assertTrue(
-            "the combine must yield the profile the history flow was resolved for",
-            viewModel.contains(") { profile, trigger -> profile?.id to trigger }")
+            "A3: the profile-keyed outer flow must carry the profile the history " +
+                "flow was resolved for and cancel the outgoing pass",
+            viewModel.contains(".map { profile -> profile?.id }") &&
+                viewModel.contains(".flatMapLatest { passProfileId ->")
         )
         assertTrue(
             "and the history rows must travel with it past the debounce",

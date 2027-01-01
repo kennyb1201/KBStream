@@ -87,8 +87,8 @@ class HomeKidsColdStartContractTest {
     @Test
     fun `a profile switch cancels the stale build instead of waiting it out`() {
         val switch = viewModel
-            .substringAfter("profile switched -> ")
-            .substringBefore("upcomingBuildEpoch += 1")
+            .substringAfter("private fun beginProfileSwitchTurn(")
+            .substringBefore("private fun observeProfileSwitches()")
 
         val bump = switch.indexOf("railBuildEpoch += 1")
         val cancel = switch.indexOf("cancelStaleRailBuild()")

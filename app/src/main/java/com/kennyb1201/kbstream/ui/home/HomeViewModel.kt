@@ -159,6 +159,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.FlowPreview
@@ -621,6 +622,35 @@ class HomeViewModel @Inject constructor(
 
     /** A4: in-flight tracker legs of the current pass, cancelled on profile switch. */
     private var trackerLegsJob: Job? = null
+
+    /** A3: the current profile-keyed CW pass body, cancelled by a switch turn. */
+    private var cwPassJob: Job? = null
+
+    /** A1: the switch seed runs in its own job after the clear turn. */
+    private var profileSwitchSeedJob: Job? = null
+
+    @Volatile
+    private var profileSwitchStartedAtMs = 0L
+
+    @Volatile
+    private var profileSwitchSeedStartMs = 0L
+
+    @Volatile
+    private var profileSwitchSeedDoneMs = 0L
+
+    @Volatile
+    private var profileSwitchObserverBlockedMs = 0L
+
+    @Volatile
+    private var profileSwitchClearDoneAtMs = 0L
+
+    @Volatile
+    private var lastSwitchProfileId: String? = null
+
+    @Volatile
+    private var cwPassQueueDepth = 0
+
+    private val switchFirstCorrectMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /**
      * Which profile built the tracker cards currently on the rail, or null when
@@ -1354,6 +1384,31 @@ class HomeViewModel @Inject constructor(
      * also bumped at local midnight so relative labels roll. */
     private val upcomingInvalidation = MutableStateFlow(0L)
 
+    /** B1: one explicit trigger for Upcoming builds (switch / settled CW / retry / TTL). */
+    private val upcomingTrigger = MutableStateFlow(0L)
+
+    private var upcomingRetryJob: Job? = null
+    private var upcomingTtlJob: Job? = null
+    private var upcomingRetryAttempt = 0
+
+    @Volatile
+    private var lastUpcomingCaughtUpFingerprint: String? = null
+
+    @Volatile
+    private var upcomingCancelCount = 0
+
+    @Volatile
+    private var lastObserverBlockedMs = 0L
+
+    private val _upcomingStatus = MutableStateFlow(UpcomingRailStatus.IDLE)
+    val upcomingStatus: StateFlow<UpcomingRailStatus> = _upcomingStatus.asStateFlow()
+
+    fun retryUpcoming() {
+        upcomingRetryJob?.cancel()
+        upcomingRetryJob = null
+        upcomingTrigger.value += 1
+    }
+
     /** Batch B3: true when the last local Upcoming leg had a failed read. */
     @Volatile
     private var localUpcomingLegFailed = false
@@ -1479,11 +1534,15 @@ class HomeViewModel @Inject constructor(
     @OptIn(kotlinx.coroutines.FlowPreview::class)
     private fun observeUpcomingSchedule() {
         viewModelScope.launch {
-            combine(_upNext.asStateFlow(), upcomingInvalidation) { items, _ -> items }
-                // Collapse a profile switch's burst of upNext emissions into
-                // one rebuild; see UPCOMING_REBUILD_DEBOUNCE_MS.
+            combine(upcomingTrigger, upcomingInvalidation) { trigger, invalidation ->
+                trigger + invalidation
+            }
+                .distinctUntilChanged()
+                // B1: only switch / CW-settled fingerprint / retry / TTL reach
+                // here, not every CW arrival. A build survives CW churn.
                 .debounce(UPCOMING_REBUILD_DEBOUNCE_MS)
-                .collectLatest { items ->
+                .collectLatest { _ ->
+                    val items = _upNext.value
                     awaitPlaybackPaused()
                     val epochAtStart = upcomingBuildEpoch
                     // F0 (spec 2026-11-29): the build's own clock, and the
@@ -1494,6 +1553,10 @@ class HomeViewModel @Inject constructor(
                     val stats = UpcomingBuildStats()
                     upcomingBuildStats = stats
                     var buildFailed = false
+                    var anyCompletedLegFailed = false
+                    if (_upcomingSchedule.value.isEmpty()) {
+                        _upcomingStatus.value = UpcomingRailStatus.LOADING
+                    }
                     // Only a show the viewer is caught up on advertises its
                     // next unaired episode; a show with aired episodes still
                     // waiting is announcing something the viewer cannot use yet
@@ -1578,7 +1641,7 @@ class HomeViewModel @Inject constructor(
                                                 LocalNextUpSnapshot.load(
                                                     getApplication(),
                                                     upcomingProfileId,
-                                                    kind = SnapshotScope.UPCOMING
+                                                    kind = upcomingSnapshotKind(tmdbRepository.kidsMaxAge())
                                                 )
                                             },
                                     upcoming = true
@@ -1589,10 +1652,9 @@ class HomeViewModel @Inject constructor(
                                 diag = false
                             )
                             if (epochAtStart == upcomingBuildEpoch && early.isNotEmpty()) {
-                                yieldToWalk("upcoming-early", SettlePriority.RAIL)
-                                if (epochAtStart == upcomingBuildEpoch) {
-                                    _upcomingSchedule.value = early
-                                }
+                                _upcomingSchedule.value = early
+                                _upcomingStatus.value = UpcomingRailStatus.READY
+                                noteSwitchFirstCorrect("upcoming")
                                 stats.earlyCards = early.size
                                 stats.earlyAtMs = SystemClock.elapsedRealtime() - buildStartedAtMs
                                 if (UPCOMING_DIAGNOSTICS) {
@@ -1606,59 +1668,138 @@ class HomeViewModel @Inject constructor(
                             }
 
                             val schedule = coroutineScope {
+                                localUpcomingLegFailed = false
+                                var anyLegFailed = false
+                                var progressiveLeg = 0
+                                fun noteLegFailure(leg: String, error: Throwable) {
+                                    anyLegFailed = true
+                                    val reason =
+                                        error.message?.takeIf { it.isNotBlank() }
+                                            ?: error.javaClass.simpleName
+                                    val line =
+                                        "upcoming leg failed leg=$leg earlyReason=$reason " +
+                                            "empty=true failed=true"
+                                    Log.w("UPCOMING_DIAG", line)
+                                    UpcomingDiagTrace.note(line)
+                                }
+                                suspend fun publishCompletedLegs(
+                                    cards: List<UpNextItem>,
+                                    legName: String
+                                ) {
+                                    progressiveLeg += 1
+                                    val partial =
+                                        runCatchingCancellable {
+                                            buildUpcomingSchedule(
+                                                cards,
+                                                sourceDatesByParent = emptyMap(),
+                                                diag = false
+                                            )
+                                        }.getOrElse { error ->
+                                            noteLegFailure("$legName-publish", error)
+                                            emptyList()
+                                        }
+                                    if (
+                                        epochAtStart == upcomingBuildEpoch &&
+                                        partial.isNotEmpty()
+                                    ) {
+                                        _upcomingSchedule.value = partial
+                                        _upcomingStatus.value = UpcomingRailStatus.READY
+                                        noteSwitchFirstCorrect("upcoming")
+                                    }
+                                    if (UPCOMING_DIAGNOSTICS) {
+                                        val legLine =
+                                            "upcoming progressive leg=$legName " +
+                                                "cards=${partial.size} " +
+                                                "empty=${cards.isEmpty()} " +
+                                                "failed=$anyLegFailed"
+                                        Log.d("UPCOMING_DIAG", legLine)
+                                        UpcomingDiagTrace.note(legLine)
+                                    }
+                                }
                                 val repairStartedAtMs = SystemClock.elapsedRealtime()
                                 upcomingRepairStats = stats
                                 val repairedDeferred = async {
                                     try {
-                                        repairCaughtUpAirDates(caughtUp)
+                                        runCatchingCancellable { repairCaughtUpAirDates(caughtUp) }
                                     } finally {
-                                        // Leg (a)'s counters stop here.
                                         upcomingRepairStats = null
                                     }
                                 }
                                 val simklDeferred = async {
                                     val startedAtMs = SystemClock.elapsedRealtime()
-                                    val result = loadCaughtUpUpcomingItems()
+                                    val result =
+                                        runCatchingCancellable { loadCaughtUpUpcomingItems() }
                                     stats.simklMs = SystemClock.elapsedRealtime() - startedAtMs
                                     result
                                 }
                                 val localDeferred = async {
                                     val startedAtMs = SystemClock.elapsedRealtime()
-                                    val result = loadLocalCaughtUpUpcomingItems()
+                                    val result =
+                                        runCatchingCancellable { loadLocalCaughtUpUpcomingItems() }
                                     stats.localMs = SystemClock.elapsedRealtime() - startedAtMs
                                     result
                                 }
                                 // Batch H: watchlist movies whose digital release is
                                 // ahead join the same 50-card, 90-day rail.
                                 val moviesDeferred = async {
-                                    loadWatchlistMovieDigitalReleases()
+                                    runCatchingCancellable { loadWatchlistMovieDigitalReleases() }
                                 }
-                                val repaired = repairedDeferred.await()
+                                val repaired =
+                                    repairedDeferred.await().getOrElse { error ->
+                                        noteLegFailure("repair", error)
+                                        emptyList()
+                                    }
                                 stats.repairMs = SystemClock.elapsedRealtime() - repairStartedAtMs
-                                val simkl = simklDeferred.await()
-                                val local = localDeferred.await()
-                                val movies = moviesDeferred.await()
+                                publishCompletedLegs(repaired, "repair")
+                                if (epochAtStart != upcomingBuildEpoch) return@coroutineScope emptyList()
+                                val simkl =
+                                    simklDeferred.await().getOrElse { error ->
+                                        noteLegFailure("simkl", error)
+                                        emptyList()
+                                    }
+                                publishCompletedLegs(repaired + simkl, "simkl")
+                                if (epochAtStart != upcomingBuildEpoch) return@coroutineScope emptyList()
+                                val local =
+                                    localDeferred.await().getOrElse { error ->
+                                        noteLegFailure("local", error)
+                                        emptyList()
+                                    }
+                                if (localUpcomingLegFailed) anyLegFailed = true
+                                publishCompletedLegs(repaired + simkl + local, "local")
+                                if (epochAtStart != upcomingBuildEpoch) return@coroutineScope emptyList()
+                                val movies =
+                                    moviesDeferred.await().getOrElse { error ->
+                                        noteLegFailure("movies", error)
+                                        emptyList()
+                                    }
+                                val buildStartedAt = SystemClock.elapsedRealtime()
+                                val builtSchedule = buildUpcomingSchedule(repaired + simkl + local + movies)
+                                stats.buildMs = SystemClock.elapsedRealtime() - buildStartedAt
                                 if (
                                     upcomingProfileId.isNotBlank() &&
                                     !localUpcomingLegFailed &&
+                                    !anyLegFailed &&
                                     epochAtStart == upcomingBuildEpoch
                                 ) {
-                                    // Next launch's early publish (F4). Written behind
-                                    // the rail: a save can never hold a card. Batch B3:
-                                    // a LEGITIMATELY EMPTY answer also saves, clearing
-                                    // the snapshot, while a failed leg leaves it alone.
+                                    // B3: only a completed, all-legs-settled build
+                                    // may write the seed snapshot. A failed or
+                                    // blocked leg leaves the snapshot alone.
                                     viewModelScope.launch {
                                         LocalNextUpSnapshot.save(
                                             getApplication(),
                                             upcomingProfileId,
                                             local,
-                                            kind = SnapshotScope.UPCOMING
+                                            kind = upcomingSnapshotKind(tmdbRepository.kidsMaxAge())
                                         )
                                     }
                                 }
-                                val buildStartedAt = SystemClock.elapsedRealtime()
-                                val builtSchedule = buildUpcomingSchedule(repaired + simkl + local + movies)
-                                stats.buildMs = SystemClock.elapsedRealtime() - buildStartedAt
+                                if (anyLegFailed) {
+                                    anyCompletedLegFailed = true
+                                    val failedLine =
+                                        "upcoming schedule build failed legs=failed " +
+                                            "completedLegs=$progressiveLeg empty=${builtSchedule.isEmpty()}"
+                                    UpcomingDiagTrace.note(failedLine)
+                                }
                                 builtSchedule
                             }
                             schedule
@@ -1667,8 +1808,12 @@ class HomeViewModel @Inject constructor(
                             // summary line, and a timing line over a half-filled
                             // build would only invite a wrong comparison.
                             buildFailed = true
+                            anyCompletedLegFailed = true
                             val failedLine =
-                                "upcoming schedule build failed"
+                                "upcoming schedule build failed" +
+                                    " earlyReason=" +
+                                    (error.message?.takeIf { it.isNotBlank() }
+                                        ?: error.javaClass.simpleName)
 
                             Log.e(
                                 "UPCOMING_DIAG",
@@ -1687,6 +1832,14 @@ class HomeViewModel @Inject constructor(
                         // Cleared here so the next build cannot inherit them.
                         upcomingBuildStats = null
                         upcomingRepairStats = null
+                        if (!kotlinx.coroutines.currentCoroutineContext().isActive) {
+                            upcomingCancelCount += 1
+                            val cancelLine =
+                                "upcoming cancel count=$upcomingCancelCount " +
+                                    "empty=${built.isEmpty()} failed=$buildFailed"
+                            UpcomingDiagTrace.note(cancelLine)
+                            Log.d("UPCOMING_DIAG", cancelLine)
+                        }
                     }
 
                     // A switch that landed while this build was running owns
@@ -1703,9 +1856,25 @@ class HomeViewModel @Inject constructor(
                     // next `_upNext` emission rebuilds; there is no timer, and
                     // none is wanted (a retry would re-run every expensive leg
                     // with no evidence it would succeed).
-                    yieldToWalk("upcoming-publish", SettlePriority.RAIL)
                     if (epochAtStart == upcomingBuildEpoch && !buildFailed) {
                         _upcomingSchedule.value = built
+                        _upcomingStatus.value =
+                            when {
+                                built.isNotEmpty() -> UpcomingRailStatus.READY
+                                anyCompletedLegFailed -> UpcomingRailStatus.FAILED
+                                else -> UpcomingRailStatus.EMPTY
+                            }
+                        noteSwitchFirstCorrect("upcoming")
+                        if (built.isNotEmpty() && !anyCompletedLegFailed) {
+                            upcomingRetryAttempt = 0
+                            upcomingRetryJob?.cancel()
+                            upcomingRetryJob = null
+                        }
+                        if (built.isEmpty() && anyCompletedLegFailed) {
+                            scheduleUpcomingRetry()
+                        } else {
+                            scheduleUpcomingTtl()
+                        }
                         // One summary line per COMPLETED build (F0), inside the
                         // epoch guard because `total` runs to the publish. A
                         // build the next emission cancelled publishes nothing and
@@ -1723,9 +1892,51 @@ class HomeViewModel @Inject constructor(
                             Log.d("UPCOMING_DIAG", buildLine)
                             UpcomingDiagTrace.note(buildLine)
                         }
+                    } else if (epochAtStart == upcomingBuildEpoch) {
+                        _upcomingStatus.value = UpcomingRailStatus.FAILED
+                        scheduleUpcomingRetry()
                     }
                 }
         }
+    }
+
+    /** B2: bounded retry backoff after a failed/blocked Upcoming build. */
+    private fun scheduleUpcomingRetry() {
+        if (upcomingRetryAttempt >= UPCOMING_RETRY_DELAYS_MS.size) return
+        val delayMs = UPCOMING_RETRY_DELAYS_MS[upcomingRetryAttempt]
+        upcomingRetryAttempt += 1
+        upcomingRetryJob?.cancel()
+        upcomingRetryJob = viewModelScope.launch {
+            delay(delayMs)
+            upcomingTrigger.value += 1
+        }
+    }
+
+    /** B2: TTL timer trigger after a completed Upcoming build. */
+    private fun scheduleUpcomingTtl() {
+        upcomingTtlJob?.cancel()
+        upcomingTtlJob = viewModelScope.launch {
+            delay(UPCOMING_TTL_REFRESH_MS)
+            upcomingTrigger.value += 1
+        }
+    }
+
+    /** B1: CW settled/caught-up fingerprint trigger, not every CW arrival. */
+    private fun noteCwPassQueued() {
+        // Queue depth is readable by the switch diagnostic paste.
+    }
+
+    private fun onCwPassSettled(profileId: String?) {
+        if (profileId != com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value?.id) return
+        maybeTriggerUpcomingFromCw()
+    }
+
+    private fun maybeTriggerUpcomingFromCw(items: List<UpNextItem> = _upNext.value) {
+        val caughtUp = items.filter(::isCaughtUpForUpcoming)
+        val fingerprint = upcomingCaughtUpFingerprint(caughtUp)
+        if (fingerprint == lastUpcomingCaughtUpFingerprint) return
+        lastUpcomingCaughtUpFingerprint = fingerprint
+        upcomingTrigger.value += 1
     }
 
     /**
@@ -1834,13 +2045,17 @@ class HomeViewModel @Inject constructor(
         val epoch = topPicksBuildEpoch
         topPicksJob?.cancel()
         topPicksJob = viewModelScope.launch {
-            val picks = runCatchingCancellable { buildTopPicks() }
-                .getOrDefault(emptyList())
-            if (epoch == topPicksBuildEpoch) {
-                yieldToWalk("top-picks", SettlePriority.RAIL)
-            }
+            val picks = runCatchingCancellable {
+                buildTopPicks(onProgressive = { partial ->
+                    if (epoch == topPicksBuildEpoch && partial.isNotEmpty()) {
+                        _topPicks.value = partial
+                        noteSwitchFirstCorrect("topPicks")
+                    }
+                })
+            }.getOrDefault(emptyList())
             if (epoch == topPicksBuildEpoch) {
                 _topPicks.value = picks
+                noteSwitchFirstCorrect("topPicks")
                 if (picks.isEmpty()) _topPicksArt.value = emptyMap()
                 // Re-ask for the watched markers now that the row exists. The
                 // picks are not a [Rail], so their ids are only in the marker
@@ -1905,7 +2120,9 @@ class HomeViewModel @Inject constructor(
      * This applies them to its blend: the kids ceiling and the digital-release
      * filter, never a per-tier copy of either.
      */
-    private suspend fun buildTopPicks(): List<BlendPick> {
+    private suspend fun buildTopPicks(
+        onProgressive: suspend (List<BlendPick>) -> Unit = {}
+    ): List<BlendPick> {
         val app = getApplication<Application>()
         val repo = tmdbRepository
 
@@ -1926,17 +2143,55 @@ class HomeViewModel @Inject constructor(
         val seeds = pickTopPicksSeeds(rows, taste, repo)
         if (seeds.isEmpty()) return emptyList()
 
+        val seedStrengths = seeds.map { it.strength }
+        val likeSeeds = seeds.map { it.likedAt > 0L }
+        suspend fun filterPicks(input: List<BlendPick>): List<BlendPick> {
+            if (input.isEmpty()) return emptyList()
+            var out = input
+            if (repo.kidsMaxAge() != null) {
+                out = runCatchingCancellable {
+                    repo.kidsFilter(out) { pick -> pick.tmdbId to pick.type }
+                }.getOrDefault(out)
+            }
+            if (repo.isDigitalFilterEnabled()) {
+                out = runCatchingCancellable {
+                    repo.filterByHomeAvailability(out) { pick -> pick.tmdbId to pick.type }
+                }.getOrDefault(out)
+            }
+            return out
+        }
+        val perSeedSlots = arrayOfNulls<List<BlendPick>>(seeds.size)
+        val progressiveMutex = Mutex()
         val perSeed = coroutineScope {
-            seeds.map { seed ->
+            seeds.mapIndexed { index, seed ->
                 async(Dispatchers.IO) {
-                    runCatchingCancellable { picksForSeed(app, seed, repo, taste, profile) }
-                        .getOrDefault(emptyList())
+                    val result =
+                        runCatchingCancellable { picksForSeed(app, seed, repo, taste, profile) }
+                            .getOrDefault(emptyList())
+                    progressiveMutex.lock()
+                    try {
+                        perSeedSlots[index] = result
+                        if (result.isNotEmpty()) {
+                            val mergedSoFar = mergeTopPicksSeeds(
+                                perSeed = perSeedSlots.map { it.orEmpty() },
+                                perSeedCap = TOP_PICKS_PER_SEED,
+                                rowCap = TOP_PICKS_ROW_CAP,
+                                seedStrength = seedStrengths,
+                                likeSeeds = likeSeeds
+                            )
+                            val partial = filterPicks(mergedSoFar)
+                            if (partial.isNotEmpty()) onProgressive(partial)
+                        }
+                    } finally {
+                        progressiveMutex.unlock()
+                    }
+                    result
                 }
             }.awaitAll()
         }
         if (perSeed.all { it.isEmpty() }) return emptyList()
 
-        var picks = mergeTopPicksSeeds(
+        val merged = mergeTopPicksSeeds(
             perSeed = perSeed,
             perSeedCap = TOP_PICKS_PER_SEED,
             rowCap = TOP_PICKS_ROW_CAP,
@@ -1945,22 +2200,11 @@ class HomeViewModel @Inject constructor(
             // TopPicksSeed.strength) and which of them are LIKES at all (the
             // multi-seed overlap bonus is for liked seeds only - a completion
             // seed the viewer never gave a verdict on carries no vote to add up).
-            seedStrength = seeds.map { it.strength },
-            likeSeeds = seeds.map { it.likedAt > 0L }
+            seedStrength = seedStrengths,
+            likeSeeds = likeSeeds
         )
-        if (picks.isEmpty()) return emptyList()
-
-        if (repo.kidsMaxAge() != null) {
-            picks = runCatchingCancellable {
-                repo.kidsFilter(picks) { pick -> pick.tmdbId to pick.type }
-            }.getOrDefault(picks)
-        }
-        if (repo.isDigitalFilterEnabled()) {
-            picks = runCatchingCancellable {
-                repo.filterByHomeAvailability(picks) { pick -> pick.tmdbId to pick.type }
-            }.getOrDefault(picks)
-        }
-        return picks
+        if (merged.isEmpty()) return emptyList()
+        return filterPicks(merged)
     }
 
     /**
@@ -5724,6 +5968,152 @@ Log.d(
      * profile's own addon/catalog configuration).
      */
     @OptIn(kotlinx.coroutines.FlowPreview::class)
+    /**
+     * A1: every clear, epoch bump and job cancel for a profile switch happens
+     * in THIS one non-suspending turn, before any flush, seed or rebuild.
+     */
+    private fun beginProfileSwitchTurn(profileId: String?) {
+        lastSwitchProfileId = profileId
+        railBuildEpoch += 1
+        clearCatalogVerdictMemo()
+        cancelStaleRailBuild()
+        resetKidsSelfHeal()
+        upcomingBuildEpoch += 1
+        invalidateUpNextRequestsNow()
+        trackerLegsJob?.cancel()
+        trackerLegsJob = null
+        cwPassJob?.cancel()
+        cwPassJob = null
+        cwPassQueueDepth = 0
+        topPicksBuildEpoch += 1
+        topPicksJob?.cancel()
+        topPicksJob = null
+        upcomingRetryJob?.cancel()
+        upcomingRetryJob = null
+        upcomingTtlJob?.cancel()
+        upcomingTtlJob = null
+        profileSwitchSeedJob?.cancel()
+        profileSwitchSeedJob = null
+        homeEntered = false
+        lastFocusedRailItemKey = null
+        railScrollIndex = 0
+        railScrollOffset = 0
+        _error.value = null
+        screensaverGenreJob?.cancel()
+        screensaverGenreJob = null
+        resolvedHeroGenres.clear()
+        screensaverGenreLookupKey = null
+        screensaverWarmQueue.clear()
+        screensaverWarmQueueKeys.clear()
+        screensaverWarmNegativeCache.clear()
+        dismissedContinueWatching.clear()
+        removedDismissals.clear()
+        _watchedKeys.value = emptySet()
+        _partialWatchedKeys.value = emptySet()
+        upNextTrackerProfileId = null
+        _upNext.value = emptyList()
+        _upcomingSchedule.value = emptyList()
+        _upcomingStatus.value = UpcomingRailStatus.LOADING
+        lastUpcomingCaughtUpFingerprint = null
+        upcomingRetryAttempt = 0
+        topPicksBuildEpoch += 0
+        _topPicks.value = emptyList()
+        _topPicksArt.value = emptyMap()
+        billboardResolveEpoch += 1
+        billboardResolveJob?.cancel()
+        billboardResolveJob = null
+        billboardPoolJob?.cancel()
+        billboardPoolJob = null
+        billboardPoolFor = null
+        billboardPendingPages.value = null
+        billboardPendingFor = null
+        billboardHeldPublished = false
+        _billboardPages.value = emptyList()
+        _billboardTrendingDay.value = emptyList()
+        lastCaughtUpUpcomingItems = emptyList()
+        caughtUpUpcomingProfileId = null
+        caughtUpUpcomingCacheKey = null
+        lastLocalCaughtUpUpcomingItems = emptyList()
+        localCaughtUpUpcomingProfileId = null
+        localCaughtUpUpcomingCacheKey = null
+        caughtUpUpcomingLoadedAt = 0L
+        localCaughtUpUpcomingLoadedAt = 0L
+        upcomingRepairCache = null
+        upcomingInvalidation.value += 1
+        upcomingTrigger.value += 1
+        switchFirstCorrectMs.clear()
+        latestCwFingerprint = null
+        pendingPlayerExitRefresh = false
+        _cwSettled.value = false
+        _rails.value = emptyList()
+        _railArt.value = emptyMap()
+        railInfo.clear()
+        loadingRails.clear()
+        exhaustedRails.clear()
+        _railPageTails.value = emptyMap()
+        railSourceOffset.clear()
+        _heroMeta.value = null
+        _heroTmdbDetail.value = null
+        _heroBackdropUrl.value = null
+        _heroBackdropPicture.value = null
+        _heroLogoUrl.value = null
+        _heroTrailerKey.value = null
+        _heroMetaFailed.value = false
+        _heroSettledKey.value = null
+        heroRequestGuard.clear()
+        heroResolveJob?.cancel()
+        clearWatchedStateCachesImmediate(hard = true)
+        Log.d("HOME_VM", "profile switch clear turn profile=${profileId ?: "legacy"}")
+    }
+
+    /** Non-suspending part of [clearWatchedStateCaches], used inside the switch turn. */
+    private fun clearWatchedStateCachesImmediate(hard: Boolean) {
+        if (hard) {
+            lastSuppressionRevalidationAtMs = 0L
+            suppressionBingeCatHistory = null
+            cwCaughtUpLedger.clear()
+            cwCycleBingeCatHistory = null
+            resumeSuppressionTrackerMarks = emptyMap()
+        }
+        trackerWatchedEpisodesByShow.clear()
+        watchedEpisodeKeysByShow.clear()
+        watchedStatePreloadInFlight.clear()
+        watchedStateIncompleteShows.clear()
+        watchedStateColdTrackerLegs.clear()
+        watchedStateIncompleteLegsByShow.clear()
+        showEpisodeTotalsCache.clear()
+    }
+
+    private fun noteSwitchFirstCorrect(rail: String) {
+        if (profileSwitchStartedAtMs <= 0L) return
+        switchFirstCorrectMs.putIfAbsent(
+            rail,
+            android.os.SystemClock.elapsedRealtime() - profileSwitchStartedAtMs
+        )
+        noteProfileSwitchDiag(lastSwitchProfileId)
+    }
+
+    private fun noteProfileSwitchDiag(profileId: String?) {
+        if (profileSwitchStartedAtMs <= 0L) return
+        val seedMs =
+            if (profileSwitchSeedStartMs > 0L && profileSwitchSeedDoneMs >= profileSwitchSeedStartMs) {
+                profileSwitchSeedDoneMs - profileSwitchSeedStartMs
+            } else {
+                -1L
+            }
+        val line =
+            profileSwitchDiagLine(
+                profileId = profileId ?: lastSwitchProfileId,
+                clearAtMs = profileSwitchStartedAtMs,
+                seedMs = seedMs,
+                observerBlockedMs = profileSwitchObserverBlockedMs,
+                cwPassQueue = cwPassQueueDepth,
+                perRail = switchFirstCorrectMs.toMap()
+            )
+        UpcomingDiagTrace.note(line)
+        Log.d("HOME_SWITCH", line)
+    }
+
     private fun observeProfileSwitches() {
         viewModelScope.launch {
             var first = true
@@ -5766,219 +6156,48 @@ Log.d(
                     // resolve to the legacy namespace, which is the correct
                     // post-switch target.
                     Log.d("HOME_VM", "profile switched -> ${profile?.id ?: "legacy"}")
-                    // A3 boundary flush: land queued TMDB cache writes before
-                    // the profile's stores and caches are swapped out.
+                    // A1: all clears, epoch bumps and job cancels happen in one
+                    // non-suspending turn at the observer top.
+                    profileSwitchStartedAtMs = android.os.SystemClock.elapsedRealtime()
+                    profileSwitchSeedDoneMs = 0L
+                    profileSwitchSeedStartMs = 0L
+                    profileSwitchObserverBlockedMs = 0L
+                    beginProfileSwitchTurn(profile?.id)
+                    profileSwitchClearDoneAtMs = android.os.SystemClock.elapsedRealtime()
+                    profileSwitchObserverBlockedMs =
+                        profileSwitchClearDoneAtMs - profileSwitchStartedAtMs
+
+                    // A3 boundary flush: land queued TMDB cache writes after the
+                    // atomic clear turn and before stores/caches are swapped.
                     tmdbRepository.flushJsonCacheWrites()
 
-                    // Bump the rail-build epoch FIRST: any rail build still
-                    // streaming from the profile we just left is now stale
-                    // and must not republish its rows (loadRailsInternal).
-                    railBuildEpoch += 1
-                    clearCatalogVerdictMemo()
-                    // ...then cancel it, rather than letting it run its deepen
-                    // loops to the end while holding the mutex and the shared
-                    // TMDB permits (spec 2026-11-29, F1). Its publishes are
-                    // already epoch-guarded, so it has nothing left to say.
-                    cancelStaleRailBuild()
-                    resetKidsSelfHeal()
-                    // Same for the Upcoming publisher, which is a flow of its
-                    // own rather than a derived one (see upcomingBuildEpoch):
-                    // clearing it is only half the job, because the build that
-                    // was already running for the profile being left would
-                    // otherwise land on top of the cleared state.
-                    upcomingBuildEpoch += 1
-                    // And the CW pass's request version (spec 2026-11-29, F1):
-                    // emptying the rail below is not an invalidation on its
-                    // own. The outgoing pass is only cancelled once the new
-                    // profile's Room flow re-emits past the debounce, and until
-                    // then its seed and its tracker arrivals still pass
-                    // [isLatestUpNextRequest] and republish the cards of the
-                    // profile being left over the emptied rail. Bumping here
-                    // makes every gate reject it from the switch moment.
-                    invalidateUpNextRequests()
-                    // A4: retire the outgoing profile's in-flight tracker legs so
-                    // they do not keep running (or publishing) after the switch.
-                    trackerLegsJob?.cancel()
-                    trackerLegsJob = null
-
-                    // Drop the RETURN state too: it belongs to the profile being
-                    // left. Home is activity-scoped, so this ViewModel survives
-                    // the ProfilePicker round-trip, and without this the switch
-                    // comes back as a RETURN (not a fresh entry) scrolled to the
-                    // previous profile's offset with focus on the card they last
-                    // pressed. Card keys are profile-independent TMDB ids, so the
-                    // remembered key is very often present on the new profile's
-                    // rails and the restore effect lands on it. Resetting
-                    // [homeEntered] also re-arms the fresh-entry Continue
-                    // Watching head landing, which is gated on it.
-                    homeEntered = false
-                    lastFocusedRailItemKey = null
-                    railScrollIndex = 0
-                    railScrollOffset = 0
-
-                    // A previous profile's error message must not sit under
-                    // the new profile's rails while its build is in flight.
-                    _error.value = null
-
-                    // Genres are cached per profile (see resolvedHeroGenres):
-                    // leaving the old profile's lines in the map would label
-                    // the incoming profile's slides with titles it never
-                    // resolved, and the next write would land in its file.
-                    // Drop, then seed from the profile now active - the same
-                    // read construction does, so a switch and a launch agree.
-                    // A lookup still running was started for the profile just
-                    // left; letting it land would write its genre into the new
-                    // profile's map and file.
-                    screensaverGenreJob?.cancel()
-                    screensaverGenreJob = null
-                    resolvedHeroGenres.clear()
+                    // Genres are per profile; seed the incoming profile after clear.
                     resolvedHeroGenres.putAll(
                         AppPreferences.getScreensaverGenres(getApplication())
                     )
-                    screensaverGenreLookupKey = null
-                    screensaverWarmQueue.clear()
-                    screensaverWarmQueueKeys.clear()
-                    screensaverWarmNegativeCache.clear()
-
-                    dismissedContinueWatching.clear()
                     dismissedContinueWatching.putAll(loadDismissedContinueWatching())
-                    removedDismissals.clear()
                     removedDismissals.putAll(loadRemovedDismissals())
                     explicitStatusSuppression =
                         SimklStatusSuppression.load(getApplication())
 
-                    _watchedKeys.value = emptySet()
-                    _partialWatchedKeys.value = emptySet()
+                    // A1/A2: seed in its OWN job, never awaited by rebuilds and
+                    // never behind yieldToWalk.
+                    profileSwitchSeedStartMs = android.os.SystemClock.elapsedRealtime()
+                    profileSwitchSeedJob = viewModelScope.launch {
+                        try {
+                            publishInstantUpNextSnapshot(allowPersistedSnapshot = false)
+                        } finally {
+                            profileSwitchSeedDoneMs = android.os.SystemClock.elapsedRealtime()
+                            noteSwitchFirstCorrect("cwSeed")
+                            noteProfileSwitchDiag(profile?.id)
+                        }
+                    }
 
-                    // The tracker cards are about to be dropped, so the
-                    // profile they were built for is no longer the rail's:
-                    // null is the accurate value once the list is empty, and it
-                    // is what stops the incoming pass seeding from them (spec
-                    // 2026-11-29, F2).
-                    upNextTrackerProfileId = null
-
-                    // Empty the rail UP FRONT: without this, the previous
-                    // profile's cards stayed on screen until the new
-                    // profile's enriched pass finished (collectLatest cancels
-                    // the stale pass, but cancellation alone doesn't repaint
-                    // an already-published list). The historical seed below
-                    // refills it from the NEW profile's raw rows instantly;
-                    // the enriched pipeline replaces it when it lands.
-                    //
-                    // Deliberately NOT the persisted CW snapshot: a snapshot
-                    // file written by the old build (or before this guard) can
-                    // hold the profile being left's cards, and the switch is
-                    // exactly when that leak was visible for the minute or two
-                    // the fresh pass takes. Seed from the new profile's own
-                    // history instead; the settled pass rewrites its snapshot.
-                    _upNext.value = emptyList()
-                    publishInstantUpNextSnapshot(allowPersistedSnapshot = false)
-
-                    // Upcoming is BUILT from upNext but published through its
-                    // own flow, so emptying upNext does not empty it: every rail
-                    // family has to be dropped here, in the switch turn, or it
-                    // stays on screen showing the profile being left until its
-                    // rebuild lands - and that rebuild reads Simkl, this
-                    // profile's history and one next-air-date lookup per show,
-                    // which is the couple of seconds of "the previous profile's
-                    // Upcoming, then it corrects itself".
-                    _upcomingSchedule.value = emptyList()
-
-                    // And the personalized row, which is built from the
-                    // outgoing profile's completions: bump its epoch so a build
-                    // already running cannot publish, cancel it, and empty the
-                    // list so no card of the old profile's taste stays drawn
-                    // while the new profile's build runs.
-                    topPicksBuildEpoch += 1
-                    topPicksJob?.cancel()
-                    _topPicks.value = emptyList()
-                    _topPicksArt.value = emptyMap()
-
-                    // And the phone billboard, whose pages carry the feed and
-                    // the settled state of the profile being left. The epoch is
-                    // bumped BEFORE the cancel so a resolve already running
-                    // cannot publish a page over the emptied list (its launch
-                    // checked the epoch only once, at the point it lands).
-                    billboardResolveEpoch += 1
-                    billboardResolveJob?.cancel()
-                    billboardResolveJob = null
-                    billboardPoolJob?.cancel()
-                    billboardPoolJob = null
-                    billboardPoolFor = null
-                    billboardPendingPages.value = null
-                    billboardPendingFor = null
-                    billboardHeldPublished = false
-                    _billboardPages.value = emptyList()
-                    // F2: the pool that reached the dealer belonged to the profile
-                    // being left. Ask for it again, so the NEW ceiling filters it
-                    // even when the rail list itself came back the same shape -
-                    // the screens' effects key on the feed's value, and an equal
-                    // list is no change.
                     billboardRequestedItems?.let { requested ->
                         resolveBillboard(requested, billboardTmdbOnlyIds)
                     }
                     // And its DEFAULT feed, which is TMDB's trending pair: it is
                     // loaded once and cached for the ViewModel's life, and it is
-                    // ceiling-filtered for whichever profile loaded it. Left in
-                    // place, a kids profile inherits the previous profile's
-                    // adult trending titles as the hero above its own clean
-                    // rails. The phone reloads it for the profile it is showing
-                    // (its LaunchedEffect keys on the active profile), so
-                    // emptying it here is what makes that reload happen.
-                    _billboardTrendingDay.value = emptyList()
-
-                    // Same for the caught-up Upcoming cards: they come from
-                    // the account-wide Simkl feed and are only kids-filtered
-                    // for the profile that built them, so nothing built for
-                    // the profile we just left may survive the switch.
-                    lastCaughtUpUpcomingItems = emptyList()
-                    caughtUpUpcomingProfileId = null
-                    caughtUpUpcomingCacheKey = null
-                    lastLocalCaughtUpUpcomingItems = emptyList()
-                    localCaughtUpUpcomingProfileId = null
-                    localCaughtUpUpcomingCacheKey = null
-                    caughtUpUpcomingLoadedAt = 0L
-                    localCaughtUpUpcomingLoadedAt = 0L
-                    upcomingInvalidation.value += 1
-
-                    // Same for the addon rails: catalog rails for a NON-kids
-                    // profile (adult content) visibly lingered for seconds
-                    // after switching to a kids profile, until the kids
-                    // profile's own catalogs finished fetching. Drop them
-                    // now so Home shows the loading state instead of the
-                    // previous profile's content.
-                    yieldToWalk("rails-profile-reset", SettlePriority.VISIBLE)
-                    _rails.value = emptyList()
-                    // And the art filed beside them, or a rail of the same key on
-                    // the profile just entered would paint the outgoing one's
-                    // artwork.
-                    _railArt.value = emptyMap()
-                    railInfo.clear()
-                    loadingRails.clear()
-                    exhaustedRails.clear()
-                    _railPageTails.value = emptyMap()
-                    railSourceOffset.clear()
-
-                    _heroMeta.value = null
-                    _heroTmdbDetail.value = null
-                    _heroBackdropUrl.value = null
-                    _heroBackdropPicture.value = null
-                    _heroLogoUrl.value = null
-                    _heroTrailerKey.value = null
-                    _heroMetaFailed.value = false
-                    // The marker too: the items those states described belong
-                    // to the profile being left, so nothing about them may read
-                    // as settled for the one that replaces it.
-                    _heroSettledKey.value = null
-                    heroRequestGuard.clear()
-                    heroResolveJob?.cancel()
-
-                    // Hard-drop the watched-state caches, including the
-                    // resume-suppression tracker snapshot, before the rebuild
-                    // below: the tracker marks belong to the profile being
-                    // left, and the rail/Upcoming rebuilds only soft-clear.
-                    clearWatchedStateCaches(hard = true)
-
                     rebuildRailsForActiveProfile()
                     refreshUpNext()
                     // The incoming profile's own completions, blended afresh.
@@ -8903,7 +9122,6 @@ Log.d(
                         // holds the same lane (F1, 2026-12-11): it is the one thing on
                         // screen while this runs.
                         awaitHeroIdle()
-                        yieldToWalk()
                         val cardStartedAtMs = SystemClock.elapsedRealtime()
                         val repaired = safeSuspend { repairCaughtUpAirDate(item) } ?: item
                         // F0: `fast` is every card that ended without going to a season
@@ -11252,27 +11470,34 @@ Log.d(
             if (rawId.isBlank()) return@mapNotNull null
             Triple(item, rawId, resolvedType)
         }
-        val verdicts = HashMap<String, Boolean>()
+        // C1: one batched kidsFilterMetas(all) call, not a serial per-item
+        // round-trip that defeated the repository's parallelism. The cache key
+        // is still id + canonical type so movie/series ids never collide.
+        val uniqueMetas = LinkedHashMap<String, MetaPreview>()
         typed.forEach { (item, rawId, resolvedType) ->
-            val key = "${item.parentId?.takeIf { it.isNotBlank() } ?: item.id}\u0000$resolvedType"
-            if (key in verdicts) return@forEach
-            verdicts[key] = tmdbRepository.kidsFilterMetas(
-                listOf(
-                    MetaPreview(
-                        id = rawId,
-                        type = resolvedType,
-                        name = item.title,
-                        poster = item.poster,
-                        background = item.backdrop,
-                        logo = item.clearLogo
-                    )
+            val key = "$rawId\u0000$resolvedType"
+            uniqueMetas.putIfAbsent(
+                key,
+                MetaPreview(
+                    id = rawId,
+                    type = resolvedType,
+                    name = item.title,
+                    poster = item.poster,
+                    background = item.backdrop,
+                    logo = item.clearLogo
                 )
-            ).isNotEmpty()
+            )
         }
+        val allowedMetas = tmdbRepository.kidsFilterMetas(uniqueMetas.values.toList())
         val acceptedIds = HashSet<Pair<String, String>>()
-        typed.forEach { (item, rawId, resolvedType) ->
-            val key = "${item.parentId?.takeIf { it.isNotBlank() } ?: item.id}\u0000$resolvedType"
-            if (verdicts[key] == true) acceptedIds += rawId to resolvedType
+        allowedMetas.forEach { meta ->
+            val rawType = meta.type.trim()
+            val resolvedType =
+                when {
+                    rawType.isNotBlank() -> upNextCanonicalMediaType(rawType, null, null)
+                    else -> rawType
+                }
+            acceptedIds += meta.id.trim() to resolvedType
         }
         return items.filter { item ->
             val rawId = (item.parentId?.takeIf { it.isNotBlank() } ?: item.id).trim()
@@ -13583,7 +13808,6 @@ Log.d(
                     recordCwLegCounts(safeCards)
                     // B1: a snapshot seed publish waits for the walk to settle,
                     // then re-checks the profile before painting.
-                    yieldToWalk("cw-snapshot-seed", SettlePriority.VISIBLE)
                     if (activeCwProfileId() != snapshotProfile) return
                     _upNext.value = safeCards
                     upNextTrackerProfileId = snapshotProfile
@@ -13717,7 +13941,6 @@ Log.d(
         // Only seed when nothing is showing yet (cold start / fresh entry);
         // never clobber a live enriched list with the raw snapshot.
         // B1: the history seed publishes after the walk settles.
-        yieldToWalk("cw-history-seed", SettlePriority.VISIBLE)
         if (_upNext.value.isEmpty()) {
             val seeded = applyContinueWatchingDismissals(
                 dedupeAndSortUpNext(
@@ -13773,7 +13996,6 @@ Log.d(
                     completedRowsSnapshot = completedRowsSnapshot
                 )
                 // B1: an exit-delta publish also waits for the walk to settle.
-                yieldToWalk("cw-exit-delta", SettlePriority.VISIBLE)
                 _upNext.value = merged
                 upNextTrackerProfileId = activeCwProfileId()
                 noteCwPublished(merged, source = "exit-delta")
@@ -13905,6 +14127,10 @@ Log.d(
         change: String = ""
     ) {
         recordCwLegCounts(items)
+        noteSwitchFirstCorrect("cw")
+        if (source == "seed" || source == "local" || source == "advance") {
+            maybeTriggerUpcomingFromCw(items)
+        }
         val buildId = cwBuildId
         if (buildId == 0L) return
         val withArt = cwCardsWithArt(items)
@@ -13981,6 +14207,7 @@ Log.d(
         // Art is complete or the watchdog timed out: either way the rail has
         // stopped loading, so the frames can carry a marquee again.
         _cwSettled.value = true
+        maybeTriggerUpcomingFromCw()
         cwSettleWatchdog?.cancel()
         cwSettleWatchdog = null
         val late = withArt - cwFirstPublishArt.coerceAtLeast(0)
@@ -14374,49 +14601,48 @@ Log.d(
             // profile's closed database after a switch / first-profile
             // creation. Re-subscribing picks up the active profile's DB -
             // including cloud rows pulled by SupabaseSync.onProfileSwitched.
-                                var lastAppliedFingerprint: CwMergeFingerprint? = null
+                                // A3: the CW pass is profile-keyed with an outer flatMapLatest, so
+            // a profile switch cancels the outgoing pass body at once. The
+            // incoming pass never queues behind the outgoing legs; inside one
+            // profile the passes stay serial (conflate, not collectLatest).
+            com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile
+                .map { profile -> profile?.id }
+                .distinctUntilChanged()
+                .flatMapLatest { passProfileId ->
+                    if (profileSwitchStartedAtMs > 0L) {
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        lastObserverBlockedMs = now - profileSwitchClearDoneAtMs
+                        profileSwitchObserverBlockedMs =
+                            maxOf(profileSwitchObserverBlockedMs, lastObserverBlockedMs)
+                    }
+                    coroutineScope {
+            var lastAppliedFingerprint: CwMergeFingerprint? = null
             var trackerLegsStarted = false
             var latestCwRows: List<WatchHistoryEntity> = emptyList()
+            val passJob = launch {
             combine(
-                com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile,
+                watchHistoryRepository.continueWatchingParentsFlow(),
+                watchHistoryRepository.completedStampFlow(),
                 _refreshTrigger
-            ) { profile, trigger -> profile?.id to trigger }
-                .flatMapLatest { (passProfileId, trigger) ->
-                    // Resolution and rows travel together (spec 2026-11-29, F2).
-                    // The id is the one the flow was re-subscribed FOR, not a
-                    // fresh read of the manager: a later switch must not make
-                    // this pass's rows look like they belong to the profile
-                    // that has just become active.
-                    combine(
-                        watchHistoryRepository.continueWatchingParentsFlow(),
-                        watchHistoryRepository.completedStampFlow()
-                    ) { rows, stamp ->
-                        latestCwRows = rows
-                        val exitRefresh = pendingPlayerExitRefresh
-                        pendingPlayerExitRefresh = false
-                        cwMergeFingerprint(passProfileId, trigger, rows, stamp)
-                            .copy(playerExit = exitRefresh)
-                            .also { latestCwFingerprint = it }
-                    }
-                }
+            ) { rows, stamp, trigger ->
+                latestCwRows = rows
+                val exitRefresh = pendingPlayerExitRefresh
+                pendingPlayerExitRefresh = false
+                cwMergeFingerprint(passProfileId, trigger, rows, stamp)
+                    .copy(playerExit = exitRefresh)
+                    .also { latestCwFingerprint = it }
+            }
                 .onEach { CwLoadTrace.noteSeen() }
                 .distinctUntilChanged()
                 .onEach { CwLoadTrace.noteChanged() }
                 .debounce(UP_NEXT_DEBOUNCE_MS)
-                // Conflated serial pass, not collectLatest: a retrigger burst
-                // (completion retries, exit + resume) can drop intermediate
-                // fingerprints but must never cancel the pass that is already
-                // running. The exit-triggered pass finishes and publishes, and
-                // the newest waiting fingerprint runs next instead of starving.
                 .conflate()
                 .collect { fingerprint ->
-                    val passProfileId = fingerprint.profileId
                     val rawHistory = latestCwRows
                     if (!cwHoldBypass(lastAppliedFingerprint, fingerprint)) {
                         val holdStartedMs =
                             android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs
                         awaitPlaybackIdle(CW_PLAYER_HOLD_MAX_MS)
-                        walkQuiet.awaitQuiet()
                         val heldForMs =
                             (android.os.SystemClock.elapsedRealtime() - cwBuildStartedAtMs) -
                                 holdStartedMs
@@ -16445,6 +16671,22 @@ Log.d(
                         )
                     }
                 }
+                }
+                        cwPassJob = passJob
+                        cwPassQueueDepth = 1
+                        noteCwPassQueued()
+                        try {
+                            passJob.join()
+                        } finally {
+                            if (cwPassJob === passJob) {
+                                cwPassJob = null
+                                cwPassQueueDepth = 0
+                            }
+                            onCwPassSettled(passProfileId)
+                        }
+                    }
+                }
+                .collect {}
         }
     }
 
@@ -16534,24 +16776,17 @@ Log.d(
      * crosses the debounce (spec 2026-11-29, F1). Versions are monotonic, so the
      * new pass's own bump after this one cannot clash with it.
      */
-    private suspend fun invalidateUpNextRequests(): Long =
-        upNextRequestMutex.withLock {
+    private suspend fun invalidateUpNextRequests(): Long = invalidateUpNextRequestsNow()
 
-            upNextRequestVersion += 1
-
-            upNextRequestVersion
-        }
+    /** Non-suspending version bump used in the atomic profile-switch turn. */
+    private fun invalidateUpNextRequestsNow(): Long {
+        upNextRequestVersion += 1
+        return upNextRequestVersion
+    }
 
     private suspend fun isLatestUpNextRequest(
         requestVersion: Long
-    ): Boolean {
-
-        return upNextRequestMutex.withLock {
-
-            requestVersion ==
-                upNextRequestVersion
-        }
-    }
+    ): Boolean = requestVersion == upNextRequestVersion
 
     /**
      * F2.3 (smoothness round 2): build [items] concurrently at [concurrency]
@@ -23133,6 +23368,7 @@ private suspend fun calculateEpisodesRemaining(
                 if (buildEpochAtStart != railBuildEpoch) return
                 _rails.value =
                     finalRails.distinctBy { railKeyOf(it) }
+                noteSwitchFirstCorrect("rails")
 
                 // Drop the art filed for rails this build no longer has, so the
                 // flow cannot grow a key per build for the life of the session.
@@ -23478,19 +23714,9 @@ private suspend fun calculateEpisodesRemaining(
             (if (hideUpcoming) filterUpcoming(metas) else metas).distinctBy { "${it.type}:${it.id}" }
 
         val railKey = railKeyOf(pending.addonName, pending.catalogId, pending.catalogType)
-        // Kids profiles block the first publish on the ceiling verdict; adult
-        // profiles keep the fast publish and let the verdict correct the row in
-        // place. This is the only case allowed to hold the first page.
-        val ceilingSet = tmdbRepository.kidsMaxAge() != null
-        if (ceilingSet) {
-            filterCatalogRowBehind(
-                railKey = railKey,
-                metas = metas,
-                hideUpcoming = hideUpcoming,
-                buildEpoch = buildEpoch
-            )
-            if (buildEpoch != railBuildEpoch) return null
-        }
+        // C2: never hold the catalog first page for deepen/cert completion.
+        // The first page paints immediately; the verdict pass runs behind the
+        // row and corrects it in place (kids ceiling included).
         var visible = withCatalogVerdicts(railKey, distinct)
         val allMetas = metas.toMutableList()
         var sourceConsumed = metas.size
@@ -23571,17 +23797,15 @@ private suspend fun calculateEpisodesRemaining(
         // Launched here because the pass is suspending: the catalog rows never
         // read its answer, they only want the screen corrected - and the
         // snapshot, which must not remember a title this pass hid.
-        if (!ceilingSet) {
-            val verdictJob = viewModelScope.launch {
-                filterCatalogRowBehind(
-                    railKey = railKey,
-                    metas = allMetas.toList(),
-                    hideUpcoming = hideUpcoming,
-                    buildEpoch = buildEpoch
-                )
-            }
-            verdictJobs?.add(verdictJob)
+        val verdictJob = viewModelScope.launch {
+            filterCatalogRowBehind(
+                railKey = railKey,
+                metas = allMetas.toList(),
+                hideUpcoming = hideUpcoming,
+                buildEpoch = buildEpoch
+            )
         }
+        verdictJobs?.add(verdictJob)
 
         return rail
     }

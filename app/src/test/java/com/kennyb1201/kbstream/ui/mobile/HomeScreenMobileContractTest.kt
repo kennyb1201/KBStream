@@ -191,9 +191,8 @@ class HomeScreenMobileContractTest {
         val mobile = mobileHome()
         val home = homeScreen()
         assertTrue(
-            "the row's visibility must be the schedule alone: Upcoming is a " +
-                "schedule, not a discovery rail",
-            mobile.contains("val upcomingVisible = upcoming.isNotEmpty()")
+            "B4: visibility includes the loading/failed/empty placeholder states" ,
+            mobile.contains("val upcomingVisible = upcoming.isNotEmpty() || upcomingStatus != UpcomingRailStatus.IDLE")
         )
         assertFalse(
             "and the hide-unreleased pref must not gate it - the television " +
@@ -203,13 +202,12 @@ class HomeScreenMobileContractTest {
                 mobile.contains("getHomeRailHideUpcoming(")
         )
         assertTrue(
-            "the row must disappear from the built-ins the order builder sees " +
-                "only when the schedule is empty",
+            "B4: the built-in appears while loading/failed/empty too",
             mobile.contains("if (upcomingVisible) add(KBHomeOrderPrefs.BUILTIN_UPCOMING_SCHEDULE)")
         )
         assertTrue(
-            "the TV's built-in gate must stay the schedule alone, so the two agree",
-            home.contains("if (upcomingSchedule.isNotEmpty()) {")
+            "the TV's built-in gate agrees on the schedule + status states",
+            home.contains("if (upcomingSchedule.isNotEmpty() || upcomingStatus != UpcomingRailStatus.IDLE) {")
         )
         assertTrue(
             "and the screen must not draw the item it just dropped",

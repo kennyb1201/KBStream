@@ -94,7 +94,10 @@ internal object UpcomingDiagTrace {
         "caught-up cards (local",
         "kept off Upcoming (not caught up): ",
         "upcoming schedule build failed",
-        "upcoming build "
+        "upcoming build ",
+        "upcoming cancel ",
+        "upcoming leg failed ",
+        "upcoming progressive "
     )
 
     private val lock = Any()

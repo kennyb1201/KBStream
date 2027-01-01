@@ -55,12 +55,12 @@ class TopPicksRailContractTest {
                 mobile.contains("if (topPicks.isNotEmpty())")
         )
         assertTrue(
-            "the TV's gate is the pick list",
-            home.contains("val builtinWithContent = remember(upNext, upcomingSchedule, topPicks) {")
+            "the TV's gate is the pick list (+ Upcoming status)",
+            home.contains("val builtinWithContent = remember(upNext, upcomingSchedule, upcomingStatus, topPicks) {")
         )
         assertTrue(
             "and so is the phone's",
-            mobile.contains("remember(upNext.isNotEmpty(), upcomingVisible, topPicks.isNotEmpty()) {")
+            mobile.contains("remember(upNext.isNotEmpty(), upcomingVisible, upcomingStatus, topPicks.isNotEmpty()) {")
         )
     }
 
@@ -124,8 +124,8 @@ class TopPicksRailContractTest {
         )
         assertTrue(
             "the profile-wide filters apply once, to the merged list",
-            viewModel.contains("repo.kidsFilter(picks)") &&
-                viewModel.contains("repo.filterByHomeAvailability(picks)")
+            viewModel.contains("repo.kidsFilter(out)") &&
+                viewModel.contains("repo.filterByHomeAvailability(out)")
         )
     }
 
@@ -136,8 +136,8 @@ class TopPicksRailContractTest {
         // which is what keeps a slow or failed Top Picks build off Home's
         // first paint.
         assertEquals(
-            "the row must publish from its own build and clear on a switch, nothing else",
-            2,
+            "C3: progressive seed publish + final build publish + switch clear, nothing else",
+            3,
             Regex("_topPicks\\.value = ").findAll(viewModel).count()
         )
         assertTrue(

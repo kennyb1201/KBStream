@@ -208,8 +208,8 @@ class UpcomingBuildTimingContractTest {
         // assignment is a path back to putting a half-built rail on screen from
         // somewhere else.
         assertEquals(
-            "the early rail, then the decided rail",
-            2,
+            "the early rail, then progressive completed legs, then the decided rail",
+            3,
             collector().count("_upcomingSchedule.value =")
         )
     }
@@ -340,18 +340,18 @@ class UpcomingBuildTimingContractTest {
                 early.contains("_upcomingSchedule.value = early")
         )
         assertEquals(
-            "and the catch assigns nothing itself - an empty list MUST NOT be " +
-                "published over a rail that is already on screen",
+            "and the failure catch assigns nothing itself - an empty list MUST NOT " +
+                "be published over a rail that is already on screen",
             0,
             collector
-                .slice("}.getOrElse { error ->", "} finally {")
+                .slice("buildFailed = true", "} finally {")
                 .count("_upcomingSchedule.value")
         )
     }
 
     @Test
     fun `the failure is still loud, and only the viewer's side changed`() {
-        val failure = collector().slice("}.getOrElse { error ->", "} finally {")
+        val failure = collector().slice("buildFailed = true", "} finally {")
 
         assertTrue(
             "logcat still gets the exception itself, not just a message",

@@ -58,12 +58,12 @@ class HomeLaneAndUpcomingEarlyContractTest {
         assertTrue("and the repair leg", repair.contains("awaitHeroIdle()"))
 
         assertTrue(
-            "each one still keeps the walk gate it already had, so a gesture and " +
-                "a hero are both respected",
+            "the background flavor/local passes keep their walk gates; the " +
+                "Upcoming repair pass must not stand behind a walk before first paint",
             flavor.contains("yieldToWalk()") &&
                 build.contains("yieldToWalk()") &&
                 upcoming.contains("yieldToWalk()") &&
-                repair.contains("yieldToWalk()")
+                !repair.contains("yieldToWalk()")
         )
     }
 
@@ -109,19 +109,21 @@ class HomeLaneAndUpcomingEarlyContractTest {
     @Test
     fun `the carried Upcoming cards are this process's, then this profile's disk set`() {
         assertTrue(
-            "the in-process answer first (it is a frame), then the persisted one",
+            "the in-process answer first (it is a frame), then the persisted " +
+                "profile+ceiling scoped one",
             home.contains("localCaughtUpUpcomingCache(upcomingProfileId)") &&
                 home.contains(".ifEmpty {") &&
-                home.contains("kind = SnapshotScope.UPCOMING")
+                home.contains("kind = upcomingSnapshotKind(")
         )
         assertTrue(
             "dismissals and the kids gate still run on a carried card",
             home.contains("applyContinueWatchingDismissals(\n                                    items =")
         )
         assertTrue(
-            "and the answered leg is written for the next launch",
+            "and the answered leg is written for the next launch under the " +
+                "same profile+ceiling key",
             home.contains("LocalNextUpSnapshot.save(") &&
-                home.contains("kind = SnapshotScope.UPCOMING")
+                home.contains("kind = upcomingSnapshotKind(")
         )
         assertEquals(
             "one save site in the collector: a second would be a second answer",

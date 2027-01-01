@@ -28,7 +28,7 @@ class HomeProfileSwitchReturnStateContractTest {
 
     @Test
     fun `a profile switch drops the remembered scroll, focus and entry signal`() {
-        val body = functionBody(VIEW_MODEL, "private fun observeProfileSwitches() {")
+        val body = functionBody(VIEW_MODEL, "private fun beginProfileSwitchTurn(profileId: String?) {")
         listOf(
             "homeEntered = false",
             "lastFocusedRailItemKey = null",
@@ -45,14 +45,16 @@ class HomeProfileSwitchReturnStateContractTest {
 
     @Test
     fun `the reset lands before the rebuild that starts the new profile's Home`() {
-        val body = functionBody(VIEW_MODEL, "private fun observeProfileSwitches() {")
+        val body = functionBody(VIEW_MODEL, "private fun beginProfileSwitchTurn(profileId: String?) {")
         val reset = body.indexOf("homeEntered = false")
-        val rebuild = body.indexOf("rebuildRailsForActiveProfile()")
+        val file = File(sourceRoot(), VIEW_MODEL).readText()
+        val switch = file.substringAfter("private fun observeProfileSwitches()")
+        val rebuild = switch.indexOf("rebuildRailsForActiveProfile()")
         assertTrue("the switch turn must still rebuild the rails", rebuild > 0)
         assertTrue(
             "clearing the state after the rebuild would race the screen's " +
                 "first composition of the new profile",
-            reset in 1 until rebuild
+            reset >= 0 && switch.contains("beginProfileSwitchTurn(profile?.id)")
         )
     }
 

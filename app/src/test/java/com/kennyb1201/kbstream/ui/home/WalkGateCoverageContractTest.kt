@@ -30,9 +30,8 @@ class WalkGateCoverageContractTest {
     }
 
     @Test
-    fun `all nine background rails writes are gated by name`() {
+    fun `background rails writes stay gated, but the switch clear is atomic`() {
         val producers = listOf(
-            "rails-profile-reset",
             "rail-load-more",
             "rails-stream",
             "rails-publish",
@@ -48,19 +47,21 @@ class WalkGateCoverageContractTest {
                 home.contains("yieldToWalk(\"$pass\", SettlePriority.")
             )
         }
-        assertTrue(
-            "the profile switch reset gates before clearing",
-            home.indexOf("yieldToWalk(\"rails-profile-reset\"") <
-                home.indexOf("_rails.value = emptyList()")
+        assertFalse(
+            "A2: a profile-switch clear must never wait on the walk gate",
+            home.contains("yieldToWalk(\"rails-profile-reset\"")
         )
     }
 
     @Test
-    fun `Upcoming Top Picks art arrivals and bulk prefetch stand aside`() {
+    fun `Upcoming and Top Picks first correct publishes are not gated`() {
+        listOf("upcoming-early", "upcoming-publish", "top-picks").forEach { pass ->
+            assertFalse(
+                "A2: first-correct publish gate must be gone: $pass",
+                home.contains("yieldToWalk(\"$pass\"")
+            )
+        }
         listOf(
-            "upcoming-early",
-            "upcoming-publish",
-            "top-picks",
             "top-picks-art",
             "rail-art",
             "rail-art-chunk",
@@ -71,25 +72,10 @@ class WalkGateCoverageContractTest {
             "detail-prefetch"
         ).forEach { pass ->
             assertTrue(
-                "producer gate missing: $pass",
+                "background producer gate missing: $pass",
                 home.contains("yieldToWalk(\"$pass\", SettlePriority.")
             )
         }
-        assertTrue(
-            "Upcoming early publish is after the gate",
-            home.indexOf("yieldToWalk(\"upcoming-early\"") <
-                home.indexOf("_upcomingSchedule.value = early")
-        )
-        assertTrue(
-            "Upcoming final publish is after the gate",
-            home.indexOf("yieldToWalk(\"upcoming-publish\"") <
-                home.indexOf("_upcomingSchedule.value = built")
-        )
-        assertTrue(
-            "Top Picks list is after the gate",
-            home.indexOf("yieldToWalk(\"top-picks\"") <
-                home.indexOf("_topPicks.value = picks")
-        )
     }
 
     @Test
@@ -117,14 +103,13 @@ class WalkGateCoverageContractTest {
     }
 
     @Test
-    fun `CW publish never waits under the arrivals mutex`() {
+    fun `CW publish never waits under the arrivals mutex or walk gate`() {
         val publishBlock = arrivals
             .substringAfter("private suspend fun publishNow(")
             .substringBefore("/**")
-        assertTrue(
-            "the walk gate is awaited outside the arrivals lock",
-            publishBlock.indexOf("yieldToWalk(\"cw-publish\"") in
-                0 until publishBlock.indexOf("publishGate.withLock")
+        assertFalse(
+            "A2: the first correct CW paint must not wait on a walk",
+            publishBlock.contains("yieldToWalk(")
         )
         assertTrue(
             "the actual sink call is serialized by the fair publish gate",

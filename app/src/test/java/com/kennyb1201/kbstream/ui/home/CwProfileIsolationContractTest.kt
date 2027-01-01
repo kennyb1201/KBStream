@@ -195,10 +195,10 @@ class CwProfileIsolationContractTest {
     @Test
     fun `a profile switch cancels the outgoing tracker legs after invalidating the pass`() {
         val switch = vm.substring(
-            vm.indexOf("private fun observeProfileSwitches()"),
+            vm.indexOf("private fun beginProfileSwitchTurn("),
             vm.indexOf("private fun onKidsCeilingChanged(")
         )
-        val invalidateAt = switch.indexOf("invalidateUpNextRequests()")
+        val invalidateAt = switch.indexOf("invalidateUpNextRequestsNow()")
         val cancelAt = switch.indexOf("trackerLegsJob?.cancel()")
         assertTrue(invalidateAt >= 0)
         assertTrue("legs must be cancelled on switch", cancelAt > invalidateAt)
