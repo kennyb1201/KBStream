@@ -168,16 +168,26 @@ internal object AutoSkipRules {
         positionMs: Long,
         durationMs: Long
     ): IntroDbStamp? {
-        val inside = stamps.filter {
-            isInside(it, positionMs) && isOfferableSegment(it, durationMs)
+        // Single pass, no per-tick lists: D7's tick path allocates nothing
+        // here, whatever the number of stamps or chapters.
+        var best: IntroDbStamp? = null
+        var bestNonPost: IntroDbStamp? = null
+        for (stamp in stamps) {
+            if (!isInside(stamp, positionMs) || !isOfferableSegment(stamp, durationMs)) continue
+            if (betterStamp(stamp, best)) best = stamp
+            if (stamp.type != IntroDbMarkerType.PostCredits &&
+                betterStamp(stamp, bestNonPost)
+            ) {
+                bestNonPost = stamp
+            }
         }
-        if (inside.isEmpty()) return null
-        val nonPost = inside.filter { it.type != IntroDbMarkerType.PostCredits }
-        val candidates = if (nonPost.isNotEmpty()) nonPost else inside
-        return candidates.minWithOrNull(
-            compareBy<IntroDbStamp> { it.startMs }
-                .thenBy { kindPriority(it.type) }
-        )
+        return bestNonPost ?: best
+    }
+
+    private fun betterStamp(candidate: IntroDbStamp, current: IntroDbStamp?): Boolean {
+        if (current == null) return true
+        if (candidate.startMs != current.startMs) return candidate.startMs < current.startMs
+        return kindPriority(candidate.type) < kindPriority(current.type)
     }
 
     private fun kindPriority(type: IntroDbMarkerType): Int = when (type) {

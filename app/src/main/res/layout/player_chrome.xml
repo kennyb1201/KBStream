@@ -603,6 +603,62 @@
          is down. Declared after the overlay so it paints above it, and anchored
          to the layer rather than the overlay so it keeps the exact bottom-start
          placement it had as a direct child of the activity's FrameLayout. -->
+    <!-- Skip prompt is declared before the panel extension so the panel paints
+         above it when both are up (D4); it is never allowed to cover transport. -->
+    <TextView
+        android:id="@+id/chrome_skip_intro"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="start|bottom"
+        android:accessibilityLiveRegion="polite"
+        android:layout_marginStart="48dp"
+        android:layout_marginBottom="96dp"
+        android:background="@drawable/button_accent_bg"
+        android:defaultFocusHighlightEnabled="false"
+        android:elevation="6dp"
+        android:ellipsize="end"
+        android:focusable="true"
+        android:focusableInTouchMode="true"
+        android:fontFamily="@font/inter_semibold"
+        android:gravity="center"
+        android:maxLines="1"
+        android:maxWidth="360dp"
+        android:minHeight="48dp"
+        android:minWidth="48dp"
+        android:paddingHorizontal="18dp"
+        android:paddingVertical="10dp"
+        android:textColor="@color/kb_void"
+        android:textSize="13sp"
+        android:textAllCaps="true"
+        android:translationZ="4dp"
+        android:visibility="gone" />
+
+    <!-- D3: brief non-focusable auto-skip notice with Undo. Sits above the
+         transport row and never takes focus. -->
+    <TextView
+        android:id="@+id/chrome_skip_notice"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="start|bottom"
+        android:layout_marginStart="48dp"
+        android:layout_marginBottom="152dp"
+        android:background="@drawable/pill_chip_bg"
+        android:clickable="true"
+        android:defaultFocusHighlightEnabled="false"
+        android:elevation="7dp"
+        android:ellipsize="end"
+        android:focusable="false"
+        android:focusableInTouchMode="false"
+        android:fontFamily="@font/inter_semibold"
+        android:maxLines="2"
+        android:maxWidth="360dp"
+        android:minHeight="48dp"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="10dp"
+        android:textColor="@color/kb_text_hi"
+        android:textSize="12sp"
+        android:visibility="gone" />
+
     <!-- Below-cast episode panel extension. Empty here on purpose: PlayerChrome
          builds its scroll view in code, because the fixed television chrome must
          not become a scrolling page (see PlayerOverlayFitContractTest). It is
@@ -616,26 +672,5 @@
         android:layout_marginHorizontal="48dp"
         android:layout_marginBottom="16dp"
         android:elevation="8dp"
-        android:visibility="gone" />
-
-    <TextView
-        android:id="@+id/chrome_skip_intro"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="start|bottom"
-        android:accessibilityLiveRegion="polite"
-        android:layout_marginStart="48dp"
-        android:layout_marginBottom="96dp"
-        android:background="@drawable/button_accent_bg"
-        android:elevation="6dp"
-        android:focusable="true"
-        android:focusableInTouchMode="true"
-        android:fontFamily="@font/inter_semibold"
-        android:paddingHorizontal="18dp"
-        android:paddingVertical="8dp"
-        android:textColor="@color/kb_void"
-        android:textSize="13sp"
-        android:textAllCaps="true"
-        android:translationZ="4dp"
         android:visibility="gone" />
 </FrameLayout>

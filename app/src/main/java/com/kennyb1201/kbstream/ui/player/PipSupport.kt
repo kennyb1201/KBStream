@@ -122,7 +122,9 @@ internal fun pipRemoteActions(
     context: Context,
     playing: Boolean,
     nextAvailable: Boolean,
-    skipIntroAvailable: Boolean
+    skipIntroAvailable: Boolean,
+    /** D5: the active segment kind's label; never hardcoded "Skip intro". */
+    skipLabel: String? = null
 ): List<RemoteAction> {
     val actions = mutableListOf<RemoteAction>()
     actions += pipAction(
@@ -142,10 +144,11 @@ internal fun pipRemoteActions(
         )
     }
     if (skipIntroAvailable) {
+        val label = skipLabel?.takeIf { it.isNotBlank() } ?: "Skip"
         actions += pipAction(
             context,
             PIP_ACTION_SKIP_INTRO,
-            "Skip intro",
+            label,
             android.R.drawable.ic_media_ff,
             3
         )
