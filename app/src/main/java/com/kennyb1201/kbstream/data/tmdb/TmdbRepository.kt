@@ -6803,7 +6803,12 @@ class TmdbRepository private constructor(context: Context) :
      */
     internal suspend fun kidsAllowed(tmdbId: Int, mediaType: String): Boolean {
         val ceiling = kidsMaxAge() ?: return true
-        return KidsMode.allowed(ceiling, usCertification(tmdbId, mediaType))
+        val normalizedType = normalizeMediaType(mediaType)
+        val cacheKey = "$ceiling|tmdb:$tmdbId|$normalizedType"
+        kidsCertMemoTtlHit(cacheKey)?.let { return it }
+        val allowed = KidsMode.allowed(ceiling, usCertification(tmdbId, normalizedType))
+        kidsCertMemo[cacheKey] = KidsCertMemoEntry(allowed, System.currentTimeMillis())
+        return allowed
     }
 
     /**
@@ -6815,21 +6820,26 @@ class TmdbRepository private constructor(context: Context) :
         val ceiling = kidsMaxAge() ?: return true
         val isSeries = mediaType.equals("series", ignoreCase = true) ||
             mediaType.equals("tv", ignoreCase = true)
+        val normalizedType = if (isSeries) "series" else "movie"
+        val cacheKey = "$ceiling|${rawId.trim()}|$normalizedType"
+        kidsCertMemoTtlHit(cacheKey)?.let { return it }
         val detail = availabilitySemaphore.withPermit {
             runCatchingCancellable {
                 fetchEnrichedMetaCached(
                     imdbId = rawId,
-                    type = if (isSeries) "series" else "movie"
+                    type = normalizedType
                 )
             }.getOrNull()
         }
-        val gate = gateCertification(rawId, mediaType, isSeries, detail)
+        val gate = gateCertification(rawId, normalizedType, isSeries, detail)
         val cert = if (gate.isNullOrBlank()) {
-            tvdbKidsRating(rawId, mediaType, detail) ?: gate
+            tvdbKidsRating(rawId, normalizedType, detail) ?: gate
         } else {
             gate
         }
-        return KidsMode.allowed(ceiling, cert)
+        val allowed = KidsMode.allowed(ceiling, cert)
+        kidsCertMemo[cacheKey] = KidsCertMemoEntry(allowed, System.currentTimeMillis())
+        return allowed
     }
 
     /**
@@ -6988,25 +6998,32 @@ class TmdbRepository private constructor(context: Context) :
                 async {
                     val isSeries = meta.type.equals("series", ignoreCase = true) ||
                         meta.type.equals("tv", ignoreCase = true)
-                    val ceiling = kidsMaxAge()
+                    val ceiling = kidsMaxAge() ?: return@async meta
+                    val normalizedType = if (isSeries) "series" else "movie"
+                    val cacheKey = "$ceiling|${meta.id.trim()}|$normalizedType"
+                    val memo = kidsCertMemoTtlHit(cacheKey)
+                    if (memo != null) {
+                        return@async if (memo) meta else null
+                    }
                     val detail = availabilitySemaphore.withPermit {
                         runCatchingCancellable {
                             fetchEnrichedMetaCached(
                                 imdbId = meta.id,
-                                type = if (isSeries) "series" else "movie"
+                                type = normalizedType
                             )
                         }.getOrNull()
                     }
                     // The same US-only gate as [usCertification]: a catalog
                     // meta whose US entry is missing is unknown, not its first
                     // foreign rating (spec 2026-11-30, F2).
-                    val gate = gateCertification(meta.id, meta.type, isSeries, detail)
+                    val gate = gateCertification(meta.id, normalizedType, isSeries, detail)
                     val cert = if (gate.isNullOrBlank()) {
-                        tvdbKidsRating(meta.id, meta.type, detail) ?: gate
+                        tvdbKidsRating(meta.id, normalizedType, detail) ?: gate
                     } else {
                         gate
                     }
                     val allowed = KidsMode.allowed(ceiling, cert)
+                    kidsCertMemo[cacheKey] = KidsCertMemoEntry(allowed, System.currentTimeMillis())
                     if (allowed) meta else null
                 }
             }.awaitAll().filterNotNull()
@@ -8737,6 +8754,25 @@ class TmdbRepository private constructor(context: Context) :
         normalizeMediaType(type)
 
     companion object {
+
+        internal data class KidsCertMemoEntry(
+            val allowed: Boolean,
+            val atMs: Long
+        )
+
+        /** C1: process-wide cert memo keyed by ceiling + id + canonical type. */
+        internal val kidsCertMemo = ConcurrentHashMap<String, KidsCertMemoEntry>()
+        internal const val KIDS_CERT_MEMO_TTL_MS = 10 * 60 * 1000L
+
+        internal fun kidsCertMemoTtlHit(key: String): Boolean? {
+            val entry = kidsCertMemo[key] ?: return null
+            return if (System.currentTimeMillis() - entry.atMs <= KIDS_CERT_MEMO_TTL_MS) {
+                entry.allowed
+            } else {
+                kidsCertMemo.remove(key)
+                null
+            }
+        }
 
         /**
          * How many answered verdicts the session memo holds before it is
