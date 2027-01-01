@@ -80,8 +80,8 @@ internal data class IntroDbStamp(
     val type: IntroDbMarkerType,
     /**
      * Crowd-sourced confidence when the source reports one. Null means "not
-     * stated", which is treated as good enough — only a reported value below
-     * [AutoSkipRules.MIN_CONFIDENCE] blocks an automatic skip.
+     * stated": the row is button-only, never auto-skipped. A reported value
+     * below [AutoSkipRules.MIN_CONFIDENCE] is also button-only.
      */
     val confidence: Double? = null,
     /**

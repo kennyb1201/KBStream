@@ -28,10 +28,8 @@ import kotlin.math.roundToLong
  */
 internal val INTRO_DB_CORE_KINDS: List<IntroDbMarkerType> = listOf(
     IntroDbMarkerType.Intro,
-    IntroDbMarkerType.Recap,
     IntroDbMarkerType.Outro,
-    IntroDbMarkerType.Credits,
-    IntroDbMarkerType.Preview
+    IntroDbMarkerType.Credits
 )
 
 /**
@@ -49,22 +47,49 @@ internal val INTRO_DB_CORE_KINDS: List<IntroDbMarkerType> = listOf(
  * them (including its own earliest-wins choice for array-shaped answers): the
  * merge never re-sorts or re-picks.
  */
+internal fun introDbConfidenceRank(stamp: IntroDbStamp): Double =
+    stamp.confidence ?: Double.NEGATIVE_INFINITY
+
 internal fun mergeIntroDbStamps(
     current: List<IntroDbStamp>,
     incoming: List<IntroDbStamp>
 ): List<IntroDbStamp> {
     if (incoming.isEmpty()) return current
 
-    val filled = current.mapTo(HashSet(current.size)) { it.type }
-
-    return current + incoming.filter { stamp -> stamp.type !in filled }
+    val out = current.toMutableList()
+    for (stamp in incoming) {
+        val index = out.indexOfFirst { it.type == stamp.type }
+        if (index < 0) {
+            out += stamp
+        } else if (introDbConfidenceRank(stamp) > introDbConfidenceRank(out[index])) {
+            out[index] = stamp
+        }
+    }
+    return out
 }
 
-/** Whether any core kind is still unfilled, i.e. whether the chain continues. */
+/**
+ * Whether the chain still needs a leg: Intro plus one end kind (Outro OR Credits).
+ * Recap and Preview no longer keep the walk running.
+ */
 internal fun introDbChainStillOpen(stamps: List<IntroDbStamp>): Boolean {
     if (stamps.isEmpty()) return true
     val present = stamps.mapTo(HashSet(stamps.size)) { it.type }
-    return INTRO_DB_CORE_KINDS.any { kind -> kind !in present }
+    val hasIntro = IntroDbMarkerType.Intro in present
+    val hasEnd = IntroDbMarkerType.Outro in present || IntroDbMarkerType.Credits in present
+    return !(hasIntro && hasEnd)
+}
+
+/** Pure walk-count helper: stops as soon as Intro and one end kind are filled. */
+internal fun introDbChainWalkCount(legAnswers: List<List<IntroDbStamp>>): Int {
+    var merged = emptyList<IntroDbStamp>()
+    var walked = 0
+    for (leg in legAnswers) {
+        if (!introDbChainStillOpen(merged)) break
+        walked++
+        merged = mergeIntroDbStamps(merged, leg)
+    }
+    return walked
 }
 
 /**
@@ -299,20 +324,70 @@ private fun normalizeEpisodeNumber(raw: String?): String? {
 internal fun selectAnimeSkipEpisode(
     episodes: List<AnimeSkipEpisode>,
     season: Int?,
-    episode: Int
+    episode: Int,
+    absoluteEpisode: Int? = null
 ): Int? {
     val playing = episode.toString()
+    val playingAbsolute = (absoluteEpisode ?: episode).toString()
     val playingSeason = season?.toString()
 
     fun pick(matches: (AnimeSkipEpisode) -> Boolean): Int? {
         val candidates = episodes.indices.filter { matches(episodes[it]) }
         if (candidates.isEmpty()) return null
-        return candidates.firstOrNull { normalizeEpisodeNumber(episodes[it].season) == playingSeason }
-            ?: candidates.first()
+        if (playingSeason != null) {
+            // Never fall back to another season when a season is known.
+            return candidates.firstOrNull { normalizeEpisodeNumber(episodes[it].season) == playingSeason }
+        }
+        return candidates.first()
     }
 
+    if (absoluteEpisode != null) {
+        pick { normalizeEpisodeNumber(it.absoluteNumber) == playingAbsolute }?.let { return it }
+    }
     return pick { normalizeEpisodeNumber(it.number) == playing }
-        ?: pick { normalizeEpisodeNumber(it.absoluteNumber) == playing }
+        ?: pick {
+            normalizeEpisodeNumber(it.absoluteNumber) == playingAbsolute ||
+                normalizeEpisodeNumber(it.absoluteNumber) == playing
+        }
+}
+
+/** Offset one episode's stamps into a multi-episode file and clamp them to its slice. */
+internal fun offsetIntroDbStamps(
+    stamps: List<IntroDbStamp>,
+    offsetMs: Long,
+    episodeEndMs: Long?,
+    isLastEpisode: Boolean
+): List<IntroDbStamp> = stamps.mapNotNull { stamp ->
+    val start = stamp.startMs + offsetMs
+    if (episodeEndMs != null && start >= episodeEndMs) return@mapNotNull null
+    val rawEnd = stamp.endMs
+    val end = when {
+        rawEnd != null -> rawEnd + offsetMs
+        isLastEpisode -> null
+        else -> episodeEndMs
+    }?.let { if (episodeEndMs != null) minOf(it, episodeEndMs) else it }
+    stamp.copy(startMs = start, endMs = end)
+}
+
+/**
+ * Compose per-episode segment sets into one multi-episode file timeline:
+ * each episode's segments shift into its slice, and only the last episode's
+ * open-ended credits run to the true end of the file.
+ */
+internal fun composeMultiEpisodeStamps(
+    perEpisode: List<List<IntroDbStamp>>,
+    totalDurationMs: Long
+): List<IntroDbStamp> {
+    if (perEpisode.size <= 1) return perEpisode.firstOrNull().orEmpty()
+    if (totalDurationMs <= 0L) return emptyList()
+    val slice = totalDurationMs / perEpisode.size
+    return buildList {
+        perEpisode.forEachIndexed { index, stamps ->
+            val offset = slice * index
+            val end = if (index == perEpisode.lastIndex) totalDurationMs else offset + slice
+            addAll(offsetIntroDbStamps(stamps, offset, end, index == perEpisode.lastIndex))
+        }
+    }
 }
 
 /**

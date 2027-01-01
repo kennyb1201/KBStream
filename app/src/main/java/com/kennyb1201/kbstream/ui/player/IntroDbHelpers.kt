@@ -6,6 +6,7 @@ import com.kennyb1201.kbstream.data.anime.AnimeIdHub
 import com.kennyb1201.kbstream.data.network.BaseHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -19,6 +20,29 @@ import java.util.concurrent.TimeUnit
 
 internal val introDbHttpClient = BaseHttpClient.derived {
     callTimeout(5, TimeUnit.SECONDS)
+}
+
+/** Per-leg timeout budget so a slow leg cannot hold the whole walk. */
+internal const val INTRO_DB_LEG_TIMEOUT_MS = 4_000L
+
+internal val introDbLegHttpClient = BaseHttpClient.derived {
+    callTimeout(4, TimeUnit.SECONDS)
+}
+
+private const val INTRO_DB_RATE_LIMIT_PARK_MS = 60_000L
+private val introDbLegParkedUntilMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+/** Test hook: forget parked rate-limit windows for every leg. */
+internal fun resetIntroDbRateLimitForTest() {
+    introDbLegParkedUntilMs.clear()
+    animeSkipParkedUntilMs = 0L
+}
+
+private fun introDbLegParked(leg: String, nowMs: Long = System.currentTimeMillis()): Boolean =
+    (introDbLegParkedUntilMs[leg] ?: 0L) > nowMs
+
+private fun parkIntroDbLeg(leg: String, nowMs: Long = System.currentTimeMillis()) {
+    introDbLegParkedUntilMs[leg] = nowMs + INTRO_DB_RATE_LIMIT_PARK_MS
 }
 
 /**
@@ -169,7 +193,7 @@ internal data class IntroDbHttpResult(val code: Int, val body: JSONObject?)
 
 /** Keeps the HTTP status so the v4 leg can retry once on a 400 (F1.2). */
 internal fun fetchIntroDbJsonResult(url: String): IntroDbHttpResult? = runCatching {
-    introDbHttpClient.newCall(introDbRequest(url)).execute().use { response ->
+    introDbLegHttpClient.newCall(introDbRequest(url)).execute().use { response ->
         val body = if (response.isSuccessful) {
             runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrNull()
         } else {
@@ -177,7 +201,7 @@ internal fun fetchIntroDbJsonResult(url: String): IntroDbHttpResult? = runCatchi
         }
         IntroDbHttpResult(response.code, body)
     }
-}.getOrNull()
+}.getOrElse { IntroDbHttpResult(0, null) }
 
 internal fun fetchIntroDbJson(url: String): JSONObject? = fetchIntroDbJsonResult(url)?.body
 
@@ -276,8 +300,10 @@ internal suspend fun fetchIntroDbStamps(
 private data class IntroDbLegOutcome(
     val stamps: List<IntroDbStamp>,
     val asked: Boolean,
-    val answered: Boolean
-)
+    val word: IntroDbLegWord
+) {
+    val answered: Boolean get() = word.answered
+}
 
 /**
  * One full network walk of the five-source chain (spec 2026-12-16, F1/F2).
@@ -292,8 +318,8 @@ private data class IntroDbLegOutcome(
  *  - AniSkip: MAL episode numbering unchanged (identity-based).
  *  - Anime Skip: AniList/title-resolved episode id numbering unchanged.
  *
- * Partial answers cache normally; `allLegsFailed` is true only when at least one
- * leg was asked and none answered.
+ * A partial answer is used for this playback but never cached; only a full
+ * answer (every asked leg answered, 404 included) is cacheable.
  *
  * Hedged latency (starting leg 2 at 800 ms) is intentionally not done here:
  * cache + next-episode prefetch remove the common wait and keep the chain's
@@ -316,6 +342,11 @@ internal suspend fun fetchIntroDbChain(
     var asked = 0
     var answered = 0
     var mappingDiag = introDbMappingDiagnostic(identity)
+    val legOutcomes = ArrayList<IntroDbLegRecord>(5)
+
+    fun recordLeg(leg: String, word: IntroDbLegWord) {
+        legOutcomes += IntroDbLegRecord(leg, word)
+    }
 
     fun result(): IntroDbChainResult = IntroDbChainResult(
         stamps = merged,
@@ -323,7 +354,8 @@ internal suspend fun fetchIntroDbChain(
         legsAsked = asked,
         mappingDiagnostic = mappingDiag,
         allLegsFailed = asked > 0 && answered == 0,
-        elapsedMs = (SystemClock.elapsedRealtime() - startedAtMs).coerceAtLeast(0L)
+        elapsedMs = (SystemClock.elapsedRealtime() - startedAtMs).coerceAtLeast(0L),
+        legOutcomes = legOutcomes.toList()
     )
 
     // 1. IntroDB.app — IMDb ids only; query the TVDB aired-order numbers
@@ -331,12 +363,22 @@ internal suspend fun fetchIntroDbChain(
     // TMDB numbers. Never the alternate order numbers.
     val appQuery = introDbAppQuery(identity)
     if (isImdbId && appQuery != null) {
-        asked++
-        val url = "https://api.introdb.app/segments?$appQuery"
-        val body = fetchIntroDbJsonResult(url)?.body
-        if (body != null) {
-            answered++
-            merged = mergeIntroDbStamps(merged, readIntroDbSegments(body))
+        val legName = "introdb.app"
+        if (introDbLegParked(legName)) {
+            asked++
+            recordLeg(legName, IntroDbLegWord.RATE_LIMITED)
+        } else {
+            asked++
+            val url = "https://api.introdb.app/segments?$appQuery"
+            val response = fetchIntroDbJsonResult(url)
+            val word = classifyIntroDbHttp(response?.code, response?.body != null)
+            recordLeg(legName, word)
+            if (response?.code == 429) parkIntroDbLeg(legName)
+            if (word.answered) {
+                answered++
+                val body = response?.body
+                if (body != null) merged = mergeIntroDbStamps(merged, readIntroDbSegments(body))
+            }
         }
         if (!introDbChainStillOpen(merged)) return@withContext result()
     }
@@ -346,51 +388,92 @@ internal suspend fun fetchIntroDbChain(
     // non-official order, and a 400 retries once without mapping/TMDB numbers.
     val mediaQuery = introDbMediaQuery(identity)
     if (mediaQuery != null) {
-        asked++
-        var response = fetchIntroDbJsonResult("$INTRO_DB_MEDIA_URL?$mediaQuery")
-        var retried = false
-        // A mapping mistake must not take the whole leg down: retry once with
-        // TMDB numbers and no mapping, then give up.
-        if (response?.code == 400) {
-            val retryQuery = introDbMediaQuery(identity, ignoreMapping = true)
-            if (retryQuery != null && retryQuery != mediaQuery) {
-                retried = true
-                response = fetchIntroDbJsonResult("$INTRO_DB_MEDIA_URL?$retryQuery")
+        val legName = "theintrodb"
+        if (introDbLegParked(legName)) {
+            asked++
+            recordLeg(legName, IntroDbLegWord.RATE_LIMITED)
+        } else {
+            asked++
+            var response = fetchIntroDbJsonResult("$INTRO_DB_MEDIA_URL?$mediaQuery")
+            var retried = false
+            // A mapping mistake must not take the whole leg down: retry once with
+            // TMDB numbers and no mapping, then give up.
+            if (response?.code == 400) {
+                val retryQuery = introDbMediaQuery(identity, ignoreMapping = true)
+                if (retryQuery != null && retryQuery != mediaQuery) {
+                    retried = true
+                    response = fetchIntroDbJsonResult("$INTRO_DB_MEDIA_URL?$retryQuery")
+                }
             }
-        }
-        val body = response?.body
-        if (body != null) {
-            answered++
-            if (retried) mappingDiag = "none"
-            merged = mergeIntroDbStamps(merged, readIntroDbMedia(body))
+            val word = classifyIntroDbHttp(response?.code, response?.body != null)
+            recordLeg(legName, word)
+            if (response?.code == 429) parkIntroDbLeg(legName)
+            if (word.answered) {
+                answered++
+                if (retried) mappingDiag = "none"
+                val body = response?.body
+                if (body != null) merged = mergeIntroDbStamps(merged, readIntroDbMedia(body))
+            }
         }
         if (!introDbChainStillOpen(merged)) return@withContext result()
     }
 
     // 3. SkipDB — IMDb ids only; SkipDB's episode numbering is unchanged.
-    if (isImdbId) {
-        val leg = fetchSkipDbLeg(normalizedId, season, episode, identity.durationMs)
-        if (leg.asked) asked++
-        if (leg.answered) answered++
-        merged = mergeIntroDbStamps(merged, leg.stamps)
+    // A partial S/E identity is never queried as a movie.
+    if (isImdbId && !identity.hasPartialEpisode) {
+        val legName = "skipdb"
+        if (introDbLegParked(legName)) {
+            asked++
+            recordLeg(legName, IntroDbLegWord.RATE_LIMITED)
+        } else {
+            val leg = fetchSkipDbLeg(normalizedId, season, episode, identity.durationMs)
+            if (leg.asked) asked++
+            if (leg.answered) answered++
+            recordLeg(legName, leg.word)
+            merged = mergeIntroDbStamps(merged, leg.stamps)
+        }
         if (!introDbChainStillOpen(merged)) return@withContext result()
     }
 
     // 4. AniSkip — episode-addressed by MAL episode; identity numbering unchanged.
+    // S0 specials never query S1's entry.
     if (hasEpisode && episodeNumber != null) {
-        val aniSkip = fetchAniSkipLeg(showTitle, episodeNumber, identity.durationMs)
-        if (aniSkip.asked) asked++
-        if (aniSkip.answered) answered++
-        merged = mergeIntroDbStamps(merged, aniSkip.stamps)
+        if (season != 0) {
+            val aniLeg = "aniskip"
+            if (introDbLegParked(aniLeg)) {
+                asked++
+                recordLeg(aniLeg, IntroDbLegWord.RATE_LIMITED)
+            } else {
+                val aniSkip = withTimeoutOrNull(INTRO_DB_LEG_TIMEOUT_MS) {
+                    fetchAniSkipLeg(
+                        showTitle, season, episodeNumber, identity.durationMs, identity.absoluteEpisode
+                    )
+                } ?: IntroDbLegOutcome(emptyList(), asked = true, word = IntroDbLegWord.TIMEOUT)
+                if (aniSkip.asked) asked++
+                if (aniSkip.answered) answered++
+                recordLeg(aniLeg, aniSkip.word)
+                merged = mergeIntroDbStamps(merged, aniSkip.stamps)
+            }
 
-        // 5. Anime Skip — same gate, last, only while a kind is still open.
-        if (introDbChainStillOpen(merged)) {
-            val animeSkip = fetchAnimeSkipLeg(
-                showTitle, season, episodeNumber, identity.durationMs, animeSkipClientId
-            )
-            if (animeSkip.asked) asked++
-            if (animeSkip.answered) answered++
-            merged = mergeIntroDbStamps(merged, animeSkip.stamps)
+            // 5. Anime Skip — same gate, last, only while a kind is still open.
+            if (introDbChainStillOpen(merged)) {
+                val animeLeg = "anime-skip"
+                if (introDbLegParked(animeLeg)) {
+                    asked++
+                    recordLeg(animeLeg, IntroDbLegWord.RATE_LIMITED)
+                } else {
+                    val animeSkip = withTimeoutOrNull(INTRO_DB_LEG_TIMEOUT_MS) {
+                        fetchAnimeSkipLeg(
+                            showTitle, season, episodeNumber, identity.durationMs,
+                            animeSkipClientId, identity.absoluteEpisode
+                        )
+                    } ?: IntroDbLegOutcome(emptyList(), asked = true, word = IntroDbLegWord.TIMEOUT)
+                    if (animeSkip.asked) asked++
+                    if (animeSkip.answered) answered++
+                    recordLeg(animeLeg, animeSkip.word)
+                    merged = mergeIntroDbStamps(merged, animeSkip.stamps)
+                }
+            }
         }
     }
 
@@ -439,9 +522,14 @@ internal suspend fun fetchSkipDbStamps(
  */
 internal fun readSkipDbSegments(root: JSONObject): List<IntroDbStamp> {
     val segments = root.optJSONObject("segments") ?: return emptyList()
+    val responseMatch = root.optString("match").trim().takeIf { it.isNotEmpty() }
 
-    fun one(key: String, type: IntroDbMarkerType): IntroDbStamp? =
-        segments.optJSONObject(key)?.readIntroDbStamp(type, IntroDbSource.SkipDb)
+    fun one(key: String, type: IntroDbMarkerType): IntroDbStamp? {
+        val row = segments.optJSONObject(key) ?: return null
+        val stamp = row.readIntroDbStamp(type, IntroDbSource.SkipDb) ?: return null
+        val rowMatch = row.optString("match").trim().takeIf { it.isNotEmpty() } ?: responseMatch
+        return stamp.copy(confidence = skipDbConfidence(rowMatch, stamp.confidence))
+    }
 
     return listOfNotNull(
         one("intro", IntroDbMarkerType.Intro),
@@ -476,15 +564,21 @@ internal suspend fun fetchAniSkipStamps(
 /** AniSkip numbering is unchanged: MAL episode within its own entry. */
 private suspend fun fetchAniSkipLeg(
     showTitle: String?,
+    season: Int?,
     episode: Int?,
-    durationMs: Long?
+    durationMs: Long?,
+    absoluteEpisode: Int? = null
 ): IntroDbLegOutcome {
-    val episodeNumber = episode ?: return IntroDbLegOutcome(emptyList(), asked = false, answered = false)
-    val malId = resolveMalId(showTitle)
-        ?: return IntroDbLegOutcome(emptyList(), asked = false, answered = false)
-    val result = fetchIntroDbJsonResult(aniSkipTimesUrl(malId, episodeNumber, durationMs))
-    val body = result?.body ?: return IntroDbLegOutcome(emptyList(), asked = true, answered = false)
-    return IntroDbLegOutcome(readAniSkipResults(body), asked = true, answered = true)
+    val episodeNumber = episode ?: return IntroDbLegOutcome(emptyList(), asked = false, word = IntroDbLegWord.ERROR)
+    val malId = resolveMalId(showTitle, season)
+        ?: return IntroDbLegOutcome(emptyList(), asked = false, word = IntroDbLegWord.EMPTY)
+    val playedEpisode = absoluteEpisode ?: episodeNumber
+    val result = fetchIntroDbJsonResult(aniSkipTimesUrl(malId, playedEpisode, durationMs))
+    val word = classifyIntroDbHttp(result?.code, result?.body != null)
+    if (result?.code == 429) parkIntroDbLeg("aniskip")
+    if (!word.answered) return IntroDbLegOutcome(emptyList(), asked = true, word = word)
+    val body = result?.body ?: return IntroDbLegOutcome(emptyList(), asked = true, word = word)
+    return IntroDbLegOutcome(readAniSkipResults(body), asked = true, word = word)
 }
 
 /**
@@ -569,11 +663,13 @@ private fun readAniSkipResult(row: JSONObject?): IntroDbStamp? {
  * used to start and end. The title gate and the per-title memo live in the hub,
  * so an anime Detail open and a playback lookup share one answer.
  */
-internal suspend fun resolveMalId(showTitle: String?, season: Int? = null): Int? =
-    AnimeIdHub.resolve(
+internal suspend fun resolveMalId(showTitle: String?, season: Int? = null): Int? {
+    if (season == 0) return null
+    return AnimeIdHub.resolve(
         showTitle,
-        season = (season ?: 1).coerceAtLeast(1)
+        season = season ?: 1
     ).malId
+}
 
 // ── Anime Skip (the fifth leg, spec 2026-11-13) ───────────────────────────
 
@@ -631,12 +727,13 @@ internal fun fetchAnimeSkipJson(clientId: String, body: String): JSONObject? {
 
 /** Status-aware Anime Skip request, used only so the chain can tell an answer from a failure. */
 private fun fetchAnimeSkipJsonResult(clientId: String, body: String): IntroDbHttpResult? {
-    if (System.currentTimeMillis() < animeSkipParkedUntilMs) return null
+    if (System.currentTimeMillis() < animeSkipParkedUntilMs) return IntroDbHttpResult(429, null)
     return runCatching {
-        introDbHttpClient.newCall(animeSkipRequest(clientId, body)).execute().use { response ->
+        introDbLegHttpClient.newCall(animeSkipRequest(clientId, body)).execute().use { response ->
             when {
                 response.code == 429 -> {
                     animeSkipParkedUntilMs = System.currentTimeMillis() + ANIME_SKIP_RATE_LIMIT_PARK_MS
+                    parkIntroDbLeg("anime-skip")
                     IntroDbHttpResult(response.code, null)
                 }
                 !response.isSuccessful -> IntroDbHttpResult(response.code, null)
@@ -646,7 +743,7 @@ private fun fetchAnimeSkipJsonResult(clientId: String, body: String): IntroDbHtt
                 )
             }
         }
-    }.getOrNull()
+    }.getOrElse { IntroDbHttpResult(0, null) }
 }
 
 /** The `data` member, or null when the body is an error envelope. */
@@ -692,10 +789,11 @@ internal suspend fun fetchAnimeSkipStamps(
     val episodeNumber = episode ?: return emptyList()
     val client = clientId?.trim().orEmpty()
     if (client.isEmpty()) return emptyList()
+    if (season == 0) return emptyList()
 
     val anilistId = AnimeIdHub.resolve(
         showTitle,
-        season = (season ?: 1).coerceAtLeast(1)
+        season = season ?: 1
     ).anilistId
     val showId = when {
         anilistId != null -> fetchAnimeSkipJson(client, animeSkipShowsByAniListIdQuery(anilistId))
@@ -728,22 +826,43 @@ private suspend fun fetchAnimeSkipLeg(
     season: Int?,
     episode: Int?,
     durationMs: Long?,
-    clientId: String?
+    clientId: String?,
+    absoluteEpisode: Int? = null
 ): IntroDbLegOutcome {
-    val episodeNumber = episode ?: return IntroDbLegOutcome(emptyList(), asked = false, answered = false)
+    val episodeNumber = episode ?: return IntroDbLegOutcome(emptyList(), asked = false, word = IntroDbLegWord.ERROR)
     val client = clientId?.trim().orEmpty()
-    if (client.isEmpty()) return IntroDbLegOutcome(emptyList(), asked = false, answered = false)
+    if (client.isEmpty()) return IntroDbLegOutcome(emptyList(), asked = false, word = IntroDbLegWord.EMPTY)
+    if (season == 0) return IntroDbLegOutcome(emptyList(), asked = false, word = IntroDbLegWord.EMPTY)
     var anyAnswered = false
+    var lastWord = IntroDbLegWord.ERROR
     fun fetch(body: String): JSONObject? {
         val result = fetchAnimeSkipJsonResult(client, body)
-        val parsed = result?.body ?: return null
-        if (parsed.animeSkipData() != null) anyAnswered = true
+        val parsed = result?.body
+        val data = parsed?.animeSkipData()
+        val word = when {
+            data != null -> IntroDbLegWord.ANSWERED
+            result == null -> IntroDbLegWord.TIMEOUT
+            result.code == 404 -> IntroDbLegWord.NOT_FOUND
+            result.code == 429 -> IntroDbLegWord.RATE_LIMITED
+            result.code in 200..299 -> IntroDbLegWord.ERROR
+            else -> classifyIntroDbHttp(result.code, false)
+        }
+        if (word.answered) {
+            anyAnswered = true
+            if (lastWord == IntroDbLegWord.ERROR || lastWord == IntroDbLegWord.EMPTY ||
+                lastWord == IntroDbLegWord.TIMEOUT || lastWord == IntroDbLegWord.RATE_LIMITED
+            ) {
+                lastWord = word
+            }
+        } else if (!anyAnswered) {
+            lastWord = word
+        }
         return parsed
     }
 
     val anilistId = AnimeIdHub.resolve(
         showTitle,
-        season = (season ?: 1).coerceAtLeast(1)
+        season = season ?: 1
     ).anilistId
     val showId = when {
         anilistId != null -> fetch(animeSkipShowsByAniListIdQuery(anilistId))
@@ -755,23 +874,24 @@ private suspend fun fetchAnimeSkipLeg(
             fetch(animeSkipShowSearchQuery(title))
                 ?.let { readAnimeSkipShowByTitle(it, title) }
         }
-        ?: return IntroDbLegOutcome(emptyList(), asked = true, answered = anyAnswered)
+        ?: return IntroDbLegOutcome(emptyList(), asked = true, word = lastWord)
 
     val episodesBody = fetch(animeSkipEpisodesQuery(showId))
-        ?: return IntroDbLegOutcome(emptyList(), asked = true, answered = anyAnswered)
+        ?: return IntroDbLegOutcome(emptyList(), asked = true, word = lastWord)
     val episodes = readAnimeSkipEpisodes(episodesBody)
-    val episodeId = episodes.getOrNull(selectAnimeSkipEpisode(episodes, season, episodeNumber) ?: -1)
+    val episodeIndex = selectAnimeSkipEpisode(episodes, season, episodeNumber, absoluteEpisode)
+    val episodeId = episodes.getOrNull(episodeIndex ?: -1)
         ?.id
         ?.takeIf { it.isNotBlank() }
-        ?: return IntroDbLegOutcome(emptyList(), asked = true, answered = anyAnswered)
+        ?: return IntroDbLegOutcome(emptyList(), asked = true, word = lastWord)
 
     val timestampsBody = fetch(animeSkipTimestampsQuery(episodeId))
-        ?: return IntroDbLegOutcome(emptyList(), asked = true, answered = anyAnswered)
+        ?: return IntroDbLegOutcome(emptyList(), asked = true, word = lastWord)
 
     val paired = pairAnimeSkipTimestamps(readAnimeSkipTimestamps(timestampsBody), durationMs)
     // F3: one row per kind before merge.
     val stamps = collapseIntroDbCandidates(paired.map { IntroDbCandidate(it) })
-    return IntroDbLegOutcome(stamps, asked = true, answered = anyAnswered)
+    return IntroDbLegOutcome(stamps, asked = true, word = lastWord)
 }
 
 /**
@@ -911,8 +1031,13 @@ private fun fetchSkipDbLeg(
     episode: Int?,
     durationMs: Long?
 ): IntroDbLegOutcome {
-    if (!isSkipDbImdbId(parentId)) return IntroDbLegOutcome(emptyList(), asked = false, answered = false)
+    if (!isSkipDbImdbId(parentId)) {
+        return IntroDbLegOutcome(emptyList(), asked = false, word = IntroDbLegWord.ERROR)
+    }
     val result = fetchIntroDbJsonResult(skipDbSegmentsUrl(parentId, season, episode, durationMs))
-    val body = result?.body ?: return IntroDbLegOutcome(emptyList(), asked = true, answered = false)
-    return IntroDbLegOutcome(readSkipDbSegments(body), asked = true, answered = true)
+    val word = classifyIntroDbHttp(result?.code, result?.body != null)
+    if (result?.code == 429) parkIntroDbLeg("skipdb")
+    if (!word.answered) return IntroDbLegOutcome(emptyList(), asked = true, word = word)
+    val body = result?.body ?: return IntroDbLegOutcome(emptyList(), asked = true, word = word)
+    return IntroDbLegOutcome(readSkipDbSegments(body), asked = true, word = word)
 }

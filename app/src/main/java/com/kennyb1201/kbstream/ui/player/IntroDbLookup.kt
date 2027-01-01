@@ -3,9 +3,14 @@ package com.kennyb1201.kbstream.ui.player
 import android.content.Context
 import com.kennyb1201.kbstream.data.player.EpisodeSchemeStore
 import com.kennyb1201.kbstream.data.reporting.IntroDbLookupDiagnostics
+import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.data.sync.ProfileManager
+import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import com.kennyb1201.kbstream.data.tvdb.TvdbOrderStore
 import com.kennyb1201.kbstream.data.tvdb.TvdbOrders
 import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -66,12 +71,8 @@ internal object IntroDbIdentityResolver {
                     // Join on the broadcast air date only: matching by
                     // number would assume TMDB and TVDB aired numbers agree,
                     // which is the numbering bug F1 exists to remove.
-                    val airDate = orderRow?.airDate?.take(10)
-                    val match = if (!airDate.isNullOrBlank()) {
-                        defaults.firstOrNull { it.airDate?.take(10) == airDate }
-                    } else {
-                        null
-                    }
+                    val match = uniqueAirDateIndex(defaults.map { it.airDate }, orderRow?.airDate)
+                        ?.let { defaults[it] }
                     if (match != null) {
                         airedSeason = match.season
                         airedEpisode = match.number
@@ -89,7 +90,15 @@ internal object IntroDbIdentityResolver {
             orderEpisode = orderRow?.orderEpisode,
             airedSeason = airedSeason,
             airedEpisode = airedEpisode,
-            durationMs = durationMs?.takeIf { it > 0L }
+            durationMs = durationMs?.takeIf { it > 0L },
+            language = runCatching { AppPreferences.getPreferredAudioLanguage(context) }
+                .getOrNull()?.trim()?.takeIf { it.isNotEmpty() },
+            profileKey = runCatching {
+                val active = ProfileManager.activeProfile.value
+                val id = active?.id ?: ProfileStorage.activeProfileId(context) ?: "global"
+                val kids = active?.let { !it.guest && it.kidsMaxAge != null } ?: false
+                "$id:${if (kids) "kids" else "adult"}"
+            }.getOrNull()
         )
     }
 }
@@ -105,6 +114,32 @@ internal object IntroDbLookup {
 
     /** One prefetch chain at a time across the process (F2.4). */
     private val prefetchGate = Mutex()
+
+    /** Concurrent load/prefetch for one cache key coalesces to one chain walk. */
+    private val inFlight = ConcurrentHashMap<String, CompletableDeferred<IntroDbChainResult>>()
+
+    private suspend fun coalescedChain(
+        key: String,
+        identity: IntroDbIdentity,
+        showTitle: String?,
+        animeSkipClientId: String?
+    ): IntroDbChainResult {
+        while (true) {
+            inFlight[key]?.let { return it.await() }
+            val mine = CompletableDeferred<IntroDbChainResult>()
+            if (inFlight.putIfAbsent(key, mine) != null) continue
+            try {
+                val result = fetchIntroDbChain(identity, showTitle, animeSkipClientId)
+                mine.complete(result)
+                return result
+            } catch (t: Throwable) {
+                mine.completeExceptionally(t)
+                throw t
+            } finally {
+                inFlight.remove(key, mine)
+            }
+        }
+    }
 
     suspend fun load(
         context: Context,
@@ -130,8 +165,8 @@ internal object IntroDbLookup {
             return@withContext hit.entry.stamps
         }
 
-        val result = fetchIntroDbChain(identity, showTitle, animeSkipClientId)
-        if (!result.allLegsFailed) {
+        val result = coalescedChain(key, identity, showTitle, animeSkipClientId)
+        if (introDbCacheWritable(identity, result.fullAnswer, result.stamps.isNotEmpty())) {
             val entry = IntroDbCacheEntry(
                 createdAtMs = System.currentTimeMillis(),
                 ttlMs = introDbCacheTtlMs(result.stamps.isNotEmpty()),
@@ -165,9 +200,13 @@ internal object IntroDbLookup {
     ) = withContext(Dispatchers.IO) {
         prefetchGate.withLock {
             val key = introDbCacheKey(identity, !animeSkipClientId.isNullOrBlank())
+            // Duration-blind prefetch would land under the wrong bucket: defer it.
+            if (introDbDurationBucketMs(identity.durationMs) == null) return@withLock
             if (IntroDbCache.get(context, key, System.currentTimeMillis()) != null) return@withLock
-            val result = fetchIntroDbChain(identity, showTitle, animeSkipClientId)
-            if (result.allLegsFailed) return@withLock
+            val result = coalescedChain(key, identity, showTitle, animeSkipClientId)
+            if (!introDbCacheWritable(identity, result.fullAnswer, result.stamps.isNotEmpty())) {
+                return@withLock
+            }
             val entry = IntroDbCacheEntry(
                 createdAtMs = System.currentTimeMillis(),
                 ttlMs = introDbCacheTtlMs(result.stamps.isNotEmpty()),

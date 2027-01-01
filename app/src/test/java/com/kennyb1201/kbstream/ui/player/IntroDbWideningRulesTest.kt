@@ -246,6 +246,106 @@ class IntroDbWideningRulesTest {
         assertFalse(request.url.toString().contains("install-uuid"))
     }
 
+    private fun resultOf(asked: Int, answered: Int, stamps: List<IntroDbStamp>) =
+        IntroDbChainResult(
+            stamps = stamps,
+            legsAnswered = answered,
+            legsAsked = asked,
+            mappingDiagnostic = "none",
+            allLegsFailed = asked > 0 && answered == 0
+        )
+
+    @Test
+    fun `B1 leg outcome matrix drives cache writes`() {
+        assertTrue(classifyIntroDbHttp(200, true).answered)
+        assertTrue("404 is an answered-empty", classifyIntroDbHttp(404, false).answered)
+        assertFalse("429 is unanswered", classifyIntroDbHttp(429, false).answered)
+        assertFalse("5xx is unanswered", classifyIntroDbHttp(503, false).answered)
+        assertFalse("timeout is unanswered", classifyIntroDbHttp(null, false).answered)
+
+        val identity = IntroDbIdentity("tt0903747", 1, 1, durationMs = 1_400_000L)
+        val one = listOf(IntroDbStamp(0L, 30_000L, IntroDbMarkerType.Intro, confidence = 0.9))
+        assertTrue(introDbCacheWritable(identity, resultOf(2, 2, one).fullAnswer, true))
+        assertTrue(
+            "full-answer empty negative-caches",
+            introDbCacheWritable(identity, resultOf(2, 2, emptyList()).fullAnswer, false)
+        )
+        assertFalse(
+            "partial result is never cached",
+            introDbCacheWritable(identity, resultOf(2, 1, one).fullAnswer, true)
+        )
+        assertFalse(
+            "partial empty is never cached",
+            introDbCacheWritable(identity, resultOf(2, 1, emptyList()).fullAnswer, false)
+        )
+        val durationBlind = identity.copy(durationMs = null)
+        assertFalse(
+            "duration-blind positive never caches under none",
+            introDbCacheWritable(durationBlind, resultOf(2, 2, one).fullAnswer, true)
+        )
+        assertTrue(
+            "duration-blind full empty may negative-cache",
+            introDbCacheWritable(durationBlind, resultOf(2, 2, emptyList()).fullAnswer, false)
+        )
+    }
+
+    @Test
+    fun `B5 canonical identity separates language profile and id shape`() {
+        val tt = IntroDbIdentity("tt0903747", 1, 1, durationMs = 1_400_000L)
+        assertEquals(
+            introDbCacheKey(tt, false),
+            introDbCacheKey(tt.copy(parentId = "TT0903747"), false)
+        )
+        val tmdb = IntroDbIdentity("1396", 1, 1, durationMs = 1_400_000L)
+        assertEquals(
+            introDbCacheKey(tmdb, false),
+            introDbCacheKey(tmdb.copy(parentId = "tmdb:1396"), false)
+        )
+        assertNotEquals(
+            introDbCacheKey(tt, false),
+            introDbCacheKey(tt.copy(language = "ja"), false)
+        )
+        assertNotEquals(
+            introDbCacheKey(tt, false),
+            introDbCacheKey(tt.copy(profileKey = "kid:kids"), false)
+        )
+        assertEquals("tvdb:81189", introDbCanonicalTitleId("tt0903747", 81189))
+        assertEquals("tt0903747", introDbCanonicalTitleId("TT0903747", null))
+        val tvdbShapeA = IntroDbIdentity(
+            "tt0903747", 1, 1, tvdbId = 81189, durationMs = 1_400_000L
+        )
+        val tvdbShapeB = tvdbShapeA.copy(parentId = "tvdb:81189")
+        assertEquals(
+            "tvdb id canonicalises tt and tvdb parent shapes to one key",
+            introDbCacheKey(tvdbShapeA, false),
+            introDbCacheKey(tvdbShapeB, false)
+        )
+    }
+
+    @Test
+    fun `B5 suppression matches across canonical id shapes`() {
+        val suppression = IntroDbSuppression(
+            "tmdb:1396", 1, 2, IntroDbMarkerType.Intro, IntroDbSource.TheIntroDb
+        )
+        val stamps = listOf(
+            IntroDbStamp(0L, 30_000L, IntroDbMarkerType.Intro, 0.9, IntroDbSource.TheIntroDb)
+        )
+        assertTrue(filterSuppressedIntroDbStamps(stamps, setOf(suppression), "1396", 1, 2).isEmpty())
+        val encoded = encodeIntroDbSuppressions(listOf(suppression))
+        assertEquals(setOf(suppression), decodeIntroDbSuppressions(encoded))
+    }
+
+    @Test
+    fun `B6 ambiguous air-date join returns null and partial episode never queries`() {
+        assertEquals(1, uniqueAirDateIndex(listOf("2024-01-01", "2024-01-02"), "2024-01-02"))
+        assertNull(uniqueAirDateIndex(listOf("2024-01-01", "2024-01-01"), "2024-01-01"))
+        assertNull(uniqueAirDateIndex(emptyList(), "2024-01-01"))
+        val partial = IntroDbIdentity("tt0903747", tmdbSeason = 1, tmdbEpisode = null)
+        assertTrue(partial.hasPartialEpisode)
+        assertNull(introDbAppSegmentsUrl(partial))
+        assertNull(introDbMediaUrl(partial))
+    }
+
     @Test
     fun `diagnostics line is counts and reason words only`() {
         val line = formatIntroDbLookupDiagnostic(

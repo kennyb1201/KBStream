@@ -136,6 +136,7 @@ import com.kennyb1201.kbstream.data.player.loadMoreFromCrew
 import com.kennyb1201.kbstream.data.player.loadPlayerPanelPersonCard
 import com.kennyb1201.kbstream.data.player.resolveColdPanelFill
 import com.kennyb1201.kbstream.data.player.bundledEpisodeCount
+import com.kennyb1201.kbstream.data.player.bundledEpisodeNumbers
 import com.kennyb1201.kbstream.data.player.LanePoolDataSourceFactory
 import com.kennyb1201.kbstream.data.player.AudioLanguageGuard
 import com.kennyb1201.kbstream.data.player.AudioLanguageMismatchMemory
@@ -3928,6 +3929,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     // IntroDB
     private var introDbStamps = emptyList<IntroDbStamp>()
+    private var introDbEpisodeSets: List<List<IntroDbStamp>>? = null
     private var hiddenSkipSegments: Set<IntroDbSuppression> = emptySet()
     private var introDbPrefetchJob: Job? = null
     private var introDbLookupRequest = 0
@@ -4015,14 +4017,17 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     private fun effectiveIntroStamps(): List<IntroDbStamp> {
         if (isLiveChannel) return emptyList()
+        val runtimeMs = exoPlayer?.duration
+            ?.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
+        val baseStamps = introDbEpisodeSets?.let { sets ->
+            composeMultiEpisodeStamps(sets, runtimeMs)
+        } ?: introDbStamps
         val merged = if (chapterMarks.isEmpty()) {
-            introDbStamps
+            baseStamps
         } else {
-            val durationMs = exoPlayer?.duration
-                ?.takeIf { it > 0L && it != C.TIME_UNSET } ?: 0L
-            introDbStamps.withChapterStamps(
+            baseStamps.withChapterStamps(
                 chapterMarks.map { ChapterTitleSpan(it.timeMs, it.title) },
-                durationMs
+                runtimeMs
             )
         }
         return if (hiddenSkipSegments.isEmpty()) merged else filterSuppressedIntroDbStamps(
@@ -21266,6 +21271,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         introDbPrefetchJob?.cancel()
         introDbPrefetchJob = null
         val request = ++introDbLookupRequest
+        val bundleEpisodes = bundledEpisodeNumbers(detectionFileName())?.takeIf { it.size > 1 }
         val handler = CoroutineExceptionHandler { _, t -> Log.w("INTRO_DB", "Failed", t) }
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + handler)
         scope?.launch {
@@ -21278,24 +21284,47 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 val animeSkipClientId = AppPreferences.getAnimeSkipClientId(this@NativePlayerActivity)
                 val streamId = episodeStreamId
                 val resolvedTmdb = resolvedParentTmdbId
+                var loadedSets: List<List<IntroDbStamp>>? = null
                 val stamps = withContext(Dispatchers.IO) {
-                    val identity = IntroDbIdentityResolver.resolve(
-                        context = this@NativePlayerActivity,
-                        parentId = parentId,
-                        season = season,
-                        episode = episode,
-                        durationMs = knownDurationMs,
-                        episodeStreamId = streamId,
-                        resolvedTmdbId = resolvedTmdb
-                    )
-                    IntroDbLookup.load(
-                        this@NativePlayerActivity,
-                        identity,
-                        showTitle,
-                        animeSkipClientId
-                    )
+                    val multi = bundleEpisodes != null && season != null
+                    val episodeNumbers: List<Int?> = if (multi) {
+                        bundleEpisodes!!
+                    } else {
+                        listOf(episode)
+                    }
+                    val perDuration = if (multi) {
+                        knownDurationMs?.let { it / episodeNumbers.size }
+                    } else {
+                        knownDurationMs
+                    }
+                    val loaded = episodeNumbers.map { epNum ->
+                        val identity = IntroDbIdentityResolver.resolve(
+                            context = this@NativePlayerActivity,
+                            parentId = parentId,
+                            season = season,
+                            episode = epNum,
+                            durationMs = perDuration,
+                            episodeStreamId = streamId,
+                            resolvedTmdbId = resolvedTmdb
+                        )
+                        IntroDbLookup.load(
+                            this@NativePlayerActivity,
+                            identity,
+                            showTitle,
+                            animeSkipClientId
+                        )
+                    }
+                    if (multi) {
+                        loadedSets = loaded
+                        emptyList()
+                    } else {
+                        loaded.firstOrNull().orEmpty()
+                    }
                 }
-                if (request == introDbLookupRequest) introDbStamps = stamps
+                if (request == introDbLookupRequest) {
+                    introDbStamps = stamps
+                    introDbEpisodeSets = loadedSets
+                }
             }
         }
     }
@@ -21312,8 +21341,32 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         setupIntroDb()
     }
 
+    private suspend fun nextEpisodeTmdbRuntimeMs(targetSeason: Int, targetEpisode: Int): Long? =
+        withContext(Dispatchers.IO) {
+            val repo = tmdbRepository
+            val tmdbId = resolveParentTmdbId()
+            val fromSeason = tmdbId?.let { id ->
+                runCatchingCancellable {
+                    repo.getSeasonEpisodes(id, targetSeason, parentId)
+                }.getOrNull()
+                    ?.firstOrNull { it.episodeNumber == targetEpisode }
+                    ?.runtimeMinutes
+                    ?.takeIf { it > 0 }
+                    ?.toLong()
+            }
+            (fromSeason ?: runCatchingCancellable {
+                repo.fetchEnrichedMetaCached(parentId, parentType, full = false)
+                    ?.episodeRunTime
+                    ?.filter { it > 0 }
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.average()
+                    ?.toLong()
+            }.getOrNull())?.let { it * 60_000L }
+        }
+
     /** Fires one cancellable next-episode prefetch when the end panel arms (F2.4). */
     private fun prefetchIntroDbNextEpisode(targetSeason: Int, targetEpisode: Int) {
+        if (isLiveChannel) return
         val showTitle = itemName.takeIf { it.isNotBlank() }
         val animeSkipClientId = AppPreferences.getAnimeSkipClientId(this)
         val streamId = episodeStreamId
@@ -21321,16 +21374,18 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         introDbPrefetchJob?.cancel()
         introDbPrefetchJob = lifecycleScope.launch {
             val identity = withContext(Dispatchers.IO) {
+                val runtimeMs = nextEpisodeTmdbRuntimeMs(targetSeason, targetEpisode)
+                    ?: return@withContext null
                 IntroDbIdentityResolver.resolve(
                     context = this@NativePlayerActivity,
                     parentId = parentId,
                     season = targetSeason,
                     episode = targetEpisode,
-                    durationMs = null,
+                    durationMs = runtimeMs,
                     episodeStreamId = streamId,
                     resolvedTmdbId = resolvedTmdb
                 )
-            }
+            } ?: return@launch
             runCatchingCancellable {
                 IntroDbLookup.prefetch(
                     this@NativePlayerActivity,
@@ -21581,6 +21636,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // handoff; the 750 ms poller's own bookkeeping is unchanged.
         autoSkippedSegments.clear()
         activeIntroStamp = null
+        introDbStamps = emptyList()
+        introDbEpisodeSets = null
         btnSkipIntro.visibility = View.GONE
         // A manual source switch is a fresh, actively-playing load — drop
         // the actor-return pause semantics so the new source starts

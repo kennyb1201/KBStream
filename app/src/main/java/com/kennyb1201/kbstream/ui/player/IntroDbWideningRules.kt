@@ -23,9 +23,53 @@ internal data class IntroDbIdentity(
     /** TVDB aired-order numbers when the local catalogue/store can prove them. */
     val airedSeason: Int? = null,
     val airedEpisode: Int? = null,
-    val durationMs: Long? = null
+    val durationMs: Long? = null,
+    /** Running total episode number when an anime mapping supplies one. */
+    val absoluteEpisode: Int? = null,
+    /** Language component, so different audio languages do not share an entry. */
+    val language: String? = null,
+    /** Profile/kids component, so kids and adult entries never share an entry. */
+    val profileKey: String? = null
 ) {
     val hasEpisode: Boolean get() = tmdbSeason != null && tmdbEpisode != null
+    val hasPartialEpisode: Boolean get() = (tmdbSeason != null) != (tmdbEpisode != null)
+}
+
+/** Canonical parent identity used by cache keys and suppression matching. */
+internal fun introDbCanonicalParentId(parentId: String): String {
+    val raw = parentId.trim()
+    if (isSkipDbImdbId(raw)) return raw.lowercase(Locale.ROOT)
+    if (raw.startsWith("tvdb:", ignoreCase = true)) {
+        val n = raw.substringAfter(':').trim().toIntOrNull()
+        if (n != null && n > 0) return "tvdb:$n"
+    }
+    tmdbIdFromParentId(raw)?.let { return "tmdb:$it" }
+    return raw.lowercase(Locale.ROOT)
+}
+
+internal fun introDbCanonicalTitleId(parentId: String, tvdbId: Int?): String =
+    tvdbId?.takeIf { it > 0 }?.let { "tvdb:$it" } ?: introDbCanonicalParentId(parentId)
+
+/** One unique air-date match; ambiguous days never pick the first episode. */
+internal fun uniqueAirDateIndex(airDates: List<String?>, airDate: String?): Int? {
+    val day = airDate?.take(10)?.trim().orEmpty()
+    if (day.isEmpty()) return null
+    val matches = airDates.indices.filter { airDates[it]?.take(10) == day }
+    return matches.singleOrNull()
+}
+
+/** SkipDB `match` weighting: exact beats shifted beats agnostic; out-of-range is 0. */
+internal fun skipDbMatchWeight(match: String?): Double? = when (match?.trim()?.lowercase(Locale.ROOT)) {
+    "exact" -> 1.0
+    "shifted" -> 0.75
+    "agnostic" -> 0.6
+    "out-of-range", "out_of_range", "outofrange" -> 0.0
+    else -> null
+}
+
+internal fun skipDbConfidence(match: String?, stated: Double?): Double? {
+    val weight = skipDbMatchWeight(match) ?: return stated
+    return if (stated == null) weight else minOf(stated, weight)
 }
 
 /** One order spelling's translation into TheIntroDB v4's `mapping` vocabulary. */
@@ -120,6 +164,7 @@ internal fun introDbMediaQuery(
     identity: IntroDbIdentity,
     ignoreMapping: Boolean = false
 ): String? {
+    if (identity.hasPartialEpisode) return null
     val idQuery = introDbMediaIdQuery(identity) ?: return null
     val resolved = resolveIntroDbMapping(identity.orderType)
     val orderKnown = identity.orderSeason != null && identity.orderEpisode != null
@@ -147,7 +192,8 @@ internal fun introDbMediaQuery(
  * TVDB aired order.)
  */
 internal fun introDbAppQuery(identity: IntroDbIdentity): String? {
-    val parent = identity.parentId.trim()
+    if (identity.hasPartialEpisode) return null
+    val parent = introDbCanonicalParentId(identity.parentId)
     if (!isSkipDbImdbId(parent)) return null
     val encoded = urlEncode(parent)
     if (!identity.hasEpisode) return "imdb_id=$encoded&is_movie=true"
@@ -193,7 +239,7 @@ internal fun introDbCacheKey(
     identity: IntroDbIdentity,
     animeSkipClientPresent: Boolean
 ): String {
-    val parts = mutableListOf(identity.parentId.trim())
+    val parts = mutableListOf(introDbCanonicalTitleId(identity.parentId, identity.tvdbId))
     if (identity.hasEpisode) {
         parts += identity.tmdbSeason.toString()
         parts += identity.tmdbEpisode.toString()
@@ -202,11 +248,28 @@ internal fun introDbCacheKey(
         if (resolveIntroDbMapping(raw).apiValue == "official") "official"
         else raw.lowercase(Locale.ROOT)
     } ?: "official"
-    parts += order
+    val orderKey = if (order != "official" && identity.orderSeason != null && identity.orderEpisode != null) {
+        "$order:${identity.orderSeason}:${identity.orderEpisode}"
+    } else {
+        order
+    }
+    parts += orderKey
     parts += introDbDurationBucketMs(identity.durationMs)?.toString() ?: "none"
     parts += if (animeSkipClientPresent) "1" else "0"
+    parts += identity.language?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() } ?: "any"
+    parts += identity.profileKey?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() } ?: "global"
     return parts.joinToString("|")
 }
+
+/**
+ * Cache-write rule: only a full answer caches; a positive answer also needs a
+ * known duration bucket so it can never sit under `none`.
+ */
+internal fun introDbCacheWritable(
+    identity: IntroDbIdentity,
+    fullAnswer: Boolean,
+    hasStamps: Boolean
+): Boolean = fullAnswer && (!hasStamps || introDbDurationBucketMs(identity.durationMs) != null)
 
 /** Positive entries live 7 days; empty ("asked, answered nothing") entries 24 hours. */
 internal fun introDbCacheTtlMs(hasStamps: Boolean): Long =
@@ -235,14 +298,40 @@ internal data class IntroDbCacheHit(
 )
 
 /** The chain's result, separating answered-empty from no-answer (all legs failed). */
+internal enum class IntroDbLegWord(val word: String, val answered: Boolean) {
+    ANSWERED("answered", true),
+    EMPTY("empty", true),
+    NOT_FOUND("404", true),
+    TIMEOUT("timeout", false),
+    RATE_LIMITED("429", false),
+    SERVER_ERROR("error", false),
+    ERROR("error", false)
+}
+
+internal data class IntroDbLegRecord(val leg: String, val word: IntroDbLegWord)
+
+/** 404 is an answered-empty; timeout/429/5xx/unreadable are unanswered. */
+internal fun classifyIntroDbHttp(code: Int?, hasBody: Boolean): IntroDbLegWord = when {
+    code == null || code == 0 -> IntroDbLegWord.TIMEOUT
+    code == 404 -> IntroDbLegWord.NOT_FOUND
+    code == 429 -> IntroDbLegWord.RATE_LIMITED
+    code in 200..299 -> if (hasBody) IntroDbLegWord.ANSWERED else IntroDbLegWord.EMPTY
+    code in 500..599 -> IntroDbLegWord.SERVER_ERROR
+    else -> IntroDbLegWord.ERROR
+}
+
+/** The chain's result, separating answered-empty from no-answer (all legs failed). */
 internal data class IntroDbChainResult(
     val stamps: List<IntroDbStamp>,
     val legsAnswered: Int,
     val legsAsked: Int,
     val mappingDiagnostic: String,
     val allLegsFailed: Boolean,
-    val elapsedMs: Long = 0L
-)
+    val elapsedMs: Long = 0L,
+    val legOutcomes: List<IntroDbLegRecord> = emptyList()
+) {
+    val fullAnswer: Boolean get() = legsAsked > 0 && legsAnswered == legsAsked
+}
 
 /** Pure formatting for the one counts-only diagnostics line per playback lookup. */
 internal fun formatIntroDbLookupDiagnostic(
@@ -315,7 +404,7 @@ internal data class IntroDbSuppression(
     val source: IntroDbSource
 ) {
     fun encode(): String = listOf(
-        parentId.trim(),
+        introDbCanonicalParentId(parentId),
         season?.toString().orEmpty(),
         episode?.toString().orEmpty(),
         kind.name,
@@ -329,7 +418,7 @@ internal data class IntroDbSuppression(
             val kind = runCatching { IntroDbMarkerType.valueOf(parts[3]) }.getOrNull() ?: return null
             val source = runCatching { IntroDbSource.valueOf(parts[4]) }.getOrNull() ?: return null
             return IntroDbSuppression(
-                parentId = parts[0],
+                parentId = introDbCanonicalParentId(parts[0]),
                 season = parts[1].takeIf { it.isNotEmpty() }?.toIntOrNull(),
                 episode = parts[2].takeIf { it.isNotEmpty() }?.toIntOrNull(),
                 kind = kind,
@@ -358,10 +447,10 @@ internal fun filterSuppressedIntroDbStamps(
     episode: Int?
 ): List<IntroDbStamp> {
     if (stamps.isEmpty() || suppressed.isEmpty()) return stamps
-    val parent = parentId.trim()
+    val parent = introDbCanonicalParentId(parentId)
     return stamps.filterNot { stamp ->
         suppressed.any { item ->
-            item.parentId.trim() == parent &&
+            introDbCanonicalParentId(item.parentId) == parent &&
                 item.season == season &&
                 item.episode == episode &&
                 item.kind == stamp.type &&

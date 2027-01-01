@@ -2,6 +2,7 @@ package com.kennyb1201.kbstream.ui.player
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -78,11 +79,102 @@ class IntroDbChainRulesTest {
     }
 
     @Test
-    fun `the chain closes once every core kind is answered`() {
-        val complete = INTRO_DB_CORE_KINDS.mapIndexed { index, kind ->
-            stamp(kind, index * 60_000L, source = IntroDbSource.TheIntroDb)
-        }
-        assertFalse(introDbChainStillOpen(complete))
+    fun `the chain closes once Intro and one end kind are answered`() {
+        val intro = stamp(IntroDbMarkerType.Intro, 0L)
+        val credits = stamp(IntroDbMarkerType.Credits, 1_200_000L)
+        val outro = stamp(IntroDbMarkerType.Outro, 1_200_000L)
+        assertFalse(introDbChainStillOpen(listOf(intro, credits)))
+        assertFalse(introDbChainStillOpen(listOf(intro, outro)))
+        assertTrue(introDbChainStillOpen(listOf(intro)))
+        assertTrue(
+            "Recap and Preview no longer keep the walk running",
+            introDbChainStillOpen(
+                listOf(
+                    intro,
+                    stamp(IntroDbMarkerType.Recap, 0L),
+                    stamp(IntroDbMarkerType.Preview, 1_250_000L)
+                )
+            )
+        )
+        assertTrue("credits alone still need the intro", introDbChainStillOpen(listOf(credits)))
+    }
+
+    @Test
+    fun `higher confidence wins regardless of source order and null is lowest`() {
+        val lowFirst = IntroDbStamp(0L, 30_000L, IntroDbMarkerType.Intro, confidence = 0.4, source = IntroDbSource.IntroDbApp)
+        val highLater = IntroDbStamp(10_000L, 50_000L, IntroDbMarkerType.Intro, confidence = 0.9, source = IntroDbSource.TheIntroDb)
+        val merged = mergeIntroDbStamps(listOf(lowFirst), listOf(highLater))
+        assertEquals(listOf(highLater), merged)
+        val unstatedLater = IntroDbStamp(10_000L, 50_000L, IntroDbMarkerType.Intro, confidence = null, source = IntroDbSource.SkipDb)
+        assertEquals(listOf(highLater), mergeIntroDbStamps(listOf(highLater), listOf(unstatedLater)))
+        val unstatedFirst = unstatedLater.copy(source = IntroDbSource.IntroDbApp)
+        assertEquals("stated beats null later", listOf(highLater), mergeIntroDbStamps(listOf(unstatedFirst), listOf(highLater)))
+    }
+
+    @Test
+    fun `walk count stops after the leg that fills Intro and one end kind`() {
+        val intro = stamp(IntroDbMarkerType.Intro, 0L)
+        val credits = stamp(IntroDbMarkerType.Credits, 1_000_000L)
+        val legs = listOf(
+            listOf(intro),
+            listOf(credits),
+            listOf(stamp(IntroDbMarkerType.Outro, 1_000_000L)),
+            emptyList(),
+            emptyList()
+        )
+        assertEquals(2, introDbChainWalkCount(legs))
+        assertEquals(5, introDbChainWalkCount(List(5) { emptyList() }))
+    }
+
+    @Test
+    fun `SkipDB match weights confidence and out-of-range never autos`() {
+        assertEquals(1.0, skipDbMatchWeight("exact")!!, 0.0001)
+        assertEquals(0.75, skipDbMatchWeight("shifted")!!, 0.0001)
+        assertEquals(0.6, skipDbMatchWeight("agnostic")!!, 0.0001)
+        assertEquals(0.0, skipDbMatchWeight("out-of-range")!!, 0.0001)
+        assertNull(skipDbMatchWeight(null))
+        assertEquals(0.75, skipDbConfidence("shifted", 0.9)!!, 0.0001)
+        assertEquals(0.0, skipDbConfidence("out-of-range", 0.95)!!, 0.0001)
+        val outOfRange = IntroDbStamp(0L, 30_000L, IntroDbMarkerType.Intro, skipDbConfidence("out-of-range", 0.9), IntroDbSource.SkipDb)
+        assertFalse(
+            AutoSkipRules.shouldAutoSkip(outOfRange, AutoSkipRules.Settings(true, true), 1_000_000L)
+        )
+    }
+
+    @Test
+    fun `season zero specials never borrow season one and season never falls back`() {
+        val episodes = listOf(
+            AnimeSkipEpisode("s1e1", "1", "1", null),
+            AnimeSkipEpisode("s3e1", "3", "1", "25")
+        )
+        assertNull(selectAnimeSkipEpisode(episodes, season = 0, episode = 1))
+        assertNull(
+            "season three missing episode nine must not fall back to season one",
+            selectAnimeSkipEpisode(episodes, season = 3, episode = 9)
+        )
+        assertEquals(
+            "absolute mapping selects the running-total episode",
+            1,
+            selectAnimeSkipEpisode(episodes, season = 3, episode = 1, absoluteEpisode = 25)
+        )
+        val identity = IntroDbIdentity("tt0903747", 1, 1, absoluteEpisode = 25)
+        assertEquals(25, identity.absoluteEpisode)
+    }
+
+    @Test
+    fun `multi-episode files get shifted per-episode sets and true-end credits`() {
+        val ep1 = listOf(
+            IntroDbStamp(10_000L, 60_000L, IntroDbMarkerType.Intro, 0.9),
+            IntroDbStamp(550_000L, null, IntroDbMarkerType.Credits, 0.9)
+        )
+        val ep2 = listOf(
+            IntroDbStamp(10_000L, 60_000L, IntroDbMarkerType.Intro, 0.9),
+            IntroDbStamp(500_000L, null, IntroDbMarkerType.Credits, 0.9)
+        )
+        val composed = composeMultiEpisodeStamps(listOf(ep1, ep2), totalDurationMs = 1_200_000L)
+        assertEquals(listOf(10_000L, 550_000L, 610_000L, 1_100_000L), composed.map { it.startMs })
+        assertNull("only the final episode's open-ended credits run to file end", composed.last().endMs)
+        assertEquals(600_000L, composed.first { it.type == IntroDbMarkerType.Credits && it.startMs == 550_000L }.endMs)
     }
 
     @Test

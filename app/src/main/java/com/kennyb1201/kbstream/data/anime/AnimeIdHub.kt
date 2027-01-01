@@ -85,7 +85,9 @@ internal object AnimeIdHub {
     ): AnimeIdentity {
         val normalized = normalizeAnimeTitle(showTitle)
         if (normalized.isEmpty()) return AnimeIdentity()
-        val wantedSeason = season.coerceAtLeast(1)
+        // Specials (season 0) have no aired-order AniList entry; never borrow S1.
+        if (season <= 0) return AnimeIdentity()
+        val wantedSeason = season
         val identityYear = year ?: seasonYear
         val cacheKey = AnimeSeasonRules.cacheKey(
             normalizedTitle = normalized,
