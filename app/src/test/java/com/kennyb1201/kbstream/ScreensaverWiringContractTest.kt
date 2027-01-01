@@ -325,9 +325,13 @@ class ScreensaverWiringContractTest {
             "and the art gate is the same one: a clean backdrop AND a clearlogo, or no slide",
             squash(detail).contains(
                 "val backdrop = art.first?.takeIf { it.isNotBlank() } " +
-                    "val logo = art.second?.takeIf { it.isNotBlank() } " +
-                    "if (backdrop == null || logo == null) return null"
-            )
+                    "val logo = art.second?.takeIf { it.isNotBlank() } "
+            ) &&
+                squash(detail).contains(
+                    "if (backdrop == null || logo == null) " +
+                        "screensaverNegativeCache.markUnresolvable(key, nowMs) " +
+                        "if (backdrop == null || logo == null) return null"
+                )
         )
     }
 

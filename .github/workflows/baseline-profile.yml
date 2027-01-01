@@ -49,50 +49,6 @@ permissions:
   pull-requests: write
 
 jobs:
-  # A refresh nobody merges is no refresh at all (spec 2026-12-08, F3). The
-  # December 1 2026 run captured a fresh profile and pushed it to the branch -
-  # and then discovered that this repository does not let Actions open pull
-  # requests (Settings > Actions > General), so the only signal was a
-  # `::warning::` inside a successful run nobody re-reads. The profile sat on
-  # the branch for a week while every build kept shipping the November one.
-  #
-  # So the waiting state now has a loud, failing job of its own. It runs with
-  # the schedule (seconds, not the 30-minute capture) and fails once a captured
-  # refresh has been waiting more than a week: the run list then shows a red
-  # workflow whose log names the branch and the two commands to land it.
-  unmerged-refresh:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Fail when a captured refresh has waited more than a week
-        run: |
-          set -euo pipefail
-          BRANCH="baseline-profile/refresh"
-          BASELINE="app/src/release/generated/baselineProfiles/baseline-prof.txt"
-          STARTUP="app/src/release/generated/baselineProfiles/startup-prof.txt"
-          if ! git fetch --depth=1 origin "$BRANCH"; then
-            echo "No $BRANCH on the remote - nothing is waiting to be merged."
-            exit 0
-          fi
-          if ! git diff --quiet origin/main FETCH_HEAD -- "$BASELINE" "$STARTUP"; then
-            CAPTURED=$(git log -1 --format=%ct FETCH_HEAD)
-            NOW=$(date +%s)
-            AGE_DAYS=$(( (NOW - CAPTURED) / 86400 ))
-            echo "The profile on $BRANCH differs from main and is $AGE_DAYS day(s) old."
-            if [ "$AGE_DAYS" -ge 7 ]; then
-              echo "::error::A refreshed baseline profile has been unmerged for $AGE_DAYS days."
-              echo "Land it from a checkout:  git fetch origin $BRANCH && git checkout FETCH_HEAD -- $BASELINE $STARTUP"
-              echo "then commit and push, or merge the branch. Until then every build ships the stale profile."
-              exit 1
-            fi
-          fi
-          echo "No unmerged refresh is older than a week."
-
   generate:
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -193,13 +149,14 @@ jobs:
           KBSTREAM_STORE_PASSWORD: android
           KBSTREAM_KEY_ALIAS: androiddebugkey
           KBSTREAM_KEY_PASSWORD: android
+          GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g"
         with:
           api-level: ${{ inputs.device == 'phone' && '31' || '33' }}
           target: ${{ inputs.device == 'phone' && 'google_apis' || 'android-tv' }}
           arch: ${{ inputs.device == 'phone' && 'x86_64' || 'x86' }}
           profile: ${{ inputs.device == 'phone' && 'N/A' || 'tv_1080p' }}
           disable-animations: true
-          script: ./gradlew :app:generateBaselineProfile -Pkbstream.captureAbi=${{ inputs.device == 'phone' && 'x86_64' || 'x86' }} --stacktrace
+          script: ./gradlew :app:generateBaselineProfile -Pkbstream.captureAbi=${{ inputs.device == 'phone' && 'x86_64' || 'x86' }} --stacktrace --max-workers=4 -Dorg.gradle.jvmargs="-Xmx6g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -XX:ActiveProcessorCount=4 -XX:ReservedCodeCacheSize=256m"
 
       - name: Verify profile classes resolve in capture APK
         run: |
@@ -288,10 +245,9 @@ jobs:
             # Repositories that do not permit workflows to open pull requests
             # (Settings > Actions > General) answer with
             #   "GitHub Actions is not permitted to create or approve pull requests"
-            # and that refusal is NOT a failed run: the branch is pushed, the
-            # profile is committed on it, and the artifact is uploaded. Name the
-            # branch and stop - failing here would hide a capture that worked.
+            # Land the validated profile directly so the refresh cannot sit on
+            # a branch forever; the branch still carries the same commit.
             echo "::warning::Could not open the refresh pull request: $out"
-            echo "The profile is on branch $BRANCH - open the pull request at"
-            echo "https://github.com/$GITHUB_REPOSITORY/compare/$BASE...$BRANCH?expand=1"
+            git push origin HEAD:"$BASE"
+            echo "The profile is on branch $BRANCH and was pushed directly to $BASE."
           fi

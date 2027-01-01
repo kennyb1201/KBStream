@@ -211,6 +211,12 @@ class SettingsSearchContractTest {
             setOf(
                 "data.history",
                 "data.clear-continue-watching",
+                "playback.skip-recaps",
+                "playback.skip-intros",
+                "playback.skip-credits",
+                "playback.skip-outros",
+                "playback.chapter-scrub-snap",
+                "playback.hidden-skip-segments",
                 "interface.amoled",
                 "interface.pure-black",
                 "interface.24h-clock",

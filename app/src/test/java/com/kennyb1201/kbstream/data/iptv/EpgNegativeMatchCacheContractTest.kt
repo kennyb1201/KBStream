@@ -95,8 +95,9 @@ class EpgNegativeMatchCacheContractTest {
             repository.split("val negativeKey = GuideMatchKey.negative(").size - 1 == 5
         )
         assertTrue(
-            "all five pass the loaded negative map into the resolver",
-            repository.split("cachedNegative = cachedNegative").size - 1 == 5
+            "four resolver paths pass the loaded negative map in, and the cached guide lookup consults it directly",
+            repository.split("cachedNegative = cachedNegative").size - 1 == 4 &&
+                repository.contains("cachedNegative.containsKey(query.key)")
         )
     }
 

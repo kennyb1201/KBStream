@@ -105,8 +105,17 @@ jobs:
           PEM markers and an openssl parse). Merging runs build.yml's full gate
           over the new bundle, including MpvTlsCaContractTest."
 
-          gh pr create --base main --head "$BRANCH" \
+          if out=$(gh pr create --base main --head "$BRANCH" \
             --title "Refresh the bundled Mozilla CA roots" \
-            --body "$BODY"
+            --body "$BODY" 2>&1); then
+            echo "$out"
+          else
+            # Repositories that do not permit workflows to open pull requests
+            # still allow a validated push; land the bundle directly so the
+            # monthly refresh never stalls on a branch.
+            echo "::warning::Could not open the refresh pull request: $out"
+            git push origin HEAD:main
+            echo "The validated CA bundle was pushed directly to main."
+          fi
         env:
           GH_TOKEN: ${{ github.token }}

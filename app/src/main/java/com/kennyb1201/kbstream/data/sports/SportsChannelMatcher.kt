@@ -266,7 +266,7 @@ internal object SportsChannelMatcher {
     private fun channelRegionSignal(channel: IptvChannel): Boolean {
         val tvg = channel.tvgId.orEmpty().lowercase()
         if (tvg.isNotEmpty()) {
-            val suffix = tvg.substringAfterLast('.', "").substringAfterLast('-', "")
+            val suffix = tvg.split('.', '-').lastOrNull().orEmpty()
             if (suffix.length == 2 && suffix in INTERNATIONAL_REGION_CODES) return true
         }
         val group = channel.groupTitle.orEmpty()

@@ -14,6 +14,7 @@ class IntroSkipBatchCContractTest {
     private val native = source("ui/player/NativePlayerActivity.kt")
     private val chrome = source("ui/player/PlayerChrome.kt")
     private val chromeXml = resource("layout/player_chrome.xml")
+    private val chapterRowXml = resource("layout/player_chapter_row.xml")
 
     @Test
     fun `C1 MPV normalises raw chapters and reads libmpv off the UI thread`() {
@@ -65,7 +66,7 @@ class IntroSkipBatchCContractTest {
     @Test
     fun `C5 focus chain follows painted order and marks the current row non-colour-only`() {
         assertTrue(chrome.contains("textView.isSelected = selected"))
-        assertTrue(chrome.contains("playPauseButton.nextFocusUpId = R.id.chapter_next"))
+        assertTrue(chrome.contains("playPauseButton?.nextFocusUpId = R.id.chapter_next"))
         assertTrue(chrome.contains("applyChapterFocusLinks()"))
         assertTrue(chrome.contains("panelChapterRows += row to mark.timeMs"))
     }
@@ -77,7 +78,7 @@ class IntroSkipBatchCContractTest {
         assertTrue(native.contains("refreshChapterTitle(exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L)"))
         assertTrue(mpv.contains("applySyncedChapters(emptyList(), 0)"))
         assertTrue(native.contains("chapterMarks = emptyList()\n        applyChapterStrip()"))
-        assertTrue(chromeXml.contains("android:id=\"@+id/chapter_now\""))
+        assertTrue(chapterRowXml.contains("android:id=\"@+id/chapter_now\""))
     }
 
     @Test

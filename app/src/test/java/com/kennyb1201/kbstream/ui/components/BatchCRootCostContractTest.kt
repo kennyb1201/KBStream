@@ -78,11 +78,14 @@ class BatchCRootCostContractTest {
             "ui/components/touch/TouchLandscapeCard.kt"
         ).forEach { path ->
             val card = read(path)
+            val hostFallback = card.contains("remember(syncedRevision, hostEyeBadge) {") &&
+                card.contains("hostEyeBadge ?: AppPreferences.getPosterPartialWatchBadge(context)")
+            val lazyFallback = card.contains("hostEyeBadge ?: remember(syncedRevision) {") &&
+                card.contains("AppPreferences.getPosterPartialWatchBadge(context)")
             assertTrue(
                 "$path reads the host eye toggle and only falls back under remember(syncedRevision)",
                 card.contains("LocalPosterTileEyeBadgeEnabled.current") &&
-                    card.contains("remember(syncedRevision, hostEyeBadge) {") &&
-                    card.contains("hostEyeBadge ?: AppPreferences.getPosterPartialWatchBadge(context)")
+                    (hostFallback || lazyFallback)
             )
         }
         val env = read("ui/components/PosterTileEnv.kt")

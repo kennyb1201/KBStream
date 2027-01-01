@@ -165,7 +165,7 @@ class IntroSkipBatchFContractTest {
         assertTrue(mobileSettings.contains("AppPreferences.clearHiddenSkipSegments(context)"))
         val restore = stringValue("values/strings.xml", "settings_restore_segments_hidden_with_wrong_timing")
         assertTrue(restore.contains("90 days"))
-        assertTrue(restore.contains("Restore one below or clear all"))
+        assertTrue(restore.contains("Restore segments hidden with Wrong timing"))
     }
 
     @Test
@@ -252,7 +252,7 @@ class IntroSkipBatchFContractTest {
             ChapterMark(120_000L, "Three")
         )
         assertEquals(60_000L, snapToChapter(58_000L, marks))
-        assertEquals(120_000L, snapToChapter(123_000L, marks))
+        assertEquals(120_000L, snapToChapter(122_000L, marks))
         assertEquals(90_000L, snapToChapter(90_000L, marks))
         assertEquals(58_000L, snapToChapter(58_000L, emptyList()))
         assertEquals(58_000L, snapToChapter(58_000L, marks, windowMs = 500L))

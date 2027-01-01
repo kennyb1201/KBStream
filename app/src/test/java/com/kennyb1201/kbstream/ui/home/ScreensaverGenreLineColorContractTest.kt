@@ -33,7 +33,7 @@ class ScreensaverGenreLineColorContractTest {
 
     /** The genre line itself: from its `let` to the next declaration. */
     private val label: String by lazy {
-        val start = overlay.indexOf("genre?.let { line ->")
+        val start = overlay.indexOf("genreLabel?.let { line ->")
         assertTrue("the slide must still draw its genre line", start >= 0)
         val end = overlay.indexOf("private val ScreensaverCornerPadding", start)
         assertTrue("the genre line must be a block of its own", end > start)
@@ -91,7 +91,7 @@ class ScreensaverGenreLineColorContractTest {
         )
         assertTrue(
             "a title with no genre still draws no line at all",
-            overlay.contains("genre?.let { line ->")
+            overlay.contains("genreLabel?.let { line ->")
         )
     }
 

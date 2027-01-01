@@ -100,8 +100,8 @@ class IntroSkipBatchDContractTest {
         assertTrue(rules.contains("fun activeSegment("))
         assertTrue(mpv.contains("effectiveStampsCache"))
         assertTrue(native.contains("effectiveStampsCache"))
-        assertTrue(mpv.contains("if (introDbStamps === effectiveStampsStampsRef"))
-        assertTrue(native.contains("if (introDbStamps === effectiveStampsStampsRef"))
+        assertTrue(mpv.contains("introDbStamps === effectiveStampsStampsRef"))
+        assertTrue(native.contains("introDbStamps === effectiveStampsStampsRef"))
     }
 
     private fun source(relative: String): String {

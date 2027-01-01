@@ -72,7 +72,7 @@ class IntroSkipBatchBContractTest {
     fun `B6 identity edges and multi-episode composition`() {
         assertTrue(rules.contains("val hasPartialEpisode"))
         assertTrue(helpers.contains("if (isImdbId && !identity.hasPartialEpisode)"))
-        assertTrue(chainRules.contains("if (season != 0)"))
+        assertTrue(helpers.contains("if (season != 0)"))
         assertTrue(chainRules.contains("internal fun composeMultiEpisodeStamps("))
         assertTrue(rules.contains("internal fun uniqueAirDateIndex("))
         assertTrue(lookup.contains("uniqueAirDateIndex(defaults.map { it.airDate }"))
