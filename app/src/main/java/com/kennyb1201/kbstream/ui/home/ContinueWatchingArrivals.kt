@@ -1,8 +1,6 @@
 package com.kennyb1201.kbstream.ui.home
 
 import com.kennyb1201.kbstream.data.settings.ResumeAuthority
-import com.kennyb1201.kbstream.ui.components.SettlePriority
-import com.kennyb1201.kbstream.ui.components.yieldToWalk
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -277,8 +275,7 @@ internal class ContinueWatchingArrivals(
      * the small slot capture and the `lastPublished` write hold [arrivals].
      */
     private suspend fun publishNow(source: String): List<UpNextItem> {
-        // B1: every CW arrival publish stands aside until a walk settles.
-        yieldToWalk("cw-publish", SettlePriority.VISIBLE)
+        // A2: the first correct CW paint must never stand behind a walk gate.
         return publishGate.withLock {
             val inputs = arrivals.withLock { capturePublishInputsLocked() }
             val result = snapshot(inputs)
