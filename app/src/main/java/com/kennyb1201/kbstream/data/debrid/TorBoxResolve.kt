@@ -14,6 +14,7 @@ import com.kennyb1201.kbstream.data.reporting.ResolveStory
 import com.kennyb1201.kbstream.data.reporting.TorBoxFunnel
 import com.kennyb1201.kbstream.data.reporting.TorBoxTrace
 import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit

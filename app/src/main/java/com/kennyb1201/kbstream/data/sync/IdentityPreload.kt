@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
  *
  * Cosmetic stores stay out of this gate; they keep the non-blocking warm path.
  */
-internal enum class IdentityState { LOADING, READY, FAILED }
+enum class IdentityState { LOADING, READY, FAILED }
 
 internal object IdentityPreload {
 
