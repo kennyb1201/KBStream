@@ -152,10 +152,16 @@ class TorBoxBatchDContractTest {
         )
         val offer = source(ADD_OFFER)
         assertTrue(
-            "offer reuses existing strings (zero new copy) with add and cancel",
-            offer.contains("R.string.settings_add_cached_torrents_to_torbox_on_play_2") &&
+            "offer copy is honest true-add consent with add and cancel",
+            offer.contains("R.string.torbox_add_offer_body") &&
+                offer.contains("R.string.torbox_add_offer_title") &&
                 offer.contains("R.string.torbox_web_add") &&
                 offer.contains("R.string.rating_cancel")
+        )
+        assertTrue(
+            "accept performs a real true-add (cachedOnly = false)",
+            source(TV_SCREEN).contains("cachedOnly = false") &&
+                source(MOBILE_SCREEN).contains("cachedOnly = false")
         )
         listOf(TV_SCREEN, MOBILE_SCREEN).forEach { screenPath ->
             val screen = source(screenPath)

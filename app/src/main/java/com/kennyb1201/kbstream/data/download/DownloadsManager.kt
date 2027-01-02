@@ -707,6 +707,10 @@ object DownloadsManager {
         // uses - and a resolve that fails is this download's failure, with the
         // resolver's own words (spec §5).
         val resolved = if (gate.needsResolve) {
+            // Background registration for downloads is gated by the setting.
+            if (!com.kennyb1201.kbstream.data.settings.AppPreferences
+                    .getTorboxResolveCreate(app)
+            ) return EnqueuePreparation.Refused(DownloadFailureCode.RESOLVE_FAILED)
             val request = TorBoxResolve.TorBoxRequest(
                 season = target.season,
                 episode = target.episode,

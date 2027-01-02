@@ -142,6 +142,10 @@ internal object NextEpisodeHeadStart {
         val prepared = if (direct) {
             candidate
         } else {
+            // Background registration is gated by the account-write setting.
+            if (!com.kennyb1201.kbstream.data.settings.AppPreferences
+                    .getTorboxResolveCreate(context)
+            ) return false
             // Cancellable, not plain runCatching: leaving the player must end
             // this resolve rather than swallow the cancel and keep a request
             // alive for a screen nobody is looking at.

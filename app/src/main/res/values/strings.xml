@@ -972,6 +972,8 @@
     <string name="settings_add_a_web_download">Add a web download</string>
     <string name="settings_add_cached_torrents_to_torbox_on_play">Add cached torrents to TorBox on play</string>
     <string name="settings_add_cached_torrents_to_torbox_on_play_2">Add cached torrents to TorBox on play; Nothing that is not already cached is ever added.</string>
+    <string name="torbox_add_offer_title">Add torrent to TorBox?</string>
+    <string name="torbox_add_offer_body">This adds this torrent to your TorBox account now, even if it is not cached yet. Nothing is added unless you confirm.</string>
     <string name="settings_add_movies_series_all_after_add_on">Add Movies / Series / All after add-on search rail names.</string>
     <string name="settings_add_movies_series_all_after_each_rail">Add Movies / Series / All after each rail name.</string>
     <string name="settings_add_ons">Add-ons</string>

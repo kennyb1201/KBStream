@@ -1732,15 +1732,21 @@ internal object TorBoxClient {
     suspend fun createTorrentByHash(
         context: Context,
         hash: String,
-        identity: TorBoxWriteIdentity = TorBoxWriteIdentity.capture(context)
+        identity: TorBoxWriteIdentity = TorBoxWriteIdentity.capture(context),
+        cachedOnly: Boolean = true
     ): TorBoxWriteResult {
         val normalized = TorBoxResolve.normalizedHash(hash)
             ?: return TorBoxWriteResult.Refused("INVALID_HASH")
-        // Create-first, cached-only: add_only_if_cached=true means 409 is a
-        // named not-cached outcome and an uncached torrent is never added.
+        // Kids profiles may never add torrents to the shared account.
+        if (TorBoxResolve.isKidsProfile(context)) {
+            return TorBoxWriteResult.Refused("KIDS_PROFILE")
+        }
+        // Automatic create-first is cached-only (add_only_if_cached=true). A
+        // consented offer accept sends cachedOnly=false: a REAL true add, with
+        // no cached-only field, so an uncached torrent is genuinely added.
         return createTorrent(context, normalized, identity) { builder ->
             builder.addFormDataPart("magnet", "magnet:?xt=urn:btih:$normalized")
-            builder.addFormDataPart("add_only_if_cached", "true")
+            if (cachedOnly) builder.addFormDataPart("add_only_if_cached", "true")
         }
     }
 

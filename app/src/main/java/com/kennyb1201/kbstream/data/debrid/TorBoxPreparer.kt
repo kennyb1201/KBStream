@@ -77,6 +77,10 @@ internal object TorBoxPreparer {
         streams: List<Stream>,
         request: TorBoxResolve.TorBoxRequest?
     ): Int {
+        // Background registration is gated by the account-write setting.
+        if (!com.kennyb1201.kbstream.data.settings.AppPreferences
+                .getTorboxResolveCreate(context)
+        ) return 0
         val candidates = topCandidates(streams)
         if (candidates.isEmpty()) return 0
         val deadline = System.currentTimeMillis() + TOTAL_BUDGET_MS
@@ -107,6 +111,9 @@ internal object TorBoxPreparer {
         streams: List<Stream>,
         request: TorBoxResolve.TorBoxRequest?
     ): Stream? {
+        if (!com.kennyb1201.kbstream.data.settings.AppPreferences
+                .getTorboxResolveCreate(context)
+        ) return null
         val top = topCandidates(streams, limit = 1).firstOrNull() ?: return null
         if (!acquire(System.currentTimeMillis())) return null
         return withTimeoutOrNull(CANDIDATE_BUDGET_MS) {

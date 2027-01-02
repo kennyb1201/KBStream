@@ -144,7 +144,7 @@ class TorBoxFirstTryContractTest {
     }
 
     @Test
-    fun `Batch D ambiguous largest fallback succeeds while confident DIFFERENT is refused`() {
+    fun `Batch D ambiguous pack fails closed while confident DIFFERENT is refused`() {
         val request = TorBoxResolve.TorBoxRequest(season = 1, episode = 2)
         val unlabeled = listOf(
             TorBoxResolve.TorrentFile(1, "1.mkv", 1_000L),
@@ -153,9 +153,7 @@ class TorBoxFirstTryContractTest {
         val picked = TorBoxResolve.pickFileResult(
             unlabeled, fileIdx = null, filename = null, request = request
         )
-        assertNotNull("an ambiguous pack falls back to the largest video", picked)
-        assertEquals(2, picked?.file?.id)
-        assertEquals("ambiguous", picked?.verdict)
+        assertNull("an ambiguous multi-file pack must not guess the largest video", picked)
 
         val wrongEpisode = listOf(
             TorBoxResolve.TorrentFile(1, "Show.S01E05.mkv", 9_000L),

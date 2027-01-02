@@ -1337,7 +1337,8 @@ fun StreamsScreenMobile(
                                 val write = TorBoxClient.createTorrentByHash(
                                     context,
                                     offer.stream.infoHash.orEmpty(),
-                                    identity
+                                    identity,
+                                    cachedOnly = false
                                 )
                                 landed = write is com.kennyb1201.kbstream.data.debrid.TorBoxWriteResult.Ok ||
                                     (write is com.kennyb1201.kbstream.data.debrid.TorBoxWriteResult.Refused &&

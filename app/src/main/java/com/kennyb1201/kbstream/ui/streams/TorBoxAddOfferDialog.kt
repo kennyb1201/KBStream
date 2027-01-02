@@ -87,7 +87,7 @@ internal fun TorBoxAddOfferDialog(
                         .verticalScroll(rememberScrollState())
                 ) {
                     Text(
-                        text = stringResource(R.string.settings_add_cached_torrents_to_torbox_on_play_2),
+                        text = stringResource(R.string.torbox_add_offer_body),
                         color = KBTextLo,
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -155,11 +155,11 @@ internal fun TorBoxAddOfferDialog(
             }
         }
         if (FormFactor.isTv) {
-            TvKBDialogPanel(title = stringResource(R.string.settings_add_cached_torrents_to_torbox_on_play)) {
+            TvKBDialogPanel(title = stringResource(R.string.torbox_add_offer_title)) {
                 body()
             }
         } else {
-            TouchKBDialogPanel(title = stringResource(R.string.settings_add_cached_torrents_to_torbox_on_play)) {
+            TouchKBDialogPanel(title = stringResource(R.string.torbox_add_offer_title)) {
                 body()
             }
         }

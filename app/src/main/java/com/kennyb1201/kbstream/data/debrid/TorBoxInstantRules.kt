@@ -51,11 +51,11 @@ internal object TorBoxInstantRules {
         return true
     }
 
-    /** Compatibility overload: the old may-create veto no longer applies. */
+    /** The setting/may-create fence gates background registration. */
     fun shouldPremint(
         head: Stream?,
-        @Suppress("UNUSED_PARAMETER") mayCreate: (Stream) -> Boolean
-    ): Boolean = shouldPremint(head)
+        mayCreate: (Stream) -> Boolean
+    ): Boolean = shouldPremint(head) && head != null && mayCreate(head)
 
     /**
      * Whether the walk may resolve [first] and [second] at the same time (F2).
@@ -85,14 +85,15 @@ internal object TorBoxInstantRules {
             CachedInstantPromotion.tierOf(second, preferredLanguage)
     }
 
-    /** Compatibility overload: the old may-create veto no longer applies. */
+    /** The setting/may-create fence also gates the second racing leg. */
     fun canRace(
         first: Stream?,
         second: Stream?,
         cachedHashes: Set<String>,
         preferredLanguage: String,
-        @Suppress("UNUSED_PARAMETER") mayCreate: (Stream) -> Boolean
-    ): Boolean = canRace(first, second, cachedHashes, preferredLanguage)
+        mayCreate: (Stream) -> Boolean
+    ): Boolean = canRace(first, second, cachedHashes, preferredLanguage) &&
+        first != null && second != null && mayCreate(first) && mayCreate(second)
 
     /**
      * The hashes in [rows] this press has not asked about yet (F3), in list

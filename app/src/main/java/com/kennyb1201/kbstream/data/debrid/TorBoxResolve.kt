@@ -288,7 +288,11 @@ internal object TorBoxResolve {
         context: Context,
         stream: Stream,
         request: TorBoxRequest?
-    ): Stream? = prepare(context, stream, request, premint = true, approvedCreate = true).stream
+    ): Stream? {
+        // Background registration is gated by the account-write setting.
+        if (!AppPreferences.getTorboxResolveCreate(context)) return null
+        return prepare(context, stream, request, premint = true, approvedCreate = true).stream
+    }
 
     /** Records a race outcome on the resolve line (spec F2/F4). */
     fun noteRace(outcome: String) {
@@ -317,11 +321,21 @@ internal object TorBoxResolve {
         context: Context,
         stream: Stream,
         request: TorBoxRequest?
-    ): Stream? = withTimeoutOrNull(BACKGROUND_PREPARE_BUDGET_MS) {
-        // premint=true keeps a preparer failure from demoting the row's Cached
-        // claim before the viewer presses it; approvedCreate=true lets the
-        // cached-only create-first leg mint a link ahead of the press.
-        prepare(context, stream, request, premint = true, approvedCreate = true).stream
+    ): Stream? {
+        if (!AppPreferences.getTorboxResolveCreate(context)) return null
+        return withTimeoutOrNull(BACKGROUND_PREPARE_BUDGET_MS) {
+            // premint=true keeps a preparer failure from demoting the row's Cached
+            // claim before the viewer presses it; approvedCreate=true lets the
+            // cached-only create-first leg mint a link ahead of the press.
+            prepare(context, stream, request, premint = true, approvedCreate = true).stream
+        }
+    }
+
+    /** True when the active profile is a kids profile (account-add fence). */
+    internal fun isKidsProfile(context: Context): Boolean {
+        val id = ProfileStorage.activeProfileId(context)
+        return ProfileManager.activeProfile.value?.kidsMaxAge != null ||
+            (id != null && ProfileManager.profileFor(context, id)?.kidsMaxAge != null)
     }
 
     /**
@@ -521,6 +535,8 @@ internal object TorBoxResolve {
             // (add_only_if_cached=true), so an uncached hash is answered by
             // TorBox as not cached and is never added by this path.
             val createSettingOn = AppPreferences.getTorboxResolveCreate(context)
+            val kidsProfile = isKidsProfile(context)
+            val allowCreate = approvedCreate && createSettingOn
             val cachedWasMemo = TorBoxClient.knownCached(listOf(hash)).isNotEmpty()
             val checkStartedAt = System.currentTimeMillis()
 
@@ -538,7 +554,7 @@ internal object TorBoxResolve {
             // pressed Back on the "Finding sources" splash, spending the
             // budget for a result nobody will see (spec 2026-12-01, V4).
             val played = runCatchingCancellable {
-                resolve(context, apiKey, stream, hash, story, premint, request)
+                resolve(context, apiKey, stream, hash, story, premint, request, allowCreate)
             }
                 .onFailure {
                     // Never the key or the hash, and never a raw exception message:
@@ -565,8 +581,9 @@ internal object TorBoxResolve {
             val missing = story.outcome == "not-cached" || story.outcome == "not-in-account"
             val offerAdd = played == null &&
                 !premint &&
+                !kidsProfile &&
                 missing &&
-                (story.outcome == "not-cached" || !createSettingOn)
+                (story.outcome == "not-cached" || !createSettingOn || !approvedCreate)
             if (played == null && !premint && !offerAdd) {
                 TorBoxCachedBadges.notePressFailure(stream)
             }
@@ -872,7 +889,8 @@ internal object TorBoxResolve {
         hash: String,
         story: ResolveStory,
         premint: Boolean = false,
-        request: TorBoxRequest? = null
+        request: TorBoxRequest? = null,
+        allowCreate: Boolean = true
     ): Stream? {
         val startedAt = System.currentTimeMillis()
         val episodeRequest = request?.takeIf { it.isEpisode }
@@ -950,7 +968,7 @@ internal object TorBoxResolve {
         story.accountMs += System.currentTimeMillis() - startedAt
 
         val accountStartedAt = System.currentTimeMillis()
-        val torrent = knownTorrent(context, apiKey, hash, story)
+        val torrent = knownTorrent(context, apiKey, hash, story, allowCreate)
         story.accountMs += System.currentTimeMillis() - accountStartedAt
         if (torrent == null) {
             if (story.outcome == "not-cached") {
@@ -1059,7 +1077,8 @@ internal object TorBoxResolve {
         url = url,
         infoHash = null,
         fileIdx = null,
-        torBoxHash = normalizedHash(stream.infoHash) ?: stream.torBoxHash
+        torBoxHash = normalizedHash(stream.infoHash) ?: stream.torBoxHash,
+        torBoxFileIdx = stream.torBoxFileIdx ?: stream.fileIdx
     )
 
     /**
@@ -1077,13 +1096,15 @@ internal object TorBoxResolve {
         val source = stream.copy(
             url = null,
             infoHash = hash,
-            fileIdx = null,
-            torBoxHash = null
+            fileIdx = stream.torBoxFileIdx ?: stream.fileIdx,
+            torBoxHash = null,
+            torBoxFileIdx = stream.torBoxFileIdx ?: stream.fileIdx
         )
         forgetLink(context, source, request)
         TorBoxTrace.note("resolve · CDN open failed, re-minting once fresh link")
-        val fresh = playableResult(context, source, request, approvedCreate = true).stream
-            ?: return null
+        val fresh = withTimeoutOrNull(PRESS_DEADLINE_MS) {
+            playableResult(context, source, request, approvedCreate = true).stream
+        } ?: return null
         if (fresh.url == stream.url) return null
         return fresh
     }
@@ -1097,7 +1118,8 @@ internal object TorBoxResolve {
         context: Context,
         apiKey: String,
         hash: String,
-        story: ResolveStory
+        story: ResolveStory,
+        allowCreate: Boolean = true
     ): Torrent? {
         val now = System.currentTimeMillis()
         val entry = memoEntry(context, apiKey, hash)
@@ -1131,13 +1153,13 @@ internal object TorBoxResolve {
             return torrent
         }
 
-        // Kenny ruling 2027-01-01 (Batch A/C): Nuvio-shaped cached-only
-        // create-first for EVERY press/resolve (manual, autoplay, premint,
-        // preparer). TorBox is the existence check; the create call always
-        // carries add_only_if_cached=true, so an uncached hash is answered as
-        // not-cached and NEVER added here. There is NO mylist walk on press:
-        // no full account listing on the 7.7k-row path. The setting only
-        // controls the explicit uncached add offer, not this safe cached create.
+        // Setting OFF or an unconsented caller performs NO create-first
+        // registration: the account is only read (memo/snapshot). Press with
+        // the setting ON may run cached-only create-first.
+        if (!allowCreate) {
+            story.outcome = "not-in-account"
+            return null
+        }
         story.account = "create"
         return createFirstTorrent(context, apiKey, hash, story)
     }
@@ -1210,15 +1232,18 @@ internal object TorBoxResolve {
             val text = readBodyCapped(response, "createtorrent")
             val code = errorCodeOf(text)
             if (!response.isSuccessful) {
+                // Classify duplicate BEFORE HTTP 409: TorBox answers an
+                // already-present torrent with 409 + DUPLICATE_ITEM, which is
+                // an account hit, not a not-cached refusal.
+                if (code == DUPLICATE_CODE || code == "ALREADY_PRESENT") {
+                    TorBoxTrace.note("resolve · createtorrent HTTP ${response.code} $DUPLICATE_CODE")
+                    return CreateFirst.Duplicate(parseCreatedTorrentId(text))
+                }
                 if (response.code == 409 || code == "NOT_CACHED" ||
                     code == "NOT_IN_CACHE" || code == "CACHED_ONLY"
                 ) {
                     TorBoxTrace.note("resolve · createtorrent HTTP 409 not-cached")
                     return CreateFirst.NotCached
-                }
-                if (code == DUPLICATE_CODE || code == "ALREADY_PRESENT") {
-                    TorBoxTrace.note("resolve · createtorrent HTTP ${response.code} $DUPLICATE_CODE")
-                    return CreateFirst.Duplicate(parseCreatedTorrentId(text))
                 }
                 val named = failureName("createtorrent", response.code, text)
                 Log.w(TAG, TorBoxRedaction.scrub(named))
@@ -1917,15 +1942,9 @@ internal object TorBoxResolve {
             }
         }
 
-        // 5. Kenny ruling 2027-01-01 (Batch D): a pack with no declared S/E at
-        // all is ambiguous, not a wrong episode. Fall back to the largest video
-        // only among UNLABELED files. Any file that confidently declares
-        // another episode/show is refused, so wrong episode/show fixtures still
-        // answer null.
-        val ambiguous = parsed.filter { (_, declared) -> declared == null }
-        ambiguous.firstOrNull()?.let { (file, declared) ->
-            return PickResult(file, "ambiguous", declared)
-        }
+        // 5. Fail closed: a multi-file pack with no confident S/E match is
+        // ambiguous. Never guess the largest video on an episode request; the
+        // viewer can pick a file manually.
         return null
     }
 

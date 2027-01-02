@@ -198,7 +198,13 @@ data class Stream(
      * unplayable torrent again, but the player keeps this so an open failure
      * can re-mint one fresh CDN link for the same source.
      */
-    val torBoxHash: String? = null
+    val torBoxHash: String? = null,
+
+    /**
+     * TorBox file id preserved across link minting, so an open-failure re-mint
+     * resolves the SAME file instead of falling back to another episode/quality.
+     */
+    val torBoxFileIdx: Int? = null
 ) {
     /**
      * The link to open in another app when this row is a LINK rather than a
