@@ -108,7 +108,13 @@ class MpvPlayerView @JvmOverloads constructor(
         val headers: Map<String, String> = emptyMap(),
         /** Separate audio track URL (adaptive split streams), if any. */
         val audioUrl: String? = null,
-        val startPositionMs: Long = 0L
+        val startPositionMs: Long = 0L,
+        /** B7: true when this load is a live tune gated by [tuneLease]. */
+        val liveContent: Boolean = false,
+        /** B7: captured tune lease, rechecked when a deferred load starts. */
+        val tuneLease: com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.Lease? = null,
+        /** B7: lifecycle/lease recheck evaluated again in [startPendingLoad]. */
+        val startGuard: () -> Boolean = { true }
     )
 
     /**
@@ -2536,6 +2542,14 @@ class MpvPlayerView @JvmOverloads constructor(
 
     private fun startPendingLoad() {
         val request = pendingLoad ?: return
+        // B7: a deferred load may start after the surface attaches. Recheck
+        // the captured lease and lifecycle BEFORE mutating load state or
+        // issuing loadfile, so a superseded/finishing load opens no socket.
+        if (!mpvPendingLoadAllowed(request, released)) {
+            pendingLoad = null
+            Log.w(TAG, "pending load refused: superseded lease or lifecycle changed")
+            return
+        }
         pendingLoad = null
         // Read BEFORE the flag is cleared, and ORed rather than assigned: a
         // second load issued before the first one's END_FILE arrived must not
@@ -3244,6 +3258,28 @@ class MpvPlayerView @JvmOverloads constructor(
 
 
     }
+}
+
+/**
+ * B7 pure recheck used by [MpvPlayerView.startPendingLoad]. A deferred load
+ * must still be allowed by the activity's captured lifecycle guard and by the
+ * captured tune lease on the shared gate before any mpv state changes.
+ */
+internal fun mpvPendingLoadAllowed(
+    request: MpvPlayerView.LoadRequest,
+    released: Boolean = false,
+    gate: com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate =
+        com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
+): Boolean {
+    if (released) return false
+    if (!request.startGuard()) return false
+    return mpvLoadDoorAllowed(
+        isFinishing = false,
+        isDestroyed = false,
+        isLiveContent = request.liveContent,
+        tuneLease = request.tuneLease,
+        gate = gate
+    )
 }
 
 /** The floor between two `time-pos`-driven progress posts; see [publishProgress]. */

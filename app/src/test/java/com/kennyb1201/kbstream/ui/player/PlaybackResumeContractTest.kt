@@ -307,18 +307,28 @@ class PlaybackResumeContractTest {
             "and the position it found is what the file opens at",
             mpv.contains("startPositionMs = saved")
         )
-        // The file is opened through ONE call (the source switch goes through
-        // the surface), so a second copy of the load cannot be left behind
-        // outside the branch that read the position.
+        // The file is opened through ONE centralized guarded loadMpv call; every
+        // LoadRequest site (launch, source switch, audio-restate reload, retry)
+        // routes through it, and no direct stream load is left behind outside
+        // the branch that read the position.
         //
         // Counted on the player's own request type: the picker's season poster
         // is a Coil `ImageView.load(url)` in the same activity, and a bare
         // `view.load(` count mistook that image for a second stream open.
         assertEquals(
-            "MPV opens only through the shared call: initial load and audio-restate reload",
-            2,
-            Regex("view\\.load\\(\\s*\\n?\\s*MpvPlayerView\\.LoadRequest\\(").findAll(mpv).count()
+            "all MPV load requests route through the shared guarded loadMpv door",
+            4,
+            Regex("MpvPlayerView\\.LoadRequest\\(").findAll(mpv).count()
         )
+        val loadMpv = mpv
+            .substringAfter("private fun loadMpv(view: MpvPlayerView, request: MpvPlayerView.LoadRequest) {")
+            .substringBefore("private fun loadMpvSurface")
+        assertEquals(
+            "the guarded loadMpv is the one place the stream view loads",
+            1,
+            Regex("view\\.load\\(").findAll(loadMpv).count()
+        )
+        assertTrue(loadMpv.contains("view.load(guarded)"))
     }
 
     @Test

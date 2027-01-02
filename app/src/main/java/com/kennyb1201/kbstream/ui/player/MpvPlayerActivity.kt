@@ -1564,7 +1564,24 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     private fun loadMpv(view: MpvPlayerView, request: MpvPlayerView.LoadRequest) {
         if (!mpvLoadAllowed()) return
-        view.load(request)
+        // B7: capture the lease and lifecycle now; the request carries them
+        // into startPendingLoad so a deferred load cannot open a socket after
+        // the tune was superseded or the activity started finishing.
+        val live = isLiveContent
+        val capturedLease = tuneLease
+        val guarded = request.copy(
+            liveContent = live,
+            tuneLease = capturedLease,
+            startGuard = {
+                mpvLoadDoorAllowed(
+                    isFinishing = isFinishing,
+                    isDestroyed = isDestroyed,
+                    isLiveContent = live,
+                    tuneLease = capturedLease
+                )
+            }
+        )
+        view.load(guarded)
     }
 
     private fun loadMpvSurface(request: MpvPlayerView.LoadRequest) {
