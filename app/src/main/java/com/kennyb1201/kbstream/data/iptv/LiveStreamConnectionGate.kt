@@ -49,7 +49,7 @@ internal class LiveStreamConnectionGate(
     private data class Active(
         val role: Role,
         val token: Long,
-        val onSuperseded: (() -> Unit)? = null,
+        var onSuperseded: (() -> Unit)? = null,
         var superseded: Boolean = false
     )
 
@@ -62,9 +62,15 @@ internal class LiveStreamConnectionGate(
         val host = hostKey(url)
         val declared = host?.let { key ->
             declaredProviderLimits[key] ?: runCatching { persistedProviderMax(key) }.getOrNull()
-                ?.coerceAtLeast(1)?.also { declaredProviderLimits.putIfAbsent(key, it) }
+                ?.coerceAtLeast(1)
         } ?: runCatching { providerMaxConnections(url) }.getOrNull()
         return (declared ?: maxConnectionsPerHost).coerceAtLeast(1)
+    }
+
+    /** Drops one host's in-memory cap so a fresh registration can replace it. */
+    fun evictProviderMaxConnections(url: String) {
+        val host = hostKey(url) ?: return
+        synchronized(lock) { declaredProviderLimits.remove(host) }
     }
 
     /**
@@ -79,7 +85,6 @@ internal class LiveStreamConnectionGate(
         val cap = maxConnections.coerceAtLeast(1)
         synchronized(lock) {
             val existing = declaredProviderLimits[host]
-                ?: runCatching { persistedProviderMax(host) }.getOrNull()
             val effective = if (existing != null && existing > 0) minOf(existing, cap) else cap
             declaredProviderLimits[host] = effective
             runCatching { persistProviderMax(host, effective) }
@@ -91,10 +96,7 @@ internal class LiveStreamConnectionGate(
         if (caps.isEmpty()) return
         synchronized(lock) {
             caps.forEach { (host, cap) ->
-                val value = cap.coerceAtLeast(1)
-                val existing = declaredProviderLimits[host]
-                declaredProviderLimits[host] =
-                    if (existing != null) minOf(existing, value) else value
+                declaredProviderLimits[host] = cap.coerceAtLeast(1)
             }
         }
     }
@@ -105,6 +107,33 @@ internal class LiveStreamConnectionGate(
     fun activeConnectionCount(url: String): Int = hostKey(url)?.let { host ->
         synchronized(lock) { activeLocked(host).size }
     } ?: 0
+
+    /** True while [lease] is still the live, non-superseded lease it claimed. */
+    fun isLeaseActive(lease: Lease): Boolean = synchronized(lock) {
+        active[lease.host]?.any {
+            it.token == lease.token && it.role == lease.role && !it.superseded
+        } == true
+    }
+
+    /**
+     * Attaches the cancel callback after a lease is claimed. If the lease was
+     * already superseded in the gap, the callback runs immediately so the
+     * caller can still cancel the transport it is about to build/start.
+     */
+    fun armSupersede(lease: Lease, onSuperseded: () -> Unit) {
+        var callNow = false
+        synchronized(lock) {
+            val entry = active[lease.host]?.firstOrNull {
+                it.token == lease.token && it.role == lease.role
+            }
+            if (entry == null || entry.superseded) {
+                callNow = true
+            } else {
+                entry.onSuperseded = onSuperseded
+            }
+        }
+        if (callNow) runCatching { onSuperseded() }
+    }
 
     /**
      * Claims a PREFETCH slot only when a real provider slot is free.
@@ -129,8 +158,12 @@ internal class LiveStreamConnectionGate(
     }
 
     /** Preview/tune always win: they supersede a live prefetch on the same host. */
-    fun claimExclusive(url: String, role: Role): Lease? {
-        if (role == Role.PREFETCH) return tryClaimPrefetch(url)
+    fun claimExclusive(
+        url: String,
+        role: Role,
+        onSuperseded: (() -> Unit)? = null
+    ): Lease? {
+        if (role == Role.PREFETCH) return tryClaimPrefetch(url, onSuperseded)
         val host = hostKey(url) ?: return null
         val supersededCallbacks = ArrayList<() -> Unit>()
         val lease: Lease = synchronized(lock) {
@@ -159,7 +192,7 @@ internal class LiveStreamConnectionGate(
             val limit = maxConnectionsFor(url)
             if (role != Role.TUNE && activeLocked(host).size >= limit) return null
             pruneSupersededLocked(host)
-            newLeaseLocked(host, role)
+            newLeaseLocked(host, role, onSuperseded)
         }
         // Nondestructive supersede: old leases stay in the list (marked
         // superseded) so their own release only removes themselves, never the
@@ -365,11 +398,15 @@ internal object LiveStreamCapStore {
     }
 }
 
-internal fun LiveStreamConnectionGate.claimPreview(url: String) =
-    claimExclusive(url, LiveStreamConnectionGate.Role.PREVIEW)
+internal fun LiveStreamConnectionGate.claimPreview(
+    url: String,
+    onSuperseded: (() -> Unit)? = null
+) = claimExclusive(url, LiveStreamConnectionGate.Role.PREVIEW, onSuperseded)
 
-internal fun LiveStreamConnectionGate.claimTune(url: String) =
-    claimExclusive(url, LiveStreamConnectionGate.Role.TUNE)
+internal fun LiveStreamConnectionGate.claimTune(
+    url: String,
+    onSuperseded: (() -> Unit)? = null
+) = claimExclusive(url, LiveStreamConnectionGate.Role.TUNE, onSuperseded)
 
 /**
  * C2/B2: production wiring for provider-declared `max_connections`. Registers
@@ -393,6 +430,14 @@ internal fun IptvPlaylist.registerProviderLimits(
     gate: LiveStreamConnectionGate = LiveStreamConnectionGate.shared
 ) {
     LiveStreamCapStore.attach(context)
-    LiveStreamCapStore.restoreInto(gate)
+    // Fresh parsed limits are authoritative: evict the in-memory value per
+    // host before registering so a provider cap that rose can replace an old
+    // lower cap, while multiple channels in this playlist still take the min.
+    channels.forEach { channel ->
+        if ((channel.maxConnections ?: maxConnections) != null) {
+            gate.evictProviderMaxConnections(channel.streamUrl)
+        }
+    }
     registerProviderLimits(gate)
+    LiveStreamCapStore.restoreInto(gate)
 }

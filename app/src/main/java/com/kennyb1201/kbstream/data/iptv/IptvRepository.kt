@@ -692,10 +692,6 @@ class IptvRepository(
         } else {
             parsed
         }
-        // B2/B3: wire the provider's declared max_connections to the live host
-        // gate and persist it so a later 304 or cold start keeps the cap.
-        playlist.registerProviderLimits(appContext)
-
         // Batch B1: a body that parsed to zero or implausibly few channels
         // (login page, truncated download, header-only M3U) never replaces the
         // cached lineup or its guide matches. Return the last good cached
@@ -709,6 +705,11 @@ class IptvRepository(
                     "cachedChannels=$cachedCount parsedChannels=${playlist.channels.size}"
             )
             if (cached != null) {
+                // The suspicious parsed body's caps were not registered; keep
+                // the cached caps restored/registered instead.
+                LiveStreamCapStore.attach(appContext)
+                LiveStreamCapStore.restoreInto(LiveStreamConnectionGate.shared)
+                cached.registerProviderLimits()
                 PlaylistRefreshStore.record(
                     appContext,
                     normalizedUrl,
@@ -720,6 +721,10 @@ class IptvRepository(
                 return@withContext cached.copy(shrinkGuardKeptLive = true)
             }
         }
+
+        // B2/B3: only an accepted lineup may register/persist its provider
+        // max_connections; a shrink-guarded body must not lower a good cap.
+        playlist.registerProviderLimits(appContext)
 
         Log.d(
             TAG,

@@ -101,6 +101,10 @@ internal object ProfileRefreshSupport {
                             parsed.playlist
                         }
                         if (PlaylistShrinkGuard.shouldKeepCached(cachedCount, playlist.channels.size)) {
+                            // A guarded body must not lower a good provider cap:
+                            // keep the persisted/cached caps restored instead.
+                            LiveStreamCapStore.attach(context)
+                            LiveStreamCapStore.restoreInto(LiveStreamConnectionGate.shared)
                             PlaylistRefreshStore.record(
                                 context,
                                 url,
@@ -112,6 +116,9 @@ internal object ProfileRefreshSupport {
                             )
                             return@forEach
                         }
+                        // Only an accepted lineup registers/persists its caps; a
+                        // fresh parse may raise a provider cap from a stale low one.
+                        playlist.registerProviderLimits(context)
                         dao.replaceCachedPlaylistChannels(
                             playlistUrl = url,
                             channels = playlist.channels.mapIndexed { index, channel ->
@@ -195,7 +202,6 @@ internal object ProfileRefreshSupport {
         return when (fetch) {
             is IptvHttpClient.PlaylistFetch.NotModified -> fetch
             is IptvHttpClient.PlaylistFetch.Streamed -> {
-                fetch.value.registerProviderLimits(context)
                 IptvHttpClient.PlaylistFetch.Streamed(
                     value = ParsedPlaylist(fetch.value, parser.sawM3uMarker, bytesRead),
                     etag = fetch.etag,

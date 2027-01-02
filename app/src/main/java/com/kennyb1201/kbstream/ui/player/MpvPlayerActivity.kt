@@ -1501,7 +1501,20 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
                 .activeRole(url) == com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.Role.PREVIEW
             com.kennyb1201.kbstream.data.reporting.LivePlaybackDiagnostics
                 .notePreviewAtTune(previewHeld)
-            com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared.claimTune(url)
+            val gate = com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
+            val playerSurface = surface
+            val lease = gate.claimTune(url)
+            if (lease != null) {
+                gate.armSupersede(lease) {
+                    val stop = Runnable { runCatching { playerSurface?.stopPlayback() } }
+                    if (Looper.myLooper() == Looper.getMainLooper()) {
+                        stop.run()
+                    } else {
+                        handler.post(stop)
+                    }
+                }
+            }
+            lease
         } else {
             null
         }

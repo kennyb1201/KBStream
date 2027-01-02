@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.kennyb1201.kbstream.data.iptv.LiveStreamCapStore
 import com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate
 import com.kennyb1201.kbstream.data.iptv.M3uParser
+import com.kennyb1201.kbstream.data.iptv.claimPreview
 import com.kennyb1201.kbstream.data.iptv.claimTune
 import com.kennyb1201.kbstream.data.iptv.registerProviderLimits
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
@@ -130,6 +131,46 @@ class B3LiveCapRemainderTest {
     }
 
     @Test
+    fun `cap one tune supersedes preview with cancel callback and one socket`() {
+        val gate = LiveStreamConnectionGate(maxConnectionsPerHost = 1)
+        val url = "https://cap-one.test/live/a.m3u8"
+        var previewCancelled = 0
+        var firstTuneCancelled = 0
+        val preview = gate.claimPreview(url) { previewCancelled += 1 }
+        assertNotNull(preview)
+        assertEquals(1, gate.activeConnectionCount(url))
+        assertEquals(LiveStreamConnectionGate.Role.PREVIEW, gate.activeRole(url))
+        val tune = gate.claimTune(url) { firstTuneCancelled += 1 }
+        assertNotNull(tune)
+        assertEquals("tune cancels the preview socket", 1, previewCancelled)
+        assertEquals("only the tune socket remains", 1, gate.activeConnectionCount(url))
+        assertEquals(LiveStreamConnectionGate.Role.TUNE, gate.activeRole(url))
+        preview?.release()
+        assertEquals("late preview release cannot drop tune", 1, gate.activeConnectionCount(url))
+        val nextTune = gate.claimTune(url) { }
+        assertNotNull(nextTune)
+        assertEquals("a newer tune cancels the old tune socket", 1, firstTuneCancelled)
+        assertEquals(1, gate.activeConnectionCount(url))
+        tune?.release()
+        assertEquals(1, gate.activeConnectionCount(url))
+        nextTune?.release()
+        assertEquals(0, gate.activeConnectionCount(url))
+    }
+
+    @Test
+    fun `fresh registration evicts in-memory cap so a raised cap sticks`() {
+        val gate = LiveStreamConnectionGate()
+        val url = "https://rise-cap.test/live/a.m3u8"
+        gate.registerProviderMaxConnections(url, 2)
+        assertEquals(2, gate.maxConnectionsFor(url))
+        gate.registerProviderMaxConnections(url, 1)
+        assertEquals("same gate keeps stricter cap", 1, gate.maxConnectionsFor(url))
+        gate.evictProviderMaxConnections(url)
+        gate.registerProviderMaxConnections(url, 4)
+        assertEquals("fresh registration can raise the cap", 4, gate.maxConnectionsFor(url))
+    }
+
+    @Test
     fun `304 and fresh load paths register persisted server caps`() {
         val repo = read("com/kennyb1201/kbstream/data/iptv/IptvRepository.kt")
         val refresh = read("com/kennyb1201/kbstream/data/iptv/ProfileRefreshSupport.kt")
@@ -140,7 +181,12 @@ class B3LiveCapRemainderTest {
         assertTrue(repo.contains("playlist.registerProviderLimits(appContext)"))
         assertTrue(refresh.contains("LiveStreamCapStore.attach(context)"))
         assertTrue(refresh.contains("LiveStreamCapStore.restoreInto(LiveStreamConnectionGate.shared)"))
-        assertTrue(refresh.contains("fetch.value.registerProviderLimits(context)"))
+        assertTrue(refresh.contains("playlist.registerProviderLimits(context)"))
+        assertTrue(
+            "refresh registers caps only after the shrink guard",
+            refresh.indexOf("PlaylistShrinkGuard.shouldKeepCached(") <
+                refresh.indexOf("playlist.registerProviderLimits(context)")
+        )
         assertTrue(gate.contains("private const val STALE_AFTER_MS"))
         assertTrue(gate.contains("private const val MAX_HOSTS = 128"))
         assertTrue(gate.contains("minOf(existing, cap)"))

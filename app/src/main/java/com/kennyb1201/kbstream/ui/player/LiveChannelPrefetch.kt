@@ -285,6 +285,8 @@ internal class LiveChannelPrefetch(
     private val inFlight = java.util.concurrent.atomic.AtomicBoolean(false)
     /** Cancellation generation: stale callbacks must not clear a newer lease. */
     private val generation = java.util.concurrent.atomic.AtomicLong(0L)
+    /** Serializes lease publish with the gate's supersede callback. */
+    private val fireLock = Any()
     @Volatile
     private var inFlightLease: com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.Lease? = null
 
@@ -387,50 +389,63 @@ internal class LiveChannelPrefetch(
         }
         // H4: take the host lease so a prefetch never opens a second socket
         // beside a preview or tune on a max_connections=1 provider.
-        val gen = generation.get()
-        var held: com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.Lease? = null
-        val lease = gate.tryClaimPrefetch(channel.streamUrl) {
-            // B3: preview/tune superseded this prefetch. Cancel the socket and
-            // invalidate this generation instead of letting it hold a slot the
-            // gate no longer counts (or stamp a warm when its callback lands).
-            if (generation.get() == gen && inFlightLease === held) {
-                generation.incrementAndGet()
-                transport.cancelInFlight()
-                inFlightLease = null
-                inFlight.set(false)
-                held?.release()
+        synchronized(fireLock) {
+            val gen = generation.get()
+            var held: com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.Lease? = null
+            val lease = gate.tryClaimPrefetch(channel.streamUrl) {
+                // B3: preview/tune superseded this prefetch. Cancel the socket and
+                // invalidate this generation instead of letting it hold a slot the
+                // gate no longer counts (or stamp a warm when its callback lands).
+                synchronized(fireLock) {
+                    if (generation.get() == gen) {
+                        generation.incrementAndGet()
+                        transport.cancelInFlight()
+                        if (inFlightLease === held) inFlightLease = null
+                        inFlight.set(false)
+                        runCatching { held?.release() }
+                    }
+                }
             }
+            if (lease == null) {
+                inFlight.set(false)
+                LiveChannelPrefetchDiagnostics.record("skip-gate")
+                return
+            }
+            held = lease
+            if (generation.get() != gen || !gate.isLeaseActive(lease)) {
+                // Superseded between claiming and publishing the lease: never
+                // start the transport and drop the tombstone immediately.
+                runCatching { lease.release() }
+                if (inFlightLease === lease) inFlightLease = null
+                inFlight.set(false)
+                LiveChannelPrefetchDiagnostics.record("skip-superseded")
+                return
+            }
+            inFlightLease = lease
+            val headers = resolveHeaders(channel)
+            // Stamp the warmth only once the request actually connects. Stamping it
+            // up front marked a failed warm as done, so the row was skipped for the
+            // whole TTL and the connection it was meant to pay for never happened.
+            warm(
+                url = channel.streamUrl,
+                headers = headers,
+                deriveMediaPlaylist = true,
+                lease = lease,
+                onConnected = {
+                    if (generation.get() == gen) {
+                        LiveChannelPrefetchDiagnostics.record("warm")
+                        recordWarm(channel.channelId, now)
+                    }
+                },
+                onFinished = {
+                    if (generation.get() == gen) {
+                        if (inFlightLease === lease) inFlightLease = null
+                        inFlight.set(false)
+                    }
+                },
+                gen = gen
+            )
         }
-        if (lease == null) {
-            inFlight.set(false)
-            LiveChannelPrefetchDiagnostics.record("skip-gate")
-            return
-        }
-        held = lease
-        inFlightLease = lease
-        val headers = resolveHeaders(channel)
-        // Stamp the warmth only once the request actually connects. Stamping it
-        // up front marked a failed warm as done, so the row was skipped for the
-        // whole TTL and the connection it was meant to pay for never happened.
-        warm(
-            url = channel.streamUrl,
-            headers = headers,
-            deriveMediaPlaylist = true,
-            lease = lease,
-            onConnected = {
-                if (generation.get() == gen) {
-                    LiveChannelPrefetchDiagnostics.record("warm")
-                    recordWarm(channel.channelId, now)
-                }
-            },
-            onFinished = {
-                if (generation.get() == gen) {
-                    if (inFlightLease === lease) inFlightLease = null
-                    inFlight.set(false)
-                }
-            },
-            gen = gen
-        )
     }
 
     /**

@@ -1736,8 +1736,20 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         liveChannelPrefetch.release()
         tuneLease?.release()
         tuneLease = if (isLiveChannel) {
-            com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
-                .claimTune(url)
+            val gate = com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
+            val activePlayer = exoPlayer
+            val lease = gate.claimTune(url)
+            if (lease != null) {
+                gate.armSupersede(lease) {
+                    val stop = Runnable { runCatching { activePlayer?.stop() } }
+                    if (Looper.myLooper() == Looper.getMainLooper()) {
+                        stop.run()
+                    } else {
+                        handler.post(stop)
+                    }
+                }
+            }
+            lease
         } else {
             null
         }

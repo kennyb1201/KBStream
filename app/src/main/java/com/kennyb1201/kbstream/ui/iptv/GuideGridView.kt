@@ -3561,6 +3561,12 @@ private fun GridPreview(
     val previewLeaseHolder = remember(previewSource, explicit, playerActive) {
         arrayOfNulls<com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.Lease>(1)
     }
+    val previewPlayerHolder = remember(previewSource, explicit, playerActive) {
+        arrayOfNulls<ExoPlayer>(1)
+    }
+    val previewSuperseded = remember(previewSource, explicit, playerActive) {
+        java.util.concurrent.atomic.AtomicBoolean(false)
+    }
     val previewPlayer = remember(previewSource, explicit, playerActive) {
         if (playerActive || channel.streamUrl.isBlank() || !streamAllowed) {
             // Fullscreen playback owns the box: never construct a preview
@@ -3568,12 +3574,26 @@ private fun GridPreview(
             null
         } else {
             // B2: claim the host lease BEFORE constructing the player. A null
-            // claim constructs nothing and starts no socket.
-            val lease = com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
-                .claimPreview(channel.streamUrl)
+            // claim constructs nothing and starts no socket. A later preview or
+            // tune supersedes this lease and stops the player's socket at once.
+            val stopOnSupersede = {
+                previewSuperseded.set(true)
+                val active = previewPlayerHolder[0]
+                if (active != null) {
+                    val stop = Runnable { runCatching { active.stop() } }
+                    if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                        stop.run()
+                    } else {
+                        android.os.Handler(android.os.Looper.getMainLooper()).post(stop)
+                    }
+                }
+            }
+            val gate = com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
+            val lease = gate.claimPreview(channel.streamUrl)
             if (lease == null) {
                 null
             } else {
+                gate.armSupersede(lease) { stopOnSupersede() }
                 val built = runCatching {
                     // H4: preview uses the shared IPTV OkHttp client (manual
                     // redirect guard + stripped cross-host headers), not a fresh
@@ -3602,10 +3622,21 @@ private fun GridPreview(
                 if (built == null) {
                     lease.release()
                     previewLeaseHolder[0] = null
+                    null
+                } else if (previewSuperseded.get() || !gate.isLeaseActive(lease)) {
+                    // Superseded while the player was being built: never start
+                    // its socket; release it and let the caller stay null.
+                    runCatching { built.stop() }
+                    runCatching { built.release() }
+                    lease.release()
+                    previewLeaseHolder[0] = null
+                    previewPlayerHolder[0] = null
+                    null
                 } else {
                     previewLeaseHolder[0] = lease
+                    previewPlayerHolder[0] = built
+                    built
                 }
-                built
             }
         }
     }
@@ -3659,6 +3690,7 @@ private fun GridPreview(
             }
             previewLease?.release()
             previewLeaseHolder[0] = null
+            previewPlayerHolder[0] = null
             if (previewLease != null) {
                 com.kennyb1201.kbstream.data.reporting.LivePlaybackDiagnostics
                     .notePreviewLeaseReleased()
