@@ -383,12 +383,25 @@ internal object TorBoxResolve {
         if (!com.kennyb1201.kbstream.data.security.PinVault.isReady(context)) return true
         // A stored active id that names no persisted profile is unknown/stale:
         // the first-profile fallback must not turn it into an adult unmask.
-        val storedActive = store.getString("active_profile_id", null)
+        val storedActiveRaw = store.getString("active_profile_id", null)
+        val noActive = store.getBoolean("no_active_profile", false)
+        val storedActive = if (noActive) null else storedActiveRaw?.takeIf { it.isNotBlank() }
         if (!storedActive.isNullOrBlank() &&
             runCatching { ProfileManager.profileForStored(context, storedActive) }.getOrNull() == null
         ) return true
         val id = ProfileStorage.activeProfileId(context)
         val live = ProfileManager.activeProfile.value
+        // C7: a persisted active id that disagrees with the resolved/live
+        // identity is a race or stale state; fail closed rather than trusting
+        // whichever adult copy happens to win the read.
+        if (noActive) {
+            if (id != null || live != null) return true
+        } else if (storedActive != null) {
+            if (id != storedActive) return true
+            if (live?.id != storedActive) return true
+        } else if (id != null || live != null) {
+            return true
+        }
         if (id == null) {
             // No active profile is not a free pass: a stale adult live value
             // or an unloaded store must not allow writes. Only the legacy
@@ -972,19 +985,29 @@ internal object TorBoxResolve {
             // throwaway story keeps the mint on the one retrying path without
             // printing a `torbox.resolve` line for a play that never looked a
             // hash up.
-            val url = if (ref.isWeb) {
-                requestWebDownloadUrl(
-                    apiKey,
-                    ref.torrentId,
-                    ref.fileId,
-                    ResolveStory()
-                )
-            } else {
-                requestDownloadUrl(
-                    apiKey,
-                    ref.torrentId,
-                    ref.fileId,
-                    ResolveStory()
+            val cloudStory = ResolveStory()
+            val url = try {
+                if (ref.isWeb) {
+                    requestWebDownloadUrl(
+                        apiKey,
+                        ref.torrentId,
+                        ref.fileId,
+                        cloudStory,
+                        guard = { identity.playbackRefusal(context) }
+                    )
+                } else {
+                    requestDownloadUrl(
+                        apiKey,
+                        ref.torrentId,
+                        ref.fileId,
+                        cloudStory,
+                        guard = { identity.playbackRefusal(context) }
+                    )
+                }
+            } catch (refused: DlIdentityRefused) {
+                return@runCatchingCancellable PlayableResult(
+                    null,
+                    "refused:" + refused.code.lowercase()
                 )
             }
             refusalOutcome()?.let { return@runCatchingCancellable it }
@@ -1027,7 +1050,9 @@ internal object TorBoxResolve {
             if (apiKey.isBlank()) "" else torboxKeyFingerprint(apiKey)
         )
         fun abortIfIdentityChanged(): Boolean {
-            val refusal = resolveIdentity.playbackRefusal(context) ?: return false
+            // C7: the hash path includes the kids term; kids never mint hash
+            // links or write memo entries even for an owned row.
+            val refusal = resolveIdentity.createRefusal(context) ?: return false
             story.outcome = "refused:" + refusal.lowercase()
             TorBoxTrace.note("resolve · aborted: $refusal")
             return true
@@ -1073,16 +1098,28 @@ internal object TorBoxResolve {
                 story.pick = picked.verdict
                 var memoLinkFailed = false
                 val url = runCatchingCancellable {
-                    requestDownloadUrl(apiKey, torrent.id, file.id, story)
+                    requestDownloadUrl(
+                        apiKey,
+                        torrent.id,
+                        file.id,
+                        story,
+                        guard = { resolveIdentity.createRefusal(context) }
+                    )
                 }
                     .onFailure {
-                        // The entry named a torrent this account no longer
-                        // serves. Drop it so the next play starts from the
-                        // live path, and let this one fall through to it.
-                        Log.w(TAG, "memo link refused: ${TorBoxRedaction.scrub(reasonOf(it))}")
-                        memoLinkFailed = true
+                        if (it is DlIdentityRefused) {
+                            story.outcome = "refused:" + it.code.lowercase()
+                            TorBoxTrace.note("resolve · requestdl aborted: ${it.code}")
+                        } else {
+                            // The entry named a torrent this account no longer
+                            // serves. Drop it so the next play starts from the
+                            // live path, and let this one fall through to it.
+                            Log.w(TAG, "memo link refused: ${TorBoxRedaction.scrub(reasonOf(it))}")
+                            memoLinkFailed = true
+                        }
                     }
                     .getOrNull()
+                if (story.outcome?.startsWith("refused") == true) return null
                 if (memoLinkFailed) {
                     if (abortIfIdentityChanged()) return null
                     forgetMemo(context, apiKey, hash, profileId)
@@ -1153,7 +1190,20 @@ internal object TorBoxResolve {
         if (abortIfIdentityChanged()) return null
         TorBoxFunnel.resolved()
         story.pick = picked.verdict
-        val url = requestDownloadUrl(apiKey, torrent.id, file.id, story)
+        val url = try {
+            requestDownloadUrl(
+                apiKey,
+                torrent.id,
+                file.id,
+                story,
+                guard = { resolveIdentity.createRefusal(context) }
+            )
+        } catch (refused: DlIdentityRefused) {
+            if (abortIfIdentityChanged()) return null
+            story.outcome = "refused:" + refused.code.lowercase()
+            TorBoxTrace.note("resolve · requestdl aborted: ${refused.code}")
+            return null
+        }
         if (abortIfIdentityChanged()) return null
         rememberLink(
             context, hash, stream.fileIdx, url, premint,
@@ -1288,10 +1338,24 @@ internal object TorBoxResolve {
         allowCreate: Boolean = true,
         profileId: String? = ProfileStorage.activeProfileId(context)
     ): Torrent? {
+        val identity = TorBoxWriteIdentity(
+            profileId,
+            if (apiKey.isBlank()) "" else torboxKeyFingerprint(apiKey)
+        )
+        fun refused(): Torrent? {
+            val refusal = identity.createRefusal(context) ?: return null
+            story.outcome = "refused:" + refusal.lowercase()
+            TorBoxTrace.note("resolve · known torrent aborted: $refusal")
+            return null
+        }
+        // C7: memo/snapshot reads and writes carry the same key/profile/kids
+        // fence as creates; an identity race must not return or remember rows.
+        if (identity.createRefusal(context) != null) return refused()
         val now = System.currentTimeMillis()
         val entry = memoEntry(context, apiKey, hash, profileId)
         if (entry != null) {
             if (TorBoxResolveMemo.usable(entry, now)) {
+                if (identity.createRefusal(context) != null) return refused()
                 story.account = "memo"
                 story.files = "memo"
                 return Torrent(entry.torrentId, entry.files.map { TorrentFile(it.id, it.name, it.size) })
@@ -1301,19 +1365,24 @@ internal object TorBoxResolve {
                 // the whole account.
                 story.account = "memo"
                 story.files = "net"
+                if (identity.createRefusal(context) != null) return refused()
                 val torrent = fetchTorrent(apiKey, entry.torrentId)
+                if (identity.createRefusal(context) != null) return refused()
                 if (torrent != null && torrent.files.isNotEmpty()) {
                     rememberTorrent(context, apiKey, hash, torrent, profileId)
                     return torrent
                 }
             }
             // Stale, or naming a torrent that no longer lists files.
+            if (identity.createRefusal(context) != null) return refused()
             forgetMemo(context, apiKey, hash, profileId)
         }
 
         // The account list the library sync / cloud picker already read, when it
         // is still fresh for THIS key (spec F1): no full `mylist` download.
+        if (identity.createRefusal(context) != null) return refused()
         snapshotTorrent(apiKey, hash)?.let { torrent ->
+            if (identity.createRefusal(context) != null) return refused()
             story.account = "snapshot"
             story.files = "memo"
             rememberTorrent(context, apiKey, hash, torrent, profileId)
@@ -1327,15 +1396,7 @@ internal object TorBoxResolve {
             story.outcome = "not-in-account"
             return null
         }
-        val createIdentity = TorBoxWriteIdentity(
-            profileId,
-            if (apiKey.isBlank()) "" else torboxKeyFingerprint(apiKey)
-        )
-        createIdentity.createRefusal(context)?.let { refusal ->
-            story.outcome = "refused:" + refusal.lowercase()
-            TorBoxTrace.note("resolve · create aborted: $refusal")
-            return null
-        }
+        if (identity.createRefusal(context) != null) return refused()
         story.account = "create"
         return createFirstTorrent(context, apiKey, hash, story, profileId)
     }
@@ -1565,12 +1626,17 @@ internal object TorBoxResolve {
             profileId,
             if (key.isBlank()) "" else torboxKeyFingerprint(key)
         )
-        if (identity.playbackRefusal(context) != null) return null
+        // C7: hydration belongs to the create path and carries the kids term.
+        if (identity.createRefusal(context) != null) return null
         return withTimeoutOrNull(HYDRATE_BUDGET_MS) {
             runCatchingCancellable {
+                if (identity.createRefusal(context) != null) return@runCatchingCancellable null
                 val now = System.currentTimeMillis()
                 memoEntry(context, key, clean, profileId)?.let { entry ->
                     if (TorBoxResolveMemo.usable(entry, now)) {
+                        if (identity.createRefusal(context) != null) {
+                            return@runCatchingCancellable null
+                        }
                         return@runCatchingCancellable Torrent(
                             entry.torrentId,
                             entry.files.map { TorrentFile(it.id, it.name, it.size) }
@@ -1578,7 +1644,7 @@ internal object TorBoxResolve {
                     }
                 }
                 snapshotTorrent(key, clean)?.let { torrent ->
-                    if (identity.playbackRefusal(context) != null) return@runCatchingCancellable null
+                    if (identity.createRefusal(context) != null) return@runCatchingCancellable null
                     rememberTorrent(context, key, clean, torrent, profileId)
                     return@runCatchingCancellable torrent
                 }
@@ -1586,13 +1652,13 @@ internal object TorBoxResolve {
                     is AccountLookup.Found -> lookup.torrent
                     else -> null
                 } ?: return@runCatchingCancellable null
-                if (identity.playbackRefusal(context) != null) return@runCatchingCancellable null
+                if (identity.createRefusal(context) != null) return@runCatchingCancellable null
                 val full = if (found.files.isNotEmpty()) {
                     found
                 } else {
                     fetchTorrent(key, found.id) ?: found
                 }
-                if (identity.playbackRefusal(context) != null) return@runCatchingCancellable null
+                if (identity.createRefusal(context) != null) return@runCatchingCancellable null
                 rememberTorrent(context, key, clean, full, profileId)
                 full
             }.getOrNull()
@@ -1828,7 +1894,8 @@ internal object TorBoxResolve {
         apiKey: String,
         torrentId: Long,
         fileId: Int,
-        story: ResolveStory
+        story: ResolveStory,
+        guard: (() -> String?)? = null
     ): String {
         val startedAt = System.currentTimeMillis()
         var lastFailure: Throwable? = null
@@ -1847,6 +1914,9 @@ internal object TorBoxResolve {
                         )
                     )
                 }
+                // C7: recheck the captured identity before the first attempt
+                // and after every backoff wait, before any network exchange.
+                guard?.invoke()?.let { refusal -> throw DlIdentityRefused(refusal) }
                 // Cancellable: Back must abort the exchange, not be swallowed
                 // into "this attempt failed" and retried (Batch H4).
                 runCatchingCancellable { requestDownloadOnce(apiKey, torrentId, fileId) }
@@ -1863,6 +1933,8 @@ internal object TorBoxResolve {
             story.dlMs += System.currentTimeMillis() - startedAt
         }
     }
+
+    internal class DlIdentityRefused(val code: String) : Exception("refused:$code")
 
     private suspend fun requestDownloadOnce(apiKey: String, torrentId: Long, fileId: Int): String {
         val request = Request.Builder()
@@ -1889,7 +1961,8 @@ internal object TorBoxResolve {
         apiKey: String,
         webId: Long,
         fileId: Int,
-        story: ResolveStory
+        story: ResolveStory,
+        guard: (() -> String?)? = null
     ): String {
         val startedAt = System.currentTimeMillis()
         var lastFailure: Throwable? = null
@@ -1906,6 +1979,7 @@ internal object TorBoxResolve {
                         )
                     )
                 }
+                guard?.invoke()?.let { refusal -> throw DlIdentityRefused(refusal) }
                 runCatchingCancellable { requestWebDownloadOnce(apiKey, webId, fileId) }
                     .onSuccess { return it }
                     .onFailure {
