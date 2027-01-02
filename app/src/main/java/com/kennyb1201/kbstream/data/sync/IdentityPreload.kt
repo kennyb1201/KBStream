@@ -44,6 +44,10 @@ internal object IdentityPreload {
     @Volatile
     private var joined: Boolean = false
 
+    /** True while a join generation is inside its worker (A5). */
+    @Volatile
+    private var joining: Boolean = false
+
     /** Single-generation fence: only the newest join may publish state (A2). */
     private val generation = java.util.concurrent.atomic.AtomicLong(0L)
 
@@ -104,9 +108,13 @@ internal object IdentityPreload {
      * identity store has since decoded. A latched FAILED state used to leave
      * the picker permanently unselectable even after the stores landed.
      */
-    fun recheckLoaded(context: Context): Boolean = synchronized(this) {
+    @Synchronized
+    fun recheckLoaded(context: Context): Boolean {
         val app = context.applicationContext
-        if (_state.value == IdentityState.READY) return true
+        synchronized(publishLock) {
+            if (joining) return false
+            if (_state.value == IdentityState.READY) return true
+        }
         val required = listOf(Prefs.ONBOARDING_STORE, Prefs.PROFILES_STORE)
         val storesReady = required.all { storeReady(app, it) } &&
             SyncKeyRing.PRELOAD_STORES.all { secureStoreReady(app, it) }
@@ -114,22 +122,28 @@ internal object IdentityPreload {
             com.kennyb1201.kbstream.data.security.PinVault.isReady(app)
         }.getOrDefault(false)
         if (!storesReady || !vaultReady) return false
+        val names = (required + listOf(
+            com.kennyb1201.kbstream.data.security.PinVault.STORE
+        ) + SyncKeyRing.PRELOAD_STORES).distinct()
         val refresh = entries.associateBy { it.name }
-        entries = required.map { name ->
+        val refreshed = names.map { name ->
             val stat = Prefs.storeLoadStats(name)
             val old = refresh[name]
             StoreEntry(
                 name = name,
-                loaded = true,
-                failed = false,
+                loaded = stat?.loaded ?: true,
+                failed = stat?.failed ?: false,
                 loadMs = stat?.loadMs ?: old?.loadMs ?: 0L
             )
         }
         synchronized(publishLock) {
+            if (joining) return false
+            if (_state.value == IdentityState.READY) return true
+            entries = refreshed
             joined = true
             _state.value = IdentityState.READY
         }
-        true
+        return true
     }
 
     /**
@@ -142,14 +156,23 @@ internal object IdentityPreload {
         val app = context.applicationContext
         watchStores(app)
         val myGen = generation.incrementAndGet()
-        _state.value = IdentityState.LOADING
+        synchronized(publishLock) {
+            joining = true
+            _state.value = IdentityState.LOADING
+        }
         var result = false
         val worker = Thread({
-            result = runCatching { joinInternal(app, myGen) }
-                .onFailure { error ->
-                    Log.w(TAG, "identity preload worker failed: ${error.javaClass.simpleName}")
+            try {
+                result = runCatching { joinInternal(app, myGen) }
+                    .onFailure { error ->
+                        Log.w(TAG, "identity preload worker failed: ${error.javaClass.simpleName}")
+                    }
+                    .getOrDefault(false)
+            } finally {
+                synchronized(publishLock) {
+                    if (generation.get() == myGen) joining = false
                 }
-                .getOrDefault(false)
+            }
         }, "identity-preload")
         worker.isDaemon = true
         worker.start()
@@ -160,12 +183,14 @@ internal object IdentityPreload {
                 // Invalidate this generation so the late worker cannot publish
                 // READY after the watchdog already opened FAILED.
                 generation.incrementAndGet()
+                joining = false
                 joinMs = IDENTITY_TIMEOUT_MS
                 joined = false
                 _state.value = IdentityState.FAILED
                 Log.w(TAG, "identity preload watchdog timeout after ${IDENTITY_TIMEOUT_MS}ms")
                 return false
             }
+            joining = false
             if (!result) {
                 // Make FAILED reachable even when the worker died before publishing
                 // its own state (joinInternal publishes FAILED for a partial load).
@@ -235,18 +260,23 @@ internal object IdentityPreload {
             )
         }
 
-        val allLoaded = joinedEntries.all { it.loaded }
+        val allLoaded = allStoresReady(joinedEntries)
         synchronized(publishLock) {
             if (generation.get() != myGen) return false
             entries = joinedEntries
             onboardingRawAtJoin = runCatching { OnboardingPrefs.rawWord(app) }.getOrDefault("error")
             joinMs = (System.nanoTime() - startedNs) / 1_000_000L
             joined = true
+            joining = false
             _state.value = if (allLoaded) IdentityState.READY else IdentityState.FAILED
             if (!allLoaded) Log.w(TAG, "identity preload incomplete joined=$joinedEntries")
         }
         return allLoaded
     }
+
+    /** A store that decoded but reported failure is never READY (A5). */
+    internal fun allStoresReady(entries: List<StoreEntry>): Boolean =
+        entries.isNotEmpty() && entries.all { it.loaded && !it.failed }
 
     /** Called by [ProfileManager.init] so diagnostics show init vs after. */
     fun noteProfilesInit(count: Int, activePresent: Boolean) {
@@ -257,6 +287,7 @@ internal object IdentityPreload {
     internal fun resetForTest() {
         generation.incrementAndGet()
         joined = false
+        joining = false
         watchedApp = null
         joinMs = 0L
         entries = emptyList()

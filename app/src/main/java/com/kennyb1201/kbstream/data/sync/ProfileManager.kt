@@ -2347,6 +2347,35 @@ object ProfileManager {
                     }
                 }
             } else null
+        // A3: a PIN cleared on a sibling must clear this device's vault entry in
+        // the same apply, or vault-wins-on-read would resurrect the old PIN.
+        // Make the clear transactional with the record save: clear the vault
+        // first, refuse the whole apply if any clear fails, and put the hashes
+        // back if the save does not land.
+        val pinClears = mutableMapOf<String, String?>()
+        merged.forEach { p ->
+            val oldPin = localById[p.id]?.pinHash
+            val vaultPin =
+                com.kennyb1201.kbstream.data.security.PinVault.profileHash(context, p.id)
+            if (p.pinHash.isNullOrBlank() && (!oldPin.isNullOrBlank() || vaultPin != null)) {
+                val cleared = runCatching {
+                    com.kennyb1201.kbstream.data.security.PinVault
+                        .clearProfileHash(context, p.id)
+                }.getOrDefault(false)
+                if (!cleared) {
+                    pinClears.forEach { (id, previous) ->
+                        if (previous != null) {
+                            com.kennyb1201.kbstream.data.security.PinVault
+                                .setProfileHash(context, id, previous)
+                        }
+                    }
+                    lastSyncApplyResult = "refused(pin-clear)"
+                    Log.w(TAG, "refusing to apply profiles: PIN clear failed for ${p.id}")
+                    return "refused(pin-clear)"
+                }
+                pinClears[p.id] = vaultPin
+            }
+        }
         val saved = saveProfiles(
             context,
             merged,
@@ -2357,23 +2386,18 @@ object ProfileManager {
         if (!saved) {
             // Batch F: an adopted rewrite must respect the submit outcome. No
             // stamps, no tombstones and no in-memory publish on a dropped write.
+            // Roll the vault PIN clears back with it.
+            pinClears.forEach { (id, previous) ->
+                if (previous != null) {
+                    com.kennyb1201.kbstream.data.security.PinVault
+                        .setProfileHash(context, id, previous)
+                }
+            }
             lastSyncApplyResult = "save-failed"
             Log.w(TAG, "refusing to adopt profiles: save was dropped or failed")
             return "save-failed"
         }
         recordDeletions(context, remoteDeleted)
-        // A3: a PIN cleared on a sibling must clear this device's vault entry in
-        // the same apply, or vault-wins-on-read would resurrect the old PIN.
-        merged.forEach { p ->
-            val oldPin = localById[p.id]?.pinHash
-            if (p.pinHash.isNullOrBlank() && !oldPin.isNullOrBlank()) {
-                val cleared = runCatching {
-                    com.kennyb1201.kbstream.data.security.PinVault
-                        .clearProfileHash(context, p.id)
-                }.getOrDefault(false)
-                if (!cleared) Log.w(TAG, "PIN sync clear failed for ${p.id}")
-            }
-        }
         _profiles.value = merged
         _loadState.value = IdentityState.READY
         runCatching { IdentityPreload.recheckLoaded(context) }

@@ -38,12 +38,13 @@ class ProfileSyncRemainderTest {
     private val profileId = "remainder-profile"
     private val prefs get() = Prefs.file(context, "kbstream_profiles")
 
-    private fun profileJson(url: String? = null): String = Json.encodeToString(
+    private fun profileJson(url: String? = null, pinHash: String? = null): String = Json.encodeToString(
         ProfileManager.Profile.serializer(),
         ProfileManager.Profile(
             id = profileId,
             name = "Remainder",
             customAvatarUrl = url,
+            pinHash = pinHash,
             createdAt = 1L
         )
     )
@@ -81,14 +82,20 @@ class ProfileSyncRemainderTest {
     fun setUp() {
         ProfileManager.resetForTest()
         prefs.edit().clear().commit()
+        Prefs.file(context, "kbstream_sync_apply_stamps").edit().clear().commit()
+        com.kennyb1201.kbstream.data.security.PinVault.setProfileClearFailureForTest(null)
         com.kennyb1201.kbstream.data.security.PinVault.setReadyForTest(null)
         com.kennyb1201.kbstream.data.security.PinVault.preload(context)
+        com.kennyb1201.kbstream.data.security.PinVault.setProfileHash(context, profileId, null)
         com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext = null
     }
 
     @After
     fun tearDown() {
+        com.kennyb1201.kbstream.data.security.PinVault.setProfileClearFailureForTest(null)
         com.kennyb1201.kbstream.data.security.PinVault.setReadyForTest(null)
+        com.kennyb1201.kbstream.data.security.PinVault.setProfileHash(context, profileId, null)
+        Prefs.file(context, "kbstream_sync_apply_stamps").edit().clear().commit()
         prefs.edit().clear().commit()
         ProfileManager.resetForTest()
     }
@@ -207,4 +214,227 @@ class ProfileSyncRemainderTest {
             assertEquals("an equal replay is held", "held", replay)
             assertEquals("the held replay does not tick revision", revisionBefore + 1L, PrefsPayloadApplier.revision.value)
         }
+
+    private fun pinBlob(updatedAt: Long, clearedAt: Long?) = buildJsonObject {
+        put("updatedAt", updatedAt)
+        putJsonArray("profiles") {
+            add(buildJsonObject {
+                put("id", profileId)
+                put("name", "Remainder")
+                put("createdAt", 1L)
+                put("updatedAtMs", updatedAt)
+                clearedAt?.let { put("pinClearedAtMs", it) }
+            })
+        }
+        putJsonArray("deletedProfiles") {}
+    }
+
+    private fun unstampedBlob(url: String) = buildJsonObject {
+        putJsonArray("profiles") {
+            add(buildJsonObject {
+                put("id", profileId)
+                put("name", "Remainder")
+                put("createdAt", 1L)
+                put("customAvatarUrl", url)
+            })
+        }
+        putJsonArray("deletedProfiles") {}
+    }
+
+    private fun displayBlob(updatedAt: Long) = buildJsonObject {
+        put("updatedAt", updatedAt)
+        put("amoled_black", true)
+    }
+
+    @Test
+    fun `cold pull and realtime profiles apply share one global stamp scope`() = runBlocking {
+        prefs.edit()
+            .putString("profiles_json", "[${profileJson()}]")
+            .putString("active_profile_id", profileId)
+            .commit()
+        assertEquals(profileId, ProfileStorage.activeProfileId(context))
+        val t1 = System.currentTimeMillis() - 5_000L
+        val t2 = System.currentTimeMillis() - 2_000L
+        val cold = PrefsPayloadApplier.apply(
+            context,
+            PrefsPayloadBuilder.KEY_PROFILES,
+            blob(url = "https://cdn.example.com/cold-${System.nanoTime()}.png", updatedAt = t1)
+        )
+        assertEquals("cold pull applies through the active id", "applied", cold)
+        assertEquals(
+            "cold profiles stamp is global, not active-profile scoped",
+            t1,
+            PrefsApplyStamps.applied(context, "global", PrefsPayloadBuilder.KEY_PROFILES)
+        )
+        assertEquals(
+            "no profiles stamp is recorded under the active profile",
+            0L,
+            PrefsApplyStamps.applied(context, profileId, PrefsPayloadBuilder.KEY_PROFILES)
+        )
+        val realtime = PrefsPayloadApplier.applyForProfile(
+            context,
+            null,
+            PrefsPayloadBuilder.KEY_PROFILES,
+            blob(url = "https://cdn.example.com/rt-${System.nanoTime()}.png", updatedAt = t2)
+        )
+        assertEquals("realtime profiles row applies", "applied", realtime)
+        assertEquals(
+            "realtime profiles stamp uses the same global scope",
+            t2,
+            PrefsApplyStamps.applied(context, "global", PrefsPayloadBuilder.KEY_PROFILES)
+        )
+        assertEquals(
+            "still no active-profile profiles stamp",
+            0L,
+            PrefsApplyStamps.applied(context, profileId, PrefsPayloadBuilder.KEY_PROFILES)
+        )
+    }
+
+    @Test
+    fun `refused profiles restore aborts and leaves later sections and stamps untouched`() = runBlocking {
+        val stamp = System.currentTimeMillis() - 1_000L
+        com.kennyb1201.kbstream.data.security.PinVault.setReadyForTest(false)
+        val before = PrefsPayloadApplier.revision.value
+        val failure = runCatching {
+            PrefsPayloadApplier.applyRestore(
+                context,
+                listOf(
+                    PrefsPayloadBuilder.KEY_PROFILES to blob(
+                        url = "https://cdn.example.com/restore.png",
+                        updatedAt = stamp
+                    ),
+                    PrefsPayloadBuilder.KEY_DISPLAY_PREFS to displayBlob(stamp)
+                )
+            )
+        }.exceptionOrNull()
+        assertTrue("refused restore must throw for BackupManager rollback", failure is IllegalStateException)
+        assertNull("no profile was written", prefs.getString("profiles_json", null))
+        assertEquals(
+            "refused profiles restore records no stamp",
+            0L,
+            PrefsApplyStamps.applied(context, "global", PrefsPayloadBuilder.KEY_PROFILES)
+        )
+        assertEquals(
+            "no later display section stamped",
+            0L,
+            PrefsApplyStamps.applied(context, profileId, PrefsPayloadBuilder.KEY_DISPLAY_PREFS)
+        )
+        assertEquals("refused restore does not tick revision", before, PrefsPayloadApplier.revision.value)
+    }
+
+    @Test
+    fun `restored profiles stamp is global while other sections use the restored active profile`() = runBlocking {
+        prefs.edit()
+            .putString("profiles_json", "[${profileJson()}]")
+            .putString("active_profile_id", profileId)
+            .commit()
+        val stamp = System.currentTimeMillis() - 1_000L
+        PrefsPayloadApplier.applyRestore(
+            context,
+            listOf(
+                PrefsPayloadBuilder.KEY_PROFILES to blob(
+                    url = "https://cdn.example.com/restored-${System.nanoTime()}.png",
+                    updatedAt = stamp
+                ),
+                PrefsPayloadBuilder.KEY_DISPLAY_PREFS to displayBlob(stamp)
+            )
+        )
+        assertEquals(
+            "restored profiles stamp is global",
+            stamp,
+            PrefsApplyStamps.applied(context, "global", PrefsPayloadBuilder.KEY_PROFILES)
+        )
+        assertEquals(
+            "restored profiles stamp is not under the restored active profile",
+            0L,
+            PrefsApplyStamps.applied(context, profileId, PrefsPayloadBuilder.KEY_PROFILES)
+        )
+        assertEquals(
+            "profile-scoped restore section keeps the restored active scope",
+            stamp,
+            PrefsApplyStamps.applied(context, profileId, PrefsPayloadBuilder.KEY_DISPLAY_PREFS)
+        )
+    }
+
+    @Test
+    fun `PIN-clear refusal keeps the local profile and vault hash and retries once fixed`() = runBlocking {
+        val stamp = System.currentTimeMillis() - 1_000L
+        prefs.edit().putString("profiles_json", "[${profileJson(pinHash = "local-hash")}]").commit()
+        assertTrue(com.kennyb1201.kbstream.data.security.PinVault.setProfileHash(context, profileId, "local-hash"))
+        com.kennyb1201.kbstream.data.security.PinVault.setProfileClearFailureForTest(profileId)
+        val payload = pinBlob(updatedAt = stamp, clearedAt = stamp)
+        val revisionBefore = PrefsPayloadApplier.revision.value
+        val refused = PrefsPayloadApplier.applyForProfile(
+            context,
+            null,
+            PrefsPayloadBuilder.KEY_PROFILES,
+            payload
+        )
+        assertTrue("PIN clear refusal is named: $refused", refused.startsWith("refused(pin-clear)"))
+        assertEquals("local profile keeps its old hash", "local-hash", storedProfile().pinHash)
+        assertEquals(
+            "vault hash survives the refused clear",
+            "local-hash",
+            com.kennyb1201.kbstream.data.security.PinVault.profileHash(context, profileId)
+        )
+        assertEquals(
+            "PIN-clear refusal records no stamp",
+            0L,
+            PrefsApplyStamps.applied(context, "global", PrefsPayloadBuilder.KEY_PROFILES)
+        )
+        assertEquals("PIN-clear refusal does not tick revision", revisionBefore, PrefsPayloadApplier.revision.value)
+
+        com.kennyb1201.kbstream.data.security.PinVault.setProfileClearFailureForTest(null)
+        val applied = PrefsPayloadApplier.applyForProfile(
+            context,
+            null,
+            PrefsPayloadBuilder.KEY_PROFILES,
+            payload
+        )
+        assertEquals("the same PIN-clear payload applies after recovery", "applied", applied)
+        assertNull("local profile loses the cleared PIN", storedProfile().pinHash)
+        assertNull(
+            "vault hash is cleared once the save can land",
+            com.kennyb1201.kbstream.data.security.PinVault.profileHash(context, profileId)
+        )
+        assertEquals(stamp, PrefsApplyStamps.applied(context, "global", PrefsPayloadBuilder.KEY_PROFILES))
+    }
+
+    @Test
+    fun `an unstamped delayed profiles payload retries once without double revision`() = runBlocking {
+        val url = "https://cdn.example.com/unstamped-${System.nanoTime()}.png"
+        val payload = unstampedBlob(url)
+        com.kennyb1201.kbstream.data.security.PinVault.setReadyForTest(false)
+        val revisionBefore = PrefsPayloadApplier.revision.value
+        val refused = PrefsPayloadApplier.applyForProfile(
+            context,
+            null,
+            PrefsPayloadBuilder.KEY_PROFILES,
+            payload
+        )
+        assertTrue("unstamped payload refuses while vault is unloaded", refused.startsWith("refused"))
+        assertNull("refusal writes no profile", prefs.getString("profiles_json", null))
+        assertEquals("refusal keeps unstamped applied stamp at zero", 0L, PrefsApplyStamps.applied(context, "global", PrefsPayloadBuilder.KEY_PROFILES))
+        assertEquals("refusal does not tick revision", revisionBefore, PrefsPayloadApplier.revision.value)
+
+        com.kennyb1201.kbstream.data.security.PinVault.setReadyForTest(true)
+        val applied = PrefsPayloadApplier.applyForProfile(
+            context,
+            null,
+            PrefsPayloadBuilder.KEY_PROFILES,
+            payload
+        )
+        assertEquals("unstamped delayed retry applies", "applied", applied)
+        assertEquals(url, storedProfile().customAvatarUrl)
+        assertEquals("the delayed apply ticks revision once", revisionBefore + 1L, PrefsPayloadApplier.revision.value)
+
+        val replay = PrefsPayloadApplier.applyForProfile(
+            context,
+            null,
+            PrefsPayloadBuilder.KEY_PROFILES,
+            payload
+        )
+        assertEquals("unstamped replay is not stale", "applied", replay)
+        assertEquals("an unchanged unstamped replay does not tick revision", revisionBefore + 1L, PrefsPayloadApplier.revision.value)
+    }
 }

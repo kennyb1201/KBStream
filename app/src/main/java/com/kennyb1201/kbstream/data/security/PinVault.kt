@@ -52,6 +52,13 @@ object PinVault {
     private fun profileKey(profileId: String) = "profile_pin:$profileId"
 
     @Volatile
+    private var failProfileClearForTest: String? = null
+
+    internal fun setProfileClearFailureForTest(profileId: String?) {
+        failProfileClearForTest = profileId
+    }
+
+    @Volatile
     private var readinessForTest: Boolean? = null
 
     internal fun setReadyForTest(ready: Boolean?) {
@@ -129,6 +136,7 @@ object PinVault {
     /** Drops one profile's hash (its profile is gone or its PIN was cleared). */
     fun clearProfileHash(context: Context, profileId: String): Boolean {
         if (profileId.isBlank()) return false
+        if (profileId == failProfileClearForTest) return false
         return setProfileHash(context, profileId, null)
     }
 

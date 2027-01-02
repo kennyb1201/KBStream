@@ -2611,7 +2611,11 @@ object PrefsPayloadApplier {
         // this pull change anything", which is what the revision above reports.
         // Keyed per profile, because the same key carries a different blob for
         // each one.
-        val scope = profileId ?: "global"
+        // Profiles are one account-wide document: the cold pull, realtime row
+        // and restore must all stamp/fingerprint it under the same global scope,
+        // never under whichever profile happens to be active.
+        val ownerId = if (prefKey == PrefsPayloadBuilder.KEY_PROFILES) null else profileId
+        val scope = ownerId ?: "global"
         val fingerprintKey = "$scope|$prefKey"
         val encoded = opened.toString()
         val changed = synchronized(appliedFingerprints) {
@@ -2634,7 +2638,7 @@ object PrefsPayloadApplier {
         // newer one. The mutex makes the order the arrival order; the stamps
         // make a replay or a genuinely stale payload a no-op instead of a win.
         val incomingStamp = payloadUpdatedAt(opened)
-        val stampScope = PrefsApplyStamps.scopeOf(profileId)
+        val stampScope = PrefsApplyStamps.scopeOf(ownerId)
         prefsApplyMutex.withLock {
             if (RealtimePrefRules.isDeletedBy(
                     incomingStamp,
@@ -2647,7 +2651,7 @@ object PrefsPayloadApplier {
             if (RealtimePrefRules.isStale(
                     incomingStamp,
                     appliedStamp
-                ) && !confirmsHeldPinRemoval(context, profileId, prefKey)
+                ) && !confirmsHeldPinRemoval(context, ownerId, prefKey)
             ) {
                 // Field 2026-12-13: every SECRET row this device had already
                 // applied read `=stale` on the next pull, because `<=` covers
@@ -2665,7 +2669,8 @@ object PrefsPayloadApplier {
             // Recompute live INSIDE the mutex: a profile switch can complete
             // while this apply waits on the lock, and the mirror must repaint
             // the profile that is on screen NOW, not the one from before entry.
-            val live = profileId == ProfileStorage.activeProfileId(context)
+            val live = prefKey == PrefsPayloadBuilder.KEY_PROFILES ||
+                ownerId == ProfileStorage.activeProfileId(context)
             val checkLocale = live && prefKey == PrefsPayloadBuilder.KEY_DISPLAY_PREFS
             val languageBefore = if (checkLocale) {
                 com.kennyb1201.kbstream.data.settings.AppPreferences.getAppLanguage(context)
@@ -2677,7 +2682,7 @@ object PrefsPayloadApplier {
             } else {
                 null
             }
-            val applyResult = applyForKey(context, profileId, prefKey, opened, live)
+            val applyResult = applyForKey(context, ownerId, prefKey, opened, live)
             if (prefKey == PrefsPayloadBuilder.KEY_PROFILES &&
                 !applyResult.startsWith("applied")
             ) {
@@ -2764,6 +2769,7 @@ object PrefsPayloadApplier {
             val profilesSection = ordered.firstOrNull {
                 it.first == PrefsPayloadBuilder.KEY_PROFILES
             }
+            val globalStampScope = PrefsApplyStamps.scopeOf(null)
             if (profilesSection != null) {
                 val profilesResult = applyForKey(
                     context = context,
@@ -2773,33 +2779,35 @@ object PrefsPayloadApplier {
                     live = true
                 )
                 if (!profilesResult.startsWith("applied")) {
-                    // Do not stamp a refused profiles restore, and do not write
-                    // profile-scoped sections into a profile that did not land.
+                    // Abort the whole restore so BackupManager rolls its
+                    // pre-restore snapshot back: no later section may land and
+                    // no stamp may claim the refused profile list was applied.
                     android.util.Log.w(TAG, "restore refused profiles section: $profilesResult")
-                    return
+                    throw IllegalStateException("restore refused profiles section: $profilesResult")
                 }
+                // Profiles are account-wide: their stamp is global regardless
+                // of which restored profile became active.
+                PrefsApplyStamps.recordApplied(
+                    context,
+                    globalStampScope,
+                    PrefsPayloadBuilder.KEY_PROFILES,
+                    payloadUpdatedAt(profilesSection.second)
+                )
             }
             val profileId = ProfileStorage.activeProfileId(context)
             val stampScope = PrefsApplyStamps.scopeOf(profileId)
             ordered.forEach { (prefKey, payload) ->
-                if (prefKey == PrefsPayloadBuilder.KEY_PROFILES) {
-                    PrefsApplyStamps.recordApplied(
-                        context,
-                        stampScope,
-                        prefKey,
-                        payloadUpdatedAt(payload)
-                    )
-                    return@forEach
-                }
+                if (prefKey == PrefsPayloadBuilder.KEY_PROFILES) return@forEach
                 val applyResult = applyForKey(context, profileId, prefKey, payload, live = true)
-                if (applyResult.startsWith("applied")) {
-                    PrefsApplyStamps.recordApplied(
-                        context,
-                        stampScope,
-                        prefKey,
-                        payloadUpdatedAt(payload)
-                    )
+                if (!applyResult.startsWith("applied")) {
+                    throw IllegalStateException("restore refused $prefKey section: $applyResult")
                 }
+                PrefsApplyStamps.recordApplied(
+                    context,
+                    stampScope,
+                    prefKey,
+                    payloadUpdatedAt(payload)
+                )
             }
             _revision.value += 1
         }

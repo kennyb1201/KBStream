@@ -266,4 +266,36 @@ class IdentityLoadGateContractTest {
         assertTrue("line lists onboarding raw: $line", line.contains("onboarding raw="))
         assertTrue("line lists profiles init/after: $line", line.contains("profiles init=") && line.contains("after="))
     }
+
+    @Test
+    fun `a failed identity store never counts as READY and recheck waits for an in-flight join`() {
+        assertTrue(
+            "all loaded and non-failed stores are READY",
+            IdentityPreload.allStoresReady(
+                listOf(
+                    IdentityPreload.StoreEntry("onboarding", loaded = true, failed = false, loadMs = 1L),
+                    IdentityPreload.StoreEntry("profiles", loaded = true, failed = false, loadMs = 1L)
+                )
+            )
+        )
+        assertFalse(
+            "loaded-with-failed is not READY",
+            IdentityPreload.allStoresReady(
+                listOf(
+                    IdentityPreload.StoreEntry("onboarding", loaded = true, failed = false, loadMs = 1L),
+                    IdentityPreload.StoreEntry("profiles", loaded = true, failed = true, loadMs = 1L)
+                )
+            )
+        )
+        assertFalse(
+            "empty entries are not READY",
+            IdentityPreload.allStoresReady(emptyList())
+        )
+        val source = source("data/sync/IdentityPreload.kt")
+        val recheck = source.substringAfter("fun recheckLoaded(")
+            .substringBefore("fun join(")
+        assertTrue("recheck refuses while a join generation is active", recheck.contains("if (joining) return false"))
+        assertTrue("recheck preserves every identity store entry", recheck.contains("PinVault.STORE") && recheck.contains("SyncKeyRing.PRELOAD_STORES"))
+        assertTrue("join publishes READY from allStoresReady", source.contains("val allLoaded = allStoresReady(joinedEntries)"))
+    }
 }
