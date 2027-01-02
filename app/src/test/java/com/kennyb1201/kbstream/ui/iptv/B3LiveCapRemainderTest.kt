@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.kennyb1201.kbstream.data.iptv.LiveStreamCapStore
 import com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate
 import com.kennyb1201.kbstream.data.iptv.M3uParser
+import com.kennyb1201.kbstream.data.iptv.claimTune
 import com.kennyb1201.kbstream.data.iptv.registerProviderLimits
 import java.io.File
 import org.junit.After

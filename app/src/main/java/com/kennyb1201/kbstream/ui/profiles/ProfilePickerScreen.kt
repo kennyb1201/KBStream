@@ -930,10 +930,7 @@ private fun ProfileAvatarTile(
     var avatarAttempt by remember(customAvatarUrl) { mutableStateOf(0) }
     var avatarFailed by remember(customAvatarUrl, avatarAttempt) { mutableStateOf(false) }
     val tileContext = androidx.compose.ui.platform.LocalContext.current
-    remember(customAvatarUrl) {
-        decoderArbiter.noteAvatarUrl(customAvatarUrl)
-        Unit
-    }
+    decoderArbiter.noteAvatarUrl(customAvatarUrl)
     LaunchedEffect(customAvatarUrl, avatarFailed, avatarAttempt) {
         if (avatarFailed && customAvatarUrl != null && avatarAttempt < AVATAR_MAX_RETRIES) {
             kotlinx.coroutines.delay(AVATAR_FAILED_RETRY_MS)

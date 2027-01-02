@@ -58,10 +58,7 @@ fun KBProfileAvatar(
     var avatarFailed by remember(customAvatarUrl, avatarAttempt) { mutableStateOf(false) }
     // Register before the AsyncImage request is composed so the avatar lane
     // is already decided when Coil's interceptor first sees the request.
-    remember(customAvatarUrl) {
-        decoderArbiter.noteAvatarUrl(customAvatarUrl)
-        Unit
-    }
+    decoderArbiter.noteAvatarUrl(customAvatarUrl)
     LaunchedEffect(customAvatarUrl, avatarFailed, avatarAttempt) {
         if (avatarFailed && customAvatarUrl != null && avatarAttempt < AVATAR_MAX_RETRIES) {
             delay(AVATAR_FAILED_RETRY_MS)
