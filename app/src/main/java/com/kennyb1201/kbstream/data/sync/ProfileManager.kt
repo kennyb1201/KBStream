@@ -238,14 +238,10 @@ object ProfileManager {
             return
         }
         val loadedProfiles = ordered(load.profiles)
-        // Never overwrite a non-empty in-memory list with an empty late read.
-        if (loadedProfiles.isEmpty() && _profiles.value.isNotEmpty()) {
-            _loadState.value = IdentityState.FAILED
-            return
-        }
+        // A7: a readable loaded list is authoritative, including an empty one.
         _profiles.value = loadedProfiles
         _loadState.value = IdentityState.READY
-        runCatching { IdentityPreload.recheckLoaded(context) }
+        IdentityPreload.recheckLoadedAsync(context)
         val prefs = Prefs.file(context, PREFS)
         val noActive = prefs.getBoolean(KEY_NO_ACTIVE, false)
         val activeId = prefs.getString(KEY_ACTIVE, null)
@@ -355,11 +351,14 @@ object ProfileManager {
      * exists at all.
      */
     /** Clears process-wide identity state between test classes. */
+    internal var activeProfileChangeHookForTest: ((String?) -> Unit)? = null
+
     internal fun resetForTest() {
         idsCache = null
         servingUnreadableBlob = false
         observedLoadContext = null
         observedVaultContext = null
+        activeProfileChangeHookForTest = null
         _profiles.value = emptyList()
         _loadState.value = IdentityState.LOADING
         _activeProfile.value = null
@@ -396,7 +395,9 @@ object ProfileManager {
         }
         val list = ordered(load.profiles)
         idsCache = null
-        if (list.isNotEmpty() || _profiles.value.isEmpty()) _profiles.value = list
+        // A7: an authoritative empty list clears stale profiles instead of
+        // keeping the previous list alive forever.
+        _profiles.value = list
         _loadState.value = IdentityState.READY
 
         val prefs = Prefs.file(context, PREFS)
@@ -408,13 +409,28 @@ object ProfileManager {
         // Authoritative read: KEY_NO_ACTIVE / the stored active id replaces any
         // stale in-memory profile. Keeping the old adult here after a delete or
         // a no-active marker was the persisted-state unmask.
-        _activeProfile.value = chosen
-        if (chosen == null && previousActive != null) {
-            runCatching { onActiveProfileChanged(null) }
-            runCatching { AppPreferences.warm(context) }
-            runCatching { KidsTimeGuard.refresh() }
+        when {
+            chosen == null -> {
+                _activeProfile.value = null
+                if (previousActive != null) {
+                    runCatching { onActiveProfileChanged(null) }
+                    runCatching { AppPreferences.warm(context) }
+                    runCatching { KidsTimeGuard.refresh() }
+                }
+            }
+            previousActive?.id != chosen.id -> {
+                // A7: a stored switch runs the same full active transition as
+                // setActive, before consumers observe the new profile.
+                _activeProfile.value = chosen
+                runCatching { onActiveProfileChanged(chosen.id) }
+                runCatching { AppPreferences.warm(context) }
+                runCatching { KidsTimeGuard.refresh() }
+            }
+            previousActive != chosen -> _activeProfile.value = chosen
         }
         IdentityPreload.noteProfilesInit(_profiles.value.size, _activeProfile.value != null)
+        // A7: recover a FAILED latch without blocking the caller.
+        IdentityPreload.recheckLoadedAsync(context)
 
         migrateLegacyDataIfNeeded(context)
 
@@ -504,6 +520,7 @@ object ProfileManager {
      * un-namespaced store, exactly as `resolveActiveId` does with no profile.
      */
     private fun onActiveProfileChanged(profileId: String?) {
+        activeProfileChangeHookForTest?.invoke(profileId)
         runCatching {
             com.kennyb1201.kbstream.data.history.WatchHistoryDatabase
                 .closeScopedInstanceForSwitch()
@@ -1286,6 +1303,21 @@ object ProfileManager {
      * applied by every sibling, and it outranks a later blob that still lists
      * the profile.
      */
+    /** Destructive profile effects staged until a backup restore commits. */
+    internal data class DeferredDeletions(
+        val tombstoned: List<String>,
+        val purged: List<Pair<String, String?>>
+    )
+
+    internal fun applyDeferredDeletions(context: Context, pending: List<DeferredDeletions>) {
+        pending.forEach { effects ->
+            recordDeletions(context, effects.tombstoned)
+            effects.purged.forEach { (id, guideName) ->
+                purgeDeletedProfileData(context, id, guideName)
+            }
+        }
+    }
+
     internal fun recordDeletion(context: Context, profileId: String) {
         if (profileId.isBlank()) return
         val merged = deletedIds(context) + profileId
@@ -1926,8 +1958,21 @@ object ProfileManager {
     /** Prefs key of one profile's last PIN REMOVAL stamp (spec 2026-12-11, F3). */
     private fun profilePinClearedKey(id: String): String = "profile_pin_cleared_at:$id"
 
+    fun applyProfilesPayload(context: Context, payload: kotlinx.serialization.json.JsonObject): String =
+        applyProfilesPayloadInternal(context, payload, null)
+
+    internal fun applyProfilesPayloadDeferred(
+        context: Context,
+        payload: kotlinx.serialization.json.JsonObject,
+        deferred: MutableList<DeferredDeletions>
+    ): String = applyProfilesPayloadInternal(context, payload, deferred)
+
     @Synchronized
-    fun applyProfilesPayload(context: Context, payload: kotlinx.serialization.json.JsonObject): String {
+    private fun applyProfilesPayloadInternal(
+        context: Context,
+        payload: kotlinx.serialization.json.JsonObject,
+        deferred: MutableList<DeferredDeletions>?
+    ): String {
         val arr = payload["profiles"] as? JsonArray
         if (arr == null) {
             lastSyncApplyResult = "empty"
@@ -2412,10 +2457,19 @@ object ProfileManager {
             Log.w(TAG, "refusing to adopt profiles: save was dropped or failed")
             return "save-failed"
         }
-        recordDeletions(context, remoteDeleted)
+        if (deferred != null) {
+            deferred.add(
+                DeferredDeletions(
+                    tombstoned = remoteDeleted,
+                    purged = removed.map { id -> id to removedGuides[id] }
+                )
+            )
+        } else {
+            recordDeletions(context, remoteDeleted)
+        }
         _profiles.value = merged
         _loadState.value = IdentityState.READY
-        runCatching { IdentityPreload.recheckLoaded(context) }
+        IdentityPreload.recheckLoadedAsync(context)
         // Today's usage, per profile, MAX-merged into this device's counters
         // (Settings M1). Nothing here can lower a counter: a pull is a
         // household sharing a limit, not a way to buy more time.
@@ -2497,9 +2551,11 @@ object ProfileManager {
         // KidsGate).
 
         // D4: a profile that arrived deleted gets the exact same purge as an
-        // on-device delete (ownership, downloads, cloud rows, secure stores,
-        // databases, unshared guide).
-        removed.forEach { purgeDeletedProfileData(context, it, removedGuides[it]) }
+        // on-device delete. During a backup restore this is deferred until the
+        // restore commits.
+        if (deferred == null) {
+            removed.forEach { purgeDeletedProfileData(context, it, removedGuides[it]) }
+        }
         lastSyncApplyResult = "applied(count=${merged.size},removed=${removed.size})"
         return lastSyncApplyResult
     }

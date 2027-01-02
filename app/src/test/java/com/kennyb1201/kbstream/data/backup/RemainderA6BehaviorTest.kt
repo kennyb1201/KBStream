@@ -26,7 +26,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -118,11 +117,11 @@ class RemainderA6BehaviorTest {
             droppedWatched = 0,
             exportedAt = now
         )
-        val duplicate = WatchHistoryEntity(
-            id = "dup-row",
+        val imported = WatchHistoryEntity(
+            id = "import-row",
             parentId = "title-1",
             type = "movie",
-            name = "Duplicate",
+            name = "Imported",
             poster = null,
             streamUrl = null,
             positionMs = 10L,
@@ -131,7 +130,7 @@ class RemainderA6BehaviorTest {
         )
         return BackupManager.Plan(
             parsed = parsed,
-            history = listOf(duplicate, duplicate),
+            history = listOf(imported),
             watched = emptyList(),
             sections = listOf(PrefsPayloadBuilder.KEY_PROFILES to profiles),
             mismatch = null,
@@ -140,8 +139,24 @@ class RemainderA6BehaviorTest {
         )
     }
 
+    private fun failRestoreWithInjection(plan: BackupManager.Plan) {
+        BackupManager.setRestoreFailureForTest {
+            throw IllegalStateException("injected restore failure")
+        }
+        var failed = false
+        try {
+            BackupManager.apply(context, plan)
+        } catch (error: IllegalStateException) {
+            failed = error.message == "injected restore failure"
+        } finally {
+            BackupManager.setRestoreFailureForTest(null)
+        }
+        assertTrue("injected failure must abort the restore", failed)
+    }
+
     @Before
     fun setUp() {
+        BackupManager.setRestoreFailureForTest(null)
         PinVault.preload(context)
         PinVault.setReadyForTest(null)
         PinVault.setProfileClearFailureForTest(null)
@@ -163,6 +178,7 @@ class RemainderA6BehaviorTest {
 
     @After
     fun tearDown() {
+        BackupManager.setRestoreFailureForTest(null)
         PinVault.setReadyForTest(null)
         PinVault.setProfileClearFailureForTest(null)
         PinVault.clearProfileHash(context, "p1")
@@ -201,11 +217,7 @@ class RemainderA6BehaviorTest {
             )
         )
 
-        try {
-            BackupManager.apply(context, restorePlan())
-            fail("duplicate history rows must fail the restore")
-        } catch (_: Throwable) {
-        }
+        failRestoreWithInjection(restorePlan())
 
         val raw = profilesPrefs.getString("profiles_json", null) ?: ""
         val ids = JSONArray(raw).let { arr ->
@@ -235,11 +247,7 @@ class RemainderA6BehaviorTest {
     fun `failed restore keeps snapshot when rollback cannot clear new pin`() = runBlocking {
         seedTwoProfiles()
         PinVault.setProfileClearFailureForTest("p3")
-        try {
-            BackupManager.apply(context, restorePlan())
-            fail("duplicate history rows must fail the restore")
-        } catch (_: Throwable) {
-        }
+        failRestoreWithInjection(restorePlan())
         assertTrue("snapshot is retained when rollback fails", snapshotFile.exists())
         assertNotNull("snapshot still carries rollback state", snapshotFile.readText().let {
             JSONObject(it).optJSONObject("_rollback")

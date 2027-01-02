@@ -73,6 +73,34 @@ object BackupManager {
 
     private val prefsJson = Json { ignoreUnknownKeys = true }
 
+    /** Test-only failure point invoked inside the restore transaction before commit. */
+    @Volatile
+    private var restoreFailureHookForTest: (() -> Unit)? = null
+
+    internal fun setRestoreFailureForTest(hook: (() -> Unit)?) {
+        restoreFailureHookForTest = hook
+    }
+
+    /**
+     * Refuse to capture a pre-restore snapshot from an identity or PIN store
+     * that has not decoded: an empty capture would later roll the device back
+     * to a blank identity document.
+     */
+    private fun requireLoadedIdentityStores(context: Context) {
+        val store = Prefs.file(context, ProfileManager.PREFS_NAME)
+        val loaded = Prefs.isLoaded(context, ProfileManager.PREFS_NAME) &&
+            (store !is com.kennyb1201.kbstream.data.settings.prefs.DataStorePrefs ||
+                (store.isLoaded() && !store.lastLoadFailed()))
+        val vaultReady = runCatching {
+            com.kennyb1201.kbstream.data.security.PinVault.isReady(context)
+        }.getOrDefault(false)
+        if (!loaded || !vaultReady) {
+            throw IllegalStateException(
+                "Cannot restore a backup while the identity or PIN store is not loaded"
+            )
+        }
+    }
+
     /** Sections carried in `prefs` rather than `sections`, so a v1 reader still works. */
     private val PREFS_MEMBERS = setOf(
         PrefsPayloadBuilder.KEY_ADDONS,
@@ -544,6 +572,9 @@ object BackupManager {
      * anything, so every refusal above is provably a no-op.
      */
     internal suspend fun apply(context: Context, plan: Plan): String = withContext(Dispatchers.IO) {
+        // A7: never capture an unloaded identity/PIN store as the rollback
+        // baseline; refuse before the first write or snapshot.
+        requireLoadedIdentityStores(context)
         // A3: snapshot the current state before the first write. The file is a
         // recoverable slot if the process dies mid-restore; the in-memory copy
         // rolls back an exception. Nothing is deleted until the restore lands.
@@ -581,6 +612,7 @@ object BackupManager {
 
     /** Restores prefs and rows from a snapshot without tombstones or enqueues. */
     private suspend fun restoreSnapshot(context: Context, text: String) {
+        requireLoadedIdentityStores(context)
         val parsed = BackupDocument.parse(text)
         val rollback = runCatching {
             JSONObject(text.trim()).optJSONObject(ROLLBACK_KEY)
@@ -724,7 +756,9 @@ object BackupManager {
                 }
             }
         }
-        editor.commit()
+        if (!editor.commit()) {
+            throw IllegalStateException("restore could not commit exact prefs $prefsName")
+        }
     }
 
     /** Restores every profile PIN to its pre-restore vault state. */
@@ -812,7 +846,12 @@ object BackupManager {
         restorePrefsMap(context, PLAYER_PREFS, plan.parsed.playerPrefs)
         restoreAddons(context, plan.parsed.addonsJson)
         restoreWatchedOverrides(context, plan.parsed.watchedOverrides)
-        PrefsPayloadApplier.applyRestore(context, plan.sections)
+        val deferredProfileDeletions = mutableListOf<ProfileManager.DeferredDeletions>()
+        PrefsPayloadApplier.applyRestore(
+            context,
+            plan.sections,
+            deferredProfileDeletions = deferredProfileDeletions
+        )
 
         db.withTransaction {
             db.watchHistoryDao().clearAll()
@@ -823,21 +862,36 @@ object BackupManager {
             plan.watched.chunked(150).forEach { chunk ->
                 db.watchedStatusDao().upsertAll(chunk)
             }
+            // A7 failure injection: runs inside the transaction so throwing
+            // rolls back the actual DB write and exercises restore rollback.
+            restoreFailureHookForTest?.invoke()
         }
         com.kennyb1201.kbstream.data.history.TitleProfileOwnership.clear(context)
 
+        // The restore has committed. Only now run the destructive profile and
+        // sync side effects: a failure before this point must never purge a
+        // profile, record tombstones, or enqueue sync rows for discarded data.
+        runCatching {
+            ProfileManager.applyDeferredDeletions(context, deferredProfileDeletions)
+        }.onFailure {
+            android.util.Log.w("BackupManager", "restore profile deletion effects failed")
+        }
         // F5: rows the restore removed are TOMBSTONED before the survivors are
         // enqueued. The local rows are already gone, so without this the next
         // pull (or a sibling's next push) puts them straight back.
         // Durable first (both awaits), then the survivors' enqueues.
-        SupabaseSync.deleteHistoryRows(removedIds.toList(), profileId)
-        SupabaseSync.supersedeWatchedMarkers(removedKeys.toList(), profileId)
-        plan.history.forEach { SupabaseSync.enqueueHistory(it, profileId) }
-        plan.watched.forEach { SupabaseSync.enqueueWatched(it, profileId) }
+        runCatching {
+            SupabaseSync.deleteHistoryRows(removedIds.toList(), profileId)
+            SupabaseSync.supersedeWatchedMarkers(removedKeys.toList(), profileId)
+            plan.history.forEach { SupabaseSync.enqueueHistory(it, profileId) }
+            plan.watched.forEach { SupabaseSync.enqueueWatched(it, profileId) }
+        }.onFailure {
+            android.util.Log.w("BackupManager", "restore sync enqueue failed")
+        }
 
         WatchedStatusRepository.invalidateAllCaches()
         ContinueWatchingRefreshBus.requestRefresh()
-        TvLauncherPublisher.sync(context, plan.history)
+        runCatching { TvLauncherPublisher.sync(context, plan.history) }
 
         val changeCopy = if (plan.changes.isEmpty()) {
             ""
@@ -899,7 +953,9 @@ object BackupManager {
                 else -> Unit
             }
         }
-        editor.apply()
+        if (!editor.commit()) {
+            throw IllegalStateException("restore could not commit $PLAYER_PREFS")
+        }
     }
 
     private fun restoreAddons(context: Context, addonsJson: String?) {
@@ -920,10 +976,13 @@ object BackupManager {
     }
 
     private fun restoreWatchedOverrides(context: Context, overrides: List<String>) {
-        scopedPrefs(context, WATCHED_OVERRIDES_PREFS)
+        val committed = scopedPrefs(context, WATCHED_OVERRIDES_PREFS)
             .edit()
             .putStringSet("watched_overrides", overrides.toSet())
-            .apply()
+            .commit()
+        if (!committed) {
+            throw IllegalStateException("restore could not commit $WATCHED_OVERRIDES_PREFS")
+        }
     }
 
     private fun suffixes(count: Int): String = if (count == 1) "" else "s"

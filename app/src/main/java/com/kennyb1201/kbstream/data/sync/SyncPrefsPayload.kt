@@ -2756,7 +2756,8 @@ object PrefsPayloadApplier {
         context: Context,
         sections: List<Pair<String, JsonObject>>,
         recordStamps: Boolean = true,
-        skipProfiles: Boolean = false
+        skipProfiles: Boolean = false,
+        deferredProfileDeletions: MutableList<ProfileManager.DeferredDeletions>? = null
     ) {
         val effective = if (skipProfiles) {
             sections.filterNot { it.first == PrefsPayloadBuilder.KEY_PROFILES }
@@ -2781,7 +2782,8 @@ object PrefsPayloadApplier {
                     profileId = ProfileStorage.activeProfileId(context),
                     prefKey = PrefsPayloadBuilder.KEY_PROFILES,
                     payload = profilesSection.second,
-                    live = true
+                    live = true,
+                    deferredProfileDeletions = deferredProfileDeletions
                 )
                 if (!profilesResult.startsWith("applied")) {
                     // Abort the whole restore so BackupManager rolls its
@@ -2857,12 +2859,19 @@ object PrefsPayloadApplier {
         profileId: String?,
         prefKey: String,
         payload: JsonObject,
-        live: Boolean
+        live: Boolean,
+        deferredProfileDeletions: MutableList<ProfileManager.DeferredDeletions>? = null
     ): String {
         if (prefKey == PrefsPayloadBuilder.KEY_PROFILES) {
-            return com.kennyb1201.kbstream.data.sync.ProfileManager.applyProfilesPayload(
-                context, payload
-            )
+            return if (deferredProfileDeletions != null) {
+                com.kennyb1201.kbstream.data.sync.ProfileManager.applyProfilesPayloadDeferred(
+                    context, payload, deferredProfileDeletions
+                )
+            } else {
+                com.kennyb1201.kbstream.data.sync.ProfileManager.applyProfilesPayload(
+                    context, payload
+                )
+            }
         }
         when (prefKey) {
             PrefsPayloadBuilder.KEY_DISPLAY_PREFS ->

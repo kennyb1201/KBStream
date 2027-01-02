@@ -108,6 +108,30 @@ internal object IdentityPreload {
      * identity store has since decoded. A latched FAILED state used to leave
      * the picker permanently unselectable even after the stores landed.
      */
+    @Volatile
+    private var recheckScheduled: Boolean = false
+
+    /**
+     * A7: schedules [recheckLoaded] off the caller's thread. Load listeners and
+     * init/apply paths must never block on identity recovery.
+     */
+    fun recheckLoadedAsync(context: Context) {
+        val app = context.applicationContext
+        synchronized(publishLock) {
+            if (recheckScheduled || joining || _state.value == IdentityState.READY) return
+            recheckScheduled = true
+        }
+        val worker = Thread({
+            try {
+                runCatching { recheckLoaded(app) }
+            } finally {
+                synchronized(publishLock) { recheckScheduled = false }
+            }
+        }, "identity-recheck")
+        worker.isDaemon = true
+        worker.start()
+    }
+
     @Synchronized
     fun recheckLoaded(context: Context): Boolean {
         val app = context.applicationContext
@@ -299,6 +323,7 @@ internal object IdentityPreload {
         generation.incrementAndGet()
         joined = false
         joining = false
+        recheckScheduled = false
         watchedApp = null
         joinMs = 0L
         entries = emptyList()
