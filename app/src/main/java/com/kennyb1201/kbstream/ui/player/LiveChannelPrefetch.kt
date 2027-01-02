@@ -283,6 +283,10 @@ internal class LiveChannelPrefetch(
     private val lastFiredAt = ConcurrentHashMap<String, Long>()
     /** One prefetch connection at a time, across hosts too (one-connection discipline). */
     private val inFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** Cancellation generation: stale callbacks must not clear a newer lease. */
+    private val generation = java.util.concurrent.atomic.AtomicLong(0L)
+    @Volatile
+    private var inFlightLease: com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.Lease? = null
 
     /** Reason counts for tests and diagnostics; delegates to the shared counters. */
     fun outcomeCounts(): Map<String, Long> = LiveChannelPrefetchDiagnostics.snapshot()
@@ -336,7 +340,14 @@ internal class LiveChannelPrefetch(
      */
     fun release() {
         cancel()
+        generation.incrementAndGet()
         transport.cancelInFlight()
+        // Release the host lease too: cancelInFlight aborts the socket, and the
+        // lease must not linger until the cancelled callback runs (or never runs).
+        val lease = inFlightLease
+        inFlightLease = null
+        inFlight.set(false)
+        runCatching { lease?.release() }
     }
 
     /** True when [channelId] was warmed within [LiveChannelPrefetchRules.TTL_MS]. */
@@ -359,8 +370,7 @@ internal class LiveChannelPrefetch(
         }
         val providerLimit = gate.maxConnectionsFor(channel.streamUrl)
         if (providerLimit <= 0 || gate.shouldSkipPrefetch(channel.streamUrl)) {
-            // Preview/tune holds the provider slot (or the host is at its
-            // max_connections budget): never starve the playing stream.
+            // No real free slot under the provider's max_connections cap.
             LiveChannelPrefetchDiagnostics.record("skip-lease")
             return
         }
@@ -372,12 +382,14 @@ internal class LiveChannelPrefetch(
         }
         // H4: take the host lease so a prefetch never opens a second socket
         // beside a preview or tune on a max_connections=1 provider.
+        val gen = generation.get()
         val lease = gate.tryClaimPrefetch(channel.streamUrl)
         if (lease == null) {
             inFlight.set(false)
             LiveChannelPrefetchDiagnostics.record("skip-gate")
             return
         }
+        inFlightLease = lease
         val headers = resolveHeaders(channel)
         // Stamp the warmth only once the request actually connects. Stamping it
         // up front marked a failed warm as done, so the row was skipped for the
@@ -388,10 +400,17 @@ internal class LiveChannelPrefetch(
             deriveMediaPlaylist = true,
             lease = lease,
             onConnected = {
-                LiveChannelPrefetchDiagnostics.record("warm")
-                recordWarm(channel.channelId, now)
+                if (generation.get() == gen) {
+                    LiveChannelPrefetchDiagnostics.record("warm")
+                    recordWarm(channel.channelId, now)
+                }
             },
-            onFinished = { inFlight.set(false) }
+            onFinished = {
+                if (generation.get() == gen) {
+                    if (inFlightLease === lease) inFlightLease = null
+                    inFlight.set(false)
+                }
+            }
         )
     }
 

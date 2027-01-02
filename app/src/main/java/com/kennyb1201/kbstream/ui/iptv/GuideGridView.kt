@@ -3559,7 +3559,9 @@ private fun GridPreview(
     // socket held during live playback. Returning to the guide builds a fresh
     // player and prepares it once.
     val previewPlayer = remember(previewSource, explicit, playerActive) {
-        if (channel.streamUrl.isBlank() || !streamAllowed) {
+        if (playerActive || channel.streamUrl.isBlank() || !streamAllowed) {
+            // Fullscreen playback owns the box: never construct a preview
+            // player while it is active (null, no ExoPlayer factory call).
             null
         } else {
             runCatching {

@@ -1730,6 +1730,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             com.kennyb1201.kbstream.data.reporting.LivePlaybackDiagnostics
                 .notePreviewAtTune(previewHeld)
         }
+        // A tune owns the live socket: cancel any prefetch still pending or on
+        // the wire before claiming the lease, so its transport cannot hold a
+        // provider slot beside the playing stream.
+        liveChannelPrefetch.release()
         tuneLease?.release()
         tuneLease = if (isLiveChannel) {
             com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
@@ -1737,6 +1741,11 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         } else {
             null
         }
+    }
+
+    private fun releaseTuneLease() {
+        tuneLease?.release()
+        tuneLease = null
     }
 
     /**
@@ -2640,6 +2649,10 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     // History
     private var isLiveChannel = false
+
+    /** True after an intentional stop/exit, so a stale IDLE tick cannot reconnect. */
+    @Volatile
+    private var liveStopIntentional = false
 
     /**
      * Non-null when this session is playing a DOWNLOAD rather than a stream.
@@ -7974,6 +7987,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     @Suppress("DEPRECATION")
     private fun createPlayer() {
+        // A live tune owns its provider lease from the first build (and every
+        // rebuild after a background return or retry).
+        if (isLiveChannel && currentUrl.isNotBlank()) claimTuneLease(currentUrl)
         // Fresh attempt at the current URL: reset per-attempt state so the
         // black-video watchdog can re-arm and report at most once per attempt.
         videoTrackPresent = false
@@ -11250,7 +11266,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                 playbackState = state,
                 firstFrameRendered = false,
                 quietMs = quietMs,
-                elapsedMs = elapsedMs
+                elapsedMs = elapsedMs,
+                intentionalStop = liveStopIntentional
             )
             when (action) {
                 LiveStartupAction.IGNORE -> return
@@ -11819,22 +11836,23 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private fun tickLiveWatchdog(token: Int) {
         if (token != liveWatchdogToken) return
-        val player = exoPlayer
-        val positionMs = player?.currentPosition ?: 0L
-        val bufferedMs = player?.bufferedPosition ?: 0L
+        val player = exoPlayer ?: return
+        val positionMs = player.currentPosition
+        val bufferedMs = player.bufferedPosition
         val now = System.currentTimeMillis()
         val action = liveWatchdogAction(
             live = isLiveChannel,
             finishing = isFinishing || isDestroyed,
             reconnecting = reconnectingContainer.visibility == View.VISIBLE,
-            playWhenReady = player?.playWhenReady == true,
-            playbackState = player?.playbackState ?: Player.STATE_IDLE,
+            playWhenReady = player.playWhenReady,
+            playbackState = player.playbackState,
             firstFrameRendered = firstFrameRendered,
             positionMs = positionMs,
             bufferedMs = bufferedMs,
             lastPositionMs = liveLastPositionMs,
             lastBufferedMs = liveLastBufferedMs,
-            quietMs = now - liveLastProgressAtMs
+            quietMs = now - liveLastProgressAtMs,
+            intentionalStop = liveStopIntentional
         )
         com.kennyb1201.kbstream.data.reporting.LivePlaybackDiagnostics.noteLiveState(
             firstFrame = firstFrameRendered,
@@ -21459,6 +21477,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     override fun onStart() {
         super.onStart()
+        liveStopIntentional = false
         // A5: a sleep timer belongs to the session/profile that armed it.
         SleepTimer.clearIfProfileChanged(
             com.kennyb1201.kbstream.data.sync.ProfileStorage
@@ -21505,6 +21524,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     override fun onStop() {
         super.onStop()
+        liveStopIntentional = true
+        releaseTuneLease()
         // The session is over for this screen. Note it even while playback is
         // technically torn down below: the install gate asks about the SESSION,
         // not about a player object (spec 2026-12-08, F2).

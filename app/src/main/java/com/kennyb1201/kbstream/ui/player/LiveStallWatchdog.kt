@@ -84,9 +84,10 @@ internal fun liveStartupWatchdogAction(
     playbackState: Int,
     firstFrameRendered: Boolean,
     quietMs: Long,
-    elapsedMs: Long
+    elapsedMs: Long,
+    intentionalStop: Boolean = false
 ): LiveStartupAction {
-    if (!live || finishing || reconnecting) return LiveStartupAction.IGNORE
+    if (!live || finishing || intentionalStop || reconnecting) return LiveStartupAction.IGNORE
     if (firstFrameRendered) return LiveStartupAction.IGNORE
     // READY-no-frame is the black-video ladder's case, not startup's.
     if (playbackState == Player.STATE_READY) return LiveStartupAction.IGNORE
@@ -169,9 +170,10 @@ internal fun liveWatchdogAction(
     bufferedMs: Long,
     lastPositionMs: Long,
     lastBufferedMs: Long,
-    quietMs: Long
+    quietMs: Long,
+    intentionalStop: Boolean = false
 ): LiveWatchdogAction {
-    if (!live || finishing) return LiveWatchdogAction.IGNORE
+    if (!live || finishing || intentionalStop) return LiveWatchdogAction.IGNORE
     if (reconnecting) return LiveWatchdogAction.IGNORE
     if (!firstFrameRendered) return LiveWatchdogAction.IGNORE
     // A live channel has already been on screen, so IDLE or ENDED is not a
