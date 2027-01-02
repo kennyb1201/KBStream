@@ -175,7 +175,7 @@ internal fun landscapeArtDiskKey(
 /** The in-memory memo key, carrying the same language + Top 10 partition. */
 internal fun landscapeArtMemoKey(
     key: String,
-    language: String = TmdbLanguage.imageLanguage(),
+    language: String = TmdbLanguage.logoCacheTag(),
     tmdbOnly: Boolean = false
 ): String = landscapeArtDiskKey(key, language, tmdbOnly)
 

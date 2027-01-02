@@ -344,7 +344,7 @@ class LandscapeArtTest {
         )
         val textless = com.kennyb1201.kbstream.data.fanart.FanartImage(
             "https://x/clean.jpg",
-            lang = null,
+            lang = "00",
             likes = 1
         )
         assertEquals(

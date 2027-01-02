@@ -56,7 +56,7 @@ internal object GlobalLandscapeArtCache {
 
     /** Synchronous peek for the screensaver's Top 10 (tmdbOnly) requests. */
     fun peek(key: String, tmdbOnly: Boolean): LandscapeArt? {
-        val language = TmdbLanguage.imageLanguage()
+        val language = TmdbLanguage.logoCacheTag()
         val sources = memo[landscapeArtMemoKey(key, language, tmdbOnly)] ?: return null
         return decideLandscapeArt(
             sources = sources,
@@ -66,7 +66,7 @@ internal object GlobalLandscapeArtCache {
 
     /** Synchronous peek that applies the exact request's merge rule. */
     fun peek(request: LandscapeArtRequest): LandscapeArt? {
-        val language = TmdbLanguage.imageLanguage()
+        val language = TmdbLanguage.logoCacheTag()
         val sources = memo[landscapeArtMemoKey(request.key, language, request.tmdbOnly)] ?: return null
         return decideLandscapeArt(sources, request)
     }
@@ -76,11 +76,9 @@ internal object GlobalLandscapeArtCache {
         context: Context,
         requests: List<LandscapeArtRequest>
     ) {
-        val language = TmdbLanguage.imageLanguage()
+        val language = TmdbLanguage.logoCacheTag()
         requests.forEach { request ->
-            if (memo.containsKey(landscapeArtMemoKey(request.key, language, request.tmdbOnly))) {
-                return@forEach
-            }
+            if (memo.containsKey(landscapeArtMemoKey(request.key, language, request.tmdbOnly))) return@forEach
             // B1: a prefetch is background work and stands aside for a walk.
             walkQuiet.awaitQuiet()
             runCatchingCancellable { resolve(context, request) }
@@ -97,7 +95,7 @@ internal object GlobalLandscapeArtCache {
         request: LandscapeArtRequest,
         onSource: ((String) -> Unit)? = null
     ): LandscapeArtResolution {
-        val language = TmdbLanguage.imageLanguage()
+        val language = TmdbLanguage.logoCacheTag()
         val memoKey = landscapeArtMemoKey(request.key, language, request.tmdbOnly)
         memo[memoKey]?.let { sources ->
             onSource?.invoke("mem")

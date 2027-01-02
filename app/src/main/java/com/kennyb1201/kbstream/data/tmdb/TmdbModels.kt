@@ -1376,7 +1376,7 @@ internal fun pickBestTmdbLogo(
             val language = asset.iso6391?.trim()?.lowercase(Locale.ROOT).orEmpty()
             val source = when {
                 language == "en" -> TmdbLogoPickSource.EN
-                language.isEmpty() -> if (allowNeutral) TmdbLogoPickSource.NEUTRAL else null
+                language.isEmpty() -> TmdbLogoPickSource.NEUTRAL.takeIf { allowNeutral }
                 else -> null
             }
             source?.let { Triple(asset, it, it.ordinal) }

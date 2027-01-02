@@ -2824,7 +2824,12 @@ fun DetailScreen(
     val reviewTotalCount by viewModel.reviewTotalCount.collectAsStateWithLifecycle()
     val reviewFilteredCount by viewModel.reviewFilteredCount.collectAsStateWithLifecycle()
     val reviewListPublished by viewModel.reviewListPublished.collectAsStateWithLifecycle()
+    val localeTick by com.kennyb1201.kbstream.data.settings.AppLanguage
+        .localeArrivals.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        viewModel.refreshReviewLanguageFence()
+    }
+    LaunchedEffect(localeTick) {
         viewModel.refreshReviewLanguageFence()
     }
     val tmdbReviewLeg by viewModel.tmdbReviewLeg.collectAsStateWithLifecycle()
@@ -2925,8 +2930,10 @@ fun DetailScreen(
     // which is the same "backdrop and nothing else" they have now.
     var fanartLogoUrl by remember { mutableStateOf<String?>(null) }
     val fanartLogoContext = androidx.compose.ui.platform.LocalContext.current
-    val tmdbLogoUrl = tmdbImage(tmdbDetail?.bestLogoPath(), "w500")
-    LaunchedEffect(tmdbLogoUrl, tmdbDetail?.id, type) {
+    val tmdbLogoUrl = remember(tmdbDetail?.id, tmdbDetail?.images, localeTick) {
+        tmdbImage(tmdbDetail?.bestLogoPath(), "w500")
+    }
+    LaunchedEffect(tmdbLogoUrl, tmdbDetail?.id, type, localeTick) {
         val artId = tmdbDetail?.id
         if (tmdbLogoUrl != null || artId == null) {
             if (tmdbLogoUrl != null) fanartLogoUrl = null
@@ -3709,7 +3716,8 @@ fun DetailScreen(
         id,
         initialTarget?.season,
         initialTarget?.episode,
-        detailRetryTick
+        detailRetryTick,
+        localeTick
     ) {
         selectedSeason = initialTarget?.season
         ratingsJumpEpisode = null

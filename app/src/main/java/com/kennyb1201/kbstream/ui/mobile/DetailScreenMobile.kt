@@ -387,7 +387,9 @@ fun DetailScreenMobile(
         // returns false while `error` is set - so re-running this effect is
         // exactly what closing and re-opening the page does, arguments and all.
         var detailRetryTick by remember(type, id) { mutableIntStateOf(0) }
-        LaunchedEffect(type, id, detailRetryTick) {
+        val localeTick by com.kennyb1201.kbstream.data.settings.AppLanguage
+            .localeArrivals.collectAsStateWithLifecycle()
+        LaunchedEffect(type, id, detailRetryTick, localeTick) {
             viewModel.load(
                 type = type,
                 id = id,
@@ -531,6 +533,9 @@ fun DetailScreenMobile(
         val reviewFilteredCount by viewModel.reviewFilteredCount.collectAsStateWithLifecycle()
         val reviewListPublished by viewModel.reviewListPublished.collectAsStateWithLifecycle()
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+            viewModel.refreshReviewLanguageFence()
+        }
+        LaunchedEffect(localeTick) {
             viewModel.refreshReviewLanguageFence()
         }
         val tmdbReviewLeg by viewModel.tmdbReviewLeg.collectAsStateWithLifecycle()
@@ -737,8 +742,10 @@ fun DetailScreenMobile(
         // The same fanart step the TV page takes (F4): reached ONLY when TMDB
         // has no wordmark, so no logo is ever re-ranked or swapped.
         var fanartLogoUrl by remember { mutableStateOf<String?>(null) }
-        val tmdbLogoUrl = tmdbImage(tmdbDetail?.bestLogoPath(), "w500")
-        LaunchedEffect(tmdbLogoUrl, tmdbDetail?.id, normalizedType) {
+        val tmdbLogoUrl = remember(tmdbDetail?.id, tmdbDetail?.images, localeTick) {
+            tmdbImage(tmdbDetail?.bestLogoPath(), "w500")
+        }
+        LaunchedEffect(tmdbLogoUrl, tmdbDetail?.id, normalizedType, localeTick) {
             val artId = tmdbDetail?.id
             if (tmdbLogoUrl != null || artId == null) {
                 if (tmdbLogoUrl != null) fanartLogoUrl = null

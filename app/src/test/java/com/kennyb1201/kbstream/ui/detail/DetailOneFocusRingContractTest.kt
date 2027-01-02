@@ -182,7 +182,7 @@ class DetailOneFocusRingContractTest {
         )
         assertFalse(
             "the old transparent unselected pill is gone",
-            screen.contains("else Color.Transparent")
+            screen.contains("containerColor = if (selected) KBSurfaceRaised else Color.Transparent")
         )
         assertTrue(
             "unselected sits on the opaque-enough pill plate and selected stays raised",

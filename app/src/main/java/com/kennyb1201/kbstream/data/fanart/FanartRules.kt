@@ -236,6 +236,7 @@ internal fun pickFanartLandscapeImage(
         val clean = lang?.trim().orEmpty()
         return clean.isEmpty() || clean == "00"
     }
+    fun provenTextless(lang: String?): Boolean = lang?.trim() == "00"
     fun english(lang: String?): Boolean = lang?.trim().equals("en", ignoreCase = true)
     // Explicit English must not borrow a language-neutral mark; Auto keeps the
     // legacy English-then-neutral fallback.
@@ -253,8 +254,10 @@ internal fun pickFanartLandscapeImage(
                 }
                 FanartLandscapeSlot.Background -> when {
                     // Background uses the clean + corner treatment: only a
-                    // proven textless background is allowed here.
-                    neutral(image.lang) -> 0
+                    // PROVEN textless background (Fanart's explicit "00") is
+                    // allowed. An absent language is unset, not proof of
+                    // textless, so it is rejected rather than drawn baked.
+                    provenTextless(image.lang) -> 0
                     else -> null
                 }
                 FanartLandscapeSlot.Thumb,
