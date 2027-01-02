@@ -210,9 +210,18 @@ class RemainderA8BehaviorTest {
             seenAtDrop += ProfileManager.activeProfile.value?.id
         }
 
-        profilesPrefs.edit().putString("active_profile_id", "p2").commit()
+        val wroteP2 = profilesPrefs.edit().putString("active_profile_id", "p2").commit()
+        val rawActive = profilesPrefs.getString("active_profile_id", null)
+        val vaultReady = PinVault.isReady(context)
+        val prefsLoaded = Prefs.isLoaded(context, ProfileManager.PREFS_NAME)
         ProfileManager.init(context)
-        assertEquals("init switch emits p2", "p2", ProfileManager.activeProfile.value?.id)
+        assertEquals(
+            "init switch emits p2 (wrote=$wroteP2 rawActive=$rawActive vaultReady=$vaultReady " +
+                "prefsLoaded=$prefsLoaded loadedState=${ProfileManager.loadState.value} " +
+                "profiles=${ProfileManager.profiles.value.map { it.id }})",
+            "p2",
+            ProfileManager.activeProfile.value?.id
+        )
         assertEquals("switch drop sees previous p1", listOf<String?>("p1"), seenAtDrop)
 
         seenAtDrop.clear()
