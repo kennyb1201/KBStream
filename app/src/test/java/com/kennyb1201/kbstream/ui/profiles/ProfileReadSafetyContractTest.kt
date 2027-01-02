@@ -197,6 +197,24 @@ class ProfileReadSafetyContractTest {
     }
 
     @Test
+    fun `both pickers refuse selection while loading failed or unreadable`() {
+        listOf(PICKER_TV to "TV", PICKER_MOBILE to "mobile").forEach { (path, label) ->
+            val picker = source(path)
+            assertTrue(
+                "$label: loading, failed and unreadable block selection",
+                picker.contains("val pickerSelectBlocked =") &&
+                    picker.contains("identityLoading || identityFailed || profilesUnreadable") &&
+                    picker.contains("if (pickerSelectBlocked)") &&
+                    picker.contains("enabled = !pickerSelectBlocked")
+            )
+            assertTrue(
+                "$label: the tile exposes the disabled semantics when blocked",
+                picker.contains("if (!enabled) disabled()")
+            )
+        }
+    }
+
+    @Test
     fun `both pickers say the profiles could not be read`() {
         listOf(PICKER_TV to "TV", PICKER_MOBILE to "phone").forEach { (path, label) ->
             val picker = source(path)

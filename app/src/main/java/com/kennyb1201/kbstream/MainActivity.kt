@@ -2035,7 +2035,7 @@ fun AppRoot(
     // configured to open. The persisted active id is never enough on its own:
     // it survives a cold launch, and it is what a headless worker reads.
     val profilePickerOnScreen = screen is Screen.ProfilePicker
-    var identityGateSettled by remember { mutableStateOf(false) }
+    var identityGateSettled by rememberSaveable { mutableStateOf(false) }
     val pickerRequired = launchProfileHasPin || profilesUnreadable || identityFailed
     LaunchedEffect(identityView, pickerRequired, pickerOnLaunch) {
         val move = identityGateMove(

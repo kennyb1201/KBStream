@@ -260,8 +260,11 @@ internal class DataStorePrefs(
     internal fun drainColdApplies() {
         try {
             if (!ensureLoaded()) {
+                // Do not clear pendingColdApplies here: a transient read
+                // failure or a main-thread guard used to drop every cold write
+                // that had already been applied to the snapshot. Keep the FIFO
+                // intact for the next successful decode/drain.
                 synchronized(coldApplyLock) {
-                    pendingColdApplies.clear()
                     coldApplyScheduled = false
                 }
                 return
@@ -687,6 +690,13 @@ internal class DataStorePrefs(
             // ProfileManager's re-emit both wake from here (B1).
             notifyListeners(keys)
             loadListeners.toList().forEach { listener -> runCatching { listener() } }
+            val kick = synchronized(coldApplyLock) {
+                if (pendingColdApplies.isNotEmpty() && !coldApplyScheduled) {
+                    coldApplyScheduled = true
+                    true
+                } else false
+            }
+            if (kick) Prefs.enqueueApply(this)
         }
         return true
     }

@@ -8,6 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -67,6 +68,11 @@ class PlaybackHistoryWriterTest {
             .putString(KEY_PROFILES, json)
             .putString(KEY_ACTIVE, active)
             .commit()
+    }
+
+    @Before
+    fun preloadVault() {
+        com.kennyb1201.kbstream.data.security.PinVault.preload(context)
     }
 
     @After

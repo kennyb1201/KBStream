@@ -210,10 +210,10 @@ class BatchCRootCostContractTest {
     fun `prefs first touch never blocks the composition thread`() {
         val prefs = read("data/settings/prefs/DataStorePrefs.kt")
         assertTrue(
-            "main-thread first touch decodes on the IO scope instead of runBlocking",
+            "main-thread first touch decodes through the bounded warm dispatcher instead of runBlocking",
             prefs.contains("private fun onCompositionThread(): Boolean") &&
                 prefs.contains("if (onCompositionThread()) {") &&
-                prefs.contains("scope.launch { loadNow() }")
+                prefs.contains("Prefs.enqueueWarm(this)")
         )
         val app = read("MainApplication.kt")
         assertTrue("startup warms every existing prefs store off main", app.contains("Prefs.warmAll(this)"))

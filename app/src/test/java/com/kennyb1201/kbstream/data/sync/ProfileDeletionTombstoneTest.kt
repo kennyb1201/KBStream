@@ -93,6 +93,11 @@ class ProfileDeletionTombstoneTest {
         return arr.mapNotNull { (it as? JsonPrimitive)?.content }
     }
 
+    @org.junit.Before
+    fun preloadVault() {
+        com.kennyb1201.kbstream.data.security.PinVault.preload(context)
+    }
+
     @After
     fun clearStore() {
         prefs().edit().clear().commit()

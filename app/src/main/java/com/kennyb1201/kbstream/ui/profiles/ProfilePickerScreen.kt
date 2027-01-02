@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -134,6 +135,9 @@ fun ProfilePickerScreen(
         identityState == com.kennyb1201.kbstream.data.sync.IdentityState.LOADING
     val identityFailed = loadState == com.kennyb1201.kbstream.data.sync.IdentityState.FAILED ||
         identityState == com.kennyb1201.kbstream.data.sync.IdentityState.FAILED
+    // Loading, failed and unreadable must describe the state WITHOUT letting
+    // a remote activate a profile whose PIN/stores have not answered yet.
+    val pickerSelectBlocked = identityLoading || identityFailed || profilesUnreadable
 
     val scope = rememberCoroutineScope()
     val pinFieldRequester = remember { FocusRequester() }
@@ -443,6 +447,7 @@ fun ProfilePickerScreen(
                     pinSet = ProfileManager.hasPin(profile),
                     guest = profile.guest,
                     onClick = {
+                        if (pickerSelectBlocked) return@PickerTile
                         gateReturnTile = profileIndex
                         // One shared ordering helper (A2): exit gate first,
                         // destination PIN only after it passes.
@@ -484,6 +489,7 @@ fun ProfilePickerScreen(
                 customAvatarUrl = null,
                 selected = false,
                 onClick = {
+                    if (pickerSelectBlocked) return@PickerTile
                     gateReturnTile = profiles.size
                     if (exitGateActive) {
                         pinTarget = null
@@ -547,6 +553,7 @@ fun ProfilePickerScreen(
                                         focusedTile = null
                                     }
                                 },
+                                enabled = !pickerSelectBlocked,
                                 onClick = tile.onClick
                             )
                         }
@@ -915,6 +922,7 @@ private fun ProfileAvatarTile(
     focusRequester: FocusRequester?,
     /** Reports this tile's own focus state, for the landing and its watchdog. */
     onFocused: (Boolean) -> Unit = {},
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -922,7 +930,10 @@ private fun ProfileAvatarTile(
     var avatarAttempt by remember(customAvatarUrl) { mutableStateOf(0) }
     var avatarFailed by remember(customAvatarUrl, avatarAttempt) { mutableStateOf(false) }
     val tileContext = androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(customAvatarUrl) { decoderArbiter.noteAvatarUrl(customAvatarUrl) }
+    remember(customAvatarUrl) {
+        decoderArbiter.noteAvatarUrl(customAvatarUrl)
+        Unit
+    }
     LaunchedEffect(customAvatarUrl, avatarFailed, avatarAttempt) {
         if (avatarFailed && customAvatarUrl != null && avatarAttempt < AVATAR_MAX_RETRIES) {
             kotlinx.coroutines.delay(AVATAR_FAILED_RETRY_MS)
@@ -936,10 +947,11 @@ private fun ProfileAvatarTile(
         modifier = Modifier.semantics(mergeDescendants = true) {
             contentDescription = description
             this.selected = selected
+            if (!enabled) disabled()
         }
     ) {
         Surface(
-            onClick = onClick,
+            onClick = { if (enabled) onClick() },
             // The tile IS a circle, so the surface has to SAY so. The focused
             // GLOW below is painted from this shape, not from the ring's Border
             // (tvSurfaceGlow draws the shape the surface was handed), so a tile

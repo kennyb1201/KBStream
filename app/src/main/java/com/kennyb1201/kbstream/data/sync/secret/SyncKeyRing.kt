@@ -53,6 +53,17 @@ internal object SyncKeyRing {
     /** Identity stores joined before the first composition (Batch A). */
     internal val PRELOAD_STORES: List<String> = listOf(STORE, BACKUP_STORE)
 
+    /** Registers a callback for each keyring store's first successful decode. */
+    internal fun addLoadListener(context: Context, listener: () -> Unit) {
+        val app = context.applicationContext
+        PRELOAD_STORES.forEach { name ->
+            runCatching {
+                (SecureTokenStore.prefs(app, name) as? DataStorePrefs)
+                    ?.addLoadListener(listener)
+            }
+        }
+    }
+
     /** Joins the keyring stores on the caller's thread; the splash covers it. */
     internal fun preload(context: Context): Boolean {
         val app = context.applicationContext

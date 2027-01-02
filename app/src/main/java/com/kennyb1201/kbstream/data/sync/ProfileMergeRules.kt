@@ -113,7 +113,7 @@ internal object ProfileMergeRules {
                 localCustomAvatarUrl
             }
             val data = remoteAvatarData ?: if (
-                remoteAvatarClearedAtMs > 0L || remoteAvatarDataClearedAtMs > 0L
+                remoteAvatarDataClearedAtMs > 0L
             ) {
                 null
             } else {

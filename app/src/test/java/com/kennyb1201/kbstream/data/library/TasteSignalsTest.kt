@@ -57,6 +57,7 @@ class TasteSignalsTest {
 
     @Before
     fun setUp() {
+        com.kennyb1201.kbstream.data.security.PinVault.preload(context)
         clearStores()
     }
 

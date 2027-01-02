@@ -74,6 +74,7 @@ class ProfileStoreReadSafetyTest {
     @Before
     fun setUp() {
         prefs().edit().clear().commit()
+        com.kennyb1201.kbstream.data.security.PinVault.preload(context)
         // The outbox push runs only when the app has handed over a context; a
         // unit test has no business starting the sync machinery, and another
         // test class in this sandbox may have set one.

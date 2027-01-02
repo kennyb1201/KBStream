@@ -36,6 +36,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -112,6 +113,7 @@ fun ProfilePickerScreenMobile(
         identityState == com.kennyb1201.kbstream.data.sync.IdentityState.LOADING
     val identityFailed = loadState == com.kennyb1201.kbstream.data.sync.IdentityState.FAILED ||
         identityState == com.kennyb1201.kbstream.data.sync.IdentityState.FAILED
+    val pickerSelectBlocked = identityLoading || identityFailed || profilesUnreadable
 
     val scope = rememberCoroutineScope()
     val pinFieldRequester = remember { FocusRequester() }
@@ -305,7 +307,8 @@ fun ProfilePickerScreenMobile(
                                 append(stringResource(R.string.profile_badge_guest))
                             }
                         },
-                        onClick = { pick(profile) }
+                        enabled = !pickerSelectBlocked,
+                        onClick = { if (!pickerSelectBlocked) pick(profile) }
                     )
                 }
                 item(key = "manage") {
@@ -315,7 +318,9 @@ fun ProfilePickerScreenMobile(
                         customAvatarUrl = null,
                         selected = false,
                         description = stringResource(R.string.profile_picker_manage),
+                        enabled = !pickerSelectBlocked,
                         onClick = {
+                            if (pickerSelectBlocked) return@ProfileAvatarTileMobile
                             if (exitGateActive) {
                                 openExitGate(ExitGateAction.Manage)
                             } else {
@@ -646,6 +651,7 @@ private fun ProfileAvatarTileMobile(
     pinSet: Boolean = false,
     guest: Boolean = false,
     description: String = name,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     Column(
@@ -653,13 +659,14 @@ private fun ProfileAvatarTileMobile(
         modifier = Modifier.semantics(mergeDescendants = true) {
             contentDescription = description
             this.selected = selected
+            if (!enabled) disabled()
         }
     ) {
         Box(
             modifier = Modifier
                 .size(104.dp)
                 .clip(CircleShape)
-                .clickable(onClick = onClick)
+                .clickable(enabled = enabled, onClick = onClick)
                 .padding(10.dp),
             contentAlignment = Alignment.Center
         ) {

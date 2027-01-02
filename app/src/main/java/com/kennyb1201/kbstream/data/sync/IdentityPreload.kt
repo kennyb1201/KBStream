@@ -62,6 +62,71 @@ internal object IdentityPreload {
     @Volatile
     private var profilesInitActive: Boolean = false
 
+    @Volatile
+    private var watchedApp: Context? = null
+
+    private fun watchStores(app: Context) {
+        if (watchedApp === app) return
+        watchedApp = app
+        listOf(Prefs.ONBOARDING_STORE, Prefs.PROFILES_STORE).forEach { name ->
+            runCatching { Prefs.addLoadListener(app, name) { recheckLoaded(app) } }
+        }
+        runCatching {
+            com.kennyb1201.kbstream.data.security.PinVault
+                .addLoadListener(app) { recheckLoaded(app) }
+        }
+        runCatching {
+            SyncKeyRing.addLoadListener(app) { recheckLoaded(app) }
+        }
+    }
+
+    private fun storeReady(app: Context, name: String): Boolean {
+        if (!Prefs.isLoaded(app, name)) return false
+        val stat = Prefs.storeLoadStats(name)
+        return stat?.failed != true
+    }
+
+    private fun secureStoreReady(app: Context, name: String): Boolean = runCatching {
+        when (val store = com.kennyb1201.kbstream.data.security.SecureTokenStore
+            .prefs(app, name)
+        ) {
+            is com.kennyb1201.kbstream.data.settings.prefs.DataStorePrefs ->
+                store.isLoaded() && !store.lastLoadFailed()
+            else -> true
+        }
+    }.getOrDefault(false)
+
+    /**
+     * Retries the gate after a watchdog or failed-decode launch when every
+     * identity store has since decoded. A latched FAILED state used to leave
+     * the picker permanently unselectable even after the stores landed.
+     */
+    fun recheckLoaded(context: Context): Boolean = synchronized(this) {
+        val app = context.applicationContext
+        if (_state.value == IdentityState.READY) return true
+        val required = listOf(Prefs.ONBOARDING_STORE, Prefs.PROFILES_STORE)
+        val storesReady = required.all { storeReady(app, it) } &&
+            SyncKeyRing.PRELOAD_STORES.all { secureStoreReady(app, it) }
+        val vaultReady = runCatching {
+            com.kennyb1201.kbstream.data.security.PinVault.isReady(app)
+        }.getOrDefault(false)
+        if (!storesReady || !vaultReady) return false
+        val refresh = entries.associateBy { it.name }
+        entries = required.map { name ->
+            val stat = Prefs.storeLoadStats(name)
+            val old = refresh[name]
+            StoreEntry(
+                name = name,
+                loaded = true,
+                failed = false,
+                loadMs = stat?.loadMs ?: old?.loadMs ?: 0L
+            )
+        }
+        joined = true
+        _state.value = IdentityState.READY
+        true
+    }
+
     /**
      * Joins onboarding, profiles/active and sync keyring stores with a bounded
      * 3 second watchdog. A slow store leaves the gate Failed instead of holding
@@ -70,6 +135,7 @@ internal object IdentityPreload {
      */
     fun join(context: Context): Boolean {
         val app = context.applicationContext
+        watchStores(app)
         val myGen = generation.incrementAndGet()
         _state.value = IdentityState.LOADING
         var result = false
@@ -183,6 +249,7 @@ internal object IdentityPreload {
     internal fun resetForTest() {
         generation.incrementAndGet()
         joined = false
+        watchedApp = null
         joinMs = 0L
         entries = emptyList()
         onboardingRawAtJoin = "not-run"

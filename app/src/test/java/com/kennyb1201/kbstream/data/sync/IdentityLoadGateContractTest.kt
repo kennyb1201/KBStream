@@ -124,6 +124,33 @@ class IdentityLoadGateContractTest {
     }
 
     @Test
+    fun `apply refuses an unloaded identity or PIN vault and FAILED has a recovery path`() {
+        val manager = source("data/sync/ProfileManager.kt")
+        val apply = manager.substringAfter("fun applyProfilesPayload(")
+            .substringBefore("val activeBefore =")
+        assertTrue(
+            "apply must refuse before comparing against an unloaded local list",
+            apply.contains("identity or PIN store not loaded") &&
+                apply.contains("PinVault.isReady(context)") &&
+                apply.contains("lastSyncApplyResult = \"refused(unloaded)\"") &&
+                apply.contains("if (localLoad.unloaded)")
+        )
+        val preload = source("data/sync/IdentityPreload.kt")
+        assertTrue(
+            "a FAILED latch rechecks loaded stores instead of never recovering",
+            preload.contains("fun recheckLoaded(context: Context)") &&
+                preload.contains("IdentityState.READY") &&
+                preload.contains("addLoadListener")
+        )
+        val main = source("MainActivity.kt")
+        assertTrue(
+            "the settled gate persists across configuration changes",
+            main.contains("rememberSaveable { mutableStateOf(identityGateSettled)") ||
+                Regex("var identityGateSettled by rememberSaveable").containsMatchIn(main)
+        )
+    }
+
+    @Test
     fun `avatar merge fence, decoder exemption and diagnostics are wired`() {
         val rules = source("data/sync/ProfileMergeRules.kt")
         assertTrue(

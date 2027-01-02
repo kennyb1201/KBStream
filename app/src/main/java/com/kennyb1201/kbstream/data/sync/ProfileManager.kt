@@ -245,6 +245,7 @@ object ProfileManager {
         }
         _profiles.value = loadedProfiles
         _loadState.value = IdentityState.READY
+        runCatching { IdentityPreload.recheckLoaded(context) }
         val prefs = Prefs.file(context, PREFS)
         val noActive = prefs.getBoolean(KEY_NO_ACTIVE, false)
         val activeId = prefs.getString(KEY_ACTIVE, null)
@@ -1553,10 +1554,11 @@ object ProfileManager {
         // vault commit. An unchanged PIN'd profile is not re-encrypted on every
         // sibling edit, and a rename cannot restamp a stale kids record.
         val previousById = _profiles.value.associateBy { it.id }
-        val changedIds = (profiles
+        val changedIds = profiles
             .filter { p -> previousById[p.id] != p }
             .map { it.id }
-            .toSet()) + extraStampIds
+            .toSet() + extraStampIds
+        val vaultBefore = linkedMapOf<String, String?>()
         val stripped = profiles.map { profile ->
             if (profile.pinHash.isNullOrBlank()) {
                 profile
@@ -1569,6 +1571,8 @@ object ProfileManager {
                 // setPin already committed this exact hash once for this edit.
                 profile.copy(pinHash = null)
             } else {
+                val currentVault = com.kennyb1201.kbstream.data.security.PinVault
+                    .profileHash(context, profile.id)
                 val stored = com.kennyb1201.kbstream.data.security.PinVault
                     .setProfileHash(context, profile.id, profile.pinHash)
                 if (!stored) {
@@ -1578,6 +1582,7 @@ object ProfileManager {
                     Log.w(TAG, "profile PIN for ${profile.id} kept in the legacy blob")
                     return@map profile
                 }
+                vaultBefore.putIfAbsent(profile.id, currentVault)
                 profile.copy(pinHash = null)
             }
         }
@@ -1599,6 +1604,20 @@ object ProfileManager {
         // must never look like success to callers that publish or push.
         val saved = editor.commit()
         if (!saved) {
+            // The vault writes above are part of this transaction: a dropped
+            // prefs commit rolls them back so no sibling-visible PIN survives
+            // without the profile document that requested it.
+            vaultBefore.forEach { (id, oldHash) ->
+                runCatching {
+                    if (oldHash.isNullOrBlank()) {
+                        com.kennyb1201.kbstream.data.security.PinVault
+                            .clearProfileHash(context, id)
+                    } else {
+                        com.kennyb1201.kbstream.data.security.PinVault
+                            .setProfileHash(context, id, oldHash)
+                    }
+                }
+            }
             Log.e(TAG, "Profiles save was dropped or failed; refusing to publish")
             return false
         }
@@ -1881,6 +1900,20 @@ object ProfileManager {
             Log.w(TAG, "refusing to apply profiles payload without a profiles array")
             return
         }
+        // A3/D3: applying a cloud list while the identity or PIN store has not
+        // decoded would compare against an empty local list and could replace
+        // profiles or PINs the device has simply not read yet. Refuse and let
+        // the next pull retry once identity is ready.
+        val identityStore = Prefs.file(context, PREFS)
+        if (!Prefs.isLoaded(context, PREFS) ||
+            (identityStore is DataStorePrefs &&
+                (!identityStore.isLoaded() || identityStore.lastLoadFailed())) ||
+            !com.kennyb1201.kbstream.data.security.PinVault.isReady(context)
+        ) {
+            lastSyncApplyResult = "refused(unloaded)"
+            Log.w(TAG, "refusing to apply profiles: identity or PIN store not loaded")
+            return
+        }
         val list = arr.mapNotNull { el ->
             val obj = el as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
             fun str(k: String) = (obj[k] as? JsonPrimitive)?.content
@@ -2024,7 +2057,13 @@ object ProfileManager {
             return
         }
 
-        val local = loadProfiles(context)
+        val localLoad = readProfiles(context)
+        if (localLoad.unloaded) {
+            lastSyncApplyResult = "refused(unloaded)"
+            Log.w(TAG, "refusing to apply profiles: profiles store not readable")
+            return
+        }
+        val local = localLoad.profiles
         // D3: a sync race can never delete the last profile. If applying these
         // tombstones would leave the household with none, hold the delete and
         // keep the current state valid on this device.
@@ -2049,10 +2088,36 @@ object ProfileManager {
         }
         val adoptedStamps = mutableMapOf<String, Long>()
         val adoptedPinClears = mutableMapOf<String, Long>()
+        val adoptedPinRemovals = mutableSetOf<String>()
         val adoptedAvatarClears = mutableMapOf<String, Long>()
         val adoptedAvatarDataClears = mutableMapOf<String, Long>()
         val adoptedAvatarSets = mutableMapOf<String, Long>()
         val adoptedAvatarDataSets = mutableMapOf<String, Long>()
+
+        // Adopt only the single strictly winning remote set/clear event for a
+        // field. Equal or legacy stamps change nothing, and a payload carrying
+        // both a clear and a set cannot write both markers (the old ordering
+        // applied clears first and then erased them with the stale set).
+        fun adoptFieldEvent(
+            id: String,
+            remoteSet: Long,
+            remoteClear: Long,
+            localSet: Long,
+            localClear: Long,
+            setMap: MutableMap<String, Long>,
+            clearMap: MutableMap<String, Long>
+        ) {
+            val remoteOrder = maxOf(remoteSet, remoteClear)
+            val localOrder = maxOf(localSet, localClear)
+            if (remoteOrder <= 0L || remoteOrder <= localOrder) return
+            if (remoteClear > 0L && remoteClear >= remoteSet) {
+                clearMap[id] = remoteClear
+                setMap.remove(id)
+            } else if (remoteSet > 0L) {
+                setMap[id] = remoteSet
+                clearMap.remove(id)
+            }
+        }
         // Per-id LWW (release blocker spec 2026-12-11, F3). The old merge was
         // "remote wins per id" with an absent `pinHash` kept from local: a stale
         // blob reverted a ceiling/name/PIN, and a CLEARED PIN never propagated.
@@ -2070,32 +2135,43 @@ object ProfileManager {
                         // merge starts from the same field ordering.
                         val remoteEdit = effectiveStamp(remoteStamps[id] ?: 0L)
                         if (remoteEdit > 0L) adoptedStamps[id] = remoteEdit
-                        val remotePin = ProfileStampRules.sanitize(
-                            remotePinCleared[id] ?: 0L,
-                            nowStamp
-                        )
+                        val remotePin = effectiveStamp(remotePinCleared[id] ?: 0L)
                         if (remotePin > 0L) adoptedPinClears[id] = remotePin
-                        val remoteUrlClear = ProfileStampRules.sanitize(
-                            remoteAvatarCleared[id] ?: 0L,
-                            nowStamp
+                        val remoteUrlClear = effectiveStamp(remoteAvatarCleared[id] ?: 0L)
+                        val remoteDataClear = effectiveStamp(remoteAvatarDataCleared[id] ?: 0L)
+                        val remoteUrlSet = effectiveStamp(remoteAvatarSet[id] ?: 0L)
+                        val remoteDataSet = effectiveStamp(remoteAvatarDataSet[id] ?: 0L)
+                        adoptFieldEvent(
+                            id, remoteUrlSet, remoteUrlClear, 0L, 0L,
+                            adoptedAvatarSets, adoptedAvatarClears
                         )
-                        if (remoteUrlClear > 0L) adoptedAvatarClears[id] = remoteUrlClear
-                        val remoteDataClear = ProfileStampRules.sanitize(
-                            remoteAvatarDataCleared[id] ?: 0L,
-                            nowStamp
+                        adoptFieldEvent(
+                            id, remoteDataSet, remoteDataClear, 0L, 0L,
+                            adoptedAvatarDataSets, adoptedAvatarDataClears
                         )
-                        if (remoteDataClear > 0L) adoptedAvatarDataClears[id] = remoteDataClear
-                        val remoteUrlSet = ProfileStampRules.sanitize(
-                            remoteAvatarSet[id] ?: 0L,
-                            nowStamp
+                        val avatar = ProfileMergeRules.avatarFor(
+                            chosen = ProfileMergeRules.TAKE_REMOTE,
+                            localCustomAvatarUrl = null,
+                            localAvatarData = null,
+                            remoteCustomAvatarUrl = remote.customAvatarUrl,
+                            remoteAvatarData = remote.avatarData,
+                            remoteAvatarClearedAtMs = remoteUrlClear,
+                            remoteAvatarDataClearedAtMs = remoteDataClear,
+                            localEditMs = 0L,
+                            remoteEditMs = remoteEdit,
+                            remoteAvatarSetAtMs = remoteUrlSet,
+                            remoteAvatarDataSetAtMs = remoteDataSet
                         )
-                        if (remoteUrlSet > 0L) adoptedAvatarSets[id] = remoteUrlSet
-                        val remoteDataSet = ProfileStampRules.sanitize(
-                            remoteAvatarDataSet[id] ?: 0L,
-                            nowStamp
+                        remote.copy(
+                            pinHash = ProfileMergeRules.pinFor(
+                                chosen = ProfileMergeRules.TAKE_REMOTE,
+                                localPinHash = null,
+                                remotePinHash = remote.pinHash,
+                                remotePinClearedAtMs = remotePin
+                            ),
+                            customAvatarUrl = avatar.first,
+                            avatarData = avatar.second
                         )
-                        if (remoteDataSet > 0L) adoptedAvatarDataSets[id] = remoteDataSet
-                        remote
                     }
                     else -> {
                         val localStamp = effectiveStamp(stampPrefs.getLong(profileEditKey(id), 0L))
@@ -2112,6 +2188,9 @@ object ProfileManager {
                         val localAvatarDataSet = effectiveStamp(
                             stampPrefs.getLong(profileAvatarDataSetKey(id), 0L)
                         )
+                        val localPinCleared = effectiveStamp(
+                            stampPrefs.getLong(profilePinClearedKey(id), 0L)
+                        )
                         // Deterministic tiebreak (C2); the legacy helper remains
                         // ProfileMergeRules.winner(localStamp, remoteStamp) for
                         // tests that pin its base tie-keeps-local rule.
@@ -2121,54 +2200,43 @@ object ProfileManager {
                             remoteEditMs = remoteStamp,
                             remoteTieKey = ProfileStampRules.tieKey(remote)
                         )
-                        val cleared = ProfileStampRules.sanitize(remotePinCleared[id] ?: 0L, nowStamp)
-                        val avatarCleared = ProfileStampRules.sanitize(
-                            remoteAvatarCleared[id] ?: 0L,
-                            nowStamp
-                        )
-                        val avatarDataCleared = ProfileStampRules.sanitize(
-                            remoteAvatarDataCleared[id] ?: 0L,
-                            nowStamp
-                        )
-                        val avatarSet = ProfileStampRules.sanitize(
-                            remoteAvatarSet[id] ?: 0L,
-                            nowStamp
-                        )
-                        val avatarDataSet = ProfileStampRules.sanitize(
-                            remoteAvatarDataSet[id] ?: 0L,
-                            nowStamp
-                        )
-                        if (chosen == ProfileMergeRules.TAKE_REMOTE && remoteStamp > 0L) {
+                        val cleared = effectiveStamp(remotePinCleared[id] ?: 0L)
+                        val avatarCleared = effectiveStamp(remoteAvatarCleared[id] ?: 0L)
+                        val avatarDataCleared = effectiveStamp(remoteAvatarDataCleared[id] ?: 0L)
+                        val avatarSet = effectiveStamp(remoteAvatarSet[id] ?: 0L)
+                        val avatarDataSet = effectiveStamp(remoteAvatarDataSet[id] ?: 0L)
+                        if (chosen == ProfileMergeRules.TAKE_REMOTE &&
+                            remoteStamp > 0L && remoteStamp > localStamp
+                        ) {
                             adoptedStamps[id] = remoteStamp
                         }
-                        if (chosen == ProfileMergeRules.TAKE_REMOTE && cleared > 0L) {
+                        if (chosen == ProfileMergeRules.TAKE_REMOTE &&
+                            cleared > 0L && cleared > localPinCleared
+                        ) {
                             adoptedPinClears[id] = cleared
                         }
-                        // Adopt avatar set/clear stamps per field even when the
-                        // local record won, so the newer field event is kept.
-                        val localUrlOrder = maxOf(localAvatarSet, localAvatarCleared)
-                        val localDataOrder = maxOf(localAvatarDataSet, localAvatarDataCleared)
-                        if (avatarCleared > 0L && avatarCleared >= localAvatarCleared &&
-                            avatarCleared >= localUrlOrder
+                        if (chosen == ProfileMergeRules.TAKE_REMOTE && cleared <= 0L &&
+                            !remote.pinHash.isNullOrBlank()
                         ) {
-                            adoptedAvatarClears[id] = avatarCleared
+                            // A remote PIN set is the winning PIN statement: drop
+                            // any older local clear marker so an equal edit stamp
+                            // can never clear the freshly adopted vault entry on
+                            // the next read.
+                            adoptedPinRemovals += id
                         }
-                        if (avatarDataCleared > 0L &&
-                            avatarDataCleared >= localAvatarDataCleared &&
-                            avatarDataCleared >= localDataOrder
-                        ) {
-                            adoptedAvatarDataClears[id] = avatarDataCleared
-                        }
-                        if (avatarSet > 0L && avatarSet >= localAvatarSet &&
-                            avatarSet >= localUrlOrder
-                        ) {
-                            adoptedAvatarSets[id] = avatarSet
-                        }
-                        if (avatarDataSet > 0L && avatarDataSet >= localAvatarDataSet &&
-                            avatarDataSet >= localDataOrder
-                        ) {
-                            adoptedAvatarDataSets[id] = avatarDataSet
-                        }
+                        // Adopt only the strictly winning avatar event per field,
+                        // even when the local record won, so newer field events
+                        // propagate without equal/legacy stamps being promoted.
+                        adoptFieldEvent(
+                            id, avatarSet, avatarCleared,
+                            localAvatarSet, localAvatarCleared,
+                            adoptedAvatarSets, adoptedAvatarClears
+                        )
+                        adoptFieldEvent(
+                            id, avatarDataSet, avatarDataCleared,
+                            localAvatarDataSet, localAvatarDataCleared,
+                            adoptedAvatarDataSets, adoptedAvatarDataClears
+                        )
                         val avatar = ProfileMergeRules.avatarFor(
                             chosen = chosen,
                             localCustomAvatarUrl = localProfile.customAvatarUrl,
@@ -2228,12 +2296,16 @@ object ProfileManager {
         // atomicity): a failed/dropped save leaves neither records nor stamps.
         val adoptedEdits: ((SharedPreferences.Editor) -> Unit)? =
             if (adoptedStamps.isNotEmpty() || adoptedPinClears.isNotEmpty() ||
+                adoptedPinRemovals.isNotEmpty() ||
                 adoptedAvatarClears.isNotEmpty() || adoptedAvatarDataClears.isNotEmpty() ||
                 adoptedAvatarSets.isNotEmpty() || adoptedAvatarDataSets.isNotEmpty()
             ) {
                 { editor ->
                     adoptedStamps.forEach { (id, stamp) ->
                         editor.putLong(profileEditKey(id), stamp)
+                    }
+                    adoptedPinRemovals.forEach { id ->
+                        editor.remove(profilePinClearedKey(id))
                     }
                     adoptedPinClears.forEach { (id, stamp) ->
                         editor.putLong(profilePinClearedKey(id), stamp)
@@ -2283,6 +2355,8 @@ object ProfileManager {
             }
         }
         _profiles.value = merged
+        _loadState.value = IdentityState.READY
+        runCatching { IdentityPreload.recheckLoaded(context) }
         // Today's usage, per profile, MAX-merged into this device's counters
         // (Settings M1). Nothing here can lower a counter: a pull is a
         // household sharing a limit, not a way to buy more time.
