@@ -5,6 +5,9 @@ import android.util.Log
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 import com.kennyb1201.kbstream.data.sync.secret.SyncKeyRing
 import com.kennyb1201.kbstream.ui.onboarding.OnboardingPrefs
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Batch A identity gate.
@@ -17,9 +20,19 @@ import com.kennyb1201.kbstream.ui.onboarding.OnboardingPrefs
  *
  * Cosmetic stores stay out of this gate; they keep the non-blocking warm path.
  */
+internal enum class IdentityState { LOADING, READY, FAILED }
+
 internal object IdentityPreload {
 
     private const val TAG = "IDENTITY_PRELOAD"
+
+    /** Splash/identity gate hard bound: the splash never waits past this. */
+    internal const val IDENTITY_TIMEOUT_MS = 3_000L
+
+    private val _state = MutableStateFlow(IdentityState.LOADING)
+    val state: StateFlow<IdentityState> = _state.asStateFlow()
+
+    val currentState: IdentityState get() = _state.value
 
     data class StoreEntry(
         val name: String,
@@ -46,9 +59,32 @@ internal object IdentityPreload {
     @Volatile
     private var profilesInitActive: Boolean = false
 
-    /** Joins onboarding, profiles/active and sync keyring stores. */
+    /**
+     * Joins onboarding, profiles/active and sync keyring stores with a bounded
+     * 3 second watchdog. A slow store leaves the gate Failed instead of holding
+     * the splash forever; the store's late load listener still refreshes
+     * profiles through the full active-profile sequence when it lands.
+     */
     fun join(context: Context): Boolean {
         val app = context.applicationContext
+        _state.value = IdentityState.LOADING
+        var result = false
+        val worker = Thread({ result = joinInternal(app) }, "identity-preload")
+        worker.isDaemon = true
+        worker.start()
+        worker.join(IDENTITY_TIMEOUT_MS)
+        if (worker.isAlive) {
+            joinMs = IDENTITY_TIMEOUT_MS
+            joined = false
+            _state.value = IdentityState.FAILED
+            Log.w(TAG, "identity preload watchdog timeout after ${IDENTITY_TIMEOUT_MS}ms")
+            return false
+        }
+        return result
+    }
+
+    @Synchronized
+    private fun joinInternal(app: Context): Boolean {
         val startedNs = System.nanoTime()
         val joinedEntries = mutableListOf<StoreEntry>()
 
@@ -91,6 +127,7 @@ internal object IdentityPreload {
         joinMs = (System.nanoTime() - startedNs) / 1_000_000L
         joined = true
         val allLoaded = joinedEntries.all { it.loaded }
+        _state.value = if (allLoaded) IdentityState.READY else IdentityState.FAILED
         if (!allLoaded) Log.w(TAG, "identity preload incomplete joined=$joinedEntries")
         return allLoaded
     }
@@ -108,6 +145,7 @@ internal object IdentityPreload {
         onboardingRawAtJoin = "not-run"
         profilesInitCount = -1
         profilesInitActive = false
+        _state.value = IdentityState.LOADING
     }
 
     private fun displayName(name: String): String = when (name) {
@@ -134,7 +172,8 @@ internal object IdentityPreload {
         val activeAfter = if (ProfileManager.activeProfile.value != null) "set" else "none"
         val activeInit = if (profilesInitActive) "set" else "none"
         val initCount = if (profilesInitCount >= 0) profilesInitCount.toString() else "unset"
-        return "identity: joined=$joined/joinms:$joinMs · stores $storeText · " +
+        return "identity: joined=$joined/joinms:$joinMs " +
+            "state=${_state.value.name.lowercase()} timeoutMs=$IDENTITY_TIMEOUT_MS · stores $storeText · " +
             "onboarding raw=$onboardingRawAtJoin/now=$onboardingNow · " +
             "profiles init=$initCount/after=$profilesAfter · " +
             "active init=$activeInit/after=$activeAfter"

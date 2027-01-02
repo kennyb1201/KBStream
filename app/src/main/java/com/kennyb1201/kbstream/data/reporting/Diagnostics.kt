@@ -1489,6 +1489,7 @@ object Diagnostics {
         }
         return "profiles: count=${profiles.size} · active=$activeLabel · " +
             "states=${states.ifEmpty { "none" }} · parentPin=$parent · " +
+            "load=${ProfileManager.loadState.value.name.lowercase()} · " +
             "lastSyncApply=${ProfileManager.lastSyncApplyResult}"
     }
 

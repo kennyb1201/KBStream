@@ -177,10 +177,16 @@ internal class DataStorePrefs(
     }
 
     internal fun warmAsync() {
-        if (!loaded.get()) scope.launch { loadNow() }
+        if (!loaded.get()) Prefs.enqueueWarm(this)
     }
 
     internal fun preloadBlocking(): Boolean = loadNow()
+
+    /** Applies a staged write after an off-main decode, for the warm dispatcher. */
+    internal fun applyWhenLoaded(values: Map<String, Any?>, clear: Boolean) {
+        if (!job.isActive) return
+        if (ensureLoaded()) submit(values, clear, null)
+    }
 
     internal suspend fun awaitLoaded(): Boolean {
         if (loaded.get()) return true
@@ -328,11 +334,14 @@ internal class DataStorePrefs(
         }
 
         override fun apply() {
-            // Like commit(), a write on a cold main-thread store must not drop
-            // just because the first read was queued asynchronously. Decode
-            // before staging so the write and snapshot have a baseline; a read
-            // failure still refuses inside submit().
-            if (job.isActive && !loaded.get()) loadNow()
+            // A cold apply must never decode on the main thread. Hand the write
+            // to the bounded warm dispatcher, which decodes and submits off the
+            // caller's thread; a failed decode still refuses inside submit().
+            if (!job.isActive) return
+            if (!loaded.get()) {
+                Prefs.enqueueApply(this@DataStorePrefs, values.toMap(), clear)
+                return
+            }
             submit(values.toMap(), clear, null)
         }
 
@@ -521,10 +530,10 @@ internal class DataStorePrefs(
         if (loaded.get()) return true
         if (onCompositionThread()) {
             // Round 2 C5: never runBlocking on a first touch from composition.
-            // Decode on the IO scope instead; identity stores are joined before
-            // the first frame, and a cold cosmetic store serves defaults for the
-            // frames until this decode lands.
-            scope.launch { loadNow() }
+            // Decode through the bounded warm dispatcher instead; identity
+            // stores are joined before the first frame, and a cold cosmetic
+            // store serves defaults until this decode lands.
+            Prefs.enqueueWarm(this)
             return false
         }
         return loadNow()
@@ -634,6 +643,62 @@ object Prefs {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**
+     * Batch A: one bounded actor dispatcher for warm decodes and cold applies.
+     * Four workers cap concurrent DataStore reads/migrations, while the channel
+     * keeps request order. Duplicate warm names coalesce.
+     */
+    private const val WARM_ACTORS = 4
+    private sealed interface WarmTask {
+        val key: String
+        data class ByName(val app: Context, val name: String) : WarmTask {
+            override val key: String get() = "name:${System.identityHashCode(app)}:$name"
+        }
+        data class ByInstance(val store: DataStorePrefs) : WarmTask {
+            override val key: String get() = "store:${System.identityHashCode(store)}"
+        }
+        data class Apply(val store: DataStorePrefs, val values: Map<String, Any?>, val clear: Boolean, override val key: String) : WarmTask
+    }
+    private val warmTasks = Channel<WarmTask>(Channel.UNLIMITED)
+    private val warmQueued = ConcurrentHashMap.newKeySet<String>()
+    private var warmActorsStarted = false
+
+    @Synchronized
+    private fun ensureWarmActors() {
+        if (warmActorsStarted) return
+        warmActorsStarted = true
+        repeat(WARM_ACTORS) {
+            scope.launch {
+                for (task in warmTasks) {
+                    try {
+                        when (task) {
+                            is WarmTask.ByName -> runCatching { instance(task.app, task.name).preload() }
+                            is WarmTask.ByInstance -> runCatching { task.store.preload() }
+                            is WarmTask.Apply -> runCatching { task.store.applyWhenLoaded(task.values, task.clear) }
+                        }
+                    } finally {
+                        warmQueued.remove(task.key)
+                    }
+                }
+            }
+        }
+    }
+
+    internal fun enqueueWarm(store: DataStorePrefs) {
+        val task = WarmTask.ByInstance(store)
+        if (warmQueued.add(task.key)) {
+            ensureWarmActors()
+            if (!warmTasks.trySend(task).isSuccess) warmQueued.remove(task.key)
+        }
+    }
+
+    internal fun enqueueApply(store: DataStorePrefs, values: Map<String, Any?>, clear: Boolean) {
+        ensureWarmActors()
+        val key = "apply:${System.identityHashCode(store)}:${System.nanoTime()}"
+        warmQueued.add(key)
+        warmTasks.trySend(WarmTask.Apply(store, values, clear, key))
+    }
+
+    /**
      * One open store per file, plus the Application that opened it.
      *
      * The owner is not bookkeeping: a process has exactly one Application, but a
@@ -705,9 +770,15 @@ object Prefs {
     fun warm(context: Context, vararg names: String) {
         val app = context.applicationContext
         names.forEach { name ->
-            scope.launch { runCatching { instance(app, name).preload() } }
+            val task = WarmTask.ByName(app, name)
+            if (warmQueued.add(task.key)) {
+                ensureWarmActors()
+                if (!warmTasks.trySend(task).isSuccess) warmQueued.remove(task.key)
+            }
         }
     }
+
+    internal fun warmActorCountForTest(): Int = WARM_ACTORS
 
     /** Joins identity stores on the caller's thread; the splash covers it. */
     internal fun preloadBlocking(context: Context, vararg names: String): Map<String, Boolean> {

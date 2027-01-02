@@ -121,6 +121,10 @@ object ProfileManager {
     private val _profiles = MutableStateFlow<List<Profile>>(emptyList())
     val profiles: StateFlow<List<Profile>> = _profiles.asStateFlow()
 
+    /** Identity load truth for the picker/splash: Loading, Ready or Failed. */
+    private val _loadState = MutableStateFlow(IdentityState.LOADING)
+    val loadState: StateFlow<IdentityState> = _loadState.asStateFlow()
+
     private val _activeProfile = MutableStateFlow<Profile?>(null)
     val activeProfile: StateFlow<Profile?> = _activeProfile.asStateFlow()
 
@@ -178,18 +182,57 @@ object ProfileManager {
     @Synchronized
     private fun refreshFromLoadedStore(context: Context) {
         val load = readProfiles(context)
-        if (load.unloaded) return
-        idsCache = null
-        _profiles.value = ordered(load.profiles)
-        if (load.unreadable) {
-            _activeProfile.value = null
+        if (load.unloaded) {
+            _loadState.value = IdentityState.LOADING
             return
         }
+        idsCache = null
+        if (load.unreadable) {
+            _loadState.value = IdentityState.FAILED
+            // An unreadable blob never becomes an empty profile list: keep the
+            // last known list in memory and refuse writers instead.
+            if (_profiles.value.isNotEmpty()) {
+                Log.w(TAG, "late profile refresh unreadable; keeping ${_profiles.value.size} profiles")
+            }
+            if (_activeProfile.value != null) {
+                runCatching { onActiveProfileChanged(null) }
+                _activeProfile.value = null
+                runCatching { KidsTimeGuard.refresh() }
+            }
+            return
+        }
+        val loadedProfiles = ordered(load.profiles)
+        // Never overwrite a non-empty in-memory list with an empty late read.
+        if (loadedProfiles.isEmpty() && _profiles.value.isNotEmpty()) {
+            _loadState.value = IdentityState.FAILED
+            return
+        }
+        _profiles.value = loadedProfiles
+        _loadState.value = IdentityState.READY
         val prefs = Prefs.file(context, PREFS)
         val noActive = prefs.getBoolean(KEY_NO_ACTIVE, false)
         val activeId = prefs.getString(KEY_ACTIVE, null)
-        _activeProfile.value = if (noActive) null else
-            (load.profiles.firstOrNull { it.id == activeId } ?: load.profiles.firstOrNull())
+        val next = if (noActive) null else
+            (loadedProfiles.firstOrNull { it.id == activeId } ?: loadedProfiles.firstOrNull())
+        val previous = _activeProfile.value
+        when {
+            next == null -> {
+                if (previous != null) {
+                    // Full inactive transition: scoped DB/addons/caches/kids/sync
+                    // drop before the null emit; no PIN/WhoChoosing bypass.
+                    runCatching { onActiveProfileChanged(null) }
+                    _activeProfile.value = null
+                    runCatching { AppPreferences.warm(context) }
+                    runCatching { KidsTimeGuard.refresh() }
+                }
+            }
+            previous?.id != next.id -> {
+                // Late load goes through the ONE active-profile sequence:
+                // persist active, close scoped DB/addons/kids/sync, then emit.
+                setActive(context, next)
+            }
+            previous != next -> _activeProfile.value = next
+        }
     }
 
     /**
@@ -284,15 +327,30 @@ object ProfileManager {
 
     fun init(context: Context) {
         observeStoreLoad(context)
-        val list = loadProfiles(context)
+        val load = readProfiles(context)
+        if (load.unloaded) {
+            // Cold identity read: keep whatever is already in memory; never wipe
+            // it to an empty list and never write from this state.
+            _loadState.value = IdentityState.LOADING
+            IdentityPreload.noteProfilesInit(_profiles.value.size, _activeProfile.value != null)
+            return
+        }
+        if (load.unreadable) {
+            _loadState.value = IdentityState.FAILED
+            IdentityPreload.noteProfilesInit(_profiles.value.size, _activeProfile.value != null)
+            return
+        }
+        val list = ordered(load.profiles)
         idsCache = null
-        _profiles.value = ordered(list)
+        if (list.isNotEmpty() || _profiles.value.isEmpty()) _profiles.value = list
+        _loadState.value = IdentityState.READY
 
         val prefs = Prefs.file(context, PREFS)
         val noActive = prefs.getBoolean(KEY_NO_ACTIVE, false)
         val activeId = prefs.getString(KEY_ACTIVE, null)
-        _activeProfile.value = if (noActive) null else
+        val chosen = if (noActive) null else
             (list.firstOrNull { it.id == activeId } ?: list.firstOrNull())
+        if (chosen != null || _activeProfile.value == null) _activeProfile.value = chosen
         IdentityPreload.noteProfilesInit(_profiles.value.size, _activeProfile.value != null)
 
         migrateLegacyDataIfNeeded(context)
