@@ -77,6 +77,29 @@ class KidsStreamSanitizerTest {
     }
 
     @Test
+    fun `url-only kids rows fall back to derived facts or the safe unavailable label`() {
+        val urlOnly = Stream(
+            name = "https://cdn.example/live/user/pass/1.ts?token=secret",
+            title = "https://cdn.example/file.mkv",
+            description = "https://cdn.example/desc"
+        )
+        val kidsLabel = KidsStreamSanitizer.rowLabel(urlOnly, kids = true)
+        assertTrue(kidsLabel.isNotBlank())
+        assertFalse(kidsLabel.contains("http"))
+        assertFalse(kidsLabel.contains("cdn.example"))
+        assertFalse(kidsLabel.contains("secret"))
+        val kidsText = KidsStreamSanitizer.displayText(urlOnly, kids = true)
+        assertTrue(kidsText.isNotBlank())
+        assertFalse(kidsText.contains("http"))
+        assertFalse(kidsText.contains("cdn.example"))
+        assertFalse(kidsText.contains("secret"))
+        val withFacts = urlOnly.copy(title = null, description = "1080p 2.0 GB English")
+        val fallback = KidsStreamSanitizer.rowLabel(withFacts, kids = true)
+        assertTrue(fallback, fallback.contains("1080p"))
+        assertFalse(fallback, fallback.contains("http"))
+    }
+
+    @Test
     fun `cloud filenames go through the same kids gate and adult stays verbatim`() {
         val cloud = Stream(
             name = "TorBox Cloud",

@@ -36,6 +36,8 @@ class PreviewLandscapeRemainderTest {
         assertTrue("but stays readable", landscapePhone >= 96f)
         assertEquals(200f, previewFrameHeightDp(isTv = true, screenHeightDp = 1080), 0.001f)
         assertEquals("floor protects tiny viewports", 96f, previewFrameHeightDp(isTv = false, screenHeightDp = 100), 0.001f)
+        assertEquals("missing viewport falls back to the normal cap", 160f, previewFrameHeightDp(isTv = false, screenHeightDp = 0), 0.001f)
+        assertEquals("negative viewport cannot shrink the frame", 160f, previewFrameHeightDp(isTv = false, screenHeightDp = -20), 0.001f)
     }
 
     @Test
@@ -49,6 +51,23 @@ class PreviewLandscapeRemainderTest {
             )
         }
         assertEquals(sizes.sortedBy { it.heightDp }, sizes)
+        assertTrue("sizes stay visibly distinct", sizes[0].heightDp < sizes[1].heightDp && sizes[1].heightDp < sizes[2].heightDp)
+        sizes.forEach { tile ->
+            assertEquals("every landscape tile keeps 16:9", 16f / 9f, tile.widthDp / tile.heightDp, 0.001f)
+        }
         assertTrue("largest height is capped relative to the frame", sizes.last().heightDp <= 140f + 0.001f)
+    }
+
+    @Test
+    fun `tiny preview bindings fall back to a safe positive tile`() {
+        val tile = posterPreviewTileSize(
+            posterWidthDp = PosterSize.LARGE.width.value,
+            posterHeightDp = PosterSize.LARGE.height.value,
+            landscape = true,
+            availableHeightDp = 0f
+        )
+        assertTrue("tile never collapses to zero width", tile.widthDp > 0f)
+        assertTrue("tile never collapses to zero height", tile.heightDp > 0f)
+        assertEquals(16f / 9f, tile.widthDp / tile.heightDp, 0.001f)
     }
 }

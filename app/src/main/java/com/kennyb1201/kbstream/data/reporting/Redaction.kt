@@ -77,16 +77,19 @@ object Redaction {
     fun label(input: String?): String {
         val value = text(input).trim()
         if (value.isEmpty()) return ""
-        return URL_TOKEN.replace(value) { match ->
+        val replaced = URL_TOKEN.replace(value) { match ->
             // The URL and its path/query suffix are removed, but punctuation
             // that belonged to the surrounding prose stays ("see (URL)" ->
             // "see ()").
             val token = match.value
             val suffix = token.takeLastWhile { it in ".,;:!?)]}" }
             if (suffix.isEmpty()) " " else suffix
-        }
-            .replace(Regex("\\s+"), " ")
-            .trim()
+        }.replace(Regex("\\s+"), " ").trim()
+        // A URL-only label leaves punctuation behind ("https://host." -> ".");
+        // that is not a label, so return empty and let callers use their
+        // sanitized fallback.
+        if (replaced != value && replaced.none { it.isLetterOrDigit() }) return ""
+        return replaced
     }
 
     /**

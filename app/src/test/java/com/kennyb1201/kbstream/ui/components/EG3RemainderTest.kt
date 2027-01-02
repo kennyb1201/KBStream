@@ -134,6 +134,10 @@ class EG3RemainderTest {
             "Down on Remove must not be consumed",
             chrome.contains("KEYCODE_DPAD_DOWN && option === remove -> true")
         )
+        assertTrue(
+            "Remove row carries the explicit next panel stop",
+            chrome.contains("remove.nextFocusDownId = if (savedDoorDownId == View.NO_ID)")
+        )
         val settings = read("com/kennyb1201/kbstream/ui/settings/SubtitleStylePreview.kt")
         assertTrue(settings.contains("internal fun posterPreviewTileSize("))
         assertTrue(settings.contains("landscapeTileWidth(posterWidthDp.dp)"))
@@ -141,5 +145,10 @@ class EG3RemainderTest {
         assertTrue(settings.contains("previewFrameHeightDp(FormFactor.isTv, screenHeightDp)"))
         val uiTest = read("com/kennyb1201/kbstream/ui/player/PlayerPanelUiTest.kt", sourceSet = "test")
         assertTrue(uiTest.contains("Down on Remove must not be consumed"))
+        assertTrue(
+            "rate landing behavior checks the actual focus landing",
+            uiTest.contains("Remove routes Down past the grid to the next panel stop") &&
+                uiTest.contains("remove.focusSearch(View.FOCUS_DOWN)")
+        )
     }
 }

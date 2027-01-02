@@ -2,7 +2,6 @@ package com.kennyb1201.kbstream.ui.components
 
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.reporting.Redaction
-import com.kennyb1201.kbstream.data.tmdb.TmdbLanguage
 import com.kennyb1201.kbstream.ui.streams.SourceRowMenuRecord
 import com.kennyb1201.kbstream.ui.streams.SourceRowMenuRules
 import java.util.Locale
@@ -13,6 +12,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -29,6 +29,12 @@ class F5G5RemainderBehaviorTest {
             "see ().",
             Redaction.label("see (https://cdn.example/live/u/p.m3u8?token=secret).")
         )
+        assertEquals(
+            "URL-only label with trailing punctuation is empty",
+            "",
+            Redaction.label("https://cdn.example/live/u/p.m3u8?token=secret.")
+        )
+        assertEquals("", Redaction.label("https://cdn.example/file"))
         assertEquals(
             "Source: .",
             Redaction.label("Source: https://cdn.example/live/u/p.m3u8?token=secret.")
@@ -92,21 +98,71 @@ class F5G5RemainderBehaviorTest {
         assertNull(kids.addonLabel)
         assertEquals("", SourceRowMenuRules.shownLabel(kids))
         assertEquals("", SourceRowMenuRules.shownHeading(kids))
+
+        // A URL-only heading with trailing punctuation must not survive as a
+        // lone dot; the sanitized label is the fallback on both profiles.
+        val urlOnlyHeading = SourceRowMenuRecord(
+            rowKey = "row",
+            stream = stream,
+            addonLabel = null,
+            heading = "https://cdn.example/file.",
+            label = "Paw Patrol 1080p",
+            isLiveChannel = false,
+            kidsProfile = false,
+            wrongEpisode = false,
+            knownBad = false
+        )
+        assertEquals("Paw Patrol 1080p", SourceRowMenuRules.shownHeading(urlOnlyHeading))
+        assertEquals(
+            "Paw Patrol 1080p",
+            SourceRowMenuRules.shownHeading(urlOnlyHeading.copy(kidsProfile = true))
+        )
+        assertEquals("", SourceRowMenuRules.shownLabel(urlOnlyHeading.copy(label = "https://cdn.example/file.")))
+        assertEquals(
+            "blocked kids heading falls back to the safe label",
+            "Paw Patrol 1080p",
+            SourceRowMenuRules.shownHeading(
+                urlOnlyHeading.copy(kidsProfile = true, heading = "Blocked https://cdn.example/file")
+            )
+        )
     }
 
     @Test
-    fun `landscape disk default key follows the production logo language tag`() {
+    fun `landscape disk keys carry concrete language partitions and the production tag`() {
+        assertEquals(
+            "landscape_art_v6:fr:movie:tt0111161",
+            landscapeArtDiskKey("movie:tt0111161", "fr")
+        )
+        assertEquals(
+            "landscape_art_v6:fr_fr:movie:tt0111161",
+            landscapeArtDiskKey("movie:tt0111161", "fr-FR")
+        )
+        assertEquals(
+            "landscape_art_v6:en_strict:top10:tv:5",
+            landscapeArtMemoKey("tv:5", "en_strict", tmdbOnly = true)
+        )
+        assertNotEquals(
+            "Auto en and explicit English must not share artwork rows",
+            landscapeArtDiskKey("movie:tt0111161", "en"),
+            landscapeArtDiskKey("movie:tt0111161", "en_strict")
+        )
+        assertNotEquals(
+            "different languages must not share artwork rows",
+            landscapeArtDiskKey("movie:tt0111161", "fr"),
+            landscapeArtDiskKey("movie:tt0111161", "de")
+        )
         val previous = Locale.getDefault()
         try {
             Locale.setDefault(Locale.FRANCE)
-            val tag = TmdbLanguage.logoCacheTag()
-            val expected = "landscape_art_v6:" +
-                landscapeArtLanguageSegment(tag) + ":movie:tt0111161"
-            assertEquals(expected, landscapeArtDiskKey("movie:tt0111161"))
-            assertEquals(expected, landscapeArtMemoKey("movie:tt0111161"))
+            // Concrete production default under a French device locale: the
+            // cache row is keyed by the resolved tag, not a tautology.
+            assertEquals(
+                "landscape_art_v6:fr_fr:movie:tt0111161",
+                landscapeArtDiskKey("movie:tt0111161")
+            )
             assertEquals(
                 landscapeArtDiskKey("movie:tt0111161"),
-                landscapeArtDiskKey("movie:tt0111161", landscapeArtLanguageSegment(null))
+                landscapeArtMemoKey("movie:tt0111161")
             )
         } finally {
             Locale.setDefault(previous)
