@@ -77,6 +77,7 @@ class ProfileSyncRemainderTest {
 
     @Before
     fun setUp() {
+        ProfileManager.resetForTest()
         prefs.edit().clear().commit()
         com.kennyb1201.kbstream.data.security.PinVault.preload(context)
         com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext = null
@@ -85,6 +86,7 @@ class ProfileSyncRemainderTest {
     @After
     fun tearDown() {
         prefs.edit().clear().commit()
+        ProfileManager.resetForTest()
     }
 
     @Test

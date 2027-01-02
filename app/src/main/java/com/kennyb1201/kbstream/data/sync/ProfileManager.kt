@@ -350,6 +350,19 @@ object ProfileManager {
      * of the legacy un-namespaced store. Returns null only when no profile
      * exists at all.
      */
+    /** Clears process-wide identity state between test classes. */
+    internal fun resetForTest() {
+        idsCache = null
+        servingUnreadableBlob = false
+        observedLoadContext = null
+        observedVaultContext = null
+        _profiles.value = emptyList()
+        _loadState.value = IdentityState.LOADING
+        _activeProfile.value = null
+        _profilesUnreadable.value = false
+        lastSyncApplyResult = "never"
+    }
+
     internal fun resolveActiveId(context: Context): String? {
         _activeProfile.value?.id?.let { return it }
         val prefs = Prefs.file(context, PREFS)

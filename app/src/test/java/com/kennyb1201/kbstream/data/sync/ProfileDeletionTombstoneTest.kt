@@ -101,6 +101,7 @@ class ProfileDeletionTombstoneTest {
     @After
     fun clearStore() {
         prefs().edit().clear().commit()
+        ProfileManager.resetForTest()
     }
 
     @Test

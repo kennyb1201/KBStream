@@ -7,6 +7,7 @@ import com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate
 import com.kennyb1201.kbstream.data.iptv.M3uParser
 import com.kennyb1201.kbstream.data.iptv.claimTune
 import com.kennyb1201.kbstream.data.iptv.registerProviderLimits
+import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -96,9 +97,9 @@ class B3LiveCapRemainderTest {
 
     @Test
     fun `stale persisted caps are evicted and never revive a host`() {
-        val prefs = context.getSharedPreferences("live_stream_caps", Context.MODE_PRIVATE)
+        val prefs = Prefs.file(context, "live_stream_caps")
         val old = System.currentTimeMillis() - 30L * 24L * 60L * 60L * 1000L
-        prefs.edit().putString("cap_stale-host.test", "4|$old").apply()
+        prefs.edit().putString("cap_stale-host.test", "4|$old").commit()
         assertNull(LiveStreamCapStore.read("stale-host.test"))
         val gate = LiveStreamConnectionGate(
             persistedProviderMax = LiveStreamCapStore::read,

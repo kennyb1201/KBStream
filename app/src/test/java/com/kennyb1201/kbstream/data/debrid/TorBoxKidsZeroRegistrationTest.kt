@@ -8,6 +8,7 @@ import com.kennyb1201.kbstream.data.sync.IdentityPreload
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import java.io.File
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -32,6 +33,7 @@ class TorBoxKidsZeroRegistrationTest {
 
     @Before
     fun setUp() {
+        ProfileManager.resetForTest()
         com.kennyb1201.kbstream.data.security.SecureTokenStore.allowPlaintextFallback = true
         val profiles = """[{"id":"kid","name":"Kid","avatarIndex":0,"kidsMaxAge":7}]"""
         com.kennyb1201.kbstream.data.settings.prefs.Prefs
@@ -47,6 +49,12 @@ class TorBoxKidsZeroRegistrationTest {
         IdentityPreload.resetForTest()
         IdentityPreload.join(context)
         ProfileManager.init(context)
+    }
+
+    @After
+    fun tearDown() {
+        ProfileManager.resetForTest()
+        IdentityPreload.resetForTest()
     }
 
     @Test

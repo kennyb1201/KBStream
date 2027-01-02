@@ -73,6 +73,7 @@ class ProfileStoreReadSafetyTest {
 
     @Before
     fun setUp() {
+        ProfileManager.resetForTest()
         prefs().edit().clear().commit()
         com.kennyb1201.kbstream.data.security.PinVault.preload(context)
         // The outbox push runs only when the app has handed over a context; a

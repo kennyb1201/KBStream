@@ -62,7 +62,8 @@ class TorBoxBatchBContractTest {
         )
         assertTrue(
             "duplicate ids are deduped before matching",
-            lookup.contains("seen.add(entry.second)")
+            lookup.contains("seen.add(entry.id)") &&
+                lookup.contains("TorBoxCloudRules.sameHash(entry.hash, wanted)")
         )
         assertTrue(
             "hitting the page cap is a failure answer, never absence",

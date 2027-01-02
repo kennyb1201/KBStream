@@ -49,6 +49,6 @@ class PreviewLandscapeRemainderTest {
             )
         }
         assertEquals(sizes.sortedBy { it.heightDp }, sizes)
-        assertEquals("largest height is capped relative to the frame", sizes.last().heightDp <= 140f + 0.001f)
+        assertTrue("largest height is capped relative to the frame", sizes.last().heightDp <= 140f + 0.001f)
     }
 }

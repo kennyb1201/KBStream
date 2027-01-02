@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.data.iptv
 
 import android.content.Context
+import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 import java.net.URI
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
@@ -267,20 +268,20 @@ internal object LiveStreamCapStore {
         runCatching { prune(appContext ?: return) }
     }
 
+    private fun prefs(context: Context) = Prefs.file(context, PREFS_NAME)
+
     fun read(host: String): Int? {
         val context = appContext ?: return null
         val now = System.currentTimeMillis()
         val raw = runCatching {
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .getString(KEY_PREFIX + host, null)
+            prefs(context).getString(KEY_PREFIX + host, null)
         }.getOrNull() ?: return null
         val parts = raw.split('|')
         val cap = parts.getOrNull(0)?.toIntOrNull()?.coerceAtLeast(1) ?: return null
         val seenAt = parts.getOrNull(1)?.toLongOrNull() ?: 0L
         if (now - seenAt > STALE_AFTER_MS) {
             runCatching {
-                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-                    .remove(KEY_PREFIX + host).apply()
+                prefs(context).edit().remove(KEY_PREFIX + host).apply()
             }
             return null
         }
@@ -290,12 +291,12 @@ internal object LiveStreamCapStore {
     fun save(host: String, cap: Int) {
         val context = appContext ?: return
         runCatching {
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val store = prefs(context)
             val now = System.currentTimeMillis()
-            prefs.edit()
+            store.edit()
                 .putString(KEY_PREFIX + host, "${cap.coerceAtLeast(1)}|$now")
                 .apply()
-            prune(context, prefs, now)
+            prune(context, store, now)
         }
     }
 
@@ -304,9 +305,9 @@ internal object LiveStreamCapStore {
         val context = appContext ?: return emptyMap()
         return runCatching {
             val now = System.currentTimeMillis()
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val store = prefs(context)
             val out = HashMap<String, Int>()
-            prefs.all.forEach { (key, value) ->
+            store.all.forEach { (key, value) ->
                 if (!key.startsWith(KEY_PREFIX) || value !is String) return@forEach
                 val parts = value.split('|')
                 val cap = parts.getOrNull(0)?.toIntOrNull()?.coerceAtLeast(1) ?: return@forEach
@@ -324,8 +325,8 @@ internal object LiveStreamCapStore {
     }
 
     private fun prune(context: Context) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prune(context, prefs, System.currentTimeMillis())
+        val store = prefs(context)
+        prune(context, store, System.currentTimeMillis())
     }
 
     private fun prune(context: Context, prefs: android.content.SharedPreferences, now: Long) {
@@ -358,7 +359,7 @@ internal object LiveStreamCapStore {
     fun clearForTest(context: Context? = appContext) {
         val ctx = context ?: return
         runCatching {
-            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
+            prefs(ctx).edit().clear().commit()
         }
         appContext = null
     }

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -72,12 +73,14 @@ class PlaybackHistoryWriterTest {
 
     @Before
     fun preloadVault() {
+        ProfileManager.resetForTest()
         com.kennyb1201.kbstream.data.security.PinVault.preload(context)
     }
 
     @After
     fun clearProfiles() {
         Prefs.file(context, PREFS).edit().clear().commit()
+        ProfileManager.resetForTest()
     }
 
     private fun entry() = WatchHistoryEntity(
