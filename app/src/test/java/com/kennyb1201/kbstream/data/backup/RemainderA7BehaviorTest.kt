@@ -157,8 +157,15 @@ class RemainderA7BehaviorTest {
         Prefs.preloadBlocking(context, "kbstream_sync_apply_stamps")
         Prefs.preloadBlocking(context, "kbstream_sync_deferred_deletes")
         ProfileManager.resetForTest()
-        runBlocking {
-            val db = WatchHistoryDatabase.getInstanceScoped(context)
+        clearHistoryDatabases()
+    }
+
+    private fun clearHistoryDatabases() = runBlocking {
+        val legacy = WatchHistoryDatabase.getInstance(context)
+        legacy.watchHistoryDao().clearAll()
+        legacy.watchedStatusDao().clearAll()
+        listOf("p1", "p2", "p3").forEach { profileId ->
+            val db = WatchHistoryDatabase.getInstanceScoped(context, profileId)
             db.watchHistoryDao().clearAll()
             db.watchedStatusDao().clearAll()
         }
@@ -179,11 +186,7 @@ class RemainderA7BehaviorTest {
         deferredPrefs.edit().clear().commit()
         Prefs.file(context, "p2.kbstream_a7_seed").edit().clear().commit()
         ProfileManager.resetForTest()
-        runBlocking {
-            val db = WatchHistoryDatabase.getInstanceScoped(context)
-            db.watchHistoryDao().clearAll()
-            db.watchedStatusDao().clearAll()
-        }
+        clearHistoryDatabases()
     }
 
     @Test
