@@ -108,7 +108,9 @@ class EG3RemainderTest {
         listOf(
             "com/kennyb1201/kbstream/ui/components/touch/ProfileAvatar.kt",
             "com/kennyb1201/kbstream/ui/profiles/ProfilePickerScreen.kt",
-            "com/kennyb1201/kbstream/ui/home/HomeScreen.kt"
+            "com/kennyb1201/kbstream/ui/home/HomeScreen.kt",
+            "com/kennyb1201/kbstream/ui/profiles/ProfileEditScreen.kt",
+            "com/kennyb1201/kbstream/ui/mobile/ProfileEditScreenMobile.kt"
         ).forEach { path ->
             val source = read(path)
             assertFalse("$path must not wait for LaunchedEffect to register", source.contains("LaunchedEffect(customAvatarUrl) {\n        decoderArbiter.noteAvatarUrl"))

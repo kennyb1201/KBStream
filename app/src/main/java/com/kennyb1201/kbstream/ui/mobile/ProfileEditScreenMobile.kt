@@ -62,6 +62,7 @@ import com.kennyb1201.kbstream.data.sync.KidsTimeGuard
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.ui.browse.landFocusOn
 import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
+import com.kennyb1201.kbstream.ui.components.decoderArbiter
 import com.kennyb1201.kbstream.ui.components.touch.KBButton
 import com.kennyb1201.kbstream.ui.components.touch.mobileScrollbar
 import com.kennyb1201.kbstream.ui.components.touch.KBDialogPanel
@@ -261,6 +262,8 @@ fun ProfileEditScreenMobile(
         useCustomAvatar -> pendingAvatarUrl ?: editing?.customAvatarUrl ?: editing?.avatarData
         else -> null
     }
+    // Register before AsyncImage composes so the bounded avatar lane sees it.
+    decoderArbiter.noteAvatarUrl(shownCustomUrl)
     var customAvatarFailed by remember(shownCustomUrl) { mutableStateOf(false) }
 
     val formSnapshot = listOf(

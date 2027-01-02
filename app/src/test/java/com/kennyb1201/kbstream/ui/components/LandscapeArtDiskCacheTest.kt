@@ -43,7 +43,7 @@ class LandscapeArtDiskCacheTest {
         val request = request()
         assertEquals(
             "one spelling of the row key, built from the card key and language",
-            LANDSCAPE_ART_DISK_PREFIX + "en_null:" + request.key,
+            LANDSCAPE_ART_DISK_PREFIX + "en:" + request.key,
             landscapeArtDiskKey(request.key)
         )
         assertEquals("landscape_art_v6:", LANDSCAPE_ART_DISK_PREFIX)

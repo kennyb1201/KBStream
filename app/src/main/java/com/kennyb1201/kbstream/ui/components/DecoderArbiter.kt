@@ -182,6 +182,7 @@ internal class DecoderArbiter(
     }
 
     private suspend fun acquireAvatarSlot() {
+        var queuedCounted = false
         while (true) {
             var waiter: AvatarWaiter? = null
             synchronized(lock) {
@@ -189,7 +190,12 @@ internal class DecoderArbiter(
                     avatarActive += 1
                     return
                 }
-                avatarQueuedTotal += 1
+                // Count one requested decode once even if it is woken and
+                // requeued before taking a slot.
+                if (!queuedCounted) {
+                    avatarQueuedTotal += 1
+                    queuedCounted = true
+                }
                 waiter = AvatarWaiter()
                 avatarWaiters.add(waiter)
                 if (avatarWaiters.size > maxAvatarQueueDepth) {

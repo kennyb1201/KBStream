@@ -37,7 +37,7 @@ import java.util.Locale
 internal const val LANDSCAPE_ART_DISK_PREFIX = "landscape_art_v6:"
 
 /** Default language segment when no explicit artwork language is supplied. */
-internal const val LANDSCAPE_ART_DEFAULT_LANGUAGE = TmdbLanguage.ENGLISH_IMAGE_LANGUAGE
+internal const val LANDSCAPE_ART_DEFAULT_LANGUAGE = "en"
 
 /**
  * How long an entry WITH artwork is trusted: 30 days, the hero artwork cache's
@@ -151,7 +151,7 @@ internal data class LandscapeArtDiskEntry(
  */
 internal fun landscapeArtLanguageSegment(language: String?): String {
     val clean = language?.trim().orEmpty()
-    if (clean.isEmpty()) return landscapeArtLanguageSegment(LANDSCAPE_ART_DEFAULT_LANGUAGE)
+    if (clean.isEmpty()) return landscapeArtLanguageSegment(TmdbLanguage.logoCacheTag())
     return clean.lowercase(Locale.ROOT)
         .replace(',', '_')
         .replace('-', '_')
@@ -167,7 +167,7 @@ internal fun landscapeArtLanguageSegment(language: String?): String {
  */
 internal fun landscapeArtDiskKey(
     key: String,
-    language: String = LANDSCAPE_ART_DEFAULT_LANGUAGE,
+    language: String = TmdbLanguage.logoCacheTag(),
     tmdbOnly: Boolean = false
 ): String = LANDSCAPE_ART_DISK_PREFIX + landscapeArtLanguageSegment(language) +
     ":" + (if (tmdbOnly) "top10:" else "") + key

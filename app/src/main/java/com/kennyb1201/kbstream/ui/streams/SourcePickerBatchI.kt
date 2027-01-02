@@ -198,10 +198,13 @@ internal object SourceRowMenuRules {
         val localized = pickerLocalizedContext(context)
         val lines = mutableListOf<String>()
         record.addonLabel?.takeIf { it.isNotBlank() }?.let { addon ->
-            lines += if (record.kidsProfile) {
-                KidsStreamSanitizer.safeLabel(addon, true) ?: addon
+            if (record.kidsProfile) {
+                // A blocked label is omitted, never painted raw as a fallback.
+                KidsStreamSanitizer.safeLabel(addon, true)
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { lines += it }
             } else {
-                addon
+                lines += addon
             }
         }
         record.label.takeIf { it.isNotBlank() }?.let { lines += it }

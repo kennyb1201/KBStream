@@ -70,6 +70,10 @@ class KidsStreamSanitizerTest {
         assertNull(KidsStreamSanitizer.safeText("password=hunter2", true))
         assertNull(KidsStreamSanitizer.safeText("An Adult Spoiler Title", true))
         assertEquals("Paw Patrol", KidsStreamSanitizer.safeText("Paw Patrol", true))
+        assertNull("blocked words apply to labels too", KidsStreamSanitizer.safeLabel("Fucked Up Addon", true))
+        assertNull("adult labels stay off kids", KidsStreamSanitizer.safeLabel("Adult XXX", true))
+        assertEquals("ProfileEdit", KidsStreamSanitizer.safeLabel("ProfileEdit", true))
+        assertEquals("Paw Patrol", KidsStreamSanitizer.safeLabel("Paw Patrol", true))
     }
 
     @Test

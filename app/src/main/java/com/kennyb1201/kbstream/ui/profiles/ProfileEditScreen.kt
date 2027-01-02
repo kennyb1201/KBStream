@@ -72,6 +72,7 @@ import com.kennyb1201.kbstream.ui.mobile.ProfileEditScreenMobile
 import com.kennyb1201.kbstream.ui.components.rememberKBFeedback
 import com.kennyb1201.kbstream.ui.components.KBPasteChip
 import com.kennyb1201.kbstream.ui.components.KBTextField
+import com.kennyb1201.kbstream.ui.components.decoderArbiter
 import com.kennyb1201.kbstream.ui.theme.KBAccent
 import com.kennyb1201.kbstream.ui.theme.KBAccentText
 import com.kennyb1201.kbstream.ui.theme.KBFocusBorder
@@ -365,6 +366,8 @@ fun ProfileEditScreen(
         useCustomAvatar -> pendingAvatarUrl ?: editing?.customAvatarUrl ?: editing?.avatarData
         else -> null
     }
+    // Register before AsyncImage composes so the bounded avatar lane sees it.
+    decoderArbiter.noteAvatarUrl(shownCustomUrl)
     var customAvatarFailed by remember(shownCustomUrl) { mutableStateOf(false) }
 
     // C6: unsaved changes guard (TV Back and phone header arrow).
