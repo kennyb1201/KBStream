@@ -873,7 +873,11 @@ internal object TorBoxClient {
                     .header("Authorization", "Bearer $apiKey")
                     .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                     .build()
-                awaitWithRetryInteractive(request).use { response ->
+                awaitPostRetry(
+                    request = request,
+                    interactive = true,
+                    guard = { postIdentityRefusal(context, identity) }
+                ).use { response ->
                     val text = readBodyCapped(response, "delete")
                     if (!response.isSuccessful) {
                         val code = TorBoxResolve.errorCodeOf(text)
@@ -926,6 +930,10 @@ internal object TorBoxClient {
                     TorBoxWriteResult.Ok
                 }
             }.getOrElse { error ->
+                if (error is TorBoxPostRefused) {
+                    TorBoxTrace.note("delete refused: ${error.code}")
+                    return@getOrElse TorBoxWriteResult.Refused(error.code)
+                }
                 // Cancellation is not an unknown write result (Batch H4): it
                 // propagates instead of reporting a landed delete.
                 if (error is kotlinx.coroutines.CancellationException) throw error
@@ -1075,6 +1083,30 @@ internal object TorBoxClient {
      * Interactive routes bound Retry-After to seconds; long backoff parks stay
      * on background list routes through [awaitWithRetry].
      */
+    /**
+     * POST retry with an identity guard inside every attempt (C5): a 429 retry
+     * after a profile/key/kids switch must not send the second POST.
+     */
+    private suspend fun awaitPostRetry(
+        request: Request,
+        interactive: Boolean,
+        guard: () -> String?
+    ): okhttp3.Response = TorBoxPostRetry.await(
+        maxAttempts = TorBoxBackoff.ATTEMPTS,
+        interactive = interactive,
+        guard = guard,
+        send = { client.newCall(request).awaitResponse() }
+    )
+
+    private fun postIdentityRefusal(
+        context: Context,
+        identity: TorBoxWriteIdentity
+    ): String? = when {
+        !identity.matchesKey(context) -> "KEY_CHANGED"
+        !identity.matchesProfile(context) -> "PROFILE_CHANGED"
+        else -> null
+    }
+
     private suspend fun awaitWithRetryInteractive(request: Request): okhttp3.Response {
         var attempt = 0
         while (true) {
@@ -1681,7 +1713,11 @@ internal object TorBoxClient {
                     .header("Authorization", "Bearer $apiKey")
                     .post(form)
                     .build()
-                awaitWithRetry(request).use { response ->
+                awaitPostRetry(
+                    request = request,
+                    interactive = false,
+                    guard = { identity.createRefusal(context) }
+                ).use { response ->
                     val text = readBodyCapped(response, "createwebdownload")
                     if (!response.isSuccessful) {
                         if (response.code >= 500) {
@@ -1739,6 +1775,10 @@ internal object TorBoxClient {
                     }
                 }
             }.getOrElse { error ->
+                if (error is TorBoxPostRefused) {
+                    TorBoxTrace.note("createwebdownload refused: ${error.code}")
+                    return@getOrElse TorBoxWriteResult.Refused(error.code)
+                }
                 if (error is kotlinx.coroutines.CancellationException) throw error
                 Log.w(TAG, "createwebdownload failed: ${error.javaClass.simpleName}")
                 TorBoxCloudCache.invalidate()
@@ -1905,7 +1945,11 @@ internal object TorBoxClient {
                 .header("Authorization", "Bearer $apiKey")
                 .post(multipart)
                 .build()
-            awaitWithRetryInteractive(request).use { response ->
+            awaitPostRetry(
+                request = request,
+                interactive = true,
+                guard = { identity.createRefusal(context) }
+            ).use { response ->
                 val text = readBodyCapped(response, "createtorrent")
                 when {
                     !response.isSuccessful && response.code >= 500 -> {
@@ -1942,6 +1986,10 @@ internal object TorBoxClient {
                 }
             }
         }.getOrElse { error ->
+            if (error is TorBoxPostRefused) {
+                TorBoxTrace.note("createtorrent refused: ${error.code}")
+                return@getOrElse TorBoxWriteResult.Refused(error.code)
+            }
             if (error is kotlinx.coroutines.CancellationException) throw error
             Log.w(TAG, "createtorrent failed: ${error.javaClass.simpleName}")
             TorBoxCloudCache.invalidate()

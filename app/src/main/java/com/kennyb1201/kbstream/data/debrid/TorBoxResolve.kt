@@ -374,10 +374,13 @@ internal object TorBoxResolve {
         val id = ProfileStorage.activeProfileId(context)
         val live = ProfileManager.activeProfile.value
         if (id == null) {
-            live?.let { return it.kidsMaxAge != null }
+            // No active profile is not a free pass: a stale adult live value
+            // or an unloaded store must not allow writes. Only the legacy
+            // profile-less device (no profiles at all, no live kid) is adult.
             if (!Prefs.isLoaded(context, ProfileManager.PREFS_NAME)) return true
             if (ProfileManager.profiles.value.isNotEmpty()) return true
-            return ProfileManager.hasProfiles(context)
+            if (ProfileManager.hasProfiles(context)) return true
+            return live?.kidsMaxAge != null
         }
         val profile = ProfileManager.profileFor(context, id) ?: return true
         val kids = profile.kidsMaxAge != null
@@ -431,6 +434,15 @@ internal object TorBoxResolve {
             // link, memo entry, or forget under the incoming profile/key.
             val resolveProfile = ProfileStorage.activeProfileId(context)
             val resolveApiKey = AppPreferences.getTorboxApiKey(context)
+            val prepareIdentity = TorBoxWriteIdentity(
+                resolveProfile,
+                if (resolveApiKey.isBlank()) "" else torboxKeyFingerprint(resolveApiKey)
+            )
+            fun abortPrepare(): PlayableResult? {
+                val refusal = prepareIdentity.createRefusal(context) ?: return null
+                TorBoxTrace.note("resolve · aborted: $refusal")
+                return PlayableResult(null, "refused:" + refusal.lowercase())
+            }
             // A cloud row names a file in the account rather than a hash, and
             // its link is minted from exactly the same `requestdl` call: the
             // row is playable for the same reason a matched one is, with no
@@ -454,6 +466,7 @@ internal object TorBoxResolve {
                     )
                     return@withContext PlayableResult(null, OUTCOME_NO_FILE_MATCH)
                 }
+                abortPrepare()?.let { return@withContext it }
                 // E2: verify the paint-time identity against the LIVE account
                 // item before minting. A reused id answers stale and refreshes.
                 when (TorBoxClient.verifyCloudMatch(context, issued)) {
@@ -465,9 +478,12 @@ internal object TorBoxResolve {
                         return@withContext PlayableResult(null, "cloud-failed")
                     CloudVerifyResult.LIVE -> Unit
                 }
-                val played = playCloudFile(context, stream, ref)
-                if (played == null && !premint) TorBoxCachedBadges.notePressFailure(stream)
-                return@withContext PlayableResult(played, if (played != null) "played" else "cloud-failed")
+                abortPrepare()?.let { return@withContext it }
+                val played = playCloudFile(context, stream, ref, prepareIdentity, resolveApiKey)
+                if (played.stream == null && !premint && !played.outcome.startsWith("refused")) {
+                    TorBoxCachedBadges.notePressFailure(stream)
+                }
+                return@withContext played
             }
             if (!isUnresolved(stream)) return@withContext PlayableResult(null, "skipped")
             // E3: a v2 hash is never sent as `urn:btih:`; answer unsupported named.
@@ -480,6 +496,7 @@ internal object TorBoxResolve {
             // the collection grace. Answering from the memo is the whole point
             // of both - and it is deliberately BELOW the cloud-row branch above:
             // a cloud row names a file, never a hash.
+            abortPrepare()?.let { return@withContext it }
             val remembered = rememberedLink(
                 context, hash, stream.fileIdx, request, resolveProfile, resolveApiKey
             )
@@ -488,6 +505,7 @@ internal object TorBoxResolve {
                 // minted. Probe it; if the CDN refuses to open, forget it and
                 // re-mint ONE fresh link through the normal create-first path.
                 if (probeCdnLink(remembered.url, stream.requestHeaders)) {
+                    abortPrepare()?.let { return@withContext it }
                     val entry = remembered
                     TorBoxTrace.note("resolve · reusing the preloaded link")
                     // `hit` only when a PRE-MINT produced it: a next-episode
@@ -506,9 +524,11 @@ internal object TorBoxResolve {
                     }
                     return@withContext PlayableResult(playable(stream, entry.url), "played", entry.pick)
                 }
+                abortPrepare()?.let { return@withContext it }
                 TorBoxTrace.note("resolve · cached CDN link failed probe, re-minting once fresh link")
                 forgetLink(context, stream, request, resolveProfile)
             }
+            abortPrepare()?.let { return@withContext it }
             val joined = flights.run(
                 flightKey(context, hash, stream.fileIdx, request, resolveProfile, resolveApiKey)
             ) {
@@ -517,6 +537,7 @@ internal object TorBoxResolve {
                     resolveProfile, resolveApiKey
                 )
             }
+            abortPrepare()?.let { return@withContext it }
             if (joined.joined) {
                 val result = joined.value
                 val url = result.stream
@@ -537,7 +558,9 @@ internal object TorBoxResolve {
                 )
             }
             val result = joined.value
-            if (result.stream == null && !premint && !result.offerAddToAccount) {
+            if (result.stream == null && !premint && !result.offerAddToAccount &&
+                !result.outcome.startsWith("refused")
+            ) {
                 TorBoxCachedBadges.notePressFailure(stream)
             }
             result
@@ -902,13 +925,20 @@ internal object TorBoxResolve {
     private suspend fun playCloudFile(
         context: Context,
         stream: Stream,
-        ref: TorBoxCloudPicker.CloudRef
-    ): Stream? {
-        val apiKey = AppPreferences.getTorboxApiKey(context)
+        ref: TorBoxCloudPicker.CloudRef,
+        identity: TorBoxWriteIdentity,
+        apiKey: String
+    ): PlayableResult {
         if (apiKey.isBlank()) {
             TorBoxTrace.note("cloud · no key, the file is unplayable")
-            return null
+            return PlayableResult(null, "cloud-failed")
         }
+        fun refusalOutcome(): PlayableResult? {
+            val refusal = identity.createRefusal(context) ?: return null
+            TorBoxTrace.note("cloud · aborted: $refusal")
+            return PlayableResult(null, "refused:" + refusal.lowercase())
+        }
+        refusalOutcome()?.let { return it }
         // Same rule as the hash path above: a cancelled mint is a cancel, not an
         // unplayable file (spec 2026-12-01, F1.2).
         return runCatchingCancellable {
@@ -932,16 +962,17 @@ internal object TorBoxResolve {
                     ResolveStory()
                 )
             }
+            refusalOutcome()?.let { return@runCatchingCancellable it }
             // H2: trace carries no account/file ids.
             TorBoxTrace.note(
                 if (ref.isWeb) "cloud · playing a web file" else "cloud · playing a file"
             )
-            playable(stream, url)
+            PlayableResult(playable(stream, url), "played")
         }.onFailure {
             val reason = TorBoxRedaction.scrub(reasonOf(it))
             Log.w(TAG, "cloud play failed: $reason")
             TorBoxTrace.note("cloud play failed: $reason")
-        }.getOrNull()
+        }.getOrNull() ?: PlayableResult(null, "cloud-failed")
     }
 
     /**
@@ -1015,6 +1046,7 @@ internal object TorBoxResolve {
                 if (abortIfIdentityChanged()) return null
                 TorBoxFunnel.resolved()
                 story.pick = picked.verdict
+                var memoLinkFailed = false
                 val url = runCatchingCancellable {
                     requestDownloadUrl(apiKey, torrent.id, file.id, story)
                 }
@@ -1023,10 +1055,14 @@ internal object TorBoxResolve {
                         // serves. Drop it so the next play starts from the
                         // live path, and let this one fall through to it.
                         Log.w(TAG, "memo link refused: ${TorBoxRedaction.scrub(reasonOf(it))}")
-                        forgetMemo(context, apiKey, hash, profileId)
-                        story.dlAttempts = 0
+                        memoLinkFailed = true
                     }
                     .getOrNull()
+                if (memoLinkFailed) {
+                    if (abortIfIdentityChanged()) return null
+                    forgetMemo(context, apiKey, hash, profileId)
+                    story.dlAttempts = 0
+                }
                 if (url != null) {
                     if (abortIfIdentityChanged()) return null
                     rememberLink(
@@ -1335,6 +1371,15 @@ internal object TorBoxResolve {
                     } else {
                         fetchTorrent(apiKey, existing.id) ?: existing
                     }
+                    val duplicateIdentity = TorBoxWriteIdentity(
+                        profileId,
+                        if (apiKey.isBlank()) "" else torboxKeyFingerprint(apiKey)
+                    )
+                    duplicateIdentity.createRefusal(context)?.let { refusal ->
+                        story.outcome = "refused:" + refusal.lowercase()
+                        TorBoxTrace.note("resolve · duplicate aborted: $refusal")
+                        return null
+                    }
                     rememberTorrent(context, apiKey, hash, full, profileId)
                     return full
                 }
@@ -1363,7 +1408,18 @@ internal object TorBoxResolve {
             TorBoxTrace.note("resolve · createtorrent refused: $refusal")
             return CreateFirst.Refused(refusal)
         }
-        awaitWithRetry(request).use { response ->
+        val retried = try {
+            TorBoxPostRetry.await(
+                maxAttempts = TorBoxBackoff.ATTEMPTS,
+                interactive = true,
+                guard = { identity.createRefusal(context) },
+                send = { client.newCall(request).awaitResponse() }
+            )
+        } catch (refused: TorBoxPostRefused) {
+            TorBoxTrace.note("resolve · createtorrent refused: ${refused.code}")
+            return CreateFirst.Refused(refused.code)
+        }
+        retried.use { response ->
             val text = readBodyCapped(response, "createtorrent")
             val code = errorCodeOf(text)
             if (!response.isSuccessful) {

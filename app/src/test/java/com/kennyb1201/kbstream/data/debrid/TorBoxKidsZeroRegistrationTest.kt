@@ -53,6 +53,8 @@ class TorBoxKidsZeroRegistrationTest {
 
     @After
     fun tearDown() {
+        com.kennyb1201.kbstream.data.settings.prefs.Prefs
+            .file(context, ProfileManager.PREFS_NAME).edit().clear().commit()
         ProfileManager.resetForTest()
         IdentityPreload.resetForTest()
     }
@@ -74,6 +76,37 @@ class TorBoxKidsZeroRegistrationTest {
         val web = TorBoxClient.createWebDownload(context, "https://example.com/kids.mkv")
         assertTrue("web add must refuse: $web", web is TorBoxWriteResult.Refused && web.code == "KIDS_PROFILE")
     }
+
+    @Test
+    fun `no active selection with profiles present fails closed even with a stale adult live profile`() =
+        runBlocking {
+            val adultProfiles = """[{"id":"adult","name":"Adult","avatarIndex":0}]"""
+            com.kennyb1201.kbstream.data.settings.prefs.Prefs
+                .file(context, ProfileManager.PREFS_NAME).edit()
+                .putString("profiles_json", adultProfiles)
+                .putString("active_profile_id", "adult")
+                .commit()
+            ProfileManager.resetForTest()
+            ProfileManager.init(context)
+            assertFalse("adult active profile is adult", TorBoxResolve.isKidsProfile(context))
+            com.kennyb1201.kbstream.data.settings.prefs.Prefs
+                .file(context, ProfileManager.PREFS_NAME).edit()
+                .putBoolean("no_active_profile", true)
+                .remove("active_profile_id")
+                .commit()
+            com.kennyb1201.kbstream.data.sync.ProfileBinding.withProfile(null) {
+                assertTrue(
+                    "no active selection with existing profiles fails closed despite stale live adult",
+                    TorBoxResolve.isKidsProfile(context)
+                )
+                assertFalse(TorBoxResolve.mayCreate(context, stream))
+                val web = TorBoxClient.createWebDownload(context, "https://example.com/noactive.mkv")
+                assertTrue(
+                    "no active create door refuses before network: $web",
+                    web is TorBoxWriteResult.Refused && web.code == "KIDS_PROFILE"
+                )
+            }
+        }
 
     @Test
     fun `unknown active profile fails closed before every create door`() = runBlocking {
