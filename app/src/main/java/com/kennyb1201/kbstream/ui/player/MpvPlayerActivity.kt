@@ -177,6 +177,24 @@ private const val MAX_ADDON_SUBTITLE_BYTES = 8 * 1024 * 1024
  * Because-you-watched row, built by the same shared code.
  */
 @AndroidEntryPoint
+/**
+ * B6 pure door guard used by every MPV load path. A live load needs a still
+ * active captured tune lease; a finished/destroyed activity can never load.
+ */
+internal fun mpvLoadDoorAllowed(
+    isFinishing: Boolean,
+    isDestroyed: Boolean,
+    isLiveContent: Boolean,
+    tuneLease: com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.Lease?,
+    gate: com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate =
+        com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
+): Boolean {
+    if (isFinishing || isDestroyed) return false
+    if (!isLiveContent) return true
+    val lease = tuneLease ?: return false
+    return gate.isLeaseActive(lease)
+}
+
 class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     override fun attachBaseContext(newBase: android.content.Context) {
@@ -1533,6 +1551,28 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     /**
+     * B6: every MPV load door (launch, source switch, watchdog reconnect, and
+     * audio-restate reload) passes this guard. A finished/destroyed activity or
+     * a live tune whose captured lease was superseded cannot start a socket.
+     */
+    private fun mpvLoadAllowed(): Boolean = mpvLoadDoorAllowed(
+        isFinishing = isFinishing,
+        isDestroyed = isDestroyed,
+        isLiveContent = isLiveContent,
+        tuneLease = tuneLease
+    )
+
+    private fun loadMpv(view: MpvPlayerView, request: MpvPlayerView.LoadRequest) {
+        if (!mpvLoadAllowed()) return
+        view.load(request)
+    }
+
+    private fun loadMpvSurface(request: MpvPlayerView.LoadRequest) {
+        val view = surface ?: return
+        loadMpv(view, request)
+    }
+
+    /**
      * True when this session is a TRAILER (2026-12-07), read from the extra the
      * handoff forwards unchanged (see [readIntent]).
      *
@@ -2281,7 +2321,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             // This source's open clock, and the budget that stops a host which
             // never answers from owning the splash (F3a).
             armOpenBudget()
-            view.load(
+            loadMpv(
+                view,
                 MpvPlayerView.LoadRequest(
                     url = currentUrl,
                     headers = streamHeaders,
@@ -6109,7 +6150,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
             showLoading("Switching source…")
         }
         armOpenBudget()
-        surface?.load(
+        loadMpvSurface(
             MpvPlayerView.LoadRequest(
                 url = newUrl,
                 headers = stream.requestHeaders,
@@ -7444,7 +7485,8 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         hideMpvBuffering()
         if (wasPaused) view.setPaused(true)
         armOpenBudget()
-        view.load(
+        loadMpv(
+            view,
             MpvPlayerView.LoadRequest(
                 url = url,
                 headers = streamHeaders,
@@ -11059,7 +11101,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         // is walked past like any other, and the clock the next trace line
         // prints is this attempt's rather than the session's.
         armOpenBudget()
-        surface?.load(
+        loadMpvSurface(
             MpvPlayerView.LoadRequest(
                 url = url,
                 headers = streamHeaders,

@@ -1749,10 +1749,13 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      * and let the new one prepare anyway. Re-arming here also runs immediately
      * when the lease was already superseded while the player was being built.
      */
-    private fun armTuneLeaseFor(player: ExoPlayer) {
-        val lease = tuneLease ?: return
+    private fun armTuneLeaseFor(
+        player: ExoPlayer,
+        lease: com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.Lease? = tuneLease
+    ) {
+        val claimed = lease ?: return
         val gate = com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
-        gate.armSupersede(lease) {
+        gate.armSupersede(claimed) {
             val stop = Runnable { runCatching { player.stop() } }
             if (Looper.myLooper() == Looper.getMainLooper()) {
                 stop.run()
@@ -1763,16 +1766,18 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     private fun prepareBuiltPlayer(player: ExoPlayer) {
-        armTuneLeaseFor(player)
-        val gate = com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
+        // B6: capture the lease this player was built for. Reading tuneLease
+        // again inside the posted prepare let an old build see a NEWER active
+        // lease and prepare its stale channel anyway. Only the captured lease
+        // may authorize this prepare; a supersede stops the posted callback.
         val lease = tuneLease
-        if (lease != null && !gate.isLeaseActive(lease)) {
+        if (lease != null) armTuneLeaseFor(player, lease)
+        if (!com.kennyb1201.kbstream.data.iptv.tunePrepareAllowedForCapturedLease(lease)) {
             runCatching { player.stop() }
             return
         }
         playerView.post {
-            val current = tuneLease
-            if (current != null && !gate.isLeaseActive(current)) {
+            if (!com.kennyb1201.kbstream.data.iptv.tunePrepareAllowedForCapturedLease(lease)) {
                 runCatching { player.stop() }
             } else {
                 player.prepare()
@@ -22381,10 +22386,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // B5: re-arm the newly claimed live lease on this built player before
         // prepare; if a newer tune already superseded it, stop and do not start
         // the stale channel.
-        armTuneLeaseFor(player)
-        val gate = com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
         val lease = tuneLease
-        if (lease != null && !gate.isLeaseActive(lease)) {
+        if (lease != null) armTuneLeaseFor(player, lease)
+        if (!com.kennyb1201.kbstream.data.iptv.tunePrepareAllowedForCapturedLease(lease)) {
             runCatching { player.stop() }
             return
         }

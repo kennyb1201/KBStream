@@ -407,6 +407,16 @@ internal object LiveStreamCapStore {
     }
 }
 
+/**
+ * B6: a posted prepare may only run for the exact lease captured when the
+ * player was built. A newer tune supersedes that captured lease, even though
+ * the activity's live lease variable has already moved on.
+ */
+internal fun tunePrepareAllowedForCapturedLease(
+    capturedLease: LiveStreamConnectionGate.Lease?,
+    gate: LiveStreamConnectionGate = LiveStreamConnectionGate.shared
+): Boolean = capturedLease == null || gate.isLeaseActive(capturedLease)
+
 internal fun LiveStreamConnectionGate.claimPreview(
     url: String,
     onSuperseded: (() -> Unit)? = null

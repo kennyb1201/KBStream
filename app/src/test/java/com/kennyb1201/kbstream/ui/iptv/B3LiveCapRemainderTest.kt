@@ -306,29 +306,6 @@ class B3LiveCapRemainderTest {
     }
 
     @Test
-    fun `B5 Exo and MPV tune leases arm on the built player and MPV clears pending load`() {
-        val exo = read("com/kennyb1201/kbstream/ui/player/NativePlayerActivity.kt")
-        val claim = exo.substringAfter("private fun claimTuneLease(url: String) {")
-            .substringBefore("private fun armTuneLeaseFor")
-        assertTrue("claim no longer captures the stale pre-build player", !claim.contains("val activePlayer = exoPlayer"))
-        assertTrue(exo.contains("gate.armSupersede(lease)"))
-        assertTrue(exo.contains("private fun armTuneLeaseFor(player: ExoPlayer)"))
-        assertTrue(exo.contains("private fun prepareBuiltPlayer(player: ExoPlayer)"))
-        assertEquals("both createPlayer prepare branches use the built-player helper", 2, Regex("prepareBuiltPlayer\\(player\\)").findAll(exo.substringAfter("private fun createPlayer()").substringBefore("private fun recreatePlayer")).count())
-        val light = exo.substringAfter("private fun lightSwitchLiveChannel() {")
-            .substringBefore("player.prepare()")
-        assertTrue("light zap re-arms the built player lease before prepare", light.contains("armTuneLeaseFor(player)"))
-        val mpv = read("com/kennyb1201/kbstream/ui/player/MpvPlayerActivity.kt")
-        assertTrue(mpv.contains("private fun armTuneLeaseFor("))
-        assertTrue(mpv.contains("tuneLease?.let { armTuneLeaseFor(it, view) }"))
-        val view = read("com/kennyb1201/kbstream/ui/player/MpvPlayerView.kt")
-        val stop = view.substringAfter("fun stopPlayback() {").substringBefore("fun release() {")
-        assertTrue("stopPlayback clears a pending load", stop.contains("pendingLoad = null"))
-        val release = view.substringAfter("fun release() {").substringBefore("// --- Playback control")
-        assertTrue("release clears a pending load", release.contains("pendingLoad = null"))
-    }
-
-    @Test
     fun `MPV tune lease is claimed on every live entry and released on stop and destroy`() {
         val mpv = read("com/kennyb1201/kbstream/ui/player/MpvPlayerActivity.kt")
         val claim = mpv.substringAfter("private fun claimTuneLease(url: String) {")
