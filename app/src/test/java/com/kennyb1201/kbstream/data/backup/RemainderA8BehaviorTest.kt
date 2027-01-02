@@ -64,7 +64,7 @@ class RemainderA8BehaviorTest {
             .putLong("deleted_profile_at:old-deleted", 123L)
             .commit()
         PinVault.preload(context)
-        PinVault.setReadyForTest(null)
+        PinVault.setReadyForTest(true)
         PinVault.setProfileClearFailureForTest(null)
         PinVault.setProfileHash(context, "p1", "old-hash-p1")
         PinVault.setProfileHash(context, "p2", "old-hash-p2")
@@ -77,6 +77,7 @@ class RemainderA8BehaviorTest {
         Prefs.file(context, "kbstream_sync_deferred_deletes").edit().clear().commit()
         ProfileManager.resetForTest()
         ProfileManager.init(context)
+        assertEquals("seeded active profile", "p1", ProfileManager.activeProfile.value?.id)
     }
 
     private fun profileSection(clearP1Pin: Boolean): kotlinx.serialization.json.JsonObject {

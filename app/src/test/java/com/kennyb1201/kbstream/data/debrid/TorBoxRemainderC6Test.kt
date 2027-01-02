@@ -44,10 +44,12 @@ class TorBoxRemainderC6Test {
         Prefs.preloadBlocking(context, ProfileManager.PREFS_NAME)
         Prefs.preloadBlocking(context, Prefs.ONBOARDING_STORE)
         PinVault.preload(context)
+        PinVault.setReadyForTest(true)
         IdentityPreload.resetForTest()
         IdentityPreload.join(context)
         ProfileManager.resetForTest()
         ProfileManager.init(context)
+        assertEquals("seeded active profile", id, ProfileManager.activeProfile.value?.id)
     }
 
     @Before
