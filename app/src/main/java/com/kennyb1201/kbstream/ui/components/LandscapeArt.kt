@@ -628,9 +628,12 @@ internal object LandscapeArtTelemetry {
         }
         // Neutral logos are only accepted under Auto or a non-English app
         // language; explicit English stays English-only.
-        return "landscape art $verdictText" +
+        val total = verdicts.values.sum()
+        val logoTotal = logoSources.values.sum()
+        return "landscape art $verdictText total=$total" +
             " suppressed[$suppressedText]" +
-            " logo-src[$logoText]"
+            " logo-src[$logoText]" +
+            " logoTotal=$logoTotal"
     }
 
     fun resetForTest() {

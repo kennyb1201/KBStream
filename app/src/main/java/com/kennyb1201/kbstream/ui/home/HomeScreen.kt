@@ -209,6 +209,8 @@ import com.kennyb1201.kbstream.data.library.key
 import com.kennyb1201.kbstream.data.library.libraryRailTypeSuffix
 import com.kennyb1201.kbstream.data.reporting.AvatarRenderDiagnostics
 import com.kennyb1201.kbstream.ui.components.decoderArbiter
+import com.kennyb1201.kbstream.ui.components.touch.AVATAR_FAILED_RETRY_MS
+import com.kennyb1201.kbstream.ui.components.touch.AVATAR_MAX_RETRIES
 import com.kennyb1201.kbstream.data.reporting.CwFilterTrace
 import com.kennyb1201.kbstream.data.reporting.HeroSwitchTrace
 import com.kennyb1201.kbstream.data.reporting.ImageLoadTrace
@@ -696,8 +698,8 @@ private fun TopProfileItem(
         decoderArbiter.noteAvatarUrl(customAvatarUrl)
     }
     LaunchedEffect(customAvatarUrl, avatarFailed, avatarAttempt) {
-        if (avatarFailed && customAvatarUrl != null) {
-            delay(15_000L)
+        if (avatarFailed && customAvatarUrl != null && avatarAttempt < AVATAR_MAX_RETRIES) {
+            delay(AVATAR_FAILED_RETRY_MS)
             AvatarRenderDiagnostics.recordRetry()
             avatarAttempt += 1
         }

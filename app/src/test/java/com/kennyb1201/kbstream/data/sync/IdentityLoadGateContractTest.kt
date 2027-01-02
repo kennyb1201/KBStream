@@ -139,9 +139,15 @@ class IdentityLoadGateContractTest {
         )
         val arbiter = source("ui/components/DecoderArbiter.kt")
         assertTrue(
-            "avatar/data-URI decodes bypass the arbiter",
+            "avatar/data-URI decodes use the dedicated bounded avatar lane",
             arbiter.contains("isAvatarDataUri(url)") &&
-                arbiter.contains("return chain.proceed()")
+                arbiter.contains("withAvatarSlot") &&
+                arbiter.contains("AVATAR_URL_REGISTRATION_TTL_MS") &&
+                arbiter.contains("chain.proceed()")
+        )
+        assertTrue(
+            "avatar retries are capped",
+            source("ui/components/touch/ProfileAvatar.kt").contains("AVATAR_MAX_RETRIES")
         )
         val avatar = source("ui/components/touch/ProfileAvatar.kt")
         assertTrue(

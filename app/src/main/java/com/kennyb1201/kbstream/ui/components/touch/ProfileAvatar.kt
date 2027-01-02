@@ -38,6 +38,9 @@ import kotlinx.coroutines.delay
 /** Failed avatar decodes retry later instead of pinning initials for the session. */
 internal const val AVATAR_FAILED_RETRY_MS = 15_000L
 
+/** Bounded automatic retries; after this the initials fallback is final until the URL changes. */
+internal const val AVATAR_MAX_RETRIES = 3
+
 /**
  * The shared profile avatar token: custom image first, then the palette
  * initial, then the manage glyph. Used by the phone picker and bottom bar.
@@ -57,7 +60,7 @@ fun KBProfileAvatar(
         decoderArbiter.noteAvatarUrl(customAvatarUrl)
     }
     LaunchedEffect(customAvatarUrl, avatarFailed, avatarAttempt) {
-        if (avatarFailed && customAvatarUrl != null) {
+        if (avatarFailed && customAvatarUrl != null && avatarAttempt < AVATAR_MAX_RETRIES) {
             delay(AVATAR_FAILED_RETRY_MS)
             AvatarRenderDiagnostics.recordRetry()
             avatarAttempt += 1

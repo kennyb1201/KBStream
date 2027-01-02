@@ -65,6 +65,8 @@ import coil3.request.crossfade
 import com.kennyb1201.kbstream.R
 import com.kennyb1201.kbstream.data.reporting.AvatarRenderDiagnostics
 import com.kennyb1201.kbstream.ui.components.decoderArbiter
+import com.kennyb1201.kbstream.ui.components.touch.AVATAR_FAILED_RETRY_MS
+import com.kennyb1201.kbstream.ui.components.touch.AVATAR_MAX_RETRIES
 import com.kennyb1201.kbstream.data.sync.KidsGate
 import com.kennyb1201.kbstream.data.sync.KidsTimeGuard
 import com.kennyb1201.kbstream.data.sync.ProfileManager
@@ -901,8 +903,8 @@ private fun ProfileAvatarTile(
     val tileContext = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(customAvatarUrl) { decoderArbiter.noteAvatarUrl(customAvatarUrl) }
     LaunchedEffect(customAvatarUrl, avatarFailed, avatarAttempt) {
-        if (avatarFailed && customAvatarUrl != null) {
-            kotlinx.coroutines.delay(15_000L)
+        if (avatarFailed && customAvatarUrl != null && avatarAttempt < AVATAR_MAX_RETRIES) {
+            kotlinx.coroutines.delay(AVATAR_FAILED_RETRY_MS)
             AvatarRenderDiagnostics.recordRetry()
             avatarAttempt += 1
         }

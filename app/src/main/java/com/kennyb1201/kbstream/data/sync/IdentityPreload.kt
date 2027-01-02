@@ -172,8 +172,14 @@ internal object IdentityPreload {
         val activeAfter = if (ProfileManager.activeProfile.value != null) "set" else "none"
         val activeInit = if (profilesInitActive) "set" else "none"
         val initCount = if (profilesInitCount >= 0) profilesInitCount.toString() else "unset"
+        val loadedStores = names.count { name ->
+            val stat = Prefs.storeLoadStats(name)
+            val captured = entries.firstOrNull { it.name == name }
+            stat?.loaded ?: captured?.loaded ?: false
+        }
         return "identity: joined=$joined/joinms:$joinMs " +
-            "state=${_state.value.name.lowercase()} timeoutMs=$IDENTITY_TIMEOUT_MS · stores $storeText · " +
+            "state=${_state.value.name.lowercase()} timeoutMs=$IDENTITY_TIMEOUT_MS · " +
+            "stores=$loadedStores/${names.size} $storeText · " +
             "onboarding raw=$onboardingRawAtJoin/now=$onboardingNow · " +
             "profiles init=$initCount/after=$profilesAfter · " +
             "active init=$activeInit/after=$activeAfter"

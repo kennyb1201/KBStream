@@ -1506,7 +1506,11 @@ object Diagnostics {
             }
             "profile/${index + 1}=$kind"
         }.joinToString(",")
-        return "avatars: ${states.ifEmpty { "none" }} · ${AvatarRenderDiagnostics.line()}"
+        val present = profiles.count {
+            !it.customAvatarUrl.isNullOrBlank() || !it.avatarData.isNullOrBlank()
+        }
+        return "avatars: profiles=${profiles.size} custom=$present none=${profiles.size - present} " +
+            "${states.ifEmpty { "none" }} · ${AvatarRenderDiagnostics.line()}"
     }
 
     /**

@@ -310,7 +310,7 @@ class LandscapeArtTest {
     }
 
     @Test
-    fun `clean art with corner logo is the house style and an en fallback rescues a known logo`() {
+    fun `clean art with corner logo is the house style and a baked fallback never rescues a logo`() {
         val clean = decideLandscapeArt(
             LandscapeArtSources(tmdbClean = "clean", tmdbLogo = "logo", tmdbFallback = "en"),
             request()
@@ -318,13 +318,13 @@ class LandscapeArtTest {
         assertEquals("clean" to "logo", clean.toPair())
         assertEquals(false, clean.baked)
 
-        val rescued = decideLandscapeArt(
+        val baked = decideLandscapeArt(
             LandscapeArtSources(tmdbFallback = "en", tmdbLogo = "logo"),
             request()
         )
-        assertEquals("en" to "logo", rescued.toPair())
-        assertEquals(false, rescued.baked)
-        assertEquals(LandscapeArtSource.TMDB_EN_RESCUE, rescued.source)
+        assertEquals("en" to null, baked.toPair())
+        assertEquals(true, baked.baked)
+        assertEquals(LandscapeArtSource.TMDB_BAKED, baked.source)
 
         val noKnownLogo = decideLandscapeArt(
             LandscapeArtSources(tmdbFallback = "en"),

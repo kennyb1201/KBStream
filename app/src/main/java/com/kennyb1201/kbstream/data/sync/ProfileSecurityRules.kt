@@ -1,6 +1,8 @@
 package com.kennyb1201.kbstream.data.sync
 
 import android.os.SystemClock
+import java.util.Base64
+import java.util.Locale
 
 /**
  * Pure/cross-cutting rules for the Profiles batches. Keeping these here means
@@ -142,33 +144,69 @@ internal object PinAttemptThrottle {
 /** Avatar input safety (Batch G2): https only, bounded data URL, valid id. */
 internal object AvatarRules {
     const val MAX_AVATAR_DATA_CHARS = 300_000
+    const val MAX_AVATAR_URL_CHARS = 2_048
+    const val MAX_HOST_CHARS = 253
+
+    private val SAFE_IMAGE_MIMES = setOf(
+        "png", "jpeg", "jpg", "webp", "gif", "svg+xml", "avif", "bmp"
+    )
+    private val BASE64_BODY = Regex("[A-Za-z0-9+/=\\r\\n]+")
+    private val HOST_LABEL = Regex("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
     fun safeRemoteUrl(url: String?): String? {
         val clean = url?.trim().orEmpty()
-        if (clean.isEmpty()) return null
-        val lower = clean.lowercase()
+        if (clean.isEmpty() || clean.length > MAX_AVATAR_URL_CHARS) return null
+        val lower = clean.lowercase(Locale.ROOT)
         if (!lower.startsWith("https://")) return null
         // Reject credentials, controls and whitespace that could smuggle a
         // second scheme into an image fetcher.
-        if (clean.any { it.isWhitespace() || it.code < 0x20 }) return null
+        if (clean.any { it.isWhitespace() || it.code < 0x20 || it.code == 0x7f }) return null
         val rest = clean.substringAfter("https://")
-        val host = rest.substringBefore('/').substringBefore('?').substringBefore('#')
-        if (host.isBlank() || '@' in host) return null
+        val authority = rest.substringBefore('/').substringBefore('?').substringBefore('#')
+        if (authority.isBlank() || '@' in authority || '[' in authority) return null
+        val colon = authority.lastIndexOf(':')
+        val host = (if (colon >= 0) authority.substring(0, colon) else authority)
+            .lowercase(Locale.ROOT)
+            .trimEnd('.')
+        if (colon >= 0) {
+            val port = authority.substring(colon + 1)
+            val portNumber = port.toIntOrNull() ?: return null
+            if (portNumber !in 1..65535) return null
+        }
+        if (host.isBlank() || host.length > MAX_HOST_CHARS) return null
+        if (host.split('.').any { label -> !HOST_LABEL.matches(label) }) return null
         return clean
     }
 
     fun safeAvatarData(data: String?): String? {
         val clean = data?.trim().orEmpty()
-        if (clean.isEmpty()) return null
-        if (clean.length > MAX_AVATAR_DATA_CHARS) return null
-        val lower = clean.lowercase()
+        if (clean.isEmpty() || clean.length > MAX_AVATAR_DATA_CHARS) return null
+        val lower = clean.lowercase(Locale.ROOT)
         if (!lower.startsWith("data:image/")) return null
         val header = lower.substringBefore(',')
-        if (!header.contains(";base64")) return null
+        if (!header.endsWith(";base64")) return null
+        val mime = header.removePrefix("data:image/").substringBefore(';')
+        if (mime !in SAFE_IMAGE_MIMES) return null
         val payload = clean.substringAfter(',', "")
-        if (payload.isBlank()) return null
+        if (payload.isBlank() || !BASE64_BODY.matches(payload)) return null
+        // SVG needs an extra content check: a valid image/svg+xml must start
+        // with an <svg> root and carry no active script/external handlers.
+        if (mime == "svg+xml") {
+            val decoded = runCatching {
+                String(Base64.getDecoder().decode(payload.filterNot { it == '\r' || it == '\n' }), Charsets.UTF_8)
+                    .lowercase(Locale.ROOT)
+                    .trim()
+            }.getOrNull() ?: return null
+            if (!decoded.contains("<svg")) return null
+            if (SVG_ACTIVE.any { decoded.contains(it) }) return null
+        }
         return clean
     }
+
+    private val SVG_ACTIVE = listOf(
+        "<script", "javascript:", "<foreignobject", "onload=", "onerror=",
+        "onclick=", "xlink:href=\"http", "href=\"http"
+    )
 
     fun validProfileId(id: String?): Boolean =
         !id.isNullOrBlank() && id.none { it.isWhitespace() || it.code < 0x20 }
