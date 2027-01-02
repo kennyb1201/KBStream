@@ -316,12 +316,14 @@ internal class LiveChannelPrefetch(
             LiveChannelPrefetchDiagnostics.record("skip-nonhttp")
             return
         }
-        val block = Runnable {
-            // A scheduled block may already be dispatched when focus moves or
-            // the guide closes; only the still-pending block may fire.
-            if (pending !== block) return@Runnable
-            pending = null
-            fire(channel)
+        val block: Runnable = object : Runnable {
+            override fun run() {
+                // A scheduled block may already be dispatched when focus moves
+                // or the guide closes; only the still-pending block may fire.
+                if (pending !== this) return
+                pending = null
+                fire(channel)
+            }
         }
         pending = block
         schedule(LiveChannelPrefetchRules.FOCUS_DEBOUNCE_MS, block)
