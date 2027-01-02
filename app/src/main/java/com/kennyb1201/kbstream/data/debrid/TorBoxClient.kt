@@ -1670,6 +1670,10 @@ internal object TorBoxClient {
             ) {
                 return@withContext TorBoxWriteResult.Refused("BANDWIDTH_LIMIT")
             }
+            val refusal = identity.createRefusal(context)
+            if (refusal != null) {
+                return@withContext TorBoxWriteResult.Refused(refusal)
+            }
             val form = FormBody.Builder().add("link", clean).build()
             runCatchingCancellable {
                 val request = Request.Builder()
@@ -1726,7 +1730,12 @@ internal object TorBoxClient {
                         }
                     } else {
                         TorBoxCloudCache.invalidate()
-                        TorBoxWriteResult.Ok
+                        val guard = identity.createRefusal(context)
+                        if (guard != null) {
+                            TorBoxWriteResult.Refused(guard)
+                        } else {
+                            TorBoxWriteResult.Ok
+                        }
                     }
                 }
             }.getOrElse { error ->
@@ -1883,6 +1892,8 @@ internal object TorBoxClient {
         ) {
             return@withContext TorBoxWriteResult.Refused("BANDWIDTH_LIMIT")
         }
+        val refusal = identity.createRefusal(context)
+        if (refusal != null) return@withContext TorBoxWriteResult.Refused(refusal)
         val multipart = MultipartBody.Builder().setType(MultipartBody.FORM).apply {
             bodyPart(this)
             addFormDataPart("seed", "3")
@@ -1942,7 +1953,10 @@ internal object TorBoxClient {
         // (fail-closed) instead of pretending the add failed or inviting a
         // duplicate create on the next press.
         var recoveredFromUnknown = false
-        val finalResult = if (expectedHash != null &&
+        val postGuard = identity.createRefusal(context)
+        val finalResult = if (postGuard != null) {
+            TorBoxWriteResult.Refused(postGuard)
+        } else if (expectedHash != null &&
             result is TorBoxWriteResult.Unknown
         ) {
             val found = TorBoxResolve.hydrateExistingTorrent(

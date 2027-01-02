@@ -31,6 +31,18 @@ internal data class TorBoxWriteIdentity(
     fun matchesProfile(context: Context): Boolean =
         ProfileStorage.activeProfileId(context) == profileId
 
+    /**
+     * Shared create-door fence rechecked immediately before every create POST.
+     * Returns the refusal code, or null when key, profile and kids state still
+     * match. Unknown/delayed identity is refused by [TorBoxResolve.isKidsProfile].
+     */
+    fun createRefusal(context: Context): String? {
+        if (!matchesKey(context)) return "KEY_CHANGED"
+        if (!matchesProfile(context)) return "PROFILE_CHANGED"
+        if (TorBoxResolve.isKidsProfile(context)) return "KIDS_PROFILE"
+        return null
+    }
+
     companion object {
         fun currentKeyFingerprint(context: Context): String {
             val key = AppPreferences.getTorboxApiKey(context)

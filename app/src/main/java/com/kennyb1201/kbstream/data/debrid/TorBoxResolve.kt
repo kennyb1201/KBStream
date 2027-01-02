@@ -14,6 +14,7 @@ import com.kennyb1201.kbstream.data.reporting.ResolveStory
 import com.kennyb1201.kbstream.data.reporting.TorBoxFunnel
 import com.kennyb1201.kbstream.data.reporting.TorBoxTrace
 import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 import com.kennyb1201.kbstream.data.sync.ProfileManager
 import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import java.util.concurrent.ConcurrentHashMap
@@ -363,11 +364,25 @@ internal object TorBoxResolve {
         }
     }
 
-    /** True when the active profile is a kids profile (account-add fence). */
+    /**
+     * True when the active profile is a kids profile (account-add fence).
+     * Fail-closed: an unloaded/unreadable identity store, an unknown active
+     * profile, or profiles that exist with no active selection all read as kids
+     * so no account registration can race a delayed identity load.
+     */
     internal fun isKidsProfile(context: Context): Boolean {
         val id = ProfileStorage.activeProfileId(context)
-        return ProfileManager.activeProfile.value?.kidsMaxAge != null ||
-            (id != null && ProfileManager.profileFor(context, id)?.kidsMaxAge != null)
+        val live = ProfileManager.activeProfile.value
+        if (id == null) {
+            live?.let { return it.kidsMaxAge != null }
+            if (!Prefs.isLoaded(context, ProfileManager.PREFS)) return true
+            if (ProfileManager.profiles.value.isNotEmpty()) return true
+            return ProfileManager.hasProfiles(context)
+        }
+        val profile = ProfileManager.profileFor(context, id) ?: return true
+        val kids = profile.kidsMaxAge != null
+        if (live != null && live.id == id) return kids || live.kidsMaxAge != null
+        return kids
     }
 
     /**
@@ -634,7 +649,9 @@ internal object TorBoxResolve {
                 missing &&
                 (story.outcome == "not-cached" || !createSettingOn || !approvedCreate)
             if (played == null && !premint && !offerAdd) {
-                TorBoxCachedBadges.notePressFailure(stream)
+                if (story.outcome?.startsWith("refused") != true) {
+                    TorBoxCachedBadges.notePressFailure(stream)
+                }
             }
             return PlayableResult(played, story.outcome, story.pick, offerAdd)
         }
@@ -949,6 +966,16 @@ internal object TorBoxResolve {
         profileId: String? = ProfileStorage.activeProfileId(context)
     ): Stream? {
         val startedAt = System.currentTimeMillis()
+        val resolveIdentity = TorBoxWriteIdentity(
+            profileId,
+            if (apiKey.isBlank()) "" else torboxKeyFingerprint(apiKey)
+        )
+        fun abortIfIdentityChanged(): Boolean {
+            val refusal = resolveIdentity.createRefusal(context) ?: return false
+            story.outcome = "refused:" + refusal.lowercase()
+            TorBoxTrace.note("resolve · aborted: $refusal")
+            return true
+        }
         val episodeRequest = request?.takeIf { it.isEpisode }
         val scheme = episodeRequest?.let { schemeFor(context, it) } ?: EpisodeScheme.ONE_TO_ONE
         val memo = memoEntry(context, apiKey, hash, profileId)
@@ -985,6 +1012,7 @@ internal object TorBoxResolve {
             )
             val file = picked?.file
             if (picked != null && file != null) {
+                if (abortIfIdentityChanged()) return null
                 TorBoxFunnel.resolved()
                 story.pick = picked.verdict
                 val url = runCatchingCancellable {
@@ -1000,6 +1028,7 @@ internal object TorBoxResolve {
                     }
                     .getOrNull()
                 if (url != null) {
+                    if (abortIfIdentityChanged()) return null
                     rememberLink(
                         context, hash, stream.fileIdx, url, premint,
                         request = request, pick = picked.verdict,
@@ -1060,9 +1089,11 @@ internal object TorBoxResolve {
             }
             return null
         }
+        if (abortIfIdentityChanged()) return null
         TorBoxFunnel.resolved()
         story.pick = picked.verdict
         val url = requestDownloadUrl(apiKey, torrent.id, file.id, story)
+        if (abortIfIdentityChanged()) return null
         rememberLink(
             context, hash, stream.fileIdx, url, premint,
             request = request, pick = picked.verdict,
@@ -1235,6 +1266,15 @@ internal object TorBoxResolve {
             story.outcome = "not-in-account"
             return null
         }
+        val createIdentity = TorBoxWriteIdentity(
+            profileId,
+            if (apiKey.isBlank()) "" else torboxKeyFingerprint(apiKey)
+        )
+        createIdentity.createRefusal(context)?.let { refusal ->
+            story.outcome = "refused:" + refusal.lowercase()
+            TorBoxTrace.note("resolve · create aborted: $refusal")
+            return null
+        }
         story.account = "create"
         return createFirstTorrent(context, apiKey, hash, story, profileId)
     }
@@ -1247,6 +1287,7 @@ internal object TorBoxResolve {
     private sealed interface CreateFirst {
         data class Created(val id: Long) : CreateFirst
         data class Duplicate(val id: Long?) : CreateFirst
+        data class Refused(val code: String) : CreateFirst
         data object NotCached : CreateFirst
     }
 
@@ -1261,10 +1302,15 @@ internal object TorBoxResolve {
         story.files = "net"
         val filesStartedAt = System.currentTimeMillis()
         try {
-            when (val created = createCachedOnly(apiKey, hash)) {
+            when (val created = createCachedOnly(context, apiKey, hash, profileId)) {
                 CreateFirst.NotCached -> {
                     TorBoxTrace.note("resolve · create-first not cached")
                     story.outcome = "not-cached"
+                    return null
+                }
+                is CreateFirst.Refused -> {
+                    story.outcome = "refused:" + created.code.lowercase()
+                    TorBoxTrace.note("resolve · create-first aborted: ${created.code}")
                     return null
                 }
                 is CreateFirst.Created -> {
@@ -1298,12 +1344,25 @@ internal object TorBoxResolve {
         }
     }
 
-    private suspend fun createCachedOnly(apiKey: String, hash: String): CreateFirst {
+    private suspend fun createCachedOnly(
+        context: Context,
+        apiKey: String,
+        hash: String,
+        profileId: String? = ProfileStorage.activeProfileId(context)
+    ): CreateFirst {
         val request = Request.Builder()
             .url(CREATE_URL)
             .header("Authorization", "Bearer $apiKey")
             .post(createCachedOnlyBody(hash))
             .build()
+        val identity = TorBoxWriteIdentity(
+            profileId,
+            if (apiKey.isBlank()) "" else torboxKeyFingerprint(apiKey)
+        )
+        identity.createRefusal(context)?.let { refusal ->
+            TorBoxTrace.note("resolve · createtorrent refused: $refusal")
+            return CreateFirst.Refused(refusal)
+        }
         awaitWithRetry(request).use { response ->
             val text = readBodyCapped(response, "createtorrent")
             val code = errorCodeOf(text)

@@ -76,6 +76,53 @@ class TorBoxKidsZeroRegistrationTest {
     }
 
     @Test
+    fun `unknown active profile fails closed before every create door`() = runBlocking {
+        com.kennyb1201.kbstream.data.settings.prefs.Prefs
+            .file(context, ProfileManager.PREFS_NAME).edit()
+            .putString("active_profile_id", "ghost")
+            .commit()
+        ProfileManager.resetForTest()
+        ProfileManager.init(context)
+        assertTrue("an unknown profile id must fail closed", TorBoxResolve.isKidsProfile(context))
+        assertFalse(TorBoxResolve.mayCreate(context, stream))
+        val byHash = TorBoxClient.createTorrentByHash(context, hash)
+        assertTrue("hash add must refuse: $byHash", byHash is TorBoxWriteResult.Refused)
+        val byMagnet = TorBoxClient.createTorrentFromMagnet(context, "magnet:?xt=urn:btih:$hash")
+        assertTrue("magnet add must refuse: $byMagnet", byMagnet is TorBoxWriteResult.Refused)
+        val web = TorBoxClient.createWebDownload(context, "https://example.com/kids.mkv")
+        assertTrue("web add must refuse: $web", web is TorBoxWriteResult.Refused)
+    }
+
+    @Test
+    fun `an adult identity switched to kids is refused before any create door`() = runBlocking {
+        val adultProfiles = """[{"id":"adult","name":"Adult","avatarIndex":0}]"""
+        com.kennyb1201.kbstream.data.settings.prefs.Prefs
+            .file(context, ProfileManager.PREFS_NAME).edit()
+            .putString("profiles_json", adultProfiles)
+            .putString("active_profile_id", "adult")
+            .commit()
+        ProfileManager.resetForTest()
+        ProfileManager.init(context)
+        val identity = TorBoxWriteIdentity.capture(context)
+        assertEquals("adult", identity.profileId)
+        com.kennyb1201.kbstream.data.settings.prefs.Prefs
+            .file(context, ProfileManager.PREFS_NAME).edit()
+            .putString("profiles_json", """[{"id":"kid","name":"Kid","avatarIndex":0,"kidsMaxAge":7}]""")
+            .putString("active_profile_id", "kid")
+            .commit()
+        ProfileManager.resetForTest()
+        ProfileManager.init(context)
+        assertTrue(TorBoxResolve.isKidsProfile(context))
+        assertEquals("PROFILE_CHANGED", identity.createRefusal(context))
+        val byHash = TorBoxClient.createTorrentByHash(context, hash, identity)
+        assertTrue("hash add must refuse: $byHash", byHash is TorBoxWriteResult.Refused)
+        val byMagnet = TorBoxClient.createTorrentFromMagnet(context, "magnet:?xt=urn:btih:$hash", identity)
+        assertTrue("magnet add must refuse: $byMagnet", byMagnet is TorBoxWriteResult.Refused)
+        val web = TorBoxClient.createWebDownload(context, "https://example.com/kids.mkv", identity)
+        assertTrue("web add must refuse: $web", web is TorBoxWriteResult.Refused)
+    }
+
+    @Test
     fun `every background warm door refuses a kids profile`() = runBlocking {
         assertNull(TorBoxResolve.premint(context, stream, null))
         assertNull(TorBoxResolve.prepareInBackground(context, stream, null))
