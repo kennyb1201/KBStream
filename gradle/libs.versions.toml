@@ -196,6 +196,11 @@ androidx-work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version
 # companions are deleted last.
 hilt-android = { module = "com.google.dagger:hilt-android", version.ref = "hilt" }
 hilt-compiler = { module = "com.google.dagger:hilt-compiler", version.ref = "hilt" }
+# Dagger/Hilt 2.61's javac processor resolves kotlin-metadata-jvm 2.3.21,
+# which cannot read Kotlin 2.5 metadata (or metadata in libraries built with
+# it). Keep the reader on the project's Kotlin version until Dagger ships a
+# newer one; app/build.gradle.kts applies it to the processor path only.
+kotlin-metadata-jvm = { module = "org.jetbrains.kotlin:kotlin-metadata-jvm", version.ref = "kotlin" }
 androidx-hilt-lifecycle-viewmodel-compose = { module = "androidx.hilt:hilt-lifecycle-viewmodel-compose", version.ref = "hilt-compose" }
 
 # --- HTTP / JSON ---

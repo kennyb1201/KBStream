@@ -54,6 +54,25 @@ ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
+// Kotlin 2.5 metadata: Hilt's javac aggregation task reads compiled classes
+// through kotlin-metadata-jvm, and Dagger 2.61 still requests 2.3.21 (reads
+// metadata through 2.4.0). Keep the Hilt processor path on the project's
+// Kotlin version, matching the KSP path; drop once Dagger updates its reader.
+val kotlinMetadataVersion = libs.versions.kotlin.get()
+configurations.configureEach {
+    if (name.startsWith("hiltAnnotationProcessor")) {
+        resolutionStrategy {
+            eachDependency {
+                if (requested.group == "org.jetbrains.kotlin" &&
+                    requested.name == "kotlin-metadata-jvm"
+                ) {
+                    useVersion(kotlinMetadataVersion)
+                }
+            }
+        }
+    }
+}
+
 // A Play-distributed build must not request REQUEST_INSTALL_PACKAGES: Play
 // treats it as a sensitive permission and rejects a listing that carries it
 // without a justification, and a Play build has no in-app self-update to run
@@ -753,6 +772,9 @@ dependencies {
     // copies of a repository while the call sites move.
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
+    // Matching metadata reader on the KSP processor path: see the catalog
+    // note and the hiltAnnotationProcessor resolution rule above.
+    ksp(libs.kotlin.metadata.jvm)
     // `hiltViewModel()`: a `@HiltViewModel` is built by the graph, so a screen
     // stops naming the constructor in its default argument. The navigation-free
     // bridge: this spec must not drag navigation-compose in ahead of item 5.
