@@ -26,7 +26,7 @@ internal fun liveStreamHostKey(url: String): String? {
     return if (port > 0) "$host:$port" else host
 }
 
-internal class LiveStreamConnectionGate(
+class LiveStreamConnectionGate(
     /**
      * Provider `max_connections` for one stream host. Default is one: the
      * same account/provider may not be opened twice by prefetch + tune. The

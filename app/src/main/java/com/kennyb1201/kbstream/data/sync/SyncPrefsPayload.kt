@@ -2752,7 +2752,7 @@ object PrefsPayloadApplier {
      * restored profiles that read blank keys, which is the stranding the change
      * exists to stop.
      */
-    suspend fun applyRestore(
+    internal suspend fun applyRestore(
         context: Context,
         sections: List<Pair<String, JsonObject>>,
         recordStamps: Boolean = true,
