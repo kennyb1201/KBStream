@@ -2,7 +2,7 @@ package com.kennyb1201.kbstream.ui.iptv
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import com.kennyb1201.kbstream.data.iptv.IptvDatabase
+import com.kennyb1201.kbstream.data.iptv.db.IptvDatabase
 import com.kennyb1201.kbstream.data.iptv.IptvRepository
 import com.kennyb1201.kbstream.data.iptv.LiveStreamCapStore
 import com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate

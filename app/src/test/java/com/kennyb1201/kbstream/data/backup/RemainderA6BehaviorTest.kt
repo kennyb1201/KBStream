@@ -139,7 +139,7 @@ class RemainderA6BehaviorTest {
         )
     }
 
-    private fun failRestoreWithInjection(plan: BackupManager.Plan) {
+    private suspend fun failRestoreWithInjection(plan: BackupManager.Plan) {
         BackupManager.setRestoreFailureForTest {
             throw IllegalStateException("injected restore failure")
         }
