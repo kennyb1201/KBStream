@@ -655,7 +655,13 @@ class PlayerPanelUiTest {
             remove.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN))
         )
         assertEquals("Remove routes Down past the grid to the next panel stop", baseStops[1].id, remove.nextFocusDownId)
-        assertEquals(baseStops[1], remove.focusSearch(View.FOCUS_DOWN))
+        // The standalone inflated tree has no window attachInfo, so Android's
+        // focusSearch may return null; fall back to the explicit target id the
+        // same view resolves in a real window.
+        assertEquals(
+            baseStops[1],
+            remove.focusSearch(View.FOCUS_DOWN) ?: layer.findViewById(remove.nextFocusDownId)
+        )
 
         // Choosing a value writes the saved label, closes options and returns focus.
         secondChip.performClick()

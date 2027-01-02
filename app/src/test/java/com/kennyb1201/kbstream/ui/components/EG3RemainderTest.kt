@@ -115,11 +115,14 @@ class EG3RemainderTest {
             val source = read(path)
             assertFalse("$path must not wait for LaunchedEffect to register", source.contains("LaunchedEffect(customAvatarUrl) {\n        decoderArbiter.noteAvatarUrl"))
             assertFalse(path, source.contains("LaunchedEffect(customAvatarUrl) { decoderArbiter.noteAvatarUrl"))
-            assertTrue("$path registers synchronously", source.contains("decoderArbiter.noteAvatarUrl(customAvatarUrl)"))
+            val registerAt = listOf(
+                "decoderArbiter.noteAvatarUrl(customAvatarUrl)",
+                "decoderArbiter.noteAvatarUrl(shownCustomUrl)"
+            ).map { source.indexOf(it) }.filter { it >= 0 }.minOrNull()
+            assertTrue("$path registers synchronously", registerAt != null)
             assertTrue(
                 "$path registration comes before AsyncImage",
-                source.indexOf("decoderArbiter.noteAvatarUrl(customAvatarUrl)") <
-                    source.indexOf("AsyncImage(")
+                registerAt!! < source.indexOf("AsyncImage(")
             )
         }
         val arbiter = read("com/kennyb1201/kbstream/ui/components/DecoderArbiter.kt")

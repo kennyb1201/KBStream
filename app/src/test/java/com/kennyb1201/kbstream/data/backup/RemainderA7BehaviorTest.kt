@@ -59,7 +59,7 @@ class RemainderA7BehaviorTest {
             .putString("active_profile_id", "p1")
             .remove("no_active_profile")
             .putStringSet("deleted_profile_ids", setOf("old-deleted"))
-            .putLong("deleted_profile_at:old-deleted", 123L)
+            .putLong("deleted_profile_at:old-deleted", System.currentTimeMillis())
             .commit()
         PinVault.preload(context)
         PinVault.setReadyForTest(null)

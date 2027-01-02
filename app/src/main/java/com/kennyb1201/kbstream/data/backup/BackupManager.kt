@@ -687,7 +687,10 @@ object BackupManager {
         // so the tracked rows are not left half-restored; the snapshot file is
         // retained by the caller whenever any rollback step failed.
         attempt {
-            val db = WatchHistoryDatabase.getInstanceScoped(context)
+            // Pin the snapshot's own profile so recovery restores the rows the
+            // snapshot captured even if an interrupted restore left another
+            // profile active in memory.
+            val db = WatchHistoryDatabase.getInstanceScoped(context, parsed.profile.id)
             val history = parsed.historyRows.map { it.toWatchHistoryEntity().copy(streamUrl = null) }
             val watched = parsed.watchedRows.map { it.toWatchedStatusEntity() }
             db.withTransaction {

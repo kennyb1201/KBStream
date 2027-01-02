@@ -245,6 +245,7 @@ object ProfileManager {
         val prefs = Prefs.file(context, PREFS)
         val noActive = prefs.getBoolean(KEY_NO_ACTIVE, false)
         val activeId = prefs.getString(KEY_ACTIVE, null)
+        val activeIdKnown = activeId != null && loadedProfiles.any { it.id == activeId }
         val next = if (noActive) null else
             (loadedProfiles.firstOrNull { it.id == activeId } ?: loadedProfiles.firstOrNull())
         val previous = _activeProfile.value
@@ -260,9 +261,19 @@ object ProfileManager {
                 }
             }
             previous?.id != next.id -> {
-                // Late load goes through the ONE active-profile sequence:
-                // persist active, close scoped DB/addons/kids/sync, then emit.
-                setActive(context, next)
+                if (!noActive && activeId != null && !activeIdKnown) {
+                    // C8: an unknown nonblank stored id must stay untouched so
+                    // stored!=live remains fail-closed. Still drop old stores
+                    // before emitting the fallback profile.
+                    runCatching { onActiveProfileChanged(next.id) }
+                    _activeProfile.value = next
+                    runCatching { AppPreferences.warm(context) }
+                    runCatching { KidsTimeGuard.refresh() }
+                } else {
+                    // Late load goes through the ONE active-profile sequence:
+                    // persist active, close scoped DB/addons/kids/sync, then emit.
+                    setActive(context, next)
+                }
             }
             previous != next -> _activeProfile.value = next
         }

@@ -233,9 +233,9 @@ class RemainderA8BehaviorTest {
         val payload = buildJsonObject {
             put("updatedAt", now)
             putJsonArray("profiles") { }
+            // Remove the active p1 while p2 survives the last-profile guard.
             putJsonArray("deletedProfiles") {
                 add(JsonPrimitive("p1"))
-                add(JsonPrimitive("p2"))
             }
         }
         val result = ProfileManager.applyProfilesPayload(context, payload)

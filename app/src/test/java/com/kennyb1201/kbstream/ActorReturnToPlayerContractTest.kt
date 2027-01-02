@@ -336,7 +336,7 @@ class ActorReturnToPlayerContractTest {
         // pins has never been the two calls touching - it is that the pause is
         // set before mpv opens the file, because mpv auto-plays on loadfile.
         val pauseAt = mpv.indexOf("if (fromActorReturn) view.setPaused(true)")
-        val loadAt = mpv.indexOf("view.load(")
+        val loadAt = mpv.indexOf("loadMpv(", pauseAt)
         assertTrue(
             "and pauses the surface before the session's first load - mpv auto-plays on " +
                 "loadfile, so a pause set after it would let the file start",

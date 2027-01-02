@@ -58,7 +58,14 @@ object Redaction {
         var out = input
         out = BEARER.replace(out) { "${it.groupValues[1]}$MASK" }
         out = USERINFO.replace(out) { "${it.groupValues[1]}$MASK@" }
-        out = FIELD_VALUE.replace(out) { it.groupValues[1] + it.groupValues[2] + it.groupValues[3] + MASK }
+        out = FIELD_VALUE.replace(out) { match ->
+            val raw = match.groupValues[4]
+            // Keep sentence punctuation after a masked value so display
+            // sanitizers can still see the surrounding prose shape.
+            val suffix = raw.takeLastWhile { it in ".,;:!?)]}" }
+            match.groupValues[1] + match.groupValues[2] + match.groupValues[3] +
+                MASK + suffix
+        }
         out = JWT.replace(out, MASK)
         return out
     }

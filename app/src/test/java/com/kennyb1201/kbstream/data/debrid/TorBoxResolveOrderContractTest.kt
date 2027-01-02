@@ -60,7 +60,10 @@ class TorBoxResolveOrderContractTest {
         ).substringBefore("story.accountMs +=")
         assertTrue(
             "the files are in the entry, so the play mints its link from them",
-            memoBranch.contains("requestDownloadUrl(apiKey, torrent.id, file.id, story)")
+            memoBranch.contains("requestDownloadUrl(") &&
+                memoBranch.contains("torrent.id,") &&
+                memoBranch.contains("file.id,") &&
+                memoBranch.contains("guard = { resolveIdentity.createRefusal(context) }")
         )
         assertFalse(
             "no `mylist?id` refetch on the memo path - that second call is what F1 removes",

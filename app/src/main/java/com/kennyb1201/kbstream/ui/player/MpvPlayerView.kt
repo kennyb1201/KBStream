@@ -2544,7 +2544,7 @@ class MpvPlayerView @JvmOverloads constructor(
         val request = pendingLoad ?: return
         // B7: a deferred load may start after the surface attaches. Recheck
         // the captured lease and lifecycle BEFORE mutating load state or
-        // issuing loadfile, so a superseded/finishing load opens no socket.
+        // starting the stream, so a superseded/finishing load opens no socket.
         if (!mpvPendingLoadAllowed(request, released)) {
             pendingLoad = null
             Log.w(TAG, "pending load refused: superseded lease or lifecycle changed")

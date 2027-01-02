@@ -106,7 +106,7 @@ class NextEpisodeHeadStartContractTest {
         // the account.
         val resolver = source(TORBOX)
         val cachedOnly = resolver.indexOf(".addFormDataPart(\"add_only_if_cached\", \"true\")")
-        val mintLink = resolver.indexOf("requestDownloadUrl(apiKey")
+        val mintLink = resolver.indexOf("requestDownloadUrl(")
         assertTrue("the cached-only create-first refusal must exist", cachedOnly > 0)
         assertTrue("and it must precede the link request", mintLink > cachedOnly)
         assertFalse(

@@ -221,7 +221,7 @@ class TorBoxCloudPickerContractTest {
         val resolve = source(RESOLVE)
         assertTrue(
             "the resolver mints the link through the same requestdl path",
-            resolve.contains("playCloudFile(context, stream, ref)") &&
+            resolve.contains("playCloudFile(context, stream, ref,") &&
                 resolve.contains("requestDownloadUrl(") &&
                 resolve.contains("ref.torrentId,") &&
                 resolve.contains("ref.fileId,") &&
