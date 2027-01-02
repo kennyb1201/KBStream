@@ -328,6 +328,11 @@ internal class DataStorePrefs(
         }
 
         override fun apply() {
+            // Like commit(), a write on a cold main-thread store must not drop
+            // just because the first read was queued asynchronously. Decode
+            // before staging so the write and snapshot have a baseline; a read
+            // failure still refuses inside submit().
+            if (job.isActive && !loaded.get()) loadNow()
             submit(values.toMap(), clear, null)
         }
 

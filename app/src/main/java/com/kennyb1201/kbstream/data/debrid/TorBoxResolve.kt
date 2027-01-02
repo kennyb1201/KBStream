@@ -625,11 +625,15 @@ internal object TorBoxResolve {
                 .header("Range", "bytes=0-0")
             headers.forEach { (key, value) -> builder.header(key, value) }
             val request = builder.get().build()
-            runCatchingCancellable {
+            try {
                 probeClient.newCall(request).execute().use { response ->
                     response.isSuccessful || response.code == 206
                 }
-            }.getOrDefault(false)
+            } catch (cancellation: kotlinx.coroutines.CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                false
+            }
         }
 
     /**
@@ -784,6 +788,18 @@ internal object TorBoxResolve {
             Log.w(TAG, "cached prefetch failed: ${it.javaClass.simpleName}")
         }
     }
+
+    /**
+     * The cached-only create-first request body: `add_only_if_cached=true` is
+     * what guarantees an uncached hash can never be added.
+     */
+    private fun createCachedOnlyBody(hash: String): okhttp3.RequestBody =
+        MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("magnet", "magnet:?xt=urn:btih:$hash")
+            .addFormDataPart("seed", "3")
+            .addFormDataPart("add_only_if_cached", "true")
+            .build()
 
     /**
      * The CDN link for one file of a cloud row, built through the same
@@ -1185,16 +1201,10 @@ internal object TorBoxResolve {
     }
 
     private suspend fun createCachedOnly(apiKey: String, hash: String): CreateFirst {
-        val body = MultipartBody.Builder()
-            .setType(MultipartBody.FORM)
-            .addFormDataPart("magnet", "magnet:?xt=urn:btih:$hash")
-            .addFormDataPart("seed", "3")
-            .addFormDataPart("add_only_if_cached", "true")
-            .build()
         val request = Request.Builder()
             .url(CREATE_URL)
             .header("Authorization", "Bearer $apiKey")
-            .post(body)
+            .post(createCachedOnlyBody(hash))
             .build()
         awaitWithRetry(request).use { response ->
             val text = readBodyCapped(response, "createtorrent")

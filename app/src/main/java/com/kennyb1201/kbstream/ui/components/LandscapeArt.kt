@@ -295,7 +295,7 @@ private fun landscapeArtVerdict(
             it.cornerLogoSource = cornerSource
         }
     }
-    return LandscapeArt().also {
+    return LandscapeArt(logoSource = cornerSource).also {
         it.cornerLogoUrl = cornerLogo
         it.cornerLogoSource = cornerSource
     }

@@ -107,7 +107,10 @@ class PlayerRateDoorDiscoverabilityContractTest {
     fun `B1 both in-app engines share the order and External names its exclusion`() {
         assertTrue("Exo engine builds PlayerChrome", native.contains("PlayerChrome("))
         assertTrue("MPV engine builds PlayerChrome", mpv.contains("PlayerChrome("))
-        assertFalse("External hands playback out and builds no PlayerChrome", external.contains("PlayerChrome("))
+        assertFalse(
+            "External hands playback out and builds no PlayerChrome",
+            Regex("(?<![A-Za-z0-9_])PlayerChrome\\(").containsMatchIn(external)
+        )
         assertTrue("External names the rate-door exclusion", external.contains(
             "The in-player rate door is excluded by name"
         ))

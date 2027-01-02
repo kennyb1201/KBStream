@@ -3626,6 +3626,8 @@
     <string name="settings_subtitle_follow_system_desc">Modus, Sprache, Größe, Hintergrund, Farbe, Kontur und Schriftart an die Untertiteleinstellungen des Geräts anpassen.</string>
     <string name="settings_subtitle_preview">Live-Vorschau</string>
     <string name="settings_subtitle_preview_sample">— Der schnelle braune Fuchs springt über den faulen Hund.\n— Lange Untertitel werden sauber im Rahmen umgebrochen.</string>
+    <string name="settings_subtitle_preset">Stilvorgabe</string>
+    <string name="settings_subtitle_preset_clean_outline">Clean outline</string>
     <string name="settings_subtitle_color_white">Weiß</string>
     <string name="settings_subtitle_color_yellow">Gelb</string>
     <string name="settings_subtitle_color_cyan">Cyan</string>

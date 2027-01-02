@@ -292,6 +292,7 @@ class DataStorePrefsTest {
             PreferenceDataStoreFactory.create(scope = child, produceFile = { file })
         }
         try {
+            assertTrue(reopened.preloadBlocking())
             assertEquals("committed", reopened.getString("token", null))
             assertEquals("yes", reopened.getString("tail", null))
             assertEquals(49, reopened.getInt("after", -1))

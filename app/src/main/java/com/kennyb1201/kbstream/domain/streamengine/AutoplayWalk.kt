@@ -132,12 +132,17 @@ object AutoplayWalk {
         val pickHttpFallback: (List<Stream>) -> Stream? = { pool ->
             var scan = pool
             var found: Stream? = null
+            val skipped = ArrayList<Stream>()
             while (true) {
                 val next = pick(scan) ?: break
                 if (!next.url.isNullOrBlank() && !TorBoxCloudPicker.isCloudRow(next)) {
+                    // The hash rows the fallback skipped are abandoned for this
+                    // walk too, so the player's source list matches the walk.
+                    abandoned += skipped
                     found = next
                     break
                 }
+                skipped += next
                 val rest = scan.without(next) ?: break
                 scan = rest
             }

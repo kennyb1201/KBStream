@@ -509,6 +509,7 @@ object SecureTokenStore {
         // opened through the same encrypted-or-plain factory so its format is
         // whatever the build that wrote it used.
         val reader = plain(context, name)
+        reader.preloadBlocking()
         val read = runCatching { reader.all }
         val readFailed = reader.lastLoadFailed()
         reader.close()
@@ -683,6 +684,7 @@ object SecureTokenStore {
         // Through the shim: it adopts the XML (and deletes it), so this is a
         // plain read of a file that is about to stop existing.
         val source = Prefs.file(context, retiredName)
+        if (source is DataStorePrefs) source.preloadBlocking()
         val entries = source.all
         if (source is DataStorePrefs && source.lastLoadFailed()) return
         if (!copyInto(target, entries)) return
@@ -768,6 +770,7 @@ object SecureTokenStore {
         markerKey: String
     ) {
         val source = Prefs.file(context, name)
+        if (source is DataStorePrefs) source.preloadBlocking()
         val entries = source.all
         if (source is DataStorePrefs && source.lastLoadFailed()) return
         if (!copyInto(target, entries)) return
@@ -786,6 +789,7 @@ object SecureTokenStore {
      */
     private fun copyInto(target: SharedPreferences, entries: Map<String, *>): Boolean {
         if (entries.isEmpty()) return true
+        if (target is DataStorePrefs) target.preloadBlocking()
         if (target is DataStorePrefs && target.lastLoadFailed()) return false
         val existing = target.all
         if (target is DataStorePrefs && target.lastLoadFailed()) return false

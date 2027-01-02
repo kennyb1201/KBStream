@@ -1907,6 +1907,35 @@ class IptvViewModel @Inject constructor(
         )
     }
 
+    /**
+     * A grid request that arrives while the intent prep is still loading the
+     * persisted paint must wait for it, so cached rows always publish before the
+     * database query and the grid's later request dedupes.
+     */
+    private fun deferGuideGridWindowUntilEntryPrep(
+        entryRequestId: String?,
+        channelIds: List<String>,
+        windowStart: Long,
+        windowEnd: Long,
+        perChannelLimit: Int,
+        headOnly: Boolean
+    ): Boolean {
+        if (entryRequestId != null || !guideEntryPrepPending) return false
+        val prepGate = guideEntryPrepGate ?: return false
+        viewModelScope.launch {
+            prepGate.await()
+            requestGuideGridWindow(
+                channelIds = channelIds,
+                windowStart = windowStart,
+                windowEnd = windowEnd,
+                perChannelLimit = perChannelLimit,
+                headOnly = headOnly,
+                entryRequestId = entryRequestId
+            )
+        }
+        return true
+    }
+
     fun requestGuideGridWindow(
         channelIds: List<String>,
         windowStart: Long,
@@ -1924,28 +1953,7 @@ class IptvViewModel @Inject constructor(
     ) {
         val playlist = _playlist.value ?: return
         if (channelIds.isEmpty() || windowEnd <= windowStart) return
-        // A grid request that arrives while the intent prep is still loading
-        // the persisted paint must wait for it, so cached rows always publish
-        // before the database query and the grid's later request dedupes.
-        val prepGate = if (entryRequestId == null && guideEntryPrepPending) {
-            guideEntryPrepGate
-        } else {
-            null
-        }
-        if (prepGate != null) {
-            viewModelScope.launch {
-                prepGate.await()
-                requestGuideGridWindow(
-                    channelIds = channelIds,
-                    windowStart = windowStart,
-                    windowEnd = windowEnd,
-                    perChannelLimit = perChannelLimit,
-                    headOnly = headOnly,
-                    entryRequestId = entryRequestId
-                )
-            }
-            return
-        }
+        if (deferGuideGridWindowUntilEntryPrep(entryRequestId, channelIds, windowStart, windowEnd, perChannelLimit, headOnly)) return
 
         val hiddenIds = _hiddenChannelIds.value
         // A map lookup per id, not a scan per id (F2). The map keeps the FIRST
