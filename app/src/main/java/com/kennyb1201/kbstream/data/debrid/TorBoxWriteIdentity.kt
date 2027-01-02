@@ -39,6 +39,7 @@ internal data class TorBoxWriteIdentity(
     fun createRefusal(context: Context): String? {
         if (!matchesKey(context)) return "KEY_CHANGED"
         if (!matchesProfile(context)) return "PROFILE_CHANGED"
+        TorBoxResolve.profileMismatchRefusal(context)?.let { return it }
         if (TorBoxResolve.isKidsProfile(context)) return "KIDS_PROFILE"
         return null
     }
@@ -52,6 +53,8 @@ internal data class TorBoxWriteIdentity(
     fun playbackRefusal(context: Context): String? {
         if (!matchesKey(context)) return "KEY_CHANGED"
         if (!matchesProfile(context)) return "PROFILE_CHANGED"
+        TorBoxResolve.profileMismatchRefusal(context)?.let { return it }
+        if (TorBoxResolve.noActiveProfile(context)) return "PROFILE_MISMATCH"
         return null
     }
 

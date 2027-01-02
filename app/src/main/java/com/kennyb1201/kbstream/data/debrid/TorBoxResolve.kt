@@ -370,10 +370,13 @@ internal object TorBoxResolve {
      * profile, or profiles that exist with no active selection all read as kids
      * so no account registration can race a delayed identity load.
      */
-    internal fun isKidsProfile(context: Context): Boolean {
-        // Fail closed on any non-READY identity store: a loaded-with-failure
-        // document or an unavailable PIN vault must not let an in-memory adult
-        // unmask a persisted kids/unknown identity.
+    /**
+     * C8: stored-vs-resolved identity mismatch, kept separate from the kids
+     * classification. Unreadable/unready identity stores and an unknown stored
+     * active id also count as mismatches so a caller can report the identity
+     * cause instead of mislabelling it as KIDS_PROFILE.
+     */
+    internal fun identityMismatch(context: Context): Boolean {
         if (!Prefs.isLoaded(context, ProfileManager.PREFS_NAME)) return true
         val store = Prefs.file(context, ProfileManager.PREFS_NAME)
         if (store is com.kennyb1201.kbstream.data.settings.prefs.DataStorePrefs &&
@@ -381,8 +384,6 @@ internal object TorBoxResolve {
         ) return true
         if (Prefs.storeLoadStats(ProfileManager.PREFS_NAME)?.failed == true) return true
         if (!com.kennyb1201.kbstream.data.security.PinVault.isReady(context)) return true
-        // A stored active id that names no persisted profile is unknown/stale:
-        // the first-profile fallback must not turn it into an adult unmask.
         val storedActiveRaw = store.getString("active_profile_id", null)
         val noActive = store.getBoolean("no_active_profile", false)
         val storedActive = if (noActive) null else storedActiveRaw?.takeIf { it.isNotBlank() }
@@ -391,17 +392,34 @@ internal object TorBoxResolve {
         ) return true
         val id = ProfileStorage.activeProfileId(context)
         val live = ProfileManager.activeProfile.value
-        // C7: a persisted active id that disagrees with the resolved/live
+        // C7/C8: a persisted active id that disagrees with the resolved/live
         // identity is a race or stale state; fail closed rather than trusting
-        // whichever adult copy happens to win the read.
-        if (noActive) {
-            if (id != null || live != null) return true
-        } else if (storedActive != null) {
+        // whichever adult copy happens to win the read. An explicit
+        // no-active marker is handled by the kids/no-active branch below so
+        // producers still name KIDS_PROFILE for it (C6).
+        if (!noActive && storedActive != null) {
             if (id != storedActive) return true
             if (live?.id != storedActive) return true
-        } else if (id != null || live != null) {
+        } else if (!noActive && (id != null || live != null)) {
             return true
         }
+        return false
+    }
+
+    internal fun noActiveProfile(context: Context): Boolean =
+        Prefs.file(context, ProfileManager.PREFS_NAME)
+            .getBoolean("no_active_profile", false)
+
+    internal fun profileMismatchRefusal(context: Context): String? =
+        if (identityMismatch(context)) "PROFILE_MISMATCH" else null
+
+    internal fun isKidsProfile(context: Context): Boolean {
+        // Fail closed on any non-READY or mismatched identity: C8 keeps the
+        // mismatch refusal distinct for callers, while this boolean stays
+        // conservative so no write can race a delayed identity load.
+        if (identityMismatch(context)) return true
+        val id = ProfileStorage.activeProfileId(context)
+        val live = ProfileManager.activeProfile.value
         if (id == null) {
             // No active profile is not a free pass: a stale adult live value
             // or an unloaded store must not allow writes. Only the legacy

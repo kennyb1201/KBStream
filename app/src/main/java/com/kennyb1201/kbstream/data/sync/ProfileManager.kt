@@ -405,6 +405,12 @@ object ProfileManager {
         val activeId = prefs.getString(KEY_ACTIVE, null)
         val chosen = if (noActive) null else
             (list.firstOrNull { it.id == activeId } ?: list.firstOrNull())
+        // C8: when active_profile_id is ABSENT, init's first-profile fallback
+        // is persisted so the stored/live identity match. An unknown nonblank
+        // id is intentionally left untouched and fails closed.
+        if (!noActive && activeId.isNullOrBlank() && chosen != null) {
+            prefs.edit().putString(KEY_ACTIVE, chosen.id).commit()
+        }
         val previousActive = _activeProfile.value
         // Authoritative read: KEY_NO_ACTIVE / the stored active id replaces any
         // stale in-memory profile. Keeping the old adult here after a delete or

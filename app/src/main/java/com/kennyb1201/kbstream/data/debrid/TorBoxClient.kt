@@ -1660,6 +1660,10 @@ internal object TorBoxClient {
         withContext(Dispatchers.IO) {
             if (!identity.matchesKey(context)) return@withContext TorBoxWriteResult.Refused("KEY_CHANGED")
             if (!identity.matchesProfile(context)) return@withContext TorBoxWriteResult.Refused("PROFILE_CHANGED")
+            // C8: stored/live identity mismatch is reported separately from kids.
+            TorBoxResolve.profileMismatchRefusal(context)?.let {
+                return@withContext TorBoxWriteResult.Refused(it)
+            }
             // C2: web-download adds are an account-write door too; kids never add.
             if (TorBoxResolve.isKidsProfile(context)) {
                 return@withContext TorBoxWriteResult.Refused("KIDS_PROFILE")
@@ -1891,6 +1895,10 @@ internal object TorBoxClient {
     ): TorBoxWriteResult = withContext(Dispatchers.IO) {
         if (!identity.matchesKey(context)) return@withContext TorBoxWriteResult.Refused("KEY_CHANGED")
         if (!identity.matchesProfile(context)) return@withContext TorBoxWriteResult.Refused("PROFILE_CHANGED")
+        // C8: stored/live identity mismatch is reported separately from kids.
+        TorBoxResolve.profileMismatchRefusal(context)?.let {
+            return@withContext TorBoxWriteResult.Refused(it)
+        }
         // C2: every torrent add door (hash, magnet, file) refuses kids profiles.
         if (TorBoxResolve.isKidsProfile(context)) {
             return@withContext TorBoxWriteResult.Refused("KIDS_PROFILE")
