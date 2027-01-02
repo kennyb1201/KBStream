@@ -2775,7 +2775,7 @@ object PrefsPayloadApplier {
                 if (!profilesResult.startsWith("applied")) {
                     // Do not stamp a refused profiles restore, and do not write
                     // profile-scoped sections into a profile that did not land.
-                    Log.w(TAG, "restore refused profiles section: $profilesResult")
+                    android.util.Log.w(TAG, "restore refused profiles section: $profilesResult")
                     return
                 }
             }

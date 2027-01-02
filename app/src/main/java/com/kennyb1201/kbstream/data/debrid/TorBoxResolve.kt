@@ -375,7 +375,7 @@ internal object TorBoxResolve {
         val live = ProfileManager.activeProfile.value
         if (id == null) {
             live?.let { return it.kidsMaxAge != null }
-            if (!Prefs.isLoaded(context, ProfileManager.PREFS)) return true
+            if (!Prefs.isLoaded(context, ProfileManager.PREFS_NAME)) return true
             if (ProfileManager.profiles.value.isNotEmpty()) return true
             return ProfileManager.hasProfiles(context)
         }
