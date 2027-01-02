@@ -671,6 +671,8 @@
     <string name="profile_picker_manage">MANAGE</string>
     <string name="profile_picker_manage_description">Manage profiles</string>
     <string name="profile_picker_unreadable">Profiles couldn\'t be read on this device. Nothing has been deleted - sign in on another device to restore them, then open this screen again.</string>
+    <string name="profile_picker_loading">Loading profiles…</string>
+    <string name="profile_picker_identity_failed">Profiles aren\'t ready yet. Reopen the app. Nothing has been changed.</string>
     <string name="profile_picker_enter_pin_title">Enter PIN</string>
     <string name="profile_picker_parent_pin_title">Parent PIN</string>
     <string name="profile_picker_parent_pin_create_body_tv">This profile asks for a PIN before it can be left, and no PIN is set on this TV yet. Set one now - it stays with the device, not the profile.</string>

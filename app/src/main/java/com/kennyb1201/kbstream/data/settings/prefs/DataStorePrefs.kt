@@ -163,6 +163,11 @@ internal class DataStorePrefs(
     @Volatile
     private var loadMillis: Long = 0L
 
+    /** Cold applies waiting for this store's decode, strictly FIFO (A2). */
+    private val coldApplyLock = Any()
+    private val pendingColdApplies = ArrayDeque<Pair<Map<String, Any?>, Boolean>>()
+    private var coldApplyScheduled = false
+
     /** Exposes a failed decode to callers that must not treat it as empty. */
     internal fun lastLoadFailed(): Boolean = loadFailed
 
@@ -185,7 +190,98 @@ internal class DataStorePrefs(
     /** Applies a staged write after an off-main decode, for the warm dispatcher. */
     internal fun applyWhenLoaded(values: Map<String, Any?>, clear: Boolean) {
         if (!job.isActive) return
-        if (ensureLoaded()) submit(values, clear, null)
+        if (!ensureLoaded()) return
+        if (applyOrdered(values, clear)) Prefs.enqueueApply(this)
+    }
+
+    /**
+     * Queues a cold apply behind every earlier one for THIS store, so two
+     * `apply()` calls can never be reordered by the warm actor pool (A2).
+     */
+    internal fun enqueueColdApply(values: Map<String, Any?>, clear: Boolean) {
+        if (!job.isActive) return
+        var changed: Set<String>? = null
+        val kick = synchronized(coldApplyLock) {
+            pendingColdApplies.addLast(values.toMap() to clear)
+            changed = applyToSnapshot(values, clear)
+            if (coldApplyScheduled) {
+                false
+            } else {
+                coldApplyScheduled = true
+                true
+            }
+        }
+        changed?.let(::notifyListeners)
+        if (kick) Prefs.enqueueApply(this)
+    }
+
+    /**
+     * One ordered write decision under [coldApplyLock]: queued cold writes are
+     * strictly FIFO, and a write that arrives while any are pending MUST join
+     * the queue behind them rather than jump them with a direct submit.
+     * Returns true when the caller must schedule the warm drain actor.
+     */
+    private fun applyOrdered(values: Map<String, Any?>, clear: Boolean): Boolean {
+        var changed: Set<String>? = null
+        val kick = synchronized(coldApplyLock) {
+            if (!loaded.get() || pendingColdApplies.isNotEmpty()) {
+                pendingColdApplies.addLast(values.toMap() to clear)
+                changed = applyToSnapshot(values, clear)
+                if (coldApplyScheduled) {
+                    false
+                } else {
+                    coldApplyScheduled = true
+                    true
+                }
+            } else {
+                submit(values.toMap(), clear, null)
+                false
+            }
+        }
+        // SharedPreferences.apply() is visible to the caller's next read even
+        // when the store is still decoding: update the snapshot now, and let
+        // loadNow merge the pending queue when the disk decode lands.
+        changed?.let(::notifyListeners)
+        return kick
+    }
+
+    /** Applies a staged batch to the in-memory snapshot, returning its keys. */
+    private fun applyToSnapshot(values: Map<String, Any?>, clear: Boolean): Set<String> =
+        synchronized(this) {
+            val next = if (clear) LinkedHashMap() else LinkedHashMap(snapshot)
+            values.forEach { (key, value) ->
+                if (value == null) next.remove(key) else next[key] = value
+            }
+            snapshot = next
+            if (clear) snapshot.keys + values.keys else values.keys
+        }
+
+    /** Drains this store's queued cold applies on one warm actor, in order. */
+    internal fun drainColdApplies() {
+        try {
+            if (!ensureLoaded()) {
+                synchronized(coldApplyLock) {
+                    pendingColdApplies.clear()
+                    coldApplyScheduled = false
+                }
+                return
+            }
+            synchronized(coldApplyLock) {
+                while (true) {
+                    val next = pendingColdApplies.removeFirstOrNull()
+                    if (next == null) {
+                        coldApplyScheduled = false
+                        break
+                    }
+                    submit(next.first, next.second, null, notify = false)
+                }
+            }
+        } catch (error: Throwable) {
+            synchronized(coldApplyLock) {
+                coldApplyScheduled = false
+            }
+            throw error
+        }
     }
 
     internal suspend fun awaitLoaded(): Boolean {
@@ -329,7 +425,17 @@ internal class DataStorePrefs(
             // unloaded and submit() refuses below.
             if (!loaded.get()) loadNow()
             val done = CompletableDeferred<Boolean>()
-            submit(values.toMap(), clear, done)
+            synchronized(coldApplyLock) {
+                if (loaded.get()) {
+                    // Earlier queued cold applies are OLDER than this commit:
+                    // land them first, in FIFO order, before this batch.
+                    while (true) {
+                        val next = pendingColdApplies.removeFirstOrNull() ?: break
+                        submit(next.first, next.second, null, notify = false)
+                    }
+                }
+                submit(values.toMap(), clear, done)
+            }
             return runBlocking { done.await() }
         }
 
@@ -338,11 +444,7 @@ internal class DataStorePrefs(
             // to the bounded warm dispatcher, which decodes and submits off the
             // caller's thread; a failed decode still refuses inside submit().
             if (!job.isActive) return
-            if (!loaded.get()) {
-                Prefs.enqueueApply(this@DataStorePrefs, values.toMap(), clear)
-                return
-            }
-            submit(values.toMap(), clear, null)
+            if (applyOrdered(values, clear)) Prefs.enqueueApply(this@DataStorePrefs)
         }
 
         private fun stage(key: String?, value: Any?): SharedPreferences.Editor {
@@ -356,7 +458,12 @@ internal class DataStorePrefs(
      * sees its own write, as `SharedPreferences` promises), then hands the batch
      * to the writer.
      */
-    private fun submit(values: Map<String, Any?>, clear: Boolean, done: CompletableDeferred<Boolean>?) {
+    private fun submit(
+        values: Map<String, Any?>,
+        clear: Boolean,
+        done: CompletableDeferred<Boolean>?,
+        notify: Boolean = true
+    ) {
         if (!job.isActive) {
             done?.complete(false)
             return
@@ -383,11 +490,11 @@ internal class DataStorePrefs(
         }
         if (clear) {
             writes.trySend(Write(QueuedWriteBatch(values, true), done))
-            notifyListeners(snapshot.keys + values.keys)
+            if (notify) notifyListeners(snapshot.keys + values.keys)
             return
         }
         writes.trySend(Write(QueuedWriteBatch(values, false), done))
-        notifyListeners(changed)
+        if (notify) notifyListeners(changed)
     }
 
     /**
@@ -541,25 +648,40 @@ internal class DataStorePrefs(
 
     private fun loadNow(): Boolean {
         var loadedNow = false
+        var decodeFailed = false
         var keys: Set<String> = emptySet()
-        synchronized(this) {
-            if (loaded.get()) return true
-            val startedNs = System.nanoTime()
-            val decoded = readStore()
-            val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L
-            loadMillis = elapsedMs
-            if (decoded == null) {
-                loadFailed = true
-                recordStats(StoreLoadStats(name, loaded = false, failed = true, loadMs = elapsedMs))
-                return false
+        // Same lock order as applyOrdered: cold queue first, snapshot second.
+        // The decoded file is merged with any optimistic cold writes already
+        // visible to readers, so a pending apply is never briefly reverted.
+        synchronized(coldApplyLock) {
+            synchronized(this) {
+                if (loaded.get()) return true
+                val startedNs = System.nanoTime()
+                val decoded = readStore()
+                val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L
+                loadMillis = elapsedMs
+                if (decoded == null) {
+                    loadFailed = true
+                    recordStats(StoreLoadStats(name, loaded = false, failed = true, loadMs = elapsedMs))
+                    decodeFailed = true
+                } else {
+                    val merged = LinkedHashMap(decoded)
+                    pendingColdApplies.forEach { (values, clear) ->
+                        if (clear) merged.clear()
+                        values.forEach { (key, value) ->
+                            if (value == null) merged.remove(key) else merged[key] = value
+                        }
+                    }
+                    snapshot = merged
+                    loadFailed = false
+                    loaded.set(true)
+                    keys = merged.keys
+                    loadedNow = true
+                    recordStats(StoreLoadStats(name, loaded = true, failed = false, loadMs = elapsedMs))
+                }
             }
-            snapshot = decoded
-            loadFailed = false
-            loaded.set(true)
-            keys = decoded.keys
-            loadedNow = true
-            recordStats(StoreLoadStats(name, loaded = true, failed = false, loadMs = elapsedMs))
         }
+        if (decodeFailed) return false
         if (loadedNow) {
             // A completed load is a visible change to every key: listeners and
             // ProfileManager's re-emit both wake from here (B1).
@@ -576,9 +698,18 @@ internal class DataStorePrefs(
             loaded.set(false)
             return
         }
-        synchronized(this) {
-            snapshot = reread
-            loadFailed = false
+        synchronized(coldApplyLock) {
+            synchronized(this) {
+                val merged = LinkedHashMap(reread)
+                pendingColdApplies.forEach { (values, clear) ->
+                    if (clear) merged.clear()
+                    values.forEach { (key, value) ->
+                        if (value == null) merged.remove(key) else merged[key] = value
+                    }
+                }
+                snapshot = merged
+                loadFailed = false
+            }
         }
     }
 
@@ -656,7 +787,7 @@ object Prefs {
         data class ByInstance(val store: DataStorePrefs) : WarmTask {
             override val key: String get() = "store:${System.identityHashCode(store)}"
         }
-        data class Apply(val store: DataStorePrefs, val values: Map<String, Any?>, val clear: Boolean, override val key: String) : WarmTask
+        data class Apply(val store: DataStorePrefs, override val key: String) : WarmTask
     }
     private val warmTasks = Channel<WarmTask>(Channel.UNLIMITED)
     private val warmQueued = ConcurrentHashMap.newKeySet<String>()
@@ -673,7 +804,7 @@ object Prefs {
                         when (task) {
                             is WarmTask.ByName -> runCatching { instance(task.app, task.name).preload() }
                             is WarmTask.ByInstance -> runCatching { task.store.preload() }
-                            is WarmTask.Apply -> runCatching { task.store.applyWhenLoaded(task.values, task.clear) }
+                            is WarmTask.Apply -> runCatching { task.store.drainColdApplies() }
                         }
                     } finally {
                         warmQueued.remove(task.key)
@@ -691,11 +822,19 @@ object Prefs {
         }
     }
 
-    internal fun enqueueApply(store: DataStorePrefs, values: Map<String, Any?>, clear: Boolean) {
+    private val applySequence = java.util.concurrent.atomic.AtomicLong(0L)
+
+    internal fun enqueueApply(store: DataStorePrefs) {
         ensureWarmActors()
-        val key = "apply:${System.identityHashCode(store)}:${System.nanoTime()}"
-        warmQueued.add(key)
-        warmTasks.trySend(WarmTask.Apply(store, values, clear, key))
+        val key = "apply:${System.identityHashCode(store)}:${applySequence.incrementAndGet()}"
+        if (warmQueued.add(key)) {
+            if (!warmTasks.trySend(WarmTask.Apply(store, key)).isSuccess) warmQueued.remove(key)
+        }
+    }
+
+    /** Compatibility entry point: queues on the store, then schedules one drain. */
+    internal fun enqueueApply(store: DataStorePrefs, values: Map<String, Any?>, clear: Boolean) {
+        store.enqueueColdApply(values, clear)
     }
 
     /**

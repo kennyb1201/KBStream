@@ -292,60 +292,6 @@ private fun landscapeArtVerdict(
 }
 
 /**
- * Compatibility merge for the old Pair-shaped callers/tests: treats the first
- * half as clean TMDB art and the second as its logo, then applies the one
- * house-style decision.
- */
-internal fun mergeFanartLandscapeArt(
-    tmdbArt: Pair<String?, String?>,
-    fanartThumb: String?,
-    fanartBanner: String?,
-    request: LandscapeArtRequest,
-    fanartBackground: String? = null,
-    fanartLogo: String? = null
-): Pair<String?, String?> {
-    val sources = LandscapeArtSources(
-        tmdbClean = tmdbArt.first,
-        tmdbLogo = tmdbArt.second,
-        fanartBackground = fanartBackground,
-        fanartLogo = fanartLogo,
-        fanartThumb = fanartThumb,
-        fanartBanner = fanartBanner
-    )
-    return decideLandscapeArt(sources, request).toPair()
-}
-
-/** The winning source name for the landscape telemetry line. */
-internal fun landscapeArtWinningSource(
-    tmdbArt: Pair<String?, String?>,
-    fanartThumb: String?,
-    fanartBanner: String?,
-    request: LandscapeArtRequest,
-    fanartBackground: String? = null,
-    fanartLogo: String? = null
-): String {
-    val sources = LandscapeArtSources(
-        tmdbClean = tmdbArt.first,
-        tmdbLogo = tmdbArt.second,
-        fanartBackground = fanartBackground,
-        fanartLogo = fanartLogo,
-        fanartThumb = fanartThumb,
-        fanartBanner = fanartBanner
-    )
-    return when (decideLandscapeArt(sources, request).source) {
-        LandscapeArtSource.TMDB_CLEAN,
-        LandscapeArtSource.TMDB_EN_RESCUE,
-        LandscapeArtSource.TMDB_BAKED -> "tmdb"
-        LandscapeArtSource.FANART_CLEAN -> "background"
-        LandscapeArtSource.FANART_THUMB -> "thumb"
-        LandscapeArtSource.FANART_BANNER -> "banner"
-        LandscapeArtSource.OVERRIDE_TMDB -> "override"
-        LandscapeArtSource.OVERRIDE_FANART -> "override"
-        else -> "addon"
-    }
-}
-
-/**
  * The TMDB candidate facts for a title: clean backdrop (or the override the
  * viewer chose), fallback English/primary backdrop, and TMDB's allowed logo
  * (English first, then neutral).

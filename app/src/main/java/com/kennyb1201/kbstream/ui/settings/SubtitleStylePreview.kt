@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -62,6 +63,31 @@ import kotlinx.coroutines.launch
  */
 private fun previewFrameHeight(): Dp = if (FormFactor.isTv) 200.dp else 160.dp
 private fun previewFrameWidth(height: Dp): Dp = height * (16f / 9f)
+
+/**
+ * The preview's text size in sp, expressed against the preview frame rather
+ * than the device screen. An explicit player size is an sp step on the full
+ * player surface, so the same relative fraction of the preview frame is
+ * `exoTextSp(size) * frameHeight / screenHeight`; the untouched default uses
+ * the shared frame fraction directly. Font scale is part of the default's
+ * sp conversion, so it is divided out there too.
+ */
+internal fun subtitlePreviewFontSizeSp(
+    size: Int,
+    sizeIsDefault: Boolean,
+    frameHeightDp: Float,
+    screenHeightDp: Float,
+    fontScale: Float
+): Float {
+    if (frameHeightDp <= 0f || fontScale <= 0f) {
+        return SubtitleOverlayStyle.exoTextSp(size)
+    }
+    if (sizeIsDefault) {
+        return frameHeightDp * SubtitleOverlayStyle.DEFAULT_TEXT_SIZE_FRACTION / fontScale
+    }
+    if (screenHeightDp <= 0f) return SubtitleOverlayStyle.exoTextSp(size)
+    return SubtitleOverlayStyle.exoTextSp(size) * frameHeightDp / screenHeightDp
+}
 
 /** TV focus stop (Batch E3): focusing the frame brings the WHOLE frame into view. */
 @Composable
@@ -126,13 +152,14 @@ internal fun SubtitleStylePreview(
     // so the preview matches the photo on TV and phone instead of showing a
     // fixed thumbnail-only font size. Explicit size choices still scale it.
     val density = LocalDensity.current
-    val fontSize = with(density) {
-        if (sizeIsDefault) {
-            (frameHeight.toPx() * SubtitleOverlayStyle.DEFAULT_TEXT_SIZE_FRACTION).toSp()
-        } else {
-            SubtitleOverlayStyle.exoTextSp(size).sp
-        }
-    }
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp.toFloat()
+    val fontSize = subtitlePreviewFontSizeSp(
+        size = size,
+        sizeIsDefault = sizeIsDefault,
+        frameHeightDp = frameHeight.value,
+        screenHeightDp = screenHeightDp,
+        fontScale = density.fontScale
+    ).sp
     val fontWeight = if (typeface == SubtitleOverlayStyle.DEFAULT_TYPEFACE) {
         FontWeight.Bold
     } else {

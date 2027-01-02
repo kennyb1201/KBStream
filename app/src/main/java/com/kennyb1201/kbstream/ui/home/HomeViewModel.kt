@@ -21902,7 +21902,7 @@ private suspend fun calculateEpisodesRemaining(
         request: LandscapeArtRequest
     ): LandscapeArtSources {
 
-        val key = landscapeArtMemoKey(request.key)
+        val key = landscapeArtMemoKey(request.key, tmdbOnly = request.tmdbOnly)
 
         landscapeLookupMemo[key]?.let { remembered ->
 

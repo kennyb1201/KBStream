@@ -3,6 +3,7 @@ package com.kennyb1201.kbstream.data.security
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import com.kennyb1201.kbstream.data.settings.prefs.DataStorePrefs
 
 /**
  * The PIN hashes: the app-level parent PIN and every profile PIN.
@@ -44,7 +45,7 @@ object PinVault {
      * account-wide document, so its hashes are keyed by profile id inside one
      * store rather than one store per profile.
      */
-    private const val STORE = "kbstream_pin_vault"
+    internal const val STORE = "kbstream_pin_vault"
 
     private const val KEY_PARENT = "parent_pin_hash"
 
@@ -52,6 +53,39 @@ object PinVault {
 
     private fun prefs(context: Context): SharedPreferences =
         SecureTokenStore.prefs(context, STORE)
+
+    /** Joins the vault store before identity composition (A2). */
+    internal fun preload(context: Context): Boolean = runCatching {
+        val store = prefs(context)
+        if (store is DataStorePrefs) {
+            store.preloadBlocking() && !store.lastLoadFailed()
+        } else {
+            true
+        }
+    }.getOrDefault(false)
+
+    /** Registers a callback for the vault's first successful decode. */
+    internal fun addLoadListener(context: Context, listener: () -> Unit) {
+        runCatching {
+            (prefs(context) as? DataStorePrefs)?.addLoadListener(listener)
+        }
+    }
+
+    /** True only when the vault can answer PIN reads (loaded, not failed). */
+    internal fun isReady(context: Context): Boolean = runCatching {
+        val store = prefs(context)
+        when {
+            store is DataStorePrefs -> {
+                if (store.isLoaded()) {
+                    !store.lastLoadFailed()
+                } else {
+                    store.warmAsync()
+                    false
+                }
+            }
+            else -> true
+        }
+    }.getOrDefault(false)
 
     /** The parent PIN's hash, or null when no parent PIN has been set. */
     fun parentHash(context: Context): String? = runCatching {

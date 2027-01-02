@@ -3,11 +3,11 @@ package com.kennyb1201.kbstream.data.debrid
 import com.kennyb1201.kbstream.data.addon.Stream
 import com.kennyb1201.kbstream.data.reporting.ResolveStory
 import com.kennyb1201.kbstream.domain.streamengine.AutoplayWalk
+import com.kennyb1201.kbstream.domain.streamengine.EpisodeMatch
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -73,8 +73,8 @@ class TorBoxFirstTryContractTest {
                 "$path manual press passes approvedCreate = true",
                 screen.contains("approvedCreate = true")
             )
-            assertFalse(
-                "$path must not gate manual press with approvedCreate = false",
+            assertTrue(
+                "$path offer accept resolves with approvedCreate = false (consent already spent)",
                 screen.contains("approvedCreate = false")
             )
         }
@@ -101,7 +101,7 @@ class TorBoxFirstTryContractTest {
         )
         assertTrue(
             "create-first is the only cached answer",
-            hashBody.contains("resolve(context, apiKey, stream, hash, story, premint, request)")
+            hashBody.contains("resolve(context, apiKey, stream, hash, story, premint, request, allowCreate)")
         )
     }
 

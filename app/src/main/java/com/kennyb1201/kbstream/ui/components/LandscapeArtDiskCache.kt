@@ -34,7 +34,7 @@ import java.util.Locale
  * New generation: no row with this prefix has ever been written, so there is
  * nothing to migrate.
  */
-internal const val LANDSCAPE_ART_DISK_PREFIX = "landscape_art_v5:"
+internal const val LANDSCAPE_ART_DISK_PREFIX = "landscape_art_v6:"
 
 /** Default language segment when no explicit artwork language is supplied. */
 internal const val LANDSCAPE_ART_DEFAULT_LANGUAGE = TmdbLanguage.ENGLISH_IMAGE_LANGUAGE

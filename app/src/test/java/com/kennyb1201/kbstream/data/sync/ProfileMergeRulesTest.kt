@@ -124,16 +124,19 @@ class ProfileMergeRulesTest {
             source.contains("editor.putLong(profileEditKey(profile.id), now)")
         )
         assertTrue(
-            "the cloud-apply write must not claim the stamps as edits",
-            source.contains("saveProfiles(context, merged, cloudRepair = true, stampEdits = false)")
+            "the cloud-apply write must not claim the stamps as edits, and adopted stamps ride the same edit",
+            source.contains("saveProfiles(") &&
+                source.contains("cloudRepair = true,") &&
+                source.contains("stampEdits = false,") &&
+                source.contains("extraEdits = adoptedEdits")
         )
         assertTrue(
             "clearing a PIN records its own stamp",
-            source.contains("pinMarker.putLong(profilePinClearedKey(profileId)")
+            source.contains("editor.putLong(profilePinClearedKey(profileId), pinStamp)")
         )
         assertTrue(
             "setting one spends it",
-            source.contains("pinMarker.remove(profilePinClearedKey(profileId))")
+            source.contains("editor.remove(profilePinClearedKey(profileId))")
         )
     }
 

@@ -1490,6 +1490,27 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private val isLiveContent: Boolean
         get() = PlaybackContentKind.isLive(parentType, catchUpSession)
 
+    /** B2: host lease held by an MPV live tune so preview/prefetch coalesce. */
+    private var tuneLease: com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.Lease? = null
+
+    private fun claimTuneLease(url: String) {
+        tuneLease?.release()
+        tuneLease = if (isLiveContent && url.isNotBlank()) {
+            val previewHeld = com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
+                .activeRole(url) == com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.Role.PREVIEW
+            com.kennyb1201.kbstream.data.reporting.LivePlaybackDiagnostics
+                .notePreviewAtTune(previewHeld)
+            com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared.claimTune(url)
+        } else {
+            null
+        }
+    }
+
+    private fun releaseTuneLease() {
+        tuneLease?.release()
+        tuneLease = null
+    }
+
     /**
      * True when this session is a TRAILER (2026-12-07), read from the extra the
      * handoff forwards unchanged (see [readIntent]).
@@ -1707,6 +1728,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
         setContentView(R.layout.activity_mpv_player)
 
         readIntent(savedInstanceState)
+        claimTuneLease(currentUrl)
         bindViews()
         installVisualNightOverlay()
         // MPV cannot read the Media3 download cache. Refuse BEFORE scheme,
@@ -2493,6 +2515,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private fun adoptInitialSource(stream: Stream) {
         val url = stream.url ?: return
         currentUrl = url
+        claimTuneLease(url)
         currentAudioUrl = stream.audioUrl
         streamHeaders = stream.requestHeaders
         currentSourceLabel = stream.sourceLabel()
@@ -5893,6 +5916,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     private fun switchToSource(stream: Stream, isAutoRecovery: Boolean = false) {
         val newUrl = stream.url ?: return
+        claimTuneLease(newUrl)
         if (newUrl == currentUrl) return
         if (!isAutoRecovery) torBoxOpenRemintTried = false
         // H1: online results belong to one title/session and never follow a
@@ -11806,6 +11830,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     override fun onStart() {
         super.onStart()
+        if (isLiveContent && currentUrl.isNotBlank()) claimTuneLease(currentUrl)
         // A5: a sleep timer belongs to the session/profile that armed it.
         SleepTimer.clearIfProfileChanged(
             com.kennyb1201.kbstream.data.sync.ProfileStorage
@@ -11904,6 +11929,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     override fun onStop() {
         super.onStop()
+        releaseTuneLease()
         com.kennyb1201.kbstream.data.update.PlaybackPresence.exit()
         // Second checkpoint for the death marker: from here the ordinary outcome
         // is the system reclaiming a paused player, which the stage records (see
@@ -12269,6 +12295,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     }
 
     override fun onDestroy() {
+        releaseTuneLease()
         PlaybackEngineBridge.stop()
         PlaybackEngineBridge.clear(PlaybackEngineBridge.Engine.MPV)
         pipActionReceiver?.let { runCatching { unregisterReceiver(it) } }

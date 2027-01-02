@@ -154,7 +154,7 @@ class GuideEntrySpeedZapWarmContractTest {
             gate.contains("maxConnectionsPerHost") &&
                 gate.contains("fun maxConnectionsFor(url: String)") &&
                 gate.contains("current.size >= limit") &&
-                gate.contains("current.any { it.role == Role.PREVIEW }") &&
+                gate.contains("any { it.role == Role.TUNE }") &&
                 gate.contains("shouldSkipPrefetch(")
         )
         assertTrue(

@@ -138,4 +138,21 @@ object TmdbLanguage {
     /** Cache partition tag: stable, lowercase, filesystem/DB-key safe. */
     fun cacheTag(): String =
         metadataLanguage()?.lowercase(Locale.ROOT)?.replace('-', '_') ?: METADATA_LANGUAGE_KEY
+
+    /**
+     * Cache partition for logo-bearing artwork. Auto and explicit English share
+     * metadata language `en` but have different neutral-logo rules, so their
+     * artwork rows must never collide.
+     */
+    fun logoCacheTag(): String = logoCacheTagFor(explicitAppLanguage(), cacheTag())
+
+    /** Pure logo-cache partition: explicit English is stricter than Auto's `en`. */
+    internal fun logoCacheTagFor(explicitAppLanguage: String?, baseTag: String): String {
+        val explicit = explicitAppLanguage
+            ?.let(AppLanguage::normalize)
+            ?.takeIf { it.isNotEmpty() }
+        val strictEnglish = explicit != null &&
+            Locale.forLanguageTag(explicit).language.equals(METADATA_LANGUAGE_KEY, ignoreCase = true)
+        return if (strictEnglish) "$METADATA_LANGUAGE_KEY" + "_strict" else baseTag
+    }
 }

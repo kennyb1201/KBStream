@@ -191,6 +191,7 @@ internal object ProfileRefreshSupport {
         return when (fetch) {
             is IptvHttpClient.PlaylistFetch.NotModified -> fetch
             is IptvHttpClient.PlaylistFetch.Streamed -> {
+                fetch.value.registerProviderLimits()
                 IptvHttpClient.PlaylistFetch.Streamed(
                     value = ParsedPlaylist(fetch.value, parser.sawM3uMarker, bytesRead),
                     etag = fetch.etag,

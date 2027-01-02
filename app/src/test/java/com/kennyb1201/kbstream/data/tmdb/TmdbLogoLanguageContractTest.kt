@@ -92,7 +92,7 @@ class TmdbLogoLanguageContractTest {
         // path that never reads this cache - showed the logo the whole time).
         assertTrue(
             "the hero disk cache prefix must be bumped for the neutral logo pick",
-            heroRepo.contains("DISK_KEY_PREFIX = \"hero_artwork_logo3:\"")
+            heroRepo.contains("DISK_KEY_PREFIX = \"hero_artwork_logo4:\"")
         )
     }
 
@@ -151,8 +151,9 @@ class TmdbLogoLanguageContractTest {
                 models.contains("language.isEmpty() -> TmdbLogoPickSource.NEUTRAL")
         )
         assertTrue(
-            "bestLogoPath must delegate to the shared picker",
-            models.contains("pickBestTmdbLogo(images?.logos.orEmpty())?.path")
+            "bestLogoPath must delegate to the shared picker with the explicit app language",
+            models.contains("pickBestTmdbLogo(") &&
+                models.contains("appLanguage = TmdbLanguage.explicitAppLanguage()")
         )
         assertFalse(
             "and must not keep an English-only filter",

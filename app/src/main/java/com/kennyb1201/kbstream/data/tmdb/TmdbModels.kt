@@ -1401,7 +1401,10 @@ internal fun pickBestTmdbLogo(
  * the plain title), so nothing goes blank.
  */
 fun TmdbDetail.bestLogoPath(): String? =
-    pickBestTmdbLogo(images?.logos.orEmpty())?.path
+    pickBestTmdbLogo(
+        images?.logos.orEmpty(),
+        appLanguage = TmdbLanguage.explicitAppLanguage()
+    )?.path
 
 /**
  * The best season poster path from a TMDB season images list, or null when no

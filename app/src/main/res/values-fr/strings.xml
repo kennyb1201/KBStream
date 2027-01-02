@@ -671,6 +671,8 @@
     <string name="profile_picker_manage">GÉRER</string>
     <string name="profile_picker_manage_description">Gérer les profils</string>
     <string name="profile_picker_unreadable">Les profils n\'ont pas pu être lus sur cet appareil. Rien n\'a été supprimé : connectez-vous sur un autre appareil pour les restaurer, puis ouvrez à nouveau cet écran.</string>
+    <string name="profile_picker_loading">Chargement des profils…</string>
+    <string name="profile_picker_identity_failed">Les profils ne sont pas encore prêts. Rouvrez l\'application. Rien n\'a été modifié.</string>
     <string name="profile_picker_enter_pin_title">Entrez le code PIN</string>
     <string name="profile_picker_parent_pin_title">Code PIN parent</string>
     <string name="profile_picker_parent_pin_create_body_tv">Ce profil demande un code PIN avant de pouvoir le quitter, et aucun code PIN n\'est encore défini sur ce téléviseur. Définissez-en un maintenant : il reste avec l\'appareil, pas avec le profil.</string>
@@ -3561,6 +3563,8 @@
     <string name="download_toast_preparing">Préparation du téléchargement…</string>
     <string name="stream_preparing_stream">Préparation du flux…</string>
     <string name="torbox_stream_prepare_timed_out">TorBox a mis trop de temps — essaie une autre source</string>
+    <string name="torbox_add_offer_title">Ajouter le torrent à TorBox ?</string>
+    <string name="torbox_add_offer_body">Cela ajoute ce torrent à votre compte TorBox maintenant, même s\'il n\'est pas encore en cache. Rien n\'est ajouté sans votre confirmation.</string>
     <string name="download_toast_retrying">Nouvelle tentative de téléchargement…</string>
     <string name="download_toast_open_failed">Impossible d\'ouvrir ce téléchargement</string>
     <string name="download_notification_starting">Départ…</string>

@@ -2,7 +2,10 @@ package com.kennyb1201.kbstream.ui.player
 
 import com.kennyb1201.kbstream.data.iptv.LiveChannelZapRegistry.ZapChannel
 import com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate
+import com.kennyb1201.kbstream.data.iptv.M3uParser
+import com.kennyb1201.kbstream.data.iptv.claimPreview
 import com.kennyb1201.kbstream.data.iptv.claimTune
+import com.kennyb1201.kbstream.data.iptv.registerProviderLimits
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,11 +17,17 @@ import org.junit.Test
 /** B2 pure behavior: reason counts and provider max_connections gating. */
 class LiveChannelPrefetchReasonTest {
 
-    private class Harness {
+    private class Harness(
+        val gate: LiveStreamConnectionGate = LiveStreamConnectionGate()
+    ) {
         var now = 1_000L
         var canFire = true
         var body: String? = "#EXTM3U\n"
+        var async = false
         val scheduled = mutableListOf<Runnable>()
+        val urls = mutableListOf<String>()
+        val callbacks = mutableListOf<(String?) -> Unit>()
+        var cancelCount = 0
         val prefetch = LiveChannelPrefetch(
             transport = object : PrefetchTransport {
                 override fun get(
@@ -26,7 +35,12 @@ class LiveChannelPrefetchReasonTest {
                     headers: Map<String, String>,
                     onBody: (String?) -> Unit
                 ) {
-                    onBody(body)
+                    urls += url
+                    if (async) callbacks += onBody else onBody(body)
+                }
+
+                override fun cancelInFlight() {
+                    cancelCount++
                 }
             },
             resolveHeaders = { mapOf("User-Agent" to "ua") },
@@ -34,7 +48,8 @@ class LiveChannelPrefetchReasonTest {
             canFire = { canFire },
             nowMs = { now },
             schedule = { _, block -> scheduled += block },
-            cancelScheduled = { }
+            cancelScheduled = { scheduled.remove(it) },
+            gate = gate
         )
     }
 
@@ -80,6 +95,122 @@ class LiveChannelPrefetchReasonTest {
         h.prefetch.onChannelFocused(channel("c3"))
         h.scheduled.single().run()
         assertEquals(1L, LiveChannelPrefetchDiagnostics.count("skip-closed"))
+    }
+
+    @Test
+    fun `B2 provider max_connections parsed and registered reaches the gate`() {
+        val playlist = M3uParser().parse(
+            content = """
+                #EXTM3U max_connections="2"
+                #EXTINF:-1 max-connections="1" group-title="News",One
+                https://cap-wire.test/live/one.m3u8
+                #EXTINF:-1 group-title="News",Two
+                https://cap-wire.test/live/two.m3u8
+                #EXTINF:-1 max_connections="3" group-title="Other",Three
+                https://cap-wire-other.test/live/three.m3u8
+            """.trimIndent(),
+            sourceUrl = "https://cap-wire.test/list.m3u"
+        )
+        assertEquals(2, playlist.maxConnections)
+        assertEquals(1, playlist.channels[0].maxConnections)
+        assertNull(playlist.channels[1].maxConnections)
+        assertEquals(3, playlist.channels[2].maxConnections)
+        val gate = LiveStreamConnectionGate()
+        playlist.registerProviderLimits(gate)
+        assertEquals(1, gate.maxConnectionsFor("https://cap-wire.test/live/two.m3u8"))
+        assertEquals(3, gate.maxConnectionsFor("https://cap-wire-other.test/live/three.m3u8"))
+    }
+
+    @Test
+    fun `B2 cap one prefetch is refused while preview holds the host`() {
+        LiveChannelPrefetchDiagnostics.resetForTest()
+        val gate = LiveStreamConnectionGate()
+        val h = Harness(gate)
+        gate.registerProviderMaxConnections("https://prefetch-reason.test", 1)
+        val preview = gate.claimPreview("https://prefetch-reason.test/live/a.m3u8")
+        assertNotNull(preview)
+        h.prefetch.onChannelFocused(channel("cap1"))
+        h.scheduled.single().run()
+        assertTrue("cap1 blocks the prefetch request", h.urls.isEmpty())
+        assertEquals(1L, LiveChannelPrefetchDiagnostics.count("skip-lease"))
+        preview?.release()
+        h.prefetch.onChannelFocused(channel("cap1"))
+        h.scheduled.last().run()
+        assertEquals(listOf("https://prefetch-reason.test/live/cap1.m3u8"), h.urls)
+        assertEquals(0, gate.activeConnectionCount("https://prefetch-reason.test"))
+    }
+
+    @Test
+    fun `B2 cap two allows one prefetch beside an existing connection`() {
+        val gate = LiveStreamConnectionGate()
+        val h = Harness(gate)
+        gate.registerProviderMaxConnections("https://prefetch-reason.test", 2)
+        val existing = gate.tryClaimPrefetch("https://prefetch-reason.test/live/a.m3u8")
+        assertNotNull(existing)
+        h.async = true
+        h.prefetch.onChannelFocused(channel("cap2"))
+        h.scheduled.single().run()
+        assertEquals(1, h.urls.size)
+        assertEquals(2, gate.activeConnectionCount("https://prefetch-reason.test"))
+        h.callbacks.single()("#EXTM3U\n")
+        assertEquals(1, gate.activeConnectionCount("https://prefetch-reason.test"))
+        existing?.release()
+        assertEquals(0, gate.activeConnectionCount("https://prefetch-reason.test"))
+    }
+
+    @Test
+    fun `B2 claim preview returns null while tune is active and tune supersedes prefetch`() {
+        val gate = LiveStreamConnectionGate()
+        val url = "https://claim-null.test/live/a.m3u8"
+        val prefetch = gate.tryClaimPrefetch(url)
+        assertNotNull(prefetch)
+        val tune = gate.claimTune(url)
+        assertNotNull(tune)
+        assertEquals(LiveStreamConnectionGate.Role.TUNE, gate.activeRole(url))
+        assertNull("preview constructs nothing beside an active tune", gate.claimPreview(url))
+        prefetch?.release()
+        assertEquals(LiveStreamConnectionGate.Role.TUNE, gate.activeRole(url))
+        tune?.release()
+        val preview = gate.claimPreview(url)
+        assertNotNull(preview)
+        preview?.release()
+    }
+
+    @Test
+    fun `B2 release cancels transport and late response never starts nested fetch`() {
+        LiveChannelPrefetchDiagnostics.resetForTest()
+        val gate = LiveStreamConnectionGate()
+        val h = Harness(gate)
+        h.async = true
+        val channel = channel("cancel")
+        h.prefetch.onChannelFocused(channel)
+        h.scheduled.single().run()
+        assertEquals(1, h.urls.size)
+        assertEquals(1, gate.activeConnectionCount(channel.streamUrl))
+        h.prefetch.release()
+        assertEquals(1, h.cancelCount)
+        assertEquals(0, gate.activeConnectionCount(channel.streamUrl))
+        // The cancelled request's callback lands late with a master playlist:
+        // it must not start the nested media fetch or stamp a warm.
+        h.callbacks.single()(
+            "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nmedia.m3u8\n"
+        )
+        assertEquals(1, h.urls.size)
+        assertEquals(0L, LiveChannelPrefetchDiagnostics.count("warm"))
+        assertEquals(0, gate.activeConnectionCount(channel.streamUrl))
+    }
+
+    @Test
+    fun `B2 stale debounce block does not fire after focus moves`() {
+        val h = Harness()
+        h.prefetch.onChannelFocused(channel("old"))
+        val oldBlock = h.scheduled.single()
+        h.prefetch.onChannelFocused(channel("new"))
+        val newBlock = h.scheduled.last()
+        oldBlock.run()
+        assertTrue("cancelled debounce fires no request", h.urls.isEmpty())
+        newBlock.run()
+        assertEquals(listOf("https://prefetch-reason.test/live/new.m3u8"), h.urls)
     }
 
     @Test

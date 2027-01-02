@@ -621,26 +621,39 @@ fun ProfileEditScreen(
                     // Guest is a regular profile (decision 1): history, trackers
                     // and sync keep working. Kept token: ProfileManager.setGuest(context, id, guestProfile)
                     // at the save call site for contract compatibility.
-                    ProfileManager.setGuest(context, id, guestNow)
-                    ProfileManager.setKidsMaxAge(
-                        context, id, if (kidsModeNow) kidsLevelNow else null
-                    )
-                    ProfileManager.setKidsOptions(
-                        context,
-                        id,
-                        hideAddons = hideAddonsNow,
-                        lockLiveTv = lockLiveTvNow,
-                        requirePinToExit = requirePinNow,
-                        dailyLimitMinutes = dailyNow,
-                        bedtimeMinutes = bedtimeNow
-                    )
+                    if (!ProfileManager.setGuest(context, id, guestNow)) {
+                        ProfileManager.abortProfileTransaction()
+                        return@profileTransaction
+                    }
+                    if (!ProfileManager.setKidsMaxAge(
+                            context, id, if (kidsModeNow) kidsLevelNow else null
+                        )
+                    ) {
+                        ProfileManager.abortProfileTransaction()
+                        return@profileTransaction
+                    }
+                    if (!ProfileManager.setKidsOptions(
+                            context,
+                            id,
+                            hideAddons = hideAddonsNow,
+                            lockLiveTv = lockLiveTvNow,
+                            requirePinToExit = requirePinNow,
+                            dailyLimitMinutes = dailyNow,
+                            bedtimeMinutes = bedtimeNow
+                        )
+                    ) {
+                        ProfileManager.abortProfileTransaction()
+                        return@profileTransaction
+                    }
                     if (pinChanged) {
                         if (!ProfileManager.setPin(context, id, newPinNow)) {
                             ProfileManager.abortProfileTransaction()
+                            return@profileTransaction
                         }
                     } else if (wantsClear) {
                         if (!ProfileManager.setPin(context, id, null)) {
                             ProfileManager.abortProfileTransaction()
+                            return@profileTransaction
                         }
                     }
                 }

@@ -577,6 +577,8 @@
     <string name="profile_picker_manage">VERWALTEN</string>
     <string name="profile_picker_manage_description">Profile verwalten</string>
     <string name="profile_picker_unreadable">Profile konnten auf diesem Gerät nicht gelesen werden. Es wurde nichts gelöscht. Melden Sie sich auf einem anderen Gerät an, um die Daten wiederherzustellen, und öffnen Sie dann diesen Bildschirm erneut.</string>
+    <string name="profile_picker_loading">Profile werden geladen…</string>
+    <string name="profile_picker_identity_failed">Profile sind noch nicht bereit. Öffne die App erneut. Es wurde nichts geändert.</string>
     <string name="profile_picker_enter_pin_title">PIN eingeben</string>
     <string name="profile_picker_parent_pin_title">Eltern-PIN</string>
     <string name="profile_picker_parent_pin_create_body_tv">Dieses Profil fragt nach einer PIN, bevor es verlassen werden kann, und auf diesem Fernseher ist noch keine PIN festgelegt. Legen Sie jetzt eins fest – es bleibt beim Gerät, nicht beim Profil.</string>
@@ -3357,6 +3359,8 @@
     <string name="download_toast_preparing">Download wird vorbereitet…</string>
     <string name="stream_preparing_stream">Stream wird vorbereitet…</string>
     <string name="torbox_stream_prepare_timed_out">TorBox hat zu lange gebraucht – versuche eine andere Quelle</string>
+    <string name="torbox_add_offer_title">Torrent zu TorBox hinzufügen?</string>
+    <string name="torbox_add_offer_body">Dies fügt diesen Torrent jetzt zu deinem TorBox-Konto hinzu, auch wenn er noch nicht zwischengespeichert ist. Nichts wird hinzugefügt, bis du bestätigst.</string>
     <string name="download_toast_retrying">Download wird erneut versucht…</string>
     <string name="download_toast_open_failed">Dieser Download konnte nicht geöffnet werden</string>
     <string name="download_notification_starting">Wird gestartet…</string>

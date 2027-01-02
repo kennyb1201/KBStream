@@ -186,8 +186,8 @@ fun TouchChoiceChip(
     Surface(
         shape = KBShapePill,
         color = if (selected) KBSelectedFill else KBSurface,
-        contentColor = if (selected) KBAccentText else KBTextLo,
-        border = if (selected) BorderStroke(1.dp, KBSelectedBorder) else null,
+        contentColor = if (selected) KBAccentText else KBTextHi.copy(alpha = 0.85f),
+        border = if (selected) BorderStroke(1.dp, KBSelectedBorder) else BorderStroke(1.dp, KBHairline),
         modifier = modifier
             .height(44.dp)
             .clip(KBShapePill)
@@ -265,8 +265,8 @@ fun TouchLinkChip(
         Surface(
             onClick = onClick,
             shape = KBShapePill,
-            color = if (emphasized) KBPillSurface else Color.Transparent,
-            contentColor = if (emphasized) KBTextHi else KBTextLo,
+            color = KBPillSurface,
+            contentColor = if (emphasized) KBTextHi else KBTextHi.copy(alpha = 0.85f),
             border = BorderStroke(1.dp, KBHairline),
             modifier = modifier.then(labelModifier)
         ) {
@@ -289,8 +289,8 @@ fun TouchLinkChip(
     } else {
         Surface(
             shape = KBShapePill,
-            color = KBSurface.copy(alpha = 0.55f),
-            contentColor = KBTextLo,
+            color = KBPillSurface,
+            contentColor = KBTextHi.copy(alpha = 0.85f),
             border = BorderStroke(1.dp, KBHairline),
             modifier = modifier.then(labelModifier)
         ) {

@@ -276,9 +276,8 @@ class LaunchScreenGateTest {
         assertTrue(
             "and the switch changes which gate the STACK starts with: the picker " +
                 "is the graph's own start destination",
-            main.contains(
-                "val launchEntry: Screen = if (pickerOnLaunch) Screen.ProfilePicker() else Screen.Home"
-            )
+            main.contains("val launchEntry: Screen =") &&
+                main.contains("identityGateNeedsPicker(identityView, pickerOnLaunch)")
         )
     }
 
@@ -328,9 +327,8 @@ class LaunchScreenGateTest {
         val main = squash(source(MAIN))
         assertTrue(
             "the graph must open on the gate's answer",
-            main.contains(
-                "val launchEntry: Screen = if (pickerOnLaunch) Screen.ProfilePicker() else Screen.Home"
-            )
+            main.contains("val launchEntry: Screen =") &&
+                main.contains("identityGateNeedsPicker(identityView, pickerOnLaunch)")
         )
         assertTrue(
             "and the gate is the same predicate the saver used, cold-launch split " +

@@ -24,7 +24,7 @@ class AvatarMergeFenceTest {
     }
 
     @Test
-    fun `explicit remote avatar clear stamp clears local avatar`() {
+    fun `explicit remote URL clear stamp clears only the URL field`() {
         val merged = ProfileMergeRules.avatarFor(
             chosen = ProfileMergeRules.TAKE_REMOTE,
             localCustomAvatarUrl = "https://cdn.example/a.jpg",
@@ -35,7 +35,11 @@ class AvatarMergeFenceTest {
             remoteAvatarDataClearedAtMs = 0L
         )
         assertNull(merged.first)
-        assertNull(merged.second)
+        assertEquals(
+            "the URL clear leaves the independently stamped data field alone",
+            "data:image/jpeg;base64,AAAA",
+            merged.second
+        )
     }
 
     @Test

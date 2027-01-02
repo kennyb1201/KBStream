@@ -52,9 +52,12 @@ class TorBoxInstantRoundTwoContractTest {
             loop.contains("TorBoxInstantRules.shouldPremint(goodHead)")
         )
         assertFalse(
-            "the old may-create veto is gone from the collection",
-            fetch().contains("premintMayCreate") ||
-                loop.contains("TorBoxResolve.mayCreate")
+            "the old may-create variable is gone from the collection",
+            fetch().contains("premintMayCreate")
+        )
+        assertTrue(
+            "the kids/setting account-write fence is wired into premint",
+            loop.contains("TorBoxResolve.mayCreate")
         )
         assertTrue("the caller's scope starts the work", loop.contains("onPremintHead(goodHead)"))
     }

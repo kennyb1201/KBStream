@@ -127,6 +127,13 @@ fun ProfilePickerScreen(
     // disk, and this screen must not present it as an empty first run (see
     // ProfileManager.profilesUnreadable).
     val profilesUnreadable by ProfileManager.profilesUnreadable.collectAsStateWithLifecycle()
+    val loadState by ProfileManager.loadState.collectAsStateWithLifecycle()
+    val identityState by com.kennyb1201.kbstream.data.sync.IdentityPreload.state
+        .collectAsStateWithLifecycle()
+    val identityLoading = loadState == com.kennyb1201.kbstream.data.sync.IdentityState.LOADING ||
+        identityState == com.kennyb1201.kbstream.data.sync.IdentityState.LOADING
+    val identityFailed = loadState == com.kennyb1201.kbstream.data.sync.IdentityState.FAILED ||
+        identityState == com.kennyb1201.kbstream.data.sync.IdentityState.FAILED
 
     val scope = rememberCoroutineScope()
     val pinFieldRequester = remember { FocusRequester() }
@@ -378,14 +385,28 @@ fun ProfilePickerScreen(
         // or Add-ons changed the size of the app's name for the screen.
         KBPageTitle(text = stringResource(R.string.profile_picker_title))
 
-        if (profilesUnreadable) {
+        if (identityLoading) {
+            Text(
+                text = stringResource(R.string.profile_picker_loading),
+                color = KBTextLo,
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .padding(top = 16.dp, start = 32.dp, end = 32.dp)
+                    .widthIn(max = 520.dp)
+            )
+        }
+        if (profilesUnreadable || identityFailed) {
             // The one thing this state must not look like is a fresh device.
             // Nothing is lost: the blob is preserved and no profile write will
             // touch it until it can be read again (see ProfileManager), so the
             // sentence says where it comes back from rather than offering a
             // create that would be refused.
             Text(
-                text = stringResource(R.string.profile_picker_unreadable),
+                text = stringResource(
+                    if (profilesUnreadable) R.string.profile_picker_unreadable
+                    else R.string.profile_picker_identity_failed
+                ),
                 color = KBDangerHi,
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,

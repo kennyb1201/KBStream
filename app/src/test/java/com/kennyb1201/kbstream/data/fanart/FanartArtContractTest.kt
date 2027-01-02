@@ -220,7 +220,8 @@ class FanartArtContractTest {
         val repository = source("$FANART_PKG/FanartArtRepository.kt")
         assertTrue(
             "disk freshness must use the bundle-aware TTL",
-            repository.contains("at - disk.updatedAt < fanartDiskTtlMs(parsed)")
+            repository.contains("fanartDiskTtlMs(") &&
+                repository.contains("TmdbLanguage.explicitAppLanguage()")
         )
         assertTrue(
             "a disk hit must not restamp memory with now and extend its life",

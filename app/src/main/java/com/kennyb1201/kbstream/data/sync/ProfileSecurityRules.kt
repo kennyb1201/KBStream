@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.data.sync
 
 import android.os.SystemClock
+import java.net.IDN
 import java.util.Base64
 import java.util.Locale
 
@@ -152,30 +153,179 @@ internal object AvatarRules {
     )
     private val BASE64_BODY = Regex("[A-Za-z0-9+/=\\r\\n]+")
     private val HOST_LABEL = Regex("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+    private val NUMERIC_HOST_LABEL = Regex("(?:0[xX][0-9a-fA-F]+|[0-9]+)")
+    private val BLOCKED_HOST_SUFFIXES = listOf(
+        "localhost", "local", "localdomain", "lan", "internal", "home", "intranet", "corp", "private"
+    )
 
     fun safeRemoteUrl(url: String?): String? {
         val clean = url?.trim().orEmpty()
         if (clean.isEmpty() || clean.length > MAX_AVATAR_URL_CHARS) return null
-        val lower = clean.lowercase(Locale.ROOT)
-        if (!lower.startsWith("https://")) return null
+        if (!clean.startsWith("https://", ignoreCase = true)) return null
         // Reject credentials, controls and whitespace that could smuggle a
-        // second scheme into an image fetcher.
-        if (clean.any { it.isWhitespace() || it.code < 0x20 || it.code == 0x7f }) return null
-        val rest = clean.substringAfter("https://")
+        // second scheme into an image fetcher, and backslashes that URL parsers
+        // treat as path separators (which can hide an authority).
+        if (clean.any { it.isWhitespace() || it.code < 0x20 || it.code == 0x7f || it == '\\' }) return null
+        val rest = clean.substring(8)
         val authority = rest.substringBefore('/').substringBefore('?').substringBefore('#')
-        if (authority.isBlank() || '@' in authority || '[' in authority) return null
-        val colon = authority.lastIndexOf(':')
-        val host = (if (colon >= 0) authority.substring(0, colon) else authority)
-            .lowercase(Locale.ROOT)
-            .trimEnd('.')
-        if (colon >= 0) {
-            val port = authority.substring(colon + 1)
+        if (authority.isBlank() || '@' in authority) return null
+        val host: String
+        val port: String?
+        if (authority.startsWith('[')) {
+            val close = authority.indexOf(']')
+            if (close <= 1) return null
+            host = authority.substring(1, close)
+            val tail = authority.substring(close + 1)
+            port = when {
+                tail.isEmpty() -> null
+                tail.startsWith(':') -> tail.substring(1)
+                else -> return null
+            }
+            if (!isPublicIpv6(host)) return null
+        } else {
+            if ('[' in authority || ']' in authority) return null
+            val colon = authority.lastIndexOf(':')
+            if (colon >= 0 && authority.indexOf(':') != colon) return null
+            host = if (colon >= 0) authority.substring(0, colon) else authority
+            port = if (colon >= 0) authority.substring(colon + 1) else null
+            if (!isPublicDnsHost(host)) return null
+        }
+        if (port != null) {
+            if (port.isEmpty() || port.any { it !in '0'..'9' }) return null
             val portNumber = port.toIntOrNull() ?: return null
             if (portNumber !in 1..65535) return null
         }
-        if (host.isBlank() || host.length > MAX_HOST_CHARS) return null
-        if (host.split('.').any { label -> !HOST_LABEL.matches(label) }) return null
         return clean
+    }
+
+    private fun isPublicDnsHost(rawHost: String): Boolean {
+        if (rawHost.isBlank()) return false
+        val trimmed = rawHost.trimEnd('.')
+        if (trimmed.isBlank() || trimmed.length > MAX_HOST_CHARS) return false
+        val lower = trimmed.lowercase(Locale.ROOT)
+        val ascii = if (lower.any { it.code > 0x7f }) {
+            runCatching { IDN.toASCII(trimmed, IDN.ALLOW_UNASSIGNED) }.getOrNull() ?: return false
+        } else {
+            lower
+        }
+        if (ascii.isBlank() || ascii.length > MAX_HOST_CHARS) return false
+        val labels = ascii.split('.')
+        if (labels.size < 2) return false
+        if (labels.any { label -> label.isEmpty() || label.length > 63 || !HOST_LABEL.matches(label) }) {
+            return false
+        }
+        if (labels.any { it in BLOCKED_HOST_SUFFIXES }) return false
+        if (lower.split('.').any { label -> NUMERIC_HOST_LABEL.matches(label) }) {
+            // Reject numeric shorthand/octal/hex IPv4 forms and dotted literals
+            // that are not public unicast addresses.
+            val parts = trimmed.split('.')
+            if (parts.size != 4 || parts.any { it.isEmpty() || it.any { c -> c !in '0'..'9' } }) {
+                return false
+            }
+            val octets = parts.map { it.toIntOrNull() ?: return false }
+            if (octets.any { it !in 0..255 }) return false
+            return isPublicIpv4(octets)
+        }
+        return true
+    }
+
+    private fun isPublicIpv4(octets: List<Int>): Boolean {
+        val a = octets[0]
+        val b = octets[1]
+        val c = octets[2]
+        if (a == 0 || a == 10 || a == 127 || a >= 224 || a == 255) return false
+        if (a == 100 && b in 64..127) return false
+        if (a == 169 && b == 254) return false
+        if (a == 172 && b in 16..31) return false
+        if (a == 192 && b == 168) return false
+        if (a == 192 && b == 0 && c == 0) return false
+        if (a == 198 && (b == 18 || b == 19 || b == 51)) return false
+        if (a == 203 && b == 0 && c == 113) return false
+        return true
+    }
+
+    private fun isPublicIpv6(rawHost: String): Boolean {
+        val bytes = parseIpv6(rawHost) ?: return false
+        if (bytes.size != 16) return false
+        val first = bytes[0].toInt() and 0xFF
+        val second = bytes[1].toInt() and 0xFF
+        if (bytes.all { it == 0.toByte() }) return false // unspecified ::
+        if (bytes.sliceArray(0 until 15).all { it == 0.toByte() } && bytes[15] == 1.toByte()) {
+            return false // loopback ::1
+        }
+        if (first == 0xff) return false // multicast ff00::/8
+        if (first == 0xfe && (second and 0x80) != 0) return false // link/site-local fe80::/9
+        if ((first and 0xfe) == 0xfc) return false // unique local fc00::/7
+        val mapped = bytes.sliceArray(0 until 10).all { it == 0.toByte() } &&
+            bytes[10] == 0xff.toByte() && bytes[11] == 0xff.toByte()
+        if (mapped) {
+            val ipv4 = bytes.drop(12).map { it.toInt() and 0xFF }
+            return isPublicIpv4(ipv4)
+        }
+        // IPv4-compatible ::a.b.c.d shares the same private-address risk.
+        if (bytes.sliceArray(0 until 12).all { it == 0.toByte() }) {
+            val ipv4 = bytes.drop(12).map { it.toInt() and 0xFF }
+            return isPublicIpv4(ipv4)
+        }
+        return true
+    }
+
+    /**
+     * Parses an IPv6 literal without relying on InetAddress normalisation: the
+     * host JVM can turn `::ffff:8.8.8.8` into an Inet4Address, which used to
+     * make a public mapped avatar URL fail the IPv6 gate. Returns 16 bytes or
+     * null for anything malformed.
+     */
+    private fun parseIpv6(rawHost: String): ByteArray? {
+        if (rawHost.isBlank() || '%' in rawHost || ':' !in rawHost) return null
+        if (rawHost.any { it !in '0'..'9' && it !in 'a'..'f' && it !in 'A'..'F' && it != ':' && it != '.' }) {
+            return null
+        }
+        var literal = rawHost
+        if ('.' in literal) {
+            val lastColon = literal.lastIndexOf(':')
+            if (lastColon < 0) return null
+            val ipv4 = literal.substring(lastColon + 1).split('.')
+            if (ipv4.size != 4) return null
+            val octets = ipv4.map { part ->
+                if (part.isEmpty() || part.length > 3 || part.any { it !in '0'..'9' }) return null
+                part.toIntOrNull()?.takeIf { it in 0..255 } ?: return null
+            }
+            val high = (octets[0] shl 8) or octets[1]
+            val low = (octets[2] shl 8) or octets[3]
+            literal = literal.substring(0, lastColon + 1) +
+                Integer.toHexString(high) + ":" + Integer.toHexString(low)
+        }
+        val doubleColon = literal.indexOf("::")
+        if (doubleColon >= 0 && literal.indexOf("::", doubleColon + 2) >= 0) return null
+        val groups: List<Int>
+        if (doubleColon >= 0) {
+            val leftText = literal.substring(0, doubleColon)
+            val rightText = literal.substring(doubleColon + 2)
+            val left = if (leftText.isEmpty()) emptyList() else leftText.split(':')
+            val right = if (rightText.isEmpty()) emptyList() else rightText.split(':')
+            val parsedLeft = left.map { parseHexGroup(it) ?: return null }
+            val parsedRight = right.map { parseHexGroup(it) ?: return null }
+            if (parsedLeft.size + parsedRight.size >= 8) return null
+            val zeros = 8 - parsedLeft.size - parsedRight.size
+            groups = parsedLeft + List(zeros) { 0 } + parsedRight
+        } else {
+            val parts = literal.split(':')
+            if (parts.size != 8) return null
+            groups = parts.map { parseHexGroup(it) ?: return null }
+        }
+        val out = ByteArray(16)
+        groups.forEachIndexed { index, group ->
+            out[index * 2] = (group ushr 8).toByte()
+            out[index * 2 + 1] = group.toByte()
+        }
+        return out
+    }
+
+    private fun parseHexGroup(part: String): Int? {
+        if (part.isEmpty() || part.length > 4) return null
+        if (part.any { it !in '0'..'9' && it !in 'a'..'f' && it !in 'A'..'F' }) return null
+        return part.toIntOrNull(16)
     }
 
     fun safeAvatarData(data: String?): String? {

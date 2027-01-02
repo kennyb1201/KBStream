@@ -182,8 +182,11 @@ class ProfileReadSafetyContractTest {
             "a cloud payload is a complete list, so it may replace an unreadable " +
                 "blob - that is how the state comes back",
             // stampEdits = false arrived with the per-id LWW work and belongs
-            // to the same repair: the stamps are handled before the write.
-            apply.contains("saveProfiles(context, merged, cloudRepair = true, stampEdits = false)")
+            // to the same repair; adopted stamps ride the same atomic edit.
+            apply.contains("saveProfiles(") &&
+                apply.contains("cloudRepair = true,") &&
+                apply.contains("stampEdits = false,") &&
+                apply.contains("extraEdits = adoptedEdits")
         )
         assertFalse(
             "and it does not enter a profile the viewer did not pick: the old " +
@@ -214,15 +217,15 @@ class ProfileReadSafetyContractTest {
     fun `the picker is what a launch opens on, whatever the device-local toggle says`() {
         val launch = between(
             source(ACTIVITY),
-            "val showProfilePicker = remember(launchProfileHasPin) {",
+            "val profilesUnreadable by",
             "val pickerOnLaunch ="
         )
         assertTrue(
-            "an unreadable profile list forces the picker the way a PIN does: " +
-                "it is the screen that can say what happened, and with the " +
-                "switch off the viewer would land on Home instead",
-            launch.contains("ProfileManager.profilesUnreadable.value") &&
-                launch.indexOf("profilesUnreadable.value") <
+            "an unreadable profile list forces the picker reactively, the way a " +
+                "PIN and failed identity do - never a one-shot remembered boolean",
+            launch.contains("ProfileManager.profilesUnreadable") &&
+                launch.contains("val showProfilePicker = launchProfileHasPin || profilesUnreadable") &&
+                launch.indexOf("profilesUnreadable") <
                 launch.indexOf("getShowProfilePicker(applicationContext)")
         )
     }

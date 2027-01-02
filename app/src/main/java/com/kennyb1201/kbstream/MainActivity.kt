@@ -1973,6 +1973,14 @@ fun AppRoot(
         .collectAsStateWithLifecycle()
     val profilesUnreadable by com.kennyb1201.kbstream.data.sync.ProfileManager.profilesUnreadable
         .collectAsStateWithLifecycle()
+    val identityState by com.kennyb1201.kbstream.data.sync.IdentityPreload.state
+        .collectAsStateWithLifecycle()
+    val profileLoadState by com.kennyb1201.kbstream.data.sync.ProfileManager.loadState
+        .collectAsStateWithLifecycle()
+    val activeProfileLive by com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile
+        .collectAsStateWithLifecycle()
+    val identityView = identityGateView(identityState, profileLoadState)
+    val identityReady = identityView == IdentityGateView.READY
     val profilesExist = liveProfiles.isNotEmpty() || profilesUnreadable || remember {
         com.kennyb1201.kbstream.data.sync.ProfileManager.hasProfiles(applicationContext)
     }
@@ -1984,21 +1992,17 @@ fun AppRoot(
     // A PIN still forces the picker: the code is entered THERE (see
     // ProfilePickerScreen), so skipping it would silently unlock a protected
     // profile. The toggle only decides the no-PIN case.
-    val launchProfileHasPin = remember {
-        com.kennyb1201.kbstream.data.sync.ProfileManager.activeProfile.value
-            ?.let { com.kennyb1201.kbstream.data.sync.ProfileManager.hasPin(it) } == true
+    // Reactive (A2): a late profile/vault decode that reveals a PIN must
+    // re-open the picker gate, never leave Home running ungated.
+    val launchProfileHasPin = activeProfileLive
+        ?.let { com.kennyb1201.kbstream.data.sync.ProfileManager.hasPin(it) } == true
+    val identityFailed = identityView == IdentityGateView.FAILED
+    val pickerSettingEnabled = remember {
+        com.kennyb1201.kbstream.data.settings.AppPreferences
+            .getShowProfilePicker(applicationContext)
     }
-    val showProfilePicker = remember(launchProfileHasPin) {
-        launchProfileHasPin ||
-            // A profiles blob this build could not read forces the picker for
-            // the same reason a PIN does: it is the screen that can say what
-            // happened, and Home behind it would be serving the legacy store for
-            // a profile nobody could resolve (see
-            // ProfileManager.profilesUnreadable).
-            com.kennyb1201.kbstream.data.sync.ProfileManager.profilesUnreadable.value ||
-            com.kennyb1201.kbstream.data.settings.AppPreferences
-                .getShowProfilePicker(applicationContext)
-    }
+    val showProfilePicker = launchProfileHasPin || profilesUnreadable ||
+        identityFailed || pickerSettingEnabled
     // ── The one owner of navigation (spec: navcompose, F5) ────────────────
     //
     // The graph owns the destination. The shell no longer keeps a Screen to
@@ -2012,7 +2016,14 @@ fun AppRoot(
     // to the saved Screen, and it is the same predicate, with the TV/phone split
     // already inside `isColdLaunch`. The discard itself is beside the host.
     val pickerOnLaunch = profilesExist && coldLaunch && showProfilePicker
-    val launchEntry: Screen = if (pickerOnLaunch) Screen.ProfilePicker() else Screen.Home
+    // UI consumes Loading/Ready/Failed: until the identity gate is READY the
+    // shell opens on the picker gate, including the reachable FAILED state.
+    val launchEntry: Screen =
+        if (identityGateNeedsPicker(identityView, pickerOnLaunch)) {
+            Screen.ProfilePicker()
+        } else {
+            Screen.Home
+        }
     val navController = androidx.navigation.compose.rememberNavController()
     val navSeam = remember(navController) { NavSeam(navController, launchEntry) }
     var screen by navSeam
@@ -2024,6 +2035,25 @@ fun AppRoot(
     // configured to open. The persisted active id is never enough on its own:
     // it survives a cold launch, and it is what a headless worker reads.
     val profilePickerOnScreen = screen is Screen.ProfilePicker
+    var identityGateSettled by remember { mutableStateOf(false) }
+    val pickerRequired = launchProfileHasPin || profilesUnreadable || identityFailed
+    LaunchedEffect(identityView, pickerRequired, pickerOnLaunch) {
+        val move = identityGateMove(
+            view = identityView,
+            pickerRequired = pickerRequired,
+            onPicker = screen is Screen.ProfilePicker,
+            gateSettled = identityGateSettled,
+            pickerOnLaunch = pickerOnLaunch
+        )
+        when (move) {
+            IdentityGateMove.TO_PICKER -> screen = Screen.ProfilePicker()
+            IdentityGateMove.TO_HOME -> screen = Screen.Home
+            IdentityGateMove.NONE -> Unit
+        }
+        if (identityView == IdentityGateView.READY && !pickerRequired) {
+            identityGateSettled = true
+        }
+    }
     LaunchedEffect(profilePickerOnScreen, profilesExist, showProfilePicker) {
         com.kennyb1201.kbstream.data.sync.ProfileSession.enter(
             when {
@@ -3639,7 +3669,9 @@ fun AppRoot(
                 // cached-only create-first is allowed on either leg (Batch C).
                 canRace = { first, second ->
                     tappedRow == null &&
-                        TorBoxInstantRules.canRace(first, second, walkCached, preferredLanguage)
+                        TorBoxInstantRules.canRace(first, second, walkCached, preferredLanguage) {
+                            TorBoxResolve.mayCreate(context, it)
+                        }
                 },
                 onRace = TorBoxResolve::noteRace
             )

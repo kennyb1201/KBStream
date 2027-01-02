@@ -172,7 +172,7 @@ class TmdbHeroArtworkRepository @Inject constructor(
             return null
         }
 
-        val key = "${TmdbLanguage.cacheTag()}:$mediaType:$resolvedTmdbId"
+        val key = "${TmdbLanguage.logoCacheTag()}:$mediaType:$resolvedTmdbId"
         val now = System.currentTimeMillis()
         // F1.2 (spec 2026-11-30): while TMDB has told us to wait, a cached
         // answer serves however old it is - a hero must not go text-only because
@@ -357,7 +357,7 @@ class TmdbHeroArtworkRepository @Inject constructor(
     fun peek(type: String, tmdbId: Int?): HeroArtwork? {
         val id = tmdbId ?: return null
         if (id <= 0) return null
-        return publishedArt["${TmdbLanguage.cacheTag()}:${heroMediaType(type)}:$id"]
+        return publishedArt["${TmdbLanguage.logoCacheTag()}:${heroMediaType(type)}:$id"]
     }
 
     /** Files an answer for [peek]; see [publishedArt]. */
@@ -471,7 +471,7 @@ class TmdbHeroArtworkRepository @Inject constructor(
         // This cache stores the RESOLVED URL and is keyed BY prefix, so a bump
         // drops every standing entry at once; the short negative TTL above is
         // what stops the next bad resolve from doing the same thing again.
-        private const val DISK_KEY_PREFIX = "hero_artwork_logo3:"
+        private const val DISK_KEY_PREFIX = "hero_artwork_logo4:"
         private const val MEMORY_CACHE_MAX_ENTRIES = 128
 
         /** Files [peek] may hold; a clear is cheap and never wrong. */
@@ -555,7 +555,7 @@ class TmdbHeroArtworkRepository @Inject constructor(
             )
             val artwork = heroArtworkFromImages(nested)
             if (artwork.backdropUrl == null && artwork.logoUrl == null) return
-            val key = "${TmdbLanguage.cacheTag()}:${heroMediaType(type)}:$tmdbId"
+            val key = "${TmdbLanguage.logoCacheTag()}:${heroMediaType(type)}:$tmdbId"
             val now = System.currentTimeMillis()
             seededArtwork[key] = now to artwork
             evictOldest(seededArtwork, { it.first }, SEEDED_ARTWORK_MAX_ENTRIES)

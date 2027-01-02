@@ -105,6 +105,13 @@ fun ProfilePickerScreenMobile(
     // See ProfileManager.profilesUnreadable: the TV picker draws the same line,
     // because an unreadable blob is not an empty first run on either screen.
     val profilesUnreadable by ProfileManager.profilesUnreadable.collectAsStateWithLifecycle()
+    val loadState by ProfileManager.loadState.collectAsStateWithLifecycle()
+    val identityState by com.kennyb1201.kbstream.data.sync.IdentityPreload.state
+        .collectAsStateWithLifecycle()
+    val identityLoading = loadState == com.kennyb1201.kbstream.data.sync.IdentityState.LOADING ||
+        identityState == com.kennyb1201.kbstream.data.sync.IdentityState.LOADING
+    val identityFailed = loadState == com.kennyb1201.kbstream.data.sync.IdentityState.FAILED ||
+        identityState == com.kennyb1201.kbstream.data.sync.IdentityState.FAILED
 
     val scope = rememberCoroutineScope()
     val pinFieldRequester = remember { FocusRequester() }
@@ -239,9 +246,22 @@ fun ProfilePickerScreenMobile(
                 fontWeight = FontWeight.SemiBold
             )
 
-            if (profilesUnreadable) {
+            if (identityLoading) {
                 Text(
-                    text = stringResource(R.string.profile_picker_unreadable),
+                    text = stringResource(R.string.profile_picker_loading),
+                    color = com.kennyb1201.kbstream.ui.theme.KBTextLo,
+                    style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = androidx.compose.ui.Modifier
+                        .padding(top = 16.dp, start = 32.dp, end = 32.dp)
+                )
+            }
+            if (profilesUnreadable || identityFailed) {
+                Text(
+                    text = stringResource(
+                        if (profilesUnreadable) R.string.profile_picker_unreadable
+                        else R.string.profile_picker_identity_failed
+                    ),
                     color = KBDanger,
                     style = MaterialTheme.typography.bodySmall,
                     textAlign = TextAlign.Center,

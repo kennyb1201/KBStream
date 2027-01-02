@@ -317,6 +317,9 @@ internal class LiveChannelPrefetch(
             return
         }
         val block = Runnable {
+            // A scheduled block may already be dispatched when focus moves or
+            // the guide closes; only the still-pending block may fire.
+            if (pending !== block) return@Runnable
             pending = null
             fire(channel)
         }
@@ -410,7 +413,8 @@ internal class LiveChannelPrefetch(
                     if (inFlightLease === lease) inFlightLease = null
                     inFlight.set(false)
                 }
-            }
+            },
+            gen = gen
         )
     }
 
@@ -444,14 +448,21 @@ internal class LiveChannelPrefetch(
         deriveMediaPlaylist: Boolean,
         lease: com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.Lease? = null,
         onConnected: () -> Unit = {},
-        onFinished: () -> Unit = {}
+        onFinished: () -> Unit = {},
+        gen: Long = generation.get()
     ) {
-        if (!LiveChannelPrefetchRules.isHttpUrl(url)) {
+        if (!LiveChannelPrefetchRules.isHttpUrl(url) || gen != generation.get()) {
             lease?.release()
-            onFinished()
+            if (gen == generation.get()) onFinished()
             return
         }
         transport.get(url, headers) { body ->
+            // B2: a cancelled/closed prefetch never starts the nested media
+            // request and never touches a newer lease.
+            if (gen != generation.get()) {
+                lease?.release()
+                return@get
+            }
             if (body == null) {
                 LiveChannelPrefetchDiagnostics.record(if (deriveMediaPlaylist) "miss" else "miss-media")
                 lease?.release()
@@ -478,7 +489,8 @@ internal class LiveChannelPrefetch(
                 deriveMediaPlaylist = false,
                 lease = lease,
                 onConnected = {},
-                onFinished = onFinished
+                onFinished = onFinished,
+                gen = gen
             )
         }
     }

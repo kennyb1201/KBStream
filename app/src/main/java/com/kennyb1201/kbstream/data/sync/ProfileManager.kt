@@ -108,6 +108,15 @@ object ProfileManager {
     private fun deletedAtKey(id: String) = "deleted_profile_at:$id"
     private fun profileAvatarClearedKey(id: String) = "profile_avatar_cleared_at:$id"
     private fun profileAvatarDataClearedKey(id: String) = "profile_avatar_data_cleared_at:$id"
+    private fun profileAvatarSetKey(id: String) = "profile_avatar_set_at:$id"
+    private fun profileAvatarDataSetKey(id: String) = "profile_avatar_data_set_at:$id"
+
+    /** Monotonic field stamp so two rapid mutations never tie on one ms (D2). */
+    private fun nextFieldStamp(prefs: SharedPreferences, vararg keys: String): Long {
+        val now = System.currentTimeMillis()
+        val previous = keys.maxOfOrNull { prefs.getLong(it, 0L) } ?: 0L
+        return maxOf(now, previous + 1L)
+    }
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -116,7 +125,9 @@ object ProfileManager {
         var list: List<Profile>,
         var activateId: String? = null,
         var aborted: Boolean = false,
-        val markerEdits: MutableList<(SharedPreferences.Editor) -> Unit> = ArrayList()
+        val markerEdits: MutableList<(SharedPreferences.Editor) -> Unit> = ArrayList(),
+        val stampIds: MutableSet<String> = HashSet(),
+        val afterCommit: MutableList<() -> Unit> = ArrayList()
     )
     private val pendingTx = ThreadLocal<PendingTransaction?>()
 
@@ -173,11 +184,34 @@ object ProfileManager {
         }
     }
 
+    @Volatile
+    private var observedVaultContext: Context? = null
+    private val vaultLoadListener: () -> Unit = {
+        observedLoadContext?.let { context ->
+            runCatching { refreshFromLoadedStore(context) }
+                .onFailure { Log.w(TAG, "vault load refresh failed: ${it.javaClass.simpleName}") }
+        }
+    }
+
     private fun observeStoreLoad(context: Context) {
         val app = context.applicationContext
-        if (observedLoadContext === app) return
-        observedLoadContext = app
-        Prefs.addLoadListener(app, PREFS) { storeLoadListener() }
+        if (observedLoadContext !== app) {
+            observedLoadContext = app
+            Prefs.addLoadListener(app, PREFS) { storeLoadListener() }
+        }
+        if (observedVaultContext !== app) {
+            observedVaultContext = app
+            com.kennyb1201.kbstream.data.security.PinVault.addLoadListener(app) {
+                vaultLoadListener()
+            }
+            // A vault that decoded before this listener was added still needs
+            // its profiles/active sequence if init ran while isReady was false.
+            if (com.kennyb1201.kbstream.data.security.PinVault.isReady(app) &&
+                _loadState.value != IdentityState.READY
+            ) {
+                runCatching { refreshFromLoadedStore(app) }
+            }
+        }
     }
 
     /** B1: a late identity load re-emits both profiles and active. */
@@ -551,7 +585,7 @@ object ProfileManager {
         }
         val final = tx.list
         if (final == start && tx.markerEdits.isEmpty()) return true
-        val ok = saveProfiles(context, final, extraEdits = { editor ->
+        val ok = saveProfiles(context, final, extraStampIds = tx.stampIds, extraEdits = { editor ->
             tx.markerEdits.forEach { edit -> edit(editor) }
         })
         if (!ok) {
@@ -566,6 +600,9 @@ object ProfileManager {
         tx.activateId?.let { id ->
             final.firstOrNull { it.id == id }?.let { setActive(context, it) }
         }
+        // D2 finalize durability: deferred cleanups (pending avatar files) run
+        // only after the transaction's durable commit succeeded.
+        tx.afterCommit.forEach { cleanup -> runCatching { cleanup() } }
         return true
     }
 
@@ -610,7 +647,8 @@ object ProfileManager {
         context: Context,
         updated: List<Profile>,
         activateId: String? = null,
-        markerEdits: ((SharedPreferences.Editor) -> Unit)? = null
+        markerEdits: ((SharedPreferences.Editor) -> Unit)? = null,
+        stampIds: Set<String> = emptySet()
     ): Boolean {
         if (!Prefs.isLoaded(context, PREFS)) {
             Log.e(TAG, "Refusing profile mutation: identity store not loaded")
@@ -621,12 +659,13 @@ object ProfileManager {
             tx.list = updated
             if (activateId != null) tx.activateId = activateId
             markerEdits?.let { tx.markerEdits.add(it) }
+            tx.stampIds.addAll(stampIds)
             return true
         }
         // Markers ride in the SAME committed editor as profiles_json, before
         // any blob publish/outbox enqueue: a failed/dropped save drops both,
         // and no publish can race ahead of the marker.
-        if (!saveProfiles(context, updated, extraEdits = markerEdits)) return false
+        if (!saveProfiles(context, updated, extraEdits = markerEdits, extraStampIds = stampIds)) return false
         _profiles.value = updated
         pushProfilesBlob(context, updated)
         _activeProfile.value?.let { active ->
@@ -682,12 +721,27 @@ object ProfileManager {
             }
         }
         val markerEdit: ((SharedPreferences.Editor) -> Unit)? = if (safeUrl != null) {
-            { editor ->
+            val prefs = Prefs.file(context, PREFS)
+            val now = nextFieldStamp(
+                prefs,
+                profileEditKey(profileId),
+                profileAvatarSetKey(profileId),
+                profileAvatarClearedKey(profileId)
+            )
+            val edit: (SharedPreferences.Editor) -> Unit = { editor ->
+                // Scoped marker removal: renaming with a URL never touches the
+                // data field's clear/set ordering (D2).
                 editor.remove(profileAvatarClearedKey(profileId))
-                editor.remove(profileAvatarDataClearedKey(profileId))
+                editor.putLong(profileAvatarSetKey(profileId), now)
             }
+            edit
         } else null
-        return commitMutation(context, updated, markerEdits = markerEdit)
+        return commitMutation(
+            context,
+            updated,
+            markerEdits = markerEdit,
+            stampIds = if (safeUrl != null) setOf(profileId) else emptySet()
+        )
     }
 
     /** Persists the picker's user order (Batch G3). */
@@ -762,14 +816,26 @@ object ProfileManager {
         // the hash the old "absent means keep local" rule preserved. Setting a
         // PIN spends the marker, so a later merge cannot read the record as
         // "cleared" because an old removal stamp was still lying around.
-        val pinMarker = Prefs.file(context, PREFS).edit()
-        if (clean.isEmpty()) {
-            pinMarker.putLong(profilePinClearedKey(profileId), System.currentTimeMillis())
-        } else {
-            pinMarker.remove(profilePinClearedKey(profileId))
+        val prefs = Prefs.file(context, PREFS)
+        val pinStamp = nextFieldStamp(
+            prefs,
+            profileEditKey(profileId),
+            profilePinClearedKey(profileId)
+        )
+        val pinMarker: (SharedPreferences.Editor) -> Unit = { editor ->
+            if (clean.isEmpty()) {
+                editor.putLong(profilePinClearedKey(profileId), pinStamp)
+            } else {
+                editor.remove(profilePinClearedKey(profileId))
+            }
         }
-        pinMarker.apply()
-        val committed = commitMutation(context, updated)
+        // D2: the PIN marker rides atomically in the same commit as the blob.
+        val committed = commitMutation(
+            context,
+            updated,
+            markerEdits = pinMarker,
+            stampIds = setOf(profileId)
+        )
         if (!committed) {
             // Keep the vault consistent with the record's old PIN on failure.
             if (existing.pinHash.isNullOrBlank()) {
@@ -793,6 +859,7 @@ object ProfileManager {
     fun setKidsMaxAge(context: Context, profileId: String, kidsMaxAge: Int?): Boolean {
         val normalized = KidsMode.normalize(kidsMaxAge)
         val current = writableCurrent(context) ?: return false
+        if (current.none { it.id == profileId }) return false
         val updated = current.map { p ->
             if (p.id != profileId) p else p.copy(kidsMaxAge = normalized)
         }
@@ -815,6 +882,7 @@ object ProfileManager {
         bedtimeMinutes: Int
     ): Boolean {
         val current = writableCurrent(context) ?: return false
+        if (current.none { it.id == profileId }) return false
         val updated = current.map { p ->
             if (p.id != profileId) p else p.copy(
                 kidsHideAddons = hideAddons,
@@ -840,6 +908,7 @@ object ProfileManager {
     @Synchronized
     fun setGuest(context: Context, profileId: String, guest: Boolean): Boolean {
         val current = writableCurrent(context) ?: return false
+        if (current.none { it.id == profileId }) return false
         val updated = current.map { p ->
             if (p.id != profileId) p else p.copy(guest = guest)
         }
@@ -901,21 +970,36 @@ object ProfileManager {
                 else -> p.copy(customAvatarUrl = safe)
             }
         }
+        val prefs = Prefs.file(context, PREFS)
+        val now = nextFieldStamp(
+            prefs,
+            profileEditKey(profileId),
+            profileAvatarSetKey(profileId),
+            profileAvatarClearedKey(profileId),
+            profileAvatarDataSetKey(profileId),
+            profileAvatarDataClearedKey(profileId)
+        )
         val markerEdit: (SharedPreferences.Editor) -> Unit = if (safe == null) {
-            // Explicit clear stamp mirrors the PIN clear stamp; it commits in
-            // the same editor as the profile change, before any blob publish.
+            // Explicit clear stamps commit atomically with the record; setting
+            // either field never clears the other field's markers (D2).
             { editor ->
-                val now = System.currentTimeMillis()
+                editor.remove(profileAvatarSetKey(profileId))
+                editor.remove(profileAvatarDataSetKey(profileId))
                 editor.putLong(profileAvatarClearedKey(profileId), now)
                 editor.putLong(profileAvatarDataClearedKey(profileId), now)
             }
         } else {
             { editor ->
                 editor.remove(profileAvatarClearedKey(profileId))
-                editor.remove(profileAvatarDataClearedKey(profileId))
+                editor.putLong(profileAvatarSetKey(profileId), now)
             }
         }
-        return commitMutation(context, updated, markerEdits = markerEdit)
+        return commitMutation(
+            context,
+            updated,
+            markerEdits = markerEdit,
+            stampIds = setOf(profileId)
+        )
     }
 
     /** Sets the uploaded-avatar payload (data URL) for a profile. */
@@ -927,17 +1011,31 @@ object ProfileManager {
         val updated = current.map { p ->
             if (p.id != profileId) p else p.copy(avatarData = safe)
         }
+        val prefs = Prefs.file(context, PREFS)
+        val now = nextFieldStamp(
+            prefs,
+            profileEditKey(profileId),
+            profileAvatarDataSetKey(profileId),
+            profileAvatarDataClearedKey(profileId)
+        )
         val markerEdit: (SharedPreferences.Editor) -> Unit = if (safe == null) {
             { editor ->
-                editor.putLong(profileAvatarDataClearedKey(profileId), System.currentTimeMillis())
+                editor.remove(profileAvatarDataSetKey(profileId))
+                editor.putLong(profileAvatarDataClearedKey(profileId), now)
             }
         } else {
             { editor ->
-                editor.remove(profileAvatarClearedKey(profileId))
+                // Scoped: only the data field's clear marker is spent.
                 editor.remove(profileAvatarDataClearedKey(profileId))
+                editor.putLong(profileAvatarDataSetKey(profileId), now)
             }
         }
-        return commitMutation(context, updated, markerEdits = markerEdit)
+        return commitMutation(
+            context,
+            updated,
+            markerEdits = markerEdit,
+            stampIds = setOf(profileId)
+        )
     }
 
     /**
@@ -973,10 +1071,23 @@ object ProfileManager {
                 val src = android.net.Uri.parse(pendingUrl).path?.let { java.io.File(it) }
                 if (src == null || !src.exists()) return false
                 val dataUrl = encodeAvatarDataUrl(src)
-                src.delete()
-                if (dataUrl != null) setAvatarData(context, profileId, dataUrl) else false
+                // D2 finalize durability: only drop the pending file after the
+                // durable profile write succeeds. Inside a profileTransaction
+                // that commit is deferred to the transaction's afterCommit list.
+                val stored = dataUrl != null && setAvatarData(context, profileId, dataUrl)
+                if (stored) deletePendingAvatarAfterCommit(src)
+                stored
             }
             else -> setCustomAvatar(context, profileId, pendingUrl)
+        }
+    }
+
+    private fun deletePendingAvatarAfterCommit(src: java.io.File) {
+        val tx = pendingTx.get()
+        if (tx != null) {
+            tx.afterCommit.add { src.delete() }
+        } else {
+            src.delete()
         }
     }
 
@@ -1031,8 +1142,10 @@ object ProfileManager {
         val dataUrl = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             encodeAvatarDataUrl(src)
         }
-        src.delete()
-        return if (dataUrl != null) setAvatarData(context, profileId, dataUrl) else false
+        // D2 finalize durability: keep the pending file until the write landed.
+        val stored = dataUrl != null && setAvatarData(context, profileId, dataUrl)
+        if (stored) deletePendingAvatarAfterCommit(src)
+        return stored
     }
 
     @Synchronized
@@ -1238,6 +1351,12 @@ object ProfileManager {
      * published to the picker instead of being silently reported as "none".
      */
     private fun readProfiles(context: Context): ProfileLoad {
+        // A2: the PIN vault is part of identity. Reading profiles while the
+        // vault is still decoding would report every vaulted PIN as absent and
+        // let a delayed load open Home ungated.
+        if (!com.kennyb1201.kbstream.data.security.PinVault.isReady(context)) {
+            return ProfileLoad(emptyList(), unloaded = true)
+        }
         val store = Prefs.file(context, PREFS)
         if (store is DataStorePrefs && !store.isLoaded()) {
             if (store.isOnMainLooperThread()) {
@@ -1406,7 +1525,8 @@ object ProfileManager {
          * cloud-apply path passes false because a pulled blob is not an edit.
          */
         stampEdits: Boolean = true,
-        extraEdits: ((SharedPreferences.Editor) -> Unit)? = null
+        extraEdits: ((SharedPreferences.Editor) -> Unit)? = null,
+        extraStampIds: Set<String> = emptySet()
     ): Boolean {
         if (!Prefs.isLoaded(context, PREFS)) {
             Log.e(
@@ -1433,10 +1553,10 @@ object ProfileManager {
         // vault commit. An unchanged PIN'd profile is not re-encrypted on every
         // sibling edit, and a rename cannot restamp a stale kids record.
         val previousById = _profiles.value.associateBy { it.id }
-        val changedIds = profiles
+        val changedIds = (profiles
             .filter { p -> previousById[p.id] != p }
             .map { it.id }
-            .toSet()
+            .toSet()) + extraStampIds
         val stripped = profiles.map { profile ->
             if (profile.pinHash.isNullOrBlank()) {
                 profile
@@ -1612,6 +1732,12 @@ object ProfileManager {
                             profileStamps.getLong(profileAvatarDataClearedKey(p.id), 0L)
                                 .takeIf { it > 0L }
                                 ?.let { put("avatarDataClearedAtMs", it) }
+                            profileStamps.getLong(profileAvatarSetKey(p.id), 0L)
+                                .takeIf { it > 0L }
+                                ?.let { put("avatarSetAtMs", it) }
+                            profileStamps.getLong(profileAvatarDataSetKey(p.id), 0L)
+                                .takeIf { it > 0L }
+                                ?.let { put("avatarDataSetAtMs", it) }
                         }
                     )
                 }
@@ -1824,6 +1950,20 @@ object ProfileManager {
             val cleared = str("avatarDataClearedAtMs")?.toLongOrNull() ?: 0L
             if (cleared <= 0L) null else id to cleared
         }.toMap()
+        val remoteAvatarSet = arr.mapNotNull { el ->
+            val obj = el as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+            fun str(k: String) = (obj[k] as? JsonPrimitive)?.content
+            val id = str("id") ?: return@mapNotNull null
+            val set = str("avatarSetAtMs")?.toLongOrNull() ?: 0L
+            if (set <= 0L) null else id to set
+        }.toMap()
+        val remoteAvatarDataSet = arr.mapNotNull { el ->
+            val obj = el as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+            fun str(k: String) = (obj[k] as? JsonPrimitive)?.content
+            val id = str("id") ?: return@mapNotNull null
+            val set = str("avatarDataSetAtMs")?.toLongOrNull() ?: 0L
+            if (set <= 0L) null else id to set
+        }.toMap()
         val remoteHasAvatarIndex = arr.mapNotNull { el ->
             val obj = el as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
             val id = (obj["id"] as? JsonPrimitive)?.content ?: return@mapNotNull null
@@ -1911,6 +2051,8 @@ object ProfileManager {
         val adoptedPinClears = mutableMapOf<String, Long>()
         val adoptedAvatarClears = mutableMapOf<String, Long>()
         val adoptedAvatarDataClears = mutableMapOf<String, Long>()
+        val adoptedAvatarSets = mutableMapOf<String, Long>()
+        val adoptedAvatarDataSets = mutableMapOf<String, Long>()
         // Per-id LWW (release blocker spec 2026-12-11, F3). The old merge was
         // "remote wins per id" with an absent `pinHash` kept from local: a stale
         // blob reverted a ceiling/name/PIN, and a CLEARED PIN never propagated.
@@ -1922,7 +2064,39 @@ object ProfileManager {
                 val remote = remoteById[id]
                 when {
                     remote == null -> localProfile
-                    localProfile == null -> remote
+                    localProfile == null -> {
+                        // A profile this device did not have yet adopts its source
+                        // stamps atomically with the record, so the first local
+                        // merge starts from the same field ordering.
+                        val remoteEdit = effectiveStamp(remoteStamps[id] ?: 0L)
+                        if (remoteEdit > 0L) adoptedStamps[id] = remoteEdit
+                        val remotePin = ProfileStampRules.sanitize(
+                            remotePinCleared[id] ?: 0L,
+                            nowStamp
+                        )
+                        if (remotePin > 0L) adoptedPinClears[id] = remotePin
+                        val remoteUrlClear = ProfileStampRules.sanitize(
+                            remoteAvatarCleared[id] ?: 0L,
+                            nowStamp
+                        )
+                        if (remoteUrlClear > 0L) adoptedAvatarClears[id] = remoteUrlClear
+                        val remoteDataClear = ProfileStampRules.sanitize(
+                            remoteAvatarDataCleared[id] ?: 0L,
+                            nowStamp
+                        )
+                        if (remoteDataClear > 0L) adoptedAvatarDataClears[id] = remoteDataClear
+                        val remoteUrlSet = ProfileStampRules.sanitize(
+                            remoteAvatarSet[id] ?: 0L,
+                            nowStamp
+                        )
+                        if (remoteUrlSet > 0L) adoptedAvatarSets[id] = remoteUrlSet
+                        val remoteDataSet = ProfileStampRules.sanitize(
+                            remoteAvatarDataSet[id] ?: 0L,
+                            nowStamp
+                        )
+                        if (remoteDataSet > 0L) adoptedAvatarDataSets[id] = remoteDataSet
+                        remote
+                    }
                     else -> {
                         val localStamp = effectiveStamp(stampPrefs.getLong(profileEditKey(id), 0L))
                         val remoteStamp = effectiveStamp(remoteStamps[id] ?: 0L)
@@ -1931,6 +2105,12 @@ object ProfileManager {
                         )
                         val localAvatarDataCleared = effectiveStamp(
                             stampPrefs.getLong(profileAvatarDataClearedKey(id), 0L)
+                        )
+                        val localAvatarSet = effectiveStamp(
+                            stampPrefs.getLong(profileAvatarSetKey(id), 0L)
+                        )
+                        val localAvatarDataSet = effectiveStamp(
+                            stampPrefs.getLong(profileAvatarDataSetKey(id), 0L)
                         )
                         // Deterministic tiebreak (C2); the legacy helper remains
                         // ProfileMergeRules.winner(localStamp, remoteStamp) for
@@ -1950,21 +2130,44 @@ object ProfileManager {
                             remoteAvatarDataCleared[id] ?: 0L,
                             nowStamp
                         )
+                        val avatarSet = ProfileStampRules.sanitize(
+                            remoteAvatarSet[id] ?: 0L,
+                            nowStamp
+                        )
+                        val avatarDataSet = ProfileStampRules.sanitize(
+                            remoteAvatarDataSet[id] ?: 0L,
+                            nowStamp
+                        )
                         if (chosen == ProfileMergeRules.TAKE_REMOTE && remoteStamp > 0L) {
                             adoptedStamps[id] = remoteStamp
                         }
                         if (chosen == ProfileMergeRules.TAKE_REMOTE && cleared > 0L) {
                             adoptedPinClears[id] = cleared
                         }
-                        // Adopt avatar clear stamps per field even when the local
-                        // record won, so a newer clear is never dropped.
-                        if (avatarCleared > 0L && avatarCleared >= localAvatarCleared) {
+                        // Adopt avatar set/clear stamps per field even when the
+                        // local record won, so the newer field event is kept.
+                        val localUrlOrder = maxOf(localAvatarSet, localAvatarCleared)
+                        val localDataOrder = maxOf(localAvatarDataSet, localAvatarDataCleared)
+                        if (avatarCleared > 0L && avatarCleared >= localAvatarCleared &&
+                            avatarCleared >= localUrlOrder
+                        ) {
                             adoptedAvatarClears[id] = avatarCleared
                         }
                         if (avatarDataCleared > 0L &&
-                            avatarDataCleared >= localAvatarDataCleared
+                            avatarDataCleared >= localAvatarDataCleared &&
+                            avatarDataCleared >= localDataOrder
                         ) {
                             adoptedAvatarDataClears[id] = avatarDataCleared
+                        }
+                        if (avatarSet > 0L && avatarSet >= localAvatarSet &&
+                            avatarSet >= localUrlOrder
+                        ) {
+                            adoptedAvatarSets[id] = avatarSet
+                        }
+                        if (avatarDataSet > 0L && avatarDataSet >= localAvatarDataSet &&
+                            avatarDataSet >= localDataOrder
+                        ) {
+                            adoptedAvatarDataSets[id] = avatarDataSet
                         }
                         val avatar = ProfileMergeRules.avatarFor(
                             chosen = chosen,
@@ -1977,7 +2180,11 @@ object ProfileManager {
                             localEditMs = localStamp,
                             remoteEditMs = remoteStamp,
                             localAvatarClearedAtMs = localAvatarCleared,
-                            localAvatarDataClearedAtMs = localAvatarDataCleared
+                            localAvatarDataClearedAtMs = localAvatarDataCleared,
+                            localAvatarSetAtMs = localAvatarSet,
+                            remoteAvatarSetAtMs = avatarSet,
+                            localAvatarDataSetAtMs = localAvatarDataSet,
+                            remoteAvatarDataSetAtMs = avatarDataSet
                         )
                         if (chosen == ProfileMergeRules.TAKE_REMOTE) {
                             remote.copy(
@@ -2016,10 +2223,46 @@ object ProfileManager {
 
         // cloudRepair: a pulled payload is a COMPLETE list, not "the local list
         // plus a change", so writing it over a blob this build could not read is
-        // the repair that flag exists to allow - and it clears the flag. The
-        // stamps were handled after the save, so this write must not claim them
-        // as edits.
-        val saved = saveProfiles(context, merged, cloudRepair = true, stampEdits = false)
+        // the repair that flag exists to allow - and it clears the flag. Adopted
+        // stamps ride the SAME committed editor as the merged records (D2
+        // atomicity): a failed/dropped save leaves neither records nor stamps.
+        val adoptedEdits: ((SharedPreferences.Editor) -> Unit)? =
+            if (adoptedStamps.isNotEmpty() || adoptedPinClears.isNotEmpty() ||
+                adoptedAvatarClears.isNotEmpty() || adoptedAvatarDataClears.isNotEmpty() ||
+                adoptedAvatarSets.isNotEmpty() || adoptedAvatarDataSets.isNotEmpty()
+            ) {
+                { editor ->
+                    adoptedStamps.forEach { (id, stamp) ->
+                        editor.putLong(profileEditKey(id), stamp)
+                    }
+                    adoptedPinClears.forEach { (id, stamp) ->
+                        editor.putLong(profilePinClearedKey(id), stamp)
+                    }
+                    adoptedAvatarClears.forEach { (id, stamp) ->
+                        editor.putLong(profileAvatarClearedKey(id), stamp)
+                        editor.remove(profileAvatarSetKey(id))
+                    }
+                    adoptedAvatarDataClears.forEach { (id, stamp) ->
+                        editor.putLong(profileAvatarDataClearedKey(id), stamp)
+                        editor.remove(profileAvatarDataSetKey(id))
+                    }
+                    adoptedAvatarSets.forEach { (id, stamp) ->
+                        editor.putLong(profileAvatarSetKey(id), stamp)
+                        editor.remove(profileAvatarClearedKey(id))
+                    }
+                    adoptedAvatarDataSets.forEach { (id, stamp) ->
+                        editor.putLong(profileAvatarDataSetKey(id), stamp)
+                        editor.remove(profileAvatarDataClearedKey(id))
+                    }
+                }
+            } else null
+        val saved = saveProfiles(
+            context,
+            merged,
+            cloudRepair = true,
+            stampEdits = false,
+            extraEdits = adoptedEdits
+        )
         if (!saved) {
             // Batch F: an adopted rewrite must respect the submit outcome. No
             // stamps, no tombstones and no in-memory publish on a dropped write.
@@ -2028,26 +2271,6 @@ object ProfileManager {
             return
         }
         recordDeletions(context, remoteDeleted)
-        // Adopted stamps land only after the durable save succeeds, so a pull
-        // cannot restamp a record this device only received.
-        if (adoptedStamps.isNotEmpty() || adoptedPinClears.isNotEmpty() ||
-            adoptedAvatarClears.isNotEmpty() || adoptedAvatarDataClears.isNotEmpty()
-        ) {
-            val stampEditor = Prefs.file(context, PREFS).edit()
-            adoptedStamps.forEach { (id, stamp) ->
-                stampEditor.putLong(profileEditKey(id), stamp)
-            }
-            adoptedPinClears.forEach { (id, stamp) ->
-                stampEditor.putLong(profilePinClearedKey(id), stamp)
-            }
-            adoptedAvatarClears.forEach { (id, stamp) ->
-                stampEditor.putLong(profileAvatarClearedKey(id), stamp)
-            }
-            adoptedAvatarDataClears.forEach { (id, stamp) ->
-                stampEditor.putLong(profileAvatarDataClearedKey(id), stamp)
-            }
-            stampEditor.apply()
-        }
         // A3: a PIN cleared on a sibling must clear this device's vault entry in
         // the same apply, or vault-wins-on-read would resurrect the old PIN.
         merged.forEach { p ->

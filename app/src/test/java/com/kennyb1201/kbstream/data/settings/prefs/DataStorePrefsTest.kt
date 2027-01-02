@@ -272,6 +272,37 @@ class DataStorePrefsTest {
     }
 
     @Test
+    fun `cold applies queue behind each other and a later commit lands after them`() {
+        val name = "kbstream_shim_cold_order"
+        val shim = Prefs.instance(context, name)
+        // Store is unloaded: every apply is a cold apply queued for the drain.
+        repeat(25) { i -> shim.edit().putString("value", "v$i").apply() }
+        shim.edit().clear().putString("value", "cleared").apply()
+        assertTrue("the ordering commit lands after every queued cold apply",
+            shim.edit().putString("tail", "commit").commit())
+        assertTrue(shim.preloadBlocking())
+        shim.drainColdApplies()
+
+        assertEquals("the newest cold write must win", "cleared", shim.getString("value", null))
+        assertEquals("commit", shim.getString("tail", null))
+        assertFalse("the cold clear was not replayed after the commit", shim.getString("tail", null) == null)
+    }
+
+    @Test
+    fun `a loaded write joins behind pending cold applies instead of jumping them`() {
+        val name = "kbstream_shim_loaded_join"
+        val shim = Prefs.instance(context, name)
+        shim.edit().putString("key", "cold-newest").apply()
+        // Decode without draining: the queued cold write is still pending.
+        assertTrue(shim.preloadBlocking())
+        // A write that arrives while loaded must queue behind the older cold
+        // write, not submit over it.
+        shim.edit().putString("key", "loaded-later").apply()
+        shim.drainColdApplies()
+        assertEquals("loaded-later", shim.getString("key", null))
+    }
+
+    @Test
     fun `a commit inside a burst is durable when it returns`() {
         val name = "kbstream_shim_durable_burst"
         val shim = Prefs.instance(context, name)

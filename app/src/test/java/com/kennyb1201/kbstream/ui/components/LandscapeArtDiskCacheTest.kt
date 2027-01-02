@@ -46,7 +46,7 @@ class LandscapeArtDiskCacheTest {
             LANDSCAPE_ART_DISK_PREFIX + "en_null:" + request.key,
             landscapeArtDiskKey(request.key)
         )
-        assertEquals("landscape_art_v5:", LANDSCAPE_ART_DISK_PREFIX)
+        assertEquals("landscape_art_v6:", LANDSCAPE_ART_DISK_PREFIX)
         assertTrue(
             "a language switch is a different row",
             landscapeArtDiskKey(request.key, "de") != landscapeArtDiskKey(request.key, "en,null")

@@ -33,8 +33,12 @@ class TorBoxInstantRulesTest {
     // ── F1: the pre-mint ────────────────────────────────────────────────────
 
     @Test
-    fun `a cached hash head is pre-minted`() {
-        assertTrue(TorBoxInstantRules.shouldPremint(hashRow(), neverCreates))
+    fun `a cached hash head is pre-minted only when the account-write fence allows it`() {
+        assertTrue(TorBoxInstantRules.shouldPremint(hashRow(), alwaysCreates))
+        assertFalse(
+            "kids or the setting being off blocks background registration",
+            TorBoxInstantRules.shouldPremint(hashRow(), neverCreates)
+        )
     }
 
     @Test
@@ -62,8 +66,18 @@ class TorBoxInstantRulesTest {
     // ── F2: the race ────────────────────────────────────────────────────────
 
     @Test
-    fun `two cached rows in one tier may race`() {
+    fun `two cached rows in one tier may race when both legs may register`() {
         assertTrue(
+            TorBoxInstantRules.canRace(
+                hashRow("Show S01E02 1080p English WEB-DL", one),
+                hashRow("Show S01E02 1080p English BluRay", two),
+                setOf(one, two),
+                "en",
+                alwaysCreates
+            )
+        )
+        assertFalse(
+            "kids or the setting being off blocks both race legs",
             TorBoxInstantRules.canRace(
                 hashRow("Show S01E02 1080p English WEB-DL", one),
                 hashRow("Show S01E02 1080p English BluRay", two),
@@ -138,15 +152,19 @@ class TorBoxInstantRulesTest {
     }
 
     @Test
-    fun `a leg whose resolve could create still races with cached-only create`() {
+    fun `a race needs both legs inside the account-write fence`() {
         val first = hashRow(hash = one)
         val second = hashRow(hash = two)
         assertTrue(
-            "Batch C: cached-only create-first is allowed on either race leg",
+            "both legs allowed: cached-only create-first may race",
+            TorBoxInstantRules.canRace(first, second, setOf(one, two), "en") { true }
+        )
+        assertFalse(
+            "one refused leg blocks the race, e.g. a kids/setting-off account",
             TorBoxInstantRules.canRace(first, second, setOf(one, two), "en") { row -> row === second }
         )
         assertTrue(
-            "and the no-lambda rule agrees",
+            "the pure rule without the fence still agrees on tier and cached proof",
             TorBoxInstantRules.canRace(first, second, setOf(one, two), "en")
         )
     }

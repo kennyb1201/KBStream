@@ -214,7 +214,10 @@ class M3uParser {
                         providerChannelId = providerChannelId,
                         // #EXTVLCOPT values first so an explicit #EXTINF
                         // attribute for the same header still wins.
-                        headers = buildHeaders(pendingVlcOpts + attrs)
+                        headers = buildHeaders(pendingVlcOpts + attrs),
+                        maxConnections = positiveInt(
+                            attrs["max-connections"] ?: attrs["max_connections"]
+                        )
                     )
 
                     channels += channel
@@ -231,9 +234,15 @@ class M3uParser {
                 ?: headerAttrs["name"],
             sourceUrl = sourceUrl,
             epgUrl = headerAttrs["url-tvg"] ?: headerAttrs["x-tvg-url"],
-            channels = channels
+            channels = channels,
+            maxConnections = positiveInt(
+                headerAttrs["max-connections"] ?: headerAttrs["max_connections"]
+            )
         )
     }
+
+    private fun positiveInt(raw: String?): Int? =
+        raw?.trim()?.toIntOrNull()?.takeIf { it > 0 }
 
     private fun boundedLines(input: InputStream): Sequence<String> = sequence {
         val reader = BufferedReader(InputStreamReader(input, Charsets.UTF_8), 64 * 1024)

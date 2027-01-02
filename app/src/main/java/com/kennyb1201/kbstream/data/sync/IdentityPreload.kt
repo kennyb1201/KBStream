@@ -44,6 +44,9 @@ internal object IdentityPreload {
     @Volatile
     private var joined: Boolean = false
 
+    /** Single-generation fence: only the newest join may publish state (A2). */
+    private val generation = java.util.concurrent.atomic.AtomicLong(0L)
+
     @Volatile
     private var joinMs: Long = 0L
 
@@ -67,28 +70,47 @@ internal object IdentityPreload {
      */
     fun join(context: Context): Boolean {
         val app = context.applicationContext
+        val myGen = generation.incrementAndGet()
         _state.value = IdentityState.LOADING
         var result = false
-        val worker = Thread({ result = joinInternal(app) }, "identity-preload")
+        val worker = Thread({
+            result = runCatching { joinInternal(app, myGen) }
+                .onFailure { error ->
+                    Log.w(TAG, "identity preload worker failed: ${error.javaClass.simpleName}")
+                }
+                .getOrDefault(false)
+        }, "identity-preload")
         worker.isDaemon = true
         worker.start()
         worker.join(IDENTITY_TIMEOUT_MS)
+        if (generation.get() != myGen) return false
         if (worker.isAlive) {
+            // Invalidate this generation so the late worker cannot publish
+            // READY after the watchdog already opened FAILED.
+            generation.incrementAndGet()
             joinMs = IDENTITY_TIMEOUT_MS
             joined = false
             _state.value = IdentityState.FAILED
             Log.w(TAG, "identity preload watchdog timeout after ${IDENTITY_TIMEOUT_MS}ms")
             return false
         }
+        if (generation.get() != myGen) return false
+        if (!result) {
+            // Make FAILED reachable even when the worker died before publishing
+            // its own state (joinInternal publishes FAILED for a partial load).
+            _state.value = IdentityState.FAILED
+        }
         return result
     }
 
     @Synchronized
-    private fun joinInternal(app: Context): Boolean {
+    private fun joinInternal(app: Context, myGen: Long): Boolean {
+        if (generation.get() != myGen) return false
         val startedNs = System.nanoTime()
         val joinedEntries = mutableListOf<StoreEntry>()
 
         listOf(Prefs.ONBOARDING_STORE, Prefs.PROFILES_STORE).forEach { name ->
+            if (generation.get() != myGen) return false
             val entryStartedNs = System.nanoTime()
             var ok = false
             var failed = false
@@ -109,6 +131,25 @@ internal object IdentityPreload {
             )
         }
 
+        // A2: the PIN vault is identity too. A profile list that cannot yet tell
+        // whether its profiles are PIN-locked must hold the gate instead of
+        // composing Home.
+        if (generation.get() != myGen) return false
+        val vaultStartedNs = System.nanoTime()
+        val vaultOk = runCatching {
+            com.kennyb1201.kbstream.data.security.PinVault.preload(app)
+        }.getOrDefault(false)
+        val vaultStat = Prefs.storeLoadStats(
+            com.kennyb1201.kbstream.data.security.PinVault.STORE
+        )
+        joinedEntries += StoreEntry(
+            name = com.kennyb1201.kbstream.data.security.PinVault.STORE,
+            loaded = vaultStat?.loaded ?: vaultOk,
+            failed = vaultStat?.failed ?: !vaultOk,
+            loadMs = vaultStat?.loadMs ?: ((System.nanoTime() - vaultStartedNs) / 1_000_000L)
+        )
+
+        if (generation.get() != myGen) return false
         val keyringStartedNs = System.nanoTime()
         val keyringOk = runCatching { SyncKeyRing.preload(app) }.getOrDefault(false)
         val keyringWallMs = (System.nanoTime() - keyringStartedNs) / 1_000_000L
@@ -122,6 +163,7 @@ internal object IdentityPreload {
             )
         }
 
+        if (generation.get() != myGen) return false
         entries = joinedEntries
         onboardingRawAtJoin = runCatching { OnboardingPrefs.rawWord(app) }.getOrDefault("error")
         joinMs = (System.nanoTime() - startedNs) / 1_000_000L
@@ -139,6 +181,7 @@ internal object IdentityPreload {
     }
 
     internal fun resetForTest() {
+        generation.incrementAndGet()
         joined = false
         joinMs = 0L
         entries = emptyList()
@@ -151,14 +194,18 @@ internal object IdentityPreload {
     private fun displayName(name: String): String = when (name) {
         Prefs.ONBOARDING_STORE -> "onboarding($name)"
         Prefs.PROFILES_STORE -> "profiles($name)"
+        com.kennyb1201.kbstream.data.security.PinVault.STORE -> "pinVault($name)"
         else -> name
     }
 
     /** Diagnostics line: per-store loaded/loadms, onboarding raw, profiles init/after. */
     fun line(context: Context): String {
         val app = context.applicationContext
-        val names = (listOf(Prefs.ONBOARDING_STORE, Prefs.PROFILES_STORE) +
-            SyncKeyRing.PRELOAD_STORES).distinct()
+        val names = (listOf(
+            Prefs.ONBOARDING_STORE,
+            Prefs.PROFILES_STORE,
+            com.kennyb1201.kbstream.data.security.PinVault.STORE
+        ) + SyncKeyRing.PRELOAD_STORES).distinct()
         val storeText = names.joinToString(" · ") { name ->
             val stat = Prefs.storeLoadStats(name)
             val captured = entries.firstOrNull { it.name == name }

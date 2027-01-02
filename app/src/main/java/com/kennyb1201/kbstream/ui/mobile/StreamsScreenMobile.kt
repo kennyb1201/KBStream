@@ -536,7 +536,7 @@ fun StreamsScreenMobile(
                             second,
                             walkCached,
                             com.kennyb1201.kbstream.data.settings.AppLanguage.preferredContentLanguage(context)
-                        )
+                        ) { TorBoxResolve.mayCreate(context, it) }
                     },
                     onRace = TorBoxResolve::noteRace
                 )
@@ -1344,11 +1344,13 @@ fun StreamsScreenMobile(
                                     (write is com.kennyb1201.kbstream.data.debrid.TorBoxWriteResult.Refused &&
                                         write.code == "ALREADY_PRESENT")
                                 if (!landed) return@withTimeoutOrNull false
+                                // Consent was already spent on the explicit add; resolving
+                                // again must hydrate/read, never create a second time (C2).
                                 result = TorBoxResolve.playableResult(
                                     context,
                                     offer.stream,
                                     torBoxRequest,
-                                    approvedCreate = true
+                                    approvedCreate = false
                                 )
                                 true
                             }

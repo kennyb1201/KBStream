@@ -181,7 +181,7 @@ class TorBoxResolveOrderContractTest {
         )
         assertTrue(
             "create-first is the cached answer",
-            body.contains("resolve(context, apiKey, stream, hash, story, premint, request)")
+            body.contains("resolve(context, apiKey, stream, hash, story, premint, request, allowCreate)")
         )
     }
 

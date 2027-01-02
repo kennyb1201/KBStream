@@ -208,9 +208,11 @@ class DetailTagsModernizeContractTest {
         assertFalse("no raw Glow reintroduced", genre.contains("= Glow("))
         assertFalse("no selected state", genre.contains("KBSelectedFill"))
 
-        assertTrue(keyword.contains("Color.Transparent"))
+        assertFalse("keyword no longer sits on a transparent plate", keyword.contains("Color.Transparent"))
+        assertTrue(keyword.contains("KBPillSurface"))
         assertTrue(keyword.contains("KBHairline"))
-        assertTrue(keyword.contains("KBTextLo"))
+        assertTrue(keyword.contains("KBTextHi"))
+        assertTrue(keyword.contains("FontWeight.Medium"))
         assertTrue(keyword.contains("rememberSettledGlow("))
         assertTrue(keyword.contains("KBFocusBorder"))
         assertTrue(keyword.contains("KBFocusChip"))
@@ -228,7 +230,6 @@ class DetailTagsModernizeContractTest {
         assertTrue(touch.contains("heightIn(min = 44.dp)"))
         assertTrue(touch.contains("role = Role.Button"))
         assertTrue(touch.contains("KBTextHi"))
-        assertTrue(touch.contains("KBTextLo"))
         assertTrue(phone.contains("semanticsLabel = \"Browse keyword \${keyword.name}\""))
         assertTrue(phone.contains("\"Browse genre \${genre.name}\""))
     }

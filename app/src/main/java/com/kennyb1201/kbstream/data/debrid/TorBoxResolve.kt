@@ -290,8 +290,10 @@ internal object TorBoxResolve {
         stream: Stream,
         request: TorBoxRequest?
     ): Stream? {
-        // Background registration is gated by the account-write setting.
+        // Background registration is gated by the account-write setting and
+        // kids profiles may never register torrents (C2).
         if (!AppPreferences.getTorboxResolveCreate(context)) return null
+        if (isKidsProfile(context)) return null
         return prepare(context, stream, request, premint = true, approvedCreate = true).stream
     }
 
@@ -324,6 +326,7 @@ internal object TorBoxResolve {
         request: TorBoxRequest?
     ): Stream? {
         if (!AppPreferences.getTorboxResolveCreate(context)) return null
+        if (isKidsProfile(context)) return null
         return withTimeoutOrNull(BACKGROUND_PREPARE_BUDGET_MS) {
             // premint=true keeps a preparer failure from demoting the row's Cached
             // claim before the viewer presses it; approvedCreate=true lets the
@@ -349,6 +352,7 @@ internal object TorBoxResolve {
      * names, because that resolve has nothing to create.
      */
     fun mayCreate(context: Context, stream: Stream): Boolean {
+        if (isKidsProfile(context)) return false
         if (!AppPreferences.getTorboxResolveCreate(context)) return false
         val hash = normalizedHash(stream.infoHash) ?: return false
         val apiKey = AppPreferences.getTorboxApiKey(context)
@@ -537,7 +541,9 @@ internal object TorBoxResolve {
             // TorBox as not cached and is never added by this path.
             val createSettingOn = AppPreferences.getTorboxResolveCreate(context)
             val kidsProfile = isKidsProfile(context)
-            val allowCreate = approvedCreate && createSettingOn
+            // Kids profiles never register torrents, on any manual or
+            // background door (C2). Setting OFF stays read-only for owned rows.
+            val allowCreate = approvedCreate && createSettingOn && !kidsProfile
             val cachedWasMemo = TorBoxClient.knownCached(listOf(hash)).isNotEmpty()
             val checkStartedAt = System.currentTimeMillis()
 
@@ -1296,6 +1302,37 @@ internal object TorBoxResolve {
     }
 
     /**
+     * C2: hydrates the memo after a create returned Ok/ALREADY_PRESENT without
+     * an id. One bounded account lookup finds the owned row; failure is
+     * fail-soft, so a create never turns into an unbounded press hang.
+     */
+    suspend fun hydrateExistingTorrent(context: Context, hash: String) {
+        val clean = normalizedHash(hash) ?: return
+        val apiKey = AppPreferences.getTorboxApiKey(context)
+        if (apiKey.isBlank()) return
+        runCatchingCancellable {
+            val now = System.currentTimeMillis()
+            memoEntry(context, apiKey, clean)?.let { entry ->
+                if (TorBoxResolveMemo.usable(entry, now)) return@runCatchingCancellable
+            }
+            snapshotTorrent(apiKey, clean)?.let { torrent ->
+                rememberTorrent(context, apiKey, clean, torrent)
+                return@runCatchingCancellable
+            }
+            val found = when (val lookup = findInAccount(apiKey, clean)) {
+                is AccountLookup.Found -> lookup.torrent
+                else -> null
+            } ?: return@runCatchingCancellable
+            val full = if (found.files.isNotEmpty()) {
+                found
+            } else {
+                fetchTorrent(apiKey, found.id) ?: found
+            }
+            rememberTorrent(context, apiKey, clean, full)
+        }.getOrNull() ?: return
+    }
+
+    /**
      * The account's entry for [hash] as the cloud snapshot already lists it, or
      * null when the snapshot is missing, stale, or was read for another key.
      *
@@ -1502,51 +1539,6 @@ internal object TorBoxResolve {
             val body = readBodyCapped(response, "mylist?id")
             val torrent = parseTorrent(body) ?: return null
             return if (torrent.id > 0) torrent else torrent.copy(id = torrentId)
-        }
-    }
-
-    /**
-     * Adds [hash] to the account and answers its torrent id, or NULL when
-     * TorBox says the account already holds it.
-     *
-     * The magnet is built from the hash alone: a hash row from an add-on names
-     * no trackers, and a cached torrent needs no peers to be served, so there is
-     * nothing for a tracker list to contribute. `seed=3` is TorBox's "do not
-     * seed" - the file is already on their servers, and a viewer asking to play
-     * an episode has not asked to upload it.
-     *
-     * `DUPLICATE_ITEM` is read as an answer rather than a failure (spec F2): the
-     * account holds the torrent, and the lookup above missed it. The caller
-     * reads it back and plays it, instead of handing the viewer a picker for a
-     * source they own.
-     */
-    private suspend fun createTorrent(apiKey: String, hash: String): Long? {
-        val body = MultipartBody.Builder()
-            .setType(MultipartBody.FORM)
-            .addFormDataPart("magnet", "magnet:?xt=urn:btih:$hash")
-            .addFormDataPart("seed", "3")
-            .build()
-        val request = Request.Builder()
-            .url(CREATE_URL)
-            .header("Authorization", "Bearer $apiKey")
-            .post(body)
-            .build()
-        awaitWithRetry(request).use { response ->
-            val text = readBodyCapped(response, "createtorrent")
-            if (!response.isSuccessful) {
-                // DUPLICATE_ITEM means the account already holds what we were
-                // about to add - see this function's own note. Any other
-                // rejection is still a rejection.
-                val named = failureName("createtorrent", response.code, text)
-                if (errorCodeOf(text) == DUPLICATE_CODE) {
-                    TorBoxTrace.note("resolve · createtorrent HTTP ${response.code} $DUPLICATE_CODE")
-                    return null
-                }
-                Log.w(TAG, TorBoxRedaction.scrub(named))
-                throw Rejection(named)
-            }
-            return parseCreatedTorrentId(text)
-                ?: throw IllegalStateException("createtorrent body had no torrent id")
         }
     }
 

@@ -1622,6 +1622,10 @@ internal object TorBoxClient {
         withContext(Dispatchers.IO) {
             if (!identity.matchesKey(context)) return@withContext TorBoxWriteResult.Refused("KEY_CHANGED")
             if (!identity.matchesProfile(context)) return@withContext TorBoxWriteResult.Refused("PROFILE_CHANGED")
+            // C2: web-download adds are an account-write door too; kids never add.
+            if (TorBoxResolve.isKidsProfile(context)) {
+                return@withContext TorBoxWriteResult.Refused("KIDS_PROFILE")
+            }
             val apiKey = AppPreferences.getTorboxApiKey(context)
             if (apiKey.isBlank()) return@withContext TorBoxWriteResult.Refused("NO_KEY")
             val clean = link.trim()
@@ -1802,6 +1806,10 @@ internal object TorBoxClient {
     ): TorBoxWriteResult = withContext(Dispatchers.IO) {
         if (!identity.matchesKey(context)) return@withContext TorBoxWriteResult.Refused("KEY_CHANGED")
         if (!identity.matchesProfile(context)) return@withContext TorBoxWriteResult.Refused("PROFILE_CHANGED")
+        // C2: every torrent add door (hash, magnet, file) refuses kids profiles.
+        if (TorBoxResolve.isKidsProfile(context)) {
+            return@withContext TorBoxWriteResult.Refused("KIDS_PROFILE")
+        }
         val apiKey = AppPreferences.getTorboxApiKey(context)
         if (apiKey.isBlank()) return@withContext TorBoxWriteResult.Refused("NO_KEY")
         if (expectedHash != null) {
@@ -1904,8 +1912,25 @@ internal object TorBoxClient {
             }
             TorBoxWriteResult.Unknown
         }
-        if (result is TorBoxWriteResult.Ok && expectedHash != null && createdId != null) {
-            TorBoxResolve.rememberCreatedTorrent(context, expectedHash, createdId!!)
+        // C2: hydrate the memo for a created OR already-present torrent, so an
+        // accepted offer resolves from the owned account row instead of
+        // creating again in a loop.
+        val hydrateId = when (val done = result) {
+            is TorBoxWriteResult.Ok -> createdId
+            is TorBoxWriteResult.Refused ->
+                if (done.code == "ALREADY_PRESENT") done.existingId else null
+            else -> null
+        }
+        if (expectedHash != null && hydrateId != null) {
+            TorBoxResolve.rememberCreatedTorrent(context, expectedHash, hydrateId)
+        } else if (expectedHash != null &&
+            (result is TorBoxWriteResult.Ok ||
+                (result is TorBoxWriteResult.Refused && result.code == "ALREADY_PRESENT"))
+        ) {
+            // C2: the account holds it but the id was not in the snapshot yet.
+            // Hydrate from one bounded lookup so the next resolve reads the
+            // owned row instead of offering a second add in a loop.
+            TorBoxResolve.hydrateExistingTorrent(context, expectedHash)
         }
         result
     }

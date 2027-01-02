@@ -229,22 +229,34 @@ internal enum class FanartLandscapeSlot { Logo, Background, Thumb, Banner }
  */
 internal fun pickFanartLandscapeImage(
     images: List<FanartImage>,
-    slot: FanartLandscapeSlot
+    slot: FanartLandscapeSlot,
+    appLanguage: String? = null
 ): FanartImage? {
     fun neutral(lang: String?): Boolean {
         val clean = lang?.trim().orEmpty()
         return clean.isEmpty() || clean == "00"
     }
     fun english(lang: String?): Boolean = lang?.trim().equals("en", ignoreCase = true)
+    // Explicit English must not borrow a language-neutral mark; Auto keeps the
+    // legacy English-then-neutral fallback.
+    val neutralLogoAllowed = appLanguage
+        ?.trim()
+        ?.lowercase(Locale.ROOT)
+        ?.substringBefore('-') != "en"
     return images
         .mapNotNull { image ->
             val rank = when (slot) {
                 FanartLandscapeSlot.Logo -> when {
                     english(image.lang) -> 0
-                    neutral(image.lang) -> 1
+                    neutral(image.lang) && neutralLogoAllowed -> 1
                     else -> null
                 }
-                FanartLandscapeSlot.Background,
+                FanartLandscapeSlot.Background -> when {
+                    // Background uses the clean + corner treatment: only a
+                    // proven textless background is allowed here.
+                    neutral(image.lang) -> 0
+                    else -> null
+                }
                 FanartLandscapeSlot.Thumb,
                 FanartLandscapeSlot.Banner -> when {
                     neutral(image.lang) -> 0
@@ -263,8 +275,11 @@ internal fun pickFanartLandscapeImage(
 }
 
 /** Whether a parsed Fanart bundle carries any allowed landscape logo candidate. */
-internal fun fanartHasLogoCandidate(art: FanartArt): Boolean =
-    pickFanartLandscapeImage(art.logos, FanartLandscapeSlot.Logo)
+internal fun fanartHasLogoCandidate(
+    art: FanartArt,
+    appLanguage: String? = null
+): Boolean =
+    pickFanartLandscapeImage(art.logos, FanartLandscapeSlot.Logo, appLanguage)
         ?.url
         ?.isNotBlank() == true
 
@@ -272,8 +287,11 @@ internal fun fanartHasLogoCandidate(art: FanartArt): Boolean =
  * Disk freshness for a found bundle: a bundle without an allowed logo candidate
  * is re-asked after 24 hours rather than pinning a logo-less answer for 30 days.
  */
-internal fun fanartDiskTtlMs(art: FanartArt): Long =
-    if (fanartHasLogoCandidate(art)) FANART_DISK_TTL_MS else FANART_MISS_TTL_MS
+internal fun fanartDiskTtlMs(
+    art: FanartArt,
+    appLanguage: String? = null
+): Long =
+    if (fanartHasLogoCandidate(art, appLanguage)) FANART_DISK_TTL_MS else FANART_MISS_TTL_MS
 
 /**
  * The same English-first pick, with HD entries ahead of legacy ones for a type

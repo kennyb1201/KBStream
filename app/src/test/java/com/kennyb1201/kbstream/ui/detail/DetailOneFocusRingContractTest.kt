@@ -165,31 +165,33 @@ class DetailOneFocusRingContractTest {
     // ── F2: the selected pill's border belongs to the strip's focus ─────────
 
     @Test
-    fun `the selected pill wears the accent border only while the strip has the focus`() {
+    fun `the selected pill keeps its accent border while unselected pills use the plate and hairline`() {
         assertTrue(
-            "the border is remembered on the selection AND the strip's focus: $pillBorder",
+            "the border is remembered on the selection: $pillBorder",
             screen.contains("val pillBorder = remember(selected, stripFocused, KBAccent) {")
         )
         assertTrue(
-            "accent only when selected and the strip is where the viewer is",
+            "selected wears the accent border even when the focus is in the content",
             pillBorder.contains(
-                "if (selected && stripFocused) KBAccent.copy(alpha = 0.7f)"
+                "if (selected) KBAccent.copy(alpha = 0.7f)"
             )
         )
         assertTrue(
-            "everything else - including a selected pill with the focus in the " +
-                "content - wears the unselected treatment",
-            pillBorder.contains("else KBTextLo.copy(alpha = 0.25f)")
+            "unselected wears the legible hairline, not a faded low-alpha line",
+            pillBorder.contains("else KBHairline")
+        )
+        assertFalse(
+            "the old transparent unselected pill is gone",
+            screen.contains("else Color.Transparent")
         )
         assertTrue(
-            "and the selected pill still reads as selected without the line: its " +
-                "raised surface and accent label are untouched",
+            "unselected sits on the opaque-enough pill plate and selected stays raised",
             screen.contains(
-                "containerColor = if (selected) KBSurfaceRaised else Color.Transparent"
+                "containerColor = if (selected) KBSurfaceRaised else KBPillSurface"
             )
         )
         assertTrue(
-            "the strip's pills receive that fact",
+            "the strip's pills still receive the focus fact",
             screen.contains("stripFocused = stripFocused,")
         )
     }

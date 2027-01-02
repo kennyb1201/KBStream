@@ -142,15 +142,24 @@ internal object NextEpisodeHeadStart {
         val prepared = if (direct) {
             candidate
         } else {
-            // Background registration is gated by the account-write setting.
-            if (!com.kennyb1201.kbstream.data.settings.AppPreferences
-                    .getTorboxResolveCreate(context)
-            ) return false
+            // C2: kids profiles never register torrents. Setting OFF stays
+            // read-only: an owned row can still be read (approvedCreate=false),
+            // but this background head start never creates on the viewer's
+            // behalf when the setting is off.
+            if (TorBoxResolve.isKidsProfile(context)) return false
+            val allowCreate = com.kennyb1201.kbstream.data.settings.AppPreferences
+                .getTorboxResolveCreate(context)
             // Cancellable, not plain runCatching: leaving the player must end
             // this resolve rather than swallow the cancel and keep a request
             // alive for a screen nobody is looking at.
-            runCatchingCancellable { TorBoxResolve.playableStream(context, candidate, request) }
-                .getOrNull() ?: return false
+            runCatchingCancellable {
+                TorBoxResolve.playableStream(
+                    context,
+                    candidate,
+                    request,
+                    approvedCreate = allowCreate
+                )
+            }.getOrNull() ?: return false
         }
         if (!direct && !fillBytes) {
             Log.i(TAG, "debrid link prepared; this engine has no cache to pre-read")

@@ -13592,11 +13592,11 @@ private fun GenreChipUnresolved(
     Surface(
         shape = KBShapePill,
         colors = SurfaceDefaults.colors(
-            containerColor = KBSurface.copy(alpha = 0.55f),
-            contentColor = KBTextLo
+            containerColor = KBPillSurface,
+            contentColor = KBTextHi.copy(alpha = 0.85f)
         ),
         border = Border(
-            border = BorderStroke(1.dp, KBTextLo.copy(alpha = 0.25f)),
+            border = BorderStroke(1.dp, KBHairline),
             shape = KBShapePill
         ),
         modifier = Modifier
@@ -13634,8 +13634,8 @@ private fun KeywordChip(
             shape = KBShapePill
         ),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color.Transparent,
-            contentColor = KBTextLo,
+            containerColor = KBPillSurface,
+            contentColor = KBTextHi.copy(alpha = 0.85f),
             focusedContainerColor =
                 KBSurfaceRaised,
             focusedContentColor = KBAccentText,
@@ -13670,6 +13670,7 @@ private fun KeywordChip(
             // A chip label, like the genre chip beside it.
             style =
                 MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(
@@ -14848,8 +14849,8 @@ private fun DetailTabPill(
         Border(
             border = BorderStroke(
                 1.dp,
-                if (selected && stripFocused) KBAccent.copy(alpha = 0.7f)
-                else KBTextLo.copy(alpha = 0.25f)
+                if (selected) KBAccent.copy(alpha = 0.7f)
+                else KBHairline
             ),
             shape = KBShapePill
         )
@@ -14864,8 +14865,8 @@ private fun DetailTabPill(
         onClick = { onSelect(tab) },
         shape = ClickableSurfaceDefaults.shape(shape = KBShapePill),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) KBSurfaceRaised else Color.Transparent,
-            contentColor = if (selected) KBTextHi else KBTextLo,
+            containerColor = if (selected) KBSurfaceRaised else KBPillSurface,
+            contentColor = if (selected) KBTextHi else KBTextHi.copy(alpha = 0.85f),
             focusedContainerColor = KBSurfaceRaised,
             focusedContentColor = KBAccentText,
             pressedContainerColor = KBSurfaceRaised,
@@ -14921,7 +14922,7 @@ private fun DetailTabPill(
     ) {
         Text(
             text = stringResource(tab.labelRes),
-            color = if (selected) KBTextHi else KBTextLo,
+            color = if (selected) KBTextHi else KBTextHi.copy(alpha = 0.85f),
             style = MaterialTheme.typography.labelMedium,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,

@@ -577,6 +577,8 @@
     <string name="profile_picker_manage">管理する</string>
     <string name="profile_picker_manage_description">プロファイルの管理</string>
     <string name="profile_picker_unreadable">このデバイスではプロファイルを読み取ることができませんでした。何も削除されていません。別のデバイスにサインインして復元し、この画面を再度開きます。</string>
+    <string name="profile_picker_loading">プロファイルを読み込み中…</string>
+    <string name="profile_picker_identity_failed">プロファイルの準備ができていません。アプリを開き直してください。何も変更されていません。</string>
     <string name="profile_picker_enter_pin_title">PINを入力してください</string>
     <string name="profile_picker_parent_pin_title">親PIN</string>
     <string name="profile_picker_parent_pin_create_body_tv">このプロファイルは、終了する前に PIN を要求しますが、このテレビにはまだ PIN が設定されていません。今すぐ設定してください。これはプロファイルではなくデバイスに残ります。</string>
@@ -3332,6 +3334,8 @@
     <string name="download_toast_preparing">ダウンロードを準備中…</string>
     <string name="stream_preparing_stream">ストリームを準備中…</string>
     <string name="torbox_stream_prepare_timed_out">TorBox の準備に時間がかかりました。別のソースをお試しください</string>
+    <string name="torbox_add_offer_title">TorBox にトレントを追加しますか？</string>
+    <string name="torbox_add_offer_body">確認すると、キャッシュされていなくてもこのトレントを今すぐ TorBox アカウントに追加します。確認しなければ何も追加されません。</string>
     <string name="download_toast_retrying">ダウンロードを再試行中…</string>
     <string name="download_toast_open_failed">このダウンロードを開けませんでした</string>
     <string name="download_notification_starting">開始中…</string>

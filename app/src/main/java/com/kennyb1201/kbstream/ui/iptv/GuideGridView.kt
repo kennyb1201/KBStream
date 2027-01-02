@@ -3558,37 +3558,55 @@ private fun GridPreview(
     // under the overlay, so pause-only kept the decoder, surface, buffer and
     // socket held during live playback. Returning to the guide builds a fresh
     // player and prepares it once.
+    val previewLeaseHolder = remember(previewSource, explicit, playerActive) {
+        arrayOfNulls<com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.Lease>(1)
+    }
     val previewPlayer = remember(previewSource, explicit, playerActive) {
         if (playerActive || channel.streamUrl.isBlank() || !streamAllowed) {
             // Fullscreen playback owns the box: never construct a preview
             // player while it is active (null, no ExoPlayer factory call).
             null
         } else {
-            runCatching {
-                // H4: preview uses the shared IPTV OkHttp client (manual
-                // redirect guard + stripped cross-host headers), not a fresh
-                // HttpURLConnection per channel.
-                val dataSource = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(
-                    com.kennyb1201.kbstream.data.iptv.IptvHttpClient.streamClient()
-                ).apply {
-                    if (channel.headers.isNotEmpty()) {
-                        setDefaultRequestProperties(channel.headers)
+            // B2: claim the host lease BEFORE constructing the player. A null
+            // claim constructs nothing and starts no socket.
+            val lease = com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
+                .claimPreview(channel.streamUrl)
+            if (lease == null) {
+                null
+            } else {
+                val built = runCatching {
+                    // H4: preview uses the shared IPTV OkHttp client (manual
+                    // redirect guard + stripped cross-host headers), not a fresh
+                    // HttpURLConnection per channel.
+                    val dataSource = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(
+                        com.kennyb1201.kbstream.data.iptv.IptvHttpClient.streamClient()
+                    ).apply {
+                        if (channel.headers.isNotEmpty()) {
+                            setDefaultRequestProperties(channel.headers)
+                        }
                     }
+                    ExoPlayer.Builder(context.applicationContext)
+                        .setLoadControl(
+                            DefaultLoadControl.Builder()
+                                .setBufferDurationsMs(
+                                    PREVIEW_MIN_BUFFER_MS,
+                                    PREVIEW_MAX_BUFFER_MS,
+                                    PREVIEW_BUFFER_FOR_PLAYBACK_MS,
+                                    PREVIEW_BUFFER_AFTER_REBUFFER_MS
+                                )
+                                .build()
+                        )
+                        .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
+                        .build()
+                }.getOrNull()
+                if (built == null) {
+                    lease.release()
+                    previewLeaseHolder[0] = null
+                } else {
+                    previewLeaseHolder[0] = lease
                 }
-                ExoPlayer.Builder(context.applicationContext)
-                    .setLoadControl(
-                        DefaultLoadControl.Builder()
-                            .setBufferDurationsMs(
-                                PREVIEW_MIN_BUFFER_MS,
-                                PREVIEW_MAX_BUFFER_MS,
-                                PREVIEW_BUFFER_FOR_PLAYBACK_MS,
-                                PREVIEW_BUFFER_AFTER_REBUFFER_MS
-                            )
-                            .build()
-                    )
-                    .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
-                    .build()
-            }.getOrNull()
+                built
+            }
         }
     }
 
@@ -3598,10 +3616,9 @@ private fun GridPreview(
     // below before the new effect prepares, so only one preview is prepared.
     DisposableEffect(previewPlayer, previewSource) {
         val player = previewPlayer ?: return@DisposableEffect onDispose { }
-        // H4: hold the host lease while the preview socket is open; the
-        // prefetcher skips this host and a tune supersedes the lease.
-        val previewLease = com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
-            .claimPreview(channel.streamUrl)
+        // H4: the lease was claimed before construction, so the preview socket
+        // always holds it; the prefetcher skips this host and a tune supersedes it.
+        val previewLease = previewLeaseHolder[0]
         if (previewLease != null) {
             com.kennyb1201.kbstream.data.reporting.LivePlaybackDiagnostics
                 .notePreviewLeaseClaimed()
@@ -3641,6 +3658,7 @@ private fun GridPreview(
                 player.release()
             }
             previewLease?.release()
+            previewLeaseHolder[0] = null
             if (previewLease != null) {
                 com.kennyb1201.kbstream.data.reporting.LivePlaybackDiagnostics
                     .notePreviewLeaseReleased()

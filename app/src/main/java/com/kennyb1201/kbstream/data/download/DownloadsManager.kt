@@ -707,17 +707,21 @@ object DownloadsManager {
         // uses - and a resolve that fails is this download's failure, with the
         // resolver's own words (spec §5).
         val resolved = if (gate.needsResolve) {
-            // Background registration for downloads is gated by the setting.
-            if (!com.kennyb1201.kbstream.data.settings.AppPreferences
-                    .getTorboxResolveCreate(app)
-            ) return EnqueuePreparation.Refused(DownloadFailureCode.RESOLVE_FAILED)
+            // C2: setting OFF stays READ-ONLY for owned rows. The warm/prefetch
+            // setting is not a download gate: with it off a download may still
+            // read a torrent this account owns, but it never registers a new
+            // one. Kids profiles were refused above.
+            val allowCreate = com.kennyb1201.kbstream.data.settings.AppPreferences
+                .getTorboxResolveCreate(app) && !TorBoxResolve.isKidsProfile(app)
             val request = TorBoxResolve.TorBoxRequest(
                 season = target.season,
                 episode = target.episode,
                 runtimeMinutes = target.runtimeMinutes,
                 parentId = target.parentId.takeIf { it.isNotBlank() }
             )
-            runCatching { TorBoxResolve.playableStream(app, stream, request) }.getOrNull()
+            runCatching {
+                TorBoxResolve.playableStream(app, stream, request, approvedCreate = allowCreate)
+            }.getOrNull()
                 ?: return EnqueuePreparation.Refused(DownloadFailureCode.RESOLVE_FAILED)
         } else {
             stream

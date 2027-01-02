@@ -63,8 +63,10 @@ internal class DecoderLane(
 internal class DecoderArbiter(
     private val totalSlots: Int = DEFAULT_DECODE_SLOTS,
     private val reservedHeroSlots: Int = DEFAULT_HERO_RESERVED_SLOTS,
-    private val avatarSlots: Int = DEFAULT_AVATAR_SLOTS
+    avatarSlots: Int = DEFAULT_AVATAR_SLOTS
 ) {
+
+    private val avatarSlots: Int = avatarSlots.coerceAtLeast(1)
 
     private class Lease(
         val producer: String,
@@ -193,7 +195,7 @@ internal class DecoderArbiter(
             try {
                 pending.gate.await()
             } catch (cancelled: CancellationException) {
-                synchronized(lock) { avatarWaiters.remove(pending) }
+                wakeNextAvatarAfterCancel(pending)
                 throw cancelled
             } finally {
                 synchronized(lock) { avatarWaiters.remove(pending) }
@@ -201,21 +203,26 @@ internal class DecoderArbiter(
         }
     }
 
+    /**
+     * Releases one avatar slot and wakes only the oldest waiter (FIFO).
+     * Waking every waiter lets a wall of cancelled or requeued avatars stampede
+     * the next slot and breaks the arrival order the lane was given.
+     */
     private fun releaseAvatarSlot() {
-        val wake: List<AvatarWaiter> = synchronized(lock) {
+        val wake: AvatarWaiter? = synchronized(lock) {
             avatarActive = (avatarActive - 1).coerceAtLeast(0)
-            avatarWaiters.toList().also { avatarWaiters.clear() }
+            if (avatarActive < avatarSlots) avatarWaiters.removeFirstOrNull() else null
         }
-        wake.forEach { it.gate.complete(Unit) }
+        wake?.gate?.complete(Unit)
     }
 
-    /** Classifies an untagged request (AsyncImage in a card) by URL. */
-    fun classify(url: String): Pair<String, DecodePriority> =
-        when {
-            isAvatarUrl(url) -> "avatar" to DecodePriority.HERO
-            isHeroUrl(url) -> "hero" to DecodePriority.HERO
-            else -> "card" to DecodePriority.VISIBLE
+    private fun wakeNextAvatarAfterCancel(pending: AvatarWaiter) {
+        val wake: AvatarWaiter? = synchronized(lock) {
+            avatarWaiters.remove(pending)
+            if (avatarActive < avatarSlots) avatarWaiters.removeFirstOrNull() else null
         }
+        wake?.gate?.complete(Unit)
+    }
 
     /**
      * Runs [block] holding one shared decoder slot.

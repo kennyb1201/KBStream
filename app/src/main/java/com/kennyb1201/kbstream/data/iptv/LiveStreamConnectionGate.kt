@@ -86,13 +86,17 @@ internal class LiveStreamConnectionGate(
                 // A tune replaces everything on the host: preview and prefetch
                 // sockets are superseded by the playing stream.
                 Role.TUNE -> active.remove(host)
-                // A preview supersedes a prefetch, never an active tune.
+                // A preview supersedes prefetch/preview, never an active tune.
                 Role.PREVIEW -> {
-                    active[host]?.removeAll { it.role == Role.PREFETCH }
                     if (active[host]?.any { it.role == Role.TUNE } == true) return null
+                    active[host]?.removeAll {
+                        it.role == Role.PREFETCH || it.role == Role.PREVIEW
+                    }
                 }
                 else -> Unit
             }
+            val limit = maxConnectionsFor(url)
+            if (role != Role.TUNE && (active[host]?.size ?: 0) >= limit) return null
             return newLeaseLocked(host, role)
         }
     }
@@ -151,3 +155,16 @@ internal fun LiveStreamConnectionGate.claimPreview(url: String) =
 
 internal fun LiveStreamConnectionGate.claimTune(url: String) =
     claimExclusive(url, LiveStreamConnectionGate.Role.TUNE)
+
+/**
+ * C2/B2: production wiring for provider-declared `max_connections`. Registers
+ * the playlist-level cap and any per-channel override for each stream host.
+ */
+internal fun IptvPlaylist.registerProviderLimits(
+    gate: LiveStreamConnectionGate = LiveStreamConnectionGate.shared
+) {
+    channels.forEach { channel ->
+        val limit = channel.maxConnections ?: maxConnections ?: return@forEach
+        gate.registerProviderMaxConnections(channel.streamUrl, limit)
+    }
+}

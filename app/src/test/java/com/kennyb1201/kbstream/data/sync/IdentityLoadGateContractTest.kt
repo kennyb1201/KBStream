@@ -107,8 +107,11 @@ class IdentityLoadGateContractTest {
         )
         val apply = manager.substringAfter("fun applyProfilesPayload(")
         assertTrue(
-            "adopted rewrite respects the save outcome",
-            apply.contains("val saved = saveProfiles(context, merged, cloudRepair = true, stampEdits = false)") &&
+            "adopted rewrite respects the save outcome and lands stamps atomically",
+            apply.contains("val saved = saveProfiles(") &&
+                apply.contains("cloudRepair = true,") &&
+                apply.contains("stampEdits = false,") &&
+                apply.contains("extraEdits = adoptedEdits") &&
                 apply.contains("if (!saved)") &&
                 apply.indexOf("recordDeletions(context, remoteDeleted)") >
                 apply.indexOf("if (!saved)")

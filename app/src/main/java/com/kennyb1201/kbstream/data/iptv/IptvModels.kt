@@ -16,7 +16,9 @@ data class IptvPlaylist(
      * and the cached lineup was returned instead. Not persisted - the caller
      * surfaces the kept-live status through the existing import-status copy.
      */
-    val shrinkGuardKeptLive: Boolean = false
+    val shrinkGuardKeptLive: Boolean = false,
+    /** Provider-declared `max_connections` from the M3U header, when present. */
+    val maxConnections: Int? = null
 )
 
 data class IptvChannel(
@@ -33,7 +35,9 @@ data class IptvChannel(
     val catchupDays: String?,
     val catchupSource: String?,
     val providerChannelId: String?,
-    val headers: Map<String, String> = emptyMap()
+    val headers: Map<String, String> = emptyMap(),
+    /** Provider-declared per-channel `max_connections`, when present. */
+    val maxConnections: Int? = null
 ) {
     val favoriteKey: String
         get() = when {

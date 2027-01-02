@@ -166,9 +166,9 @@ class TorBoxBatchDContractTest {
         listOf(TV_SCREEN, MOBILE_SCREEN).forEach { screenPath ->
             val screen = source(screenPath)
             assertTrue(
-                "$screenPath uses first-try press parity (approvedCreate = true)",
+                "$screenPath uses first-try press parity and post-consent read-only resolve",
                 screen.contains("approvedCreate = true") &&
-                    !screen.contains("approvedCreate = false")
+                    screen.contains("approvedCreate = false")
             )
             assertTrue(
                 "$screenPath paints the offer when the result says cached-not-held",

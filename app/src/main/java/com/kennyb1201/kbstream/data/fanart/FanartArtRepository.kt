@@ -7,6 +7,7 @@ import com.kennyb1201.kbstream.data.cache.TmdbJsonCacheDao
 import com.kennyb1201.kbstream.data.cache.TmdbJsonCacheEntity
 import com.kennyb1201.kbstream.data.history.WatchHistoryDatabase
 import com.kennyb1201.kbstream.data.settings.AppPreferences
+import com.kennyb1201.kbstream.data.tmdb.TmdbLanguage
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -162,7 +163,10 @@ class FanartArtRepository private constructor(context: Context) {
                     val at = System.currentTimeMillis()
                     when {
                         parsed != null && !parsed.isEmpty &&
-                            at - disk.updatedAt < fanartDiskTtlMs(parsed) -> {
+                            at - disk.updatedAt < fanartDiskTtlMs(
+                            parsed,
+                            TmdbLanguage.explicitAppLanguage()
+                        ) -> {
                             mutex.withLock { memory[key] = disk.updatedAt to parsed }
                             FanartArtTelemetry.noteArt(parsed)
                             Lookup(parsed, answered = true)
@@ -385,7 +389,11 @@ class FanartArtRepository private constructor(context: Context) {
      */
     suspend fun clearlogo(kind: FanartKind, id: Int?): String? =
         art(kind, id)?.let { bundle ->
-            pickFanartLandscapeImage(bundle.logos, FanartLandscapeSlot.Logo)?.url
+            pickFanartLandscapeImage(
+                bundle.logos,
+                FanartLandscapeSlot.Logo,
+                TmdbLanguage.explicitAppLanguage()
+            )?.url
         }
 
     /**
@@ -402,7 +410,11 @@ class FanartArtRepository private constructor(context: Context) {
         val lookup = lookup(kind, id)
         return LogoAnswer(
             url = lookup.art?.let { bundle ->
-                pickFanartLandscapeImage(bundle.logos, FanartLandscapeSlot.Logo)?.url
+                pickFanartLandscapeImage(
+                    bundle.logos,
+                    FanartLandscapeSlot.Logo,
+                    TmdbLanguage.explicitAppLanguage()
+                )?.url
             },
             answered = lookup.answered
         )
@@ -478,21 +490,28 @@ class FanartArtRepository private constructor(context: Context) {
                     source = source
                 )
             }
+        val appLanguage = TmdbLanguage.explicitAppLanguage()
         return FanartLandscapeAnswer(
             thumb = landscape(
-                bundle?.let { pickFanartLandscapeImage(it.thumbs, FanartLandscapeSlot.Thumb) },
+                bundle?.let {
+                    pickFanartLandscapeImage(it.thumbs, FanartLandscapeSlot.Thumb, appLanguage)
+                },
                 FanartLandscapeArt.Source.Thumb
             ),
             banner = landscape(
-                bundle?.let { pickFanartLandscapeImage(it.banners, FanartLandscapeSlot.Banner) },
+                bundle?.let {
+                    pickFanartLandscapeImage(it.banners, FanartLandscapeSlot.Banner, appLanguage)
+                },
                 FanartLandscapeArt.Source.Banner
             ),
             background = landscape(
-                bundle?.let { pickFanartLandscapeImage(it.backgrounds, FanartLandscapeSlot.Background) },
+                bundle?.let {
+                    pickFanartLandscapeImage(it.backgrounds, FanartLandscapeSlot.Background, appLanguage)
+                },
                 FanartLandscapeArt.Source.Background
             ),
             logo = bundle?.let {
-                pickFanartLandscapeImage(it.logos, FanartLandscapeSlot.Logo)?.url
+                pickFanartLandscapeImage(it.logos, FanartLandscapeSlot.Logo, appLanguage)?.url
             },
             answered = lookup.answered
         )

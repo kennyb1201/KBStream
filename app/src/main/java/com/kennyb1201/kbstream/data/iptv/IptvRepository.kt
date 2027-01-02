@@ -687,6 +687,8 @@ class IptvRepository(
         } else {
             parsed
         }
+        // B2: wire the provider's declared max_connections to the live host gate.
+        playlist.registerProviderLimits()
 
         // Batch B1: a body that parsed to zero or implausibly few channels
         // (login page, truncated download, header-only M3U) never replaces the

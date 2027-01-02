@@ -1514,7 +1514,9 @@ class StreamsViewModel @Inject constructor(
                 // D5/C: cached-only premint always starts for a cached hash head;
                 // only the timing moves earlier.
                 if (goodHead != null && onPremintHead != null && !premintStarted &&
-                    TorBoxInstantRules.shouldPremint(goodHead)
+                    TorBoxInstantRules.shouldPremint(goodHead) {
+                        TorBoxResolve.mayCreate(getApplication(), it)
+                    }
                 ) {
                     premintStarted = true
                     onPremintHead(goodHead)
@@ -1543,7 +1545,9 @@ class StreamsViewModel @Inject constructor(
                         // that follows joins this run and a Back press takes it
                         // with the screen.
                         if (!premintStarted && onPremintHead != null &&
-                            TorBoxInstantRules.shouldPremint(goodHead)
+                            TorBoxInstantRules.shouldPremint(goodHead) {
+                                TorBoxResolve.mayCreate(getApplication(), it)
+                            }
                         ) {
                             premintStarted = true
                             onPremintHead(goodHead)

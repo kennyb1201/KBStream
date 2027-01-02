@@ -90,15 +90,21 @@ internal object ProfileMergeRules {
         localAvatarData: String?,
         remoteCustomAvatarUrl: String?,
         remoteAvatarData: String?,
-        remoteAvatarClearedAtMs: Long,
-        remoteAvatarDataClearedAtMs: Long,
+        remoteAvatarClearedAtMs: Long = 0L,
+        remoteAvatarDataClearedAtMs: Long = 0L,
         localEditMs: Long = 0L,
         remoteEditMs: Long = 0L,
         localAvatarClearedAtMs: Long = 0L,
-        localAvatarDataClearedAtMs: Long = 0L
+        localAvatarDataClearedAtMs: Long = 0L,
+        localAvatarSetAtMs: Long = 0L,
+        remoteAvatarSetAtMs: Long = 0L,
+        localAvatarDataSetAtMs: Long = 0L,
+        remoteAvatarDataSetAtMs: Long = 0L
     ): Pair<String?, String?> {
         val perField = localEditMs > 0L || remoteEditMs > 0L ||
-            localAvatarClearedAtMs > 0L || localAvatarDataClearedAtMs > 0L
+            localAvatarClearedAtMs > 0L || localAvatarDataClearedAtMs > 0L ||
+            localAvatarSetAtMs > 0L || remoteAvatarSetAtMs > 0L ||
+            localAvatarDataSetAtMs > 0L || remoteAvatarDataSetAtMs > 0L
         if (!perField) {
             if (chosen != TAKE_REMOTE) return localCustomAvatarUrl to localAvatarData
             val url = remoteCustomAvatarUrl ?: if (remoteAvatarClearedAtMs > 0L) {
@@ -123,6 +129,8 @@ internal object ProfileMergeRules {
             remoteValue = remoteCustomAvatarUrl,
             localEditMs = localEditMs,
             remoteEditMs = remoteEditMs,
+            localSetMs = localAvatarSetAtMs,
+            remoteSetMs = remoteAvatarSetAtMs,
             localClearedMs = localAvatarClearedAtMs,
             remoteClearedMs = remoteAvatarClearedAtMs
         )
@@ -132,6 +140,8 @@ internal object ProfileMergeRules {
             remoteValue = remoteAvatarData,
             localEditMs = localEditMs,
             remoteEditMs = remoteEditMs,
+            localSetMs = localAvatarDataSetAtMs,
+            remoteSetMs = remoteAvatarDataSetAtMs,
             localClearedMs = localAvatarDataClearedAtMs,
             remoteClearedMs = remoteAvatarDataClearedAtMs
         )
@@ -144,9 +154,36 @@ internal object ProfileMergeRules {
         remoteValue: String?,
         localEditMs: Long,
         remoteEditMs: Long,
+        localSetMs: Long,
+        remoteSetMs: Long,
         localClearedMs: Long,
         remoteClearedMs: Long
     ): String? {
+        // Per-field set/clear stamps (D2): each field orders its own newest
+        // event, so a clear on one field can never erase the other field.
+        val localOrder = maxOf(localSetMs, localClearedMs)
+        val remoteOrder = maxOf(remoteSetMs, remoteClearedMs)
+        if (localOrder > 0L || remoteOrder > 0L) {
+            if (remoteOrder > localOrder) {
+                return if (remoteClearedMs >= remoteSetMs && remoteClearedMs > 0L) null
+                else remoteValue
+            }
+            if (localOrder > remoteOrder) {
+                return if (localClearedMs >= localSetMs && localClearedMs > 0L) null
+                else localValue
+            }
+            // Equal nonzero field stamps: keep the chosen record's statement;
+            // a clear wins an exact tie so a removal cannot be undone by a
+            // simultaneous set.
+            return when (chosen) {
+                TAKE_REMOTE -> if (remoteClearedMs >= remoteOrder && remoteClearedMs > 0L) null
+                else remoteValue ?: localValue
+                else -> if (localClearedMs >= localOrder && localClearedMs > 0L) null
+                else localValue
+            }
+        }
+        // Legacy path: no per-field stamps exist. Preserve the old chosen-record
+        // semantics so blobs from older builds still merge conservatively.
         if (remoteClearedMs > 0L && remoteClearedMs > localClearedMs) return null
         if (localClearedMs > 0L && localClearedMs >= remoteClearedMs) return localValue
         return when {
