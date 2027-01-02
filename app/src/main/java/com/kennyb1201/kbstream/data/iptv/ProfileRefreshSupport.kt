@@ -72,6 +72,10 @@ internal object ProfileRefreshSupport {
                         val cachedCount = dao.countCachedPlaylistChannels(url)
                         val first = fetchPlaylist(context, profileId, client, url, validators)
                         if (first is IptvHttpClient.PlaylistFetch.NotModified && cachedCount > 0) {
+                            // B3: a 304 has no body to parse; restore persisted
+                            // provider caps so the gate does not drop to cap 1.
+                            LiveStreamCapStore.attach(context)
+                            LiveStreamCapStore.restoreInto(LiveStreamConnectionGate.shared)
                             notModified++
                             PlaylistRefreshStore.record(
                                 context, url, nowMs, "not-modified", cachedCount, 0L, profileId
@@ -191,7 +195,7 @@ internal object ProfileRefreshSupport {
         return when (fetch) {
             is IptvHttpClient.PlaylistFetch.NotModified -> fetch
             is IptvHttpClient.PlaylistFetch.Streamed -> {
-                fetch.value.registerProviderLimits()
+                fetch.value.registerProviderLimits(context)
                 IptvHttpClient.PlaylistFetch.Streamed(
                     value = ParsedPlaylist(fetch.value, parser.sawM3uMarker, bytesRead),
                     etag = fetch.etag,

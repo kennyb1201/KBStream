@@ -388,12 +388,25 @@ internal class LiveChannelPrefetch(
         // H4: take the host lease so a prefetch never opens a second socket
         // beside a preview or tune on a max_connections=1 provider.
         val gen = generation.get()
-        val lease = gate.tryClaimPrefetch(channel.streamUrl)
+        var held: com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.Lease? = null
+        val lease = gate.tryClaimPrefetch(channel.streamUrl) {
+            // B3: preview/tune superseded this prefetch. Cancel the socket and
+            // invalidate this generation instead of letting it hold a slot the
+            // gate no longer counts (or stamp a warm when its callback lands).
+            if (generation.get() == gen && inFlightLease === held) {
+                generation.incrementAndGet()
+                transport.cancelInFlight()
+                inFlightLease = null
+                inFlight.set(false)
+                held?.release()
+            }
+        }
         if (lease == null) {
             inFlight.set(false)
             LiveChannelPrefetchDiagnostics.record("skip-gate")
             return
         }
+        held = lease
         inFlightLease = lease
         val headers = resolveHeaders(channel)
         // Stamp the warmth only once the request actually connects. Stamping it

@@ -582,6 +582,11 @@ class IptvRepository(
             if (first is IptvHttpClient.PlaylistFetch.NotModified) {
                 val cached = loadCachedPlaylist(normalizedUrl, playlistName)
                 if (cached != null) {
+                    // B3: a 304 body carries no max_connections; restore the
+                    // persisted caps and re-register before serving the cache.
+                    LiveStreamCapStore.attach(appContext)
+                    LiveStreamCapStore.restoreInto(LiveStreamConnectionGate.shared)
+                    cached.registerProviderLimits()
                     val now = System.currentTimeMillis()
                     PlaylistRefreshStore.record(
                         appContext,
@@ -687,8 +692,9 @@ class IptvRepository(
         } else {
             parsed
         }
-        // B2: wire the provider's declared max_connections to the live host gate.
-        playlist.registerProviderLimits()
+        // B2/B3: wire the provider's declared max_connections to the live host
+        // gate and persist it so a later 304 or cold start keeps the cap.
+        playlist.registerProviderLimits(appContext)
 
         // Batch B1: a body that parsed to zero or implausibly few channels
         // (login page, truncated download, header-only M3U) never replaces the

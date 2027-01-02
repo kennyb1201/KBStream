@@ -1,5 +1,6 @@
 package com.kennyb1201.kbstream.data.iptv
 
+import android.content.Context
 import java.net.URI
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
@@ -11,7 +12,7 @@ import java.util.concurrent.atomic.AtomicLong
  * when the guide preview, the focus prefetcher and the tune all open their own
  * socket at once. The preview and tune take an exclusive lease on the stream's
  * host; the prefetcher refuses to start while any lease is live, and preview /
- * tune replace a prefetch lease without the latter's completion being able to
+ * tune supersede a prefetch lease without the latter's completion being able to
  * clear the newer one. Best-effort coalescing, never a correctness gate: an
  * explicit tune always proceeds.
  */
@@ -25,6 +26,10 @@ internal class LiveStreamConnectionGate(
     private val maxConnectionsPerHost: Int = 1,
     /** Optional provider-declared cap per stream host; null falls back to default. */
     private val providerMaxConnections: (String) -> Int? = { null },
+    /** B3: persisted provider cap for a host, or null when never recorded. */
+    private val persistedProviderMax: (String) -> Int? = { null },
+    /** B3: persist a provider cap for a host (best effort). */
+    private val persistProviderMax: (String, Int) -> Unit = { _, _ -> }
 ) {
 
     private val declaredProviderLimits = java.util.concurrent.ConcurrentHashMap<String, Int>()
@@ -40,7 +45,12 @@ internal class LiveStreamConnectionGate(
         fun release() = gate.release(this)
     }
 
-    private data class Active(val role: Role, val token: Long)
+    private data class Active(
+        val role: Role,
+        val token: Long,
+        val onSuperseded: (() -> Unit)? = null,
+        var superseded: Boolean = false
+    )
 
     private val lock = Any()
     private val active = HashMap<String, MutableList<Active>>()
@@ -49,31 +59,71 @@ internal class LiveStreamConnectionGate(
     /** Provider connection cap for [url]'s host, clamped to at least one. */
     fun maxConnectionsFor(url: String): Int {
         val host = hostKey(url)
-        val declared = host?.let { declaredProviderLimits[it] }
-            ?: runCatching { providerMaxConnections(url) }.getOrNull()
+        val declared = host?.let { key ->
+            declaredProviderLimits[key] ?: runCatching { persistedProviderMax(key) }.getOrNull()
+                ?.coerceAtLeast(1)?.also { declaredProviderLimits.putIfAbsent(key, it) }
+        } ?: runCatching { providerMaxConnections(url) }.getOrNull()
         return (declared ?: maxConnectionsPerHost).coerceAtLeast(1)
     }
 
-    /** Records the provider's own max_connections for [url]'s host. */
+    /**
+     * Records the provider's own max_connections for [url]'s host.
+     *
+     * B3: a host shared by several channels/playlists keeps the MINIMUM cap
+     * any of them declares, so a later looser registration cannot open a
+     * second socket past a stricter provider limit.
+     */
     fun registerProviderMaxConnections(url: String, maxConnections: Int) {
         val host = hostKey(url) ?: return
-        declaredProviderLimits[host] = maxConnections.coerceAtLeast(1)
+        val cap = maxConnections.coerceAtLeast(1)
+        synchronized(lock) {
+            val existing = declaredProviderLimits[host]
+                ?: runCatching { persistedProviderMax(host) }.getOrNull()
+            val effective = if (existing != null && existing > 0) minOf(existing, cap) else cap
+            declaredProviderLimits[host] = effective
+            runCatching { persistProviderMax(host, effective) }
+        }
     }
 
+    /** B3: seed the gate from caps persisted by an earlier process. */
+    fun restoreProviderMaxConnections(caps: Map<String, Int>) {
+        if (caps.isEmpty()) return
+        synchronized(lock) {
+            caps.forEach { (host, cap) ->
+                val value = cap.coerceAtLeast(1)
+                val existing = declaredProviderLimits[host]
+                declaredProviderLimits[host] =
+                    if (existing != null) minOf(existing, value) else value
+            }
+        }
+    }
+
+    private fun activeLocked(host: String): List<Active> =
+        active[host].orEmpty().filter { !it.superseded }
+
     fun activeConnectionCount(url: String): Int = hostKey(url)?.let { host ->
-        synchronized(lock) { active[host]?.size ?: 0 }
+        synchronized(lock) { activeLocked(host).size }
     } ?: 0
 
-    fun tryClaimPrefetch(url: String): Lease? {
+    /**
+     * Claims a PREFETCH slot only when a real provider slot is free.
+     * [onSuperseded] is invoked (outside the lock) if a preview/tune supersedes
+     * this lease while it is live, so its transport can be cancelled instead of
+     * holding a socket the gate no longer counts.
+     */
+    fun tryClaimPrefetch(
+        url: String,
+        onSuperseded: (() -> Unit)? = null
+    ): Lease? {
         val host = hostKey(url) ?: return null
         val limit = maxConnectionsFor(url)
         synchronized(lock) {
-            val current = active[host].orEmpty()
+            val current = activeLocked(host)
             // Prefetch uses only a REAL free slot under the provider's
             // max_connections cap; preview/tune are not a blanket veto when
             // the provider allows another connection.
             if (current.size >= limit) return null
-            return newLeaseLocked(host, Role.PREFETCH)
+            return newLeaseLocked(host, Role.PREFETCH, onSuperseded)
         }
     }
 
@@ -81,43 +131,83 @@ internal class LiveStreamConnectionGate(
     fun claimExclusive(url: String, role: Role): Lease? {
         if (role == Role.PREFETCH) return tryClaimPrefetch(url)
         val host = hostKey(url) ?: return null
-        synchronized(lock) {
+        val supersededCallbacks = ArrayList<() -> Unit>()
+        val lease: Lease = synchronized(lock) {
+            val current = activeLocked(host)
             when (role) {
                 // A tune replaces everything on the host: preview and prefetch
                 // sockets are superseded by the playing stream.
-                Role.TUNE -> active.remove(host)
+                Role.TUNE -> {
+                    current.forEach { entry ->
+                        entry.superseded = true
+                        entry.onSuperseded?.let(supersededCallbacks::add)
+                    }
+                }
                 // A preview supersedes prefetch/preview, never an active tune.
                 Role.PREVIEW -> {
-                    if (active[host]?.any { it.role == Role.TUNE } == true) return null
-                    active[host]?.removeAll {
-                        it.role == Role.PREFETCH || it.role == Role.PREVIEW
+                    if (current.any { it.role == Role.TUNE }) return null
+                    current.forEach { entry ->
+                        if (entry.role == Role.PREFETCH || entry.role == Role.PREVIEW) {
+                            entry.superseded = true
+                            entry.onSuperseded?.let(supersededCallbacks::add)
+                        }
                     }
                 }
                 else -> Unit
             }
             val limit = maxConnectionsFor(url)
-            if (role != Role.TUNE && (active[host]?.size ?: 0) >= limit) return null
-            return newLeaseLocked(host, role)
+            if (role != Role.TUNE && activeLocked(host).size >= limit) return null
+            pruneSupersededLocked(host)
+            newLeaseLocked(host, role)
+        }
+        // Nondestructive supersede: old leases stay in the list (marked
+        // superseded) so their own release only removes themselves, never the
+        // newer lease. Cancel their transports outside the lock.
+        supersededCallbacks.forEach { runCatching { it() } }
+        return lease
+    }
+
+    private fun pruneSupersededLocked(host: String) {
+        val list = active[host] ?: return
+        val superseded = list.filter { it.superseded }
+        // Keep a small tombstone tail so a late release still finds its own
+        // lease; drop the oldest only past a sane bound.
+        if (superseded.size > MAX_SUPERSEDED_TOMBSTONES) {
+            val drop = superseded.size - MAX_SUPERSEDED_TOMBSTONES
+            var remaining = drop
+            list.removeAll { entry ->
+                if (entry.superseded && remaining > 0) {
+                    remaining--
+                    true
+                } else {
+                    false
+                }
+            }
         }
     }
 
-    private fun newLeaseLocked(host: String, role: Role): Lease {
+    private fun newLeaseLocked(
+        host: String,
+        role: Role,
+        onSuperseded: (() -> Unit)? = null
+    ): Lease {
         val token = tokens.incrementAndGet()
-        active.getOrPut(host) { ArrayList(1) }.add(Active(role, token))
+        active.getOrPut(host) { ArrayList(1) }
+            .add(Active(role, token, onSuperseded))
         return Lease(this, host, role, token)
     }
 
     internal fun release(lease: Lease) {
         synchronized(lock) {
             val list = active[lease.host] ?: return
-            list.removeAll { it.role == lease.role && it.token == lease.token }
+            list.removeAll { it.token == lease.token && it.role == lease.role }
             if (list.isEmpty()) active.remove(lease.host)
         }
     }
 
     fun activeRole(url: String): Role? = hostKey(url)?.let { host ->
         synchronized(lock) {
-            active[host].orEmpty().maxByOrNull { rolePriority(it.role) }?.role
+            activeLocked(host).maxByOrNull { rolePriority(it.role) }?.role
         }
     }
 
@@ -131,7 +221,7 @@ internal class LiveStreamConnectionGate(
         val host = hostKey(url) ?: return false
         val limit = maxConnectionsFor(url)
         synchronized(lock) {
-            return active[host].orEmpty().size >= limit
+            return activeLocked(host).size >= limit
         }
     }
 
@@ -146,7 +236,131 @@ internal class LiveStreamConnectionGate(
     }
 
     companion object {
-        val shared = LiveStreamConnectionGate()
+        private const val MAX_SUPERSEDED_TOMBSTONES = 64
+
+        val shared = LiveStreamConnectionGate(
+            persistedProviderMax = LiveStreamCapStore::read,
+            persistProviderMax = LiveStreamCapStore::save
+        )
+    }
+}
+
+/**
+ * B3: durable provider `max_connections` per stream host.
+ *
+ * A 304 refresh or a cold process never reparses the M3U body, so an in-memory
+ * registration alone lost the cap and fell back to one connection. Caps are
+ * stored with a last-seen stamp, pruned when stale, and bounded so a user who
+ * pastes many playlists cannot grow the file without limit.
+ */
+internal object LiveStreamCapStore {
+    private const val PREFS_NAME = "live_stream_caps"
+    private const val KEY_PREFIX = "cap_"
+    private const val MAX_HOSTS = 128
+    private const val STALE_AFTER_MS = 7L * 24L * 60L * 60L * 1000L
+
+    @Volatile
+    private var appContext: Context? = null
+
+    fun attach(context: Context) {
+        appContext = context.applicationContext
+        runCatching { prune(appContext ?: return) }
+    }
+
+    fun read(host: String): Int? {
+        val context = appContext ?: return null
+        val now = System.currentTimeMillis()
+        val raw = runCatching {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_PREFIX + host, null)
+        }.getOrNull() ?: return null
+        val parts = raw.split('|')
+        val cap = parts.getOrNull(0)?.toIntOrNull()?.coerceAtLeast(1) ?: return null
+        val seenAt = parts.getOrNull(1)?.toLongOrNull() ?: 0L
+        if (now - seenAt > STALE_AFTER_MS) {
+            runCatching {
+                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                    .remove(KEY_PREFIX + host).apply()
+            }
+            return null
+        }
+        return cap
+    }
+
+    fun save(host: String, cap: Int) {
+        val context = appContext ?: return
+        runCatching {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val now = System.currentTimeMillis()
+            prefs.edit()
+                .putString(KEY_PREFIX + host, "${cap.coerceAtLeast(1)}|$now")
+                .apply()
+            prune(context, prefs, now)
+        }
+    }
+
+    /** Current non-stale caps, for restoring the shared gate after 304/cold start. */
+    fun snapshot(): Map<String, Int> {
+        val context = appContext ?: return emptyMap()
+        return runCatching {
+            val now = System.currentTimeMillis()
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val out = HashMap<String, Int>()
+            prefs.all.forEach { (key, value) ->
+                if (!key.startsWith(KEY_PREFIX) || value !is String) return@forEach
+                val parts = value.split('|')
+                val cap = parts.getOrNull(0)?.toIntOrNull()?.coerceAtLeast(1) ?: return@forEach
+                val seenAt = parts.getOrNull(1)?.toLongOrNull() ?: 0L
+                if (now - seenAt <= STALE_AFTER_MS) {
+                    out[key.removePrefix(KEY_PREFIX)] = cap
+                }
+            }
+            out
+        }.getOrDefault(emptyMap())
+    }
+
+    fun restoreInto(gate: LiveStreamConnectionGate = LiveStreamConnectionGate.shared) {
+        gate.restoreProviderMaxConnections(snapshot())
+    }
+
+    private fun prune(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prune(context, prefs, System.currentTimeMillis())
+    }
+
+    private fun prune(context: Context, prefs: android.content.SharedPreferences, now: Long) {
+        val entries = prefs.all.mapNotNull { (key, value) ->
+            if (!key.startsWith(KEY_PREFIX) || value !is String) return@mapNotNull null
+            val parts = value.split('|')
+            val seenAt = parts.getOrNull(1)?.toLongOrNull() ?: 0L
+            Triple(key, seenAt, parts.getOrNull(0)?.toIntOrNull())
+        }
+        val editor = prefs.edit()
+        var changed = false
+        entries.forEach { (key, seenAt, cap) ->
+            if (seenAt <= 0L || cap == null || cap < 1 || now - seenAt > STALE_AFTER_MS) {
+                editor.remove(key)
+                changed = true
+            }
+        }
+        if (entries.size > MAX_HOSTS) {
+            val live = entries.filter { it.second > 0L && it.third != null }
+                .sortedBy { it.second }
+            val excess = entries.size - MAX_HOSTS
+            live.take(excess.coerceAtLeast(0)).forEach { (key, _, _) ->
+                editor.remove(key)
+                changed = true
+            }
+        }
+        if (changed) editor.apply()
+    }
+
+    fun clearForTest(context: Context? = appContext) {
+        val ctx = context ?: return
+        runCatching {
+            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
+        }
+        appContext = null
     }
 }
 
@@ -167,4 +381,17 @@ internal fun IptvPlaylist.registerProviderLimits(
         val limit = channel.maxConnections ?: maxConnections ?: return@forEach
         gate.registerProviderMaxConnections(channel.streamUrl, limit)
     }
+}
+
+/**
+ * B3 production overload: also attaches durable cap storage and restores caps
+ * recorded by an earlier process before registering this parsed lineup.
+ */
+internal fun IptvPlaylist.registerProviderLimits(
+    context: Context,
+    gate: LiveStreamConnectionGate = LiveStreamConnectionGate.shared
+) {
+    LiveStreamCapStore.attach(context)
+    LiveStreamCapStore.restoreInto(gate)
+    registerProviderLimits(gate)
 }
