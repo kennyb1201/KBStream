@@ -51,6 +51,13 @@ object PinVault {
 
     private fun profileKey(profileId: String) = "profile_pin:$profileId"
 
+    @Volatile
+    private var readinessForTest: Boolean? = null
+
+    internal fun setReadyForTest(ready: Boolean?) {
+        readinessForTest = ready
+    }
+
     private fun prefs(context: Context): SharedPreferences =
         SecureTokenStore.prefs(context, STORE)
 
@@ -73,6 +80,7 @@ object PinVault {
 
     /** True only when the vault can answer PIN reads (loaded, not failed). */
     internal fun isReady(context: Context): Boolean = runCatching {
+        readinessForTest?.let { return it }
         val store = prefs(context)
         when {
             store is DataStorePrefs -> {

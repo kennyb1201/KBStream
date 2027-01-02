@@ -2615,9 +2615,7 @@ object PrefsPayloadApplier {
         val fingerprintKey = "$scope|$prefKey"
         val encoded = opened.toString()
         val changed = synchronized(appliedFingerprints) {
-            val previous = appliedFingerprints[fingerprintKey]
-            appliedFingerprints[fingerprintKey] = encoded
-            previous != encoded
+            appliedFingerprints[fingerprintKey] != encoded
         }
 
         // A retired row is a deleted profile's tombstone, not a value (see
@@ -2679,7 +2677,15 @@ object PrefsPayloadApplier {
             } else {
                 null
             }
-            applyForKey(context, profileId, prefKey, opened, live)
+            val applyResult = applyForKey(context, profileId, prefKey, opened, live)
+            if (prefKey == PrefsPayloadBuilder.KEY_PROFILES &&
+                !applyResult.startsWith("applied")
+            ) {
+                // A refused profiles apply (unloaded vault, last-profile guard,
+                // failed save) is not stamped, fingerprinted or announced: the
+                // same row must apply once on the delayed retry.
+                return verdict(applyResult)
+            }
             if (prefKey == PrefsPayloadBuilder.KEY_DISPLAY_PREFS) {
                 // Re-mirror applied data whenever this row is the active
                 // profile's row, using the recomputed live flag inside the
@@ -2699,6 +2705,9 @@ object PrefsPayloadApplier {
                 }
             }
             PrefsApplyStamps.recordApplied(context, stampScope, prefKey, incomingStamp)
+            synchronized(appliedFingerprints) {
+                appliedFingerprints[fingerprintKey] = encoded
+            }
 
             // A tracker session this device just ADOPTED is a new grant that
             // never went through a connect screen (spec 2026-11-18, taste drain
@@ -2756,13 +2765,19 @@ object PrefsPayloadApplier {
                 it.first == PrefsPayloadBuilder.KEY_PROFILES
             }
             if (profilesSection != null) {
-                applyForKey(
+                val profilesResult = applyForKey(
                     context = context,
                     profileId = ProfileStorage.activeProfileId(context),
                     prefKey = PrefsPayloadBuilder.KEY_PROFILES,
                     payload = profilesSection.second,
                     live = true
                 )
+                if (!profilesResult.startsWith("applied")) {
+                    // Do not stamp a refused profiles restore, and do not write
+                    // profile-scoped sections into a profile that did not land.
+                    Log.w(TAG, "restore refused profiles section: $profilesResult")
+                    return
+                }
             }
             val profileId = ProfileStorage.activeProfileId(context)
             val stampScope = PrefsApplyStamps.scopeOf(profileId)
@@ -2772,19 +2787,19 @@ object PrefsPayloadApplier {
                         context,
                         stampScope,
                         prefKey,
-                        (payloadUpdatedAt(payload) ?: 0L)
-                            .coerceAtLeast(System.currentTimeMillis())
+                        payloadUpdatedAt(payload)
                     )
                     return@forEach
                 }
-                applyForKey(context, profileId, prefKey, payload, live = true)
-                PrefsApplyStamps.recordApplied(
-                    context,
-                    stampScope,
-                    prefKey,
-                    (payloadUpdatedAt(payload) ?: 0L)
-                        .coerceAtLeast(System.currentTimeMillis())
-                )
+                val applyResult = applyForKey(context, profileId, prefKey, payload, live = true)
+                if (applyResult.startsWith("applied")) {
+                    PrefsApplyStamps.recordApplied(
+                        context,
+                        stampScope,
+                        prefKey,
+                        payloadUpdatedAt(payload)
+                    )
+                }
             }
             _revision.value += 1
         }
@@ -2826,7 +2841,12 @@ object PrefsPayloadApplier {
         prefKey: String,
         payload: JsonObject,
         live: Boolean
-    ) {
+    ): String {
+        if (prefKey == PrefsPayloadBuilder.KEY_PROFILES) {
+            return com.kennyb1201.kbstream.data.sync.ProfileManager.applyProfilesPayload(
+                context, payload
+            )
+        }
         when (prefKey) {
             PrefsPayloadBuilder.KEY_DISPLAY_PREFS ->
                 applyDisplayPrefs(context, payload, profileId, live)
@@ -2876,11 +2896,8 @@ object PrefsPayloadApplier {
                 applyPickerNotTonight(context, payload, profileId)
             PrefsPayloadBuilder.KEY_AIR_REMINDERS ->
                 applyAirReminders(context, payload, profileId)
-            PrefsPayloadBuilder.KEY_PROFILES ->
-                com.kennyb1201.kbstream.data.sync.ProfileManager.applyProfilesPayload(
-                    context, payload
-                )
         }
+        return "applied"
     }
 
     /**

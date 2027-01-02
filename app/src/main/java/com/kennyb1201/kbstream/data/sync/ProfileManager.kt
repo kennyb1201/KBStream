@@ -628,15 +628,16 @@ object ProfileManager {
     ) {
         after.forEach { p ->
             if (p.id !in before) {
-                runCatching {
+                val cleared = runCatching {
                     com.kennyb1201.kbstream.data.security.PinVault
                         .clearProfileHash(context, p.id)
-                }
+                }.getOrDefault(false)
+                if (!cleared) Log.w(TAG, "PIN rollback failed to clear ${p.id}")
                 return@forEach
             }
             val old = before[p.id]
             if (old == p.pinHash) return@forEach
-            runCatching {
+            val restored = runCatching {
                 if (old.isNullOrBlank()) {
                     com.kennyb1201.kbstream.data.security.PinVault
                         .clearProfileHash(context, p.id)
@@ -644,7 +645,8 @@ object ProfileManager {
                     com.kennyb1201.kbstream.data.security.PinVault
                         .setProfileHash(context, p.id, old)
                 }
-            }
+            }.getOrDefault(false)
+            if (!restored) Log.w(TAG, "PIN rollback failed for ${p.id}")
         }
     }
 
@@ -852,11 +854,14 @@ object ProfileManager {
         )
         if (!committed) {
             // Keep the vault consistent with the record's old PIN on failure.
-            if (existing.pinHash.isNullOrBlank()) {
-                com.kennyb1201.kbstream.data.security.PinVault.clearProfileHash(context, profileId)
-            } else {
-                com.kennyb1201.kbstream.data.security.PinVault.setProfileHash(context, profileId, existing.pinHash)
-            }
+            val restored = runCatching {
+                if (existing.pinHash.isNullOrBlank()) {
+                    com.kennyb1201.kbstream.data.security.PinVault.clearProfileHash(context, profileId)
+                } else {
+                    com.kennyb1201.kbstream.data.security.PinVault.setProfileHash(context, profileId, existing.pinHash)
+                }
+            }.getOrDefault(false)
+            if (!restored) Log.w(TAG, "PIN rollback failed for $profileId after save failure")
             return false
         }
         return true
@@ -1621,7 +1626,7 @@ object ProfileManager {
             // prefs commit rolls them back so no sibling-visible PIN survives
             // without the profile document that requested it.
             vaultBefore.forEach { (id, oldHash) ->
-                runCatching {
+                val restored = runCatching {
                     if (oldHash.isNullOrBlank()) {
                         com.kennyb1201.kbstream.data.security.PinVault
                             .clearProfileHash(context, id)
@@ -1629,7 +1634,8 @@ object ProfileManager {
                         com.kennyb1201.kbstream.data.security.PinVault
                             .setProfileHash(context, id, oldHash)
                     }
-                }
+                }.getOrDefault(false)
+                if (!restored) Log.w(TAG, "PIN rollback failed for $id after dropped save")
             }
             Log.e(TAG, "Profiles save was dropped or failed; refusing to publish")
             return false
@@ -1906,12 +1912,12 @@ object ProfileManager {
     private fun profilePinClearedKey(id: String): String = "profile_pin_cleared_at:$id"
 
     @Synchronized
-    fun applyProfilesPayload(context: Context, payload: kotlinx.serialization.json.JsonObject) {
+    fun applyProfilesPayload(context: Context, payload: kotlinx.serialization.json.JsonObject): String {
         val arr = payload["profiles"] as? JsonArray
         if (arr == null) {
             lastSyncApplyResult = "empty"
             Log.w(TAG, "refusing to apply profiles payload without a profiles array")
-            return
+            return "empty"
         }
         // A3/D3: applying a cloud list while the identity or PIN store has not
         // decoded would compare against an empty local list and could replace
@@ -1925,7 +1931,7 @@ object ProfileManager {
         ) {
             lastSyncApplyResult = "refused(unloaded)"
             Log.w(TAG, "refusing to apply profiles: identity or PIN store not loaded")
-            return
+            return "refused(unloaded)"
         }
         val list = arr.mapNotNull { el ->
             val obj = el as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
@@ -2067,14 +2073,14 @@ object ProfileManager {
         // stop when there is nothing deleted to apply either.
         if (list.isEmpty() && deleted.isEmpty()) {
             lastSyncApplyResult = "empty"
-            return
+            return "empty"
         }
 
         val localLoad = readProfiles(context)
         if (localLoad.unloaded) {
             lastSyncApplyResult = "refused(unloaded)"
             Log.w(TAG, "refusing to apply profiles: profiles store not readable")
-            return
+            return "refused(unloaded)"
         }
         val local = localLoad.profiles
         // D3: a sync race can never delete the last profile. If applying these
@@ -2086,7 +2092,7 @@ object ProfileManager {
         if (local.isNotEmpty() && survivingIds.isEmpty()) {
             Log.w(TAG, "refusing synced delete: it would remove the last profile")
             lastSyncApplyResult = "refused(last-profile)"
-            return
+            return "refused(last-profile)"
         }
         val localById = local.associateBy { it.id }
         val remoteById = list.associateBy { it.id }
@@ -2353,7 +2359,7 @@ object ProfileManager {
             // stamps, no tombstones and no in-memory publish on a dropped write.
             lastSyncApplyResult = "save-failed"
             Log.w(TAG, "refusing to adopt profiles: save was dropped or failed")
-            return
+            return "save-failed"
         }
         recordDeletions(context, remoteDeleted)
         // A3: a PIN cleared on a sibling must clear this device's vault entry in
@@ -2361,10 +2367,11 @@ object ProfileManager {
         merged.forEach { p ->
             val oldPin = localById[p.id]?.pinHash
             if (p.pinHash.isNullOrBlank() && !oldPin.isNullOrBlank()) {
-                runCatching {
+                val cleared = runCatching {
                     com.kennyb1201.kbstream.data.security.PinVault
                         .clearProfileHash(context, p.id)
-                }
+                }.getOrDefault(false)
+                if (!cleared) Log.w(TAG, "PIN sync clear failed for ${p.id}")
             }
         }
         _profiles.value = merged
@@ -2455,6 +2462,7 @@ object ProfileManager {
         // databases, unshared guide).
         removed.forEach { purgeDeletedProfileData(context, it, removedGuides[it]) }
         lastSyncApplyResult = "applied(count=${merged.size},removed=${removed.size})"
+        return lastSyncApplyResult
     }
 }
 

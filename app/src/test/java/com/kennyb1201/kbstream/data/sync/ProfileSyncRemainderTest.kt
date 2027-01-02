@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 import kotlinx.serialization.json.Json
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -61,6 +62,7 @@ class ProfileSyncRemainderTest {
         clearedAt: Long? = null,
         setAt: Long? = null
     ) = buildJsonObject {
+        put("updatedAt", updatedAt)
         putJsonArray("profiles") {
             add(buildJsonObject {
                 put("id", profileId)
@@ -79,12 +81,14 @@ class ProfileSyncRemainderTest {
     fun setUp() {
         ProfileManager.resetForTest()
         prefs.edit().clear().commit()
+        com.kennyb1201.kbstream.data.security.PinVault.setReadyForTest(null)
         com.kennyb1201.kbstream.data.security.PinVault.preload(context)
         com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext = null
     }
 
     @After
     fun tearDown() {
+        com.kennyb1201.kbstream.data.security.PinVault.setReadyForTest(null)
         prefs.edit().clear().commit()
         ProfileManager.resetForTest()
     }
@@ -153,4 +157,54 @@ class ProfileSyncRemainderTest {
         assertFalse(prefs.contains("profile_avatar_cleared_at:$profileId"))
         assertTrue(prefs.getLong("profile_avatar_set_at:$profileId", 0L) == stamp)
     }
+
+    @Test
+    fun `a delayed vault refuses without a stamp and the same blob eventually applies once`() =
+        runBlocking {
+            val stamp = System.currentTimeMillis() - 1_000L
+            val url = "https://cdn.example.com/delayed.png"
+            val payload = blob(url = url, updatedAt = stamp)
+            com.kennyb1201.kbstream.data.security.PinVault.setReadyForTest(false)
+            val revisionBefore = PrefsPayloadApplier.revision.value
+
+            val refused = PrefsPayloadApplier.applyForProfile(
+                context,
+                null,
+                PrefsPayloadBuilder.KEY_PROFILES,
+                payload
+            )
+            assertTrue("unloaded vault refuses", refused.startsWith("refused"))
+            assertNull("no local profile is written on refusal", prefs.getString("profiles_json", null))
+            assertEquals(
+                "a refusal records no applied stamp",
+                0L,
+                PrefsApplyStamps.applied(context, "global", PrefsPayloadBuilder.KEY_PROFILES)
+            )
+            assertEquals("a refusal does not tick revision", revisionBefore, PrefsPayloadApplier.revision.value)
+
+            com.kennyb1201.kbstream.data.security.PinVault.setReadyForTest(true)
+            val applied = PrefsPayloadApplier.applyForProfile(
+                context,
+                null,
+                PrefsPayloadBuilder.KEY_PROFILES,
+                payload
+            )
+            assertEquals("delayed retry applies", "applied", applied)
+            assertEquals(url, storedProfile().customAvatarUrl)
+            assertEquals(
+                "the same payload stamp is recorded once",
+                stamp,
+                PrefsApplyStamps.applied(context, "global", PrefsPayloadBuilder.KEY_PROFILES)
+            )
+            assertEquals("the apply ticks revision once", revisionBefore + 1L, PrefsPayloadApplier.revision.value)
+
+            val replay = PrefsPayloadApplier.applyForProfile(
+                context,
+                null,
+                PrefsPayloadBuilder.KEY_PROFILES,
+                payload
+            )
+            assertEquals("an equal replay is held", "held", replay)
+            assertEquals("the held replay does not tick revision", revisionBefore + 1L, PrefsPayloadApplier.revision.value)
+        }
 }

@@ -47,6 +47,9 @@ internal object IdentityPreload {
     /** Single-generation fence: only the newest join may publish state (A2). */
     private val generation = java.util.concurrent.atomic.AtomicLong(0L)
 
+    /** Serializes the generation check with the final state publish. */
+    private val publishLock = Any()
+
     @Volatile
     private var joinMs: Long = 0L
 
@@ -122,8 +125,10 @@ internal object IdentityPreload {
                 loadMs = stat?.loadMs ?: old?.loadMs ?: 0L
             )
         }
-        joined = true
-        _state.value = IdentityState.READY
+        synchronized(publishLock) {
+            joined = true
+            _state.value = IdentityState.READY
+        }
         true
     }
 
@@ -149,22 +154,23 @@ internal object IdentityPreload {
         worker.isDaemon = true
         worker.start()
         worker.join(IDENTITY_TIMEOUT_MS)
-        if (generation.get() != myGen) return false
-        if (worker.isAlive) {
-            // Invalidate this generation so the late worker cannot publish
-            // READY after the watchdog already opened FAILED.
-            generation.incrementAndGet()
-            joinMs = IDENTITY_TIMEOUT_MS
-            joined = false
-            _state.value = IdentityState.FAILED
-            Log.w(TAG, "identity preload watchdog timeout after ${IDENTITY_TIMEOUT_MS}ms")
-            return false
-        }
-        if (generation.get() != myGen) return false
-        if (!result) {
-            // Make FAILED reachable even when the worker died before publishing
-            // its own state (joinInternal publishes FAILED for a partial load).
-            _state.value = IdentityState.FAILED
+        synchronized(publishLock) {
+            if (generation.get() != myGen) return false
+            if (worker.isAlive) {
+                // Invalidate this generation so the late worker cannot publish
+                // READY after the watchdog already opened FAILED.
+                generation.incrementAndGet()
+                joinMs = IDENTITY_TIMEOUT_MS
+                joined = false
+                _state.value = IdentityState.FAILED
+                Log.w(TAG, "identity preload watchdog timeout after ${IDENTITY_TIMEOUT_MS}ms")
+                return false
+            }
+            if (!result) {
+                // Make FAILED reachable even when the worker died before publishing
+                // its own state (joinInternal publishes FAILED for a partial load).
+                _state.value = IdentityState.FAILED
+            }
         }
         return result
     }
@@ -229,14 +235,16 @@ internal object IdentityPreload {
             )
         }
 
-        if (generation.get() != myGen) return false
-        entries = joinedEntries
-        onboardingRawAtJoin = runCatching { OnboardingPrefs.rawWord(app) }.getOrDefault("error")
-        joinMs = (System.nanoTime() - startedNs) / 1_000_000L
-        joined = true
         val allLoaded = joinedEntries.all { it.loaded }
-        _state.value = if (allLoaded) IdentityState.READY else IdentityState.FAILED
-        if (!allLoaded) Log.w(TAG, "identity preload incomplete joined=$joinedEntries")
+        synchronized(publishLock) {
+            if (generation.get() != myGen) return false
+            entries = joinedEntries
+            onboardingRawAtJoin = runCatching { OnboardingPrefs.rawWord(app) }.getOrDefault("error")
+            joinMs = (System.nanoTime() - startedNs) / 1_000_000L
+            joined = true
+            _state.value = if (allLoaded) IdentityState.READY else IdentityState.FAILED
+            if (!allLoaded) Log.w(TAG, "identity preload incomplete joined=$joinedEntries")
+        }
         return allLoaded
     }
 
