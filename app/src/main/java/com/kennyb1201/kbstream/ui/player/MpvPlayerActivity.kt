@@ -176,7 +176,6 @@ private const val MAX_ADDON_SUBTITLE_BYTES = 8 * 1024 * 1024
  * end-of-playback panels, which are the same Up Next card and the same
  * Because-you-watched row, built by the same shared code.
  */
-@AndroidEntryPoint
 /**
  * B6 pure door guard used by every MPV load path. A live load needs a still
  * active captured tune lease; a finished/destroyed activity can never load.
@@ -195,6 +194,7 @@ internal fun mpvLoadDoorAllowed(
     return gate.isLeaseActive(lease)
 }
 
+@AndroidEntryPoint
 class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     override fun attachBaseContext(newBase: android.content.Context) {

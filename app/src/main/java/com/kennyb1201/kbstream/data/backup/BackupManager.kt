@@ -589,7 +589,7 @@ object BackupManager {
             key to prefsJson.parseToJsonElement(payload.toString()).jsonObject
         }
         var firstFailure: Throwable? = null
-        fun attempt(block: () -> Unit) {
+        suspend fun attempt(block: suspend () -> Unit) {
             try {
                 block()
             } catch (error: Throwable) {
