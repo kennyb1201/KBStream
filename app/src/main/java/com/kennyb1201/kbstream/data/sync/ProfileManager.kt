@@ -311,6 +311,10 @@ object ProfileManager {
         return loadProfiles(context).firstOrNull { it.id == profileId }
     }
 
+    /** One profile by id from the persisted identity document only. */
+    internal fun profileForStored(context: Context, profileId: String): Profile? =
+        loadProfiles(context).firstOrNull { it.id == profileId }
+
     fun profileIds(context: Context): List<String> {
         val loaded = _profiles.value
         if (loaded.isNotEmpty()) return loaded.map { profile -> profile.id }

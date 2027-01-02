@@ -371,21 +371,39 @@ internal object TorBoxResolve {
      * so no account registration can race a delayed identity load.
      */
     internal fun isKidsProfile(context: Context): Boolean {
+        // Fail closed on any non-READY identity store: a loaded-with-failure
+        // document or an unavailable PIN vault must not let an in-memory adult
+        // unmask a persisted kids/unknown identity.
+        if (!Prefs.isLoaded(context, ProfileManager.PREFS_NAME)) return true
+        val store = Prefs.file(context, ProfileManager.PREFS_NAME)
+        if (store is com.kennyb1201.kbstream.data.settings.prefs.DataStorePrefs &&
+            (!store.isLoaded() || store.lastLoadFailed())
+        ) return true
+        if (Prefs.storeLoadStats(ProfileManager.PREFS_NAME)?.failed == true) return true
+        if (!com.kennyb1201.kbstream.data.security.PinVault.isReady(context)) return true
+        // A stored active id that names no persisted profile is unknown/stale:
+        // the first-profile fallback must not turn it into an adult unmask.
+        val storedActive = store.getString("active_profile_id", null)
+        if (!storedActive.isNullOrBlank() &&
+            runCatching { ProfileManager.profileForStored(context, storedActive) }.getOrNull() == null
+        ) return true
         val id = ProfileStorage.activeProfileId(context)
         val live = ProfileManager.activeProfile.value
         if (id == null) {
             // No active profile is not a free pass: a stale adult live value
             // or an unloaded store must not allow writes. Only the legacy
             // profile-less device (no profiles at all, no live kid) is adult.
-            if (!Prefs.isLoaded(context, ProfileManager.PREFS_NAME)) return true
             if (ProfileManager.profiles.value.isNotEmpty()) return true
             if (ProfileManager.hasProfiles(context)) return true
             return live?.kidsMaxAge != null
         }
-        val profile = ProfileManager.profileFor(context, id) ?: return true
-        val kids = profile.kidsMaxAge != null
-        if (live != null && live.id == id) return kids || live.kidsMaxAge != null
-        return kids
+        val stored = runCatching { ProfileManager.profileForStored(context, id) }.getOrNull()
+            ?: return true
+        if (stored.kidsMaxAge != null) return true
+        val memory = ProfileManager.profileFor(context, id)
+        if (memory != null && memory.kidsMaxAge != null) return true
+        if (live != null && live.id == id && live.kidsMaxAge != null) return true
+        return false
     }
 
     /**
@@ -439,7 +457,7 @@ internal object TorBoxResolve {
                 if (resolveApiKey.isBlank()) "" else torboxKeyFingerprint(resolveApiKey)
             )
             fun abortPrepare(): PlayableResult? {
-                val refusal = prepareIdentity.createRefusal(context) ?: return null
+                val refusal = prepareIdentity.playbackRefusal(context) ?: return null
                 TorBoxTrace.note("resolve · aborted: $refusal")
                 return PlayableResult(null, "refused:" + refusal.lowercase())
             }
@@ -469,14 +487,21 @@ internal object TorBoxResolve {
                 abortPrepare()?.let { return@withContext it }
                 // E2: verify the paint-time identity against the LIVE account
                 // item before minting. A reused id answers stale and refreshes.
+                // Every answer rechecks the playback fence before it can return
+                // or mint, so a mid-verify profile/key switch reaches the fence.
                 when (TorBoxClient.verifyCloudMatch(context, issued)) {
                     CloudVerifyResult.STALE -> {
+                        abortPrepare()?.let { return@withContext it }
                         TorBoxCloudCache.invalidate()
                         return@withContext PlayableResult(null, "stale")
                     }
-                    CloudVerifyResult.UNAVAILABLE ->
+                    CloudVerifyResult.UNAVAILABLE -> {
+                        abortPrepare()?.let { return@withContext it }
                         return@withContext PlayableResult(null, "cloud-failed")
-                    CloudVerifyResult.LIVE -> Unit
+                    }
+                    CloudVerifyResult.LIVE -> {
+                        abortPrepare()?.let { return@withContext it }
+                    }
                 }
                 abortPrepare()?.let { return@withContext it }
                 val played = playCloudFile(context, stream, ref, prepareIdentity, resolveApiKey)
@@ -934,7 +959,7 @@ internal object TorBoxResolve {
             return PlayableResult(null, "cloud-failed")
         }
         fun refusalOutcome(): PlayableResult? {
-            val refusal = identity.createRefusal(context) ?: return null
+            val refusal = identity.playbackRefusal(context) ?: return null
             TorBoxTrace.note("cloud · aborted: $refusal")
             return PlayableResult(null, "refused:" + refusal.lowercase())
         }
@@ -1002,7 +1027,7 @@ internal object TorBoxResolve {
             if (apiKey.isBlank()) "" else torboxKeyFingerprint(apiKey)
         )
         fun abortIfIdentityChanged(): Boolean {
-            val refusal = resolveIdentity.createRefusal(context) ?: return false
+            val refusal = resolveIdentity.playbackRefusal(context) ?: return false
             story.outcome = "refused:" + refusal.lowercase()
             TorBoxTrace.note("resolve · aborted: $refusal")
             return true
@@ -1351,7 +1376,20 @@ internal object TorBoxResolve {
                 }
                 is CreateFirst.Created -> {
                     TorBoxTrace.note("resolve · cached torrent registered, reading its files")
-                    return fetchAndRememberCreated(context, apiKey, hash, created.id, profileId)
+                    val fetched = fetchAndRememberCreated(
+                        context, apiKey, hash, created.id, profileId
+                    )
+                    if (fetched == null) {
+                        val identity = TorBoxWriteIdentity(
+                            profileId,
+                            if (apiKey.isBlank()) "" else torboxKeyFingerprint(apiKey)
+                        )
+                        val refusal = identity.createRefusal(context) ?: "PROFILE_CHANGED"
+                        story.outcome = "refused:" + refusal.lowercase()
+                        TorBoxTrace.note("resolve · created fetch aborted: $refusal")
+                        return null
+                    }
+                    return fetched
                 }
                 is CreateFirst.Duplicate -> {
                     TorBoxTrace.note("resolve · the account already held it, reading it back")
@@ -1446,6 +1484,8 @@ internal object TorBoxResolve {
             }
             val id = parseCreatedTorrentId(text)
                 ?: throw Rejection("createtorrent body had no torrent id")
+            val postGuard = identity.createRefusal(context)
+            if (postGuard != null) return CreateFirst.Refused(postGuard)
             return CreateFirst.Created(id)
         }
     }
@@ -1456,10 +1496,18 @@ internal object TorBoxResolve {
         hash: String,
         id: Long,
         profileId: String? = ProfileStorage.activeProfileId(context)
-    ): Torrent {
+    ): Torrent? {
+        val identity = TorBoxWriteIdentity(
+            profileId,
+            if (apiKey.isBlank()) "" else torboxKeyFingerprint(apiKey)
+        )
+        // After Created, the memo write is still a create-path side effect:
+        // recheck key/profile/kids before and after every hydrate fetch.
+        if (identity.createRefusal(context) != null) return null
         var last = Torrent(id, emptyList())
         repeat(TorBoxBackoff.ATTEMPTS) { attempt ->
             val torrent = fetchTorrent(apiKey, id)
+            if (identity.createRefusal(context) != null) return null
             if (torrent != null && torrent.files.isNotEmpty()) {
                 rememberTorrent(context, apiKey, hash, torrent, profileId)
                 return torrent
@@ -1467,6 +1515,7 @@ internal object TorBoxResolve {
             if (torrent != null) last = torrent
             if (attempt < TorBoxBackoff.ATTEMPTS - 1) delay(TorBoxBackoff.delayMs(attempt + 1))
         }
+        if (identity.createRefusal(context) != null) return null
         rememberTorrent(context, apiKey, hash, last, profileId)
         return last
     }
@@ -1487,9 +1536,15 @@ internal object TorBoxResolve {
         if (id <= 0L) return
         val key = apiKey ?: AppPreferences.getTorboxApiKey(context)
         if (key.isBlank()) return
+        val identity = TorBoxWriteIdentity(
+            profileId,
+            torboxKeyFingerprint(key)
+        )
+        if (identity.createRefusal(context) != null) return
         runCatchingCancellable {
             fetchAndRememberCreated(context, key, clean, id, profileId)
         }.getOrNull() ?: return
+        if (identity.createRefusal(context) != null) return
     }
 
     /**
@@ -1506,6 +1561,11 @@ internal object TorBoxResolve {
         val clean = normalizedHash(hash) ?: return null
         val key = apiKey ?: AppPreferences.getTorboxApiKey(context)
         if (key.isBlank()) return null
+        val identity = TorBoxWriteIdentity(
+            profileId,
+            if (key.isBlank()) "" else torboxKeyFingerprint(key)
+        )
+        if (identity.playbackRefusal(context) != null) return null
         return withTimeoutOrNull(HYDRATE_BUDGET_MS) {
             runCatchingCancellable {
                 val now = System.currentTimeMillis()
@@ -1518,6 +1578,7 @@ internal object TorBoxResolve {
                     }
                 }
                 snapshotTorrent(key, clean)?.let { torrent ->
+                    if (identity.playbackRefusal(context) != null) return@runCatchingCancellable null
                     rememberTorrent(context, key, clean, torrent, profileId)
                     return@runCatchingCancellable torrent
                 }
@@ -1525,11 +1586,13 @@ internal object TorBoxResolve {
                     is AccountLookup.Found -> lookup.torrent
                     else -> null
                 } ?: return@runCatchingCancellable null
+                if (identity.playbackRefusal(context) != null) return@runCatchingCancellable null
                 val full = if (found.files.isNotEmpty()) {
                     found
                 } else {
                     fetchTorrent(key, found.id) ?: found
                 }
+                if (identity.playbackRefusal(context) != null) return@runCatchingCancellable null
                 rememberTorrent(context, key, clean, full, profileId)
                 full
             }.getOrNull()

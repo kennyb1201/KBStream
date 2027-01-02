@@ -43,6 +43,18 @@ internal data class TorBoxWriteIdentity(
         return null
     }
 
+    /**
+     * Playback read/mint fence: key and profile must still be the ones the
+     * stream was resolved under. The kids term is deliberately absent here so
+     * an owned stream on the same profile remains playable for kids; creates
+     * still go through [createRefusal].
+     */
+    fun playbackRefusal(context: Context): String? {
+        if (!matchesKey(context)) return "KEY_CHANGED"
+        if (!matchesProfile(context)) return "PROFILE_CHANGED"
+        return null
+    }
+
     companion object {
         fun currentKeyFingerprint(context: Context): String {
             val key = AppPreferences.getTorboxApiKey(context)

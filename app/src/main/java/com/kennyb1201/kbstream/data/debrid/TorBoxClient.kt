@@ -740,9 +740,10 @@ internal object TorBoxClient {
     /** E2: live verification of a cloud row's paint-time identity before minting. */
     suspend fun verifyCloudMatch(
         context: Context,
-        match: CloudMatch
+        match: CloudMatch,
+        apiKeyOverride: String? = null
     ): CloudVerifyResult = withContext(Dispatchers.IO) {
-        val apiKey = AppPreferences.getTorboxApiKey(context)
+        val apiKey = apiKeyOverride ?: AppPreferences.getTorboxApiKey(context)
         if (apiKey.isBlank()) return@withContext CloudVerifyResult.UNAVAILABLE
         if (match.isWeb) {
             val page = runCatchingCancellable { queryWebDownloads(apiKey) }.getOrNull()
@@ -779,9 +780,10 @@ internal object TorBoxClient {
     /** E2: live verification of an account item before delete. */
     suspend fun verifyAccountItem(
         context: Context,
-        item: TorBoxItem
+        item: TorBoxItem,
+        apiKeyOverride: String? = null
     ): CloudVerifyResult = withContext(Dispatchers.IO) {
-        val apiKey = AppPreferences.getTorboxApiKey(context)
+        val apiKey = apiKeyOverride ?: AppPreferences.getTorboxApiKey(context)
         if (apiKey.isBlank()) return@withContext CloudVerifyResult.UNAVAILABLE
         if (item.kind == TorBoxItemKind.WEB) {
             val page = runCatchingCancellable { queryWebDownloads(apiKey) }.getOrNull()
@@ -842,13 +844,20 @@ internal object TorBoxClient {
         identity: TorBoxWriteIdentity = TorBoxWriteIdentity.capture(context)
     ): TorBoxWriteResult =
         withContext(Dispatchers.IO) {
-            if (!identity.matchesKey(context)) return@withContext TorBoxWriteResult.Refused("KEY_CHANGED")
-            if (!identity.matchesProfile(context)) return@withContext TorBoxWriteResult.Refused("PROFILE_CHANGED")
+            identity.createRefusal(context)?.let {
+                return@withContext TorBoxWriteResult.Refused(it)
+            }
             val apiKey = AppPreferences.getTorboxApiKey(context)
             if (apiKey.isBlank()) return@withContext TorBoxWriteResult.Refused("NO_KEY")
             // E2: verify the painted item identity against the LIVE item before
-            // any delete request. A reused id answers stale and refreshes.
-            when (verifyAccountItem(context, item)) {
+            // any delete request. A reused id answers stale and refreshes. The
+            // key is pinned to the capture so a mid-verify key switch cannot
+            // verify/delete against the incoming account.
+            val verify = verifyAccountItem(context, item, apiKey)
+            identity.createRefusal(context)?.let {
+                return@withContext TorBoxWriteResult.Refused(it)
+            }
+            when (verify) {
                 CloudVerifyResult.STALE -> {
                     TorBoxCloudCache.invalidate()
                     return@withContext TorBoxWriteResult.Refused("STALE_ITEM")
@@ -1101,11 +1110,7 @@ internal object TorBoxClient {
     private fun postIdentityRefusal(
         context: Context,
         identity: TorBoxWriteIdentity
-    ): String? = when {
-        !identity.matchesKey(context) -> "KEY_CHANGED"
-        !identity.matchesProfile(context) -> "PROFILE_CHANGED"
-        else -> null
-    }
+    ): String? = identity.createRefusal(context)
 
     private suspend fun awaitWithRetryInteractive(request: Request): okhttp3.Response {
         var attempt = 0
@@ -1823,10 +1828,8 @@ internal object TorBoxClient {
     ): TorBoxWriteResult {
         val normalized = TorBoxResolve.normalizedHash(hash)
             ?: return TorBoxWriteResult.Refused("INVALID_HASH")
-        // Kids profiles may never add torrents to the shared account.
-        if (TorBoxResolve.isKidsProfile(context)) {
-            return TorBoxWriteResult.Refused("KIDS_PROFILE")
-        }
+        // The shared createTorrent door rechecks key, profile and the kids
+        // term in that order before any request or precheck writes.
         // Automatic create-first is cached-only (add_only_if_cached=true). A
         // consented offer accept sends cachedOnly=false: a REAL true add, with
         // no cached-only field, so an uncached torrent is genuinely added.
