@@ -18,6 +18,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -280,6 +281,7 @@ class RemainderA8BehaviorTest {
     @Test
     fun `post-commit failure surfaces retains snapshot and recovery restores pre-restore state`() = runBlocking {
         seedTwoProfiles()
+        val capturedDbName = WatchHistoryDatabase.activeFileName(context)
         val db = WatchHistoryDatabase.getInstanceScoped(context)
         db.watchHistoryDao().upsertAllRaw(
             listOf(
@@ -314,12 +316,20 @@ class RemainderA8BehaviorTest {
             "import-row",
             db.watchHistoryDao().getAllRowsPaged(100, 0).first().id
         )
+        val snapshotJson = JSONObject(snapshotFile.readText())
+        val snapshotProfile = snapshotJson.optJSONObject("profile")?.optString("id")
+        val snapshotDb = snapshotJson.optJSONObject("_rollback")?.optString("historyDb")
         assertTrue("recovery restores snapshot", BackupManager.recoverInterruptedRestore(context))
         assertFalse("snapshot removed after recovery", snapshotFile.exists())
+        val activeDb = WatchHistoryDatabase.getInstanceScoped(context)
+        val activeRows = activeDb.watchHistoryDao().getAllRowsPaged(100, 0).map { it.id }
+        val oldRows = db.watchHistoryDao().getAllRowsPaged(100, 0).map { it.id }
         assertEquals(
-            "local row restored from snapshot",
+            "local row restored from snapshot (profile=$snapshotProfile snapshotDb=$snapshotDb " +
+                "captured=$capturedDbName activeNow=${WatchHistoryDatabase.activeFileName(context)} " +
+                "oldRows=$oldRows activeRows=$activeRows)",
             "local-row",
-            db.watchHistoryDao().getAllRowsPaged(100, 0).first().id
+            activeRows.firstOrNull()
         )
         assertTrue(
             "recovery reaches MainActivity caller",
