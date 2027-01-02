@@ -3273,6 +3273,14 @@ internal fun mpvPendingLoadAllowed(
 ): Boolean {
     if (released) return false
     if (!request.startGuard()) return false
+    if (request.liveContent) {
+        // B8: host-matched own-reclaim stays allowed; a pending request for a
+        // different host (or with no parseable host) is refused even if the
+        // captured token still belongs to some active lease on the gate.
+        val lease = request.tuneLease ?: return false
+        val requestHost = gate.hostKey(request.url)
+        if (requestHost == null || requestHost != lease.host) return false
+    }
     return mpvLoadDoorAllowed(
         isFinishing = false,
         isDestroyed = false,

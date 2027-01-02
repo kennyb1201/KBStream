@@ -194,6 +194,26 @@ internal fun mpvLoadDoorAllowed(
     return gate.isLeaseActive(lease)
 }
 
+/**
+ * B8 own-reclaim rule: re-reading the same host for this activity's live tune
+ * reuses the still-active lease instead of releasing and reclaiming it. That
+ * keeps a pending LoadRequest whose captured lease came from the same host
+ * valid. A superseded lease (including an external newer tune) or a different
+ * host returns null so the caller releases/claims normally.
+ */
+internal fun mpvOwnReclaimLease(
+    url: String,
+    existing: com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.Lease?,
+    isLiveContent: Boolean,
+    gate: com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate =
+        com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
+): com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.Lease? {
+    if (!isLiveContent || url.isBlank() || existing == null) return null
+    if (!gate.isLeaseActive(existing)) return null
+    if (gate.hostKey(url) != existing.host) return null
+    return existing
+}
+
 @AndroidEntryPoint
 class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
@@ -1513,13 +1533,24 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
     private var tuneLease: com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.Lease? = null
 
     private fun claimTuneLease(url: String) {
+        val gate = com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
+        val existing = tuneLease
+        // B8: own-reclaim for the same host reuses the live lease so a pending
+        // load captured against it remains valid. Superseded/different-host
+        // leases still release and claim a fresh token below.
+        val own = mpvOwnReclaimLease(url, existing, isLiveContent, gate)
+        if (own != null) {
+            tuneLease = own
+            armTuneLeaseFor(own, surface)
+            return
+        }
         tuneLease?.release()
         val lease = if (isLiveContent && url.isNotBlank()) {
-            val previewHeld = com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
-                .activeRole(url) == com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.Role.PREVIEW
+            val previewHeld = gate.activeRole(url) ==
+                com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.Role.PREVIEW
             com.kennyb1201.kbstream.data.reporting.LivePlaybackDiagnostics
                 .notePreviewAtTune(previewHeld)
-            com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared.claimTune(url)
+            gate.claimTune(url)
         } else {
             null
         }
