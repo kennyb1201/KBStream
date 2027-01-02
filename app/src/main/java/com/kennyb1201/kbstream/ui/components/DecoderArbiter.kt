@@ -129,9 +129,14 @@ internal class DecoderArbiter(
     /** True when this URL belongs to the hero the viewer is on. */
     fun isHeroUrl(url: String): Boolean = url.isNotBlank() && heroUrls.contains(url)
 
-    /** Notes an avatar URL with a registration timestamp so stale entries expire. */
+    /**
+     * Notes a VALID avatar URL/data URI with a registration timestamp so stale
+     * entries expire. Arbitrary URLs are ignored: only a bounded data URI or a
+     * sanitiser-approved https host may take the avatar lane.
+     */
     fun noteAvatarUrl(url: String?, nowMs: Long = System.currentTimeMillis()) {
         if (url.isNullOrBlank()) return
+        if (!isAvatarDataUri(url) && AvatarRules.safeRemoteUrl(url) == null) return
         pruneAvatarUrls(nowMs)
         avatarUrls[url] = nowMs
         while (avatarUrls.size > MAX_AVATAR_URL_MEMORY) {
@@ -158,7 +163,7 @@ internal class DecoderArbiter(
             avatarUrls.remove(url, registeredAt)
             return false
         }
-        return true
+        return AvatarRules.safeRemoteUrl(url) != null
     }
 
     /**
@@ -167,6 +172,7 @@ internal class DecoderArbiter(
      * own concurrency is capped so a wall of avatars cannot decode at once.
      */
     suspend fun <T> withAvatarSlot(block: suspend () -> T): T {
+        synchronized(lock) { avatarRequests += 1 }
         acquireAvatarSlot()
         try {
             return block()
@@ -181,7 +187,6 @@ internal class DecoderArbiter(
             synchronized(lock) {
                 if (avatarActive < avatarSlots) {
                     avatarActive += 1
-                    avatarRequests += 1
                     return
                 }
                 avatarQueuedTotal += 1
@@ -392,7 +397,8 @@ internal class DecoderArbiter(
 
     fun line(): String =
         synchronized(lock) {
-            "decoderArbiter: slots=$totalSlots reservedHero=$reservedHeroSlots " +
+            "decoderArbiter: slots=$totalSlots totalSlots=${totalSlots + avatarSlots} " +
+                "reservedHero=$reservedHeroSlots " +
                 "lowerSlots=$lowerSlots active=${active.size} waiting=${waiters.size} " +
                 "queue=$queuedTotal queueMax=$maxQueueDepth heroRequests=$heroRequests " +
                 "preemptions=$preemptions stepCancels=$stepCancels " +

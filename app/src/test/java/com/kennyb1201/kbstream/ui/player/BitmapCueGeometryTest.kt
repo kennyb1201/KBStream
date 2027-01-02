@@ -86,8 +86,13 @@ class BitmapCueGeometryTest {
         assertFalse("remember(heights) must be gone: the scale needs neither", "remember" in names)
         assertTrue("the shown flag is what replaces it", "markBitmapShown" in names)
         assertEquals(
-            "and scaleFor is fed the view's height, not a retained one",
-            listOf(Int::class.javaPrimitiveType, Float::class.javaPrimitiveType, Int::class.javaPrimitiveType),
+            "and scaleFor is fed the view's height and default-size flag, not a retained height",
+            listOf(
+                Int::class.javaPrimitiveType,
+                Float::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+                Boolean::class.javaPrimitiveType
+            ),
             BitmapCueGeometry::class.java.declaredMethods
                 .first { it.name == "scaleFor" }
                 .parameterTypes

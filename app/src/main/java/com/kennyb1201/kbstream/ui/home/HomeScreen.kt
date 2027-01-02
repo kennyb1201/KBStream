@@ -694,8 +694,9 @@ private fun TopProfileItem(
     val avatarKind = AvatarRenderDiagnostics.kindOf(customAvatarUrl)
     var avatarAttempt by remember(customAvatarUrl) { mutableStateOf(0) }
     var avatarFailed by remember(customAvatarUrl, avatarAttempt) { mutableStateOf(false) }
-    LaunchedEffect(customAvatarUrl) {
+    remember(customAvatarUrl) {
         decoderArbiter.noteAvatarUrl(customAvatarUrl)
+        Unit
     }
     LaunchedEffect(customAvatarUrl, avatarFailed, avatarAttempt) {
         if (avatarFailed && customAvatarUrl != null && avatarAttempt < AVATAR_MAX_RETRIES) {

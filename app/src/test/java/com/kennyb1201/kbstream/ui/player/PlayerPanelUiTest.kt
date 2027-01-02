@@ -646,6 +646,14 @@ class PlayerPanelUiTest {
         )
         assertEquals(remove.id, lastRowLast.nextFocusDownId)
         assertEquals(expanded[18].id, remove.nextFocusUpId)
+        // Down on the Remove row is not trapped: the event passes through so
+        // focus can move to the next panel row.
+        remove.requestFocus()
+        layoutAt(layer, 1920, 1080)
+        assertFalse(
+            "Down on Remove must not be consumed by the rate grid",
+            remove.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN))
+        )
 
         // Choosing a value writes the saved label, closes options and returns focus.
         secondChip.performClick()

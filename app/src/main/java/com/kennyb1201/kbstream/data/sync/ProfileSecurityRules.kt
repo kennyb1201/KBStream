@@ -215,9 +215,11 @@ internal object AvatarRules {
             return false
         }
         if (labels.any { it in BLOCKED_HOST_SUFFIXES }) return false
-        if (lower.split('.').any { label -> NUMERIC_HOST_LABEL.matches(label) }) {
-            // Reject numeric shorthand/octal/hex IPv4 forms and dotted literals
-            // that are not public unicast addresses.
+        if (labels.all { label -> NUMERIC_HOST_LABEL.matches(label) }) {
+            // A host made only of numeric/hex labels is an IPv4 shorthand/dotted
+            // literal, not a public DNS name: validate it as IPv4. A valid DNS
+            // name may contain a numeric label (123.example.com, api.1.test),
+            // which must stay accepted.
             val parts = trimmed.split('.')
             if (parts.size != 4 || parts.any { it.isEmpty() || it.any { c -> c !in '0'..'9' } }) {
                 return false

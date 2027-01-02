@@ -3173,7 +3173,9 @@ class PlayerChrome(
                         option.nextFocusLeftId == View.NO_ID -> true
                     keyCode == KeyEvent.KEYCODE_DPAD_RIGHT &&
                         option.nextFocusRightId == View.NO_ID -> true
-                    keyCode == KeyEvent.KEYCODE_DPAD_DOWN && option === remove -> true
+                    // Down on the Remove row is NOT consumed: the explicit
+                    // remove.nextFocusDownId (or geometric search) moves to the
+                    // next panel row instead of trapping focus in the grid.
                     else -> false
                 }
             }

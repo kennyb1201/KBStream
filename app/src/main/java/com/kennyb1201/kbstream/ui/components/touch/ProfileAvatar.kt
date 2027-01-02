@@ -56,8 +56,11 @@ fun KBProfileAvatar(
     val avatarKind = AvatarRenderDiagnostics.kindOf(customAvatarUrl)
     var avatarAttempt by remember(customAvatarUrl) { mutableStateOf(0) }
     var avatarFailed by remember(customAvatarUrl, avatarAttempt) { mutableStateOf(false) }
-    LaunchedEffect(customAvatarUrl) {
+    // Register before the AsyncImage request is composed so the avatar lane
+    // is already decided when Coil's interceptor first sees the request.
+    remember(customAvatarUrl) {
         decoderArbiter.noteAvatarUrl(customAvatarUrl)
+        Unit
     }
     LaunchedEffect(customAvatarUrl, avatarFailed, avatarAttempt) {
         if (avatarFailed && customAvatarUrl != null && avatarAttempt < AVATAR_MAX_RETRIES) {

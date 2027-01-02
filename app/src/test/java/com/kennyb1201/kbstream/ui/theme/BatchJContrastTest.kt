@@ -164,7 +164,7 @@ class BatchJContrastTest {
     }
 
     private companion object {
-        const val PINNED_ALLOWED_ALPHA_SITES = 98
+        const val PINNED_ALLOWED_ALPHA_SITES = 103
 
         val ALLOWED_ALPHA_SITES = """
 MainActivity.kt#0|decorative border, no text
@@ -194,6 +194,9 @@ ui/components/touch/MobileScrollbar.kt#1|decorative scrollbar thumb, no text
 ui/components/touch/MobileScrollbar.kt#2|decorative scrollbar thumb, no text
 ui/components/touch/TouchButton.kt#0|decorative shape/border, no text
 ui/components/touch/TouchChips.kt#0|decorative border, no text
+ui/components/touch/TouchChips.kt#1|legible unselected chip label over pill plate
+ui/components/touch/TouchChips.kt#2|legible secondary link chip label over pill plate
+ui/components/touch/TouchChips.kt#3|legible secondary link chip label over pill plate
 ui/components/touch/TouchDialog.kt#0|decorative fill/track, no text
 ui/components/touch/TouchDialog.kt#1|decorative shape/border, no text
 ui/components/touch/TouchTextField.kt#0|decorative border, no text
@@ -204,6 +207,8 @@ ui/detail/DetailScreen.kt#1|decorative shape/border, no text
 ui/detail/DetailScreen.kt#2|decorative border, no text
 ui/detail/DetailScreen.kt#3|decorative shape/border, no text
 ui/detail/DetailScreen.kt#4|decorative shape/border, no text
+ui/detail/DetailScreen.kt#5|legible unselected tab label over pill plate
+ui/detail/DetailScreen.kt#6|legible unselected tab label over pill plate
 ui/home/HomeScreen.kt#0|decorative border, no text
 ui/home/HomeScreen.kt#1|decorative border, no text
 ui/home/HomeScreen.kt#2|decorative border, no text

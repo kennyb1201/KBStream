@@ -61,8 +61,58 @@ import kotlinx.coroutines.launch
  * whole frame stay co-visible in the viewport; the size/border/edge choices are
  * all drawn inside this frame without clipping.
  */
-private fun previewFrameHeight(): Dp = if (FormFactor.isTv) 200.dp else 160.dp
+/**
+ * Height of either preview frame. Landscape phones have little vertical room:
+ * the frame shrinks to a bounded fraction of the viewport so the frame and its
+ * controls stay co-visible instead of pushing the pane off-screen.
+ */
+internal fun previewFrameHeightDp(isTv: Boolean, screenHeightDp: Int): Float {
+    val cap = if (isTv) 200f else 160f
+    val viewportCap = if (screenHeightDp > 0) screenHeightDp * 0.34f else cap
+    return minOf(cap, viewportCap).coerceAtLeast(96f)
+}
+
+@Composable
+private fun previewFrameHeight(): Dp {
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp
+    return previewFrameHeightDp(FormFactor.isTv, screenHeightDp).dp
+}
+
 private fun previewFrameWidth(height: Dp): Dp = height * (16f / 9f)
+
+internal data class PosterPreviewTileSize(val widthDp: Float, val heightDp: Float)
+
+/**
+ * The poster/landscape candidate's drawn size inside the preview frame.
+ *
+ * Landscape tiles keep the same width ratio as the real card and a 16:9 height,
+ * and both shapes are scaled relative to the LARGE tile so S/M/L stay visibly
+ * distinct while fitting above the caption reserve.
+ */
+internal fun posterPreviewTileSize(
+    posterWidthDp: Float,
+    posterHeightDp: Float,
+    landscape: Boolean,
+    availableHeightDp: Float
+): PosterPreviewTileSize {
+    val baseWidth = if (landscape) {
+        landscapeTileWidth(posterWidthDp.dp).value
+    } else {
+        posterWidthDp
+    }
+    val baseHeight = if (landscape) {
+        landscapeTileHeight(posterWidthDp.dp).value
+    } else {
+        posterHeightDp
+    }
+    val largestHeight = if (landscape) {
+        landscapeTileHeight(PosterSize.LARGE.width).value
+    } else {
+        PosterSize.LARGE.height.value
+    }
+    val scale = (availableHeightDp / largestHeight.coerceAtLeast(1f)).coerceIn(0.3f, 0.9f)
+    return PosterPreviewTileSize(baseWidth * scale, baseHeight * scale)
+}
 
 /**
  * The preview's text size in sp, expressed against the preview frame rather
@@ -282,20 +332,18 @@ internal fun PosterCaptionPreview(
                 // three sizes stay visibly distinct while all fit.
                 val captionReserve = if (hasCaption) 34.dp else 0.dp
                 val available = (maxHeight - captionReserve).coerceAtLeast(24.dp)
-                val baseWidth =
-                    if (landscape) landscapeTileWidth(size.width) else size.width
-                val baseHeight =
-                    if (landscape) landscapeTileHeight(size.width) else size.height
-                val largestHeight =
-                    if (landscape) {
-                        landscapeTileHeight(PosterSize.LARGE.width)
-                    } else {
-                        PosterSize.LARGE.height
-                    }
-                val scale = (available / largestHeight).coerceIn(0.3f, 0.9f)
-                val tileWidth = baseWidth * scale
-                val tileHeight = baseHeight * scale
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                val geometry = posterPreviewTileSize(
+                    posterWidthDp = size.width.value,
+                    posterHeightDp = size.height.value,
+                    landscape = landscape,
+                    availableHeightDp = available.value
+                )
+                val tileWidth = geometry.widthDp.dp
+                val tileHeight = geometry.heightDp.dp
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.width(tileWidth)
+                ) {
                     Box(
                         modifier = Modifier
                             .width(tileWidth)
