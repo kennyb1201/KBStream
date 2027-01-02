@@ -77,7 +77,14 @@ object Redaction {
     fun label(input: String?): String {
         val value = text(input).trim()
         if (value.isEmpty()) return ""
-        return URL_TOKEN.replace(value, " ")
+        return URL_TOKEN.replace(value) { match ->
+            // The URL and its path/query suffix are removed, but punctuation
+            // that belonged to the surrounding prose stays ("see (URL)" ->
+            // "see ()").
+            val token = match.value
+            val suffix = token.takeLastWhile { it in ".,;:!?)]}" }
+            if (suffix.isEmpty()) " " else suffix
+        }
             .replace(Regex("\\s+"), " ")
             .trim()
     }

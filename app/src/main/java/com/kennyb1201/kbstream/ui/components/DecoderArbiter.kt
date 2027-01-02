@@ -257,6 +257,7 @@ internal class DecoderArbiter(
     }
 
     private suspend fun acquire(producer: String, priority: DecodePriority, job: Job?): Lease {
+        var queuedCounted = false
         while (true) {
             var waiter: Waiter? = null
             var victims: List<Lease> = emptyList()
@@ -273,9 +274,17 @@ internal class DecoderArbiter(
                         preemptions += victims.size
                         victims.forEach { it.cancelledByArbiter.set(true) }
                     } else {
+                        if (!queuedCounted) {
+                            queuedTotal += 1
+                            queuedCounted = true
+                        }
                         waiter = enqueueWaiterLocked(priority)
                     }
                 } else {
+                    if (!queuedCounted) {
+                        queuedTotal += 1
+                        queuedCounted = true
+                    }
                     waiter = enqueueWaiterLocked(priority)
                 }
             }
@@ -326,7 +335,6 @@ internal class DecoderArbiter(
     private fun enqueueWaiterLocked(priority: DecodePriority): Waiter {
         val waiter = Waiter(priority, seq++)
         waiters.add(waiter)
-        queuedTotal += 1
         if (waiters.size > maxQueueDepth) maxQueueDepth = waiters.size
         return waiter
     }

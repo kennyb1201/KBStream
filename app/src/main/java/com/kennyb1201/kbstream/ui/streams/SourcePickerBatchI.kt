@@ -111,16 +111,24 @@ internal object SourceRowMenuRules {
     ): SourceRowMenuRecord {
         val rawLabel = StreamRanker.labelOf(stream)
         val rawHeading = stream.name?.takeIf { it.isNotBlank() } ?: rawLabel
-        val label = if (kidsProfile) KidsStreamSanitizer.safeLabel(rawLabel, true).orEmpty() else rawLabel
-        val heading = if (kidsProfile) {
-            KidsStreamSanitizer.safeLabel(rawHeading, true).orEmpty().ifBlank { label }
+        // F5/G5: every profile's SHOWN label/heading strips URL tokens (path
+        // and query suffix included); kids still fail closed and drop the field.
+        val label = if (kidsProfile) {
+            Redaction.label(KidsStreamSanitizer.safeLabel(rawLabel, true).orEmpty())
         } else {
-            rawHeading
+            Redaction.label(rawLabel)
+        }
+        val heading = if (kidsProfile) {
+            Redaction.label(KidsStreamSanitizer.safeLabel(rawHeading, true).orEmpty())
+                .ifBlank { label }
+        } else {
+            Redaction.label(rawHeading).ifBlank { label }
         }
         val safeAddon = if (kidsProfile) {
             addonLabel?.let { KidsStreamSanitizer.safeLabel(it, true) }
+                ?.let { Redaction.label(it).takeIf { label -> label.isNotBlank() } }
         } else {
-            addonLabel
+            addonLabel?.let { Redaction.label(it).takeIf { label -> label.isNotBlank() } }
         }
         val wrongEpisode = season != null && episode != null && context != null &&
             EpisodeMatch.isOtherEpisode(stream, season, episode, context)
@@ -191,6 +199,24 @@ internal object SourceRowMenuRules {
         return true
     }
 
+    /** Shown label for the pressed row, sanitized for every profile. */
+    fun shownLabel(record: SourceRowMenuRecord): String =
+        if (record.kidsProfile) {
+            Redaction.label(KidsStreamSanitizer.safeLabel(record.label, true).orEmpty())
+        } else {
+            Redaction.label(record.label)
+        }
+
+    /** Dialog title for the pressed row: never a raw URL or blocked kids label. */
+    fun shownHeading(record: SourceRowMenuRecord): String {
+        val safe = if (record.kidsProfile) {
+            Redaction.label(KidsStreamSanitizer.safeLabel(record.heading, true).orEmpty())
+        } else {
+            Redaction.label(record.heading)
+        }
+        return safe.ifBlank { shownLabel(record) }
+    }
+
     fun detailsText(
         record: SourceRowMenuRecord,
         context: Context
@@ -198,16 +224,17 @@ internal object SourceRowMenuRules {
         val localized = pickerLocalizedContext(context)
         val lines = mutableListOf<String>()
         record.addonLabel?.takeIf { it.isNotBlank() }?.let { addon ->
-            if (record.kidsProfile) {
+            val shown = if (record.kidsProfile) {
                 // A blocked label is omitted, never painted raw as a fallback.
                 KidsStreamSanitizer.safeLabel(addon, true)
+                    ?.let { Redaction.label(it) }
                     ?.takeIf { it.isNotBlank() }
-                    ?.let { lines += it }
             } else {
-                lines += addon
+                Redaction.label(addon).takeIf { it.isNotBlank() }
             }
+            shown?.let { lines += it }
         }
-        record.label.takeIf { it.isNotBlank() }?.let { lines += it }
+        shownLabel(record).takeIf { it.isNotBlank() }?.let { lines += it }
         // Never print a URL/host/token in the details sheet (Diagnostics A
         // redaction depth): the painted description is sanitized for kids and
         // has any credential-bearing link removed on every profile.
@@ -246,7 +273,7 @@ internal object SourceRowMenuActions {
                         .background(Color.Black.copy(alpha = 0.6f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    KBDialogPanel(title = record.heading, width = 520.dp) {
+                    KBDialogPanel(title = SourceRowMenuRules.shownHeading(record), width = 520.dp) {
                         Text(
                             text = message,
                             color = KBTextHi,
