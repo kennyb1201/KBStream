@@ -10,6 +10,7 @@ import com.kennyb1201.kbstream.data.history.WatchHistoryEntity
 import com.kennyb1201.kbstream.data.security.PinVault
 import com.kennyb1201.kbstream.data.settings.prefs.Prefs
 import com.kennyb1201.kbstream.data.sync.ProfileManager
+import com.kennyb1201.kbstream.data.sync.SupabaseSync
 import com.kennyb1201.kbstream.data.sync.SyncDeferredDeletes
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -137,6 +138,9 @@ class RemainderA7BehaviorTest {
 
     @Before
     fun setUp() {
+        // Production attaches the app context in SupabaseSync.init; signed-out
+        // delete staging depends on that context, so mirror it for the test.
+        SupabaseSync.appContextRef = java.lang.ref.WeakReference(context)
         BackupManager.setRestoreFailureForTest(null)
         PinVault.preload(context)
         PinVault.setReadyForTest(null)
@@ -162,6 +166,7 @@ class RemainderA7BehaviorTest {
 
     @After
     fun tearDown() {
+        SupabaseSync.appContextRef = null
         BackupManager.setRestoreFailureForTest(null)
         PinVault.setReadyForTest(null)
         PinVault.setProfileClearFailureForTest(null)

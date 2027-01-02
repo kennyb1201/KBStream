@@ -687,10 +687,17 @@ object BackupManager {
         // so the tracked rows are not left half-restored; the snapshot file is
         // retained by the caller whenever any rollback step failed.
         attempt {
-            // Pin the snapshot's own profile so recovery restores the rows the
-            // snapshot captured even if an interrupted restore left another
-            // profile active in memory.
-            val db = WatchHistoryDatabase.getInstanceScoped(context, parsed.profile.id)
+            // A8: restore the rows into the exact history DB file the snapshot
+            // captured. Resolving the active profile here could point at a
+            // different file if recovery restored preferences first or an
+            // interrupted restore changed the active profile.
+            val snapshotDbName = rollback?.optString("historyDb")
+                ?.takeIf { it.isNotBlank() }
+            val db = if (snapshotDbName != null) {
+                WatchHistoryDatabase.getInstanceNamed(context, snapshotDbName)
+            } else {
+                WatchHistoryDatabase.getInstanceScoped(context, parsed.profile.id)
+            }
             val history = parsed.historyRows.map { it.toWatchHistoryEntity().copy(streamUrl = null) }
             val watched = parsed.watchedRows.map { it.toWatchedStatusEntity() }
             db.withTransaction {
@@ -714,6 +721,9 @@ object BackupManager {
             encodeExactPrefs(Prefs.file(context, ProfileManager.PREFS_NAME))
         )
         rollback.put("stamps", encodeExactPrefs(Prefs.file(context, STAMPS_PREFS)))
+        runCatching {
+            rollback.put("historyDb", WatchHistoryDatabase.activeFileName(context))
+        }
         val pins = JSONObject()
         runCatching {
             val prefs = com.kennyb1201.kbstream.data.security.SecureTokenStore

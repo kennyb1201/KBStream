@@ -279,20 +279,41 @@ abstract class WatchHistoryDatabase : RoomDatabase() {
                 } else {
                     activeFileName(context)
                 }
-                profileInstance?.let { if (profileInstanceName == dbName) return it }
-                // Same file, retired moments ago and not closed yet: take that
-                // instance back instead of opening a second connection to it.
-                reviveIfPending(dbName)?.let { revived ->
-                    profileInstance = revived
-                    profileInstanceName = dbName
-                    return revived
-                }
-                retireGracefully(profileInstanceName, profileInstance)
-                val db = buildScoped(context, dbName)
-                profileInstance = db
-                profileInstanceName = dbName
-                return db
+                return instanceForNameLocked(context, dbName)
             }
+        }
+
+        /**
+         * Opens the exact scoped DB file [dbName] (a name from
+         * [activeFileName] or [ProfileStorage.dbName]), not whatever profile is
+         * active now. Backup snapshot recovery uses this so a restore lands in
+         * the same file the snapshot was captured from, even if preferences
+         * were restored or the active profile changed before recovery ran.
+         */
+        internal fun getInstanceNamed(
+            context: Context,
+            dbName: String
+        ): WatchHistoryDatabase = synchronized(this) {
+            instanceForNameLocked(context, dbName)
+        }
+
+        private fun instanceForNameLocked(
+            context: Context,
+            dbName: String
+        ): WatchHistoryDatabase {
+            profileInstance?.let { if (profileInstanceName == dbName) return it }
+            // Same file, retired moments ago and not closed yet: take that
+            // instance back instead of opening a second connection to it.
+            reviveIfPending(dbName)?.let { revived ->
+                profileInstance = revived
+                profileInstanceName = dbName
+                return revived
+            }
+            retireGracefully(profileInstanceName, profileInstance)
+            val db = buildScoped(context, dbName)
+            profileInstance = db
+            profileInstanceName = dbName
+            return db
         }
 
         /**
