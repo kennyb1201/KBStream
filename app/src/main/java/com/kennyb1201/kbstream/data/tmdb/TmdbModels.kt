@@ -1358,14 +1358,25 @@ internal data class TmdbLogoPick(
  * logos are excluded entirely. Within one language class, votes and then width
  * break ties.
  */
-internal fun pickBestTmdbLogo(logos: List<TmdbImageAsset>): TmdbLogoPick? =
-    logos.asSequence()
+internal fun pickBestTmdbLogo(
+    logos: List<TmdbImageAsset>,
+    appLanguage: String? = null
+): TmdbLogoPick? {
+    // Scope the untagged (NEUTRAL) fallback to the app language: explicit
+    // English must not draw an untagged wordmark (often the original-language
+    // mark); Auto and non-English app languages keep the neutral fallback.
+    val explicitLanguage = appLanguage
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+        ?.let { Locale.forLanguageTag(it).language.lowercase(Locale.ROOT) }
+    val allowNeutral = explicitLanguage != "en"
+    return logos.asSequence()
         .filter { !it.filePath.isNullOrBlank() }
         .mapNotNull { asset ->
             val language = asset.iso6391?.trim()?.lowercase(Locale.ROOT).orEmpty()
             val source = when {
                 language == "en" -> TmdbLogoPickSource.EN
-                language.isEmpty() -> TmdbLogoPickSource.NEUTRAL
+                language.isEmpty() -> if (allowNeutral) TmdbLogoPickSource.NEUTRAL else null
                 else -> null
             }
             source?.let { Triple(asset, it, it.ordinal) }
@@ -1379,6 +1390,7 @@ internal fun pickBestTmdbLogo(logos: List<TmdbImageAsset>): TmdbLogoPick? =
             asset.filePath?.takeIf(String::isNotBlank)?.let { TmdbLogoPick(it, source) }
         }
         .firstOrNull()
+}
 
 /**
  * The title's best allowed wordmark, or null when TMDB has none.

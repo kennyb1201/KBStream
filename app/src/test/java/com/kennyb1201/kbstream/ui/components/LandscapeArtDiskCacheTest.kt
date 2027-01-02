@@ -54,22 +54,21 @@ class LandscapeArtDiskCacheTest {
     }
 
     @Test
-    fun `merge-time inputs never split an entry`() {
-        // The add-on backdrop and the `tmdbOnly` flag are INPUTS TO THE MERGE,
-        // not to the lookup: they are applied when the row is read, so one row
-        // serves every surface showing the title. If they were in the key, a
-        // card on a pinned rail and the same card on a browse row would resolve
-        // - and store - the same TMDB pair twice.
+    fun `merge-time inputs and Top10 requests are partitioned`() {
         val plain = landscapeArtDiskKey(request().key)
         assertEquals(
             "a changed add-on backdrop is a merge-time input",
             plain,
             landscapeArtDiskKey(request(addonBackdrop = null).key)
         )
-        assertEquals(
-            "so is tmdbOnly",
-            plain,
-            landscapeArtDiskKey(request(tmdbOnly = true).key)
+        assertTrue(
+            "Top 10 tmdbOnly resolves a different raw candidate set and needs its own row",
+            plain != landscapeArtDiskKey(request(tmdbOnly = true).key, tmdbOnly = true)
+        )
+        assertTrue(
+            "the memo carries the same tmdbOnly partition",
+            landscapeArtMemoKey(request().key, "en,null", tmdbOnly = false) !=
+                landscapeArtMemoKey(request().key, "en,null", tmdbOnly = true)
         )
     }
 

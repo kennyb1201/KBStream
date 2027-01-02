@@ -80,12 +80,27 @@ class LandscapeBannerChainTest {
     }
 
     @Test
-    fun `en TMDB backdrop with a known corner logo is rescued without doubling`() {
+    fun `baked TMDB fallback suppresses the corner even when a logo is known`() {
         val art = decision(clean = null, fallback = tmdbFallback, tmdbLogo = logo)
         assertEquals(tmdbFallback, art.backdropUrl)
-        assertEquals(logo, art.logoUrl)
-        assertFalse(art.baked)
-        assertEquals(LandscapeArtSource.TMDB_EN_RESCUE, art.source)
+        assertEquals(null, art.logoUrl)
+        assertTrue("never rescue a baked backdrop with a second logo", art.baked)
+        assertEquals(LandscapeArtSource.TMDB_BAKED, art.source)
+    }
+
+    @Test
+    fun `fanart thumb ranks above TMDB fallback and banner stays last`() {
+        val art = decision(
+            clean = null,
+            fallback = tmdbFallback,
+            tmdbLogo = logo,
+            fanartThumb = thumb,
+            fanartBanner = banner
+        )
+        assertEquals(thumb, art.backdropUrl)
+        assertEquals(null, art.logoUrl)
+        assertTrue(art.baked)
+        assertEquals(LandscapeArtSource.FANART_THUMB, art.source)
     }
 
     @Test

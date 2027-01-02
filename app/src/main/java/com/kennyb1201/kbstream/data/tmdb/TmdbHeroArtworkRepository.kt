@@ -522,7 +522,8 @@ class TmdbHeroArtworkRepository @Inject constructor(
                         voteAverage = image.voteAverage,
                         width = image.width
                     )
-                }
+                },
+                appLanguage = TmdbLanguage.explicitAppLanguage()
             )
                 ?.path
                 ?.let { TmdbRepository.LOGO_BASE + it }

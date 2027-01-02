@@ -57,7 +57,7 @@ internal object GlobalLandscapeArtCache {
     /** Synchronous peek for the screensaver's Top 10 (tmdbOnly) requests. */
     fun peek(key: String, tmdbOnly: Boolean): LandscapeArt? {
         val language = TmdbLanguage.imageLanguage()
-        val sources = memo[landscapeArtMemoKey(key, language)] ?: return null
+        val sources = memo[landscapeArtMemoKey(key, language, tmdbOnly)] ?: return null
         return decideLandscapeArt(
             sources = sources,
             request = LandscapeArtRequest(id = "", type = "", tmdbOnly = tmdbOnly)
@@ -67,7 +67,7 @@ internal object GlobalLandscapeArtCache {
     /** Synchronous peek that applies the exact request's merge rule. */
     fun peek(request: LandscapeArtRequest): LandscapeArt? {
         val language = TmdbLanguage.imageLanguage()
-        val sources = memo[landscapeArtMemoKey(request.key, language)] ?: return null
+        val sources = memo[landscapeArtMemoKey(request.key, language, request.tmdbOnly)] ?: return null
         return decideLandscapeArt(sources, request)
     }
 
@@ -78,7 +78,9 @@ internal object GlobalLandscapeArtCache {
     ) {
         val language = TmdbLanguage.imageLanguage()
         requests.forEach { request ->
-            if (memo.containsKey(landscapeArtMemoKey(request.key, language))) return@forEach
+            if (memo.containsKey(landscapeArtMemoKey(request.key, language, request.tmdbOnly))) {
+                return@forEach
+            }
             // B1: a prefetch is background work and stands aside for a walk.
             walkQuiet.awaitQuiet()
             runCatchingCancellable { resolve(context, request) }
@@ -96,7 +98,7 @@ internal object GlobalLandscapeArtCache {
         onSource: ((String) -> Unit)? = null
     ): LandscapeArtResolution {
         val language = TmdbLanguage.imageLanguage()
-        val memoKey = landscapeArtMemoKey(request.key, language)
+        val memoKey = landscapeArtMemoKey(request.key, language, request.tmdbOnly)
         memo[memoKey]?.let { sources ->
             onSource?.invoke("mem")
             val art = decideLandscapeArt(sources, request)
@@ -290,7 +292,7 @@ internal object GlobalLandscapeArtCache {
     ): LandscapeArtSources? {
         val now = System.currentTimeMillis()
         val (json, updatedAt) = repository.readJsonCacheRow(
-            landscapeArtDiskKey(request.key, language)
+            landscapeArtDiskKey(request.key, language, request.tmdbOnly)
         ) ?: return null
         val entry = decodeLandscapeArtDiskEntry(json) ?: return null
         if (!landscapeArtDiskEntryIsFresh(now - updatedAt, entry)) return null
@@ -305,7 +307,7 @@ internal object GlobalLandscapeArtCache {
     ) {
         val wrote = runCatchingCancellable {
             repository.writeJsonCacheRow(
-                key = landscapeArtDiskKey(request.key, language),
+                key = landscapeArtDiskKey(request.key, language, request.tmdbOnly),
                 json = encodeLandscapeArtDiskEntry(LandscapeArtDiskEntry.ofSources(sources)),
                 now = System.currentTimeMillis()
             )

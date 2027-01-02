@@ -50,7 +50,10 @@ class LandscapeArtDiskCacheWiringContractTest {
         assertTrue(resolve.contains("readDiskArt(repository, request, language)"))
         assertTrue(resolve.contains("val art = decideLandscapeArt(sources, request)"))
         assertTrue("disk hit reads sources", readDisk().contains("entry.toSources()"))
-        assertTrue("disk key carries language", readDisk().contains("landscapeArtDiskKey(request.key, language)"))
+        assertTrue(
+            "disk key carries language and the Top 10 tmdbOnly partition",
+            readDisk().contains("landscapeArtDiskKey(request.key, language, request.tmdbOnly)")
+        )
     }
 
     @Test
@@ -61,8 +64,9 @@ class LandscapeArtDiskCacheWiringContractTest {
         assertTrue(resolve.contains("fanart?.answered == true"))
         val write = writeDisk()
         assertTrue(write.contains("encodeLandscapeArtDiskEntry(LandscapeArtDiskEntry.ofSources(sources))"))
-        assertTrue(write.contains("landscapeArtDiskKey(request.key, language)"))
-        assertFalse("no merge-time input in the key", write.contains("addonBackdrop") || write.contains("tmdbOnly"))
+        assertTrue(write.contains("landscapeArtDiskKey(request.key, language, request.tmdbOnly)"))
+        assertFalse("no add-on backdrop in the key", write.contains("addonBackdrop"))
+        assertTrue("Top 10 tmdbOnly is a cache partition", write.contains("request.tmdbOnly"))
     }
 
     @Test

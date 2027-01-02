@@ -8,6 +8,7 @@ import com.kennyb1201.kbstream.data.fanart.fanartBigPreviewUrl
 import com.kennyb1201.kbstream.data.images.ImageOverrides
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.tmdb.TmdbDetail
+import com.kennyb1201.kbstream.data.tmdb.TmdbLanguage
 import com.kennyb1201.kbstream.data.tmdb.TmdbRepository
 import com.kennyb1201.kbstream.data.tmdb.bestCardBackdropChoice
 import com.kennyb1201.kbstream.data.tmdb.bestCardBackdropPathLegacy
@@ -158,12 +159,12 @@ internal data class LandscapeArtRequest(
  * The one house-style decision over raw candidate facts.
  *
  * Ranking:
- * 1. Clean TMDB backdrop (textless/null) + corner logo; else clean Fanart
+ * 1. Clean TMDB backdrop (provably textless) + corner logo; else clean Fanart
  *    background + corner logo (TMDB first, Fanart second).
- * 2. No clean art, TMDB fallback + a KNOWN corner logo: en-backdrop rescue
- *    keeps the corner logo without doubling baked art.
- * 3. Baked-only (suppress corner) in order TMDB fallback (no known logo),
- *    Fanart thumb, Fanart banner, add-on fallback.
+ * 2. Baked-only (suppress corner): no rescue path can put a corner logo over
+ *    already-baked art. Fanart thumb ranks above TMDB's baked fallback and the
+ *    wide Fanart banner stays the last resort, matching the candidate chain:
+ *    Fanart thumb, TMDB fallback, Fanart banner, add-on fallback.
  *
  * `tmdbOnly` preserves the fenced Top 10 rails' legacy pair/logo treatment.
  */
@@ -231,14 +232,16 @@ private fun landscapeArtVerdict(
     }
 
     val tmdbFallback = sources.tmdbFallback?.takeIf { it.isNotBlank() }
-    if (tmdbFallback != null && cornerLogo != null) {
+    val thumb = sources.fanartThumb?.takeIf { it.isNotBlank() }
+    // Fanart order: the 16:9 thumb sits above TMDB's baked fallback; the wide
+    // banner stays the last resort before the add-on fallback.
+    if (thumb != null) {
         return LandscapeArt(
-            backdropUrl = tmdbFallback,
-            logoUrl = cornerLogo,
-            baked = false,
-            source = LandscapeArtSource.TMDB_EN_RESCUE,
-            suppressedBy = null,
-            logoSource = cornerSource
+            backdropUrl = thumb,
+            logoUrl = null,
+            baked = true,
+            source = LandscapeArtSource.FANART_THUMB,
+            suppressedBy = "thumb"
         ).also {
             it.cornerLogoUrl = cornerLogo
             it.cornerLogoSource = cornerSource
@@ -251,19 +254,6 @@ private fun landscapeArtVerdict(
             baked = true,
             source = LandscapeArtSource.TMDB_BAKED,
             suppressedBy = "tmdb-baked"
-        ).also {
-            it.cornerLogoUrl = cornerLogo
-            it.cornerLogoSource = cornerSource
-        }
-    }
-    val thumb = sources.fanartThumb?.takeIf { it.isNotBlank() }
-    if (thumb != null) {
-        return LandscapeArt(
-            backdropUrl = thumb,
-            logoUrl = null,
-            baked = true,
-            source = LandscapeArtSource.FANART_THUMB,
-            suppressedBy = "thumb"
         ).also {
             it.cornerLogoUrl = cornerLogo
             it.cornerLogoSource = cornerSource
@@ -365,7 +355,10 @@ internal fun TmdbDetail?.landscapeArtSources(
     legacyRanking: Boolean = false
 ): LandscapeArtSources {
     if (this == null) return LandscapeArtSources()
-    val logoPick = pickBestTmdbLogo(images?.logos.orEmpty())
+    val logoPick = pickBestTmdbLogo(
+        images?.logos.orEmpty(),
+        appLanguage = TmdbLanguage.explicitAppLanguage()
+    )
     val logo = logoPick
         ?.path
         ?.takeIf { it.isNotBlank() }
@@ -633,6 +626,8 @@ internal object LandscapeArtTelemetry {
         val logoText = listOf("en", "neutral", "fanart").joinToString(" ") { key ->
             "$key=${logoSources[key] ?: 0}"
         }
+        // Neutral logos are only accepted under Auto or a non-English app
+        // language; explicit English stays English-only.
         return "landscape art $verdictText" +
             " suppressed[$suppressedText]" +
             " logo-src[$logoText]"

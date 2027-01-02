@@ -233,7 +233,7 @@ class LandscapeArtTest {
             assertTrue(
                 line,
                 line.contains(
-                    "clean+logo=1 clean+title=1 en-rescue=1 baked-known=1 " +
+                    "clean+logo=1 clean+title=1 en-rescue=0 baked-known=2 " +
                         "baked-no-logo=1 unresolved=1"
                 )
             )

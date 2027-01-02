@@ -92,6 +92,12 @@ object TmdbLanguage {
             ?.let { AppLanguage.selected(it) }
             ?.takeIf { it.isNotEmpty() }
 
+    /** The explicit app language only; Auto returns null (legacy English scope). */
+    fun explicitAppLanguage(): String? =
+        appContext
+            ?.let { AppLanguage.selected(it) }
+            ?.takeIf { it.isNotEmpty() }
+
     fun currentLanguageTag(): String = resolveLanguageTag(
         explicitAppLanguage = appContext?.let { AppPreferences.getAppLanguage(it) },
         audioPreference = appContext?.let { AppPreferences.getPreferredAudioLanguage(it) },

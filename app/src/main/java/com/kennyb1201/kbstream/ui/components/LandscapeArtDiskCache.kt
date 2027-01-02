@@ -158,17 +158,26 @@ internal fun landscapeArtLanguageSegment(language: String?): String {
         .replace(' ', '_')
 }
 
-/** The disk row key: versioned prefix + language segment + card key. */
+/**
+ * The disk row key: versioned prefix + language segment + optional Top 10
+ * partition + card key.
+ *
+ * `tmdbOnly` requests resolve a DIFFERENT raw candidate set (legacy ranking,
+ * no Fanart), so they must never share a row with ordinary landscape cards.
+ */
 internal fun landscapeArtDiskKey(
     key: String,
-    language: String = LANDSCAPE_ART_DEFAULT_LANGUAGE
-): String = LANDSCAPE_ART_DISK_PREFIX + landscapeArtLanguageSegment(language) + ":" + key
+    language: String = LANDSCAPE_ART_DEFAULT_LANGUAGE,
+    tmdbOnly: Boolean = false
+): String = LANDSCAPE_ART_DISK_PREFIX + landscapeArtLanguageSegment(language) +
+    ":" + (if (tmdbOnly) "top10:" else "") + key
 
-/** The in-memory memo key, carrying the same language partition as the disk. */
+/** The in-memory memo key, carrying the same language + Top 10 partition. */
 internal fun landscapeArtMemoKey(
     key: String,
-    language: String = TmdbLanguage.imageLanguage()
-): String = landscapeArtDiskKey(key, language)
+    language: String = TmdbLanguage.imageLanguage(),
+    tmdbOnly: Boolean = false
+): String = landscapeArtDiskKey(key, language, tmdbOnly)
 
 /** The disk TTL for an answer: a month with a logo, a day without one. */
 internal fun landscapeArtDiskTtlMs(entry: LandscapeArtDiskEntry): Long =
